@@ -156,6 +156,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_links import SCHOOL_INVITE, invite_url
 from app.core.config import settings
 from app.core.events.notify import emit_notification  # BE-25
 from app.core.events.reminders import practice_correlation  # BE-171
@@ -2563,13 +2564,6 @@ async def leave_school(
 # ===========================================================================
 
 
-# The startapp kind of a school link (owner, 3 October): Telegram allows 64
-# characters of [A-Za-z0-9_-] in startapp, and token_urlsafe(32) is 43 of
-# them -- "school__" + 43 = 51. The former "curator_group_invite__" made 65
-# and the link did not open. Pinned by tests/test_deeplink_limits.py.
-_INVITE_DEEPLINK_KIND = "school__"
-
-
 async def _has_master_capability(user_id: UUID, session: AsyncSession) -> bool:
     """Does this account hold master CAPABILITY right now?
 
@@ -2773,12 +2767,9 @@ async def get_or_create_school_invite(
     else:
         token = existing.token
 
-    return {
-        "invite_url": (
-            f"{settings.telegram_bot_url}"
-            f"?startapp={_INVITE_DEEPLINK_KIND}{token}"
-        ),
-    }
+    # BE-267: the /i/ page (core/app_links.py) -- Telegram or the browser;
+    # the school kind and why it is the short one live there too.
+    return {"invite_url": invite_url(SCHOOL_INVITE, token)}
 
 
 async def revoke_school_invite(

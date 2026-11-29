@@ -108,7 +108,8 @@ _TID_OUTSIDER = 65230
 _TID_ADMIN = 65290
 
 _BOT_URL = "https://t.me/velo_test_bot"
-_DEEPLINK = "?startapp=school__"
+# BE-267: the invite link is the /i/ page (core/app_links.py).
+_DEEPLINK = "/i/school__"
 
 
 # ===========================================================================

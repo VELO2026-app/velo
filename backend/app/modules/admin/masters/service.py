@@ -48,6 +48,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_links import MASTER_INVITE, invite_url
 from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.events import (  # Phase 6 / T0
@@ -1035,7 +1036,8 @@ async def issue_master_invite(admin: User) -> tuple[str, datetime]:
     No target: the returned link works for any authenticated opener until it
     is claimed once or settings.master_invite_ttl_seconds pass. Only the
     token's sha256 is persisted (in Redis); the plaintext token exists solely
-    inside the returned link.
+    inside the returned link -- the /i/ page of core/app_links.py, which
+    opens the claim in Telegram or in the browser.
 
     Raises:
         VeloError 503 (bot_url_not_configured): telegram_bot_url unset.
@@ -1065,7 +1067,5 @@ async def issue_master_invite(admin: User) -> tuple[str, datetime]:
     # Audit trail (the token itself is never logged).
     logger.info("master_invite_issued", admin_id=str(admin.id))
 
-    invite_link = (
-        f"{settings.telegram_bot_url}?startapp=master_onboarding__{token}"
-    )
-    return invite_link, issued_at
+    # BE-267: the /i/ page (core/app_links.py) -- Telegram or the browser.
+    return invite_url(MASTER_INVITE, token), issued_at

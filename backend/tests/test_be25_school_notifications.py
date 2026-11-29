@@ -82,12 +82,12 @@ LEAVE_URL = "/api/v1/schools/{school_id}/membership"
 ACCEPT_URL = "/api/v1/schools/{school_id}/transfer/accept"
 DECLINE_URL = "/api/v1/schools/{school_id}/transfer/decline"
 
-# Read out of the service, not guessed: _INVITE_DEEPLINK_KIND at
-# schools/service.py:1473. The bot url is patched the same way
+# The school kind of core/app_links.py (SCHOOL_INVITE); the link is its /i/
+# page on the public API host (BE-267). The bot url is patched the same way
 # test_school_invites.py patches it -- the real settings value is not
 # guaranteed on a test stand, and the token is what we are after.
 _BOT_URL = "https://t.me/velo_test_bot"
-_DEEPLINK = "?startapp=school__"
+_DEEPLINK = "/i/school__"
 
 _TID_MIN = 67400
 _TID_MAX = 67599
@@ -204,7 +204,7 @@ async def _invite_token(
         )
     assert resp.status_code == 200, resp.text
     url = resp.json()["invite_url"]
-    assert url.startswith(f"{_BOT_URL}{_DEEPLINK}"), url
+    assert url.startswith(f"{settings.api_origin}{_DEEPLINK}"), url
     return url.split(_DEEPLINK, 1)[1]
 
 

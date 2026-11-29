@@ -28,7 +28,8 @@ TID_MIN = 89503
 TID_MAX = 89508
 
 BOT_URL = "https://t.me/velo_testbot"
-LINK_PREFIX = f"{BOT_URL}?startapp=master_onboarding__"
+# BE-267: the link is the /i/ page on the public API host (core/app_links.py).
+LINK_PREFIX = f"{settings.api_origin}/i/master_onboarding__"
 
 
 @pytest.fixture(autouse=True)

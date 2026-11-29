@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
+from app.core.app_links import links_router as invite_links_router
 from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.config import settings
 from app.core.database import dispose_engine
@@ -332,9 +333,11 @@ app.include_router(practices_router)
 # T-35: the /z/{code} link wrapper. Mounted at the ROOT, deliberately outside
 # /api/v1 -- nginx proxies "/" on the public host straight here, so the route
 # publishes itself, and the link a master pastes into a Telegram channel stays
-# short. It is also the ONLY router here serving HTML to an anonymous browser
-# rather than JSON to our client.
+# short. It and the /i/{startapp} invite page (BE-267, core/app_links.py,
+# mounted the same way) are the ONLY routers here serving HTML to an
+# anonymous browser rather than JSON to our client.
 app.include_router(practices_public_router)       # T-35
+app.include_router(invite_links_router)           # BE-267: /i/{startapp}
 app.include_router(taxonomy_router)               # R5 stage 3a
 app.include_router(bookings_router)
 app.include_router(practices_waitlist_router)    # Phase 5.3
