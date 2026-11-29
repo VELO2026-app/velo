@@ -40,9 +40,13 @@ interface Practice {
 
 const TITLE = (name: string): string => `[E2E] ${name}`
 
-/** The token after `startapp=<prefix>__` in a t.me invite link. */
+/**
+ * The token of an invite link, in either of its forms: the /i/ page the API
+ * returns (`https://<api>/i/<prefix>__<token>`, BE-267) and the Telegram
+ * button of that page (`<bot>?startapp=<prefix>__<token>`).
+ */
 function tokenFrom(link: string, prefix: string): string {
-  const m = new RegExp(`startapp=${prefix}__([^&#]+)`).exec(link)
+  const m = new RegExp(`(?:[?&]startapp=|/i/)${prefix}__([^&#/?]+)`).exec(link)
   if (!m?.[1]) throw new Error(`e2e setup: no ${prefix} token in ${link}`)
   return decodeURIComponent(m[1])
 }
