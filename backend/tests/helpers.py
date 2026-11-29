@@ -12,6 +12,17 @@
 #   role upgrade) share identical params -> identical HMAC hash -> the 2nd
 #   call hits anti-replay protection and gets 400 "initData already used".
 #   query_id is a real Telegram initData field, HMAC validation accepts it.
+#
+# THE BAND OWNS ITS USERS BY TWO KEYS (BE-266). A file's telegram_id band
+# (tests/telegram_id_bands.py) is how its cleanup finds its rows. An
+# account without telegram_id -- one that signs in by email -- has no tid
+# to be found by, so the same band numbers also make the file's ADDRESSES:
+# band_email(n) = "<n>@tests.example.com", n inside the band. One registry,
+# one set of numbers, no second thing to keep apart. The cleanup helpers
+# take a user as the band's when its telegram_id is in the band OR its
+# address is a band address (_band_users_clause). example.com because
+# email-validator refuses the special-use names (.invalid, .test, .local),
+# and a test that signs up through HTTP must get through it.
 # =============================================================================
 
 import hashlib
@@ -23,7 +34,19 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from httpx import AsyncClient
-from sqlalchemy import String, cast, delete, or_, select, update
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    String,
+    and_,
+    case,
+    cast,
+    delete,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog
@@ -63,6 +86,73 @@ BOT_TOKEN = "123456:ABC-DEF"
 # params -> identical HMAC hash -> anti-replay protection blocks the 2nd call.
 # query_id is a real Telegram initData field, so HMAC validation accepts it.
 _init_data_counter = itertools.count(1)
+
+# The domain of every test address (module header, THE BAND OWNS ITS USERS).
+TEST_EMAIL_DOMAIN = "tests.example.com"
+
+
+def band_email(n: int) -> str:
+    """The test address of band number `n`: the address a test gives an
+    account so that its file's cleanup finds it. `n` is a number of the
+    calling file's band, like a telegram_id."""
+    return f"{n}@{TEST_EMAIL_DOMAIN}"
+
+
+def _band_number(email) -> ColumnElement:
+    """The band number of a band address, NULL for any other value.
+
+    CASE, not AND: Postgres does not promise the order of an AND's
+    operands, so a cast guarded only by a sibling condition can run on
+    'abc' and fail the whole cleanup. Up to 18 digits: always a bigint."""
+    local = func.split_part(email, "@", 1)
+    return case(
+        (
+            and_(
+                func.split_part(email, "@", 2) == TEST_EMAIL_DOMAIN,
+                local.op("~")("^[0-9]{1,18}$"),
+            ),
+            cast(local, BigInteger),
+        ),
+        else_=None,
+    )
+
+
+def _band_users_clause(ranges: list[tuple[int, int]]) -> ColumnElement:
+    """The users the band owns: telegram_id in a range, or a band address
+    with its number in a range (module header)."""
+    number = _band_number(User.email)
+    return or_(
+        *(User.telegram_id.between(lo, hi) for lo, hi in ranges),
+        *(number.between(lo, hi) for lo, hi in ranges),
+    )
+
+
+async def _settle_band_users(
+    session: AsyncSession, ranges: list[tuple[int, int]]
+) -> None:
+    """What every cleanup does with the band's users whatever it is asked
+    to keep (BE-266):
+
+      - an account WITHOUT telegram_id is deleted: no login upserts it back
+        into the same row the way a Telegram login does, and the address
+        it keeps would make the next test's sign-up of that address a
+        conflict;
+      - an account WITH telegram_id loses its address and its time, for
+        the same reason -- the next test of the band linking that address
+        would meet it taken.
+
+    The caller deletes the rows that reference users first: of the tables
+    that point at users, user_ledger, master_ledger, payments and
+    purchases RESTRICT the delete, the rest CASCADE or SET NULL."""
+    band = _band_users_clause(ranges)
+    await session.execute(
+        delete(User).where(band, User.telegram_id.is_(None))
+    )
+    await session.execute(
+        update(User)
+        .where(band, User.email.is_not(None))
+        .values(email=None, email_verified_at=None)
+    )
 
 
 def build_init_data(
@@ -165,6 +255,10 @@ async def cleanup_range(
 ) -> None:
     """Delete master profiles and reset roles for a telegram_id range.
 
+    The band's users are found by telegram_id or by band address, and the
+    accounts without telegram_id are deleted, the others lose their
+    address (BE-266, _settle_band_users).
+
     TD-032: lightweight cleanup for tests that only touch master_profiles
     and roles (no bookings, ledger, practices, etc.).
     Use full_cleanup_range for heavier test suites.
@@ -174,7 +268,7 @@ async def cleanup_range(
         tid_min: Lower bound of the telegram_id range (inclusive).
         tid_max: Upper bound of the telegram_id range (inclusive).
     """
-    in_range = User.telegram_id.between(tid_min, tid_max)
+    in_range = _band_users_clause([(tid_min, tid_max)])
     await session.execute(
         delete(MasterProfile).where(
             MasterProfile.user_id.in_(
@@ -187,6 +281,11 @@ async def cleanup_range(
         .where(in_range, User.role != UserRole.USER.value)
         .values(role=UserRole.USER.value)
     )
+    # BE-266: the band's accounts without telegram_id go, the others lose
+    # their address. Such an account holding a ledger row is refused here
+    # (RESTRICT) -- loudly: a test that makes ledgers uses
+    # full_cleanup_range.
+    await _settle_band_users(session, [(tid_min, tid_max)])
 
 
 def sent_data(event: OutboxEvent) -> dict:
@@ -224,7 +323,9 @@ async def full_cleanup_range(
         tid_max: Upper bound of telegram_id range (inclusive).
         delete_users: If True, hard-delete users in the range.
                       Use for tests that count absolute user totals
-                      (e.g. test_admin_stats). Default: False (role reset).
+                      (e.g. test_admin_stats). Default: False (role reset;
+                      accounts without telegram_id are deleted anyway and
+                      the kept ones lose their address, BE-266).
         extra_ranges: Additional (tid_min, tid_max) ranges cleaned in the
                       SAME pass. H-R2: two back-to-back calls silently
                       undo each other -- the rollback below discards the
@@ -243,9 +344,9 @@ async def full_cleanup_range(
     await session.rollback()
 
     ranges = [(tid_min, tid_max), *(extra_ranges or [])]
-    tid_clause = or_(
-        *(User.telegram_id.between(lo, hi) for lo, hi in ranges)
-    )
+    # BE-266: the band's users by telegram_id OR by band address (module
+    # header). The name stays: it is the clause every step below keys on.
+    tid_clause = _band_users_clause(ranges)
 
     # Reusable subqueries.
     user_ids_subq = select(User.id).where(tid_clause)
@@ -470,6 +571,9 @@ async def full_cleanup_range(
             .where(tid_clause)
             .values(role=UserRole.USER.value, balance_cents=0)
         )
+        # BE-266: accounts without telegram_id are deleted even here, and
+        # the kept ones lose their address (_settle_band_users).
+        await _settle_band_users(session, ranges)
     else:
         await session.execute(
             delete(User).where(tid_clause)
