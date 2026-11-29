@@ -220,6 +220,21 @@ types:
   system.announcement:
     channels: [in_app, telegram]
 
+  # -- Account security (BE-271): NO category -- not mutable, like the
+  #    master status types: a letter about one's own account that one could
+  #    switch off is a letter an intruder could switch off. ONLY email:
+  #    the person proved this mailbox, and a sign-up by email may have no
+  #    Telegram at all. --
+
+  # A sign-up was started with an address that already has an account:
+  # instead of a code, its owner learns of it (auth/email_login.py).
+  account.exists:
+    channels: [email]
+
+  # The password was changed (a reset; BE-270 adds the change).
+  account.password_changed:
+    channels: [email]
+
   # -- Support: NO category on purpose (owner ruling 2026-08-14, T-38 support
   #    build, PROMPT №710; kept by BE-172). Emitted on EVERY message a user
   #    sends to support -- the form and the conversation alike, claimed

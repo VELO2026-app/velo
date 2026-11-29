@@ -1,0 +1,554 @@
+# =============================================================================
+# VELO Backend -- sign-up, sign-in and password reset by email (BE-271)
+# =============================================================================
+#
+# THE CODE IS comms' (form v4.4): velo asks comms to send a code to an
+# address (POST /api/v1/login/email/start) and to check it (/complete);
+# comms answers who proved the mailbox -- the `subject`, the address
+# lower-cased. velo writes that subject to users.email (User.email).
+#
+# THE CLIENT NEVER SEES comms' ATTEMPT. start keeps a FLOW in Redis under a
+# token of velo's own (email_flow:{token}) and hands out that token; the
+# flow knows comms' attempt, or knows it is a DECOY. A decoy is what start
+# makes instead of asking comms when the truth must not show:
+#   - sign-up of an address that already has an account: no code is sent;
+#     the account's owner gets the letter account.exists instead;
+#   - reset of an address without an (active) account: nothing is sent.
+# The answer to start is the same either way (202 {attempt, expires_at}),
+# and complete on a decoy answers like a wrong code -- tries counted down
+# to code_exhausted, comms' numbers (CODE_TTL_SECONDS, CODE_ATTEMPTS).
+#
+# velo's OWN LIMITS on start, per address and per source, are STRICTER than
+# comms' (5 starts/h per address, 20/h per source), so the refusal a person
+# meets is velo's 429 -- the same for a real flow and a decoy -- before
+# comms' limit could tell them apart. One counter for sign-up and reset, as
+# comms keeps one for all purposes.
+#
+# KNOWN CEILING (address enumeration through start):
+#   1. mechanics: a real start makes an HTTP call to comms, a decoy makes
+#      none -- the decoy answers faster; and comms keeps ONE counter per
+#      address for every purpose (verify, reset, link, sign_in), which velo
+#      cannot see, so comms' 429 on a real flow can still come where a
+#      decoy would answer 202;
+#   2. status: acknowledged by design;
+#   3. task: none -- the owner accepted the residue at the BE-270/271/275
+#      gate (2026-11-29, answer B), the shape is the decoy itself;
+#   4. trigger: an observed enumeration -- many starts over many addresses
+#      from few sources reaching velo's per-source limit, or comms
+#      publishing its counters to the product;
+#   5. fix: make the decoy wait the time a comms call takes (a delay drawn
+#      from the measured latency), and mirror comms' counter once comms
+#      exposes it;
+#   6. rejected: calling comms for the decoy too -- it would mail a code to
+#      a mailbox that must get none (an existing account's owner would get
+#      a sign-up code; a stranger, a reset code).
+#
+# SIGN-IN BY PASSWORD answers an unknown address, an account without a
+# password and a wrong password with the same 401, at the same cost: every
+# branch runs one argon2 verify (password.verify_password checks a dummy
+# hash when there is none). The failed-sign-in audit is written AFTER the
+# response, by a background task in a session of its own
+# (core/background.py says why both halves matter).
+# =============================================================================
+
+import json
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import structlog
+from fastapi import BackgroundTasks
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.audit import record_audit
+from app.core.comms import CommsLoginRefusalError, comms_login_request
+from app.core.config import settings
+from app.core.database import get_session_factory
+from app.core.events import emit_user_upserted
+from app.core.events.notify import emit_notification
+from app.core.exceptions import (
+    ConflictError,
+    ForbiddenError,
+    TooManyRequestsError,
+    UnauthorizedError,
+    VeloError,
+)
+from app.core.middleware import client_ip
+from app.core.ratelimit import count_in_window, over_source_limit
+from app.core.redis import get_redis
+from app.modules.auth.password import normalize_address, verify_password
+from app.modules.auth.service import delete_sessions_except
+from app.modules.users.models import User
+from app.modules.users.service import lock_user_row
+
+logger = structlog.get_logger()
+
+START_PATH = "/api/v1/login/email/start"
+COMPLETE_PATH = "/api/v1/login/email/complete"
+
+# comms' numbers (form v4.4): a code lives 10 minutes and takes 5 tries.
+# A decoy keeps the same, or it would show itself.
+CODE_TTL_SECONDS = 10 * 60
+CODE_ATTEMPTS = 5
+
+# velo's limits on start (module header): stricter than comms' 5/h per
+# address and 20/h per source.
+START_WINDOW_SECONDS = 60 * 60
+START_LIMIT_PER_ADDRESS = 4
+START_LIMIT_PER_SOURCE = 15
+
+# The sign-in by password: tries per address and per source.
+LOGIN_WINDOW_SECONDS = 15 * 60
+LOGIN_LIMIT_PER_ADDRESS = 10
+LOGIN_LIMIT_PER_SOURCE = 100
+
+ADDRESS_MAX_CHARS = 254
+
+FLOW_PREFIX = "email_flow:"
+_TRIES_PREFIX = "email_flow_tries:"
+
+KIND_REGISTER = "register"
+KIND_RESET = "reset"
+
+NOTIFY_ACCOUNT_EXISTS = "account.exists"
+NOTIFY_PASSWORD_CHANGED = "account.password_changed"
+
+_FAILED_SIGN_IN = "user.login_failed"
+
+
+# ---------------------------------------------------------------------------
+# Refusals
+# ---------------------------------------------------------------------------
+
+
+def _expired() -> VeloError:
+    return VeloError(
+        "The code has expired. Start again.", code="login_expired",
+        status_code=410,
+    )
+
+
+def _exhausted() -> VeloError:
+    return VeloError(
+        "Too many wrong codes. Start again.", code="code_exhausted",
+        status_code=410,
+    )
+
+
+def _wrong(attempts_left: int | None) -> VeloError:
+    return VeloError(
+        "The code is not right.", code="code_wrong", status_code=422,
+        extra={"attempts_left": attempts_left},
+    )
+
+
+def _too_many(retry_after: str | None = None) -> TooManyRequestsError:
+    exc = TooManyRequestsError("Too many attempts. Try again later.")
+    if retry_after:
+        exc.headers = {"Retry-After": retry_after}
+    return exc
+
+
+def _address_invalid() -> VeloError:
+    return VeloError(
+        "This is not an email address.", code="address_invalid",
+        status_code=422,
+    )
+
+
+def check_address(address: str) -> str:
+    """The address as velo looks it up (normalize_address), if it has the
+    shape comms' email channel takes: one line, no space inside, an `@`
+    with something on both sides, at most ADDRESS_MAX_CHARS. Checked BEFORE
+    any branch, so a malformed address is refused alike whether or not it
+    would have met an account."""
+    value = normalize_address(address)
+    local, at, domain = value.rpartition("@")
+    if (
+        not at
+        or not local
+        or not domain
+        or len(value) > ADDRESS_MAX_CHARS
+        or any(ch.isspace() for ch in value)
+        or any(sep in value for sep in (",", ";"))
+    ):
+        raise _address_invalid()
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Limits
+# ---------------------------------------------------------------------------
+
+
+async def _limit(
+    bucket: str, address: str, *, per_address: int, per_source: int, window: int
+) -> None:
+    over, _ = await over_source_limit(
+        f"{bucket}_src", client_ip(), limit=per_source, window_seconds=window,
+    )
+    count = await count_in_window(get_redis(), f"{bucket}_addr:{address}", window)
+    if over or count > per_address:
+        raise _too_many()
+
+
+async def limit_start(address: str) -> None:
+    await _limit(
+        "email_start", address,
+        per_address=START_LIMIT_PER_ADDRESS,
+        per_source=START_LIMIT_PER_SOURCE,
+        window=START_WINDOW_SECONDS,
+    )
+
+
+async def limit_login(address: str) -> None:
+    await _limit(
+        "email_login", address,
+        per_address=LOGIN_LIMIT_PER_ADDRESS,
+        per_source=LOGIN_LIMIT_PER_SOURCE,
+        window=LOGIN_WINDOW_SECONDS,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Flows
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Started:
+    token: str
+    expires_at: datetime
+
+
+async def _save_flow(flow: dict[str, Any], expires_at: datetime) -> Started:
+    token = secrets.token_urlsafe(32)
+    ttl = max(1, int((expires_at - datetime.now(UTC)).total_seconds()))
+    await get_redis().set(f"{FLOW_PREFIX}{token}", json.dumps(flow), ex=ttl)
+    return Started(token=token, expires_at=expires_at)
+
+
+async def _decoy(kind: str) -> Started:
+    expires_at = datetime.now(UTC) + timedelta(seconds=CODE_TTL_SECONDS)
+    return await _save_flow({"kind": kind, "decoy": True}, expires_at)
+
+
+async def _load_flow(token: str, kind: str) -> dict[str, Any]:
+    raw = await get_redis().get(f"{FLOW_PREFIX}{token}")
+    if raw is None:
+        raise _expired()
+    flow = json.loads(raw)
+    if flow.get("kind") != kind:
+        raise _expired()
+    return flow
+
+
+async def _drop_flow(token: str) -> None:
+    await get_redis().delete(f"{FLOW_PREFIX}{token}", f"{_TRIES_PREFIX}{token}")
+
+
+async def _decoy_try(token: str) -> None:
+    """A code typed into a decoy: wrong, the tries counted down as comms
+    counts them (the last one exhausts the flow). Always raises."""
+    tries = await count_in_window(
+        get_redis(), f"{_TRIES_PREFIX}{token}", CODE_TTL_SECONDS,
+    )
+    left = CODE_ATTEMPTS - tries
+    if left <= 0:
+        await _drop_flow(token)
+        raise _exhausted()
+    raise _wrong(left)
+
+
+async def _comms_start(
+    purpose: str, address: str, language: str | None
+) -> tuple[str, datetime]:
+    body: dict[str, Any] = {
+        "purpose": purpose,
+        "address": address,
+        "client_ip": client_ip(),
+    }
+    if language is not None:
+        body["language"] = language
+    try:
+        answer = await comms_login_request(START_PATH, body)
+    except CommsLoginRefusalError as exc:
+        if exc.error_class == "validation":
+            raise _address_invalid() from None
+        if exc.error_class == "rate_limited":
+            raise _too_many(exc.retry_after) from None
+        logger.error("comms_login_start_refused", error_class=exc.error_class)
+        raise VeloError(
+            "Notification service is unavailable", code="service_unavailable",
+            status_code=502,
+        ) from None
+    return answer["attempt"], datetime.fromisoformat(answer["expires_at"])
+
+
+async def _comms_complete(token: str, attempt: str, code: str) -> dict[str, Any]:
+    """comms' answer to a code, or velo's refusal for it. A refusal that
+    ends the flow (expired, exhausted, replayed, unknown) drops it."""
+    try:
+        return await comms_login_request(
+            COMPLETE_PATH, {"attempt": attempt, "code": code},
+        )
+    except CommsLoginRefusalError as exc:
+        if exc.error_class == "code_wrong":
+            raise _wrong(exc.attempts_left) from None
+        if exc.error_class == "rate_limited":
+            raise _too_many(exc.retry_after) from None
+        await _drop_flow(token)
+        if exc.error_class == "code_exhausted":
+            raise _exhausted() from None
+        # login_expired, login_unknown, login_replayed, validation: the
+        # flow is over -- start again.
+        raise _expired() from None
+
+
+def _proved(answer: dict[str, Any], flow: dict[str, Any], purpose: str) -> datetime:
+    """comms' answer for the flow: its subject must be the address velo
+    looked up (password.normalize_address). A different one means velo's
+    normalization and comms' have parted -- refused loudly, never written."""
+    if answer.get("purpose") != purpose or answer.get("subject") != flow["address"]:
+        logger.error(
+            "comms_login_subject_mismatch",
+            purpose_matches=answer.get("purpose") == purpose,
+        )
+        raise VeloError(
+            "Notification service is unavailable", code="service_unavailable",
+            status_code=502,
+        )
+    return datetime.fromisoformat(answer["verified_at"])
+
+
+async def _account_of(session: AsyncSession, address: str) -> User | None:
+    return (
+        await session.execute(select(User).where(User.email == address))
+    ).scalar_one_or_none()
+
+
+# ---------------------------------------------------------------------------
+# Sign-up
+# ---------------------------------------------------------------------------
+
+
+async def register_start(
+    session: AsyncSession,
+    *,
+    address: str,
+    password_hash: str,
+    first_name: str,
+    language: str,
+    timezone: str,
+) -> Started:
+    """Begin a sign-up. The caller has checked the password and the
+    address (check_password, check_address) and counted the start
+    (limit_start). The password is already a hash: both branches pay the
+    same argon2 before this point."""
+    owner = await _account_of(session, address)
+    if owner is not None:
+        started = await _decoy(KIND_REGISTER)
+        await emit_notification(
+            session,
+            idempotency_key=f"account-exists:{owner.id}:{started.token}",
+            type=NOTIFY_ACCOUNT_EXISTS,
+            target_type="user",
+            target_value=str(owner.id),
+            title="You already have an account",
+            body=(
+                "Someone tried to sign up with your address. Sign in, or "
+                "reset your password if you forgot it."
+            ),
+        )
+        logger.info("email_register_decoy")
+        return started
+
+    attempt, expires_at = await _comms_start("verify", address, language)
+    return await _save_flow(
+        {
+            "kind": KIND_REGISTER,
+            "decoy": False,
+            "attempt": attempt,
+            "address": address,
+            "password_hash": password_hash,
+            "first_name": first_name,
+            "language": language,
+            "timezone": timezone,
+        },
+        expires_at,
+    )
+
+
+async def register_complete(
+    session: AsyncSession, *, token: str, code: str
+) -> User:
+    """Finish a sign-up: the code proved the mailbox -> the account,
+    without telegram_id, and its first snapshot to comms."""
+    flow = await _load_flow(token, KIND_REGISTER)
+    if flow["decoy"]:
+        await _decoy_try(token)
+    answer = await _comms_complete(token, flow["attempt"], code)
+    verified_at = _proved(answer, flow, "verify")
+    await _drop_flow(token)
+
+    user = User(
+        telegram_id=None,
+        first_name=flow["first_name"],
+        language=flow["language"],
+        timezone=flow["timezone"],
+        email=answer["subject"],
+        email_verified_at=verified_at,
+        password_hash=flow["password_hash"],
+    )
+    try:
+        async with session.begin_nested():
+            session.add(user)
+    except IntegrityError as exc:
+        # Taken between start and complete (another sign-up, a link). The
+        # mailbox was proved, so saying so tells its owner nothing new.
+        if "uq_users_email" in str(exc.orig):
+            raise ConflictError(
+                "This address already has an account.", code="email_taken",
+            ) from None
+        raise
+    await emit_user_upserted(session, user)
+    logger.info("email_register_completed", user_id=str(user.id))
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Sign-in by password
+# ---------------------------------------------------------------------------
+
+
+async def _audit_failed_sign_in(user_id: UUID, reason: str) -> None:
+    """The failed sign-in in audit_log, in a session of its own: the
+    request's is rolled back with the refusal (par0 §8). Runs after the
+    response (core/background.py). A failure here is logged, never raised:
+    the response is already gone."""
+    async with get_session_factory()() as session:
+        try:
+            await record_audit(
+                session=session,
+                event=_FAILED_SIGN_IN,
+                actor_id=user_id,
+                actor_type="user",
+                target_type="user",
+                target_id=user_id,
+                data={"reason": reason, "method": "password"},
+            )
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.error("audit_failed_sign_in_write_failed", reason=reason)
+
+
+async def sign_in(
+    session: AsyncSession,
+    background_tasks: BackgroundTasks,
+    *,
+    address: str,
+    password: str,
+) -> User:
+    """Address + password -> the account (module header, SIGN-IN BY
+    PASSWORD). The caller counted the try (limit_login).
+
+    Raises:
+        UnauthorizedError: invalid_credentials -- no account, no password,
+            a wrong password: one answer.
+        ForbiddenError: account_deactivated -- only after the right
+            password, the answer the Telegram sign-in gives.
+    """
+    user = await _account_of(session, address)
+    matches = await verify_password(
+        password, user.password_hash if user is not None else None,
+    )
+    if user is None or not matches:
+        if user is not None:
+            reason = "no_password" if user.password_hash is None else "wrong_password"
+            background_tasks.add_task(_audit_failed_sign_in, user.id, reason)
+        raise UnauthorizedError(
+            "Wrong address or password.", code="invalid_credentials",
+        )
+    if not user.is_active:
+        background_tasks.add_task(
+            _audit_failed_sign_in, user.id, "account_deactivated",
+        )
+        raise ForbiddenError("Account is deactivated", code="account_deactivated")
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Password reset
+# ---------------------------------------------------------------------------
+
+
+async def reset_start(session: AsyncSession, *, address: str) -> Started:
+    """Begin a reset. The caller checked the address and counted the start.
+    The code goes to an ACTIVE account's address, in the account's
+    language; any other address gets a decoy and no letter."""
+    owner = await _account_of(session, address)
+    if owner is None or not owner.is_active:
+        logger.info("email_reset_decoy")
+        return await _decoy(KIND_RESET)
+    attempt, expires_at = await _comms_start(
+        "reset", address, settings.language_of(owner.language),
+    )
+    return await _save_flow(
+        {
+            "kind": KIND_RESET,
+            "decoy": False,
+            "attempt": attempt,
+            "address": address,
+            "user_id": str(owner.id),
+        },
+        expires_at,
+    )
+
+
+async def reset_complete(
+    session: AsyncSession, *, token: str, code: str, password_hash: str
+) -> UUID:
+    """Finish a reset: the new password, every session closed, the letter
+    account.password_changed. No new session: the person signs in. The
+    caller checked the password and hashed it before this point (the row
+    lock below is not held across argon2).
+
+    The sessions are closed before the request's transaction commits: a
+    commit that fails afterwards leaves the old password and no sessions --
+    the safe side.
+
+    Returns:
+        The account's id.
+    """
+    flow = await _load_flow(token, KIND_RESET)
+    if flow["decoy"]:
+        await _decoy_try(token)
+    answer = await _comms_complete(token, flow["attempt"], code)
+    _proved(answer, flow, "reset")
+    await _drop_flow(token)
+
+    user = await lock_user_row(session, UUID(flow["user_id"]))
+    if user is None or user.email != answer["subject"] or not user.is_active:
+        # The account went, changed its address or was switched off while
+        # the code was on its way: the reset proved a mailbox that is no
+        # longer this account's way in.
+        raise _expired()
+    user.password_hash = password_hash
+    await session.flush()
+    await emit_notification(
+        session,
+        idempotency_key=f"password-changed:{user.id}:{token}",
+        type=NOTIFY_PASSWORD_CHANGED,
+        target_type="user",
+        target_value=str(user.id),
+        title="Your password was changed",
+        body="Your password was changed. If it was not you, reset it now.",
+    )
+    closed = await delete_sessions_except(user.id, None)
+    logger.info("email_reset_completed", user_id=str(user.id), sessions=closed)
+    return user.id

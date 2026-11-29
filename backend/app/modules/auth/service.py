@@ -83,8 +83,17 @@ _USER_SESSIONS_PREFIX = "user_sessions:"
 # BE-275: how a session was opened -- the values of the session's "method".
 SESSION_METHOD_TELEGRAM_MINI_APP = "telegram_mini_app"
 SESSION_METHOD_TELEGRAM_BROWSER = "telegram_browser"
+# BE-271: a sign-in by address and password, and the session a sign-up by
+# email opens once the code proved the mailbox.
+SESSION_METHOD_PASSWORD = "password"
+SESSION_METHOD_REGISTRATION = "registration"
 SESSION_METHODS = frozenset(
-    {SESSION_METHOD_TELEGRAM_MINI_APP, SESSION_METHOD_TELEGRAM_BROWSER}
+    {
+        SESSION_METHOD_TELEGRAM_MINI_APP,
+        SESSION_METHOD_TELEGRAM_BROWSER,
+        SESSION_METHOD_PASSWORD,
+        SESSION_METHOD_REGISTRATION,
+    }
 )
 
 # BE-275: the User-Agent a session keeps, cut to this many characters.

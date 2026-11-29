@@ -61,7 +61,9 @@ _STRIPE_STUB_ROLES = frozenset({"test", "preview"})
 
 # The instance options velo declares (BE-182, protocol 5.2.3): primer.yaml
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
-OPTIONS = ("payments", "schools", "mcp", "zoom", "telegram", "llm")
+OPTIONS = (
+    "payments", "schools", "mcp", "zoom", "telegram", "llm", "login_email",
+)
 
 # The variables that exist only with an option (`when: <option>` in
 # primer.yaml). With the option off the machine passes the literal it
@@ -181,6 +183,7 @@ class Settings(BaseSettings):
     option_zoom: OptionFlag
     option_telegram: OptionFlag
     option_llm: OptionFlag
+    option_login_email: OptionFlag
 
     # -- Languages (BE-196, protocol 5.2.2) --
     # The passport's languages: the subset of the product's languages

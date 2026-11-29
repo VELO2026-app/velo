@@ -21,7 +21,7 @@ editions:
 # each reaches the backend as the flag OPTION_<NAME> below. telegram is
 # required -- velo has no sign-in without it, and the machine refuses a
 # passport with it off.
-options: [payments, schools, mcp, zoom, telegram, llm]
+options: [payments, schools, mcp, zoom, telegram, llm, login_email]
 options_required: [telegram]
 
 # The product's languages (protocol 5.2.2): every language velo can do --
@@ -134,6 +134,7 @@ env:
   OPTION_ZOOM:          { source: passport, key: options.zoom }
   OPTION_TELEGRAM:      { source: passport, key: options.telegram }
   OPTION_LLM:           { source: passport, key: options.llm }
+  OPTION_LOGIN_EMAIL:   { source: passport, key: options.login_email }
   # languages: codes joined by commas, `en,ru,uk` (BE-196)
   LANGUAGES:            { source: passport, key: languages }
   DEFAULT_LANGUAGE:     { source: passport, key: default_language }

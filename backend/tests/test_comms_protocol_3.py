@@ -731,6 +731,7 @@ class TestProfileV2:
         doc = self._doc()
         assert set(doc) == {"version", "types"}
         assert doc["version"] == 2
+        # 56 since BE-271 (account.exists / account.password_changed);
         # 54 since BE-184 (voice.transcribe, the third llm type);
         # 53 since BE-162 delivery 2 (support.ticket_assigned / _released);
         # 51 since BE-162 delivery 3 (prompt.rate_support);
@@ -743,7 +744,7 @@ class TestProfileV2:
         # (practice_created_for_master); 39 after BE-59 B1 (member_demoted);
         # 38 after BE-59 A (master_verification_required,
         # master_offer_closed); 36 before.
-        assert len(doc["types"]) == 54
+        assert len(doc["types"]) == 56
 
     def test_every_record_is_closed(self) -> None:
         """An unknown key refuses comms startup; only x-... is tolerated.
@@ -789,11 +790,23 @@ class TestProfileV2:
 
         NEHVATKA of the pair: a velo type without channels would fall to
         comms' default (in_app only) and lose telegram silently.
+
+        BE-271 brought the first types that are not [in_app, telegram]: the
+        account letters (account.*), email only -- the mailbox is the one
+        the person proved, and an account signed up by email may have no
+        Telegram. "Every velo type is [in_app, telegram]" was right until
+        then; it now holds for every velo type but those, and they are
+        held to [email] here.
         """
         types = self._doc()["types"]
+        account = {k: v for k, v in types.items() if k.startswith("account.")}
+        assert sorted(account) == ["account.exists", "account.password_changed"]
+        for key, record in account.items():
+            assert record == {"channels": ["email"]}, key
         velo = {
             k: v for k, v in types.items()
-            if not k.startswith("msg.") and v.get("channels") != ["llm"]
+            if not k.startswith(("msg.", "account."))
+            and v.get("channels") != ["llm"]
         }
         comms_own = {k: v for k, v in types.items() if k.startswith("msg.")}
         # 33 pre-BE-59, +2 A, +1 B1, +1 BE-102, +3 BE-63, +2 BE-104,

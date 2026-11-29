@@ -25,6 +25,7 @@ INSTANCE: dict[str, object] = {
     "option_zoom": True,
     "option_telegram": True,
     "option_llm": True,
+    "option_login_email": True,
     "domain_frontend": "app.example.com",
     "domain_api": "api.example.com",
     # BE-196: the passport's languages, as the machine passes them, and the

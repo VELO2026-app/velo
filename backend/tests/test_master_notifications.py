@@ -365,7 +365,12 @@ class TestProfile:
 
     def test_the_two_locales_carry_the_same_sheets(self) -> None:
         """A type translated into one locale and not the other is how a
-        Russian user gets an English notification -- or none."""
+        Russian user gets an English notification -- or none.
+
+        Compared per channel: until BE-271 every sheet was a telegram one
+        and this compared the telegram fields only; the account letters
+        (account.*) are email sheets, so the channels themselves are
+        compared first, then each channel's fields."""
         ru = yaml.safe_load(
             (_profile_dir() / "templates" / "ru.yaml").read_text()
         )
@@ -374,7 +379,12 @@ class TestProfile:
         )
         assert set(ru) == set(en)
         for key in ru:
-            assert set(ru[key]["telegram"]) == set(en[key]["telegram"]), key
+            assert set(ru[key]) == set(en[key]), key
+            for channel in ru[key]:
+                assert set(ru[key][channel]) == set(en[key][channel]), (
+                    key,
+                    channel,
+                )
 
     def test_the_three_new_types_carry_the_intended_categories(self) -> None:
         """A new type that lost its category becomes non-mutable BY

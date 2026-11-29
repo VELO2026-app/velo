@@ -204,6 +204,18 @@ system.announcement:
     body: "{body}"
     button_text: "Open VELO"
 
+# -- Account security (BE-271): email only --
+
+account.exists:
+  email:
+    subject: "You already have a VELO account"
+    body: "Someone has just tried to sign up to VELO with this address, and it already has an account.\n\nIf it was you, sign in. If you forgot the password, reset it on the sign-in screen.\n\nIf it was not you, you can ignore this letter: nothing has changed."
+
+account.password_changed:
+  email:
+    subject: "Your VELO password was changed"
+    body: "The password of your VELO account has just been changed, and every session of the account was closed.\n\nIf it was not you, reset the password now on the sign-in screen."
+
 # -- Chat baseline (pass-through; messaging engine supplies texts) --
 
 msg.participant_message:

@@ -30,6 +30,7 @@ from sqlalchemy import (
     DateTime,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy import inspect as sa_inspect
@@ -72,6 +73,10 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         CheckConstraint(
             "(email IS NULL) = (email_verified_at IS NULL)",
             name="ck_users_email_verified_pair",
+        ),
+        CheckConstraint(
+            "password_hash IS NULL OR email IS NOT NULL",
+            name="ck_users_password_needs_email",
         ),
     )
 
@@ -138,6 +143,14 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
     )
+
+    # The password (BE-271): an argon2 hash (auth/password.py), never the
+    # password. NULL = no password -- a Telegram account, or one that has
+    # an address but never set a password. ONLY BESIDE AN ADDRESS
+    # (ck_users_password_needs_email): the address is what one signs in
+    # with, so removing the address removes the password in the same
+    # UPDATE, or the schema refuses it. Never part of any response schema.
+    password_hash: Mapped[str | None] = mapped_column(Text)
 
     # -- Role --
     role: Mapped[UserRole] = mapped_column(

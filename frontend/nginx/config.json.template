@@ -9,6 +9,7 @@
     "mcp": "${OPTION_MCP}",
     "zoom": "${OPTION_ZOOM}",
     "telegram": "${OPTION_TELEGRAM}",
-    "llm": "${OPTION_LLM}"
+    "llm": "${OPTION_LLM}",
+    "login_email": "${OPTION_LOGIN_EMAIL}"
   }
 }

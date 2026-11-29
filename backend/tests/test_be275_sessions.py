@@ -139,9 +139,11 @@ async def test_a_client_is_cut_and_a_blank_one_is_none(client: AsyncClient) -> N
 
 
 async def test_an_unknown_method_opens_no_session() -> None:
+    """The unknown method was "password" until BE-271 made it a method (the
+    sign-in by password); a name no sign-in path has stands in for it."""
     user = User(id=UUID(int=_TID_MIN), telegram_id=_TID_MIN)
     with pytest.raises(ValueError, match="unknown session method"):
-        await create_session(user, method="password", user_agent=None)
+        await create_session(user, method="carrier_pigeon", user_agent=None)
     assert await get_redis().zcard(f"user_sessions:{user.id}") == 0
 
 

@@ -708,6 +708,45 @@ export interface EditMasterMethodsRequest {
   methods: string[]
 }
 
+/** POST /api/v1/auth/email/register/complete. */
+export interface EmailCodeRequest {
+  attempt: string
+  code: string
+}
+
+/** POST /api/v1/auth/email/login. */
+export interface EmailLoginRequest {
+  address: string
+  password: string
+}
+
+/** POST /api/v1/auth/email/register/start. */
+export interface EmailRegisterStartRequest {
+  address: string
+  password: string
+  first_name: string
+  language?: string | null
+  timezone?: string | null
+}
+
+/** POST /api/v1/auth/email/reset/complete: the code and the new password. */
+export interface EmailResetCompleteRequest {
+  attempt: string
+  code: string
+  password: string
+}
+
+/** POST /api/v1/auth/email/reset/start. No language: the letter goes in the account's own (email_login.reset_start). */
+export interface EmailResetStartRequest {
+  address: string
+}
+
+/** 202 of every start: the same for any address (email_login.py). */
+export interface EmailStartResponse {
+  attempt: string
+  expires_at: string
+}
+
 /** Returned when user tries to create a duplicate report. Contains the existing report + a message suggesting to edit it. */
 export interface ExistingReportResponse {
   message?: string

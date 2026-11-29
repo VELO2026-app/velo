@@ -139,7 +139,8 @@ async def _settle_band_users(
         conflict;
       - an account WITH telegram_id loses its address and its time, for
         the same reason -- the next test of the band linking that address
-        would meet it taken.
+        would meet it taken -- and its password, which cannot outlive the
+        address (ck_users_password_needs_email, BE-271).
 
     The caller deletes the rows that reference users first: of the tables
     that point at users, user_ledger, master_ledger, payments and
@@ -151,7 +152,7 @@ async def _settle_band_users(
     await session.execute(
         update(User)
         .where(band, User.email.is_not(None))
-        .values(email=None, email_verified_at=None)
+        .values(email=None, email_verified_at=None, password_hash=None)
     )
 
 
