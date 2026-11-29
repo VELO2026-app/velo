@@ -213,7 +213,7 @@ host:
 
 # Each arg reaches the command as one value, in the order listed (BE-195).
 verbs:
-  setrole:        { run: python scripts/set_role.py --yes, args: [telegram_id, role] }
+  setrole:        { run: python scripts/set_role.py --yes, args: [account, role] }
   backfill-comms: { run: python scripts/backfill_comms_sync.py }
   # The measurement BE-183 is decided on (BE-201): read only, on every role --
   # it is taken on prod. One verb per form: the machine has no optional args.

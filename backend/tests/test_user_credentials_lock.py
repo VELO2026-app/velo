@@ -538,7 +538,7 @@ async def test_revoke_against_cli_downgrade_does_not_deadlock(
     await _add_verified_profile(master_id)
 
     async def holder(s: AsyncSession) -> None:
-        user = await set_role._find_user(s, master_tid)
+        user = await set_role._find_user(s, ("telegram_id", master_tid))
         applied = await set_role.to_user(s, user, True)
         assert applied
 
@@ -584,7 +584,7 @@ async def test_set_role_find_user_takes_the_row() -> None:
     uid = await _make_user(tid, role=UserRole.USER.value, credentials={})
     factory = get_session_factory()
     async with factory() as s:
-        user = await set_role._find_user(s, tid)
+        user = await set_role._find_user(s, ("telegram_id", tid))
         assert user is not None and user.id == uid
         assert await _nowait_probe(uid, "FOR NO KEY UPDATE") == (_LOCK_NOT_AVAILABLE)
         assert await _nowait_probe(uid, "FOR KEY SHARE") is None

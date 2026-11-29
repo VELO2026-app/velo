@@ -118,6 +118,7 @@ async def list_participants(
             id=user.id,
             name=display_name(user.first_name, user.last_name),
             telegram_id=user.telegram_id,
+            email=user.email,  # BE-273
             avatar_url=user.avatar_url,
             practices_count=practices_count,
             created_at=user.created_at,

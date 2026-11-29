@@ -70,6 +70,7 @@ export interface AdminMasterActionResponse {
 export interface AdminMasterDetail {
   id: string
   telegram_id?: number | null
+  account_email?: string | null
   first_name?: string | null
   last_name?: string | null
   avatar_url?: string | null
@@ -95,6 +96,7 @@ export interface AdminMasterDetail {
 export interface AdminMasterListItem {
   id: string
   telegram_id?: number | null
+  account_email?: string | null
   first_name?: string | null
   last_name?: string | null
   avatar_url?: string | null
@@ -148,6 +150,7 @@ export interface AdminParticipant {
   id: string
   name: string
   telegram_id?: number | null
+  email?: string | null
   avatar_url?: string | null
   practices_count: number
   created_at: string

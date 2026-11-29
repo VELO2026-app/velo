@@ -1613,11 +1613,16 @@ _NO_NAME = "—"
 
 
 def _sender_name(user: User) -> str:
-    """Who wrote, for the admin signal: the name, else @username, else a dash.
+    """Who wrote, for the admin signal: the name, else @username, else the
+    confirmed address (BE-273: an account without Telegram), else a dash.
 
     Never empty -- the stored body is built on it, and comms refuses an
     empty body. Language-neutral on every rung: the signal goes to all
-    admins at once, whatever language each one reads.
+    admins at once, whatever language each one reads -- the address is the
+    person's own string, no word of either language. users.email holds a
+    confirmed address only (BE-265), so an address awaiting confirmation
+    never names anyone here. One chain for every signal that names a person
+    (the client of a ticket and the admin who took or released it).
     """
     name = " ".join(
         part.strip()
@@ -1629,6 +1634,8 @@ def _sender_name(user: User) -> str:
     username = (user.credentials or {}).get("telegram_username")
     if isinstance(username, str) and username.strip():
         return f"@{username.strip()}"
+    if user.email:
+        return user.email
     return _NO_NAME
 
 

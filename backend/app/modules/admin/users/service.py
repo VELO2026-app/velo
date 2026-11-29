@@ -275,6 +275,7 @@ async def list_masters(
         AdminMasterListItem(
             id=user.id,
             telegram_id=user.telegram_id,
+            account_email=user.email,  # BE-273
             first_name=user.first_name,
             last_name=user.last_name,
             avatar_url=user.avatar_url,
@@ -330,6 +331,7 @@ async def get_master_by_id(
     return AdminMasterDetail(
         id=user.id,
         telegram_id=user.telegram_id,
+        account_email=user.email,  # BE-273
         first_name=user.first_name,
         last_name=user.last_name,
         avatar_url=user.avatar_url,
