@@ -189,8 +189,9 @@ const displayName = computed(
 )
 const avatarUrl = computed(() => authStore.user?.avatar_url ?? undefined)
 
-// Forward-looking: email isn't captured by the backend yet (the edit screen
-// stubs it). Shown when the backend starts returning user.email; hidden now. -> Zod.
+// The account address (UserResponse.email). The edit-profile screen no longer
+// writes it (FE-281); the backend owns it as confirmed data (BE-265, BE-270).
+// Shown when the backend returns one, hidden while it is null.
 const userEmail = computed(
   () => (authStore.user as { email?: string | null } | null | undefined)?.email ?? '',
 )
