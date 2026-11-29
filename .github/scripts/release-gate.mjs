@@ -1,0 +1,413 @@
+#!/usr/bin/env node
+// =============================================================================
+// VELO CI -- the gate of a release (BE-239): .github/workflows/release.yml
+//
+// A release of velo is a tag vX.Y.Z on a commit of deploy-machine. The deploy
+// machine installs prod and preview from such tags alone and does not run the
+// product's tests there, so the tag IS the proof that the commit was checked.
+// This script holds the three questions the button asks before it makes one.
+//
+//   plan    -- the tag: v<version of the root package.json> (the one place of
+//              the product's version), X.Y.Z, not made yet, after the last
+//              vX.Y.Z tag by number (v1.10.0 is after v1.9.0), the last tag
+//              an ancestor of the commit and at least one commit since it.
+//              Writes TAG, LAST (empty for the first release) and SHA to
+//              $GITHUB_ENV.
+//   checks  -- every status docs/ci/deploy-machine-ruleset-gate.json requires
+//              is green -- the one list for the ruleset and the release. A
+//              check whose workflow runs on a push to deploy-machine must be
+//              `success` on the commit itself; a check that runs on PRs
+//              alone (labels, commit subjects, the visual verdict) has no
+//              run on a commit of the branch, so it must be `success` or
+//              `skipped` (what the ruleset accepts) on the head of the PR
+//              this commit merged. A commit no PR merged is refused. Which of
+//              the two a check is, is read from its workflow, not listed here.
+//              The latest run of a name from GitHub Actions decides; one that
+//              is still queued or running refuses at once -- no waiting.
+//   notes   -- the release notes: the `Task:` trailers of the commits since
+//              the last tag, each key once, with the subject of its first
+//              commit titled `KEY-N: ...` (else of its first commit). The
+//              first release gets one line.
+//
+// A refusal prints its reason and exits 1; nothing is made before all three
+// passed (release.yml makes the tag only after them).
+//
+// The workflow files are read line by line, as .github/scripts/ruleset-
+// checks.test.mjs reads them (two-space keys under `on:` and `jobs:`, four-
+// space keys inside them): a form this reader does not know is a refusal,
+// never a guess.
+//
+// Node stdlib only; tested by release-gate.test.mjs (run by the scope job of
+// ci.yml and by release.yml before the gate).
+// Usage: node .github/scripts/release-gate.mjs plan|checks|notes
+// =============================================================================
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+export const BRANCH = 'deploy-machine'
+export const GITHUB_ACTIONS_APP = 15368
+
+const NUMBER = '(0|[1-9][0-9]*)'
+const VERSION = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}$`)
+const RELEASE_TAG = new RegExp(`^v${NUMBER}\\.${NUMBER}\\.${NUMBER}$`)
+const TASK = /^([A-Z][A-Z0-9]*)-([0-9]+)$/
+
+/** A reason not to release: printed as is, exit 1. */
+export class Refusal extends Error {}
+
+// -- plan ---------------------------------------------------------------------
+
+/** The product's version from the text of the root package.json. */
+export function productVersion(text) {
+  let pkg
+  try {
+    pkg = JSON.parse(text)
+  } catch {
+    throw new Refusal('package.json is not JSON')
+  }
+  const version = pkg?.version
+  if (typeof version !== 'string' || !VERSION.test(version)) {
+    throw new Refusal(`package.json: version ${JSON.stringify(version)} is not X.Y.Z`)
+  }
+  return version
+}
+
+const numbers = (tag) => tag.slice(1).split('.').map(BigInt)
+
+/** Release tags by number, not by text: <0, 0, >0. */
+export function compareTags(a, b) {
+  const [x, y] = [numbers(a), numbers(b)]
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
+  return 0
+}
+
+/** The highest vX.Y.Z among the tags; other tags are not releases. */
+export function lastTag(tags) {
+  const releases = tags.filter((t) => RELEASE_TAG.test(t)).sort(compareTags)
+  return releases.at(-1) ?? null
+}
+
+/** The tag of this release and the last one before it (null: the first). */
+export function planTag(version, tags) {
+  const tag = `v${version}`
+  if (tags.includes(tag)) {
+    throw new Refusal(
+      `${tag} exists: this version is released -- raise the version in the root package.json`,
+    )
+  }
+  const last = lastTag(tags)
+  if (last && compareTags(tag, last) <= 0) {
+    throw new Refusal(`${tag} is not after the last release ${last}`)
+  }
+  return { tag, last }
+}
+
+// -- checks: which required check runs where ---------------------------------
+
+/** The lines of a top-level block (`on:` or `jobs:`), comments dropped. */
+function block(lines, key) {
+  const start = lines.findIndex((l) => l === `${key}:` || l === `'${key}':` || l === `"${key}":`)
+  if (start < 0) return null
+  const out = []
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line)) break
+    if (/^\s*#/.test(line) || !line.trim()) continue
+    out.push(line)
+  }
+  return out
+}
+
+/** Two-space children of a block: key -> [inline value?, ...own lines]. */
+function children(lines) {
+  const found = new Map()
+  let current = null
+  for (const line of lines) {
+    const key = /^ {2}(["']?)([A-Za-z0-9_-]+)\1:(.*)$/.exec(line)
+    if (key) {
+      current = [key[3].replace(/#.*/, '').trim()].filter(Boolean)
+      found.set(key[2], current)
+    } else if (current) current.push(line)
+  }
+  return found
+}
+
+/** A workflow file's triggers and jobs. */
+export function readWorkflow(file, text) {
+  const lines = text.split('\n')
+  const on = block(lines, 'on')
+  const jobs = [...children(block(lines, 'jobs') ?? [])].map(([key, body]) => {
+    const name = body.map((l) => /^ {4}name:\s*(.+?)\s*$/.exec(l)).find(Boolean)?.[1]
+    return { key, name: name?.replace(/^(["'])(.*)\1$/, '$2') }
+  })
+  return { file, on: on && children(on), jobs }
+}
+
+/** Every workflow of the repository at `root`. */
+export function workflowsAt(root) {
+  const dir = join(root, '.github', 'workflows')
+  return readdirSync(dir)
+    .filter((f) => /\.ya?ml$/.test(f))
+    .map((f) => readWorkflow(f, readFileSync(join(dir, f), 'utf8')))
+}
+
+/** The required statuses of the ruleset at `root`. */
+export function requiredAt(root) {
+  const text = readFileSync(join(root, 'docs', 'ci', 'deploy-machine-ruleset-gate.json'), 'utf8')
+  const rule = JSON.parse(text).rules.find((r) => r.type === 'required_status_checks')
+  const names = rule?.parameters?.required_status_checks?.map((c) => c.context) ?? []
+  if (!names.length)
+    throw new Refusal('the ruleset requires no status: nothing to hold a release to')
+  return names
+}
+
+/** Whether a `push:` trigger starts on every push to deploy-machine. */
+function pushesTo(file, name, push) {
+  if (push[0] && !push[0].startsWith(' '))
+    throw new Refusal(`${file}: push has an inline value this gate does not read`)
+  const keys = push.map((l) => /^ {4}([a-z_-]+):/.exec(l)?.[1]).filter(Boolean)
+  const other = keys.filter((k) => k !== 'branches')
+  if (other.length)
+    throw new Refusal(
+      `${file}: push has \`${other.join('`, `')}\`: "${name}" may not run on every commit`,
+    )
+  const line = push.find((l) => /^ {4}branches:/.test(l))
+  if (!line) return true
+  const list = /^ {4}branches:\s*\[([^\]]*)\]\s*$/.exec(line)
+  if (!list) throw new Refusal(`${file}: push branches are not an inline list`)
+  return list[1]
+    .split(',')
+    .map((b) => b.trim().replace(/^(["'])(.*)\1$/, '$2'))
+    .includes(BRANCH)
+}
+
+/**
+ * Where each required check runs: 'push' -- on every push to deploy-machine,
+ * so on the commit itself; 'pr' -- on pull requests alone. A form that says
+ * neither for sure (a `paths` filter, an inline `on:`, no such job) refuses.
+ */
+export function classify(required, workflows) {
+  const kinds = new Map()
+  for (const name of required) {
+    const hits = workflows.flatMap((w) =>
+      w.jobs.filter((j) => j.name === name).map((j) => ({ j, w })),
+    )
+    if (hits.length !== 1)
+      throw new Refusal(`"${name}": ${hits.length} jobs carry this name, one expected`)
+    const [{ w }] = hits
+    if (!w.on) throw new Refusal(`${w.file}: no \`on:\` block this gate can read`)
+    const push = w.on.get('push')
+    if (push && pushesTo(w.file, name, push)) {
+      kinds.set(name, 'push')
+      continue
+    }
+    if (!w.on.has('pull_request'))
+      throw new Refusal(`${w.file}: "${name}" runs neither on a push to ${BRANCH} nor on a PR`)
+    kinds.set(name, 'pr')
+  }
+  return kinds
+}
+
+// -- checks: the verdicts -----------------------------------------------------
+
+/** The run of `name` that decides: GitHub Actions' newest (highest id). */
+export function latestRun(runs, name) {
+  return runs
+    .filter((r) => r.name === name && r.app?.id === GITHUB_ACTIONS_APP)
+    .reduce((best, r) => (best && best.id > r.id ? best : r), null)
+}
+
+/** null when the run passes, else why not. */
+export function runProblem(run, accepted) {
+  if (!run) return 'no run'
+  if (run.status !== 'completed') return `still ${run.status}`
+  if (!accepted.includes(run.conclusion)) return run.conclusion
+  return null
+}
+
+/** The PR into deploy-machine whose merge commit is `sha`, or null. */
+export function mergedPull(pulls, sha) {
+  const hits = pulls.filter(
+    (p) => p.merged_at && p.base?.ref === BRANCH && p.merge_commit_sha === sha,
+  )
+  if (hits.length > 1) throw new Refusal(`${hits.length} PRs claim ${sha} as their merge commit`)
+  return hits[0] ?? null
+}
+
+/** Every reason the required checks do not let `sha` be released. */
+export function checkProblems({ kinds, sha, shaRuns, pull, headRuns }) {
+  const problems = []
+  for (const [name, kind] of kinds) {
+    if (kind === 'push') {
+      const why = runProblem(latestRun(shaRuns.get(name) ?? [], name), ['success'])
+      if (why) problems.push(`"${name}" on ${sha}: ${why}`)
+    } else if (!pull) {
+      problems.push(`"${name}" runs on PRs alone, and no PR into ${BRANCH} merged ${sha}`)
+    } else {
+      const why = runProblem(latestRun(headRuns.get(name) ?? [], name), ['success', 'skipped'])
+      if (why)
+        problems.push(`"${name}" on the head of PR #${pull.number} (${pull.head.sha}): ${why}`)
+    }
+  }
+  return problems
+}
+
+// -- notes ----------------------------------------------------------------------
+
+/** The output of `git log --format=<LOG_FORMAT>` as commits, newest first. */
+export const LOG_FORMAT = '%H%x1f%s%x1f%(trailers:key=Task,valueonly,separator=%x1e)%x1d'
+export function parseLog(text) {
+  return text
+    .split('\x1d')
+    .map((r) => r.replace(/^\s+/, ''))
+    .filter(Boolean)
+    .map((record) => {
+      const [sha, subject, trailers = ''] = record.split('\x1f')
+      const tasks = trailers
+        .split('\x1e')
+        .map((t) => t.trim())
+        .filter(Boolean)
+      return { sha, subject, tasks }
+    })
+}
+
+const byKey = (a, b) => {
+  const [, ta, na] = TASK.exec(a)
+  const [, tb, nb] = TASK.exec(b)
+  return ta === tb ? Number(na) - Number(nb) : ta < tb ? -1 : 1
+}
+
+/** The release notes; `commits` newest first, as git log gives them. */
+export function releaseNotes({ sha, last, commits }) {
+  if (!last) return `First release of velo, at ${sha}.\n`
+  // Oldest first: a key's line is the subject of its first commit that is
+  // titled by that key, else of its first commit at all.
+  const subjects = new Map()
+  const titled = new Set()
+  let malformed = 0
+  for (const { subject, tasks } of [...commits].reverse()) {
+    for (const task of tasks) {
+      if (!TASK.test(task)) {
+        malformed++
+        continue
+      }
+      const own = subject.startsWith(`${task}: `)
+      if (titled.has(task) || (subjects.has(task) && !own)) continue
+      subjects.set(task, own ? subject.slice(task.length + 2) : subject)
+      if (own) titled.add(task)
+    }
+  }
+  const out = [`${commits.length} commits since ${last}.`, '']
+  if (subjects.size)
+    for (const task of [...subjects.keys()].sort(byKey))
+      out.push(`- ${task}: ${subjects.get(task)}`)
+  else out.push(`No \`Task:\` trailer in these commits.`)
+  if (malformed) out.push('', `${malformed} \`Task:\` trailers not of the form KEY-N are left out.`)
+  return out.join('\n') + '\n'
+}
+
+// -- the commands ---------------------------------------------------------------
+
+const git = (...args) =>
+  execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 << 20 })
+
+function env(name) {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set`)
+  return value
+}
+
+function plan() {
+  const sha = env('GITHUB_SHA')
+  if (env('GITHUB_REF') !== `refs/heads/${BRANCH}`) {
+    throw new Refusal(`a release is run on ${BRANCH}, not on ${process.env.GITHUB_REF}`)
+  }
+  if (git('rev-parse', 'HEAD').trim() !== sha) throw new Refusal(`the checkout is not ${sha}`)
+  const version = productVersion(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  const { tag, last } = planTag(version, git('tag', '--list').split('\n').filter(Boolean))
+  if (last) {
+    try {
+      git('merge-base', '--is-ancestor', last, sha)
+    } catch {
+      throw new Refusal(`the last release ${last} is not an ancestor of ${sha}`)
+    }
+    if (Number(git('rev-list', '--count', `${last}..${sha}`).trim()) === 0) {
+      throw new Refusal(`no commit since ${last}: nothing to release`)
+    }
+  }
+  appendFileSync(env('GITHUB_ENV'), `TAG=${tag}\nLAST=${last ?? ''}\nSHA=${sha}\n`)
+  console.log(`release ${tag} at ${sha}; last release: ${last ?? 'none'}`)
+}
+
+async function api(path) {
+  const base = process.env.GITHUB_API_URL || 'https://api.github.com'
+  const response = await fetch(`${base}/repos/${env('GITHUB_REPOSITORY')}/${path}`, {
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${env('GH_TOKEN')}`,
+      'x-github-api-version': '2022-11-28',
+    },
+  })
+  if (!response.ok) throw new Error(`GET ${path}: ${response.status} ${await response.text()}`)
+  return response.json()
+}
+
+async function runsOf(sha, name) {
+  const query = new URLSearchParams({
+    check_name: name,
+    filter: 'all',
+    app_id: String(GITHUB_ACTIONS_APP),
+    per_page: '100',
+  })
+  const page = await api(`commits/${sha}/check-runs?${query}`)
+  if (page.total_count > page.check_runs.length) {
+    throw new Refusal(
+      `"${name}" on ${sha}: ${page.total_count} runs, more than one page -- not all seen`,
+    )
+  }
+  return page.check_runs
+}
+
+async function checks() {
+  const sha = env('SHA')
+  const kinds = classify(requiredAt(ROOT), workflowsAt(ROOT))
+  const names = (kind) => [...kinds].filter(([, k]) => k === kind).map(([n]) => n)
+  const shaRuns = new Map()
+  for (const name of names('push')) shaRuns.set(name, await runsOf(sha, name))
+  let pull = null
+  const headRuns = new Map()
+  if (names('pr').length) {
+    pull = mergedPull(await api(`commits/${sha}/pulls?per_page=100`), sha)
+    if (pull) for (const name of names('pr')) headRuns.set(name, await runsOf(pull.head.sha, name))
+  }
+  for (const [name, kind] of kinds)
+    console.log(`${kind === 'push' ? 'on the commit' : 'on the PR head'}: ${name}`)
+  const problems = checkProblems({ kinds, sha, shaRuns, pull, headRuns })
+  if (problems.length) throw new Refusal(`not released:\n  ${problems.join('\n  ')}`)
+  console.log(`every required check is green${pull ? ` (PR #${pull.number})` : ''}`)
+}
+
+function notes() {
+  const sha = env('SHA')
+  const last = process.env.LAST || null
+  const commits = last ? parseLog(git('log', `--format=${LOG_FORMAT}`, `${last}..${sha}`)) : []
+  process.stdout.write(releaseNotes({ sha, last, commits }))
+}
+
+const COMMANDS = { plan, checks, notes }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const command = COMMANDS[process.argv[2]]
+  if (!command) {
+    console.error(`usage: release-gate.mjs ${Object.keys(COMMANDS).join('|')}`)
+    process.exit(2)
+  }
+  try {
+    await command()
+  } catch (error) {
+    console.error(error instanceof Refusal ? error.message : error)
+    process.exit(1)
+  }
+}

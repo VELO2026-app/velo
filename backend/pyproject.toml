@@ -8,7 +8,10 @@
 
 [project]
 name = "velo-backend"
-version = "0.1.0"
+# Package metadata, not the product's version, and never raised (BE-239):
+# PEP 621 requires the field, setuptools refuses a project without it. The
+# version of velo is the root package.json alone; a release is its tag.
+version = "0.0.0"
 description = "VELO — Platform for wellness practice facilitators"
 requires-python = ">=3.12"
 

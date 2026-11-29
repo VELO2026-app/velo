@@ -302,10 +302,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 # served, and that is what type generation reads (backend/scripts/
 # dump_openapi.py, run in the app's image by the deploy machine as the
 # `openapi` command of primer.yaml, stacks.velo.types) and what CI reads.
+#
+# No `version=` (BE-239): the product's version lives in the root
+# package.json alone, and the release of a running app is PRIMER_RELEASE
+# (GET /health, the log lines). The schema's info.version is FastAPI's own
+# default, not a version of velo.
 app = FastAPI(
     title="VELO API",
     description="Platform for wellness practice facilitators",
-    version="0.1.0",
     lifespan=lifespan,
     openapi_url=None,
     docs_url=None,
@@ -462,8 +466,9 @@ app.add_middleware(RequestContextMiddleware)
 # ---------------------------------------------------------------------------
 @app.get("/")
 async def root() -> dict:
-    """Root endpoint -- API info."""
-    return {"name": "VELO API", "version": "0.1.0"}
+    """Root endpoint -- the API's name. No version (BE-239): the release of
+    a running app is the `release` of GET /health."""
+    return {"name": "VELO API"}
 
 
 # GET /health and GET /ready of protocol 9 (core/report.py).
