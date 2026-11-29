@@ -63,7 +63,7 @@
 # ordering hazard entirely (e.g. a CLI role change on a seeded user
 # that was never backfilled).
 #
-# The `user` parameter is duck-typed (id / telegram_id / credentials /
+# The `user` parameter is duck-typed (id / telegram_id / email /
 # language / timezone / is_active / snapshot_version) -- core does not import
 # app.modules.users to stay cycle-free; every caller passes the ORM
 # User.
@@ -89,7 +89,7 @@ class SyncedUser(Protocol):
 
     id: UUID
     telegram_id: int | None
-    credentials: dict[str, Any] | None
+    email: str | None
     language: str
     timezone: str
     is_active: bool
@@ -118,9 +118,9 @@ def user_snapshot(user: SyncedUser) -> dict[str, Any]:
                       recipient id -- no surrogate, arch decision);
       version      <- User.snapshot_version (database-maintained);
       telegram_id  <- User.telegram_id;
-      email        <- credentials["email"] (JSONB; velo has no email
-                      column) -- empty string means "cleared" in the
-                      velo profile-edit convention and maps to null;
+      email        <- User.email, the CONFIRMED address (BE-265): the
+                      schema keeps no unconfirmed one, so none can
+                      reach comms; NULL -> null;
       locale       <- User.language;
       timezone     <- User.timezone (IANA name);
       active       <- User.is_active.
@@ -133,7 +133,7 @@ def user_snapshot(user: SyncedUser) -> dict[str, Any]:
         "recipient_id": str(user.id),
         "version": user.snapshot_version,
         "telegram_id": user.telegram_id,
-        "email": _present((user.credentials or {}).get("email")),
+        "email": _present(user.email),
         "locale": _present(user.language),
         "timezone": _present(user.timezone),
         "active": user.is_active,

@@ -2153,6 +2153,7 @@ export interface UpdateTaxonomyItemRequest {
 export interface UserResponse {
   id: string
   telegram_id: number | null
+  email: string | null
   role: UserRole
   first_name: string | null
   last_name: string | null
@@ -2168,7 +2169,6 @@ export interface UserResponse {
   master_onboarding_completed: boolean
   phone: string | null
   bio: string | null
-  email: string | null
   birth_date: string | null
   goals: string[]
   goals_custom: string | null
@@ -2192,7 +2192,6 @@ export interface UserUpdate {
   master_onboarding_completed?: boolean | null
   phone?: string | null
   bio?: string | null
-  email?: string | null
   birth_date?: string | null
   goals?: string[] | null
   goals_custom?: string | null

@@ -22,9 +22,9 @@
 # regardless of whether that meeting was created on the first attempt or a
 # later retry.
 #
-# NO EMAIL ON VELO USERS (real gap, not hidden): User has no dedicated
-# email column -- E11 added an OPTIONAL email in the credentials JSONB via
-# a profile-edit form, so most users likely have none. Zoom's registrant
+# NO EMAIL ON MOST VELO USERS (real gap, not hidden): the account's
+# address is OPTIONAL -- users.email, set only once the person confirms
+# one (BE-265) -- so most users likely have none. Zoom's registrant
 # API requires email. _registration_email_for falls back to a
 # structurally-valid, deliberately-unusable placeholder
 # (RFC 2606 .invalid TLD) when the user has no real one. KNOWN CONSEQUENCE:
@@ -87,9 +87,8 @@ def _registration_email_for(user: User) -> str:
     docstring for why a placeholder is sometimes unavoidable. Frozen into
     ZoomRegistrant.registration_email at the call site, not re-derived
     later."""
-    real_email = (user.credentials or {}).get("email")
-    if real_email:
-        return real_email
+    if user.email:
+        return user.email
     return f"user-{user.id}@users.velo.invalid"
 
 

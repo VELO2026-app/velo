@@ -7,6 +7,8 @@
 #
 # AUTH STRATEGY:
 #   - telegram_id: indexed column for fast lookup on every login.
+#   - email: the account's CONFIRMED address (BE-265), a column: unique,
+#     looked up by. NULL = no address. See the column below.
 #   - credentials: JSONB sandbox for evolving auth data (telegram username,
 #     photo_url, etc.). No password is kept: every sign-in is through
 #     Telegram (initData in the Mini App, OpenID Connect in a browser --
@@ -22,7 +24,14 @@ import enum
 from datetime import datetime
 
 import structlog
-from sqlalchemy import BigInteger, DateTime, Integer, String
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import NoInspectionAvailable
@@ -55,6 +64,16 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     """
 
     __tablename__ = "users"
+    # Names as migration be265a1b2c3d creates them; what each holds is
+    # said at the email column below.
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_users_email"),
+        CheckConstraint("email <> ''", name="ck_users_email_not_blank"),
+        CheckConstraint(
+            "(email IS NULL) = (email_verified_at IS NULL)",
+            name="ck_users_email_verified_pair",
+        ),
+    )
 
     # -- Auth --
     # Telegram user ID -- unique, indexed, used for login lookup.
@@ -71,11 +90,11 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     #   telegram_username, telegram_photo_url, language_code
     #       -- every sign-in, auth/service.py upsert_user_on_login (merged
     #          into the stored dict, `||`);
-#   onboarding_completed, master_onboarding_completed, phone, bio, email,
-#       birth_date, goals, goals_custom -- the profile edit and the welcome
-#       onboarding answers, users/service.py update_user
-#       (_JSONB_CREDENTIAL_FIELDS); account deletion resets
-#       onboarding_completed to False;
+    #   onboarding_completed, master_onboarding_completed, phone, bio,
+    #       birth_date, goals, goals_custom -- the profile edit and the
+    #       welcome onboarding answers, users/service.py update_user
+    #       (_JSONB_CREDENTIAL_FIELDS); account deletion resets
+    #       onboarding_completed to False;
     #   role_switch.home_role -- server-written by users/service.py
     #       switch_user_role; dropped by credentials_without_admin_home
     #       (admin/users, admin/masters services).
@@ -83,6 +102,41 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         JSONB,
         default=dict,
         server_default="{}",
+    )
+
+    # The account's address (BE-265). ONLY A CONFIRMED ADDRESS IS KEPT:
+    # email and email_verified_at are both set or both NULL
+    # (ck_users_email_verified_pair) -- an unconfirmed address has no place
+    # in the schema, so nothing downstream (the comms snapshot, Zoom) can
+    # take one. NULL = the account has no address. Unique (uq_users_email),
+    # never blank (ck_users_email_not_blank).
+    #
+    # STORED AS GIVEN, NOT NORMALISED HERE. The one normalisation is comms'
+    # `subject` (form v4.4.0 §1.4: the whole address lower-cased), and the
+    # writer stores the subject comms returns. velo does not lower-case on
+    # its own, and the schema does not require lower case: comms' email
+    # channel admits non-ASCII addresses, and Postgres' lower() and
+    # Python's str.lower() part ways on some of them, so a CHECK
+    # email = lower(email) could refuse a subject comms produced.
+    # KNOWN CEILING (users.email case):
+    #   1. mechanics: uq_users_email compares the stored strings, so two
+    #      addresses that differ only in case are two different values to
+    #      the database; "no two accounts differ only in case" holds only
+    #      while every writer stores comms' lower-cased subject;
+    #   2. status: acknowledged by design;
+    #   3. task: none -- BE-265 has no writer of this column; the first one
+    #      comes with the address confirmation (BE-270), which stores the
+    #      subject;
+    #   4. trigger: a writer of users.email whose value is not the subject
+    #      comms returned, or comms' email channel admitting ASCII only;
+    #   5. fix: on ASCII only -- CHECK (email = lower(email)); otherwise the
+    #      new writer normalises with comms' own rule before it writes;
+    #   6. rejected: CHECK (email = lower(btrim(email))) and a unique index
+    #      on lower(email) -- both put Postgres' lower() in the place of
+    #      comms' rule, refusing or merging addresses comms keeps apart.
+    email: Mapped[str | None] = mapped_column(String(254))
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
     )
 
     # -- Role --
@@ -115,9 +169,10 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
 
     # -- Comms snapshot version (comms 3.0.0) --
     # WRITTEN BY THE DATABASE, NOT BY CODE: a BEFORE UPDATE trigger
-    # (migration cm21a1b2c3d4) raises it by one whenever a field of the
-    # comms identity snapshot changes -- telegram_id, language, timezone,
-    # is_active, credentials['email'] -- and pins it otherwise, so a value
+    # (migration cm21a1b2c3d4; since be265a1b2c3d it watches the email
+    # column) raises it by one whenever a field of the comms identity
+    # snapshot changes -- telegram_id, language, timezone, is_active,
+    # email -- and pins it otherwise, so a value
     # assigned here is overwritten. comms applies a snapshot only when its
     # version is higher than the stored one. The ORM value goes stale after
     # any UPDATE; core/events/sync.py re-reads it from the row together with

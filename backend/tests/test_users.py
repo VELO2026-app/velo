@@ -742,28 +742,69 @@ async def test_retired_key_does_not_disturb_the_rest_of_credentials(
 
 
 # ---------------------------------------------------------------------------
-# PATCH /api/v1/users/me — email (E11, credentials JSONB, no column)
+# PATCH /api/v1/users/me -- email is no longer accepted (BE-265)
 # ---------------------------------------------------------------------------
-async def test_update_me_set_email(client: AsyncClient) -> None:
-    """A valid email is stored and exposed on the response (E11)."""
+#
+# These five tests used to pin E11: the address as a free profile field in
+# the credentials JSONB, written by this PATCH ("" clears, a malformed one
+# is a 422). That was right while the account's address was a profile
+# field. BE-265 made it data -- the confirmed users.email column, which no
+# PATCH writes -- and removed `email` from UserUpdate whole. UserUpdate
+# has no extra="forbid", so the key is now IGNORED, not refused: a cached
+# Mini App bundle whose edit screen still sends it saves the rest of the
+# form. Each test now asserts that, on the row: nothing reaches the
+# column, nothing reaches credentials, and what was sent beside it does.
+
+
+async def _row(user_id: str):
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.modules.users.models import User
+    from tests.helpers import fresh_execute
+
+    return (
+        await fresh_execute(
+            select(User.email, User.email_verified_at, User.credentials).where(
+                User.id == UUID(user_id)
+            )
+        )
+    ).one()
+
+
+@pytest.mark.parametrize(
+    "sent",
+    ["person@example.com", "", "not-an-email", None],
+    ids=["address", "empty", "malformed", "null"],
+)
+async def test_update_me_ignores_email(client: AsyncClient, sent) -> None:
+    """Any value of `email` -- an address, "", a malformed one, null -- is
+    ignored: 200, the response reports no address, the row has none in
+    either place. The malformed one was a 422 under E11; it is no longer
+    read at all."""
     data = await login_user(client, telegram_id=89480, first_name="Mailer")
     token = data["session_token"]
 
     response = await client.patch(
         "/api/v1/users/me",
         headers=auth_headers(token),
-        json={"email": "person@example.com"},
+        json={"email": sent},
     )
-    assert response.status_code == 200
-    assert response.json()["email"] == "person@example.com"
+    assert response.status_code == 200, response.text
+    assert response.json()["email"] is None
 
-    # Persists across a fresh GET.
-    me = await client.get("/api/v1/users/me", headers=auth_headers(token))
-    assert me.json()["email"] == "person@example.com"
+    row = await _row(data["user"]["id"])
+    assert row.email is None
+    assert row.email_verified_at is None
+    assert "email" not in row.credentials
+    # The pair: the row is the logged-in person's, with its sign-in keys.
+    assert row.credentials["telegram_username"] == "testuser"
 
 
 async def test_update_me_email_default_none(client: AsyncClient) -> None:
-    """A user who never set an email reports email=None."""
+    """A user without a confirmed address reports email=None -- the key is
+    always present (UserResponse.email, the users.email column)."""
     data = await login_user(client, telegram_id=89481, first_name="NoMail")
     token = data["session_token"]
     me = await client.get("/api/v1/users/me", headers=auth_headers(token))
@@ -772,53 +813,58 @@ async def test_update_me_email_default_none(client: AsyncClient) -> None:
     assert body["email"] is None
 
 
-async def test_update_me_clear_email_with_empty_string(client: AsyncClient) -> None:
-    """Sending "" clears the email (phone/bio semantics), null leaves untouched."""
-    data = await login_user(client, telegram_id=89482, first_name="Clearer")
-    token = data["session_token"]
+async def test_update_me_reports_the_confirmed_address(
+    client: AsyncClient,
+) -> None:
+    """GET /users/me reads the users.email column. Set here directly: in
+    BE-265 no endpoint writes it yet (the confirmation comes later)."""
+    from datetime import UTC, datetime
+    from uuid import UUID
 
-    await client.patch(
-        "/api/v1/users/me",
-        headers=auth_headers(token),
-        json={"email": "temp@example.com"},
+    from sqlalchemy import update
+
+    from app.core.database import get_session_factory
+    from app.modules.users.models import User
+
+    data = await login_user(client, telegram_id=89482, first_name="Confirmed")
+    async with get_session_factory()() as s:
+        await s.execute(
+            update(User)
+            .where(User.id == UUID(data["user"]["id"]))
+            .values(email="confirmed@example.com", email_verified_at=datetime.now(UTC))
+        )
+        await s.commit()
+
+    me = await client.get(
+        "/api/v1/users/me", headers=auth_headers(data["session_token"])
     )
-    cleared = await client.patch(
-        "/api/v1/users/me",
-        headers=auth_headers(token),
-        json={"email": ""},
-    )
-    assert cleared.status_code == 200
-    assert cleared.json()["email"] == ""
+    assert me.json()["email"] == "confirmed@example.com"
 
 
-async def test_update_me_invalid_email_rejected(client: AsyncClient) -> None:
-    """A malformed email is rejected with 422."""
-    data = await login_user(client, telegram_id=89483, first_name="BadMail")
+async def test_update_me_email_beside_other_fields_saves_the_rest(
+    client: AsyncClient,
+) -> None:
+    """The cached edit screen's shape: phone, bio and email in one PATCH.
+    phone and bio are saved; the email goes nowhere."""
+    data = await login_user(client, telegram_id=89484, first_name="Combo")
     token = data["session_token"]
 
     response = await client.patch(
         "/api/v1/users/me",
         headers=auth_headers(token),
-        json={"email": "not-an-email"},
-    )
-    assert response.status_code == 422
-
-
-async def test_update_me_email_coexists_with_phone_bio(client: AsyncClient) -> None:
-    """email joins phone/bio in credentials without clobbering them."""
-    data = await login_user(client, telegram_id=89484, first_name="Combo")
-    token = data["session_token"]
-
-    await client.patch(
-        "/api/v1/users/me",
-        headers=auth_headers(token),
         json={"phone": "+7 916 000 11 22", "bio": "hi", "email": "combo@example.com"},
     )
+    assert response.status_code == 200, response.text
     me = await client.get("/api/v1/users/me", headers=auth_headers(token))
     body = me.json()
     assert body["phone"] == "+7 916 000 11 22"
     assert body["bio"] == "hi"
-    assert body["email"] == "combo@example.com"
+    assert body["email"] is None
+
+    row = await _row(data["user"]["id"])
+    assert row.email is None
+    assert "email" not in row.credentials
+    assert row.credentials["phone"] == "+7 916 000 11 22"
 
 
 # ---------------------------------------------------------------------------

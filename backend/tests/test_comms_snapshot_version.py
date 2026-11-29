@@ -8,7 +8,8 @@
 # below it.
 #
 # What is pinned:
-#   1. The TRIGGER (migration cm21a1b2c3d4): +1 on a change of any snapshot
+#   1. The TRIGGER (migration cm21a1b2c3d4, the email moved to its column by
+#      be265a1b2c3d): +1 on a change of any snapshot
 #      field, through the ORM and through ON CONFLICT DO UPDATE; nothing on
 #      a write that leaves those fields alone; a value written by code is
 #      overridden.
@@ -114,11 +115,9 @@ class TestTrigger:
             ("timezone = :v", {"v": "Europe/Berlin"}),
             ("is_active = :v", {"v": False}),
             ("telegram_id = :v", {"v": _TID_C}),
-            (
-                "credentials = credentials"
-                " || jsonb_build_object('email', CAST(:v AS text))",
-                {"v": "a@example.com"},
-            ),
+            # The address is the users.email column since BE-265 (it was
+            # credentials->'email'); a confirmed one, so with its time.
+            ("email = :v, email_verified_at = now()", {"v": "a@example.com"}),
         ],
     )
     async def test_every_snapshot_field_raises_it_once(
@@ -345,15 +344,27 @@ class TestPaths:
     async def test_a_cleared_email_is_null_and_a_new_version(
         self, client: AsyncClient, db_session: AsyncSession,
     ) -> None:
-        """PUSTOTA: "" is the velo "cleared", null on the wire."""
+        """PUSTOTA: a removed address is null on the wire, at a new version.
+
+        This went through PATCH while the address was the profile field
+        credentials['email'] (E11), cleared with "". Since BE-265 the
+        address is the confirmed users.email column, no endpoint writes it
+        yet (the confirmation comes later), and removing it is NULL, not
+        "" (ck_users_email_not_blank). So the column is written here and
+        the snapshot emitted the way a writer will: set, then removed.
+        """
         auth = await login_user(client, telegram_id=_TID_A)
         user_id = auth["user"]["id"]
-        headers = auth_headers(auth["session_token"])
-        for email in ("sync@example.com", ""):
-            resp = await client.patch(
-                ME_URL, json={"email": email}, headers=headers,
+        for email, verified in (("sync@example.com", "now()"), (None, "NULL")):
+            await _sql(
+                db_session,
+                f"UPDATE users SET email = :e, email_verified_at = {verified} "
+                "WHERE id = :id",
+                e=email, id=user_id,
             )
-            assert resp.status_code == 200, resp.text
+            user = await db_session.get(User, UUID(user_id))
+            await emit_user_upserted(db_session, user)
+            await db_session.commit()
 
         *_, set_, cleared = await _snapshots(db_session, user_id)
         assert (set_["version"], set_["email"]) == (2, "sync@example.com")
