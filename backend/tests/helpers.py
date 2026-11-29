@@ -210,6 +210,12 @@ async def login_user(
 
     Uses real PostgreSQL and Redis (runs on test VPS).
     Only patches telegram_bot_token for HMAC validation.
+
+    BE-272: with the option login_email on (ci.env), the door answers a
+    Telegram the instance does not know with 409 telegram_unknown and holds
+    it; this helper then chooses "I am new" (POST .../pending/new) -- the
+    person the suite signs in is a new one, as before. The returned dict is
+    that route's answer: the door's, plus bot_access_granted.
     """
     user_data = {"id": telegram_id, "first_name": first_name, "username": username}
     init_data = build_init_data(user_data)
@@ -218,6 +224,13 @@ async def login_user(
         response = await client.post(
             "/api/v1/auth/telegram",
             json={"init_data": init_data},
+        )
+    if response.status_code == 409 and response.json().get("error") == (
+        "telegram_unknown"
+    ):
+        response = await client.post(
+            "/api/v1/auth/telegram/pending/new",
+            json={"pending": response.json()["pending"]},
         )
 
     assert response.status_code == 200

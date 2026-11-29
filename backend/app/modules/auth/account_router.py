@@ -207,7 +207,11 @@ async def telegram_link_complete(
             "Telegram did not confirm the sign-in.", code="telegram_failed"
         ) from None
     linked = await account.link_telegram(
-        session, user, telegram_id=identity.telegram_id, username=identity.username,
+        session,
+        user,
+        telegram_id=identity.telegram_id,
+        username=identity.username,
+        first_name=identity.first_name,
     )
     await session.flush()
     return UserResponse.model_validate(linked)

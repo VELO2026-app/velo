@@ -37,6 +37,7 @@ from app.main import app
 from app.modules.ai.transcription_router import router as transcription_router
 from app.modules.auth.account_router import router as account_router
 from app.modules.auth.email_router import router as auth_email_router
+from app.modules.auth.pending_router import router as auth_pending_router
 from app.modules.masters.finance_router import router as finance_router
 from app.modules.mcp.router import router as mcp_router
 from app.modules.payments.purchase_router import purchases_user_router
@@ -52,8 +53,12 @@ from app.modules.support import translation
 from app.modules.withdrawals.router import router as withdrawals_router
 from app.modules.zoom import zoom_client
 from app.modules.zoom.models import ZoomMeeting
-from tests.helpers import auth_headers, full_cleanup_range, login_user
-from tests.helpers import switch_self_to_master
+from tests.helpers import (
+    auth_headers,
+    full_cleanup_range,
+    login_user,
+    switch_self_to_master,
+)
 from tests.settings_instance import build_settings
 
 _TID_MIN = 96000
@@ -168,7 +173,9 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
         ("/api/v1/practices/{practice_id}/zoom/sdk-join", "POST"),
     },
     # BE-271: the sign-up, sign-in and reset by email.
-    "login_email": _routes(auth_email_router, account_router),
+    "login_email": _routes(
+        auth_email_router, account_router, auth_pending_router
+    ),
 }
 
 

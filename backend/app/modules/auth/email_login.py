@@ -265,12 +265,16 @@ async def _decoy_try(token: str) -> None:
 
 
 async def _comms_start(
-    purpose: str, address: str, language: str | None
+    purpose: str,
+    address: str,
+    language: str | None,
+    extra: dict[str, Any] | None = None,
 ) -> tuple[str, datetime]:
     body: dict[str, Any] = {
         "purpose": purpose,
         "address": address,
         "client_ip": client_ip(),
+        **(extra or {}),
     }
     if language is not None:
         body["language"] = language
@@ -623,3 +627,63 @@ async def verify_complete(
     await emit_user_upserted(session, locked)
     logger.info("email_verified", user_id=str(locked.id))
     return locked
+
+
+# ---------------------------------------------------------------------------
+# An address that proves a held Telegram's account (BE-272)
+# ---------------------------------------------------------------------------
+#
+# A Telegram the instance does not know is held under a token
+# (auth/telegram_pending.py); "I have an account by email" sends comms'
+# `link` code to the address. The code goes only to an ACTIVE account's
+# address; any other address gets a decoy -- the same 202, wrong codes down
+# to exhausted (module header). An account that already has ANOTHER
+# Telegram gets a real code: that it is taken is said only after the code
+# (telegram_pending.link_complete).
+
+KIND_LINK = "link"
+
+
+async def link_start(
+    session: AsyncSession,
+    *,
+    address: str,
+    pending: str,
+    link_label: str,
+    link_key: str,
+    language: str | None,
+) -> Started:
+    """Begin proving that the held Telegram (`pending`) is the account of
+    `address`. The caller checked the address and counted the start."""
+    owner = await _account_of(session, address)
+    if owner is None or not owner.is_active:
+        logger.info("email_link_decoy")
+        return await _decoy(KIND_LINK)
+    attempt, expires_at = await _comms_start(
+        "link",
+        address,
+        language,
+        {"link_label": link_label, "link_key": link_key},
+    )
+    return await _save_flow(
+        {
+            "kind": KIND_LINK,
+            "decoy": False,
+            "attempt": attempt,
+            "address": address,
+            "pending": pending,
+        },
+        expires_at,
+    )
+
+
+async def link_complete(*, token: str, code: str) -> tuple[str, str]:
+    """The code proved the mailbox: (the subject, the held Telegram's
+    token). Writes nothing -- telegram_pending.link_complete does."""
+    flow = await _load_flow(token, KIND_LINK)
+    if flow["decoy"]:
+        await _decoy_try(token)
+    answer = await _comms_complete(token, flow["attempt"], code)
+    _proved(answer, flow, "link")
+    await _drop_flow(token)
+    return answer["subject"], flow["pending"]

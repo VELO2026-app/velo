@@ -230,6 +230,11 @@ account.password_changed:
     subject: "Пароль VELO изменён"
     body: "Пароль вашей учётной записи VELO только что изменён, все её сеансы закрыты.\n\nЕсли это были не вы, сбросьте пароль на экране входа прямо сейчас."
 
+account.telegram_linked:
+  email:
+    subject: "К учётной записи VELO привязан Telegram"
+    body: "К вашей учётной записи VELO только что привязан {telegram_label}, теперь через него можно входить.\n\nЕсли это были не вы, войдите, отвяжите этот Telegram в профиле и смените пароль."
+
 # -- Chat baseline (pass-through; messaging engine supplies texts) --
 
 msg.participant_message:

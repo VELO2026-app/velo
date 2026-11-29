@@ -235,6 +235,12 @@ types:
   account.password_changed:
     channels: [email]
 
+  # A Telegram was linked to the account -- from the profile (BE-270) or
+  # from the choice after an unknown Telegram (BE-272). A stolen session
+  # that linked a stranger's Telegram shows to the address's owner.
+  account.telegram_linked:
+    channels: [email]
+
   # -- Support: NO category on purpose (owner ruling 2026-08-14, T-38 support
   #    build, PROMPT №710; kept by BE-172). Emitted on EVERY message a user
   #    sends to support -- the form and the conversation alike, claimed

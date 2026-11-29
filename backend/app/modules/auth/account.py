@@ -48,6 +48,9 @@ from app.modules.users.service import lock_user_row
 
 logger = structlog.get_logger()
 
+# BE-272: the letter of every Telegram linked to an account.
+NOTIFY_TELEGRAM_LINKED = "account.telegram_linked"
+
 # Tries of the current password per account (the change asks for it, and a
 # stolen session must not make it a free oracle).
 CHANGE_WINDOW_SECONDS = 15 * 60
@@ -185,8 +188,22 @@ async def remove_email(session: AsyncSession, user: User) -> User:
 # ---------------------------------------------------------------------------
 
 
+def telegram_label(username: str | None, first_name: str | None) -> str:
+    """How a letter names a Telegram (BE-272): "Telegram @anna", or the
+    name when there is no username; at most 200 characters (comms'
+    link_label bound)."""
+    if username:
+        return f"Telegram @{username}"[:200]
+    return f"Telegram {first_name or ''}".strip()[:200]
+
+
 async def link_telegram(
-    session: AsyncSession, user: User, *, telegram_id: int, username: str | None
+    session: AsyncSession,
+    user: User,
+    *,
+    telegram_id: int,
+    username: str | None,
+    first_name: str | None,
 ) -> User:
     """Telegram, proved by its sign-in (OIDC), becomes a way into this
     account. A Telegram that is already another account's is refused --
@@ -215,6 +232,19 @@ async def link_telegram(
             raise _telegram_taken() from None
         raise
     await emit_user_upserted(session, locked)
+    # BE-272: the address's owner sees every Telegram linked to the
+    # account -- a stolen session that linked a stranger's Telegram shows.
+    label = telegram_label(username, first_name)
+    await emit_notification(
+        session,
+        idempotency_key=f"telegram-linked:{locked.id}:{uuid4().hex}",
+        type=NOTIFY_TELEGRAM_LINKED,
+        target_type="user",
+        target_value=str(locked.id),
+        title="Telegram was linked to your account",
+        body=f"{label} can now sign in to your account.",
+        action_data={"telegram_label": label},
+    )
     logger.info("telegram_linked", user_id=str(locked.id))
     return locked
 

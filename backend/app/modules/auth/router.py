@@ -30,7 +30,12 @@ from app.core.exceptions import (
     VeloError,
 )
 from app.core.middleware import client_ip
-from app.modules.auth import browser_login, signature_stats, telegram_oidc
+from app.modules.auth import (
+    browser_login,
+    signature_stats,
+    telegram_oidc,
+    telegram_pending,
+)
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.schemas import (
     AuthResponse,
@@ -125,7 +130,15 @@ async def auth_telegram(
         logger.warning("telegram_auth_rate_limited")
         raise TooManyRequestsError(str(e)) from e
 
-    # Step 3: Create or update user.
+    # Step 3: Create or update user. BE-272: with login_email on, a Telegram
+    # the instance does not know makes no account here -- it is held, and
+    # the person chooses (telegram_pending.py). Off, or known: as before.
+    await telegram_pending.hold_unknown(
+        session,
+        telegram_user=telegram_user,
+        door=telegram_pending.DOOR_MINI_APP,
+        has_signature=init_data.has_signature,
+    )
     user = await upsert_user_on_login(telegram_user, session)
 
     # Step 3a: a deactivated account gets no session. Before this check a
@@ -291,19 +304,25 @@ async def browser_login_complete(
     # untrusted: only the instance's language for it goes in
     # (settings.language_of, BE-196), and the upsert applies the language
     # column on INSERT only.
-    user = await upsert_user_on_login(
-        {
-            "id": identity.telegram_id,
-            "first_name": identity.first_name,
-            "last_name": identity.last_name,
-            "username": identity.username,
-            "photo_url": identity.photo_url,
-            "language_code": (
-                settings.language_of(body.language) if body.language else None
-            ),
-        },
+    telegram_user = {
+        "id": identity.telegram_id,
+        "first_name": identity.first_name,
+        "last_name": identity.last_name,
+        "username": identity.username,
+        "photo_url": identity.photo_url,
+        "language_code": (
+            settings.language_of(body.language) if body.language else None
+        ),
+    }
+    # BE-272: as in auth_telegram -- an unknown Telegram is held, not made
+    # an account, while login_email is on.
+    await telegram_pending.hold_unknown(
         session,
+        telegram_user=telegram_user,
+        door=telegram_pending.DOOR_BROWSER,
+        bot_access_granted=identity.bot_access_granted,
     )
+    user = await upsert_user_on_login(telegram_user, session)
     if not user.is_active:
         # Refused BEFORE a session exists. The upsert above is undone by
         # get_db_session, which rolls the request's transaction back when the

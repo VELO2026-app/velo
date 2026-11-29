@@ -2130,6 +2130,17 @@ export interface TelegramLinkCompleteRequest {
   mark: string
 }
 
+/** POST /api/v1/auth/telegram/pending/link/start. */
+export interface TelegramPendingLinkStartRequest {
+  pending: string
+  address: string
+}
+
+/** POST /api/v1/auth/telegram/pending/new -- the token of the held Telegram, from the door's 409 telegram_unknown. */
+export interface TelegramPendingRequest {
+  pending: string
+}
+
 export interface TicketIn {
   topic: 'payment' | 'complaint_master' | 'practice' | 'withdrawal' | 'practices' | 'add_direction' | 'complaint_user' | 'technical' | 'other'
   body: string

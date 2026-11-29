@@ -198,3 +198,21 @@ class TelegramLinkCompleteRequest(BaseModel):
     code: str = Field(..., min_length=1, max_length=512)
     state: str = Field(..., min_length=1, max_length=256)
     mark: Mark
+
+
+# ---------------------------------------------------------------------------
+# A Telegram the instance does not know (BE-272)
+# ---------------------------------------------------------------------------
+
+
+class TelegramPendingRequest(BaseModel):
+    """POST /api/v1/auth/telegram/pending/new -- the token of the held
+    Telegram, from the door's 409 telegram_unknown."""
+
+    pending: str = Field(min_length=1, max_length=200)
+
+
+class TelegramPendingLinkStartRequest(TelegramPendingRequest):
+    """POST /api/v1/auth/telegram/pending/link/start."""
+
+    address: str = Field(min_length=1, max_length=320)

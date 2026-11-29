@@ -216,6 +216,11 @@ account.password_changed:
     subject: "Your VELO password was changed"
     body: "The password of your VELO account has just been changed, and every session of the account was closed.\n\nIf it was not you, reset the password now on the sign-in screen."
 
+account.telegram_linked:
+  email:
+    subject: "Telegram was linked to your VELO account"
+    body: "{telegram_label} has just been linked to your VELO account and can now sign in to it.\n\nIf it was not you, sign in, remove this Telegram in your profile and change your password."
+
 # -- Chat baseline (pass-through; messaging engine supplies texts) --
 
 msg.participant_message:
