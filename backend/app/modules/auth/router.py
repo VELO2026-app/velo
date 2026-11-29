@@ -250,6 +250,13 @@ async def browser_login_complete(
         raise BadRequestError(
             "The sign-in link has expired. Start again.", code="login_expired"
         )
+    if browser_login.link_user_id(started) is not None:
+        # BE-270: a state started to LINK Telegram to an account is not a
+        # sign-in -- it would sign the browser into the Telegram's own
+        # account instead. Taken now, so it is spent.
+        raise BadRequestError(
+            "The sign-in link has expired. Start again.", code="login_expired"
+        )
     if not browser_login.mark_matches(started, body.mark):
         logger.warning("browser_login_foreign_return")
         raise BadRequestError(

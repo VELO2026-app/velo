@@ -552,3 +552,74 @@ async def reset_complete(
     closed = await delete_sessions_except(user.id, None)
     logger.info("email_reset_completed", user_id=str(user.id), sessions=closed)
     return user.id
+
+
+# ---------------------------------------------------------------------------
+# An address for a signed-in account (BE-270): add one, or change it
+# ---------------------------------------------------------------------------
+#
+# No decoy here: the person is signed in, and the code goes to the mailbox
+# they typed. An address another account holds is refused AFTER the code
+# (email_taken): the mailbox is proved by then, so saying so tells its owner
+# nothing new, and nothing about the other account is said.
+#
+# A CHANGE of the address writes the new one in place of the old; the
+# password stays (it belongs to the account, and there is an address
+# beside it). The letter to the old address (account.email_changed) needs
+# comms v4.4's address target and comes with BE-268.
+
+KIND_VERIFY = "verify"
+
+
+async def verify_start(user: User, *, address: str) -> Started:
+    """Send a code to `address` for the signed-in `user`. The caller
+    checked the address (check_address) and counted the start
+    (limit_start)."""
+    attempt, expires_at = await _comms_start(
+        "verify", address, settings.language_of(user.language),
+    )
+    return await _save_flow(
+        {
+            "kind": KIND_VERIFY,
+            "decoy": False,
+            "attempt": attempt,
+            "address": address,
+            "user_id": str(user.id),
+        },
+        expires_at,
+    )
+
+
+async def verify_complete(
+    session: AsyncSession, user: User, *, token: str, code: str
+) -> User:
+    """The code proved the mailbox: the address becomes the account's, under
+    the users row lock (users/service.py, ROW LOCK ON users), and the
+    snapshot goes to comms in the same transaction.
+
+    A flow started by another account is unknown to this one (login_expired):
+    a token is not a capability to hand an address to someone else.
+    """
+    flow = await _load_flow(token, KIND_VERIFY)
+    if flow["user_id"] != str(user.id):
+        raise _expired()
+    answer = await _comms_complete(token, flow["attempt"], code)
+    verified_at = _proved(answer, flow, "verify")
+    await _drop_flow(token)
+
+    locked = await lock_user_row(session, user.id)
+    if locked is None:
+        raise _expired()
+    try:
+        async with session.begin_nested():
+            locked.email = answer["subject"]
+            locked.email_verified_at = verified_at
+    except IntegrityError as exc:
+        if "uq_users_email" in str(exc.orig):
+            raise ConflictError(
+                "This address already has an account.", code="email_taken",
+            ) from None
+        raise
+    await emit_user_upserted(session, locked)
+    logger.info("email_verified", user_id=str(locked.id))
+    return locked

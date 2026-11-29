@@ -159,3 +159,42 @@ class EmailResetCompleteRequest(EmailCodeRequest):
     password."""
 
     password: str = Field(max_length=_PASSWORD_BODY_MAX)
+
+
+# ---------------------------------------------------------------------------
+# The ways into the signed-in account (BE-270)
+# ---------------------------------------------------------------------------
+
+
+class EmailAddressRequest(BaseModel):
+    """POST /api/v1/users/me/email/start -- the address to confirm."""
+
+    address: str = Field(min_length=1, max_length=320)
+
+
+class PasswordSetRequest(BaseModel):
+    """PUT /api/v1/users/me/password -- the first password."""
+
+    password: str = Field(max_length=_PASSWORD_BODY_MAX)
+
+
+class PasswordChangeRequest(BaseModel):
+    """POST /api/v1/users/me/password/change."""
+
+    current: str = Field(max_length=_PASSWORD_BODY_MAX)
+    new: str = Field(max_length=_PASSWORD_BODY_MAX)
+
+
+class PasswordChangedResponse(BaseModel):
+    """How many other sessions the change closed."""
+
+    closed: int
+
+
+class TelegramLinkCompleteRequest(BaseModel):
+    """POST /api/v1/users/me/telegram/complete -- what Telegram put on the
+    return address, and the browser's mark (browser_login.py)."""
+
+    code: str = Field(..., min_length=1, max_length=512)
+    state: str = Field(..., min_length=1, max_length=256)
+    mark: Mark

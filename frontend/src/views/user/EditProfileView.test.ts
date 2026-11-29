@@ -145,6 +145,7 @@ function user(overrides: Partial<UserResponse> = {}): UserResponse {
     phone: null,
     bio: 'Люблю практики',
     email: 'anya@example.com',
+    has_password: false,
     role_switch: null,
     birth_date: null,
     goals: [],

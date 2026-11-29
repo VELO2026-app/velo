@@ -711,6 +711,11 @@ export interface EditMasterMethodsRequest {
   methods: string[]
 }
 
+/** POST /api/v1/users/me/email/start -- the address to confirm. */
+export interface EmailAddressRequest {
+  address: string
+}
+
 /** POST /api/v1/auth/email/register/complete. */
 export interface EmailCodeRequest {
   attempt: string
@@ -1341,6 +1346,22 @@ export interface PaginatedWithdrawalsResponse {
   total: number
   limit: number
   offset: number
+}
+
+/** POST /api/v1/users/me/password/change. */
+export interface PasswordChangeRequest {
+  current: string
+  new: string
+}
+
+/** How many other sessions the change closed. */
+export interface PasswordChangedResponse {
+  closed: number
+}
+
+/** PUT /api/v1/users/me/password -- the first password. */
+export interface PasswordSetRequest {
+  password: string
 }
 
 /** Payout details stored in MasterProfile.data.payout. CR-01: renamed from PayoutDetailsResponse -- this is an embedded object, not a top-level response. Name now matches frontend usage. */
@@ -2102,6 +2123,13 @@ export interface TelegramAuthRequest {
   init_data: string
 }
 
+/** POST /api/v1/users/me/telegram/complete -- what Telegram put on the return address, and the browser's mark (browser_login.py). */
+export interface TelegramLinkCompleteRequest {
+  code: string
+  state: string
+  mark: string
+}
+
 export interface TicketIn {
   topic: 'payment' | 'complaint_master' | 'practice' | 'withdrawal' | 'practices' | 'add_direction' | 'complaint_user' | 'technical' | 'other'
   body: string
@@ -2222,6 +2250,7 @@ export interface UserResponse {
   created_at: string
   last_login_at: string | null
   master_application?: MasterApplicationInfo | null
+  has_password: boolean
   onboarding_completed: boolean
   master_onboarding_completed: boolean
   phone: string | null

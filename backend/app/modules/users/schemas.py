@@ -225,6 +225,28 @@ class UserResponse(BaseModel):
         exclude=True,
     )
 
+    # BE-270: whether the account has a password -- the screens ask "set"
+    # or "change" by it. Filled from the ORM's password_hash and turned into
+    # a bool AT ONCE (the validator below), so the hash never sits in a
+    # response model, not even excluded. Excluded from output; has_password
+    # below is what is sent.
+    password_set_in: bool = Field(
+        default=False,
+        validation_alias="password_hash",
+        exclude=True,
+    )
+
+    @field_validator("password_set_in", mode="before")
+    @classmethod
+    def _password_set(cls, value: object) -> bool:
+        return value is not None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def has_password(self) -> bool:
+        """Whether the account has a password (BE-270)."""
+        return self.password_set_in
+
     # Input-only carrier for "this account has a VERIFIED MasterProfile". NOT
     # read from the ORM (no validation_alias) -- the GET /users/me router sets
     # it explicitly after model_validate, because deciding it requires a

@@ -155,6 +155,12 @@ class FakeComms:
 
 @pytest.fixture
 def fake_comms(monkeypatch: pytest.MonkeyPatch) -> FakeComms:
+    return install_fake_comms(monkeypatch)
+
+
+def install_fake_comms(monkeypatch: pytest.MonkeyPatch) -> FakeComms:
+    """Put a FakeComms behind comms_login_request for the test (BE-270's
+    tests use it too)."""
     fake = FakeComms()
 
     def client(**kw):

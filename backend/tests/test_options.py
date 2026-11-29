@@ -35,6 +35,7 @@ from app.core.config import OPTIONS, settings
 from app.core.options import require_option
 from app.main import app
 from app.modules.ai.transcription_router import router as transcription_router
+from app.modules.auth.account_router import router as account_router
 from app.modules.auth.email_router import router as auth_email_router
 from app.modules.masters.finance_router import router as finance_router
 from app.modules.mcp.router import router as mcp_router
@@ -167,7 +168,7 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
         ("/api/v1/practices/{practice_id}/zoom/sdk-join", "POST"),
     },
     # BE-271: the sign-up, sign-in and reset by email.
-    "login_email": _routes(auth_email_router),
+    "login_email": _routes(auth_email_router, account_router),
 }
 
 

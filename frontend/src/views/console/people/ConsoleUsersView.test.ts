@@ -46,6 +46,7 @@ function user(overrides: Partial<UserResponse> = {}): UserResponse {
     phone: null,
     bio: null,
     email: null,
+    has_password: false,
     birth_date: null,
     goals: [],
     goals_custom: null,

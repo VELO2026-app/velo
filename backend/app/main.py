@@ -32,6 +32,7 @@ from app.core.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.core.report import Report
 from app.core.redis import close_redis, init_redis
 from app.modules.admin.router import router as admin_router
+from app.modules.auth.account_router import router as account_router
 from app.modules.auth.email_router import router as auth_email_router
 from app.modules.auth.router import router as auth_router
 from app.modules.masters.router import router as masters_router
@@ -324,6 +325,7 @@ app = FastAPI(
 
 app.include_router(auth_router)
 app.include_router(auth_email_router)         # BE-271
+app.include_router(account_router)            # BE-270
 app.include_router(users_router)
 app.include_router(masters_router)
 app.include_router(masters_finance_router)        # E2
