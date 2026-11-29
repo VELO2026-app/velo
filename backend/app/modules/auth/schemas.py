@@ -9,6 +9,7 @@
 # Imported here for AuthResponse backward compatibility.
 # =============================================================================
 
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, Field
@@ -78,3 +79,23 @@ class BrowserLoginResponse(AuthResponse):
     to write to the person (telegram_oidc.py, THE BOT'S RIGHT TO WRITE)."""
 
     bot_access_granted: bool
+
+
+class SessionItem(BaseModel):
+    """GET /api/v1/auth/sessions -- one of the person's live sessions
+    (BE-275). `id` names it for DELETE /auth/sessions/{id}; the token is
+    never shown. `method` and `client` are null for a session opened before
+    BE-275 (auth/service.py, SESSION FORMAT IN REDIS)."""
+
+    id: str
+    method: str | None
+    client: str | None
+    created_at: datetime
+    last_seen_at: datetime
+    current: bool
+
+
+class SessionsClosedResponse(BaseModel):
+    """POST /api/v1/auth/sessions/close-others -- how many were closed."""
+
+    closed: int

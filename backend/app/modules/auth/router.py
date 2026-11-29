@@ -25,6 +25,7 @@ from app.core.database import get_db_session
 from app.core.exceptions import (
     BadRequestError,
     ForbiddenError,
+    NotFoundError,
     TooManyRequestsError,
     VeloError,
 )
@@ -37,15 +38,23 @@ from app.modules.auth.schemas import (
     BrowserLoginResponse,
     BrowserLoginStartRequest,
     BrowserLoginStartResponse,
+    SessionItem,
+    SessionsClosedResponse,
     TelegramAuthRequest,
 )
 from app.modules.auth.service import (
+    SESSION_METHOD_TELEGRAM_BROWSER,
+    SESSION_METHOD_TELEGRAM_MINI_APP,
     TelegramValidationError,
     check_auth_rate_limit,
     check_source_rate_limit,
     create_session,
     delete_all_sessions,
     delete_session,
+    delete_session_by_id,
+    delete_sessions_except,
+    list_sessions,
+    session_id,
     upsert_user_on_login,
     validate_telegram_init_data,
 )
@@ -59,6 +68,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 @router.post("/telegram", response_model=AuthResponse)
 async def auth_telegram(
     body: TelegramAuthRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
 ) -> AuthResponse:
     """Authenticate via Telegram WebApp.
@@ -147,7 +157,11 @@ async def auth_telegram(
     await signature_stats.record(session, user.id, init_data.has_signature)
 
     # Step 5: Create session in Redis.
-    token = await create_session(user)
+    token = await create_session(
+        user,
+        method=SESSION_METHOD_TELEGRAM_MINI_APP,
+        user_agent=request.headers.get("User-Agent"),
+    )
 
     return AuthResponse(
         user=user,  # type: ignore[arg-type]  # from_attributes handles ORM
@@ -209,6 +223,7 @@ async def browser_login_start(
 @router.post("/telegram/browser/complete", response_model=BrowserLoginResponse)
 async def browser_login_complete(
     body: BrowserLoginCompleteRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
 ) -> BrowserLoginResponse:
     """Finish a browser sign-in: Telegram's code -> the same account as in
@@ -291,7 +306,11 @@ async def browser_login_complete(
 
     await session.flush()
     try:
-        token = await create_session(user)
+        token = await create_session(
+            user,
+            method=SESSION_METHOD_TELEGRAM_BROWSER,
+            user_agent=request.headers.get("User-Agent"),
+        )
     except RedisError:
         # Raised inside the endpoint: get_db_session rolls the upsert back.
         raise _unavailable() from None
@@ -338,3 +357,63 @@ async def logout_all(
         user_id=str(user.id),
         sessions_invalidated=count,
     )
+
+
+# ---------------------------------------------------------------------------
+# The person's sessions (BE-275)
+# ---------------------------------------------------------------------------
+#
+# A session is named by its public id (service.session_id), never by its
+# token. The current session is the one whose token is in this request's
+# Authorization header -- the same reading /logout makes.
+
+
+def _current_token(request: Request) -> str:
+    """The token of the request being served. get_current_user has already
+    accepted it, so the header is there and well-formed."""
+    return request.headers["Authorization"][len("Bearer "):]
+
+
+@router.get("/sessions", response_model=list[SessionItem])
+async def sessions_list(
+    request: Request,
+    user: User = Depends(get_current_user),
+) -> list[SessionItem]:
+    """The person's live sessions, the most recently used first; the one
+    this request came with is marked `current`."""
+    current = _current_token(request)
+    return [
+        SessionItem(
+            id=session_id(token),
+            method=data.get("method"),
+            client=data.get("client"),
+            created_at=data["created_at"],
+            last_seen_at=data.get("last_seen_at") or data["created_at"],
+            current=token == current,
+        )
+        for token, data in await list_sessions(user.id)
+    ]
+
+
+@router.delete("/sessions/{public_id}", status_code=204)
+async def sessions_close_one(
+    public_id: str,
+    user: User = Depends(get_current_user),
+) -> None:
+    """Close one of the person's sessions -- the current one too, which is
+    then a logout. An id that is not one of the person's live sessions is
+    404, whoever it belongs to."""
+    if not await delete_session_by_id(user.id, public_id):
+        raise NotFoundError("Session not found", code="session_not_found")
+    logger.info("session_closed_by_owner", user_id=str(user.id))
+
+
+@router.post("/sessions/close-others", response_model=SessionsClosedResponse)
+async def sessions_close_others(
+    request: Request,
+    user: User = Depends(get_current_user),
+) -> SessionsClosedResponse:
+    """Close every session of the person except the one this request
+    came with."""
+    closed = await delete_sessions_except(user.id, _current_token(request))
+    return SessionsClosedResponse(closed=closed)

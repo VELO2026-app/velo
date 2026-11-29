@@ -1942,6 +1942,21 @@ export interface SeriesPoint {
   value: number
 }
 
+/** GET /api/v1/auth/sessions -- one of the person's live sessions (BE-275). `id` names it for DELETE /auth/sessions/{id}; the token is never shown. `method` and `client` are null for a session opened before BE-275 (auth/service.py, SESSION FORMAT IN REDIS). */
+export interface SessionItem {
+  id: string
+  method: string | null
+  client: string | null
+  created_at: string
+  last_seen_at: string
+  current: boolean
+}
+
+/** POST /api/v1/auth/sessions/close-others -- how many were closed. */
+export interface SessionsClosedResponse {
+  closed: number
+}
+
 /** PATCH /admin/masters/{user_id}/can-create-schools -- request body. GT-15. ONE toggle rather than a grant endpoint and a revoke endpoint: the thing being set is a single boolean, and a pair of verbs would make "grant twice" and "revoke what was never granted" two separate questions to answer instead of one idempotent write. Not routed through a second verification: verify_master goes through _load_pending_profile, which answers 409 on anything that is not pending -- so an already-verified master could never be reached that way, which is precisely the master this endpoint exists for. */
 export interface SetMasterSchoolRightRequest {
   can_create_schools: boolean

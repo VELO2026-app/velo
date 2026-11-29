@@ -493,3 +493,23 @@ async def test_redis_down_on_complete_is_503_and_telegram_is_not_asked(
     assert resp.status_code == 503
     assert resp.json()["error"] == "service_unavailable"
     assert telegram.requests == []
+
+
+async def test_the_session_is_named_a_browser_sign_in(
+    client: AsyncClient, telegram: FakeTelegram
+) -> None:
+    """BE-275: the person's list of sessions tells a browser sign-in from a
+    Mini App one."""
+    from app.modules.auth.service import SESSION_METHOD_TELEGRAM_BROWSER
+
+    started = await _start(client)
+    resp = await _complete(client, started["state"], 74148)
+    assert resp.status_code == 200, resp.text
+    token = resp.json()["session_token"]
+
+    items = (
+        await client.get("/api/v1/auth/sessions", headers=auth_headers(token))
+    ).json()
+    (item,) = items
+    assert item["method"] == SESSION_METHOD_TELEGRAM_BROWSER
+    assert item["current"] is True
