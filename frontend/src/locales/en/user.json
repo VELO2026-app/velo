@@ -242,7 +242,6 @@
           "user": "User"
         },
         "bioMax": "No more than 2000 characters",
-        "emailInvalid": "Enter a valid e-mail",
         "optionUnavailable": "The option is temporarily unavailable",
         "validationSummary": "Check the entered fields",
         "title": "Edit profile",

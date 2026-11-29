@@ -7,10 +7,9 @@
   FIELDS:
     - Name      -> first_name (real column; last_name left as-is, per the
                   master-name convention _master_full_name = first + last).
-    - E-mail    -> captured and validated here (E11; Telegram provides
-                  none): soft client check (the backend also 422s), sent
-                  only when changed, "" clears it.
-    - Phone     -> credentials JSONB "phone". Soft, international validation
+    - E-mail    -> NOT edited here (FE-281): the account address is data the
+                  backend confirms (BE-265); the profile PATCH no longer takes it.
+    - Phone    -> credentials JSONB "phone". Soft, international validation
                   (digits/space/+()-, >=5 digits). Empty string clears it.
     - About     -> credentials JSONB "bio", max 2000 chars. Empty clears.
     - Change photo -> stub toast (no upload infra; avatar comes from Telegram).
@@ -63,21 +62,8 @@
         @focus="onFieldFocus"
       />
 
-      <!-- E-mail (E11: captured here — Telegram provides none) -->
-      <VInput
-        v-model="form.email"
-        label="E-mail"
-        type="email"
-        kind="email"
-        placeholder="you@example.com"
-        :aria-invalid="!!emailError || undefined"
-        :aria-describedby="emailError ? 'err-email' : undefined"
-        @focus="onFieldFocus"
-      />
-      <VFieldError id="err-email" :message="emailError" />
-
       <!-- Practice methods (master): flat set + admin-approved change-request (M3).
-           Order (L2): below name/surname/e-mail, above languages/about. -->
+           Order (L2): below name/surname, above languages/about. -->
       <!-- The master profile could not be read: empty methods and languages would
            look real and be editable, and "Save languages" would overwrite the
            real ones (FE-242) -- an error with Retry instead. -->
@@ -253,7 +239,6 @@ import { computed, reactive, ref, onMounted, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import {
-  VFieldError,
   VInput,
   VTextarea,
   VButton,
@@ -427,12 +412,10 @@ const displayName = computed(() => {
 
 // Editable form, initialised from the current profile. Phone + bio restored to
 // match the «2 Edit Profile» design (the 2026-06-04 trim was unintended).
-// email (E11) is captured here — Telegram provides none.
 const form = reactive({
   firstName: user.value?.first_name ?? '',
   lastName: user.value?.last_name ?? '',
   bio: user.value?.bio ?? '',
-  email: user.value?.email ?? '',
 })
 
 // -- Validation (mirrors backend soft rules) --------------------------------
@@ -440,14 +423,7 @@ const bioError = computed((): string =>
   form.bio.length > 2000 ? t('user.screens.editProfile.bioMax') : '',
 )
 
-// Soft email check (backend also 422s). Empty is allowed (clears the field).
-const emailError = computed((): string => {
-  const v = form.email.trim()
-  if (v === '') return ''
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? '' : t('user.screens.editProfile.emailInvalid')
-})
-
-const hasErrors = computed(() => !!bioError.value || !!emailError.value)
+const hasErrors = computed(() => !!bioError.value)
 
 // -- Actions ----------------------------------------------------------------
 function onChangePhoto(): void {
@@ -478,11 +454,6 @@ async function onSave(): Promise<void> {
   const nextBio = form.bio.trimEnd()
   if (nextBio !== (user.value?.bio ?? '')) {
     body.bio = nextBio
-  }
-  // email (E11): send "" to clear (phone/bio semantics); only when changed.
-  const nextEmail = form.email.trim()
-  if (nextEmail !== (user.value?.email ?? '')) {
-    body.email = nextEmail
   }
 
   if (Object.keys(body).length === 0) {
@@ -632,9 +603,6 @@ function onConfirmDelete(): void {
   color: var(--velo-error);
   line-height: 1.4;
 }
-
-/* Inline field error (e-mail): VFieldError row (owner TZ 2026-11-01) —
-   0px while closed, replacing the negative-margin <p> hack. */
 
 /* Submit button sits under the note with a little breathing room. */
 .edit-profile__methods :deep(.v-btn) {
