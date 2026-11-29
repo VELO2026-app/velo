@@ -2826,7 +2826,7 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
 | ID | Среда | Файл | Проблема | Решение | Статус |
 |----|-------|------|----------|---------|--------|
 | TD-013 | 🧪 | `migrations/env.py` | Engine не dispose-ится если `connect()` упадёт | try/finally вокруг async with | ⬜ |
-| TD-014 | 🧪 | Несколько файлов | Версия `0.1.0` захардкожена в 3 местах (main.py, pyproject.toml, ?) | Вынести в одно место, читать из config или `__version__` | ⬜ |
+| TD-014 | 🧪 | Несколько файлов | Версия `0.1.0` захардкожена в 3 местах (main.py, pyproject.toml, ?) | BE-239: версия продукта -- только корневой `package.json`, выпуск -- тег `vX.Y.Z` кнопкой `release`; у `main.py` копии нет (выпуск работающего приложения -- `release` в `GET /health`), `backend/pyproject.toml` -- `0.0.0`, метаданные пакета | ✅ |
 | TD-015 | 🧪 | `config.py` | `postgres_password` дефолт `"velo"` без проверки в проде | Добавить validator (аналогично SECRET_KEY). Сейчас .env генерируется скриптом — риск минимален | ⬜ |
 | TD-017 | 🧪 | `alembic.ini` | Placeholder URL в sqlalchemy.url | Убрать или заменить на комментарий (URL берётся из config) | ⬜ |
 | TD-022 | 🧪 | `auth/schemas.py` | `balance_cents` в AuthResponse — всегда 0 до реальных платежей, шум | Убрать из AuthResponse или оставить (фронт может показывать баланс) | ⬜ |

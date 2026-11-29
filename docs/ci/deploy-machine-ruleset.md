@@ -10,10 +10,12 @@
 | `bundle budget guard` | `.github/workflows/bundle-budget.yml` | Правило меток бюджета бандла: поднятый бюджет требует метку `bundle-growth`, поднятый потолок — `bundle-ceiling`. Сам размер проверяет build внутри гейта. |
 | `visual — verdict` | `.github/workflows/visual.yml`, джоб `visual-verdict` | Вид на gold и goodo: красный при расхождении 19 экранов без метки `visual-change` (FE-234). Запускается всегда, без `paths`-фильтра. |
 | `commit subjects` | `.github/workflows/commit-msg.yml`, джоб `subjects` | Тема каждого коммита PR: `KEY-N: …` или `… (owner ГГГГ-ММ-ДД)` (`scripts/check-commit-msg.sh`, FE-226). По теме Linear двигает задачу после мержа. PR ботов и PR ствол → ствол джоб пропускает через `if:`, это засчитывается как успех. |
+| `pridem check -- the repository as the deploy machine reads it` | `.github/workflows/primer-check.yml`, джоб `check` | Репозиторий глазами деплой-машины её собственными функциями (`pridem check`, версия -- пин в workflow). Красный -- бокс откажет этому коммиту. Обязательна с BE-239. |
+| `backend -- pytest (full suite, backend image)` | `.github/workflows/backend-tests.yml`, джоб `pytest` | Полная сьюта бэка в образе стадии `test`. На PR джоб сам решает, нужна ли сьюта: дифф PR против списка входов сьюты в первом шаге; нет ни одного файла из списка -- шаги пропущены, джоб зелёный, причина в summary. На push в `deploy-machine` сьюта идёт всегда. Обязательна с BE-239: на prod и preview машина тесты продукта не гоняет, доказательство -- этот статус. |
 
 Все проверки отвечают на любом PR в `deploy-machine`:
 
-- у `ci.yml`, `bundle-budget.yml`, `visual.yml` и `commit-msg.yml` нет фильтра путей. Все четыре запускаются на `opened`, `synchronize` и `reopened`; `bundle-budget.yml` и `visual.yml` слушают ещё `labeled` и `unlabeled`;
+- у `ci.yml`, `bundle-budget.yml`, `visual.yml`, `commit-msg.yml`, `primer-check.yml` и `backend-tests.yml` нет фильтра путей. Все шесть запускаются на `opened`, `synchronize` и `reopened`; `bundle-budget.yml` и `visual.yml` слушают ещё `labeled` и `unlabeled`. `backend-tests.yml` решает, гонять ли сьюту, внутри джоба (BE-239);
 - у каждой обязательной проверки одно статичное имя, без матрицы. Гейт объявлен с `if: always()`: он запускается после успеха, падения, пропуска и отмены остальных джобов;
 - пропуск по размеру PR (только `docs/**` или только `backend/**`) гейт засчитывает как пройденный. Падение выше по цепочке всегда видно как падение: `test` → `test-report`, `matrix-plan` / `matrix` → `matrix-gate`, `scope` проверяется отдельно.
 
@@ -38,8 +40,10 @@
 ### Что не обязательно и почему
 
 - `visual — base vs head (<скин>)`: имя нестабильно (см. выше); обязателен только `visual — verdict`.
-- `backend -- pytest (full suite, backend image)` (`backend-tests.yml`) запускается только при изменениях бэка (`paths`). Если сделать его обязательным, он повиснет на любом фронтовом PR. Если Zodd захочет сделать его обязательным, нужен тот же приём, что у гейта: workflow без `paths`, решение о запуске внутри джоба.
-- `pridem check -- the repository as the deploy machine reads it` (`primer-check.yml`) запускается на каждом PR в `deploy-machine`, так что технически может быть обязательным. Это проверка бэка и деплой-машины, решение за Zodd. Чтобы добавить её, допишите имя в `required_status_checks`.
+
+### Выпуск читает этот же список (BE-239)
+
+Кнопка `release` (`.github/workflows/release.yml`) делает тег `vX.Y.Z`, только когда зелёны все проверки из [`deploy-machine-ruleset-gate.json`](deploy-machine-ruleset-gate.json) -- один список на ruleset и выпуск. Проверку, чей workflow слушает push в `deploy-machine` (`CI — gate`, `pridem check -- …`, сьюта бэка), выпуск требует зелёной на самом коммите; проверку, которая идёт только на PR (`bundle budget guard`, `visual — verdict`, `commit subjects`), -- на голове PR, влитого этим коммитом. Какая из двух, `.github/scripts/release-gate.mjs` читает из workflow, а не из своего списка. Новая обязательная проверка попадает в выпуск строкой в этом JSON.
 
 ## Ruleset
 
@@ -55,7 +59,7 @@
 **B. Мерж** — [`deploy-machine-ruleset-gate.json`](deploy-machine-ruleset-gate.json):
 
 - `pull_request` — изменения идут через PR, одобрение не требуется (`required_approving_review_count: 0`), разрешён только merge-коммит (`allowed_merge_methods: ["merge"]`, как сейчас). Squash и rebase в кнопке мержа пропадут.
-- `required_status_checks` — `CI — gate`, `bundle budget guard`, `visual — verdict` (FE-234) и `commit subjects` (FE-226) от GitHub Actions (`integration_id: 15368`: проверку с тем же именем от другого приложения GitHub не засчитает). `strict_required_status_checks_policy: false` — ветке PR не обязательно быть на вершине `deploy-machine`. Оркестратор и так делает update-branch перед мержем, а строгий режим выстраивал бы все мержи в очередь.
+- `required_status_checks` — `CI — gate`, `bundle budget guard`, `visual — verdict` (FE-234), `commit subjects` (FE-226), `pridem check -- the repository as the deploy machine reads it` и `backend -- pytest (full suite, backend image)` (BE-239) от GitHub Actions (`integration_id: 15368`: проверку с тем же именем от другого приложения GitHub не засчитает). `strict_required_status_checks_policy: false` — ветке PR не обязательно быть на вершине `deploy-machine`. Оркестратор и так делает update-branch перед мержем, а строгий режим выстраивал бы все мержи в очередь.
 - `bypass_actors`:
   - роль Repository admin (`RepositoryRole` 5) и владельцы организации (`OrganizationAdmin`) в режиме `pull_request`. Они могут влить PR с красной проверкой, явно отметив обход в кнопке мержа (это пишется в журнал), но напрямую пушить не могут. Это аварийный выход для варианта (a), см. ниже;
   - deploy key (`DeployKey`, `always`). Машина на сервере роли test при расхождении типов коммитит `generated.ts` от имени `velo-types` (`primer.yaml`, `types.commit_as`) поверх выкаченного коммита и обычным push отправляет его в ветку сервера ключом записи (`pridem/steps/types.py`, DM-63). Без этого исключения push отклонится, и шаг `types` останется несделанным (`incomplete`).
@@ -73,11 +77,11 @@
 | | (a) бэк на PR | (b) бэк в исключениях (bypass) | (c) проверки только для PR, прямой пуш остаётся |
 | --- | --- | --- | --- |
 | Как задать | A и B как есть (админ в B в режиме `pull_request`) | A как есть; в B у админа режим `always` (команда ниже) | в ruleset нет «только для PR»: правило проверок действует и на пуш. Можно только дать в B обход роли Write, тогда красный PR сможет влить и фронт. Защиты нет |
-| Бэк | PR → гейт ~3 мин на PR только с `backend/**` (scope, drift, sweep, a11y) → мерж. `backend-tests` (~5–8 мин) идёт параллельно, но не обязателен. Тема коммита — `BE-NNN: …`. PR с `backend/**` мерж-гейт оркестратора не вливает: вливает Zodd | пушит как сейчас (fast-forward); CI запускается на пуше уже после факта | как сейчас |
+| Бэк | PR → гейт ~3 мин на PR только с `backend/**` (scope, drift, sweep, a11y) → мерж. `backend-tests` (~5-8 мин) обязателен с BE-239: PR, который задевает входы сьюты, ждёт её конца. Тема коммита — `BE-NNN: …`. PR с `backend/**` мерж-гейт оркестратора не вливает: вливает Zodd | пушит как сейчас (fast-forward); CI запускается на пуше уже после факта | как сейчас |
 | Фронт | только через зелёный гейт | только через зелёный гейт | на деле не защищён |
 | Поломка API бэком | ловит sweep на PR бэка до мержа | доходит до ветки. Дальше sweep краснеет на **каждом** фронтовом PR (PR собирается вместе с текущим бэком), и очередь фронта стоит, пока бэк не починит | то же, что (b) |
 | force-push и удаление | запрещены всем (ruleset A) | запрещены всем (ruleset A): обход админа в B их не касается | запрещены всем (ruleset A) |
-| Цена для бэка | привычка к PR и ~3 мин ожидания на коммит; аварийный мерж — с отметкой обхода | нет | нет |
+| Цена для бэка | привычка к PR и ~3 мин ожидания на коммит, с изменением бэка -- до конца сьюты; аварийный мерж — с отметкой обхода | нет | нет |
 
 **Рекомендация: (a).** Sweep запускается на бэковых изменениях как раз затем, чтобы переименованное поле не сломало экран. При (b) и (c) поломку бэка увидит первый же фронтовый PR, и блокироваться будет он, а не виновный коммит. Если Zodd не готов перейти на PR сразу, можно начать с (b) и переключиться на (a) позже: ruleset A не меняется, в B меняется только режим обхода админа (команды `PUT` ниже).
 
@@ -134,13 +138,13 @@ gh api --method PUT repos/VELO2026-app/velo/rulesets/<ID> -f enforcement=disable
 ## Проверка после применения
 
 1. Открыть черновой PR из ветки фронта с намеренно красным джобом (например, сломать формат одного файла). В кнопке мержа должно быть «Required statuses must pass», `gh pr merge` от `sstark21` должен отказать. Закрыть PR, удалить ветку.
-2. PR только с `docs/**`: `CI — gate`, `bundle budget guard`, `visual — verdict` и `commit subjects` зелёные за минуту, мерж доступен.
+2. PR только с `docs/**`: `CI — gate`, `bundle budget guard`, `visual — verdict`, `commit subjects` и `pridem check -- …` зелёные за минуту; `backend -- pytest …` зелёный без сьюты (в summary: «not run»); мерж доступен.
 3. `git push --force` в `deploy-machine` отклоняется у всех, админа включительно (ruleset A).
 4. Вариант (a): прямой `git push` в `deploy-machine` отклоняется и у админа.
 
 ## Что изменится в работе
 
 - Стопки PR: CI не запускается на PR в ветку, отличную от `test` и `deploy-machine`. После смены базы на `deploy-machine` нужен новый пуш или update-branch, иначе гейт так и не появится. Скрипт `merge-stack.sh` оркестратора уже делает update-branch.
-- Мерж-гейт оркестратора ждёт те же четыре статуса, что и ruleset: `CI — gate`, `visual — verdict`, `bundle budget guard`, `commit subjects`. `e2e-stack` не информационный: он внутри `CI — gate`.
+- Мерж-гейт оркестратора на 27.11 ждал четыре статуса: `CI — gate`, `visual — verdict`, `bundle budget guard`, `commit subjects`. С BE-239 ruleset требует ещё `pridem check -- …` и сьюту бэка; гейт оркестратора настраивается вне репозитория, до его настройки мерж без этих двух откажет ruleset. `e2e-stack` не информационный: он внутри `CI — gate`.
 - `visual — base vs head (<скин>)` информационные: решает `visual — verdict`.
 - Красный экран в sweep отправляется в карантин только с задачей (`docs/testing.md`, правило 22).
