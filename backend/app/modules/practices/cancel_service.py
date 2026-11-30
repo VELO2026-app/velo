@@ -249,11 +249,6 @@ async def _cancel_one(
             target_type="user",
             target_value=str(uid),
             correlation=practice_correlation(str(practice.id)),
-            title="Практика отменена",
-            body=(
-                f"Практика «{practice.title}» ({when_text}) отменена. "
-                f"Оплата возвращена на ваш баланс."
-            ),
             action_data={
                 "action": "open_wallet",
                 "params": {"practice_id": str(practice.id)},
@@ -270,11 +265,6 @@ async def _cancel_one(
             target_type="user",
             target_value=str(uid),
             correlation=practice_correlation(str(practice.id)),
-            title="Практика отменена",
-            body=(
-                f"Практика «{practice.title}» ({when_text}), на "
-                f"которую вы стояли в листе ожидания, отменена."
-            ),
             action_data={
                 "action": "open_practice",
                 "params": {"practice_id": str(practice.id)},
@@ -362,11 +352,12 @@ async def _tell_master_cancelled_by_curator(
     included -- so it is >= 1, and 1 for a single cancellation and for a
     series with nothing left ahead; occurrences cancelled or completed
     earlier are not counted. Sent ALWAYS, and the line that shows it is
-    unconditional in both the telegram templates and the in-app body: the
-    comms template language has no conditions, so "say it only for a
-    cascade" is not a template's to decide, and a missing variable would
-    render as a literal "{cancelled_count}" (SafeDict). The in-app
-    title/body are Russian for everyone (owner, i18n is outside the MVP).
+    unconditional in the brands' templates of every channel: the comms
+    template language has no conditions, so "say it only for a cascade" is
+    not a template's to decide, and a missing variable would render as a
+    literal "{cancelled_count}" (SafeDict). No words of velo's own go with
+    the job (BE-269 part 2): the bell renders the template too, in the
+    reader's language.
     """
     from app.core.events.notify import emit_notification
     from app.core.events.reminders import format_event_time, practice_correlation
@@ -383,13 +374,6 @@ async def _tell_master_cancelled_by_curator(
         target_value=str(primary.master_id),
         # BE-171: the practice's correlation, like every state of it.
         correlation=practice_correlation(str(primary.id)),
-        title="Вашу практику отменили",
-        body=(
-            f"Практику «{primary.title}» ({when_text}) отменил "
-            f"куратор школы «{school.name}». "
-            f"Отменено занятий: {cancelled_count}. "
-            f"Участникам возвращена оплата."
-        ),
         action_data={
             "action": "open_practice",
             "params": {"practice_id": str(primary.id)},

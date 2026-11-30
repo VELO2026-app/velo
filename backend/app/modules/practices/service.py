@@ -820,15 +820,12 @@ async def _refuse_unheld_children_or_409(
 class _CuratorAct:
     """One kind of thing a curator does to a master's practice (BE-102,
     BE-63): its audit event, its notification type, how its notification
-    is keyed, and how it reads."""
+    is keyed. Its words are the brands' templates (BE-269 part 2)."""
 
     event: str
     type: str
     key: str
     per_act: bool
-    title: str
-    verb: str
-    tail: str
 
 
 # The idempotency key is the identity of the FACT. Creation, publication
@@ -846,36 +843,24 @@ _CURATOR_CREATED = _CuratorAct(
     type="school.practice_created_for_master",
     key="practice-created-by-curator",
     per_act=False,
-    title="Куратор создал и опубликовал практику от вашего имени",
-    verb="создал и опубликовал от вашего имени практику",
-    tail="Она видна в школе.",
 )
 _CURATOR_PUBLISHED = _CuratorAct(
     event="practice_published_by_curator",
     type="school.master_practice_published",
     key="practice-published-by-curator",
     per_act=False,
-    title="Куратор опубликовал вашу практику",
-    verb="опубликовал вашу практику",
-    tail="Она видна в школе.",
 )
 _CURATOR_EDITED = _CuratorAct(
     event="practice_updated_by_curator",
     type="school.master_practice_edited",
     key="practice-edited-by-curator",
     per_act=True,
-    title="Куратор изменил вашу практику",
-    verb="изменил вашу практику",
-    tail="Проверьте, всё ли верно.",
 )
 _CURATOR_DELETED = _CuratorAct(
     event="practice_deleted_by_curator",
     type="school.master_practice_deleted",
     key="practice-deleted-by-curator",
     per_act=False,
-    title="Куратор удалил ваш черновик",
-    verb="удалил ваш черновик",
-    tail="Черновик больше недоступен.",
 )
 
 
@@ -962,11 +947,6 @@ async def _tell_master_of_curator_act(
         correlation=practice_correlation(str(practice.id)),
         target_type="user",
         target_value=str(practice.master_id),
-        title=act.title,
-        body=(
-            f"{actor_name} {act.verb} «{practice.title}» ({when_text}) "
-            f"в школе «{school_name}». {act.tail}"
-        ),
         action_data={
             **action,
             "practice_title": practice.title,
@@ -2896,11 +2876,6 @@ async def update_practice(
                 target_type="user",
                 target_value=str(booking.user_id),
                 correlation=practice_correlation(str(practice.id)),
-                title="Практика перенесена",
-                body=(
-                    f"Практика «{practice.title}» перенесена. "
-                    f"Новое время: {when_text}. Мастер: {master_name}."
-                ),
                 action_data={
                     "action": "open_practice",
                     "params": {"practice_id": str(practice.id)},

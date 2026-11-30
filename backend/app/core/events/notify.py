@@ -16,11 +16,13 @@
 #     user-targeted emits; communication audiences (group:admins,
 #     group:all, group:masters, all) go as ONE emit that comms
 #     resolves over its contact book;
-#   - the STORED FALLBACK title/body: the inbox bell shows the parent
-#     notification's stored text, and templates only override at
-#     CHANNEL delivery -- so emit sites pass short, PRE-RENDERED,
-#     human-readable Russian strings (the product's primary locale),
-#     never "{placeholder}" skeletons;
+#   - NO WORDS (BE-269 part 2, comms v4.4 part E): the words of every
+#     message are the brands' templates (texts/comms/<locale>.yaml), in
+#     the recipient's language, the bell included; a request carries the
+#     variables alone and comms takes title and body from the template of
+#     each channel. title/body go only with a type whose words a PERSON
+#     wrote (`words: request` in contracts/comms-texts.yaml: an admin's
+#     announcement) -- tests/notification_guard.py holds both ways;
 #   - action_data: the deep-link intent {action, params} plus SCALAR
 #     template variables; dates as pre-formatted strings (arch §2.3 --
 #     datetime does not survive the wire).
@@ -118,8 +120,8 @@ async def emit_notification(
     type: str,
     target_type: str,
     target_value: str,
-    title: str,
-    body: str,
+    title: str | None = None,
+    body: str | None = None,
     action_data: dict[str, Any] | None = None,
     scheduled_at: datetime | None = None,
     expiry_at: datetime | None = None,
@@ -141,9 +143,10 @@ async def emit_notification(
             that declares address_target).
         target_value: Bare target: user uuid string, group key, "*", the
             address.
-        title: Stored fallback title (pre-rendered, shown in the
-            inbox bell; channel templates override at delivery).
-        body: Stored fallback body (same rules).
+        title: The words a PERSON wrote (a `words: request` type, the
+            announcement) -- None for every other type, whose words are
+            its templates (module header). Both or neither.
+        body: Same rules.
         action_data: Deep-link intent + scalar template variables;
             datetimes must already be formatted strings.
         scheduled_at: "Not before" -- this is how a REMINDER is
@@ -164,6 +167,8 @@ async def emit_notification(
     Returns:
         The pending OutboxEvent row.
     """
+    if (title is None) != (body is None):
+        raise ValueError(f"{type}: title and body go together, or neither")
     if language is not None and target_type != "address":
         raise ValueError("a notification's language goes with an address only")
     if type in MAILING_TYPES:
@@ -175,9 +180,10 @@ async def emit_notification(
         "type": type,
         "target_type": target_type,
         "target_value": target_value,
-        "title": title,
-        "body": body,
     }
+    if title is not None:
+        data["title"] = title
+        data["body"] = body
     if action_data is not None:
         data["action_data"] = action_data
     if scheduled_at is not None:

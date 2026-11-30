@@ -1244,12 +1244,6 @@ async def _emit_handover(
         type=type,
         target_type=target[0],
         target_value=target[1],
-        title=(
-            "A support request was handed to you"
-            if type == ASSIGNED_TYPE
-            else "A support request is back in the pool"
-        ),
-        body=f"{actor_name}: {sender_name}{topic_line_en}",
         action_data={
             "action": "open_admin_support",
             "params": {"thread_id": str(pointer.comms_thread_id)},
@@ -1366,8 +1360,6 @@ async def _emit_rating_request(
         type=RATING_REQUEST_TYPE,
         target_type="user",
         target_value=str(pointer.client_user_id),
-        title="How did we do?",
-        body="Your support request is resolved. Rate our help: it takes a second.",
         action_data={
             "action": "open_support_rating",
             "params": {"thread_id": str(pointer.comms_thread_id)},
@@ -1673,8 +1665,7 @@ async def _emit_support_message_received(
 
     Texts live in the brands' templates (texts/comms/<locale>.yaml, BE-268),
     filled from `sender_name` and the topic line of the template's own
-    language; the stored title and body below are neutral English and are
-    read only when rendering fails.
+    language; the job carries no words of its own (BE-269 part 2).
     """
     from app.core.events.notify import (
         TARGET_GROUP_ADMINS,
@@ -1693,8 +1684,6 @@ async def _emit_support_message_received(
         type=MESSAGE_RECEIVED_TYPE,
         target_type=target_type,
         target_value=target_value,
-        title="New message to support",
-        body=f"{sender_name}{topic_line_en}",
         action_data={
             "action": "open_admin_support",
             "params": {"thread_id": str(thread_id)},

@@ -40,16 +40,23 @@ def _variables(type_: str) -> dict[str, str]:
 
 
 async def _emitted(session: AsyncSession, type_: str) -> dict:
-    """One job of the type, its payload; the caller rolls it back."""
+    """One job of the type, its payload; the caller rolls it back. Words
+    only for a type whose words a person writes (BE-269 part 2: a `words:
+    core` job carries none -- the guard refuses them; this helper sent "t"
+    and "b" for every type before)."""
+    words = (
+        {"title": "t", "body": "b"}
+        if _CONTRACT[type_]["words"] == "request"
+        else {}
+    )
     event = await emit_notification(
         session,
         idempotency_key=f"be276-{type_}",
         type=type_,
         target_type="all",
         target_value="*",
-        title="t",
-        body="b",
         action_data=_variables(type_) or None,
+        **words,
     )
     await session.flush()
     return event.payload

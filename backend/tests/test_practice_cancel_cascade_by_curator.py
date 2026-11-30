@@ -216,11 +216,13 @@ async def _journal(school: School) -> list[SchoolEvent]:
 
 
 def _count_line(note: OutboxEvent, n: int) -> None:
-    """The size of the action, as the master reads it in both channels:
-    the template variable (telegram, comms-profile/templates/*.yaml) and the
-    same line in the in-app body VELO writes (BE-64, owner, 2026-10-02)."""
+    """The size of the action, as the master reads it (BE-64, owner,
+    2026-10-02): the variable every channel's template reads. Until BE-269
+    part 2 the in-app body velo wrote carried the same line ("Отменено
+    занятий: n."), checked here; the bell renders the brands' template now,
+    and the job carries no words."""
     assert note.payload["action_data"]["cancelled_count"] == n
-    assert f"Отменено занятий: {n}." in note.payload["body"]
+    assert "body" not in note.payload
 
 
 async def _notes(master: dict) -> list[OutboxEvent]:

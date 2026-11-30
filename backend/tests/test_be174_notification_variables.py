@@ -409,17 +409,22 @@ class TestGuardVerdict:
         ]
 
     def test_title_and_body_are_comms_own(self) -> None:
-        """system.announcement's sheets read {title} and {body}: comms
+        """system.announcement's templates read {title} and {body}: comms
         sets both from the job's own text, never from action_data (its
         contract record: words: request). Its one variable is the
         unsubscribe link every mailing carries (BE-276; it had none
-        before, and this checked an empty action_data)."""
-        assert check(
-            {
-                "type": "system.announcement",
-                "action_data": {"unsubscribe_url": "https://app.example/open/x"},
-            }
-        ) == []
+        before, and this checked an empty action_data). BE-269 part 2: the
+        job must carry both words -- a person wrote them; without them it
+        is a violation (it used to pass bare: the guard did not look at
+        words)."""
+        announcement = {
+            "type": "system.announcement",
+            "action_data": {"unsubscribe_url": "https://app.example/open/x"},
+        }
+        assert check({**announcement, "title": "T", "body": "B"}) == []
+        assert check(announcement) == [
+            "system.announcement: a person's words, title and body, are not sent"
+        ]
 
     def test_a_type_without_sheets_reads_nothing(self) -> None:
         """An llm type has no sheet (comms refuses one) and is not in the
@@ -444,8 +449,6 @@ class TestGuardWiring:
             type="booking.confirmed",
             target_type="user",
             target_value="00000000-0000-4000-8000-000000000174",
-            title="T",
-            body="B",
             action_data=payload["action_data"],
         )
         seen = GUARD.violations[before:]

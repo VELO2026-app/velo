@@ -380,7 +380,8 @@ async def test_the_offer_names_the_school_and_points_at_it(
     assert action["action"] == "open_school"
     assert action["params"]["school_id"] == school["id"]
     assert action["school_name"] == "Тихое утро"
-    assert "Тихое утро" in note["body"]
+    # BE-269 part 2: no words -- the brands' templates write them
+    assert "body" not in note
 
 
 @pytest.mark.asyncio
@@ -505,7 +506,9 @@ async def test_accept_notification_survives_the_ownership_change(
         if p.get("type") == "school.transfer_accepted"
     )
     assert note["action_data"]["params"]["school_id"] == school["id"]
-    assert "Северный ветер" in note["body"]
+    # BE-269 part 2: the name travels as a variable; no words in the job.
+    assert note["action_data"]["school_name"] == "Северный ветер"
+    assert "body" not in note
 
 
 # ===========================================================================

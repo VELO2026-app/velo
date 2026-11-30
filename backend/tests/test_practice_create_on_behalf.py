@@ -380,10 +380,11 @@ async def test_curator_creates_a_published_practice_led_by_a_master_of_the_schoo
     assert published_too == []
     payload = notes[0].payload
     assert payload["idempotency_key"] == f"practice-created-by-curator:{data['id']}"
-    assert payload["title"] == "Куратор создал и опубликовал практику от вашего имени"
-    assert "опубликовал" in payload["body"]
-    assert "черновик" not in payload["body"]
-    assert "Проверьте" not in payload["body"]
+    # BE-269 part 2: the words ("created and published", no draft, nothing
+    # to check) are the brands' template of this type now; the job names
+    # the type and carries no words of its own.
+    assert payload["type"] == "school.practice_created_for_master"
+    assert "title" not in payload and "body" not in payload
     action = payload["action_data"]
     assert action["action"] == "open_practice"
     assert action["params"] == {"practice_id": data["id"]}

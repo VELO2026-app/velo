@@ -490,9 +490,9 @@ class TestSignal:
             "topic_line_ru": "\n🏷 Проблема с оплатой / транзакцией",
             "topic_line_en": "\n🏷 A problem with a payment / transaction",
         }
-        assert signal["title"] and signal["body"] == (
-            "Анна\n🏷 A problem with a payment / transaction"
-        )
+        # BE-269 part 2: no words in the job -- the brands' templates write
+        # them from the variables above (it carried an English fallback).
+        assert "title" not in signal and "body" not in signal
 
     async def test_conversation_message_signals_with_its_tickets_topic(
         self, client: AsyncClient, db_session: AsyncSession, monkeypatch,

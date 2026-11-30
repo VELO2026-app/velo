@@ -27,9 +27,11 @@
 # in_app -- title, body; telegram -- title, body (button_text optional);
 # email -- subject, body (button_text optional).
 #
-# `words`: `core` -- today velo's code still writes the type's title and
-# body (in Russian or English); BE-269 part 2 moves them into the templates
-# and the job carries the variables alone (with comms v4.4, BE-268).
+# `words`: `core` -- the templates write every word (BE-269 part 2): the
+# job carries the variables alone, no title, no body -- save the four
+# account letters, whose English words still ride in the job until Alfa's
+# delivery takes them out (the KNOWN CEILING of tests/notification_guard.py;
+# the template wins).
 # `request` -- the words come with the request and stay there.
 # `comms` -- the request is comms' own (login.email_code, comms v4.4 part
 # A): velo sends none, the template is the whole letter, its variables are

@@ -108,14 +108,11 @@ class BookingRef(NamedTuple):
 
 @dataclass(frozen=True)
 class ReminderSpec:
-    """One reminder in the series: profile type key + lead, plus the
-    stored-fallback text shown by the inbox bell (channel templates
-    override telegram at delivery)."""
+    """One reminder in the series: profile type key + lead. Its words are
+    the brands' templates (BE-269 part 2), in the reader's language."""
 
     type: str
     lead: timedelta
-    title: str
-    body_suffix: str
 
 
 # The donor series (reminders.py: 24h / 1h / 10min before
@@ -124,20 +121,14 @@ BOOKING_REMINDER_SPECS: tuple[ReminderSpec, ...] = (
     ReminderSpec(
         type="booking.reminder_24h",
         lead=timedelta(hours=24),
-        title="Практика завтра",
-        body_suffix="начнётся через 24 часа",
     ),
     ReminderSpec(
         type="booking.reminder_1h",
         lead=timedelta(hours=1),
-        title="Практика через 1 час",
-        body_suffix="начнётся через 1 час",
     ),
     ReminderSpec(
         type="booking.reminder_10m",
         lead=timedelta(minutes=10),
-        title="Практика скоро начнётся",
-        body_suffix="начнётся через 10 минут",
     ),
 )
 
@@ -228,11 +219,6 @@ async def schedule_booking_reminders(
             type=spec.type,
             target_type="user",
             target_value=user_id,
-            title=spec.title,
-            body=(
-                f"Практика «{practice_title}» {spec.body_suffix}. "
-                f"Начало: {when_text}. Мастер: {master_name}."
-            ),
             action_data={
                 "action": "open_practice",
                 "params": {"practice_id": practice_id},
@@ -362,11 +348,6 @@ async def schedule_master_practice_reminder(
         type=MASTER_REMINDER_TYPE,
         target_type="user",
         target_value=master_user_id,
-        title="Ваша практика через 1 час",
-        body=(
-            f"Вы ведёте практику «{practice_title}» через 1 час. "
-            f"Начало: {when_text}."
-        ),
         action_data={
             "action": "open_practice",
             "params": {"practice_id": practice_id},
@@ -409,8 +390,6 @@ async def schedule_feedback_prompt(
         type=PROMPT_FEEDBACK_TYPE,
         target_type="user",
         target_value=user_id,
-        title="Как прошла практика?",
-        body=f"Поделитесь впечатлением о практике «{practice_title}».",  # noqa: RUF001
         action_data=action_data,
         scheduled_at=now + timedelta(
             seconds=settings.prompt_feedback_delay_seconds,

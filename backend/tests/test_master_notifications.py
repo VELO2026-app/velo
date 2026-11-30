@@ -717,7 +717,8 @@ async def test_the_mood_leaves_as_a_bucket_while_the_roster_keeps_the_score(
     mood = events[0]["action_data"]["mood"]
     assert isinstance(mood, str)
     assert mood not in _RAW_SCORES
-    assert "9" not in events[0]["body"]
+    # BE-269 part 2: no words in the job, so no raw score can hide in them.
+    assert "body" not in events[0] and "title" not in events[0]
 
     roster = await client.get(
         ATTENDANCE_URL.format(practice_id=practice_id),
@@ -837,7 +838,8 @@ async def test_a_review_tells_the_master_and_the_rating_is_a_bucket(
     rating = events[0]["action_data"]["rating"]
     assert isinstance(rating, str)
     assert rating not in _RAW_SCORES
-    assert "9" not in events[0]["body"]
+    # BE-269 part 2: no words in the job, so no raw score can hide in them.
+    assert "body" not in events[0] and "title" not in events[0]
 
 
 @pytest.mark.asyncio
