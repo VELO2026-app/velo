@@ -130,6 +130,11 @@ export const SWEEP: Record<string, SweepRow> = {
   // Where a navigation into a switched-off instance option lands (FE-163).
   'section-unavailable': { path: '/unavailable', roles: S },
 
+  // The "Open" button of a notification e-mail (FE-287). The sweep opens it
+  // with a value that is no link: the one thing the route shows. A value that
+  // is a link goes on to its screen -- src/router/openLink.test.ts walks them.
+  'open-link': { path: '/open/:value', roles: S, params: { value: '=no_such_link' } },
+
   // --- user zone (ada) ---------------------------------------------------------
   'user-dashboard': { path: '/user/dashboard', roles: S },
   'user-calendar': { path: '/user/calendar', roles: S },

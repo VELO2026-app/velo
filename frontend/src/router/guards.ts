@@ -32,6 +32,11 @@
 // instead of the dashboard -- open_practice__{uuid} to the practice,
 // zoom__{code} to practice-live (T-35), a notification verb to the bell's
 // screen. It is cleared after first use to prevent stale redirects.
+//
+// FE-287: openLinkGuard is the browser's twin of that door. A notification
+// e-mail's "Open" button is /open/<startapp value>; the guard reads the value
+// with the same parser and the session role, and sends the person to the
+// screen the Mini App would have opened.
 // =============================================================================
 
 import type {
@@ -44,7 +49,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { waitUntilReady, pendingStartParam, takeLoginDestination } from '@/composables/useAuth'
 import type { ReadyResult } from '@/composables/useAuth'
-import { parseStartParam } from '@/router/deepLinks'
+import { parseStartParam, resolveOpenLink } from '@/router/deepLinks'
+import { optionalRouteParam } from '@/router/routeParam'
 import { refreshRoleIfStale } from '@/composables/useRoleFreshness'
 import type { UserRole } from '@/api/types'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
@@ -192,6 +198,32 @@ export const roleRedirect: NavigationGuardWithThis<undefined> = async () => {
   if (hasUnseenRejection(auth)) return { path: '/master/pending' }
 
   return zoneDashboard(auth.role)
+}
+
+/**
+ * `/open/:value` (FE-287): the link of a notification e-mail's "Open" button,
+ * the browser twin of a Telegram launch with `startapp=<value>`.
+ *
+ * Signed in: the value goes through resolveOpenLink (router/deepLinks.ts, the
+ * parser behind roleRedirect's startapp) with the session role, and the
+ * navigation continues to the screen the Mini App would open -- a known verb
+ * with no screen of its own goes to `/`, the role's start screen. A value
+ * that is no link stays on `/open/:value`, where OpenLinkView says so.
+ *
+ * Signed out: the navigation stays too. App.vue shows the sign-in screen
+ * over it, and the address is already kept as the sign-in destination
+ * (useAuth.ts, loginDestination), so the sign-in returns here. A sign-in
+ * that does not reload the page (no new navigation to the same address)
+ * leaves OpenLinkView to do the resolving once the person is in.
+ */
+export const openLinkGuard: NavigationGuardWithThis<undefined> = async (to) => {
+  const { timedOut }: ReadyResult = await waitUntilReady()
+  const auth = useAuthStore()
+
+  if (timedOut && auth.role === null) return { path: '/auth-error' }
+  if (!auth.isAuthenticated) return true
+
+  return resolveOpenLink(optionalRouteParam(to, 'value') ?? '', auth.role) ?? true
 }
 
 /**

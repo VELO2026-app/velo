@@ -278,6 +278,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
       'master-student-profile',
       'master-timezone',
       'not-found',
+      'open-link',
       'practice-detail',
       'root',
       'school-join',
