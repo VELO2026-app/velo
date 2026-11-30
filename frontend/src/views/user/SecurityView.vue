@@ -9,16 +9,18 @@
 
     1. SecurityEmailBlock    -- add, change, remove the address (code from a letter);
     2. SecurityPasswordBlock -- set the first password, change it;
-    3. SecurityTelegramBlock -- link Telegram (from a browser), unlink it.
+    3. SecurityTelegramBlock -- link Telegram (from a browser), unlink it;
+    4. SecuritySessionsBlock -- where the person is logged in (BE-275): the
+                                live sessions, log out on one or on all the others.
 
-  WHERE THE NEXT BLOCKS GO (FE-286: live sessions, notification channels):
-  below the list above, each a SecurityBlock-framed component of its own, so
-  this file only gains a line per block.
+  WHERE THE NEXT BLOCK GOES (FE-286 part 2: the email / Telegram switch of
+  the notification channels): below the list above, a SecurityBlock-framed
+  component of its own, so this file only gains a line per block.
 
   The same screen serves both zones: /user/profile/security (user-security)
   and /master/profile/security (master-security), as the edit-profile and
   timezone screens do. It reads the account from the auth store and fetches
-  nothing on open.
+  nothing for it on open; the sessions block loads its own list (Colada).
 -->
 
 <template>
@@ -28,6 +30,7 @@
       <SecurityEmailBlock />
       <SecurityPasswordBlock />
       <SecurityTelegramBlock />
+      <SecuritySessionsBlock />
     </div>
   </div>
 </template>
@@ -39,6 +42,7 @@ import { VHeader } from '@/components/layout'
 import SecurityEmailBlock from './security/SecurityEmailBlock.vue'
 import SecurityPasswordBlock from './security/SecurityPasswordBlock.vue'
 import SecurityTelegramBlock from './security/SecurityTelegramBlock.vue'
+import SecuritySessionsBlock from './security/SecuritySessionsBlock.vue'
 
 const router = useRouter()
 </script>

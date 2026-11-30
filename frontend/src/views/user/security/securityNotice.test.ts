@@ -37,6 +37,7 @@ describe('securityNoticeFor', () => {
     [409, 'no_password', 'no_password'],
     [409, 'email_required', 'email_required'],
     [409, 'last_sign_in_method', 'last_sign_in_method'],
+    [404, 'session_not_found', 'session_not_found'],
   ])('%i %s is worded %s', (status, code, notice) => {
     expect(securityNoticeFor(refusal(status, code))).toBe(notice)
   })
@@ -82,6 +83,8 @@ describe('isStaleState', () => {
       'current_password_wrong',
       'email_taken',
       'rate_limited',
+      // The sessions block reloads its own list; the account is not out of date.
+      'session_not_found',
     ] as const) {
       expect(isStaleState(notice)).toBe(false)
     }
@@ -96,6 +99,9 @@ describe('securityNoticePhrase', () => {
     expect(securityNoticePhrase('current_password_wrong')).toBe('Текущий пароль неверный.')
     expect(securityNoticePhrase('last_sign_in_method')).toBe(
       'Это единственный способ входа, его нельзя удалить.',
+    )
+    expect(securityNoticePhrase('session_not_found')).toBe(
+      'Этого входа уже нет: возможно, вы уже вышли на нём. Список обновлён.',
     )
   })
 })

@@ -37,6 +37,9 @@ import {
  *                          reloads the account and says so;
  *   last_sign_in_method    -- the way in that stays is the only one (the
  *                          screen does not offer it; a race can still ask);
+ *   session_not_found      -- the session to close is already gone (BE-275,
+ *                          404): not an account state, the sessions block
+ *                          reloads its own list;
  *   invalid                -- the body's own 422 validation.
  */
 export type SecurityNotice =
@@ -57,6 +60,7 @@ export type SecurityNotice =
   | 'no_telegram'
   | 'telegram_set'
   | 'last_sign_in_method'
+  | 'session_not_found'
   | 'invalid'
 
 /** The refusals the account's doors name by their code. */
@@ -76,6 +80,7 @@ const NAMED_CODES: ReadonlySet<SecurityNotice> = new Set<SecurityNotice>([
   'no_telegram',
   'telegram_set',
   'last_sign_in_method',
+  'session_not_found',
 ])
 
 /** Whether a refusal code is one the screen words by its own name. */
@@ -84,8 +89,8 @@ function isNamedCode(code: string): code is SecurityNotice {
 }
 
 /**
- * Word an error of /api/v1/users/me/email, /password or /password/change as
- * a SecurityNotice.
+ * Word an error of /api/v1/users/me/email, /password or /password/change, or
+ * of /api/v1/auth/sessions, as a SecurityNotice.
  *
  * @remarks A 410 is the code flow being over (login_expired: the code ran
  * out of time, or the flow is unknown), worded `expired`.
@@ -135,6 +140,7 @@ export function securityNoticePhrase(notice: SecurityNotice, error: unknown = nu
     case 'no_telegram':
     case 'telegram_set':
     case 'last_sign_in_method':
+    case 'session_not_found':
       return t(`user.screens.security.notice.${notice}`)
     case 'deactivated':
     case 'rate_limited':

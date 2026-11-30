@@ -677,6 +677,31 @@
             "already_linked": "The account already has a Telegram linked."
           }
         },
+        "sessions": {
+          "title": "Where you are logged in",
+          "hint": "The devices and ways of logging in to this account. If you see one you do not know, log out there.",
+          "empty": "No active logins.",
+          "loadFailed": "Could not load the list.",
+          "refreshFailed": "Could not refresh the list. It may be out of date.",
+          "current": "This device",
+          "deviceUnknown": "Device not recognized",
+          "method": {
+            "telegram_mini_app": "Logged in with Telegram in the app",
+            "telegram_browser": "Logged in with Telegram in a browser",
+            "password": "Logged in with email and password",
+            "registration": "Signed up by email"
+          },
+          "lastSeen": "Last active: {at}",
+          "signedIn": "Logged in: {at}",
+          "close": "Log out",
+          "closeAria": "Log out on {device}",
+          "closeOthers": "Log out everywhere except this device",
+          "closeOthersTitle": "Log out on your other devices?",
+          "closeOthersMessage": "You will be logged out everywhere except this device. To log in there again, you will need Telegram or your email and password.",
+          "doneClosed": "You were logged out on that device.",
+          "doneOthers": "You were logged out on your other devices.",
+          "noOthers": "There are no other devices."
+        },
         "refreshFailed": "Done. The data on screen will update later.",
         "notice": {
           "closed": "This is turned off right now.",
@@ -688,7 +713,8 @@
           "no_email": "The account has no email any more.",
           "last_sign_in_method": "This is the only way to log in, so it cannot be removed.",
           "no_telegram": "The account has no Telegram linked any more.",
-          "telegram_set": "The account already has a Telegram linked."
+          "telegram_set": "The account already has a Telegram linked.",
+          "session_not_found": "That login is already gone: you may have logged out there. The list is updated."
         }
       },
       "support": {
