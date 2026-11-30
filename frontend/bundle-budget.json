@@ -12,8 +12,8 @@
     "package": "velo-brand",
     "tag": "v0.4.0",
     "repo": "https://github.com/VELO2026-app/velo-brand.git",
-    "entryGzip": 135554,
+    "entryGzip": 139950,
     "precacheBytes": 761269,
-    "startupGzip": 138931
+    "startupGzip": 143140
   }
 }
