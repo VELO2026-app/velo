@@ -12,7 +12,7 @@ import {
   attemptsLeft,
   emailLoginNoticeFor,
   emailNoticePhrase,
-  emailSignUpNoticeFor,
+  emailCodeFlowNoticeFor,
   passwordFit,
   waitMinutes,
 } from './emailAuth'
@@ -64,7 +64,7 @@ describe('the password rules, counted as the backend counts them', () => {
   })
 })
 
-describe('emailSignUpNoticeFor', () => {
+describe('emailCodeFlowNoticeFor', () => {
   it.each([
     [422, 'address_invalid', 'address_invalid'],
     [422, 'password_too_short', 'password_too_short'],
@@ -81,11 +81,11 @@ describe('emailSignUpNoticeFor', () => {
     [429, 'too_many_requests', 'rate_limited'],
     [502, 'service_unavailable', 'unavailable'],
   ] as const)('%i %s -> %s', (status, code, notice) => {
-    expect(emailSignUpNoticeFor(new ApiResponseError(status, 'x', code))).toBe(notice)
+    expect(emailCodeFlowNoticeFor(new ApiResponseError(status, 'x', code))).toBe(notice)
   })
 
   it('no answer is the network', () => {
-    expect(emailSignUpNoticeFor(new ApiNetworkError())).toBe('network')
+    expect(emailCodeFlowNoticeFor(new ApiNetworkError())).toBe('network')
   })
 })
 

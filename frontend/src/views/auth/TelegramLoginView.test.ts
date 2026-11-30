@@ -89,7 +89,11 @@ describe('TelegramLoginView', () => {
     await go('Войти по почте')
     expect(w.find('[data-testid="email-login"]').exists()).toBe(true)
     expect(w.find('button.login__button').exists()).toBe(false)
-    expect(switches().map((b) => b.text())).toEqual(['Регистрация', 'Войти через Telegram'])
+    expect(switches().map((b) => b.text())).toEqual([
+      'Забыли пароль?',
+      'Регистрация',
+      'Войти через Telegram',
+    ])
 
     await go('Регистрация')
     expect(w.find('[data-testid="email-register"]').exists()).toBe(true)
@@ -309,6 +313,44 @@ describe('TelegramLoginView', () => {
       await flushPromises()
 
       expect(w.find('.email-login__notice').text()).toBe(phrase)
+      w.unmount()
+    })
+  })
+
+  describe('the password reset (FE-282)', () => {
+    it('from the email sign-in, and back to it with the address filled in', async () => {
+      const w = mount(TelegramLoginView, { attachTo: document.body })
+      const go = async (label: string) => {
+        await w
+          .findAll('button.login__switch')
+          .find((b) => b.text() === label)
+          ?.trigger('click')
+        await formsLoaded()
+      }
+      await go('Войти по почте')
+      await go('Забыли пароль?')
+      expect(w.find('[data-testid="email-reset"]').exists()).toBe(true)
+
+      vi.mocked(api.post)
+        .mockResolvedValueOnce({ attempt: 'att_1', expires_at: '2026-11-30T12:10:00Z' })
+        .mockResolvedValueOnce(undefined)
+      await w.find('input[type="email"]').setValue('anna@example.test')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      await w.find('input[name="one-time-code"]').setValue('123456')
+      await w.find('input[type="password"]').setValue('a new long secret')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+
+      await w.get('[data-testid="email-reset-done"] button').trigger('click')
+      await formsLoaded()
+
+      expect(w.find('[data-testid="email-login"]').exists()).toBe(true)
+      expect((w.find('input[type="email"]').element as HTMLInputElement).value).toBe(
+        'anna@example.test',
+      )
+      // The address is known: the password is what is left to type.
+      expect(document.activeElement).toBe(w.find('input[type="password"]').element)
       w.unmount()
     })
   })

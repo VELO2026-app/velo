@@ -292,6 +292,46 @@ describe('useAuthStore', () => {
     })
   })
 
+  // FE-282: the password reset -- a code, then a new password; no session
+  // comes of it, so this browser keeps nothing and goes nowhere.
+  describe('password reset', () => {
+    let replace: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      replace.mockRestore()
+    })
+
+    it('the start sends the address and keeps nothing', async () => {
+      const started = { attempt: 'att_r', expires_at: '2026-11-30T12:10:00Z' }
+      vi.mocked(api.post).mockResolvedValue(started)
+
+      expect(await useAuthStore().startPasswordReset({ address: 'anna@example.test' })).toEqual(
+        started,
+      )
+      expect(api.post).toHaveBeenCalledWith('/api/v1/auth/email/reset/start', {
+        address: 'anna@example.test',
+      })
+      expect(localStorage.getItem('velo_token')).toBeNull()
+    })
+
+    it('the new password goes with the code; no session, no page change', async () => {
+      vi.mocked(api.post).mockResolvedValue(undefined)
+      const store = useAuthStore()
+      const body = { attempt: 'att_r', code: '123456', password: 'long enough secret' }
+
+      await store.completePasswordReset(body)
+
+      expect(api.post).toHaveBeenCalledWith('/api/v1/auth/email/reset/complete', body)
+      expect(localStorage.getItem('velo_token')).toBeNull()
+      expect(store.isAuthenticated).toBe(false)
+      expect(replace).not.toHaveBeenCalled()
+    })
+  })
+
   // Standalone phase 3 (gate R6): restoreSession reports HOW it ended instead
   // of a boolean. The old "getMe fails -> clears session, false" was right
   // for any failure when a token lived one Mini App run; with a 30-day token

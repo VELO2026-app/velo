@@ -249,7 +249,11 @@ describe('EmailRegisterForm -- the code', () => {
   it.each([
     ['login_expired', 410, 'Код устарел. Отправьте код ещё раз.'],
     ['code_exhausted', 410, 'Попытки закончились. Отправьте код ещё раз.'],
-    ['email_taken', 409, 'На этот адрес уже есть аккаунт. Войдите по почте.'],
+    [
+      'email_taken',
+      409,
+      'На этот адрес уже есть аккаунт. Войдите по почте или задайте пароль через «Забыли пароль?».',
+    ],
   ])('%s is a phrase', async (code, status, phrase) => {
     const w = mountForm()
     await reachCode(w)

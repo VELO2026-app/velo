@@ -42,6 +42,7 @@
       :disabled="pending"
     />
     <VInput
+      ref="passwordField"
       v-model="password"
       class="email-login__field"
       name="password"
@@ -74,17 +75,27 @@ import {
 } from './emailAuth'
 
 const authStore = useAuthStore()
-const address = ref('')
+const props = withDefaults(
+  defineProps<{
+    /** An address to start with (after a password reset, FE-282). */
+    initialAddress?: string
+  }>(),
+  { initialAddress: '' },
+)
+
+const address = ref(props.initialAddress)
 const password = ref('')
 const pending = ref(false)
 const notice = ref<EmailLoginNotice | null>(null)
 // The refusal behind the notice: the wait of a 429 is worded from it.
 const refusal = ref<unknown>(null)
 const addressField = ref<{ focus: () => void } | null>(null)
+const passwordField = ref<{ focus: () => void } | null>(null)
 
 const filled = computed(() => address.value.trim() !== '' && password.value !== '')
 
-onMounted(() => addressField.value?.focus())
+// With the address known, the password is what is left to type.
+onMounted(() => (props.initialAddress ? passwordField : addressField).value?.focus())
 
 async function onSubmit(): Promise<void> {
   if (pending.value || !filled.value) return
