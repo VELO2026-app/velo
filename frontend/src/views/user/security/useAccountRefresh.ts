@@ -2,11 +2,12 @@
 // VELO Frontend -- Reload the account after a change of its ways in (FE-281)
 // =============================================================================
 //
-// The doors of the signed-in account answer with the account (or nothing);
-// the screen reads it from the auth store, so each change ends with a reload
-// of GET /users/me. The change itself is already made on the server when the
-// reload fails: the screen says so, and the next role-freshness read
-// (composables/useRoleFreshness.ts) brings the data in.
+// The screen reads the account from the auth store. The email doors answer
+// with the account and the store takes it; the password doors and a refusal
+// that says the screen was out of date answer with nothing to take, so the
+// block reloads GET /users/me. The change itself is already made on the
+// server when the reload fails: the screen says so, and the next
+// role-freshness read (composables/useRoleFreshness.ts) brings the data in.
 // =============================================================================
 
 import { t } from '@/locales'

@@ -21,8 +21,10 @@
     409 last_sign_in_method, so the button is not offered without Telegram;
     i18n:user.screens.security.email.lastWay says why). The password goes with
     the address; the dialog says so.
-  - Every change ends with a reload of the account (useAccountRefresh), so
-    the block reads the address from the auth store, never from its own copy.
+  - The block reads the address from the auth store, never from its own copy.
+    A change takes the account the server answers with into the store (the
+    store's confirmEmail and removeEmail), no second read; only a refusal that
+    says the screen was out of date reloads the account (useAccountRefresh).
 -->
 
 <template>
@@ -135,7 +137,7 @@ import { computed, nextTick, ref } from 'vue'
 import { t } from '@/locales'
 import { VButton, VConfirmDialog, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
-import { completeEmail, removeEmail, startEmail } from '@/api/users'
+import { startEmail } from '@/api/users'
 import EmailCodeField from '@/views/auth/EmailCodeField.vue'
 import { ADDRESS_MAX_CHARS, CODE_DIGITS } from '@/views/auth/emailAuth'
 import SecurityBlock from './SecurityBlock.vue'
@@ -266,7 +268,7 @@ async function onComplete(): Promise<void> {
   try {
     let completed = false
     try {
-      await completeEmail({ attempt: attempt.value, code: code.value })
+      await authStore.confirmEmail({ attempt: attempt.value, code: code.value })
       completed = true
     } catch (error) {
       refuse(error)
@@ -276,7 +278,6 @@ async function onComplete(): Promise<void> {
       if (notice.value === 'email_taken') void backToAddress(notice.value)
     }
     if (!completed) return
-    await refresh()
     done.value = changing.value ? 'changed' : 'added'
     onCancel()
   } finally {
@@ -326,7 +327,7 @@ async function onRemove(): Promise<void> {
   pending.value = true
   try {
     try {
-      await removeEmail()
+      await authStore.removeEmail()
     } catch (error) {
       refuse(error)
       // The account is not what the screen showed (another tab removed it, or
@@ -334,7 +335,6 @@ async function onRemove(): Promise<void> {
       if (notice.value !== null && isStaleState(notice.value)) await refresh()
       return
     }
-    await refresh()
     done.value = 'removed'
   } finally {
     pending.value = false

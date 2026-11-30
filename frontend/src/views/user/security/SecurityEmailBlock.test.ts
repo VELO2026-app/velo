@@ -32,9 +32,8 @@ vi.mock('@/api/client', async (importOriginal) => {
   }
 })
 
-const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ info: toastInfo, error: vi.fn(), success: vi.fn() }),
+  useToast: () => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }),
 }))
 
 const START = '/api/v1/users/me/email/start'
@@ -51,7 +50,6 @@ beforeEach(() => {
   vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
   vi.mocked(api.request).mockReset()
-  toastInfo.mockReset()
 })
 
 afterEach(() => {
@@ -134,14 +132,13 @@ describe('SecurityEmailBlock -- no address yet', () => {
     expect(document.activeElement).toBe(codeField(w).element)
 
     vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
-    vi.mocked(api.get).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
     await codeField(w).setValue('123456')
     await w.find('form').trigger('submit')
     await flushPromises()
 
     expect(calls(COMPLETE)).toEqual([[COMPLETE, { attempt: 'att_1', code: '123456' }]])
-    // The account is read again, and the block shows what the server has.
-    expect(api.get).toHaveBeenCalledWith(ME)
+    // The answer of the door is the account as it now is: no second read.
+    expect(api.get).not.toHaveBeenCalled()
     expect(w.get('[data-testid="security-email-value"]').text()).toBe(ADDRESS)
     expect(statusLine(w).text()).toBe('Почта добавлена и подтверждена.')
     expect(buttons(w).map((b) => b.text())).toEqual(['Изменить почту', 'Удалить почту'])
@@ -266,7 +263,6 @@ describe('SecurityEmailBlock -- the refusals of the code', () => {
     )
     // The new code goes with the new flow's handle, not the dead one's.
     vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
-    vi.mocked(api.get).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
     await codeField(w).setValue('654321')
     await w.find('form').trigger('submit')
     await flushPromises()
@@ -330,8 +326,7 @@ describe('SecurityEmailBlock -- change the address', () => {
     await reachCode(w, NEW_ADDRESS)
     expect(calls(START)).toEqual([[START, { address: NEW_ADDRESS }]])
 
-    vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: NEW_ADDRESS }))
-    vi.mocked(api.get).mockResolvedValueOnce(
+    vi.mocked(api.post).mockResolvedValueOnce(
       accountUser({ email: NEW_ADDRESS, has_password: true }),
     )
     await codeField(w).setValue('123456')
@@ -386,13 +381,13 @@ describe('SecurityEmailBlock -- remove the address', () => {
   it('removes it on confirm and reloads the account', async () => {
     const w = mountBlock(accountUser({ email: ADDRESS, has_password: true }))
     vi.mocked(api.request).mockResolvedValueOnce(accountUser())
-    vi.mocked(api.get).mockResolvedValueOnce(accountUser())
     await buttonNamed(w, 'Удалить почту').trigger('click')
     await flushPromises()
     pressDialog('Удалить почту')
     await flushPromises()
 
     expect(api.request).toHaveBeenCalledWith('DELETE', EMAIL)
+    expect(api.get).not.toHaveBeenCalled()
     expect(w.text()).toContain('Почта не добавлена')
     expect(statusLine(w).text()).toBe('Почта удалена.')
     // The block is usable again, not left waiting for the answer it already got.
@@ -429,19 +424,5 @@ describe('SecurityEmailBlock -- remove the address', () => {
     expect(api.get).toHaveBeenCalledWith(ME)
     expect(buttons(w).map((b) => b.text())).toEqual(['Изменить почту'])
     expect(buttonNamed(w, 'Изменить почту').attributes('disabled')).toBeUndefined()
-  })
-})
-
-describe('SecurityEmailBlock -- the reload after a change', () => {
-  it('says so when the change is made but the reload got no answer', async () => {
-    const w = mountBlock()
-    await reachCode(w)
-    vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
-    vi.mocked(api.get).mockRejectedValueOnce(new Error('offline'))
-    await codeField(w).setValue('123456')
-    await w.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(toastInfo).toHaveBeenCalledWith('Готово. Данные на экране обновятся позже.')
   })
 })

@@ -31,8 +31,9 @@ vi.mock('@/api/client', async (importOriginal) => {
   }
 })
 
+const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }),
+  useToast: () => ({ info: toastInfo, error: vi.fn(), success: vi.fn() }),
 }))
 
 const SET = '/api/v1/users/me/password'
@@ -49,6 +50,7 @@ beforeEach(() => {
   vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
   vi.mocked(api.put).mockReset()
+  toastInfo.mockReset()
 })
 
 afterEach(() => {
@@ -213,6 +215,21 @@ describe('SecurityPasswordBlock -- set the first password', () => {
     await buttonNamed(w, 'Отмена').trigger('click')
     expect(api.put).not.toHaveBeenCalled()
     expect(buttons(w).map((b) => b.text())).toEqual(['Задать пароль'])
+  })
+})
+
+describe('SecurityPasswordBlock -- the reload after a change', () => {
+  it('says so when the password is set but the reload got no answer, and the block is usable again', async () => {
+    const w = mountBlock()
+    await buttonNamed(w, 'Задать пароль').trigger('click')
+    vi.mocked(api.put).mockResolvedValueOnce(undefined)
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('offline'))
+    await passwordAt(w, 0).setValue(NEW)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(toastInfo).toHaveBeenCalledWith('Готово. Данные на экране обновятся позже.')
+    expect(buttonNamed(w, 'Задать пароль').attributes('disabled')).toBeUndefined()
   })
 })
 
