@@ -1,6 +1,6 @@
 {
   "_": "sha256 of every file under assets/ of velo-brand (the golden VELO skin), by path under assets/. validate-skin warns when another brand ships a byte-identical file. Hashes only: no brand file lives in this repo. Raise it with the velo-brand pin in .github/brand-skins.json.",
-  "source": "VELO2026-app/velo-brand@v0.3.1",
+  "source": "VELO2026-app/velo-brand@v0.4.0",
   "assets": {
     "apple-touch-icon-180.png": "448f866fc7ae0814bff7e54154bdfe47159d634cb95c2a6c683203364de4bca8",
     "bg/background.webp": "1dde39b76fb1537d8c5d42906fe9f525ade329d67139d18b698c1a071b7f8dda",
