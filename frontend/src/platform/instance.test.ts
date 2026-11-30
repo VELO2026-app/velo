@@ -12,6 +12,11 @@
 // =============================================================================
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+/** The repository root: primer.yaml and the nginx template live outside src/. */
+const REPO_ROOT = resolve(__dirname, '../../..')
 
 async function loadInstance(): Promise<typeof import('@/platform/instance')> {
   vi.resetModules()
@@ -214,9 +219,40 @@ describe('INSTANCE -- the URL seams read live (getter contract)', () => {
 })
 
 describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
-  it('the six options of primer.yaml, in its order', async () => {
+  it('the seven options of primer.yaml, in its order', async () => {
     const { OPTION_NAMES } = await loadInstance()
-    expect(OPTION_NAMES).toEqual(['payments', 'schools', 'mcp', 'zoom', 'telegram', 'llm'])
+    expect(OPTION_NAMES).toEqual([
+      'payments',
+      'schools',
+      'mcp',
+      'zoom',
+      'telegram',
+      'llm',
+      'login_email',
+    ])
+  })
+
+  it('names exactly the options of primer.yaml and of the rendered /config.json', async () => {
+    // An option the passport carries but this list lacks is never read: the
+    // flag arrives and the screen behind it stays shut (BE-271 login_email).
+    const { OPTION_NAMES } = await loadInstance()
+    const primer = readFileSync(resolve(REPO_ROOT, 'primer.yaml'), 'utf8')
+    const declared = /^options:\s*\[([^\]]*)\]/m.exec(primer)?.[1] ?? ''
+    expect(declared.split(',').map((name) => name.trim())).toEqual([...OPTION_NAMES])
+
+    const template = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'frontend/nginx/config.json.template'), 'utf8'),
+    ) as { options: Record<string, string> }
+    expect(Object.keys(template.options)).toEqual([...OPTION_NAMES])
+  })
+
+  it('login_email follows its flag like any other option', async () => {
+    const { applyInstanceConfig, isOptionEnabled } = await loadInstance()
+    expect(isOptionEnabled('login_email')).toBe(true)
+    applyInstanceConfig({ options: { login_email: 'false' } })
+    expect(isOptionEnabled('login_email')).toBe(false)
+    applyInstanceConfig({ options: { login_email: 'true' } })
+    expect(isOptionEnabled('login_email')).toBe(true)
   })
 
   it('no options block (local dev, no /config.json) is the golden build: every option on', async () => {

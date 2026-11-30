@@ -129,7 +129,15 @@ export function applyInstanceConfig(config: InstanceConfig | null | undefined): 
 // =============================================================================
 
 /** The instance options of primer.yaml (`options:`), in its order. */
-export const OPTION_NAMES = ['payments', 'schools', 'mcp', 'zoom', 'telegram', 'llm'] as const
+export const OPTION_NAMES = [
+  'payments',
+  'schools',
+  'mcp',
+  'zoom',
+  'telegram',
+  'llm',
+  'login_email',
+] as const
 
 /** One instance option. */
 export type OptionName = (typeof OPTION_NAMES)[number]
