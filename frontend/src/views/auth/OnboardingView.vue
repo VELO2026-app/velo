@@ -116,6 +116,7 @@ import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { GOAL_CUSTOM } from '@/utils/userGoals'
 import { SKIN_IMAGE } from '@/utils/skinAssets'
+import { detectDeviceTimezone } from '@/utils/deviceTimezone'
 import type { UserUpdate } from '@/api/types'
 
 const emit = defineEmits<{
@@ -202,36 +203,8 @@ const customGoal = ref('')
 // real device zone. The backend accepts any known IANA id in either spelling
 // and stores it canonical ("Asia/Katmandu" -> "Asia/Kathmandu", users/schemas.py
 // validate_timezone -> app/core/timezones.py), so the detected zone is sent
-// as-is. Only a missing / invalid detection falls back, and the fallback is UTC.
-const FALLBACK_TIMEZONE = 'UTC'
-
-/**
- * The browser has no ZoneInfo, so we probe via Intl: an invalid timeZone
- * makes the constructor throw RangeError.
- *
- * @returns True when `zone` is a valid IANA id.
- */
-function isValidIana(zone: string): boolean {
-  if (!zone) return false
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: zone })
-    return true
-  } catch {
-    return false
-  }
-}
-
-function detectDeviceTimezone(): string {
-  let detected: string
-  try {
-    detected = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
-  } catch {
-    detected = ''
-  }
-  return isValidIana(detected) ? detected : FALLBACK_TIMEZONE
-}
-
-// Detected once per mount; finish() persists it as-is.
+// as-is. Only a missing / invalid detection falls back, and the fallback is UTC
+// (utils/deviceTimezone.ts). Detected once per mount; finish() persists it as-is.
 const deviceTimezone = detectDeviceTimezone()
 
 // -- Navigation --------------------------------------------------------------

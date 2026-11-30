@@ -36,8 +36,9 @@
       type="email"
       kind="email"
       autocomplete="username"
+      :maxlength="ADDRESS_MAX_CHARS"
       :label="t('auth.email.address')"
-      :error="notice === 'address_invalid' ? t('auth.email.notice.address_invalid') : ''"
+      :error="notice === 'address_invalid' ? emailNoticePhrase(notice) : ''"
       :disabled="pending"
     />
     <VInput
@@ -54,7 +55,7 @@
       {{ t('auth.email.signIn') }}
     </VButton>
     <p v-if="notice && notice !== 'address_invalid'" class="email-login__notice" role="alert">
-      {{ PHRASES[notice] }}
+      {{ emailNoticePhrase(notice, refusal) }}
     </p>
   </form>
 </template>
@@ -65,33 +66,20 @@ import { t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
-import { emailLoginNoticeFor, type EmailLoginNotice } from './emailAuth'
-
-// tz-i18n: phrases resolve per notice from auth.email.notice.*; address_invalid
-// is worded under the address field instead.
-const PHRASES: Record<Exclude<EmailLoginNotice, 'address_invalid'>, string> = {
-  get invalid_credentials(): string {
-    return t('auth.email.notice.invalid_credentials')
-  },
-  get deactivated(): string {
-    return t('auth.notice.deactivated')
-  },
-  get rate_limited(): string {
-    return t('auth.notice.rate_limited')
-  },
-  get unavailable(): string {
-    return t('auth.notice.unavailable')
-  },
-  get network(): string {
-    return t('auth.notice.network')
-  },
-}
+import {
+  ADDRESS_MAX_CHARS,
+  emailLoginNoticeFor,
+  emailNoticePhrase,
+  type EmailLoginNotice,
+} from './emailAuth'
 
 const authStore = useAuthStore()
 const address = ref('')
 const password = ref('')
 const pending = ref(false)
 const notice = ref<EmailLoginNotice | null>(null)
+// The refusal behind the notice: the wait of a 429 is worded from it.
+const refusal = ref<unknown>(null)
 const addressField = ref<{ focus: () => void } | null>(null)
 
 const filled = computed(() => address.value.trim() !== '' && password.value !== '')
@@ -110,6 +98,7 @@ async function onSubmit(): Promise<void> {
     // The page is leaving for the destination: the button holds until then.
   } catch (error) {
     notice.value = emailLoginNoticeFor(error)
+    refusal.value = error
     pending.value = false
   }
 }

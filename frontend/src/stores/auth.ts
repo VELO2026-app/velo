@@ -14,7 +14,9 @@
 // startBrowserLogin() leaves for Telegram's page, completeBrowserLogin() runs
 // on the return (composables/useAuth.ts, initAuth). FE-282: with the instance
 // option login_email on, loginViaEmail() signs in with an address and a
-// password; like the Telegram sign-in it ENDS on a fresh page load.
+// password, and startEmailRegistration() / completeEmailRegistration() open
+// an account with a code from a letter; like the Telegram sign-in each ENDS
+// on a fresh page load.
 //
 // Profile reads/writes go through api/users.ts wrappers (getMe / updateMe)
 // instead of inline api.get/patch calls, so the endpoint path lives in one
@@ -36,7 +38,10 @@ import type {
   AuthResponse,
   BrowserLoginResponse,
   BrowserLoginStartResponse,
+  EmailCodeRequest,
   EmailLoginRequest,
+  EmailRegisterStartRequest,
+  EmailStartResponse,
   MasterApplicationInfo,
   UserResponse,
   UserRole,
@@ -301,6 +306,37 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   }
 
   /**
+   * Sign-up by email, step 1 (FE-282; BE-271): the details and the password
+   * go to the server, a letter goes to the address. The answer is the same
+   * whether or not the address already has an account (that one gets a
+   * "you already have an account" letter instead of a code), so nothing here
+   * tells which. No session yet.
+   *
+   * @returns The flow's handle (`attempt`) for step 2.
+   * @throws The API error for the sign-up screen to word.
+   */
+  async function startEmailRegistration(
+    body: EmailRegisterStartRequest,
+  ): Promise<EmailStartResponse> {
+    return await api.post<EmailStartResponse>('/api/v1/auth/email/register/start', body)
+  }
+
+  /**
+   * Sign-up by email, step 2: the code from the letter makes the account
+   * and a session in it, kept as a sign-in keeps it (_finishOnFreshPage).
+   *
+   * @param destination - Where to land once signed up (loginDestination).
+   * @throws The API error for the sign-up screen to word; nothing is saved.
+   */
+  async function completeEmailRegistration(
+    body: EmailCodeRequest,
+    destination: string | null = null,
+  ): Promise<void> {
+    const response = await api.post<AuthResponse>('/api/v1/auth/email/register/complete', body)
+    await _finishOnFreshPage(response.session_token, destination)
+  }
+
+  /**
    * Refetch /users/me and write the result into the store -- UNLESS the
    * session this call started under is no longer the current one by the
    * time it resolves (PROMPT №550, closing a PROMPT №549 adversarial finding).
@@ -432,6 +468,8 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     startBrowserLogin,
     completeBrowserLogin,
     loginViaEmail,
+    startEmailRegistration,
+    completeEmailRegistration,
     discardSession,
     fetchMe,
     updateProfile,

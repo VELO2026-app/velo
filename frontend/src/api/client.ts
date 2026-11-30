@@ -57,6 +57,38 @@ export class ApiResponseError extends Error {
    * as data (useApiError, the error reporter) without parsing the text.
    */
   traceId: string | null = null
+
+  /**
+   * How long the server asks to wait before the next try, in whole seconds
+   * (the Retry-After header of a 429, FE-282), or null when it named none or
+   * the header is not readable here (another origin that does not expose it).
+   */
+  retryAfterSeconds: number | null = null
+
+  /**
+   * The other fields of a VeloError body beside `error` and `message` (for
+   * example `attempts_left` of a wrong code, BE-271). Empty for every other
+   * failure.
+   */
+  extra: Readonly<Record<string, unknown>> = {}
+}
+
+/**
+ * The Retry-After header as whole seconds from `now`: a delay in seconds or
+ * an HTTP date (RFC 9110 10.2.3). Null when absent, unreadable or not
+ * in the future.
+ */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | null {
+  if (value === null) return null
+  const raw = value.trim()
+  if (/^\d+$/.test(raw)) {
+    const seconds = Number(raw)
+    return seconds > 0 ? seconds : null
+  }
+  const at = Date.parse(raw)
+  if (Number.isNaN(at)) return null
+  const seconds = Math.ceil((at - now) / 1000)
+  return seconds > 0 ? seconds : null
 }
 
 /** The request never reached the backend (network failure). */
@@ -300,9 +332,10 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
   //   .code   = machine-readable string (for switch/if logic)
   const errorData = data as ApiError
 
-  // VeloError format: { error, message }
+  // VeloError format: { error, message, ...extra }
   if (typeof errorData?.message === 'string') {
-    throw withRequestId(
+    const { error: _code, message: _message, ...extra } = errorData as Record<string, unknown>
+    const refusal = withRequestId(
       requestId,
       new ApiResponseError(
         response.status,
@@ -310,6 +343,9 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
         errorData.error ?? 'unknown',
       ),
     )
+    refusal.extra = extra
+    refusal.retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'))
+    throw refusal
   }
 
   // Pydantic 422 format: { detail: string | Array<...> }
