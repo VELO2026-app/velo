@@ -35,7 +35,7 @@
       <p v-if="status" class="security-email__text" role="status">{{ status }}</p>
       <p v-if="formNotice" class="security-email__text" role="alert">{{ formNotice }}</p>
       <div class="security-email__actions">
-        <VButton variant="secondary" :disabled="pending" @click="onOpen">
+        <VButton :disabled="pending" @click="onOpen">
           {{
             email ? t('user.screens.security.email.change') : t('user.screens.security.email.add')
           }}

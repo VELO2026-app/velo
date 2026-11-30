@@ -41,7 +41,7 @@
       <p v-if="status" class="security-password__text" role="status">{{ status }}</p>
       <p v-if="formNotice" class="security-password__text" role="alert">{{ formNotice }}</p>
       <div v-if="hasEmail" class="security-password__actions">
-        <VButton variant="secondary" :disabled="pending" @click="onOpen">
+        <VButton :disabled="pending" @click="onOpen">
           {{
             hasPassword
               ? t('user.screens.security.password.change')
