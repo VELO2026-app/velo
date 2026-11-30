@@ -142,7 +142,7 @@ export function changePassword(body: PasswordChangeRequest): Promise<PasswordCha
  * send the browser to, and the `state` to keep beside `mark`. 409 telegram_set
  * when the account already has a Telegram.
  */
-export function startTelegramLink(mark: string): Promise<BrowserLoginStartResponse> {
+export function startAccountTelegramLink(mark: string): Promise<BrowserLoginStartResponse> {
   return api.post<BrowserLoginStartResponse>('/api/v1/users/me/telegram/start', { mark })
 }
 
@@ -151,7 +151,9 @@ export function startTelegramLink(mark: string): Promise<BrowserLoginStartRespon
  * browser's mark. Answers with the account as it now is; 409 telegram_taken
  * when that Telegram is another account's (nothing is said about whose).
  */
-export function completeTelegramLink(body: TelegramLinkCompleteRequest): Promise<UserResponse> {
+export function completeAccountTelegramLink(
+  body: TelegramLinkCompleteRequest,
+): Promise<UserResponse> {
   return api.post<UserResponse>('/api/v1/users/me/telegram/complete', body)
 }
 

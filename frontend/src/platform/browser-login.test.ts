@@ -9,9 +9,12 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
+  BOT_HINT_KEY,
   LOGIN_MARK_KEY,
   RETURN_PATH,
+  carryBotHint,
   safeLoginDestination,
+  takeBotHint,
   newMark,
   rememberLoginMark,
   takeLoginMark,
@@ -94,6 +97,35 @@ describe('the mark', () => {
     }
     expect(() => rememberLoginMark({ state: 'S', mark: 'M' }, blocked)).not.toThrow()
     expect(takeLoginMark(blocked)).toBeNull()
+  })
+})
+
+describe('the bot hint flag', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it('is taken once: it serves one landing', () => {
+    carryBotHint(true)
+    expect(takeBotHint()).toBe(true)
+    expect(takeBotHint()).toBe(false)
+    expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+  })
+
+  it('carrying "no hint" clears a flag an earlier sign-in left', () => {
+    carryBotHint(true)
+    carryBotHint(false)
+    expect(takeBotHint()).toBe(false)
+  })
+
+  it('nothing carried reads as no hint', () => {
+    expect(takeBotHint()).toBe(false)
+  })
+
+  it('storage that throws reads as no hint and carries nothing, without throwing', () => {
+    const blocked = (): Storage => {
+      throw new Error('blocked')
+    }
+    expect(() => carryBotHint(true, blocked)).not.toThrow()
+    expect(takeBotHint(blocked)).toBe(false)
   })
 })
 

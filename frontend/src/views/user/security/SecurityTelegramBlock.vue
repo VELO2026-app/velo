@@ -10,7 +10,7 @@
                   button is not offered and the line says why).
     not linked -- "Link Telegram", outside Telegram only: a Mini App account
                   always has its Telegram. The button starts Telegram's sign-in
-                  for THIS account (authStore.startTelegramLink) and leaves for
+                  for THIS account (authStore.startAccountTelegramLink) and leaves for
                   Telegram's page.
 
   - THE RETURN. Telegram sends the browser back to the sign-in's return
@@ -139,7 +139,7 @@ async function onLink(): Promise<void> {
     // Leaves the page for Telegram on success; the button (loading, so
     // disabled) holds until the browser navigates away, as the login screen's
     // does -- no second start can be pressed meanwhile.
-    await authStore.startTelegramLink(route.fullPath)
+    await authStore.startAccountTelegramLink(route.fullPath)
   } catch (error) {
     pending.value = false
     await refuse(error)
