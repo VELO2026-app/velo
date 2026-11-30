@@ -54,18 +54,22 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { VeloLogo } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { isOptionEnabled } from '@/platform/instance'
-import EmailLoginForm from './EmailLoginForm.vue'
-import EmailRegisterForm from './EmailRegisterForm.vue'
 import {
   loginDestination,
   loginNotice,
   loginNoticeFor,
   type LoginNotice,
 } from '@/composables/useAuth'
+
+// FE-282: the email forms load on the first switch to them -- most people
+// sign in with Telegram, and the login screen is in the startup bundle (and
+// so in the PWA precache, src/pwa/precache-shell.ts); the forms are not.
+const EmailLoginForm = defineAsyncComponent(() => import('./EmailLoginForm.vue'))
+const EmailRegisterForm = defineAsyncComponent(() => import('./EmailRegisterForm.vue'))
 
 // tz-i18n: phrases resolve per notice code from auth.notice.*.
 const PHRASES: Record<LoginNotice, string> = {

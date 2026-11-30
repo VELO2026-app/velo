@@ -24,6 +24,12 @@ vi.mock('@/api/client', async (importOriginal) => {
 })
 
 const START = '/api/v1/auth/telegram/browser/start'
+
+/** The email forms load lazily: wait for their chunk and the render. */
+async function formsLoaded(): Promise<void> {
+  await vi.dynamicImportSettled()
+  await flushPromises()
+}
 const EMAIL_LOGIN = '/api/v1/auth/email/login'
 
 const ALL_NOTICES: LoginNotice[] = [
@@ -68,10 +74,12 @@ describe('TelegramLoginView', () => {
     applyInstanceConfig({ options: { telegram: 'true', login_email: 'true' } })
     const w = mount(TelegramLoginView)
     const switches = () => w.findAll('button.login__switch')
-    const go = (label: string) =>
-      switches()
+    const go = async (label: string) => {
+      await switches()
         .find((b) => b.text() === label)
         ?.trigger('click')
+      await formsLoaded()
+    }
     expect(w.findAll('button').map((b) => b.text())).toEqual([
       'Войти через Telegram',
       'Войти по почте',
@@ -156,6 +164,7 @@ describe('TelegramLoginView', () => {
     async function emailForm(): Promise<ReturnType<typeof mount>> {
       const w = mount(TelegramLoginView, { attachTo: document.body })
       await w.find('button.login__switch').trigger('click') // i18n:auth.email.choose
+      await formsLoaded()
       return w
     }
 
