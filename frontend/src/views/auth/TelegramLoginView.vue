@@ -13,20 +13,36 @@
   the person was on (loginDestination), so it ends there, not on the role's zone.
 
   Same look as TelegramStubView (01_Welcome.png): logo, title, pill button.
+
+  FE-282: while the instance option login_email is on, a second way in sits
+  under the button -- i18n:auth.email.choose swaps the Telegram block for the
+  email sign-in (EmailLoginForm), and i18n:auth.loginCta swaps it back. With
+  the option off the screen is the Telegram one alone.
 -->
 
 <template>
   <div class="login velo-kbd-scroll" data-testid="login">
     <div class="login__logo">
-      <VeloLogo :size="120" />
+      <VeloLogo :size="way === 'email' ? 72 : 120" />
     </div>
     <h1 class="login__title">{{ t('common.brandName') }}</h1>
-    <p class="login__message">{{ t('auth.tagline1') }}<br />{{ t('auth.tagline2') }}</p>
-    <button type="button" class="login__button" :disabled="starting" @click="onLogin">
-      {{ starting ? t('auth.loginOpening') : t('auth.loginCta') }}
-    </button>
-    <p v-if="notice" class="login__notice" role="alert">{{ notice }}</p>
-    <p v-else class="login__hint">{{ t('auth.sameAccount') }}</p>
+    <template v-if="way === 'telegram'">
+      <p class="login__message">{{ t('auth.tagline1') }}<br />{{ t('auth.tagline2') }}</p>
+      <button type="button" class="login__button" :disabled="starting" @click="onLogin">
+        {{ starting ? t('auth.loginOpening') : t('auth.loginCta') }}
+      </button>
+      <p v-if="notice" class="login__notice" role="alert">{{ notice }}</p>
+      <p v-else class="login__hint">{{ t('auth.sameAccount') }}</p>
+      <button v-if="emailOn" type="button" class="login__switch" @click="way = 'email'">
+        {{ t('auth.email.choose') }}
+      </button>
+    </template>
+    <template v-else>
+      <EmailLoginForm />
+      <button type="button" class="login__switch" @click="way = 'telegram'">
+        {{ t('auth.loginCta') }}
+      </button>
+    </template>
   </div>
 </template>
 
@@ -35,6 +51,8 @@ import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { VeloLogo } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import { isOptionEnabled } from '@/platform/instance'
+import EmailLoginForm from './EmailLoginForm.vue'
 import {
   loginDestination,
   loginNotice,
@@ -72,6 +90,9 @@ const PHRASES: Record<LoginNotice, string> = {
 
 const authStore = useAuthStore()
 const starting = ref(false)
+// FE-282: the email way in exists only on an instance that turns it on.
+const emailOn = isOptionEnabled('login_email')
+const way = ref<'telegram' | 'email'>('telegram')
 const notice = computed(() => (loginNotice.value ? PHRASES[loginNotice.value] : null))
 
 async function onLogin(): Promise<void> {
@@ -166,6 +187,21 @@ async function onLogin(): Promise<void> {
 
 .login__notice {
   color: var(--velo-text-primary);
+}
+
+/* FE-282: the switch between the ways in -- a text button, not a second pill,
+   so the Telegram button stays the one call to action of its block. */
+.login__switch {
+  margin: var(--space-6) 0 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-16);
+  color: var(--velo-text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .login__hint {

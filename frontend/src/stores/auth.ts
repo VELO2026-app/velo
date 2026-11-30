@@ -12,7 +12,9 @@
 // (platform/session-token.ts -- localStorage outside Telegram, sessionStorage
 // inside). Outside Telegram the person signs in with "Log In With Telegram":
 // startBrowserLogin() leaves for Telegram's page, completeBrowserLogin() runs
-// on the return (composables/useAuth.ts, initAuth).
+// on the return (composables/useAuth.ts, initAuth). FE-282: with the instance
+// option login_email on, loginViaEmail() signs in with an address and a
+// password; like the Telegram sign-in it ENDS on a fresh page load.
 //
 // Profile reads/writes go through api/users.ts wrappers (getMe / updateMe)
 // instead of inline api.get/patch calls, so the endpoint path lives in one
@@ -34,6 +36,7 @@ import type {
   AuthResponse,
   BrowserLoginResponse,
   BrowserLoginStartResponse,
+  EmailLoginRequest,
   MasterApplicationInfo,
   UserResponse,
   UserRole,
@@ -252,6 +255,52 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   }
 
   /**
+   * Keep a fresh session from a sign-in that happened on this page and load
+   * `destination` anew. A session already saved in this browser -- the same
+   * account or another one -- is closed on the server first.
+   *
+   * WHY A FRESH PAGE LOAD: every way in ends on one (the Telegram sign-in
+   * comes back on a new page). initAuth then restores the session, the entry
+   * stage (App.vue) is decided for this account, the router's first
+   * navigation runs its guards with this role, and the person's language is
+   * applied -- none of which a sign-in in the middle of a page redoes. The
+   * session goes into storage only (no user in this store yet), so the login
+   * screen stays up until the page leaves.
+   *
+   * @param destination - Where to land (useAuth.ts, loginDestination); null
+   *   lands on `/`, where roleRedirect picks the role's zone.
+   */
+  async function _finishOnFreshPage(
+    sessionToken: string,
+    destination: string | null,
+  ): Promise<void> {
+    const previous = platform.readSessionToken()
+    if (previous && previous !== sessionToken) {
+      await _revokeOnServer(previous)
+      setAuthToken(null)
+    }
+    platform.writeSessionToken(sessionToken)
+    host.location.replace(destination ?? '/')
+  }
+
+  /**
+   * Sign in with an address and a password (FE-282; backend BE-271, open
+   * while the instance option login_email is on). Nothing of the password
+   * is kept or logged here: it goes into the request body and nowhere else.
+   *
+   * @param destination - Where to land once signed in (loginDestination).
+   * @throws The API error for the login screen to word
+   *   (views/auth/emailAuth.ts); nothing is saved then.
+   */
+  async function loginViaEmail(
+    credentials: EmailLoginRequest,
+    destination: string | null = null,
+  ): Promise<void> {
+    const response = await api.post<AuthResponse>('/api/v1/auth/email/login', credentials)
+    await _finishOnFreshPage(response.session_token, destination)
+  }
+
+  /**
    * Refetch /users/me and write the result into the store -- UNLESS the
    * session this call started under is no longer the current one by the
    * time it resolves (PROMPT №550, closing a PROMPT №549 adversarial finding).
@@ -382,6 +431,7 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     restoreSession,
     startBrowserLogin,
     completeBrowserLogin,
+    loginViaEmail,
     discardSession,
     fetchMe,
     updateProfile,
