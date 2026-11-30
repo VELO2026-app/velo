@@ -65,3 +65,75 @@ test('a wrong address or password says so and keeps the person on the form', asy
   await expect(page.getByLabel('Email')).toHaveValue(ADDRESS)
   expect(api.calls).not.toContain('GET /api/v1/users/me')
 })
+
+test('signs up with email: details, the code in the same place, back on the page opened', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  api.on('POST', '/api/v1/auth/email/register/start', () => ({
+    status: 202,
+    body: { attempt: 'att-1', expires_at: '2026-11-30T12:10:00Z' },
+  }))
+  api.on('POST', '/api/v1/auth/email/register/complete', {
+    session_token: 'new-token',
+    user: makeUser({ onboarding_completed: true }),
+  })
+
+  await page.goto('/user/diary')
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  // The rule is on screen before anything is sent.
+  await expect(page.getByText('10 to 256 characters.', { exact: false })).toBeVisible()
+  await page.getByLabel('Name').fill('Anna')
+  await page.getByLabel('Email').fill(ADDRESS)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Get the code' }).click()
+
+  await expect(page.getByText(`we sent a letter to ${ADDRESS}`, { exact: false })).toBeVisible()
+  await page.getByLabel('Code from the letter').fill('123456')
+  mockSignedIn(api)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+
+  await expect(page).toHaveURL(/\/user\/diary$/)
+  await expect(page.getByTestId('login')).toHaveCount(0)
+  const [start] = api.bodies('POST', '/api/v1/auth/email/register/start') as Array<
+    Record<string, unknown>
+  >
+  expect(start).toMatchObject({
+    address: ADDRESS,
+    password: PASSWORD,
+    first_name: 'Anna',
+    language: 'en',
+    timezone: 'UTC',
+  })
+  expect(api.bodies('POST', '/api/v1/auth/email/register/complete')).toEqual([
+    { attempt: 'att-1', code: '123456' },
+  ])
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
+  expect(stored).not.toContain(PASSWORD)
+})
+
+test('too many sign-up starts: the wait the server names is said', async ({ page, crashes }) => {
+  crashes.allow({
+    reason: 'FE-282: the refused start and its wait are the point of this test',
+    api: [{ method: 'POST', path: /^\/api\/v1\/auth\/email\/register\/start$/, status: 429 }],
+    console: [/Failed to load resource/],
+  })
+  await page.route('**/api/v1/auth/email/register/start', (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '1200' },
+      json: { error: 'too_many_requests', message: 'Too many attempts. Try again later.' },
+    }),
+  )
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await page.getByLabel('Name').fill('Anna')
+  await page.getByLabel('Email').fill(ADDRESS)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Get the code' }).click()
+
+  await expect(page.getByText('Too many attempts. Try again in 20 min.')).toBeVisible()
+})

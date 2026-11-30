@@ -209,6 +209,18 @@ describe('useAuthStore', () => {
       expect(localStorage.getItem('velo_token')).toBe('tok_mail')
     })
 
+    it('the session this browser already holds is not closed when it comes back', async () => {
+      localStorage.setItem('velo_token', 'tok_mail')
+      vi.mocked(api.post).mockResolvedValue({ session_token: 'tok_mail', user: fakeUser() })
+
+      await useAuthStore().loginViaEmail(credentials)
+
+      expect(vi.mocked(api.post).mock.calls.map((call) => call[0])).toEqual([
+        '/api/v1/auth/email/login',
+      ])
+      expect(localStorage.getItem('velo_token')).toBe('tok_mail')
+    })
+
     it('a refusal saves nothing, goes nowhere and reaches the caller', async () => {
       vi.mocked(api.post).mockRejectedValue(
         new ApiResponseError(401, 'Session expired', 'unauthorized'),
@@ -217,6 +229,64 @@ describe('useAuthStore', () => {
       await expect(useAuthStore().loginViaEmail(credentials)).rejects.toBeInstanceOf(
         ApiResponseError,
       )
+      expect(localStorage.getItem('velo_token')).toBeNull()
+      expect(replace).not.toHaveBeenCalled()
+    })
+  })
+
+  // FE-282: the sign-up by email -- the start keeps nothing, the code makes
+  // the session and loads the destination anew, as the sign-in does.
+  describe('email registration', () => {
+    let replace: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      replace.mockRestore()
+    })
+
+    it('the start sends the details and keeps nothing', async () => {
+      const started = { attempt: 'att_1', expires_at: '2026-11-30T12:10:00Z' }
+      vi.mocked(api.post).mockResolvedValue(started)
+      const body = {
+        address: 'anna@example.test',
+        password: 'long enough secret',
+        first_name: 'Anna',
+        language: 'ru',
+        timezone: 'Europe/Berlin',
+      }
+
+      expect(await useAuthStore().startEmailRegistration(body)).toEqual(started)
+
+      expect(api.post).toHaveBeenCalledWith('/api/v1/auth/email/register/start', body)
+      expect(localStorage.getItem('velo_token')).toBeNull()
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('the code makes the session and lands on the destination', async () => {
+      vi.mocked(api.post).mockResolvedValue({ session_token: 'tok_new', user: fakeUser() })
+
+      await useAuthStore().completeEmailRegistration(
+        { attempt: 'att_1', code: '123456' },
+        '/user/practice/42',
+      )
+
+      expect(api.post).toHaveBeenCalledWith('/api/v1/auth/email/register/complete', {
+        attempt: 'att_1',
+        code: '123456',
+      })
+      expect(localStorage.getItem('velo_token')).toBe('tok_new')
+      expect(replace).toHaveBeenCalledWith('/user/practice/42')
+    })
+
+    it('a refused code saves nothing and goes nowhere', async () => {
+      vi.mocked(api.post).mockRejectedValue(new ApiResponseError(422, 'x', 'code_wrong'))
+
+      await expect(
+        useAuthStore().completeEmailRegistration({ attempt: 'att_1', code: '000000' }),
+      ).rejects.toBeInstanceOf(ApiResponseError)
       expect(localStorage.getItem('velo_token')).toBeNull()
       expect(replace).not.toHaveBeenCalled()
     })

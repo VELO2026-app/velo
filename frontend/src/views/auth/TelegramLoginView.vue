@@ -16,14 +16,16 @@
 
   FE-282: while the instance option login_email is on, a second way in sits
   under the button -- i18n:auth.email.choose swaps the Telegram block for the
-  email sign-in (EmailLoginForm), and i18n:auth.loginCta swaps it back. With
-  the option off the screen is the Telegram one alone.
+  email sign-in (EmailLoginForm), and i18n:auth.loginCta swaps it back. From
+  the email sign-in i18n:auth.email.register opens the sign-up
+  (EmailRegisterForm). With the option off the screen is the Telegram one
+  alone.
 -->
 
 <template>
   <div class="login velo-kbd-scroll" data-testid="login">
     <div class="login__logo">
-      <VeloLogo :size="way === 'email' ? 72 : 120" />
+      <VeloLogo :size="way === 'telegram' ? 120 : 72" />
     </div>
     <h1 class="login__title">{{ t('common.brandName') }}</h1>
     <template v-if="way === 'telegram'">
@@ -33,16 +35,20 @@
       </button>
       <p v-if="notice" class="login__notice" role="alert">{{ notice }}</p>
       <p v-else class="login__hint">{{ t('auth.sameAccount') }}</p>
-      <button v-if="emailOn" type="button" class="login__switch" @click="way = 'email'">
-        {{ t('auth.email.choose') }}
-      </button>
     </template>
-    <template v-else>
-      <EmailLoginForm />
-      <button type="button" class="login__switch" @click="way = 'telegram'">
-        {{ t('auth.loginCta') }}
+    <EmailLoginForm v-else-if="way === 'email'" />
+    <EmailRegisterForm v-else />
+    <div v-if="emailOn" class="login__switches">
+      <button
+        v-for="target in switches"
+        :key="target"
+        type="button"
+        class="login__switch"
+        @click="way = target"
+      >
+        {{ SWITCH_LABEL[target] }}
       </button>
-    </template>
+    </div>
   </div>
 </template>
 
@@ -53,6 +59,7 @@ import { VeloLogo } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { isOptionEnabled } from '@/platform/instance'
 import EmailLoginForm from './EmailLoginForm.vue'
+import EmailRegisterForm from './EmailRegisterForm.vue'
 import {
   loginDestination,
   loginNotice,
@@ -92,7 +99,29 @@ const authStore = useAuthStore()
 const starting = ref(false)
 // FE-282: the email way in exists only on an instance that turns it on.
 const emailOn = isOptionEnabled('login_email')
-const way = ref<'telegram' | 'email'>('telegram')
+type Way = 'telegram' | 'email' | 'register'
+const way = ref<Way>('telegram')
+
+/** The label of the switch to each way in (tz-i18n: resolved per read). */
+const SWITCH_LABEL: Record<Way, string> = {
+  get telegram(): string {
+    return t('auth.loginCta')
+  },
+  get email(): string {
+    return t('auth.email.choose')
+  },
+  get register(): string {
+    return t('auth.email.register')
+  },
+}
+
+/** The switches under each way: the email sign-in leads to the sign-up. */
+const SWITCHES: Record<Way, readonly Way[]> = {
+  telegram: ['email'],
+  email: ['register', 'telegram'],
+  register: ['email', 'telegram'],
+}
+const switches = computed(() => SWITCHES[way.value])
 const notice = computed(() => (loginNotice.value ? PHRASES[loginNotice.value] : null))
 
 async function onLogin(): Promise<void> {
@@ -189,10 +218,17 @@ async function onLogin(): Promise<void> {
   color: var(--velo-text-primary);
 }
 
-/* FE-282: the switch between the ways in -- a text button, not a second pill,
-   so the Telegram button stays the one call to action of its block. */
+/* FE-282: the switches between the ways in -- text buttons, not more pills,
+   so each block keeps one call to action. */
+.login__switches {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-5) 0 0 0;
+}
+
 .login__switch {
-  margin: var(--space-6) 0 0 0;
   padding: var(--space-2) var(--space-3);
   border: none;
   background: none;
@@ -202,9 +238,5 @@ async function onLogin(): Promise<void> {
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
-}
-
-.login__hint {
-  color: var(--velo-text-muted);
 }
 </style>

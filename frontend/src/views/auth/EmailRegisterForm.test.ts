@@ -1,0 +1,293 @@
+// =============================================================================
+// VELO Frontend -- EmailRegisterForm (FE-282): the sign-up by email
+// =============================================================================
+//
+// Two steps in one place: the details (the password rules on screen before
+// the submit), then the code from the letter, then a fresh page at the
+// address the person came from. The real auth store; only the network and
+// the page change are stand-ins.
+// =============================================================================
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import EmailRegisterForm from '@/views/auth/EmailRegisterForm.vue'
+import { loginDestination } from '@/composables/useAuth'
+import { api, ApiResponseError } from '@/api/client'
+
+vi.mock('@/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/client')>()
+  return { ...actual, api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }
+})
+
+vi.mock('@/utils/deviceTimezone', () => ({ detectDeviceTimezone: () => 'Europe/Berlin' }))
+
+const START = '/api/v1/auth/email/register/start'
+const COMPLETE = '/api/v1/auth/email/register/complete'
+const PASSWORD = 'long enough secret'
+
+let replace: ReturnType<typeof vi.spyOn>
+let wrapper: VueWrapper | null = null
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  loginDestination.value = null
+  localStorage.clear()
+  vi.mocked(api.post).mockReset()
+  replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.restoreAllMocks()
+})
+
+function mountForm(): VueWrapper {
+  wrapper = mount(EmailRegisterForm, { attachTo: document.body })
+  return wrapper
+}
+
+const nameField = (w: VueWrapper) => w.find('input[autocomplete="given-name"]')
+const addressField = (w: VueWrapper) => w.find('input[type="email"]')
+const passwordField = (w: VueWrapper) => w.find('input[type="password"]')
+const codeField = (w: VueWrapper) => w.find('input[name="one-time-code"]')
+const submitButton = (w: VueWrapper) => w.find('button[type="submit"]')
+const alertLine = (w: VueWrapper) => w.find('.email-register__notice[role="alert"]')
+const startCalls = () => vi.mocked(api.post).mock.calls.filter((call) => call[0] === START)
+
+/** The text of the error row a field is described by, or ''. */
+function fieldError(w: VueWrapper, field: ReturnType<VueWrapper['find']>): string {
+  const id = field.attributes('aria-describedby')
+  return id ? w.find(`[id="${id}"]`).text() : ''
+}
+
+async function fillDetails(w: VueWrapper, password = PASSWORD): Promise<void> {
+  await nameField(w).setValue(' Anna ')
+  await addressField(w).setValue(' anna@example.test ')
+  await passwordField(w).setValue(password)
+}
+
+async function reachCode(w: VueWrapper, attempt = 'att_1'): Promise<void> {
+  vi.mocked(api.post).mockResolvedValueOnce({ attempt, expires_at: '2026-11-30T12:10:00Z' })
+  await fillDetails(w)
+  await w.find('form').trigger('submit')
+  await flushPromises()
+}
+
+describe('EmailRegisterForm -- the details', () => {
+  it('shows the password rule before anything is sent, tied to the field', () => {
+    const w = mountForm()
+    const password = passwordField(w)
+    expect(password.attributes('autocomplete')).toBe('new-password')
+    expect(fieldError(w, password)).toBe('От 10 до 256 знаков. Слишком простой пароль не подойдёт.')
+    expect(document.activeElement).toBe(nameField(w).element)
+    // Consents wait for BE-225: no checkbox yet.
+    expect(w.find('input[type="checkbox"]').exists()).toBe(false)
+  })
+
+  it('the button waits for a name, an address and a password within the rule', async () => {
+    const w = mountForm()
+    expect(submitButton(w).attributes('disabled')).toBeDefined()
+    await fillDetails(w, 'a'.repeat(9))
+    expect(submitButton(w).attributes('disabled')).toBeDefined()
+    // Nine emoji are nine characters for the backend, though .length says 18.
+    await passwordField(w).setValue('🔑'.repeat(9))
+    expect(submitButton(w).attributes('disabled')).toBeDefined()
+    await passwordField(w).setValue('🔑'.repeat(10))
+    expect(submitButton(w).attributes('disabled')).toBeUndefined()
+  })
+
+  it('a password over 256 characters is said under the field and not sent', async () => {
+    const w = mountForm()
+    await fillDetails(w, 'a'.repeat(257))
+
+    expect(fieldError(w, passwordField(w))).toBe('Пароль длиннее 256 знаков.')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('sends the trimmed details with the language and the zone of this browser', async () => {
+    const w = mountForm()
+    await reachCode(w)
+
+    expect(api.post).toHaveBeenCalledWith(START, {
+      address: 'anna@example.test',
+      password: PASSWORD,
+      first_name: 'Anna',
+      language: 'ru',
+      timezone: 'Europe/Berlin',
+    })
+    expect(w.find('[role="status"]').text()).toBe(
+      'Проверьте почту: письмо ушло на anna@example.test.',
+    )
+    expect(document.activeElement).toBe(codeField(w).element)
+  })
+
+  it('a second submit while the start is out sends nothing more', async () => {
+    vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
+    const w = mountForm()
+    await fillDetails(w)
+
+    await w.find('form').trigger('submit')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(startCalls()).toHaveLength(1)
+  })
+
+  it('a zone the server does not know: the start goes again without one', async () => {
+    vi.mocked(api.post)
+      .mockRejectedValueOnce(new ApiResponseError(422, 'x', 'timezone_invalid'))
+      .mockResolvedValueOnce({ attempt: 'att_1', expires_at: '2026-11-30T12:10:00Z' })
+    const w = mountForm()
+    await fillDetails(w)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(startCalls().map((call) => (call[1] as { timezone: unknown }).timezone)).toEqual([
+      'Europe/Berlin',
+      null,
+    ])
+    expect(codeField(w).exists()).toBe(true)
+  })
+
+  it.each([
+    ['password_too_common', 'Это слишком частый пароль. Придумайте другой.'],
+    ['password_too_short', 'Пароль короче 10 знаков.'],
+  ])('%s lands under the password field', async (code, phrase) => {
+    vi.mocked(api.post).mockRejectedValue(new ApiResponseError(422, 'x', code))
+    const w = mountForm()
+    await fillDetails(w)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(fieldError(w, passwordField(w))).toBe(phrase)
+    expect(alertLine(w).exists()).toBe(false)
+  })
+
+  it('a malformed address lands under the address field', async () => {
+    vi.mocked(api.post).mockRejectedValue(new ApiResponseError(422, 'x', 'address_invalid'))
+    const w = mountForm()
+    await fillDetails(w)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+  })
+
+  it('too many starts: says how long to wait when the server names it', async () => {
+    vi.mocked(api.post).mockRejectedValue(
+      Object.assign(new ApiResponseError(429, 'x', 'too_many_requests'), {
+        retryAfterSeconds: 1800,
+      }),
+    )
+    const w = mountForm()
+    await fillDetails(w)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте через 30 мин.')
+    expect(submitButton(w).attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('EmailRegisterForm -- the code', () => {
+  it('the code field takes six digits and asks the browser not to fill it', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    const field = codeField(w)
+    expect(field.attributes('autocomplete')).toBe('off')
+    expect(field.attributes('inputmode')).toBe('numeric')
+
+    await field.setValue('12a-34 5678')
+    expect((field.element as HTMLInputElement).value).toBe('123456')
+    expect(submitButton(w).attributes('disabled')).toBeUndefined()
+  })
+
+  it('the code makes the account and lands where the person came from', async () => {
+    loginDestination.value = '/open/abc'
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+
+    await codeField(w).setValue('123456')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenLastCalledWith(COMPLETE, { attempt: 'att_1', code: '123456' })
+    expect(replace).toHaveBeenCalledWith('/open/abc')
+    expect(localStorage.getItem('velo_token')).toBe('tok_new')
+    expect(JSON.stringify({ ...localStorage })).not.toContain(PASSWORD)
+  })
+
+  it('a wrong code says how many tries are left, under the field', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(
+      Object.assign(new ApiResponseError(422, 'x', 'code_wrong'), {
+        extra: { attempts_left: 2 },
+      }),
+    )
+
+    await codeField(w).setValue('000000')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(fieldError(w, codeField(w))).toBe('Неверный код. Осталось попыток: 2.')
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['login_expired', 410, 'Код устарел. Отправьте код ещё раз.'],
+    ['code_exhausted', 410, 'Попытки закончились. Отправьте код ещё раз.'],
+    ['email_taken', 409, 'На этот адрес уже есть аккаунт. Войдите по почте.'],
+  ])('%s is a phrase', async (code, status, phrase) => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(status, 'x', code))
+
+    await codeField(w).setValue('123456')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe(phrase)
+  })
+
+  it('a new code starts a new flow, and the next code goes to it', async () => {
+    const w = mountForm()
+    await reachCode(w, 'att_1')
+    vi.mocked(api.post).mockResolvedValueOnce({
+      attempt: 'att_2',
+      expires_at: '2026-11-30T12:20:00Z',
+    })
+
+    await w.find('.email-register__action').trigger('click') // i18n:auth.email.resend
+    await flushPromises()
+
+    expect(startCalls()).toHaveLength(2)
+    expect(w.find('.email-register__notice[role="status"]').text()).toBe('Отправили новый код.')
+
+    vi.mocked(api.post).mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+    await codeField(w).setValue('654321')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith(COMPLETE, { attempt: 'att_2', code: '654321' })
+  })
+
+  it('«Изменить данные» goes back with the details kept', async () => {
+    const w = mountForm()
+    await reachCode(w)
+
+    await w.findAll('.email-register__action').at(1)?.trigger('click')
+
+    expect((addressField(w).element as HTMLInputElement).value).toBe('anna@example.test')
+    expect((nameField(w).element as HTMLInputElement).value).toBe(' Anna ')
+    expect((passwordField(w).element as HTMLInputElement).value).toBe(PASSWORD)
+  })
+})

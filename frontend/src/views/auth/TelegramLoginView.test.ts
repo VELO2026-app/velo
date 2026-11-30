@@ -64,22 +64,30 @@ describe('TelegramLoginView', () => {
     expect(w.find('[role="alert"]').exists()).toBe(false)
   })
 
-  it('login_email on: Telegram first, the email way one tap away', async () => {
+  it('login_email on: Telegram first, the email way one tap away, the sign-up from it', async () => {
     applyInstanceConfig({ options: { telegram: 'true', login_email: 'true' } })
     const w = mount(TelegramLoginView)
+    const switches = () => w.findAll('button.login__switch')
+    const go = (label: string) =>
+      switches()
+        .find((b) => b.text() === label)
+        ?.trigger('click')
     expect(w.findAll('button').map((b) => b.text())).toEqual([
       'Войти через Telegram',
       'Войти по почте',
     ])
     expect(w.find('input').exists()).toBe(false)
 
-    await w.find('button.login__switch').trigger('click')
-
-    expect(w.find('input[type="email"]').exists()).toBe(true)
-    expect(w.find('input[type="password"]').exists()).toBe(true)
+    await go('Войти по почте')
+    expect(w.find('[data-testid="email-login"]').exists()).toBe(true)
     expect(w.find('button.login__button').exists()).toBe(false)
+    expect(switches().map((b) => b.text())).toEqual(['Регистрация', 'Войти через Telegram'])
 
-    await w.find('button.login__switch').trigger('click')
+    await go('Регистрация')
+    expect(w.find('[data-testid="email-register"]').exists()).toBe(true)
+    expect(switches().map((b) => b.text())).toEqual(['Войти по почте', 'Войти через Telegram'])
+
+    await go('Войти через Telegram')
     expect(button(w).text()).toBe('Войти через Telegram')
     expect(w.find('input').exists()).toBe(false)
   })
@@ -147,7 +155,7 @@ describe('TelegramLoginView', () => {
   describe('the email sign-in (FE-282)', () => {
     async function emailForm(): Promise<ReturnType<typeof mount>> {
       const w = mount(TelegramLoginView, { attachTo: document.body })
-      await w.find('button.login__switch').trigger('click')
+      await w.find('button.login__switch').trigger('click') // i18n:auth.email.choose
       return w
     }
 
@@ -209,6 +217,17 @@ describe('TelegramLoginView', () => {
       w.unmount()
     })
 
+    it('a submit with an empty field sends nothing', async () => {
+      const w = await emailForm()
+      await fill(w, 'anna@example.test', '')
+
+      await submit(w)
+      await flushPromises()
+
+      expect(api.post).not.toHaveBeenCalled()
+      w.unmount()
+    })
+
     it('a second submit while the first is out sends nothing more', async () => {
       vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
       const w = await emailForm()
@@ -258,8 +277,16 @@ describe('TelegramLoginView', () => {
       [new ApiResponseError(403, 'x', 'account_deactivated'), 'Аккаунт отключён.'],
       [
         new ApiResponseError(429, 'x', 'too_many_requests'),
-        'Слишком много попыток. Подождите минуту.',
+        'Слишком много попыток. Попробуйте позже.',
       ],
+      [
+        Object.assign(new ApiResponseError(429, 'x', 'too_many_requests'), {
+          retryAfterSeconds: 90,
+        }),
+        'Слишком много попыток. Попробуйте через 2 мин.',
+      ],
+      // login_email off on the server: no promise of "a minute".
+      [new ApiResponseError(404, 'x', 'unknown'), 'Вход по почте сейчас выключен.'],
       [
         new ApiResponseError(502, 'x', 'service_unavailable'),
         'Сервис временно недоступен. Попробуйте через минуту.',

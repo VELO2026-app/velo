@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- Sign-in by email: refusals as phrases (FE-282)
+// VELO Frontend -- Sign-in and sign-up by email: rules and refusals (FE-282)
 // =============================================================================
 //
 // The backend's email doors (BE-271, backend/app/modules/auth/email_router.py)
@@ -11,45 +11,201 @@
 // The API client turns every 401 into code 'unauthorized' without reading the
 // body (api/client.ts); on the sign-in door a 401 can only be
 // invalid_credentials, so the status alone decides.
+//
+// The password rules mirror backend/app/modules/auth/password.py: 10 to 256
+// characters, no composition rules, and not one of the most common passwords
+// (that list lives on the server only). The backend counts characters as
+// Python does -- code points -- so this file counts them the same way: an
+// emoji is one character, not the two UTF-16 units of `String.length`.
 // =============================================================================
 
 import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
+import { t } from '@/locales'
+
+/** Fewest characters of a password (password.py PASSWORD_MIN_CHARS). */
+export const PASSWORD_MIN_CHARS = 10
+
+/** Most characters of a password (password.py PASSWORD_MAX_CHARS). */
+export const PASSWORD_MAX_CHARS = 256
+
+/** Longest address the backend takes (schemas.py, `address` max_length). */
+export const ADDRESS_MAX_CHARS = 320
+
+/** Longest first name the backend takes (schemas.py, `first_name` max_length). */
+export const FIRST_NAME_MAX_CHARS = 100
+
+/** Digits of the code from the letter (schemas.py, _CODE_PATTERN). */
+export const CODE_DIGITS = 6
+
+/** A password's length as the backend counts it: in code points. */
+export function passwordLength(password: string): number {
+  return [...password].length
+}
 
 /**
- * Why an email sign-in did not get in:
- *   invalid_credentials -- the address or the password is wrong (one answer);
- *   address_invalid     -- not an address the backend takes;
- *   deactivated         -- the account is switched off (after the right
- *                          password only);
- *   rate_limited        -- too many attempts;
- *   unavailable         -- the server cannot right now, or the door is shut
- *                          on it (login_email off: 404);
- *   network             -- no answer at all.
+ * Where a password stands against the length rule, before it is sent:
+ * `short` under PASSWORD_MIN_CHARS (empty too), `long` over
+ * PASSWORD_MAX_CHARS, `ok` between. Whether it is too common only the server
+ * knows.
  */
-export type EmailLoginNotice =
-  | 'invalid_credentials'
-  | 'address_invalid'
-  | 'deactivated'
-  | 'rate_limited'
-  | 'unavailable'
-  | 'network'
+export function passwordFit(password: string): 'short' | 'long' | 'ok' {
+  const length = passwordLength(password)
+  if (length < PASSWORD_MIN_CHARS) return 'short'
+  if (length > PASSWORD_MAX_CHARS) return 'long'
+  return 'ok'
+}
 
-/** Word an error of POST /api/v1/auth/email/login as an EmailLoginNotice. */
-export function emailLoginNoticeFor(error: unknown): EmailLoginNotice {
+/**
+ * The refusals both email doors share:
+ *   deactivated  -- the account is switched off;
+ *   rate_limited -- too many attempts (the wait, when the server names one,
+ *                   is waitMinutes());
+ *   closed       -- the door is shut on this instance (login_email off: 404);
+ *   unavailable  -- the server or the letter service cannot right now;
+ *   network      -- no answer at all.
+ */
+type CommonNotice = 'deactivated' | 'rate_limited' | 'closed' | 'unavailable' | 'network'
+
+/** The shared part of a refusal, or null when the door's own codes decide. */
+function commonNoticeFor(error: unknown): CommonNotice | null {
   if (error instanceof ApiNetworkError || error instanceof ApiTimeoutError) return 'network'
   if (!(error instanceof ApiResponseError)) return 'unavailable'
   switch (error.status) {
-    case 401:
-      return 'invalid_credentials'
     case 403:
       return 'deactivated'
+    case 404:
+      return 'closed'
     case 429:
       return 'rate_limited'
-    case 422:
-      // The other 422 is the body's own validation (a password longer than
-      // the body allows): a wrong password, worded as one.
-      return error.code === 'address_invalid' ? 'address_invalid' : 'invalid_credentials'
     default:
-      return 'unavailable'
+      return error.status >= 500 ? 'unavailable' : null
+  }
+}
+
+/**
+ * Why an email sign-in did not get in: the shared refusals, and
+ *   invalid_credentials -- the address or the password is wrong (one answer);
+ *   address_invalid     -- not an address the backend takes.
+ */
+export type EmailLoginNotice = CommonNotice | 'invalid_credentials' | 'address_invalid'
+
+/** Word an error of POST /api/v1/auth/email/login as an EmailLoginNotice. */
+export function emailLoginNoticeFor(error: unknown): EmailLoginNotice {
+  const common = commonNoticeFor(error)
+  if (common) return common
+  const { code } = error as ApiResponseError
+  // Any other refusal of this door (401, the body's own 422 validation of an
+  // over-long password) is a wrong password, worded as one.
+  return code === 'address_invalid' ? 'address_invalid' : 'invalid_credentials'
+}
+
+/**
+ * Why a step of the email sign-up did not go through: the shared refusals,
+ * and
+ *   address_invalid      -- not an address the backend takes;
+ *   password_too_short / password_too_long / password_too_common -- the
+ *                           password rules (password.py);
+ *   timezone_invalid     -- the server does not know the device's zone;
+ *   code_wrong           -- the code is not right (attemptsLeft());
+ *   expired              -- the code ran out of time, or the flow is over:
+ *                           start again (410 login_expired);
+ *   code_exhausted       -- the tries ran out: start again;
+ *   email_taken          -- the address got an account between the start and
+ *                           the code (409);
+ *   invalid              -- the body's own 422 validation (a field over its
+ *                           size) -- the form keeps fields within it.
+ */
+export type EmailSignUpNotice =
+  | CommonNotice
+  | 'address_invalid'
+  | 'password_too_short'
+  | 'password_too_long'
+  | 'password_too_common'
+  | 'timezone_invalid'
+  | 'code_wrong'
+  | 'expired'
+  | 'code_exhausted'
+  | 'email_taken'
+  | 'invalid'
+
+const SIGN_UP_CODES: ReadonlySet<string> = new Set([
+  'address_invalid',
+  'password_too_short',
+  'password_too_long',
+  'password_too_common',
+  'timezone_invalid',
+  'code_wrong',
+  'code_exhausted',
+  'email_taken',
+])
+
+/** Word an error of POST /api/v1/auth/email/register/* as an EmailSignUpNotice. */
+export function emailSignUpNoticeFor(error: unknown): EmailSignUpNotice {
+  const common = commonNoticeFor(error)
+  if (common) return common
+  const { code, status } = error as ApiResponseError
+  if (SIGN_UP_CODES.has(code)) return code as EmailSignUpNotice
+  if (status === 410) return 'expired'
+  if (status === 409) return 'email_taken'
+  return 'invalid'
+}
+
+/**
+ * The wait a 429 names, in whole minutes rounded up, or null when it named
+ * none (or the header was not readable from this origin).
+ */
+export function waitMinutes(error: unknown): number | null {
+  if (!(error instanceof ApiResponseError) || error.retryAfterSeconds === null) return null
+  return Math.max(1, Math.ceil(error.retryAfterSeconds / 60))
+}
+
+/** The tries left after a wrong code, or null when the server named none. */
+export function attemptsLeft(error: unknown): number | null {
+  if (!(error instanceof ApiResponseError)) return null
+  const left = error.extra.attempts_left
+  return typeof left === 'number' && Number.isInteger(left) && left >= 0 ? left : null
+}
+
+/**
+ * The phrase for a refusal of either email door (tz-i18n: auth.email.notice.*
+ * and the shared auth.notice.*). `error` supplies the wait of a 429 and the
+ * tries left after a wrong code, when the server named them.
+ */
+export function emailNoticePhrase(
+  notice: EmailLoginNotice | EmailSignUpNotice,
+  error: unknown = null,
+): string {
+  switch (notice) {
+    case 'deactivated':
+    case 'unavailable':
+    case 'network':
+      return t(`auth.notice.${notice}`)
+    case 'rate_limited': {
+      const minutes = waitMinutes(error)
+      return minutes === null
+        ? t('auth.email.notice.rate_limited')
+        : t('auth.email.notice.rate_limited_in', { minutes })
+    }
+    case 'code_wrong': {
+      const left = attemptsLeft(error)
+      return left === null
+        ? t('auth.email.notice.code_wrong')
+        : t('auth.email.notice.code_wrong_left', { left })
+    }
+    case 'password_too_short':
+      return t('auth.email.notice.password_too_short', { min: PASSWORD_MIN_CHARS })
+    case 'password_too_long':
+      return t('auth.email.notice.password_too_long', { max: PASSWORD_MAX_CHARS })
+    case 'timezone_invalid':
+      return t('auth.email.notice.invalid')
+    case 'invalid_credentials':
+    case 'address_invalid':
+    case 'password_too_common':
+    case 'closed':
+    case 'expired':
+    case 'code_exhausted':
+    case 'email_taken':
+    case 'invalid':
+      return t(`auth.email.notice.${notice}`)
   }
 }
