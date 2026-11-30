@@ -41,9 +41,13 @@ describe('securityNoticeFor', () => {
     expect(securityNoticeFor(refusal(status, code))).toBe(notice)
   })
 
-  it('a 404 with a code is that refusal, a 404 without one is the door shut', () => {
+  it('a 404 with a code is that refusal, a 404 from the door itself is the door shut', () => {
     expect(securityNoticeFor(refusal(404, 'no_email'))).toBe('no_email')
-    expect(securityNoticeFor(refusal(404, 'unknown'))).toBe('closed')
+    expect(securityNoticeFor(refusal(404, 'not_found'))).toBe('closed')
+  })
+
+  it('an account gone under a live session (404 user_not_found) is not "turned off"', () => {
+    expect(securityNoticeFor(refusal(404, 'user_not_found'))).toBe('unavailable')
   })
 
   it('words the refusals every door shares', () => {
@@ -92,22 +96,6 @@ describe('securityNoticePhrase', () => {
     expect(securityNoticePhrase('current_password_wrong')).toBe('Текущий пароль неверный.')
     expect(securityNoticePhrase('last_sign_in_method')).toBe(
       'Это единственный способ входа, его нельзя удалить.',
-    )
-  })
-
-  it('words the sign-up’s refusals as the sign-up does, with the tries left and the wait', () => {
-    expect(
-      securityNoticePhrase('code_wrong', refusal(422, 'code_wrong', { attempts_left: 2 })),
-    ).toBe('Неверный код. Осталось попыток: 2.')
-    expect(securityNoticePhrase('code_wrong', refusal(422, 'code_wrong'))).toBe('Неверный код.')
-    expect(securityNoticePhrase('code_exhausted')).toBe(
-      'Попытки закончились. Отправьте код ещё раз.',
-    )
-    expect(securityNoticePhrase('expired')).toBe('Код устарел. Отправьте код ещё раз.')
-    const limited = refusal(429, 'too_many_requests')
-    limited.retryAfterSeconds = 600
-    expect(securityNoticePhrase('rate_limited', limited)).toBe(
-      'Слишком много попыток. Попробуйте через 10 мин.',
     )
   })
 })

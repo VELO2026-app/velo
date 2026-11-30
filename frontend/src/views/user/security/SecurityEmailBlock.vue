@@ -99,7 +99,7 @@
         :error="notice === 'code_wrong' ? securityNoticePhrase(notice, refusal) : ''"
         :disabled="pending"
       />
-      <VButton type="submit" block :loading="pending" :disabled="code.length !== CODE_DIGITS">
+      <VButton type="submit" block :loading="pending" :disabled="!codeReady">
         {{ t('auth.email.confirm') }}
       </VButton>
       <p v-if="formNotice" class="security-email__text" role="alert">{{ formNotice }}</p>
@@ -185,6 +185,11 @@ const status = computed((): string =>
   done.value === null ? '' : t(`user.screens.security.email.${done.value}`),
 )
 
+// A code that ran out of time or tries is over with its flow: sending it again
+// only earns the same refusal, so confirm waits for "send the code again".
+const flowOver = computed(() => notice.value === 'expired' || notice.value === 'code_exhausted')
+const codeReady = computed(() => code.value.length === CODE_DIGITS && !flowOver.value)
+
 const addressError = computed((): string =>
   notice.value === 'address_invalid' ? securityNoticePhrase(notice.value) : '',
 )
@@ -261,7 +266,7 @@ async function onStart(): Promise<void> {
 }
 
 async function onComplete(): Promise<void> {
-  if (pending.value || code.value.length !== CODE_DIGITS) return
+  if (pending.value || !codeReady.value) return
   notice.value = null
   resent.value = false
   pending.value = true

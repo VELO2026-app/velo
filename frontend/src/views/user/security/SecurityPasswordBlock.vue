@@ -69,6 +69,7 @@
         name="current-password"
         type="password"
         autocomplete="current-password"
+        :maxlength="PASSWORD_BODY_MAX_CHARS"
         :label="t('user.screens.security.password.current')"
         :error="notice === 'current_password_wrong' ? securityNoticePhrase(notice) : ''"
         :disabled="pending"
@@ -109,13 +110,21 @@ import {
   type SecurityNotice,
 } from './securityNotice'
 
-/** Notices worded under a field, not in the block's alert line. */
-const FIELD_NOTICES: ReadonlySet<SecurityNotice> = new Set([
+/** The server's verdicts on the new password, worded under its field. */
+const PASSWORD_RULE_NOTICES: ReadonlySet<SecurityNotice> = new Set([
   'password_too_short',
   'password_too_long',
   'password_too_common',
+])
+
+/** Notices worded under a field, not in the block's alert line. */
+const FIELD_NOTICES: ReadonlySet<SecurityNotice> = new Set([
+  ...PASSWORD_RULE_NOTICES,
   'current_password_wrong',
 ])
+
+/** Longest password the backend takes in a body (schemas.py, _PASSWORD_BODY_MAX). */
+const PASSWORD_BODY_MAX_CHARS = 1024
 
 const authStore = useAuthStore()
 const { refresh } = useAccountRefresh()
@@ -148,7 +157,9 @@ const ready = computed(
 
 /** The server's verdict on the new password, worded for its field; '' for none. */
 const serverPasswordError = computed((): string =>
-  notice.value?.startsWith('password_') ? securityNoticePhrase(notice.value, refusal.value) : '',
+  notice.value !== null && PASSWORD_RULE_NOTICES.has(notice.value)
+    ? securityNoticePhrase(notice.value, refusal.value)
+    : '',
 )
 
 /** The block's alert line: every notice not worded under a field. */

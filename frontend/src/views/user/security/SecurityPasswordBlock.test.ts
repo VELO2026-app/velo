@@ -311,6 +311,12 @@ describe('SecurityPasswordBlock -- change the password', () => {
     expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте через 15 мин.')
   })
 
+  it('the current password field takes at most what the backend takes', async () => {
+    const w = mountBlock(withPassword())
+    await openChange(w)
+    expect(passwordAt(w, 0).attributes('maxlength')).toBe('1024')
+  })
+
   it('a new password too short for the server is said under the new field', async () => {
     const w = mountBlock(withPassword())
     await openChange(w)
