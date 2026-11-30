@@ -5,8 +5,8 @@
   block's own content in the default slot. The card is a named group, so a
   screen reader reads the heading with every control inside it.
 
-  FE-286 (sessions, notification channels) adds its blocks to SecurityView
-  in this frame.
+  FE-286 adds its blocks to SecurityView in this frame: the sessions (done),
+  then the notification channels.
 -->
 
 <template>

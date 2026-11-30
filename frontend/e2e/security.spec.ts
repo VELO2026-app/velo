@@ -6,7 +6,8 @@
  * instance option on.
  *
  * One scenario in a browser tab, one inside Telegram (the Mini App opens the
- * same screen from the profile).
+ * same screen from the profile). The sessions block (FE-286, BE-275) lists the
+ * person's sessions from the same mock.
  */
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
@@ -20,12 +21,69 @@ import {
 } from './support/fixtures'
 
 const ME = '/api/v1/users/me'
+const SESSIONS = '/api/v1/auth/sessions'
 const ADDRESS = 'anna@example.test'
 const PASSWORD = 'long enough secret'
 const NEW_PASSWORD = 'another long secret'
 
+/** One session as the mocked GET /auth/sessions answers it (BE-275). */
+interface SessionRow {
+  id: string
+  method: string | null
+  client: string | null
+  created_at: string
+  last_seen_at: string
+  current: boolean
+}
+
+const THIS_DEVICE: SessionRow = {
+  id: 'here',
+  method: 'password',
+  client:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+  created_at: '2026-11-30T09:00:00Z',
+  last_seen_at: '2026-11-30T12:30:00Z',
+  current: true,
+}
+const PHONE: SessionRow = {
+  id: 'phone',
+  method: 'telegram_mini_app',
+  client:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Telegram-iOS',
+  created_at: '2026-11-29T10:00:00Z',
+  last_seen_at: '2026-11-30T08:15:00Z',
+  current: false,
+}
+/** A session opened before BE-275: it says nothing about itself. */
+const OLD_SESSION: SessionRow = {
+  id: 'old',
+  method: null,
+  client: null,
+  created_at: '2026-11-20T10:00:00Z',
+  last_seen_at: '2026-11-20T10:00:00Z',
+  current: false,
+}
+
+/** The person's sessions: the list, one DELETE per session, and close-others, as BE-275 answers. */
+function mockSessions(api: MockApi, start: SessionRow[]): void {
+  let sessions = start
+  api.on('GET', SESSIONS, () => ({ body: sessions }))
+  for (const { id } of start) {
+    api.on('DELETE', `${SESSIONS}/${id}`, () => {
+      sessions = sessions.filter((session) => session.id !== id)
+      return { status: 204 }
+    })
+  }
+  api.on('POST', `${SESSIONS}/close-others`, () => {
+    const closed = sessions.filter((session) => !session.current).length
+    sessions = sessions.filter((session) => session.current)
+    return { body: { closed } }
+  })
+}
+
 /**
  * The account as the mocked GET /users/me answers it; the doors change it.
+ * The sessions are this device alone unless a scenario calls mockSessions after.
  * `wrongCodes`: how many codes the confirm door refuses (422 code_wrong, two
  * tries left) before it takes one.
  */
@@ -65,6 +123,7 @@ function mockAccount(api: MockApi, start: Record<string, unknown>, wrongCodes = 
     account = { ...account, telegram_id: null }
     return { body: account }
   })
+  mockSessions(api, [THIS_DEVICE])
 }
 
 /** Add the address: the address, then the code from the letter. */
@@ -254,4 +313,42 @@ test('inside Telegram: Telegram is the way in, so there is no link button', asyn
   await expect(page.getByRole('button', { name: 'Link Telegram' })).toHaveCount(0)
   // Without an address and a password the only way in stays.
   await expect(page.getByRole('button', { name: 'Unlink Telegram' })).toHaveCount(0)
+})
+
+test('browser tab: lists the sessions, logs out on one, then on all the others after a warning', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  mockAccount(api, makeUser({ email: ADDRESS, has_password: true }))
+  mockSessions(api, [THIS_DEVICE, PHONE, OLD_SESSION])
+  await seedSession(page)
+
+  await page.goto('/user/profile/security')
+  const block = page.getByTestId('security-sessions')
+  await expect(block.getByRole('heading', { name: 'Where you are logged in' })).toBeVisible()
+  await expect(block.getByTestId('session-row')).toHaveCount(3)
+  // Only this device is marked, and it has no button of its own.
+  await expect(block.getByTestId('session-current')).toHaveCount(1)
+  await expect(block.getByText('Chrome · macOS')).toBeVisible()
+  await expect(block.getByText('Telegram · iOS')).toBeVisible()
+  await expect(block.getByText('Device not recognized')).toBeVisible()
+  await expect(block.getByTestId('session-close')).toHaveCount(2)
+
+  await block.getByRole('button', { name: 'Log out on Telegram · iOS' }).click()
+  await expect(block.getByText('You were logged out on that device.')).toBeVisible()
+  await expect(block.getByTestId('session-row')).toHaveCount(2)
+  expect(api.calls).toContain(`DELETE ${SESSIONS}/phone`)
+
+  await block.getByRole('button', { name: 'Log out everywhere except this device' }).click()
+  await expect(page.getByText('Log out on your other devices?')).toBeVisible()
+  expect(api.calls).not.toContain(`POST ${SESSIONS}/close-others`)
+  await page.locator('.v-confirm__actions').getByRole('button', { name: 'Log out' }).click()
+
+  await expect(block.getByText('You were logged out on your other devices.')).toBeVisible()
+  await expect(block.getByTestId('session-row')).toHaveCount(1)
+  await expect(
+    block.getByRole('button', { name: 'Log out everywhere except this device' }),
+  ).toHaveCount(0)
+  expect(api.calls).toContain(`POST ${SESSIONS}/close-others`)
+  expect(api.unhandled).toEqual([])
 })

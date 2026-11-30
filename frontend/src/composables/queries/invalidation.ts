@@ -87,6 +87,16 @@ export const INVALIDATES = {
    * and leaves; refetching it would only ask for a group that is gone.
    */
   deleteGroup: [keys.groups.list()],
+  /**
+   * `DELETE /auth/sessions/{id}`: one of the person's sessions gone -- the
+   * list of sessions.
+   */
+  closeSession: [keys.sessions.root()],
+  /**
+   * `POST /auth/sessions/close-others`: every session but the current one
+   * gone -- the list of sessions.
+   */
+  closeOtherSessions: [keys.sessions.root()],
 } as const satisfies Record<string, readonly EntryKey[]>
 
 /** Name of a mutation that has a row in `INVALIDATES`. */

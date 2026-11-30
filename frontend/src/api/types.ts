@@ -202,6 +202,8 @@ export type {
   McpTokenCreated,
   McpTokenItem,
   McpTokenListResponse,
+  SessionItem,
+  SessionsClosedResponse,
   TimezoneCatalogResponse,
   TimezoneLabel,
   UserResponse,

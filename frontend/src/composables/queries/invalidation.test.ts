@@ -37,6 +37,7 @@ const SAMPLE = {
   schoolLists: keys.schools.mine('all') as EntryKey,
   groupList: keys.groups.list() as EntryKey,
   groupMembers: keys.groups.members('g1', '') as EntryKey,
+  sessions: keys.sessions.list() as EntryKey,
   // The admin zone (FE-181): no user-zone mutation may reach it.
   adminStats: adminKeys.stats() as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
@@ -88,6 +89,8 @@ const EXPECTED: Record<MutationName, Domain[]> = {
   acceptSchoolTransfer: ['schoolLists'],
   renameGroup: ['groupList'],
   deleteGroup: ['groupList'],
+  closeSession: ['sessions'],
+  closeOtherSessions: ['sessions'],
 }
 
 function stale(domain: Domain): boolean {
