@@ -24,6 +24,12 @@
 // (signInAsNewTelegram) or "I have an account by email" (startTelegramLink,
 // then completeTelegramLink with the code from the letter). Both ways end on
 // a fresh page load, like the email sign-in.
+// FE-281: a signed-in account links Telegram with startAccountTelegramLink()
+// (the same Telegram sign-in, its record marked `link`) and
+// completeAccountTelegramLink() on the return (composables/useAuth.ts); both
+// and unlinkTelegram() put the account the server answers with into the store.
+// (Not FE-283's startTelegramLink / completeTelegramLink above: those link a
+// HELD Telegram, signed out, by an email code.)
 //
 // FE-281: the doors of the signed-in account that answer with the account
 // (confirmEmail, removeEmail) put that answer into the store, as updateProfile
@@ -42,9 +48,12 @@ import { api, setAuthToken, setOnUnauthorized, ApiResponseError } from '@/api/cl
 import { heldTelegramFrom, type HeldTelegram } from '@/api/telegramPending'
 import {
   completeEmail as apiCompleteEmail,
+  completeAccountTelegramLink as apiCompleteAccountTelegramLink,
   getMe,
   removeEmail as apiRemoveEmail,
+  startAccountTelegramLink as apiStartAccountTelegramLink,
   switchRole as apiSwitchRole,
+  unlinkTelegram as apiUnlinkTelegram,
   updateMe,
 } from '@/api/users'
 import { platform } from '@/platform'
@@ -476,6 +485,54 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   }
 
   /**
+   * Link Telegram, step 1 (FE-281; BE-270, open while the instance option
+   * login_email is on): ask the backend for Telegram's URL for THIS account,
+   * remember `{ state, mark, destination, kind: 'link' }` in this browser and
+   * leave for Telegram. Telegram sends the browser back to the sign-in's
+   * return address; useAuth.ts reads `kind` and finishes the link, not a
+   * sign-in.
+   *
+   * @param destination - The page to come back to (the security screen).
+   * @throws The API error for the screen to word (409 telegram_set, 429, 503).
+   */
+  async function startAccountTelegramLink(destination: string): Promise<void> {
+    const mark = newMark()
+    const started = await apiStartAccountTelegramLink(mark)
+    rememberLoginMark({ state: started.state, mark, destination, kind: 'link' })
+    host.location.assign(started.url)
+  }
+
+  /**
+   * Link Telegram, step 2 (on the return, after the mark matched and the
+   * session was restored): trade Telegram's code for the link. The account
+   * the server answers with goes into the store.
+   *
+   * @throws The API error for the screen to word (400 login_expired /
+   *   login_foreign / telegram_failed, 409 telegram_taken / telegram_set).
+   */
+  async function completeAccountTelegramLink(
+    code: string,
+    state: string,
+    mark: string,
+  ): Promise<UserResponse> {
+    const updated = await apiCompleteAccountTelegramLink({ code, state, mark })
+    _setUser(updated)
+    return updated
+  }
+
+  /**
+   * Unlink Telegram from the account (FE-281). The backend allows it only
+   * while the account has a confirmed address and a password.
+   *
+   * @throws The API error for the screen to word (409 last_sign_in_method).
+   */
+  async function unlinkTelegram(): Promise<UserResponse> {
+    const updated = await apiUnlinkTelegram()
+    _setUser(updated)
+    return updated
+  }
+
+  /**
    * Refetch /users/me and write the result into the store -- UNLESS the
    * session this call started under is no longer the current one by the
    * time it resolves (PROMPT №550, closing a PROMPT №549 adversarial finding).
@@ -643,6 +700,9 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     startTelegramLink,
     completeTelegramLink,
     dropHeldTelegram,
+    startAccountTelegramLink,
+    completeAccountTelegramLink,
+    unlinkTelegram,
     discardSession,
     fetchMe,
     updateProfile,

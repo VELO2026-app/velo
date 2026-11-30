@@ -638,7 +638,7 @@
           "added": "Email added and confirmed.",
           "changed": "Email changed.",
           "removed": "Email removed.",
-          "lastWay": "Your email is your only way to log in, so it cannot be removed.",
+          "lastWay": "Your email is your only way to log in, so it cannot be removed. Link Telegram first.",
           "removeTitle": "Remove the email?",
           "removeMessage": "The email {email} will be removed. You will be able to log in with Telegram only.",
           "removeMessageWithPassword": "The email {email} and the password will be removed. You will be able to log in with Telegram only."
@@ -655,6 +655,28 @@
           "changed": "The password is changed.",
           "changedOthers": "The password is changed. You were logged out on your other devices."
         },
+        "telegram": {
+          "title": "Telegram",
+          "linked": "Telegram is linked to the account.",
+          "none": "Telegram is not linked. Link it to log in to the app with Telegram.",
+          "inBrowser": "You can link Telegram in a browser: open the app in a browser and log in with your email and password.",
+          "link": "Link Telegram",
+          "opening": "Opening Telegram…",
+          "unlink": "Unlink Telegram",
+          "doneLinked": "Telegram is linked.",
+          "doneUnlinked": "Telegram is unlinked.",
+          "needEmailPassword": "You can unlink Telegram once you have an email and a password: otherwise there would be no way to log in.",
+          "unlinkTitle": "Unlink Telegram?",
+          "unlinkMessage": "Logging in with Telegram, the Mini App included, will no longer open this account. You will have to log in with your email and password.",
+          "result": {
+            "cancelled": "Linking cancelled.",
+            "foreign": "The linking was started in another window. Start it again — here.",
+            "expired": "The linking link has expired. Start again.",
+            "telegram_failed": "Telegram did not confirm the linking. Try again.",
+            "taken": "This Telegram is already linked to another account. It cannot be linked to this one.",
+            "already_linked": "The account already has a Telegram linked."
+          }
+        },
         "refreshFailed": "Done. The data on screen will update later.",
         "notice": {
           "closed": "This is turned off right now.",
@@ -664,7 +686,9 @@
           "no_password": "No password is set yet. Tap “Set a password”.",
           "email_required": "Add and confirm your email first.",
           "no_email": "The account has no email any more.",
-          "last_sign_in_method": "This is the only way to log in, so it cannot be removed."
+          "last_sign_in_method": "This is the only way to log in, so it cannot be removed.",
+          "no_telegram": "The account has no Telegram linked any more.",
+          "telegram_set": "The account already has a Telegram linked."
         }
       },
       "support": {

@@ -435,7 +435,9 @@ describe('SecurityEmailBlock -- remove the address', () => {
   it('has no button when the address is the only way in, and says why', () => {
     const w = mountBlock(accountUser({ email: ADDRESS, has_password: true, telegram_id: null }))
     expect(buttons(w).map((b) => b.text())).toEqual(['Изменить почту'])
-    expect(w.text()).toContain('Почта — ваш единственный способ входа, поэтому удалить её нельзя.')
+    expect(w.text()).toContain(
+      'Почта — ваш единственный способ входа, поэтому удалить её нельзя. Сначала привяжите Telegram.',
+    )
   })
 
   it('a race the screen could not see (Telegram went) is refused, said, and the account reloaded', async () => {

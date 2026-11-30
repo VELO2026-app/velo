@@ -23,6 +23,13 @@
 // (sessionStorage is per tab). It is one-time: taken (read and removed) at
 // the first return, whatever the outcome.
 //
+// LINKING TELEGRAM (FE-281, BE-270): a signed-in account that has no Telegram
+// starts the same Telegram sign-in to LINK it. Telegram sends the browser back
+// to the SAME RETURN_PATH (BotFather knows one address), so the return itself
+// cannot say which it is: the record kept beside the mark does -- `kind:
+// 'link'`. The browser decides by what IT started; the backend refuses a
+// state of the other kind (a link's state is no sign-in, and the reverse).
+//
 // WHERE THE PERSON LANDS: the address they were on before the login screen
 // (say /admin/support?ticket=...) travels with the mark as `destination`.
 // The return itself comes to RETURN_PATH and the router's first navigation
@@ -66,6 +73,12 @@ export interface LoginMark {
   mark: string
   /** Where to land once signed in (safeLoginDestination). */
   destination?: string | undefined
+  /**
+   * `link`: started by a signed-in account to link Telegram to it, not to
+   * sign in (FE-281). Absent: an ordinary sign-in -- every record written
+   * before FE-281 reads so.
+   */
+  kind?: 'link' | undefined
 }
 
 /** Longest address kept as a destination; a longer one is dropped. */
@@ -139,6 +152,7 @@ export function takeLoginMark(storage: () => Storage = () => host.localStorage):
         state: (value as LoginMark).state,
         mark: (value as LoginMark).mark,
         destination: safeLoginDestination((value as LoginMark).destination) ?? undefined,
+        kind: (value as LoginMark).kind === 'link' ? 'link' : undefined,
       }
     }
   } catch {
