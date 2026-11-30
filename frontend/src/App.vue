@@ -11,6 +11,11 @@
        token stays saved for that attempt), or the bootstrap itself threw --
        platform.init() or the first-screen gate, in Telegram too (FE-157).
     3. Not authenticated:
+         a Telegram the instance does not know is held (FE-283: the door
+         answered 409 telegram_unknown, login_email on; Mini App or browser)
+                      -> TelegramPendingView, "I am new" / "I have an
+                         account by email" -- before the two below, which
+                         would otherwise take it for a failed sign-in;
          in Telegram  -> TelegramStubView (initData sign-in failed or the
                          session ended -- unchanged by Standalone phase 3);
          outside      -> TelegramLoginView, the ONLY way in from a
@@ -60,6 +65,10 @@
     <Transition name="velo-stage">
       <LoadingView v-if="!isReady || isLoggingOut || stage === null" />
       <LoadingErrorView v-else-if="restoreUnreachable" />
+      <TelegramPendingView
+        v-else-if="!isAuthenticated && authStore.heldTelegram"
+        :held="authStore.heldTelegram"
+      />
       <TelegramStubView v-else-if="!isAuthenticated && inTelegram" />
       <TelegramLoginView v-else-if="!isAuthenticated" />
       <WelcomeView v-else-if="stage === 'welcome'" @enter="onWelcomeEnter" />
@@ -73,7 +82,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { firstScreenReady } from '@/router/firstScreen'
 import { useAuth, isSchoolInviteStartParam } from '@/composables/useAuth'
@@ -96,6 +105,13 @@ import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
 import BotAccessHint from '@/views/auth/BotAccessHint.vue'
 import WelcomeView from '@/views/auth/WelcomeView.vue'
 import OnboardingView from '@/views/auth/OnboardingView.vue'
+
+// FE-283: the choice after an unknown Telegram loads when there is one to ask
+// about -- the login screen is in the startup bundle (and the PWA precache,
+// src/pwa/precache-shell.ts); a screen most launches never show is not.
+const TelegramPendingView = defineAsyncComponent(
+  () => import('@/views/auth/TelegramPendingView.vue'),
+)
 
 const { isReady, isAuthenticated, isLoggingOut, restoreUnreachable, botAccessHint, initAuth } =
   useAuth()
