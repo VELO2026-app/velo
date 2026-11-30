@@ -264,22 +264,24 @@ async function onComplete(): Promise<void> {
   resent.value = false
   pending.value = true
   try {
-    await completeEmail({ attempt: attempt.value, code: code.value })
-  } catch (error) {
-    refuse(error)
-    pending.value = false
-    // The address got another account meanwhile: the flow is over, and the
-    // address is what to change.
-    if (notice.value === 'email_taken') await backToAddress(notice.value)
-    return
-  }
-  try {
+    let completed = false
+    try {
+      await completeEmail({ attempt: attempt.value, code: code.value })
+      completed = true
+    } catch (error) {
+      refuse(error)
+      // The address got another account meanwhile: the flow is over, and the
+      // address is what to change. Not awaited: the finally below lifts
+      // `pending` first, so the address field is enabled when it takes focus.
+      if (notice.value === 'email_taken') void backToAddress(notice.value)
+    }
+    if (!completed) return
     await refresh()
+    done.value = changing.value ? 'changed' : 'added'
+    onCancel()
   } finally {
     pending.value = false
   }
-  done.value = changing.value ? 'changed' : 'added'
-  onCancel()
 }
 
 /** A new code for the same address: a new flow (the old one is over). */
@@ -320,25 +322,24 @@ function onEdit(): Promise<void> {
 async function onRemove(): Promise<void> {
   if (pending.value) return
   notice.value = null
+  done.value = null
   pending.value = true
   try {
-    await removeEmail()
-  } catch (error) {
-    refuse(error)
-    removeOpen.value = false
-    pending.value = false
-    // The account is not what the screen showed (another tab removed it, or
-    // Telegram went): reload it and let the screen follow.
-    if (notice.value !== null && isStaleState(notice.value)) await refresh()
-    return
-  }
-  try {
+    try {
+      await removeEmail()
+    } catch (error) {
+      refuse(error)
+      // The account is not what the screen showed (another tab removed it, or
+      // Telegram went): reload it and let the screen follow.
+      if (notice.value !== null && isStaleState(notice.value)) await refresh()
+      return
+    }
     await refresh()
+    done.value = 'removed'
   } finally {
     pending.value = false
     removeOpen.value = false
   }
-  done.value = 'removed'
 }
 </script>
 

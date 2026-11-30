@@ -395,6 +395,8 @@ describe('SecurityEmailBlock -- remove the address', () => {
     expect(api.request).toHaveBeenCalledWith('DELETE', EMAIL)
     expect(w.text()).toContain('Почта не добавлена')
     expect(statusLine(w).text()).toBe('Почта удалена.')
+    // The block is usable again, not left waiting for the answer it already got.
+    expect(buttonNamed(w, 'Добавить почту').attributes('disabled')).toBeUndefined()
   })
 
   it('cancel in the dialog sends nothing', async () => {
@@ -426,6 +428,7 @@ describe('SecurityEmailBlock -- remove the address', () => {
     expect(alertLine(w).text()).toBe('Это единственный способ входа, его нельзя удалить.')
     expect(api.get).toHaveBeenCalledWith(ME)
     expect(buttons(w).map((b) => b.text())).toEqual(['Изменить почту'])
+    expect(buttonNamed(w, 'Изменить почту').attributes('disabled')).toBeUndefined()
   })
 })
 
