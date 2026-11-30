@@ -59,21 +59,12 @@
       :error="notice === 'address_invalid' ? emailNoticePhrase(notice) : ''"
       :disabled="pending"
     />
-    <div class="email-register__password">
-      <VInput
-        v-model="password"
-        name="new-password"
-        type="password"
-        autocomplete="new-password"
-        :label="t('auth.email.password')"
-        :error="passwordError"
-        v-bind="passwordError ? {} : { 'aria-describedby': ruleId }"
-        :disabled="pending"
-      />
-      <p :id="ruleId" class="email-register__rule">
-        {{ t('auth.email.passwordRule', { min: PASSWORD_MIN_CHARS, max: PASSWORD_MAX_CHARS }) }}
-      </p>
-    </div>
+    <NewPasswordField
+      v-model="password"
+      :label="t('auth.email.password')"
+      :error="serverPasswordError"
+      :disabled="pending"
+    />
     <VButton type="submit" block :loading="pending" :disabled="!detailsReady">
       {{ t('auth.email.getCode') }}
     </VButton>
@@ -91,18 +82,11 @@
     <p class="email-register__sent" role="status">
       {{ t('auth.email.codeSent', { address: sentTo }) }}
     </p>
-    <VInput
+    <EmailCodeField
       ref="codeField"
-      :model-value="code"
-      name="one-time-code"
-      inputmode="numeric"
-      autocomplete="off"
-      enterkeyhint="go"
-      :maxlength="CODE_DIGITS"
-      :label="t('auth.email.code')"
+      v-model="code"
       :error="notice === 'code_wrong' ? emailNoticePhrase(notice, refusal) : ''"
       :disabled="pending"
-      @update:model-value="onCodeInput"
     />
     <VButton type="submit" block :loading="pending" :disabled="code.length !== CODE_DIGITS">
       {{ t('auth.email.confirm') }}
@@ -123,28 +107,28 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { getLocale, t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
 import { ApiResponseError } from '@/api/client'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
+import NewPasswordField from './NewPasswordField.vue'
+import EmailCodeField from './EmailCodeField.vue'
 import type { EmailRegisterStartRequest } from '@/api/types'
 import {
   ADDRESS_MAX_CHARS,
   CODE_DIGITS,
   FIRST_NAME_MAX_CHARS,
-  PASSWORD_MAX_CHARS,
-  PASSWORD_MIN_CHARS,
   emailNoticePhrase,
-  emailSignUpNoticeFor,
+  emailCodeFlowNoticeFor,
   passwordFit,
-  type EmailSignUpNotice,
+  type EmailCodeFlowNotice,
 } from './emailAuth'
 
 /** Notices worded under a field, not in the form's alert line. */
-const FIELD_NOTICES: ReadonlySet<EmailSignUpNotice> = new Set([
+const FIELD_NOTICES: ReadonlySet<EmailCodeFlowNotice> = new Set([
   'address_invalid',
   'password_too_short',
   'password_too_long',
@@ -153,7 +137,6 @@ const FIELD_NOTICES: ReadonlySet<EmailSignUpNotice> = new Set([
 ])
 
 const authStore = useAuthStore()
-const ruleId = useId()
 
 const step = ref<'details' | 'code'>('details')
 const firstName = ref('')
@@ -161,7 +144,7 @@ const address = ref('')
 const password = ref('')
 const code = ref('')
 const pending = ref(false)
-const notice = ref<EmailSignUpNotice | null>(null)
+const notice = ref<EmailCodeFlowNotice | null>(null)
 // The refusal behind the notice: the wait of a 429 and the tries left after
 // a wrong code are worded from it.
 const refusal = ref<unknown>(null)
@@ -177,11 +160,10 @@ const detailsReady = computed(
   () => firstName.value.trim() !== '' && address.value.trim() !== '' && fit.value === 'ok',
 )
 
-/** The password field's error: the server's verdict, else a too-long entry. */
-const passwordError = computed((): string => {
-  if (notice.value?.startsWith('password_')) return emailNoticePhrase(notice.value, refusal.value)
-  return fit.value === 'long' ? emailNoticePhrase('password_too_long') : ''
-})
+/** The server's verdict on the password, worded for its field; '' for none. */
+const serverPasswordError = computed((): string =>
+  notice.value?.startsWith('password_') ? emailNoticePhrase(notice.value, refusal.value) : '',
+)
 
 /** The form-level line: every notice not worded under a field. */
 const formNotice = computed((): string | null =>
@@ -193,7 +175,7 @@ const formNotice = computed((): string | null =>
 onMounted(() => firstField.value?.focus())
 
 function refuse(error: unknown): void {
-  notice.value = emailSignUpNoticeFor(error)
+  notice.value = emailCodeFlowNoticeFor(error)
   refusal.value = error
 }
 
@@ -246,10 +228,6 @@ async function onStart(): Promise<void> {
 async function focusCode(): Promise<void> {
   await nextTick()
   codeField.value?.focus()
-}
-
-function onCodeInput(value: string): void {
-  code.value = value.replace(/\D/g, '').slice(0, CODE_DIGITS)
 }
 
 async function onComplete(): Promise<void> {
@@ -309,14 +287,6 @@ async function onEdit(): Promise<void> {
   width: 100%;
   max-width: var(--velo-content-width);
   text-align: left;
-}
-
-.email-register__rule {
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-14);
-  color: var(--velo-text-secondary);
-  margin: var(--space-1) 0 0 0;
-  line-height: 1.4;
 }
 
 .email-register__sent,

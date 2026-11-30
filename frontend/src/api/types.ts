@@ -86,6 +86,8 @@ export type {
   EmailCodeRequest,
   EmailLoginRequest,
   EmailRegisterStartRequest,
+  EmailResetCompleteRequest,
+  EmailResetStartRequest,
   EmailStartResponse,
   ExistingReportResponse,
   ExternalActivityResponse,

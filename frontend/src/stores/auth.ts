@@ -16,7 +16,8 @@
 // option login_email on, loginViaEmail() signs in with an address and a
 // password, and startEmailRegistration() / completeEmailRegistration() open
 // an account with a code from a letter; like the Telegram sign-in each ENDS
-// on a fresh page load.
+// on a fresh page load. startPasswordReset() / completePasswordReset() set a
+// new password with a code; no session comes of it -- the person signs in.
 //
 // Profile reads/writes go through api/users.ts wrappers (getMe / updateMe)
 // instead of inline api.get/patch calls, so the endpoint path lives in one
@@ -41,6 +42,8 @@ import type {
   EmailCodeRequest,
   EmailLoginRequest,
   EmailRegisterStartRequest,
+  EmailResetCompleteRequest,
+  EmailResetStartRequest,
   EmailStartResponse,
   MasterApplicationInfo,
   UserResponse,
@@ -337,6 +340,30 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   }
 
   /**
+   * Password reset, step 1 (FE-282; BE-271): a code to the address. The
+   * answer is the same for any address -- only an active account's gets a
+   * letter (an account without a password too: the reset is how it gets
+   * one) -- so nothing here tells which.
+   *
+   * @returns The flow's handle (`attempt`) for step 2.
+   * @throws The API error for the reset screen to word.
+   */
+  async function startPasswordReset(body: EmailResetStartRequest): Promise<EmailStartResponse> {
+    return await api.post<EmailStartResponse>('/api/v1/auth/email/reset/start', body)
+  }
+
+  /**
+   * Password reset, step 2: the code and the new password. The server
+   * closes every session of the account and opens none: this browser keeps
+   * nothing, and the person signs in with the new password.
+   *
+   * @throws The API error for the reset screen to word.
+   */
+  async function completePasswordReset(body: EmailResetCompleteRequest): Promise<void> {
+    await api.post<void>('/api/v1/auth/email/reset/complete', body)
+  }
+
+  /**
    * Refetch /users/me and write the result into the store -- UNLESS the
    * session this call started under is no longer the current one by the
    * time it resolves (PROMPT №550, closing a PROMPT №549 adversarial finding).
@@ -470,6 +497,8 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     loginViaEmail,
     startEmailRegistration,
     completeEmailRegistration,
+    startPasswordReset,
+    completePasswordReset,
     discardSession,
     fetchMe,
     updateProfile,

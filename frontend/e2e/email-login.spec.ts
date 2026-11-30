@@ -137,3 +137,67 @@ test('too many sign-up starts: the wait the server names is said', async ({ page
 
   await expect(page.getByText('Too many attempts. Try again in 20 min.')).toBeVisible()
 })
+
+test('resets the password: address, code and a new password, then log in with it', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  api.on('POST', '/api/v1/auth/email/reset/start', () => ({
+    status: 202,
+    body: { attempt: 'att-r', expires_at: '2026-11-30T12:10:00Z' },
+  }))
+  api.on('POST', '/api/v1/auth/email/reset/complete', () => ({ status: 204 }))
+  api.on('POST', '/api/v1/auth/email/login', { session_token: 'mail-token', user: makeUser() })
+  const NEW_PASSWORD = 'a brand new secret'
+
+  await page.goto('/user/diary')
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await page.getByRole('button', { name: 'Forgot your password?' }).click()
+  await page.getByLabel('Email').fill(ADDRESS)
+  await page.getByRole('button', { name: 'Get the code' }).click()
+
+  await expect(page.getByText(`If ${ADDRESS} has an account`, { exact: false })).toBeVisible()
+  await page.getByLabel('Code from the letter').fill('123456')
+  await page.getByLabel('New password').fill(NEW_PASSWORD)
+  await page.getByRole('button', { name: 'Save the password' }).click()
+
+  // No session comes of a reset: the person logs in, the address filled in.
+  await expect(page.getByText('The password is changed.', { exact: false })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('velo_token'))).toBeNull()
+  await page.getByRole('button', { name: 'Log in with the new password' }).click()
+  await expect(page.getByLabel('Email')).toHaveValue(ADDRESS)
+  await page.getByLabel('Password').fill(NEW_PASSWORD)
+  mockSignedIn(api)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+
+  await expect(page).toHaveURL(/\/user\/diary$/)
+  await expect(page.getByTestId('login')).toHaveCount(0)
+  expect(api.bodies('POST', '/api/v1/auth/email/reset/complete')).toEqual([
+    { attempt: 'att-r', code: '123456', password: NEW_PASSWORD },
+  ])
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
+  expect(stored).not.toContain(NEW_PASSWORD)
+})
+
+test('too many reset starts: the wait the server names is said', async ({ page, crashes }) => {
+  crashes.allow({
+    reason: 'FE-282: the refused reset start and its wait are the point of this test',
+    api: [{ method: 'POST', path: /^\/api\/v1\/auth\/email\/reset\/start$/, status: 429 }],
+    console: [/Failed to load resource/],
+  })
+  await page.route('**/api/v1/auth/email/reset/start', (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '600' },
+      json: { error: 'too_many_requests', message: 'Too many attempts. Try again later.' },
+    }),
+  )
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await page.getByRole('button', { name: 'Forgot your password?' }).click()
+  await page.getByLabel('Email').fill(ADDRESS)
+  await page.getByRole('button', { name: 'Get the code' }).click()
+
+  await expect(page.getByText('Too many attempts. Try again in 10 min.')).toBeVisible()
+})

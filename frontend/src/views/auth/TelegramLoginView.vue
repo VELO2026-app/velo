@@ -36,8 +36,9 @@
       <p v-if="notice" class="login__notice" role="alert">{{ notice }}</p>
       <p v-else class="login__hint">{{ t('auth.sameAccount') }}</p>
     </template>
-    <EmailLoginForm v-else-if="way === 'email'" />
-    <EmailRegisterForm v-else />
+    <EmailLoginForm v-else-if="way === 'email'" :initial-address="resetAddress" />
+    <EmailRegisterForm v-else-if="way === 'register'" />
+    <EmailResetForm v-else @sign-in="onResetDone" />
     <div v-if="emailOn" class="login__switches">
       <button
         v-for="target in switches"
@@ -70,6 +71,7 @@ import {
 // so in the PWA precache, src/pwa/precache-shell.ts); the forms are not.
 const EmailLoginForm = defineAsyncComponent(() => import('./EmailLoginForm.vue'))
 const EmailRegisterForm = defineAsyncComponent(() => import('./EmailRegisterForm.vue'))
+const EmailResetForm = defineAsyncComponent(() => import('./EmailResetForm.vue'))
 
 // tz-i18n: phrases resolve per notice code from auth.notice.*.
 const PHRASES: Record<LoginNotice, string> = {
@@ -103,8 +105,10 @@ const authStore = useAuthStore()
 const starting = ref(false)
 // FE-282: the email way in exists only on an instance that turns it on.
 const emailOn = isOptionEnabled('login_email')
-type Way = 'telegram' | 'email' | 'register'
+type Way = 'telegram' | 'email' | 'register' | 'reset'
 const way = ref<Way>('telegram')
+// The address a finished password reset hands to the email sign-in.
+const resetAddress = ref('')
 
 /** The label of the switch to each way in (tz-i18n: resolved per read). */
 const SWITCH_LABEL: Record<Way, string> = {
@@ -117,15 +121,25 @@ const SWITCH_LABEL: Record<Way, string> = {
   get register(): string {
     return t('auth.email.register')
   },
+  get reset(): string {
+    return t('auth.email.forgot')
+  },
 }
 
 /** The switches under each way: the email sign-in leads to the sign-up. */
 const SWITCHES: Record<Way, readonly Way[]> = {
   telegram: ['email'],
-  email: ['register', 'telegram'],
+  email: ['reset', 'register', 'telegram'],
   register: ['email', 'telegram'],
+  reset: ['email', 'telegram'],
 }
 const switches = computed(() => SWITCHES[way.value])
+
+/** A reset is done: the email sign-in, with the address filled in. */
+function onResetDone(address: string): void {
+  resetAddress.value = address
+  way.value = 'email'
+}
 const notice = computed(() => (loginNotice.value ? PHRASES[loginNotice.value] : null))
 
 async function onLogin(): Promise<void> {

@@ -109,22 +109,24 @@ export function emailLoginNoticeFor(error: unknown): EmailLoginNotice {
 }
 
 /**
- * Why a step of the email sign-up did not go through: the shared refusals,
- * and
+ * Why a step of a flow with a code from a letter -- the sign-up or the
+ * password reset -- did not go through: the shared refusals, and
  *   address_invalid      -- not an address the backend takes;
  *   password_too_short / password_too_long / password_too_common -- the
  *                           password rules (password.py);
- *   timezone_invalid     -- the server does not know the device's zone;
+ *   timezone_invalid     -- the server does not know the device's zone
+ *                           (sign-up);
  *   code_wrong           -- the code is not right (attemptsLeft());
- *   expired              -- the code ran out of time, or the flow is over:
+ *   expired              -- the code ran out of time, or the flow is over
+ *                           (the reset: the account changed meanwhile):
  *                           start again (410 login_expired);
  *   code_exhausted       -- the tries ran out: start again;
  *   email_taken          -- the address got an account between the start and
- *                           the code (409);
+ *                           the code (409, sign-up);
  *   invalid              -- the body's own 422 validation (a field over its
  *                           size) -- the form keeps fields within it.
  */
-export type EmailSignUpNotice =
+export type EmailCodeFlowNotice =
   | CommonNotice
   | 'address_invalid'
   | 'password_too_short'
@@ -137,7 +139,7 @@ export type EmailSignUpNotice =
   | 'email_taken'
   | 'invalid'
 
-const SIGN_UP_CODES: ReadonlySet<EmailSignUpNotice> = new Set<EmailSignUpNotice>([
+const NAMED_CODES: ReadonlySet<EmailCodeFlowNotice> = new Set<EmailCodeFlowNotice>([
   'address_invalid',
   'password_too_short',
   'password_too_long',
@@ -148,20 +150,23 @@ const SIGN_UP_CODES: ReadonlySet<EmailSignUpNotice> = new Set<EmailSignUpNotice>
   'email_taken',
 ])
 
-/** Word an error of POST /api/v1/auth/email/register/* as an EmailSignUpNotice. */
-export function emailSignUpNoticeFor(error: unknown): EmailSignUpNotice {
+/**
+ * Word an error of POST /api/v1/auth/email/register/* or
+ * /api/v1/auth/email/reset/* as an EmailCodeFlowNotice.
+ */
+export function emailCodeFlowNoticeFor(error: unknown): EmailCodeFlowNotice {
   if (!(error instanceof ApiResponseError)) return transportNoticeFor(error)
   const common = commonNoticeFor(error)
   if (common) return common
-  if (isSignUpCode(error.code)) return error.code
+  if (isNamedCode(error.code)) return error.code
   if (error.status === 410) return 'expired'
   if (error.status === 409) return 'email_taken'
   return 'invalid'
 }
 
-/** Whether a refusal code is one the sign-up words by its own name. */
-function isSignUpCode(code: string): code is EmailSignUpNotice {
-  return (SIGN_UP_CODES as ReadonlySet<string>).has(code)
+/** Whether a refusal code is one the screens word by its own name. */
+function isNamedCode(code: string): code is EmailCodeFlowNotice {
+  return (NAMED_CODES as ReadonlySet<string>).has(code)
 }
 
 /**
@@ -186,7 +191,7 @@ export function attemptsLeft(error: unknown): number | null {
  * tries left after a wrong code, when the server named them.
  */
 export function emailNoticePhrase(
-  notice: EmailLoginNotice | EmailSignUpNotice,
+  notice: EmailLoginNotice | EmailCodeFlowNotice,
   error: unknown = null,
 ): string {
   switch (notice) {
