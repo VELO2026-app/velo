@@ -190,3 +190,8 @@ COPY frontend/src/api/ /frontend/src/api/
 # /app/tests -- the only place some of them look. The runtime image does not
 # need it: comms gets the profile itself (protocol 4.5).
 COPY comms-profile/ /comms-profile/
+# BE-269: the texts contract of comms, which the guard holds every job to
+# and which the profile's templates are held to (tests/notification_guard.py,
+# tests/test_comms_texts_contract.py); /contracts is where the repository
+# root lands, as for the profile above.
+COPY contracts/ /contracts/

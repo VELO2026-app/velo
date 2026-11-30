@@ -1,0 +1,81 @@
+# =============================================================================
+# VELO CI -- the comms templates of the brands against the texts contract
+# (BE-269)
+#
+# WHAT. contracts/comms-texts.yaml says which variables velo sends each type a
+# person reads. This job fetches the brand packages at their pins
+# (.github/brand-skins.json, fetch-brand-skins.mjs) and runs
+# backend/scripts/check_comms_texts.py (its header has the rules):
+#   - the contract against comms-profile/types.yaml;
+#   - per brand: a pin with no `texts` directory, or a package without
+#     comms/ -> "not checked", green; a comms/ that is there -> every type of
+#     the profile in every channel it is routed to, the fields comms needs
+#     there, every variable read one the contract allows -- else red.
+# A pin is raised only by a PR, so a red here stops the raise.
+#
+# NOT HERE: `comms validate --profile --texts` of comms itself (the form of
+# the set, the languages of an instance) -- with the lock on comms v4.4
+# (BE-268). Not a required status of the ruleset.
+# =============================================================================
+name: Comms texts
+
+on:
+  push:
+    branches: [deploy-machine]
+    paths:
+      - contracts/**
+      - comms-profile/**
+      - .github/brand-skins.json
+      - .github/scripts/fetch-brand-skins.mjs
+      - backend/scripts/check_comms_texts.py
+      - backend/requirements.txt
+      - .github/workflows/comms-texts.yml
+  pull_request:
+    branches: [deploy-machine]
+    paths:
+      - contracts/**
+      - comms-profile/**
+      - .github/brand-skins.json
+      - .github/scripts/fetch-brand-skins.mjs
+      - backend/scripts/check_comms_texts.py
+      - backend/requirements.txt
+      - .github/workflows/comms-texts.yml
+
+concurrency:
+  group: comms-texts-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: comms texts -- brand templates against the contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # FE-234: the brand packages at their pinned tags.
+      - name: Fetch the brand packages
+        env:
+          BRAND_REPO_TOKEN: ${{ secrets.BRAND_REPO_TOKEN }}
+        run: node .github/scripts/fetch-brand-skins.mjs "$RUNNER_TEMP/brands"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # The checker reads YAML: the backend's own pins, hashes required.
+      - name: Install the backend's pins
+        working-directory: backend
+        run: 'pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt'
+
+      - name: Check the brand comms templates
+        run: python backend/scripts/check_comms_texts.py --brands "$RUNNER_TEMP/brands"

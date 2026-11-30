@@ -125,7 +125,7 @@ jobs:
           run=false
           while IFS= read -r file; do
             case "$file" in
-              backend/* | comms-profile/* | \
+              backend/* | comms-profile/* | contracts/* | \
               docker-compose.yml | docker-compose.storage.yml | \
               primer.yaml | primer.lock | \
               .github/workflows/backend-tests.yml | \
@@ -189,6 +189,7 @@ jobs:
           for path in ("/app/tests", "/app/pyproject.toml", "/primer.yaml", "/primer.lock",
                        "/docker-compose.yml",
                        "/docker-compose.storage.yml", "/comms-profile/types.yaml",
+                       "/contracts/comms-texts.yaml",
                        "/frontend/nginx.conf", "/frontend/Dockerfile",
                        "/frontend/scripts/lib/texts-package.mjs",
                        "/frontend/scripts/lib/skin-package.mjs",

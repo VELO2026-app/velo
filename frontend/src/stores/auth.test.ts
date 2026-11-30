@@ -34,6 +34,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { useMasterStore } from '@/stores/master'
 import { useBookingsStore } from '@/stores/bookings'
+import { BOT_HINT_KEY } from '@/platform/browser-login'
 import { accountScopePlugin } from '@/platform/session'
 import { flushPersisted, readPersisted, writePersisted } from '@/composables/persistedCache'
 import { api, ApiNetworkError, ApiResponseError } from '@/api/client'
@@ -154,6 +155,136 @@ describe('useAuthStore', () => {
       expect(store.token).toBeNull()
       expect(store.user).toBeNull()
       expect(sessionStorage.getItem('velo_token')).toBeNull()
+    })
+  })
+
+  // FE-283: a Telegram the instance does not know is held for the choice
+  // (api/telegramPending.ts), at both doors -- and only until the next outcome.
+  describe('a Telegram the instance does not know', () => {
+    const door = Object.assign(
+      new ApiResponseError(409, 'This Telegram has no account here yet.', 'telegram_unknown'),
+      { extra: { pending: 'tok_pending', telegram: { first_name: 'Anna', username: 'anna' } } },
+    )
+    const held = { token: 'tok_pending', firstName: 'Anna', username: 'anna' }
+
+    const DOORS: Array<[string, (store: ReturnType<typeof useAuthStore>) => Promise<unknown>]> = [
+      ['the Mini App (initData)', (store) => store.loginViaTelegram('init_data_payload')],
+      [
+        'the browser return',
+        (store) => store.completeBrowserLogin('C1', 'S1', 'M1').catch(() => {}),
+      ],
+    ]
+
+    it.each(DOORS)('%s: held for the choice, no session', async (_name, signIn) => {
+      vi.mocked(api.post).mockRejectedValue(door)
+      const store = useAuthStore()
+
+      await signIn(store)
+
+      expect(store.heldTelegram).toEqual(held)
+      expect(store.token).toBeNull()
+      expect(store.isAuthenticated).toBe(false)
+    })
+
+    it.each(DOORS)(
+      '%s: a later sign-in forgets it -- a logout never brings the old choice back',
+      async (_name, signIn) => {
+        vi.mocked(api.post).mockRejectedValueOnce(door)
+        const store = useAuthStore()
+        await signIn(store)
+        expect(store.heldTelegram).toEqual(held)
+
+        vi.mocked(api.post).mockResolvedValue({
+          session_token: 'tok_1',
+          user: fakeUser(),
+          bot_access_granted: true,
+        })
+        await signIn(store)
+
+        expect(store.isAuthenticated).toBe(true)
+        expect(store.heldTelegram).toBeNull()
+      },
+    )
+
+    it('the browser return still throws it, for the caller that must not word it as a failure', async () => {
+      vi.mocked(api.post).mockRejectedValue(door)
+
+      await expect(useAuthStore().completeBrowserLogin('C1', 'S1', 'M1')).rejects.toBe(door)
+    })
+  })
+
+  // FE-283: the choice ends on a fresh page load, which would lose the "the bot
+  // may not write to you" hint the browser sign-in raises in memory -- so the
+  // fact crosses in a one-shot flag (platform/browser-login.ts, THE BOT HINT).
+  describe('the choice after an unknown Telegram -- the bot hint across the fresh page', () => {
+    const CHOICES: Array<[string, (store: ReturnType<typeof useAuthStore>) => Promise<void>]> = [
+      ['"I am new"', (store) => store.signInAsNewTelegram({ pending: 'tok_pending' })],
+      [
+        'the code of the link',
+        (store) => store.completeTelegramLink({ attempt: 'att_1', code: '123456' }),
+      ],
+    ]
+    const signedIn = (granted: boolean) => ({
+      session_token: 'tok_1',
+      user: fakeUser(),
+      bot_access_granted: granted,
+    })
+    let replace: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      replace.mockRestore()
+    })
+
+    it.each(CHOICES)(
+      '%s, the bot not given the right to write: the hint rides across',
+      async (_name, choose) => {
+        vi.mocked(api.post).mockResolvedValue(signedIn(false))
+
+        await choose(useAuthStore())
+
+        expect(sessionStorage.getItem(BOT_HINT_KEY)).toBe('1')
+        expect(replace).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it.each(CHOICES)(
+      '%s, the bot given the right to write: nothing to say after the reload',
+      async (_name, choose) => {
+        sessionStorage.setItem(BOT_HINT_KEY, '1')
+        vi.mocked(api.post).mockResolvedValue(signedIn(true))
+
+        await choose(useAuthStore())
+
+        expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+      },
+    )
+
+    it.each(CHOICES)(
+      '%s inside the Mini App: never -- the backend always answers false there',
+      async (_name, choose) => {
+        platformName = 'telegram'
+        vi.mocked(api.post).mockResolvedValue(signedIn(false))
+
+        await choose(useAuthStore())
+
+        expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+      },
+    )
+
+    it('a sign-in by email carries no hint, and clears one an earlier sign-in left behind', async () => {
+      sessionStorage.setItem(BOT_HINT_KEY, '1')
+      vi.mocked(api.post).mockResolvedValue({ session_token: 'tok_mail', user: fakeUser() })
+
+      await useAuthStore().loginViaEmail({
+        address: 'anna@example.test',
+        password: 'long enough secret',
+      })
+
+      expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
     })
   })
 

@@ -33,6 +33,14 @@
 // WHY THE ADDRESS IS WIPED: the code and state stay in the address bar and in
 // history otherwise -- every reload would re-read an already used state, and
 // the person would see "the link is out of date" on each open.
+//
+// THE BOT HINT (FE-283): a sign-in that ends in the browser on the return page
+// raises the "the bot may not write to you" hint in memory (useAuth.ts,
+// botAccessHint). A sign-in that ends on a FRESH PAGE LOAD -- the choice after
+// an unknown Telegram -- would lose it with the page, so the fact rides across
+// in a one-shot flag: set just before the page leaves, taken (read and
+// removed) by the first start that follows. sessionStorage: it belongs to this
+// tab's page loads and dies with the tab, so it cannot reach a later sign-in.
 // =============================================================================
 
 import { host } from './host'
@@ -159,4 +167,40 @@ export function takeLoginReturn(win: Window = host): LoginReturn | null {
   // The router owns history.state; keep it, change only the address.
   win.history.replaceState(win.history.state, '', '/')
   return found
+}
+
+/** sessionStorage key of the one-shot bot-hint flag. */
+export const BOT_HINT_KEY = 'velo:bot-hint'
+
+/**
+ * Carry the bot hint across the page load the sign-in ends on, or clear a
+ * flag an earlier sign-in left (every sign-in that ends on a fresh page says
+ * what it carries, so a stale flag never outlives the next one).
+ *
+ * @param show - Whether the page the sign-in lands on shows the hint.
+ */
+export function carryBotHint(
+  show: boolean,
+  storage: () => Storage = () => host.sessionStorage,
+): void {
+  try {
+    if (show) storage().setItem(BOT_HINT_KEY, '1')
+    else storage().removeItem(BOT_HINT_KEY)
+  } catch {
+    // Unwritable storage: the hint is simply not shown after the reload.
+  }
+}
+
+/**
+ * Whether the page load that just began should raise the bot hint. The flag is
+ * removed as it is read: the hint serves one landing.
+ */
+export function takeBotHint(storage: () => Storage = () => host.sessionStorage): boolean {
+  try {
+    const carried = storage().getItem(BOT_HINT_KEY) === '1'
+    storage().removeItem(BOT_HINT_KEY)
+    return carried
+  } catch {
+    return false
+  }
 }

@@ -1,23 +1,26 @@
 # =============================================================================
-# VELO -- the notification guard (BE-174)
+# VELO -- the notification guard (BE-174, BE-269)
 # =============================================================================
 # Every notification_request the backend writes into the outbox during the
-# suite is checked against the comms profile at the moment it is INSERTED:
+# suite is checked at the moment it is INSERTED:
 #
 #   - its type is declared in comms-profile/types.yaml (comms refuses an
 #     undeclared type at intake);
-#   - every variable a sheet of that type reads, in every locale and every
-#     channel, is in the job and is not None.
+#   - BE-269: for a type a person reads, its action_data carries EXACTLY
+#     the variables contracts/comms-texts.yaml lists for the type -- none
+#     missing, none None, none beyond the list -- and a type the contract
+#     marks `emitted: false` is not sent at all.
 #
-# WHY. comms fills a sheet from the job (comms 3.10.0, app/engine/
-# formatters.py build_variables): every action_data key is a variable, and
-# `title` / `body` are set by comms itself from the job's own text. A field
-# that names a variable the job does not carry is not printed -- the whole
-# field falls back to the stored text (deploy/INTEGRATION.md section 3) --
-# and a None value prints as "None". Both reach a person; neither fails
-# anything on velo's side. Three such sites were found by hand (BE-174);
-# the guard holds the class, including every site whose type or payload is
-# built at run time, through whichever test happens to pass it.
+# WHY THE CONTRACT AND NOT THE SHEETS. The templates leave this repository
+# for the brands' texts packages (comms v4.4, form D): the sheets a job
+# meets are not here to read. The contract is the meeting point: the suite
+# holds the jobs to it (here), and the templates -- this repository's own
+# (tests/test_comms_texts_contract.py) and every brand's comms/
+# (backend/scripts/check_comms_texts.py, CI) -- read only what it allows.
+# A variable a template reads and the job lacks is not printed by comms --
+# the whole field falls back to the stored text, and with v4.4's
+# template-only requests there is no stored text; a None prints "None".
+# Both reach a person; neither fails anything on velo's side.
 #
 # HOW. An ORM `before_insert` listener on OutboxEvent: every outbox row in
 # app/ is born in core/events/service.py emit_event as OutboxEvent(...) +
@@ -37,100 +40,61 @@
 # making (a synthetic action_data for a real type). A product site never
 # qualifies -- that is what the guard is for.
 # =============================================================================
-
 from __future__ import annotations
 
-import string
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
 
-import yaml
 from sqlalchemy import event
 
 from app.core.events.models import OutboxEvent
 from app.core.events.service import EVENT_NOTIFICATION_REQUEST
-from tests.test_master_notifications import _profile_dir
+from scripts.check_comms_texts import load_contract, load_profile
 
-LOCALES = ("ru", "en")
-
-# Set by comms from the job's own text, never read from action_data
-# (build_variables: "core fields always win over action_data").
-_COMMS_VARIABLES = frozenset({"title", "body"})
+# The job's routing, not variables of a template (notify.py, action_data).
+_ROUTING = frozenset({"action", "params"})
 
 
 @cache
 def declared_types() -> frozenset[str]:
     """Every type comms-profile/types.yaml declares."""
-    doc = yaml.safe_load((_profile_dir() / "types.yaml").read_text())
-    return frozenset(doc["types"])
+    return frozenset(load_profile())
 
 
 @cache
-def sheet_reads(type_key: str) -> tuple[tuple[str, str, str, str], ...]:
-    """(locale, channel, field, variable) for every variable a sheet of the
-    type reads -- every string field of every channel in every locale.
-
-    Presentation flags (disable_preview, silent) are not strings and are
-    not rendered; button_text is, with the same variables as the text.
-    """
-    reads: list[tuple[str, str, str, str]] = []
-    for locale in LOCALES:
-        sheets = _sheets(locale)
-        for channel, fields in (sheets.get(type_key) or {}).items():
-            for name, text in fields.items():
-                if not isinstance(text, str):
-                    continue
-                for _, variable, _, _ in string.Formatter().parse(text):
-                    if variable:
-                        reads.append((locale, channel, name, variable))
-    return tuple(reads)
-
-
-@cache
-def _sheets(locale: str) -> dict:
-    return yaml.safe_load(
-        (_profile_dir() / "templates" / f"{locale}.yaml").read_text()
-    )
-
-
-_MISSING = object()
-
-
-def _resolve(variables: dict[str, Any], path: str) -> Any:
-    """`name` or `name[key][key]` -- the paths str.format resolves.
-
-    `{a.b}` is refused by comms when it loads the profile, so attribute
-    paths cannot reach a sheet and are not resolved here.
-    """
-    root, _, rest = path.partition("[")
-    value: Any = variables.get(root, _MISSING)
-    while rest and value is not _MISSING:
-        key, _, rest = rest.partition("]")
-        rest = rest.removeprefix("[")
-        value = value.get(key, _MISSING) if isinstance(value, dict) else _MISSING
-    return value
+def contract() -> dict[str, dict[str, Any]]:
+    """contracts/comms-texts.yaml: the types a person reads."""
+    return load_contract()
 
 
 def check(payload: dict[str, Any]) -> list[str]:
     """The guard's verdict on one notification_request payload -- [] is
-    clean. Each entry names the type, the variable and where it is read."""
+    clean. Each entry names the type and the variable."""
     type_key = payload.get("type")
     if type_key not in declared_types():
         return [f"{type_key!r}: not declared in comms-profile/types.yaml"]
-    variables = dict(payload.get("action_data") or {})
-    problems: list[str] = []
-    for locale, channel, name, variable in sheet_reads(type_key):
-        root = variable.partition("[")[0]
-        if root in _COMMS_VARIABLES:
-            continue
-        value = _resolve(variables, variable)
-        where = f"{locale}/{channel}/{name}"
-        if value is _MISSING:
-            problems.append(f"{type_key}: {{{variable}}} is not sent ({where})")
-        elif value is None:
-            problems.append(f"{type_key}: {{{variable}}} is None ({where})")
-    return sorted(set(problems))
+    record = contract().get(type_key)
+    if record is None:
+        return []  # not a type a person reads (llm): no template to fill
+    if record.get("emitted") is False:
+        return [f"{type_key}: sent, but the contract says no code sends it"]
+    sent = {
+        key: value
+        for key, value in (payload.get("action_data") or {}).items()
+        if key not in _ROUTING
+    }
+    owed = set(record["variables"])
+    problems = [f"{type_key}: {{{name}}} is not sent" for name in owed - set(sent)]
+    problems += [
+        f"{type_key}: {{{name}}} is None" for name in owed & set(sent)
+        if sent[name] is None
+    ]
+    problems += [
+        f"{type_key}: {{{name}}} is sent, not in contracts/comms-texts.yaml"
+        for name in set(sent) - owed
+    ]
+    return sorted(problems)
 
 
 @dataclass
@@ -158,14 +122,13 @@ class Guard:
         return event.contains(OutboxEvent, "before_insert", self.on_insert)
 
     def never_emitted(self) -> list[str]:
-        """Declared types the run never wrote whose sheets read at least
-        one variable -- the guard's blind spots. A type that reads none
-        (the llm types, a fixed text) has nothing for the guard to check,
-        so its absence hides nothing and it is not listed."""
+        """Types of the contract the run never wrote -- the guard's blind
+        spots. A type the contract marks `emitted: false` is sent by no
+        code, so it is not one; the llm types are not in the contract."""
         return sorted(
             type_key
-            for type_key in declared_types() - self.emitted
-            if sheet_reads(type_key)
+            for type_key, record in contract().items()
+            if record.get("emitted") is not False and type_key not in self.emitted
         )
 
 

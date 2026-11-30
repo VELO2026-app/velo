@@ -102,6 +102,8 @@ vi.mock('@/composables/useAuth', async () => {
     // TelegramLoginView's own imports.
     loginNotice: vueRef(null),
     loginNoticeFor: () => 'telegram_failed',
+    // TelegramPendingView's own import (FE-283).
+    loginDestination: vueRef(null),
   }
 })
 
@@ -289,6 +291,36 @@ describe('App entry gate (FE-39)', () => {
     expect(w.find('.stub').exists()).toBe(true)
     expect(w.find('.login').exists()).toBe(false)
     expect(w.find('.route-stub').exists()).toBe(false)
+  })
+
+  // FE-283: a Telegram the instance does not know (the door's 409, login_email
+  // on) is a question for the person, in the Mini App and in the browser --
+  // neither the stub of a failed Telegram sign-in nor the login screen.
+  it.each(['telegram', 'standalone'] as const)(
+    'a Telegram the instance does not know (%s): the choice, never the stub or the login screen',
+    async (name) => {
+      platformName = name
+      useAuthStore().heldTelegram = { token: 'tok_pending', firstName: 'Anna', username: null }
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="telegram-pending"]').exists()).toBe(true)
+      expect(w.find('.stub').exists()).toBe(false)
+      expect(w.find('.login').exists()).toBe(false)
+      expect(w.find('.route-stub').exists()).toBe(false)
+    },
+  )
+
+  it('a held Telegram does not stand between a signed-in person and the app', async () => {
+    useAuthStore().heldTelegram = { token: 'tok_pending', firstName: null, username: null }
+    setAuthUser({ onboarding_completed: true })
+    const w = await mountGate()
+    await vi.dynamicImportSettled()
+    await flushPromises()
+
+    expect(w.find('[data-testid="telegram-pending"]').exists()).toBe(false)
+    expect(w.find('.route-stub').exists()).toBe(true)
   })
 
   it('saved session unreachable: the "try again" screen, not the login screen', async () => {
