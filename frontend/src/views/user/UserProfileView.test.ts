@@ -46,6 +46,7 @@ import UserProfileView from '@/views/user/UserProfileView.vue'
 import * as bookingsApi from '@/api/bookings'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
+import { applyInstanceConfig } from '@/platform/instance'
 import type { UserResponse, UserStatsResponse } from '@/api/types'
 
 vi.mock('@/api/bookings')
@@ -354,6 +355,7 @@ describe('UserProfileView', () => {
   describe('menu navigation', () => {
     const CASES: Array<[string, string]> = [
       ['Редактировать профиль', 'user-edit-profile'],
+      ['Вход и безопасность', 'user-security'],
       ['Сообщения', 'user-messages'],
       ['Уведомления', 'user-notifications'],
       ['Язык и часовой пояс', 'user-timezone'],
@@ -371,6 +373,17 @@ describe('UserProfileView', () => {
         expect(push).toHaveBeenCalledWith({ name: routeName })
       })
     }
+
+    it('FE-281: with the login_email option off there is no sign-in and security row', async () => {
+      applyInstanceConfig({ options: { login_email: 'false' } })
+      try {
+        mount()
+        await flush()
+        expect(menuRowByLabel('Вход и безопасность')).toBeUndefined()
+      } finally {
+        applyInstanceConfig({})
+      }
+    })
 
     it('"Мои бронирования" pushes { name: \'user-bookings\' } (inline handler, not a named fn)', async () => {
       mount()

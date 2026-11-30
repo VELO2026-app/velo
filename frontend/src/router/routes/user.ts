@@ -161,6 +161,16 @@ export function userRoutes(modules: UserModuleRoutes): RouteRecordRaw[] {
           component: () => import('@/views/user/EditProfileView.vue'),
         },
         {
+          // FE-281: the ways into the account (email, password). The same
+          // screen serves the master zone (master-security). The option is
+          // the backend's own door: with login_email off the route is the
+          // 404 screen and the profile rows are not drawn.
+          path: 'profile/security',
+          name: 'user-security',
+          meta: { option: 'login_email' },
+          component: () => import('@/views/user/SecurityView.vue'),
+        },
+        {
           path: 'profile/notifications',
           name: 'user-notifications',
           component: () => import('@/views/user/NotificationsView.vue'),

@@ -67,17 +67,17 @@ export function passwordFit(password: string): 'short' | 'long' | 'ok' {
  *   unavailable  -- the server or the letter service cannot right now;
  *   network      -- no answer at all.
  */
-type CommonNotice = 'deactivated' | 'rate_limited' | 'closed' | 'unavailable' | 'network'
+export type CommonNotice = 'deactivated' | 'rate_limited' | 'closed' | 'unavailable' | 'network'
 
 /** A failure that is not the server's refusal: no answer, or something else. */
-function transportNoticeFor(error: unknown): 'network' | 'unavailable' {
+export function transportNoticeFor(error: unknown): 'network' | 'unavailable' {
   return error instanceof ApiNetworkError || error instanceof ApiTimeoutError
     ? 'network'
     : 'unavailable'
 }
 
 /** The shared part of a refusal, or null when the door's own codes decide. */
-function commonNoticeFor(error: ApiResponseError): CommonNotice | null {
+export function commonNoticeFor(error: ApiResponseError): CommonNotice | null {
   switch (error.status) {
     case 403:
       return 'deactivated'
