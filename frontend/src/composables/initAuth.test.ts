@@ -19,7 +19,10 @@ import {
   initDataUserId,
   loginDestination,
   loginNoticeFor,
+  takeTelegramLinkResult,
+  telegramLinkResultFor,
   type LoginNotice,
+  type TelegramLinkResult,
 } from '@/composables/useAuth'
 import { LOGIN_MARK_KEY, RETURN_PATH, rememberLoginMark } from '@/platform/browser-login'
 import { SESSION_TOKEN_KEY } from '@/platform/session-token'
@@ -632,5 +635,228 @@ describe('loginNoticeFor', () => {
     ['anything else', new Error('boom'), 'telegram_failed'],
   ])('%s -> %s', (_label, error, notice) => {
     expect(loginNoticeFor(error)).toBe(notice)
+  })
+})
+
+// FE-281: Telegram's page sends a LINK back to the same address as a sign-in;
+// the record kept beside the mark says which this browser began. A link needs
+// the account it belongs to: the saved session is restored first, then the
+// link is completed, and the outcome waits for the security screen.
+describe('initAuth outside Telegram -- the return of a Telegram link', () => {
+  const SECURITY = '/user/profile/security'
+
+  function startLink(state = 'S1'): void {
+    rememberLoginMark({ state, mark: 'M1', destination: SECURITY, kind: 'link' })
+  }
+
+  function signedIn(): void {
+    localStorage.setItem(SESSION_TOKEN_KEY, 'mine_tok')
+    vi.mocked(usersApi.getMe).mockResolvedValue(user())
+    vi.mocked(usersApi.completeTelegramLink).mockReset()
+  }
+
+  it('restores the session first, completes the LINK (not a sign-in) and keeps the account it answers with', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeTelegramLink).mockResolvedValue(user({ telegram_id: 4242 }))
+
+    const auth = await run()
+
+    expect(usersApi.completeTelegramLink).toHaveBeenCalledWith({
+      code: 'C1',
+      state: 'S1',
+      mark: 'M1',
+    })
+    // The session was asked about before the link was completed.
+    expect(vi.mocked(usersApi.getMe).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(usersApi.completeTelegramLink).mock.invocationCallOrder[0] ?? 0,
+    )
+    // Never a sign-in: the browser/complete door is not touched, the session stays.
+    expect(postsTo(COMPLETE)).toHaveLength(0)
+    expect(useAuthStore().token).toBe('mine_tok')
+    expect(useAuthStore().user?.telegram_id).toBe(4242)
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(auth.loginNotice.value).toBeNull()
+    expect(auth.isReady.value).toBe(true)
+    // The address is wiped, the mark spent, the outcome waits for the screen.
+    expect(window.location.search).toBe('')
+    expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+    expect(takeTelegramLinkResult()).toBe('linked')
+    expect(takeTelegramLinkResult()).toBeNull()
+  })
+
+  it('lands where the link was started: the destination rides with the mark', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeTelegramLink).mockResolvedValue(user({ telegram_id: 4242 }))
+
+    await run()
+
+    expect(loginDestination.value).toBe(SECURITY)
+  })
+
+  it('a Telegram that is another account\'s: "taken", the session and the account stay', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeTelegramLink).mockRejectedValue(
+      new ApiResponseError(409, 'x', 'telegram_taken'),
+    )
+
+    const auth = await run()
+
+    expect(takeTelegramLinkResult()).toBe('taken')
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(useAuthStore().user?.telegram_id).toBeUndefined()
+  })
+
+  it('declined on Telegram\'s page: "cancelled", nothing called, mark spent', async () => {
+    signedIn()
+    startLink()
+    openReturn('error=access_denied&state=S1')
+
+    await run()
+
+    expect(usersApi.completeTelegramLink).not.toHaveBeenCalled()
+    expect(takeTelegramLinkResult()).toBe('cancelled')
+    expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+  })
+
+  it('a state that is not the one this browser started: "foreign", nothing called', async () => {
+    signedIn()
+    startLink('MINE')
+    openReturn('code=C1&state=OTHER')
+
+    await run()
+
+    expect(usersApi.completeTelegramLink).not.toHaveBeenCalled()
+    expect(takeTelegramLinkResult()).toBe('foreign')
+  })
+
+  it('a return without a code: Telegram did not confirm, nothing called', async () => {
+    signedIn()
+    startLink()
+    openReturn('state=S1')
+
+    await run()
+
+    expect(usersApi.completeTelegramLink).not.toHaveBeenCalled()
+    expect(takeTelegramLinkResult()).toBe('telegram_failed')
+  })
+
+  it.each([
+    ['nothing saved', () => undefined],
+    [
+      'a saved session the server refuses',
+      () => {
+        localStorage.setItem(SESSION_TOKEN_KEY, 'old_tok')
+        vi.mocked(usersApi.getMe).mockRejectedValue(new ApiResponseError(401, 'x', 'unauthorized'))
+      },
+    ],
+  ])(
+    'no session to link to (%s): nothing is completed, the login screen says the link is out of date',
+    async (_label, setup) => {
+      setup()
+      vi.mocked(usersApi.completeTelegramLink).mockReset()
+      startLink()
+      openReturn('code=C1&state=S1')
+
+      const auth = await run()
+
+      expect(usersApi.completeTelegramLink).not.toHaveBeenCalled()
+      expect(postsTo(COMPLETE)).toHaveLength(0)
+      expect(auth.isAuthenticated.value).toBe(false)
+      expect(auth.loginNotice.value).toBe('expired')
+      expect(takeTelegramLinkResult()).toBeNull()
+    },
+  )
+
+  it('a session the server cannot be asked about: the "try again" screen, no notice', async () => {
+    localStorage.setItem(SESSION_TOKEN_KEY, 'mine_tok')
+    vi.mocked(usersApi.getMe).mockRejectedValue(new ApiNetworkError())
+    vi.mocked(usersApi.completeTelegramLink).mockReset()
+    startLink()
+    openReturn('code=C1&state=S1')
+
+    const auth = await run()
+
+    expect(usersApi.completeTelegramLink).not.toHaveBeenCalled()
+    expect(auth.restoreUnreachable.value).toBe(true)
+    expect(auth.loginNotice.value).toBeNull()
+  })
+
+  it('a mark without a kind is a sign-in, as every mark written before FE-281', async () => {
+    rememberLoginMark({ state: 'S1', mark: 'M1' })
+    openReturn('code=C1&state=S1')
+    vi.mocked(api.post).mockResolvedValue({
+      session_token: 'new_tok',
+      user: user(),
+      bot_access_granted: true,
+    })
+    vi.mocked(usersApi.completeTelegramLink).mockReset()
+
+    const auth = await run()
+
+    expect(postsTo(COMPLETE)).toHaveLength(1)
+    expect(usersApi.completeTelegramLink).not.toHaveBeenCalled()
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(takeTelegramLinkResult()).toBeNull()
+  })
+})
+
+describe('startTelegramLink', () => {
+  it('remembers { state, mark, destination, kind: link } and leaves for Telegram', async () => {
+    vi.mocked(usersApi.startTelegramLink).mockResolvedValue({
+      url: 'https://oauth.telegram.org/auth?x=2',
+      state: 'S7',
+    })
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+
+    await useAuthStore().startTelegramLink('/user/profile/security')
+
+    const sentMark = vi.mocked(usersApi.startTelegramLink).mock.calls[0]?.[0]
+    expect(sentMark).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    const kept = JSON.parse(localStorage.getItem(LOGIN_MARK_KEY) ?? 'null')
+    expect(kept).toEqual({
+      state: 'S7',
+      mark: sentMark,
+      destination: '/user/profile/security',
+      kind: 'link',
+    })
+    expect(assign).toHaveBeenCalledWith('https://oauth.telegram.org/auth?x=2')
+    assign.mockRestore()
+  })
+
+  it('a refused start keeps no mark and goes nowhere', async () => {
+    vi.mocked(usersApi.startTelegramLink).mockRejectedValue(
+      new ApiResponseError(409, 'x', 'telegram_set'),
+    )
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+
+    await expect(useAuthStore().startTelegramLink('/user/profile/security')).rejects.toBeInstanceOf(
+      ApiResponseError,
+    )
+
+    expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+    expect(assign).not.toHaveBeenCalled()
+    assign.mockRestore()
+  })
+})
+
+describe('telegramLinkResultFor', () => {
+  it.each<[string, unknown, TelegramLinkResult]>([
+    ['409 taken', new ApiResponseError(409, 'x', 'telegram_taken'), 'taken'],
+    ['409 set', new ApiResponseError(409, 'x', 'telegram_set'), 'already_linked'],
+    ['400 expired', new ApiResponseError(400, 'x', 'login_expired'), 'expired'],
+    ['400 foreign', new ApiResponseError(400, 'x', 'login_foreign'), 'foreign'],
+    ['400 telegram', new ApiResponseError(400, 'x', 'telegram_failed'), 'telegram_failed'],
+    ['403', new ApiResponseError(403, 'x', 'account_deactivated'), 'deactivated'],
+    ['429', new ApiResponseError(429, 'x', 'too_many_requests'), 'rate_limited'],
+    ['503', new ApiResponseError(503, 'x', 'service_unavailable'), 'unavailable'],
+    ['network', new ApiNetworkError(), 'network'],
+  ])('%s -> %s', (_label, error, result) => {
+    expect(telegramLinkResultFor(error)).toBe(result)
   })
 })

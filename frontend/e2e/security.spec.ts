@@ -11,7 +11,13 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
 import { mockApi, type MockApi } from './support/api'
-import { makeUser, mockSignedIn, seedSession, stubTelegram } from './support/fixtures'
+import {
+  TELEGRAM_USER_ID,
+  makeUser,
+  mockSignedIn,
+  seedSession,
+  stubTelegram,
+} from './support/fixtures'
 
 const ME = '/api/v1/users/me'
 const ADDRESS = 'anna@example.test'
@@ -45,6 +51,20 @@ function mockAccount(api: MockApi, start: Record<string, unknown>, wrongCodes = 
     return { status: 204 }
   })
   api.on('POST', `${ME}/password/change`, { closed: 1 })
+  // Telegram's page is the app's own return address with a code, as when
+  // Telegram sends the browser back.
+  api.on('POST', `${ME}/telegram/start`, {
+    url: '/auth/telegram/return?code=C1&state=S1',
+    state: 'S1',
+  })
+  api.on('POST', `${ME}/telegram/complete`, () => {
+    account = { ...account, telegram_id: TELEGRAM_USER_ID }
+    return { body: account }
+  })
+  api.on('DELETE', `${ME}/telegram`, () => {
+    account = { ...account, telegram_id: null }
+    return { body: account }
+  })
 }
 
 /** Add the address: the address, then the code from the letter. */
@@ -143,4 +163,95 @@ test('inside Telegram: opens from the profile and adds an email', async ({ page 
   // Telegram stays a way in, so the address can be removed again.
   await expect(page.getByRole('button', { name: 'Remove email' })).toBeVisible()
   expect(api.unhandled).toEqual([])
+})
+
+test('browser tab: links Telegram -- leaves for Telegram, comes back, and the screen says it is linked', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  mockAccount(api, makeUser({ telegram_id: null, email: ADDRESS, has_password: true }))
+  await seedSession(page)
+
+  await page.goto('/user/profile/security')
+  await expect(page.getByText('Telegram is not linked.')).toBeVisible()
+  await page.getByRole('button', { name: 'Link Telegram' }).click()
+
+  // The return finishes the LINK before the app starts, then lands where it began.
+  await expect(page).toHaveURL(/\/user\/profile\/security$/)
+  await expect(page.getByText('Telegram is linked.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Telegram is linked to the account.')).toBeVisible()
+  const [start] = api.bodies('POST', `${ME}/telegram/start`) as [{ mark: string }]
+  expect(start.mark).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(api.bodies('POST', `${ME}/telegram/complete`)).toEqual([
+    { code: 'C1', state: 'S1', mark: start.mark },
+  ])
+  // A link is no sign-in: the sign-in door is never asked, and the mark is spent.
+  expect(api.calls).not.toContain('POST /api/v1/auth/telegram/browser/complete')
+  expect(await page.evaluate(() => localStorage.getItem('velo:login-mark'))).toBeNull()
+  expect(api.unhandled).toEqual([])
+})
+
+test("browser tab: a Telegram that is another account's is refused in words, without naming the account", async ({
+  page,
+  crashes,
+}) => {
+  crashes.allow({
+    reason: 'FE-281: the refused link and its phrase are the point of this test',
+    api: [{ method: 'POST', path: /^\/api\/v1\/users\/me\/telegram\/complete$/, status: 409 }],
+    console: [/Failed to load resource/],
+  })
+  const api = await mockApi(page)
+  mockAccount(api, makeUser({ telegram_id: null, email: ADDRESS, has_password: true }))
+  api.on('POST', `${ME}/telegram/complete`, () => ({
+    status: 409,
+    body: {
+      error: 'telegram_taken',
+      message: 'This Telegram already signs in to another account.',
+    },
+  }))
+  await seedSession(page)
+
+  await page.goto('/user/profile/security')
+  await page.getByRole('button', { name: 'Link Telegram' }).click()
+
+  await expect(
+    page.getByText(
+      'This Telegram is already linked to another account. It cannot be linked to this one.',
+    ),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Link Telegram' })).toBeVisible()
+})
+
+test('browser tab: unlinks Telegram after the warning, while an address and a password stay', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  mockAccount(api, makeUser({ email: ADDRESS, has_password: true }))
+  await seedSession(page)
+
+  await page.goto('/user/profile/security')
+  await page.getByRole('button', { name: 'Unlink Telegram' }).click()
+  await expect(page.getByText('will no longer open this account')).toBeVisible()
+  await page.locator('.v-confirm__actions').getByRole('button', { name: 'Unlink Telegram' }).click()
+
+  await expect(page.getByText('Telegram is unlinked.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Link Telegram' })).toBeVisible()
+  expect(api.calls).toContain(`DELETE ${ME}/telegram`)
+  expect(api.unhandled).toEqual([])
+})
+
+test('inside Telegram: Telegram is the way in, so there is no link button', async ({ page }) => {
+  const api = await mockApi(page)
+  const account = makeUser({ has_password: false })
+  mockAccount(api, account)
+  api.on('POST', '/api/v1/auth/telegram', { session_token: 'tg-token', user: account })
+
+  await page.goto(await stubTelegram(page))
+  await expect(page).toHaveURL(/\/user\/dashboard/)
+  await page.goto((await stubTelegram(page)).replace('/#', '/user/profile/security#'))
+
+  await expect(page.getByText('Telegram is linked to the account.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Link Telegram' })).toHaveCount(0)
+  // Without an address and a password the only way in stays.
+  await expect(page.getByRole('button', { name: 'Unlink Telegram' })).toHaveCount(0)
 })

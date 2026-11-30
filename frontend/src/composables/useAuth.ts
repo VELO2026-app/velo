@@ -30,11 +30,26 @@
 // LoginNotice for the login screen to word. The address the person was on
 // before the login screen rides along with the sign-in (loginDestination) and
 // roleRedirect lands there once signed in.
+//
+// FE-281: the same return also finishes LINKING Telegram to an account that is
+// already signed in (security screen, BE-270). Telegram sends both back to one
+// address, so the record kept beside the mark says which this browser began
+// (platform/browser-login.ts, LINKING TELEGRAM). A link's return restores the
+// saved session FIRST (the link belongs to that account), then completes the
+// link; the outcome waits in telegramLinkResult for the security screen the
+// person lands on (the destination rides with the mark as it does for a
+// sign-in).
 // =============================================================================
 
 import { ref, computed, watch } from 'vue'
 import { platform } from '@/platform'
-import { safeLoginDestination, takeLoginMark, takeLoginReturn } from '@/platform/browser-login'
+import {
+  safeLoginDestination,
+  takeLoginMark,
+  takeLoginReturn,
+  type LoginMark,
+  type LoginReturn,
+} from '@/platform/browser-login'
 import { host } from '@/platform/host'
 import { onSessionEnd } from '@/platform/session'
 import { useAuthStore } from '@/stores/auth'
@@ -70,6 +85,47 @@ export type LoginNotice =
 export const loginNotice = ref<LoginNotice | null>(null)
 
 /**
+ * How linking Telegram ended (FE-281), worded by the security screen:
+ *   linked          -- Telegram is now a way into the account;
+ *   cancelled       -- the person declined on Telegram's page;
+ *   foreign         -- the return came to a browser whose link this was not;
+ *   expired         -- the backend no longer holds the link (taken, late);
+ *   telegram_failed -- Telegram did not prove a user;
+ *   taken           -- that Telegram is another account's (409 telegram_taken;
+ *                      nothing is said about whose);
+ *   already_linked  -- the account has a Telegram already (409 telegram_set);
+ *   deactivated / rate_limited / unavailable / network -- as for a sign-in.
+ */
+export type TelegramLinkResult =
+  | 'linked'
+  | 'cancelled'
+  | 'foreign'
+  | 'expired'
+  | 'telegram_failed'
+  | 'taken'
+  | 'already_linked'
+  | 'deactivated'
+  | 'rate_limited'
+  | 'unavailable'
+  | 'network'
+
+/** The outcome of the link this page finished, until the security screen reads it. */
+export const telegramLinkResult = ref<TelegramLinkResult | null>(null)
+
+/** The link outcome, cleared as it is read: the screen shows it once. */
+export function takeTelegramLinkResult(): TelegramLinkResult | null {
+  const result = telegramLinkResult.value
+  telegramLinkResult.value = null
+  return result
+}
+
+/**
+ * A link's return read before the session is restored: finished once the
+ * session is back (finishLink). Module state, like the notices above.
+ */
+let pendingLink: { back: LoginReturn; started: LoginMark } | null = null
+
+/**
  * The sign-in that just finished did NOT give the bot the right to write to
  * the person. Shown once after this sign-in (BotAccessHint) and kept nowhere
  * else -- the next launch does not show it again.
@@ -102,6 +158,14 @@ export function loginNoticeFor(error: unknown): LoginNotice {
     default:
       return 'unavailable'
   }
+}
+
+/** Word an error of POST /users/me/telegram/complete as a TelegramLinkResult. */
+export function telegramLinkResultFor(error: unknown): TelegramLinkResult {
+  if (error instanceof ApiResponseError && error.status === 409) {
+    return error.code === 'telegram_taken' ? 'taken' : 'already_linked'
+  }
+  return loginNoticeFor(error)
 }
 
 /**
@@ -197,6 +261,8 @@ export function resetAuthState(): void {
   pendingStartParam.value = null
   loginDestination.value = null
   loginNotice.value = null
+  telegramLinkResult.value = null
+  pendingLink = null
   botAccessHint.value = false
   restoreUnreachable.value = false
 }
@@ -356,7 +422,14 @@ async function initStandalone(authStore: ReturnType<typeof useAuthStore>): Promi
     // Signed in already: a refused return (someone else's link) has nothing
     // to show on a screen this person will not see.
     loginNotice.value = null
+    await finishLink(authStore)
     return
+  }
+  // A link's return finds no session to link to: nothing can be done with
+  // it, and the login screen says the link is out of date.
+  if (pendingLink) {
+    pendingLink = null
+    if (outcome !== 'unreachable') loginNotice.value = 'expired'
   }
   restoreUnreachable.value = outcome === 'unreachable'
   // Not signed in: the login screen is next. A failed return has already
@@ -379,6 +452,13 @@ async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): P
   const started = takeLoginMark()
   loginDestination.value = started?.destination ?? null
 
+  // FE-281: this browser began a LINK, not a sign-in. Its session comes
+  // first (initStandalone restores it), then finishLink().
+  if (started?.kind === 'link') {
+    pendingLink = { back, started }
+    return false
+  }
+
   if (back.error) {
     loginNotice.value = 'cancelled'
     return false
@@ -399,6 +479,37 @@ async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): P
   } catch (error) {
     loginNotice.value = loginNoticeFor(error)
     return false
+  }
+}
+
+/**
+ * Finish the link a return began (FE-281), once the saved session is back:
+ * the outcome lands in telegramLinkResult for the security screen. Refused
+ * WITHOUT a request: an error from Telegram, a return without code and
+ * state, and a return whose state is not the one this browser started.
+ */
+async function finishLink(authStore: ReturnType<typeof useAuthStore>): Promise<void> {
+  const link = pendingLink
+  pendingLink = null
+  if (!link) return
+  const { back, started } = link
+  if (back.error) {
+    telegramLinkResult.value = 'cancelled'
+    return
+  }
+  if (!back.code || !back.state) {
+    telegramLinkResult.value = 'telegram_failed'
+    return
+  }
+  if (started.state !== back.state) {
+    telegramLinkResult.value = 'foreign'
+    return
+  }
+  try {
+    await authStore.completeTelegramLink(back.code, back.state, started.mark)
+    telegramLinkResult.value = 'linked'
+  } catch (error) {
+    telegramLinkResult.value = telegramLinkResultFor(error)
   }
 }
 

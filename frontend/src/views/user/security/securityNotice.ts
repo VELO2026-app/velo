@@ -15,6 +15,7 @@
 
 import { ApiResponseError } from '@/api/client'
 import { t } from '@/locales'
+import type { TelegramLinkResult } from '@/composables/useAuth'
 import {
   commonNoticeFor,
   emailNoticePhrase,
@@ -30,8 +31,8 @@ import {
  *   password_too_short / password_too_long / password_too_common -- the
  *                          password rules (password.py);
  *   current_password_wrong -- the change asks for the current password (422);
- *   password_set / no_password / email_required / no_email --
- *                          the screen showed a state the account has left
+ *   password_set / no_password / email_required / no_email / no_telegram /
+ *   telegram_set           -- the screen showed a state the account has left
  *                          (another tab or device changed it): the screen
  *                          reloads the account and says so;
  *   last_sign_in_method    -- the way in that stays is the only one (the
@@ -53,6 +54,8 @@ export type SecurityNotice =
   | 'no_password'
   | 'email_required'
   | 'no_email'
+  | 'no_telegram'
+  | 'telegram_set'
   | 'last_sign_in_method'
   | 'invalid'
 
@@ -70,6 +73,8 @@ const NAMED_CODES: ReadonlySet<SecurityNotice> = new Set<SecurityNotice>([
   'no_password',
   'email_required',
   'no_email',
+  'no_telegram',
+  'telegram_set',
   'last_sign_in_method',
 ])
 
@@ -104,6 +109,8 @@ export function isStaleState(notice: SecurityNotice): boolean {
     notice === 'no_password' ||
     notice === 'email_required' ||
     notice === 'no_email' ||
+    notice === 'no_telegram' ||
+    notice === 'telegram_set' ||
     notice === 'last_sign_in_method'
   )
 }
@@ -122,6 +129,8 @@ export function securityNoticePhrase(notice: SecurityNotice, error: unknown = nu
     case 'no_password':
     case 'email_required':
     case 'no_email':
+    case 'no_telegram':
+    case 'telegram_set':
     case 'last_sign_in_method':
       return t(`user.screens.security.notice.${notice}`)
     case 'deactivated':
@@ -137,5 +146,29 @@ export function securityNoticePhrase(notice: SecurityNotice, error: unknown = nu
     case 'password_too_common':
     case 'invalid':
       return emailNoticePhrase(notice, error)
+  }
+}
+
+/**
+ * The phrase for how linking Telegram ended (the return of Telegram's page,
+ * composables/useAuth.ts). The shared outcomes -- the account switched off,
+ * too many attempts, the service down, no network -- are the sign-in's
+ * phrases (auth.notice.*); `linked` is a status, not a refusal, and has no
+ * phrase here.
+ */
+export function linkResultPhrase(result: Exclude<TelegramLinkResult, 'linked'>): string {
+  switch (result) {
+    case 'deactivated':
+    case 'rate_limited':
+    case 'unavailable':
+    case 'network':
+      return t(`auth.notice.${result}`)
+    case 'cancelled':
+    case 'foreign':
+    case 'expired':
+    case 'telegram_failed':
+    case 'taken':
+    case 'already_linked':
+      return t(`user.screens.security.telegram.result.${result}`)
   }
 }

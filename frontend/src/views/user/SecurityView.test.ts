@@ -31,7 +31,10 @@ vi.mock('@/api/client', async (importOriginal) => {
 })
 
 const back = vi.fn()
-vi.mock('vue-router', () => ({ useRouter: () => ({ back }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ back }),
+  useRoute: () => ({ fullPath: '/user/profile/security' }),
+}))
 
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }),
@@ -52,11 +55,11 @@ afterEach(() => {
 })
 
 describe('SecurityView', () => {
-  it('holds the email block, then the password block, under its title', () => {
+  it('holds the email, password and Telegram blocks, in that order, under its title', () => {
     wrapper = mount(SecurityView, { attachTo: document.body })
     expect(wrapper.text()).toContain('Вход и безопасность')
     const headings = wrapper.findAll('.security-block__title').map((h) => h.text())
-    expect(headings).toEqual(['Почта', 'Пароль'])
+    expect(headings).toEqual(['Почта', 'Пароль', 'Telegram'])
   })
 
   it('fetches nothing on open: it reads the account from the store', () => {

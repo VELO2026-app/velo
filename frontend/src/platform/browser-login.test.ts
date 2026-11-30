@@ -74,6 +74,20 @@ describe('the mark', () => {
     expect(takeLoginMark()).toEqual({ state: 'S1', mark: 'M1' })
   })
 
+  it('FE-281: a link keeps its kind; a mark written without one is a sign-in; garbage is a sign-in', () => {
+    rememberLoginMark({ state: 'S1', mark: 'M1', kind: 'link' })
+    expect(takeLoginMark()).toMatchObject({ state: 'S1', mark: 'M1', kind: 'link' })
+
+    rememberLoginMark({ state: 'S2', mark: 'M2' })
+    expect(takeLoginMark()?.kind).toBeUndefined()
+
+    localStorage.setItem(
+      LOGIN_MARK_KEY,
+      JSON.stringify({ state: 'S3', mark: 'M3', kind: 'something else' }),
+    )
+    expect(takeLoginMark()?.kind).toBeUndefined()
+  })
+
   it('storage that throws: no mark (the return is then refused -- the safe side)', () => {
     const blocked = (): Storage => {
       throw new DOMException('blocked', 'SecurityError')

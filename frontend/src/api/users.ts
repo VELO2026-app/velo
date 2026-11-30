@@ -17,6 +17,9 @@
 //   DELETE /api/v1/users/me/email           -- the address and its password go
 //   PUT    /api/v1/users/me/password        -- the first password (204)
 //   POST   /api/v1/users/me/password/change -- the current one, then the new one
+//   POST   /api/v1/users/me/telegram/start  -- Telegram's URL to link it (OIDC)
+//   POST   /api/v1/users/me/telegram/complete -- what Telegram sent back: linked
+//   DELETE /api/v1/users/me/telegram        -- unlink it (address and password stay)
 //
 // UserResponse / UserUpdate are generated from the backend OpenAPI schema
 // (see api/generated.ts, held to the backend by CI's drift-check).
@@ -28,12 +31,14 @@
 
 import { api } from '@/api/client'
 import type {
+  BrowserLoginStartResponse,
   EmailAddressRequest,
   EmailCodeRequest,
   EmailStartResponse,
   PasswordChangeRequest,
   PasswordChangedResponse,
   PasswordSetRequest,
+  TelegramLinkCompleteRequest,
   TimezoneCatalogResponse,
   UserResponse,
   UserUpdate,
@@ -130,4 +135,30 @@ export function setPassword(body: PasswordSetRequest): Promise<void> {
  */
 export function changePassword(body: PasswordChangeRequest): Promise<PasswordChangedResponse> {
   return api.post<PasswordChangedResponse>('/api/v1/users/me/password/change', body)
+}
+
+/**
+ * Start linking Telegram to the signed-in account (FE-281): Telegram's URL to
+ * send the browser to, and the `state` to keep beside `mark`. 409 telegram_set
+ * when the account already has a Telegram.
+ */
+export function startTelegramLink(mark: string): Promise<BrowserLoginStartResponse> {
+  return api.post<BrowserLoginStartResponse>('/api/v1/users/me/telegram/start', { mark })
+}
+
+/**
+ * Finish linking: what Telegram put on the return address, with this
+ * browser's mark. Answers with the account as it now is; 409 telegram_taken
+ * when that Telegram is another account's (nothing is said about whose).
+ */
+export function completeTelegramLink(body: TelegramLinkCompleteRequest): Promise<UserResponse> {
+  return api.post<UserResponse>('/api/v1/users/me/telegram/complete', body)
+}
+
+/**
+ * Unlink Telegram (FE-281). The backend allows it only while the account has
+ * a confirmed address and a password (409 last_sign_in_method otherwise).
+ */
+export function unlinkTelegram(): Promise<UserResponse> {
+  return api.request<UserResponse>('DELETE', '/api/v1/users/me/telegram')
 }

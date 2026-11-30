@@ -8,12 +8,12 @@
   are not drawn). One column of blocks, each its own file in views/user/security/:
 
     1. SecurityEmailBlock    -- add, change, remove the address (code from a letter);
-    2. SecurityPasswordBlock -- set the first password, change it.
+    2. SecurityPasswordBlock -- set the first password, change it;
+    3. SecurityTelegramBlock -- link Telegram (from a browser), unlink it.
 
   WHERE THE NEXT BLOCKS GO (FE-286: live sessions, notification channels):
   below the list above, each a SecurityBlock-framed component of its own, so
-  this file only gains a line per block. FE-281's Telegram block (link and
-  unlink) goes between the password and those.
+  this file only gains a line per block.
 
   The same screen serves both zones: /user/profile/security (user-security)
   and /master/profile/security (master-security), as the edit-profile and
@@ -27,6 +27,7 @@
     <div class="security__content">
       <SecurityEmailBlock />
       <SecurityPasswordBlock />
+      <SecurityTelegramBlock />
     </div>
   </div>
 </template>
@@ -37,6 +38,7 @@ import { t } from '@/locales'
 import { VHeader } from '@/components/layout'
 import SecurityEmailBlock from './security/SecurityEmailBlock.vue'
 import SecurityPasswordBlock from './security/SecurityPasswordBlock.vue'
+import SecurityTelegramBlock from './security/SecurityTelegramBlock.vue'
 
 const router = useRouter()
 </script>
