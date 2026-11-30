@@ -36,7 +36,7 @@ const unknownTelegram = () => ({
 // A plain object, not a function: `api.on` serves it as the body with 200 (a
 // function is a handler that must return `{ status?, body? }`).
 const SESSION = {
-  session_token: 'pending-token',
+  session_token: 'chosen-session-token',
   user: makeUser(),
   bot_access_granted: false,
 }
@@ -102,7 +102,11 @@ test('browser: an unknown Telegram asks who the person is, the code links the em
   await expect(page.getByTestId('telegram-pending')).toHaveCount(0)
   expect(api.bodies('POST', START)).toEqual([{ pending: PENDING, address: ADDRESS }])
   expect(api.bodies('POST', COMPLETE)).toEqual([{ attempt: 'att-1', code: '123456' }])
-  expect(await page.evaluate(() => localStorage.getItem('velo_token'))).toBe('pending-token')
+  expect(await page.evaluate(() => localStorage.getItem('velo_token'))).toBe('chosen-session-token')
+  // The sign-in did not give the bot the right to write: the hint a browser
+  // sign-in raises came across the page load, once.
+  await expect(page.getByText('To get booking notifications', { exact: false })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('velo:bot-hint'))).toBeNull()
 })
 
 test('browser: "I\'m new here" signs the Telegram up; a late one starts again from the login screen', async ({
@@ -165,6 +169,8 @@ test('Mini App: an unknown Telegram asks who the person is; "I\'m new here" sign
   // Asked once: the reload kept the session instead of signing in with
   // initData again (which the door would answer with the same question).
   expect(api.bodies('POST', MINI_APP_DOOR)).toHaveLength(1)
+  // The bot hint is the browser's: inside Telegram the bot is the app's own entry.
+  await expect(page.getByText('To get booking notifications', { exact: false })).toHaveCount(0)
 })
 
 test('Mini App: an address whose account has another Telegram is said so, and "I\'m new here" still works', async ({

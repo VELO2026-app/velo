@@ -21,7 +21,13 @@ import {
   loginNoticeFor,
   type LoginNotice,
 } from '@/composables/useAuth'
-import { LOGIN_MARK_KEY, RETURN_PATH, rememberLoginMark } from '@/platform/browser-login'
+import {
+  BOT_HINT_KEY,
+  LOGIN_MARK_KEY,
+  RETURN_PATH,
+  carryBotHint,
+  rememberLoginMark,
+} from '@/platform/browser-login'
 import { SESSION_TOKEN_KEY } from '@/platform/session-token'
 import type { UserResponse } from '@/api/types'
 
@@ -417,6 +423,36 @@ describe('initAuth outside Telegram', () => {
     // The code, the state and the mark are spent: the choice is all that is left.
     expect(window.location.pathname).toBe('/')
     expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+  })
+
+  // FE-283: the choice after an unknown Telegram ends on a fresh page load; the
+  // "bot may not write" hint its sign-in could not raise in memory comes with a
+  // one-shot flag, and is raised here, once.
+  it('the bot hint a choice sign-in carried is raised on the page it lands on, and only there', async () => {
+    localStorage.setItem(SESSION_TOKEN_KEY, 'chosen_tok')
+    vi.mocked(usersApi.getMe).mockResolvedValue(user())
+    carryBotHint(true)
+
+    const first = await run()
+    expect(first.isAuthenticated.value).toBe(true)
+    expect(first.botAccessHint.value).toBe(true)
+    expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+
+    // The next start of the same tab: signed in as before, nothing to say.
+    setActivePinia(createPinia())
+    const second = await run()
+    expect(second.isAuthenticated.value).toBe(true)
+    expect(second.botAccessHint.value).toBe(false)
+  })
+
+  it('a carried hint with no session to land in is spent all the same: it does not wait for a later sign-in', async () => {
+    carryBotHint(true)
+
+    const auth = await run()
+
+    expect(auth.isAuthenticated.value).toBe(false)
+    expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+    expect(auth.botAccessHint.value).toBe(false)
   })
 
   it('that return over a session this browser already holds: signed in, the held Telegram dropped', async () => {

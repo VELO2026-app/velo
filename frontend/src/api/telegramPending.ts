@@ -36,8 +36,8 @@ export interface HeldTelegram {
   username: string | null
 }
 
-/** A claim of the 409 body worth showing: a non-empty string, else null. */
-function claim(value: unknown): string | null {
+/** A text of the 409 body worth showing: a non-empty string, else null. */
+function textOrNull(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
@@ -51,7 +51,12 @@ export function heldTelegramFrom(error: unknown): HeldTelegram | null {
   if (error.status !== 409 || error.code !== TELEGRAM_UNKNOWN) return null
   const token = error.extra.pending
   if (typeof token !== 'string' || token === '') return null
-  const who = error.extra.telegram
-  const named = who !== null && typeof who === 'object' ? (who as Record<string, unknown>) : {}
-  return { token, firstName: claim(named.first_name), username: claim(named.username) }
+  const telegram = error.extra.telegram
+  const profile =
+    telegram !== null && typeof telegram === 'object' ? (telegram as Record<string, unknown>) : {}
+  return {
+    token,
+    firstName: textOrNull(profile.first_name),
+    username: textOrNull(profile.username),
+  }
 }

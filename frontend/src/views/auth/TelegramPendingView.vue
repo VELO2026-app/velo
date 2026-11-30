@@ -41,20 +41,30 @@
 
     <template v-if="ended">
       <p class="pending__text" role="alert">{{ endedPhrase }}</p>
-      <VButton block @click="onRestart">{{ t('auth.pending.restart') }}</VButton>
+      <VButton ref="restartButton" block @click="onRestart">
+        {{ t('auth.pending.restart') }}
+      </VButton>
     </template>
 
     <template v-else-if="step === 'choose'">
       <p class="pending__text">{{ t('auth.pending.intro') }}</p>
       <p v-if="who" class="pending__who">{{ t('auth.pending.account', { who }) }}</p>
-      <VButton block :loading="working" @click="onNew">{{ t('auth.pending.iAmNew') }}</VButton>
+      <VButton ref="newButton" block :loading="working" @click="onNew">
+        {{ t('auth.pending.iAmNew') }}
+      </VButton>
       <VButton variant="secondary" block :disabled="working" @click="onHaveAccount">
         {{ t('auth.pending.haveAccount') }}
       </VButton>
       <p v-if="notice" class="pending__text" role="alert">
         {{ pendingNoticePhrase(notice, refusal) }}
       </p>
-      <button v-if="outsideTelegram" type="button" class="pending__action" @click="onCancel">
+      <button
+        v-if="outsideTelegram"
+        type="button"
+        class="pending__action"
+        :disabled="working"
+        @click="onCancel"
+      >
         {{ t('auth.pending.cancel') }}
       </button>
     </template>
@@ -63,14 +73,14 @@
       v-else
       :pending="held.token"
       @back="onBack"
-      @expired="ended = 'expired'"
+      @expired="endChoice('expired')"
       @refused="onLinkRefused"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, type Ref } from 'vue'
 import { t } from '@/locales'
 import { VButton, VeloLogo } from '@/components/ui'
 import { platform } from '@/platform'
@@ -100,6 +110,9 @@ const working = ref(false)
 const notice = ref<PendingNotice | null>(null)
 // The refusal behind the notice: the wait of a 429 is worded from it.
 const refusal = ref<unknown>(null)
+// The buttons focus goes to when the screen changes under it.
+const newButton = ref<{ $el: HTMLElement } | null>(null)
+const restartButton = ref<{ $el: HTMLElement } | null>(null)
 
 const who = computed(() => telegramLabel(props.held))
 const outsideTelegram = platform.name !== 'telegram'
@@ -107,18 +120,30 @@ const endedPhrase = computed(() =>
   ended.value === 'expired' ? pendingNoticePhrase('expired') : pendingNoticePhrase('deactivated'),
 )
 
+/** Put focus on a button of the screen that has just replaced the one the person was on. */
+async function focusOn(button: Ref<{ $el: HTMLElement } | null>): Promise<void> {
+  await nextTick()
+  button.value?.$el.focus()
+}
+
+/** Nothing here can go on: only starting again is left. */
+function endChoice(reason: 'expired' | 'deactivated'): void {
+  ended.value = reason
+  void focusOn(restartButton)
+}
+
 async function onNew(): Promise<void> {
   if (working.value) return
   notice.value = null
   working.value = true
   try {
-    await authStore.signInAsNewTelegram(props.held.token, loginDestination.value)
+    await authStore.signInAsNewTelegram({ pending: props.held.token }, loginDestination.value)
     // The page is leaving for the destination: the button holds until then.
   } catch (error) {
     working.value = false
     const refused = pendingNoticeFor(error)
     if (refused === 'expired' || refused === 'deactivated') {
-      ended.value = refused
+      endChoice(refused)
       return
     }
     notice.value = refused
@@ -134,6 +159,7 @@ function onHaveAccount(): void {
 function onBack(): void {
   notice.value = null
   step.value = 'choose'
+  void focusOn(newButton)
 }
 
 /** The link cannot be made; "I am new" is still on offer. */
@@ -141,6 +167,7 @@ function onLinkRefused(refused: PendingNotice): void {
   notice.value = refused
   refusal.value = null
   step.value = 'choose'
+  void focusOn(newButton)
 }
 
 /** Outside Telegram: not this Telegram after all -- the login screen. */

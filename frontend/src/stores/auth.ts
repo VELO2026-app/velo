@@ -40,7 +40,7 @@ import { getMe, updateMe, switchRole as apiSwitchRole } from '@/api/users'
 import { platform } from '@/platform'
 import { clearPersisted, setPersistOwner } from '@/composables/persistedCache'
 import { host } from '@/platform/host'
-import { newMark, rememberLoginMark } from '@/platform/browser-login'
+import { carryBotHint, newMark, rememberLoginMark } from '@/platform/browser-login'
 import { notifySessionEnd, resetAccountScope, type SessionEndReason } from '@/platform/session'
 import type {
   AuthResponse,
@@ -301,10 +301,14 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
    *
    * @param destination - Where to land (useAuth.ts, loginDestination); null
    *   lands on `/`, where roleRedirect picks the role's zone.
+   * @param botHint - Whether the page this lands on raises the bot hint
+   *   (platform/browser-login.ts, THE BOT HINT). Always written, so a flag an
+   *   earlier sign-in left does not outlive this one.
    */
   async function _finishOnFreshPage(
     sessionToken: string,
     destination: string | null,
+    botHint: boolean = false,
   ): Promise<void> {
     const previous = platform.readSessionToken()
     if (previous && previous !== sessionToken) {
@@ -312,7 +316,18 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
       setAuthToken(null)
     }
     platform.writeSessionToken(sessionToken)
+    carryBotHint(botHint)
     host.location.replace(destination ?? '/')
+  }
+
+  /**
+   * Whether the page a sign-in of the held-Telegram choice lands on raises the
+   * bot hint: only in the browser (in the Mini App the backend always answers
+   * false and the bot is the app's own entry), and only when this sign-in did
+   * not give the bot the right to write.
+   */
+  function _botHintFor(response: BrowserLoginResponse): boolean {
+    return platform.name !== 'telegram' && !response.bot_access_granted
   }
 
   /**
@@ -393,17 +408,16 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
    * (_finishOnFreshPage). The server spends the held Telegram first, so a
    * refusal here is final for it: expired, or the account is deactivated.
    *
-   * @param pending - The held Telegram's token (HeldTelegram.token).
+   * @param body - The held Telegram's token (`pending`, HeldTelegram.token).
    * @param destination - Where to land once signed in (loginDestination).
    * @throws The API error for the choice screen to word; nothing is saved.
    */
   async function signInAsNewTelegram(
-    pending: string,
+    body: TelegramPendingRequest,
     destination: string | null = null,
   ): Promise<void> {
-    const body: TelegramPendingRequest = { pending }
     const response = await api.post<BrowserLoginResponse>('/api/v1/auth/telegram/pending/new', body)
-    await _finishOnFreshPage(response.session_token, destination)
+    await _finishOnFreshPage(response.session_token, destination, _botHintFor(response))
   }
 
   /**
@@ -413,12 +427,14 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
    * would be linked. Holds the held Telegram longer, as long as the code
    * lives.
    *
-   * @param pending - The held Telegram's token (HeldTelegram.token).
+   * @param body - The held Telegram's token (`pending`, HeldTelegram.token) and
+   *   the account's address.
    * @returns The flow's handle (`attempt`) for step 2.
    * @throws The API error for the choice screen to word.
    */
-  async function startTelegramLink(pending: string, address: string): Promise<EmailStartResponse> {
-    const body: TelegramPendingLinkStartRequest = { pending, address }
+  async function startTelegramLink(
+    body: TelegramPendingLinkStartRequest,
+  ): Promise<EmailStartResponse> {
     return await api.post<EmailStartResponse>('/api/v1/auth/telegram/pending/link/start', body)
   }
 
@@ -441,7 +457,7 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
       '/api/v1/auth/telegram/pending/link/complete',
       body,
     )
-    await _finishOnFreshPage(response.session_token, destination)
+    await _finishOnFreshPage(response.session_token, destination, _botHintFor(response))
   }
 
   /** Forget the held Telegram: the choice is over (or no longer wanted). */

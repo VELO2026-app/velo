@@ -41,11 +41,17 @@
 
 import { ref, computed, watch } from 'vue'
 import { platform } from '@/platform'
-import { safeLoginDestination, takeLoginMark, takeLoginReturn } from '@/platform/browser-login'
+import {
+  safeLoginDestination,
+  takeBotHint,
+  takeLoginMark,
+  takeLoginReturn,
+} from '@/platform/browser-login'
 import { host } from '@/platform/host'
 import { onSessionEnd } from '@/platform/session'
 import { useAuthStore } from '@/stores/auth'
 import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
+import { heldTelegramFrom } from '@/api/telegramPending'
 import { isSchoolInviteParam } from '@/router/deepLinks'
 
 /** Whether auth initialization has completed. */
@@ -363,6 +369,10 @@ export function initDataUserId(initData: string | null): number | null {
  * restore the saved session, else leave the login screen to App.vue.
  */
 async function initStandalone(authStore: ReturnType<typeof useAuthStore>): Promise<void> {
+  // FE-283: the bot hint a sign-in of the held-Telegram choice carried across
+  // its fresh page load (platform/browser-login.ts, THE BOT HINT). Taken first,
+  // whatever follows: it serves this start only.
+  const carriedHint = takeBotHint()
   if (await completeFromReturn(authStore)) return
 
   const outcome = await authStore.restoreSession()
@@ -372,6 +382,7 @@ async function initStandalone(authStore: ReturnType<typeof useAuthStore>): Promi
     // it brought has nothing to ask.
     loginNotice.value = null
     authStore.dropHeldTelegram()
+    botAccessHint.value = carriedHint
     return
   }
   restoreUnreachable.value = outcome === 'unreachable'
@@ -415,7 +426,7 @@ async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): P
   } catch (error) {
     // A Telegram the instance does not know is held by the store: the person
     // is asked (App.vue), there is no refusal to word.
-    if (!authStore.heldTelegram) loginNotice.value = loginNoticeFor(error)
+    if (!heldTelegramFrom(error)) loginNotice.value = loginNoticeFor(error)
     return false
   }
 }

@@ -165,8 +165,22 @@ describe('TelegramPendingView -- "I am new"', () => {
     expect(api.post).toHaveBeenCalledWith(NEW, { pending: 'tok_pending' })
     expect(localStorage.getItem('velo_token')).toBe('tok_session')
     expect(replace).toHaveBeenCalledWith('/user/diary')
-    // The page is leaving: the screen holds, it does not flash back to the choice.
-    expect(useAuthStore().isAuthenticated).toBe(false)
+    // The page is leaving: the screen holds the choice as it is -- the buttons
+    // stay out of reach (one is loading, the others disabled) until it does.
+    expect(button(w, 'Я здесь впервые').attributes('disabled')).toBeDefined()
+    expect(button(w, 'У меня есть аккаунт с почтой').attributes('disabled')).toBeDefined()
+    expect(button(w, 'Отмена').attributes('disabled')).toBeDefined()
+  })
+
+  it('cancel is out of reach while the request is out: a person who cancelled is not signed in', async () => {
+    vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
+    const w = mountView()
+
+    await button(w, 'Я здесь впервые').trigger('click')
+    await button(w, 'Отмена').trigger('click')
+
+    expect(button(w, 'Отмена').attributes('disabled')).toBeDefined()
+    expect(useAuthStore().heldTelegram).not.toBeNull()
   })
 
   it("inside Telegram the session goes to the Mini App's own carrier", async () => {
@@ -217,6 +231,7 @@ describe('TelegramPendingView -- "I am new"', () => {
 
       expect(alertLine(w).text()).toBe(phrase)
       expect(w.findAll('button').map((b) => b.text())).toEqual(['Начать заново'])
+      expect(document.activeElement).toBe(button(w, 'Начать заново').element)
       expect(replace).not.toHaveBeenCalled()
     },
   )
@@ -279,9 +294,12 @@ describe('TelegramPendingView -- "I have an account by email"', () => {
     await toAddress(w)
 
     await button(w, 'Назад').trigger('click')
+    await flushPromises()
 
     expect(button(w, 'Я здесь впервые').exists()).toBe(true)
     expect(addressField(w).exists()).toBe(false)
+    // Focus does not fall to the page: it is on the choice's first button.
+    expect(document.activeElement).toBe(button(w, 'Я здесь впервые').element)
   })
 
   it('"change the address" from the code step returns to the address, as typed', async () => {
@@ -365,16 +383,60 @@ describe('TelegramPendingView -- "I have an account by email"', () => {
     expect(api.post).toHaveBeenLastCalledWith(COMPLETE, { attempt: 'att_2', code: '123456' })
   })
 
-  it('the held Telegram gone (410 login_expired) ends the choice: no form, only starting again', async () => {
+  it('the held Telegram gone at the start of the link (410 login_expired) ends the choice: no form, only starting again', async () => {
+    vi.mocked(api.post).mockRejectedValue(new ApiResponseError(410, 'x', 'login_expired'))
     const w = mountView()
-    await toCode(w)
-    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(410, 'x', 'login_expired'))
+    await toAddress(w)
+    await addressField(w).setValue(ADDRESS)
 
-    await sendCode(w)
+    await w.find('form').trigger('submit')
+    await flushPromises()
 
     expect(alertLine(w).text()).toBe('Вход устарел. Начните заново.')
     expect(w.findAll('button').map((b) => b.text())).toEqual(['Начать заново'])
     expect(w.find('input').exists()).toBe(false)
+    expect(document.activeElement).toBe(button(w, 'Начать заново').element)
+  })
+
+  // The backend answers 410 login_expired on the CODE also for a flow that is
+  // over while the held Telegram lives (comms refused the code, the address
+  // left its account): the choice is not over, "I am new" is still there.
+  it('a code whose flow is over (410 login_expired on the code): back at the choice, "I am new" still takes the held Telegram', async () => {
+    const w = mountView()
+    await toCode(w)
+    vi.mocked(api.post)
+      .mockRejectedValueOnce(new ApiResponseError(410, 'x', 'login_expired'))
+      .mockResolvedValueOnce(SESSION)
+
+    await sendCode(w)
+
+    expect(alertLine(w).text()).toBe(
+      'Подтверждение не прошло. Попробуйте почту ещё раз или нажмите «Я здесь впервые».',
+    )
+    expect(codeField(w).exists()).toBe(false)
+    expect(document.activeElement).toBe(button(w, 'Я здесь впервые').element)
+    expect(replace).not.toHaveBeenCalled()
+
+    await button(w, 'Я здесь впервые').trigger('click')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenLastCalledWith(NEW, { pending: 'tok_pending' })
+    expect(replace).toHaveBeenCalledTimes(1)
+  })
+
+  it('...and when the held Telegram is gone too, "I am new" ends the choice by itself', async () => {
+    const w = mountView()
+    await toCode(w)
+    vi.mocked(api.post)
+      .mockRejectedValueOnce(new ApiResponseError(410, 'x', 'login_expired'))
+      .mockRejectedValueOnce(new ApiResponseError(410, 'x', 'login_expired'))
+
+    await sendCode(w)
+    await button(w, 'Я здесь впервые').trigger('click')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe('Вход устарел. Начните заново.')
+    expect(w.findAll('button').map((b) => b.text())).toEqual(['Начать заново'])
   })
 
   it.each([
@@ -400,6 +462,7 @@ describe('TelegramPendingView -- "I have an account by email"', () => {
       await sendCode(w)
       expect(alertLine(w).text()).toBe(phrase)
       expect(codeField(w).exists()).toBe(false)
+      expect(document.activeElement).toBe(button(w, 'Я здесь впервые').element)
       expect(replace).not.toHaveBeenCalled()
 
       await button(w, 'Я здесь впервые').trigger('click')

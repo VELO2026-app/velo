@@ -12,8 +12,13 @@
 //   409 telegram_taken -- this Telegram got an account meanwhile.
 //
 // After either, nothing was written and the held Telegram is still good for
-// "I am new" -- the screen offers it. 410 login_expired is final: the held
-// Telegram is gone (late, spent, or never held), start again.
+// "I am new" -- the screen offers it. 410 login_expired on the start of the
+// link, or on "I am new", is final: the held Telegram is gone (late, spent,
+// or never held), start again. On the CODE it is not: the backend answers it
+// for a flow that is over (comms refused the code, the address left its
+// account) while the held Telegram may be alive, so the person is taken back
+// to the choice (`link_expired`); a held Telegram that is gone ends the
+// choice at the next step, by itself.
 // =============================================================================
 
 import { ApiResponseError } from '@/api/client'
@@ -22,31 +27,29 @@ import { t } from '@/locales'
 import { emailCodeFlowNoticeFor, emailNoticePhrase, type EmailCodeFlowNotice } from './emailAuth'
 
 /** Notices of the email flows that cannot come from the choice's routes. */
-type EmailOnlyNotice =
-  | 'password_too_short'
-  | 'password_too_long'
-  | 'password_too_common'
-  | 'timezone_invalid'
-  | 'email_taken'
+const EMAIL_ONLY = [
+  'password_too_short',
+  'password_too_long',
+  'password_too_common',
+  'timezone_invalid',
+  'email_taken',
+] as const
+
+type EmailOnlyNotice = (typeof EMAIL_ONLY)[number]
 
 /**
  * Why a step of the choice did not go through: the refusals the code flows
  * share (emailAuth.ts: deactivated, rate_limited, closed, unavailable,
  * network, address_invalid, code_wrong, code_exhausted, expired, invalid),
- * and the two of this choice.
+ * the two of this choice, and `link_expired`: the code's flow is over (410
+ * login_expired on the code), not necessarily the held Telegram.
  */
 export type PendingNotice =
-  Exclude<EmailCodeFlowNotice, EmailOnlyNotice> | 'telegram_set' | 'telegram_taken'
+  Exclude<EmailCodeFlowNotice, EmailOnlyNotice> | 'telegram_set' | 'telegram_taken' | 'link_expired'
 
 /** Whether a notice of the email flows is one the choice never gets. */
 function isEmailOnly(notice: EmailCodeFlowNotice): notice is EmailOnlyNotice {
-  return (
-    notice === 'password_too_short' ||
-    notice === 'password_too_long' ||
-    notice === 'password_too_common' ||
-    notice === 'timezone_invalid' ||
-    notice === 'email_taken'
-  )
+  return (EMAIL_ONLY as readonly string[]).includes(notice)
 }
 
 /**
@@ -73,7 +76,12 @@ export function pendingNoticeFor(error: unknown): PendingNotice {
 export function pendingNoticePhrase(notice: PendingNotice, error: unknown = null): string {
   // The code's "expired" says "send the code again"; here the whole held
   // Telegram is gone, and the way out is a new sign-in.
-  if (notice === 'telegram_set' || notice === 'telegram_taken' || notice === 'expired') {
+  if (
+    notice === 'telegram_set' ||
+    notice === 'telegram_taken' ||
+    notice === 'link_expired' ||
+    notice === 'expired'
+  ) {
     return t(`auth.pending.notice.${notice}`)
   }
   return emailNoticePhrase(notice, error)

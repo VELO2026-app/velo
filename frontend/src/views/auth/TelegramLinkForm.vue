@@ -19,10 +19,12 @@
     that would be linked.
   - Refusals worded here (telegramPending.ts): the address and the code under
     their fields, the rest in the form's alert line. What changes the screen
-    goes up as an event: the held Telegram is gone (`expired`), or the link
-    cannot be made but the person may still be new (`refused`: telegram_set,
-    telegram_taken, deactivated). A code with no tries left keeps the person
-    here -- "send the code again" is one tap.
+    goes up as an event: the held Telegram is gone (`expired`: 410 on the
+    start), or the link cannot be made but the person may still be new
+    (`refused`: telegram_set, telegram_taken, deactivated, and the code's flow
+    over -- 410 login_expired on the code, which does not say the held
+    Telegram is gone). A code with no tries left keeps the person here --
+    "send the code again" is one tap.
   - The code field is the sign-up's and the reset's (EmailCodeField).
 
   No mockup (DSGN has none): the kit fields and the look of the email reset.
@@ -114,7 +116,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** The person changed their mind: back to the choice. */
   back: []
-  /** The held Telegram is gone (410 login_expired): only a new sign-in helps. */
+  /** The held Telegram is gone (410 login_expired on the start): only a new sign-in helps. */
   expired: []
   /** The link cannot be made; the held Telegram may still be "I am new". */
   refused: [notice: PendingNotice]
@@ -157,29 +159,28 @@ const formNotice = computed((): string | null =>
 onMounted(() => addressField.value?.focus())
 
 /**
- * Word a refusal, or pass it up when it changes the screen.
+ * Word a refusal here, or pass it up when it changes the screen.
  *
- * @returns Whether the form stays as it is (the notice is shown here).
+ * @param onCode - The refusal is of the code's step: a 410 login_expired there
+ *   is the code's flow being over, not proof that the held Telegram is gone.
  */
-function refuse(error: unknown): boolean {
+function refuse(error: unknown, onCode: boolean = false): void {
   const refused = pendingNoticeFor(error)
   if (refused === 'expired') {
-    emit('expired')
-    return false
-  }
-  if (LINK_REFUSALS.has(refused)) {
+    if (onCode) emit('refused', 'link_expired')
+    else emit('expired')
+  } else if (LINK_REFUSALS.has(refused)) {
     emit('refused', refused)
-    return false
+  } else {
+    notice.value = refused
+    refusal.value = error
   }
-  notice.value = refused
-  refusal.value = error
-  return true
 }
 
 /** Ask for a code; a new one starts a new flow (the old one is over). */
 async function sendCode(): Promise<void> {
   const to = address.value.trim()
-  const started = await authStore.startTelegramLink(props.pending, to)
+  const started = await authStore.startTelegramLink({ pending: props.pending, address: to })
   attempt.value = started.attempt
   sentTo.value = to
   code.value = ''
@@ -216,7 +217,7 @@ async function onComplete(): Promise<void> {
     // The page is leaving for the destination: the button holds until then.
   } catch (error) {
     working.value = false
-    refuse(error)
+    refuse(error, true)
   }
 }
 

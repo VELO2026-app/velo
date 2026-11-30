@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { describe, expect, it } from 'vitest'
-import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
+import { ApiResponseError } from '@/api/client'
 import {
   pendingNoticeFor,
   pendingNoticePhrase,
@@ -19,37 +19,34 @@ function refusal(status: number, code: string, extra: Record<string, unknown> = 
   return Object.assign(new ApiResponseError(status, 'x', code), { extra })
 }
 
-describe('pendingNoticeFor -- the codes of the routes (pending_router.py)', () => {
+// The code flows' own refusals (403, 422, 429, 5xx, no answer) are worded by
+// emailAuth.ts and tested there; here only what the choice adds or changes.
+describe('pendingNoticeFor -- what the choice adds to the code flows (pending_router.py)', () => {
   it.each<[string, unknown, PendingNotice]>([
-    ['410 login_expired: the held Telegram is gone', refusal(410, 'login_expired'), 'expired'],
-    ['403 account_deactivated', refusal(403, 'account_deactivated'), 'deactivated'],
     ['409 telegram_set', refusal(409, 'telegram_set'), 'telegram_set'],
     ['409 telegram_taken', refusal(409, 'telegram_taken'), 'telegram_taken'],
-    ['422 address_invalid', refusal(422, 'address_invalid'), 'address_invalid'],
-    ['422 code_wrong', refusal(422, 'code_wrong', { attempts_left: 2 }), 'code_wrong'],
-    [
-      '410 code_exhausted: not the same as the held Telegram gone',
-      refusal(410, 'code_exhausted'),
-      'code_exhausted',
-    ],
-    ['429 too_many_requests', refusal(429, 'too_many_requests'), 'rate_limited'],
-    ['502 service_unavailable', refusal(502, 'service_unavailable'), 'unavailable'],
-    ['404: login_email is off on this instance', refusal(404, 'not_found'), 'closed'],
-    ['no answer', new ApiNetworkError(), 'network'],
-    ['no answer in time', new ApiTimeoutError(), 'network'],
     [
       "a 409 the choice does not name is the server's trouble",
       refusal(409, 'something_else'),
       'unavailable',
     ],
+    ['410 login_expired: the held Telegram is gone', refusal(410, 'login_expired'), 'expired'],
     [
-      'a code the sign-up uses never reaches the choice',
+      '410 code_exhausted is not the held Telegram gone',
+      refusal(410, 'code_exhausted'),
+      'code_exhausted',
+    ],
+    [
+      'a code only the sign-up uses never reaches the choice',
       refusal(422, 'password_too_short'),
       'invalid',
     ],
-    ["the body's own 422 validation", refusal(422, 'validation_error'), 'invalid'],
   ])('%s', (_name, error, expected) => {
     expect(pendingNoticeFor(error)).toBe(expected)
+  })
+
+  it('the codes the code flows share still reach their phrase through the choice', () => {
+    expect(pendingNoticeFor(refusal(403, 'account_deactivated'))).toBe('deactivated')
   })
 })
 
@@ -67,6 +64,7 @@ describe('pendingNoticePhrase', () => {
     'invalid',
     'telegram_set',
     'telegram_taken',
+    'link_expired',
   ]
 
   it('every notice is a phrase with a sentence in it, never the code', () => {
