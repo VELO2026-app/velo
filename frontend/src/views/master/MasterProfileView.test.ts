@@ -56,6 +56,7 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import MasterProfileView from '@/views/master/MasterProfileView.vue'
 import { useAuthStore } from '@/stores/auth'
+import { applyInstanceConfig } from '@/platform/instance'
 import * as mastersApi from '@/api/masters'
 import * as chatsApi from '@/api/chats'
 import type { MasterProfileResponse, UserResponse } from '@/api/types'
@@ -321,6 +322,7 @@ describe('MasterProfileView', () => {
   describe('menu navigation', () => {
     it.each([
       ['Редактировать профиль', { name: 'master-edit-profile' }],
+      ['Вход и безопасность', { name: 'master-security' }],
       ['Сообщения', { name: 'master-messages' }],
       ['Мои промокоды', { name: 'master-promocodes' }],
       ['Вывод средств', { name: 'master-finance' }],
@@ -335,6 +337,17 @@ describe('MasterProfileView', () => {
       await flush()
 
       expect(push).toHaveBeenCalledWith(target)
+    })
+
+    it('FE-281: with the login_email option off there is no sign-in and security row', async () => {
+      applyInstanceConfig({ options: { login_email: 'false' } })
+      try {
+        mount()
+        await flush()
+        expect(rowByLabel('Вход и безопасность')).toBeUndefined()
+      } finally {
+        applyInstanceConfig({})
+      }
     })
   })
 

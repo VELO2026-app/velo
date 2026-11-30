@@ -626,6 +626,47 @@
         },
         "title": "Schools"
       },
+      "security": {
+        "title": "Sign-in and security",
+        "email": {
+          "title": "Email",
+          "none": "No email added. With one you get letters when Telegram is unavailable, and can log in from a computer without Telegram.",
+          "add": "Add email",
+          "change": "Change email",
+          "remove": "Remove email",
+          "newAddress": "New email",
+          "added": "Email added and confirmed.",
+          "changed": "Email changed.",
+          "removed": "Email removed.",
+          "lastWay": "Your email is your only way to log in, so it cannot be removed.",
+          "removeTitle": "Remove the email?",
+          "removeMessage": "The email {email} will be removed. You will be able to log in with Telegram only.",
+          "removeMessageWithPassword": "The email {email} and the password will be removed. You will be able to log in with Telegram only."
+        },
+        "password": {
+          "title": "Password",
+          "needEmail": "You can set a password once your email is confirmed.",
+          "none": "No password set. With one you can log in with your email.",
+          "has": "A password is set.",
+          "set": "Set a password",
+          "change": "Change password",
+          "current": "Current password",
+          "setDone": "The password is set. You can now log in with your email and password.",
+          "changed": "The password is changed.",
+          "changedOthers": "The password is changed. You were logged out on your other devices."
+        },
+        "refreshFailed": "Done. The data on screen will update later.",
+        "notice": {
+          "closed": "This is turned off right now.",
+          "email_taken": "This address is already linked to another account. Enter a different one.",
+          "current_password_wrong": "The current password is wrong.",
+          "password_set": "A password is already set. Tap “Change password”.",
+          "no_password": "No password is set yet. Tap “Set a password”.",
+          "email_required": "Add and confirm your email first.",
+          "no_email": "The account has no email any more.",
+          "last_sign_in_method": "This is the only way to log in, so it cannot be removed."
+        }
+      },
       "support": {
         "message": {
           "placeholder": "Describe your problem or question...",
