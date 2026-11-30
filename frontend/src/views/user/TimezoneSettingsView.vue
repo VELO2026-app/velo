@@ -102,6 +102,7 @@ import TimezoneCityPicker from '@/components/shared/TimezoneCityPicker.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { extractApiError } from '@/composables/useApiError'
+import { FALLBACK_TIMEZONE, isValidIana } from '@/utils/deviceTimezone'
 
 const router = useRouter()
 const toast = useToast()
@@ -168,17 +169,8 @@ const DATE_FORMAT_OPTIONS = computed(() => [
 const selectedDateFormat = ref('dd.mm.yyyy')
 
 // -- Timezone (unchanged from the prior build) ------------------------------
-const FALLBACK_TIMEZONE = 'UTC'
-
-/** Whether an IANA id is a real, resolvable zone (Intl throws otherwise). */
-function isValidIana(zone: string): boolean {
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: zone })
-    return true
-  } catch {
-    return false
-  }
-}
+// FALLBACK_TIMEZONE and isValidIana: utils/deviceTimezone.ts (shared with the
+// onboarding and the email sign-up, FE-282).
 
 // Initial timezone: the user's profile zone (kept as-is when valid, even if it is
 // outside the curated list), else fallback.

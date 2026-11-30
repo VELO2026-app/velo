@@ -55,6 +55,9 @@ const codeField = (w: VueWrapper) => w.find('input[name="one-time-code"]')
 const submitButton = (w: VueWrapper) => w.find('button[type="submit"]')
 const alertLine = (w: VueWrapper) => w.find('.email-register__notice[role="alert"]')
 const startCalls = () => vi.mocked(api.post).mock.calls.filter((call) => call[0] === START)
+const completeCalls = () => vi.mocked(api.post).mock.calls.filter((call) => call[0] === COMPLETE)
+const resendButton = (w: VueWrapper) => w.get('.email-register__action:first-child')
+const editButton = (w: VueWrapper) => w.get('.email-register__action:last-child')
 
 /** The text of the error row a field is described by, or ''. */
 function fieldError(w: VueWrapper, field: ReturnType<VueWrapper['find']>): string {
@@ -267,7 +270,7 @@ describe('EmailRegisterForm -- the code', () => {
       expires_at: '2026-11-30T12:20:00Z',
     })
 
-    await w.find('.email-register__action').trigger('click') // i18n:auth.email.resend
+    await resendButton(w).trigger('click')
     await flushPromises()
 
     expect(startCalls()).toHaveLength(2)
@@ -280,14 +283,71 @@ describe('EmailRegisterForm -- the code', () => {
     expect(api.post).toHaveBeenLastCalledWith(COMPLETE, { attempt: 'att_2', code: '654321' })
   })
 
-  it('«Изменить данные» goes back with the details kept', async () => {
+  it('«Изменить данные» goes back with the details kept and the name field focused', async () => {
     const w = mountForm()
     await reachCode(w)
 
-    await w.findAll('.email-register__action').at(1)?.trigger('click')
+    await editButton(w).trigger('click')
+    await flushPromises()
 
     expect((addressField(w).element as HTMLInputElement).value).toBe('anna@example.test')
     expect((nameField(w).element as HTMLInputElement).value).toBe(' Anna ')
     expect((passwordField(w).element as HTMLInputElement).value).toBe(PASSWORD)
+    expect(document.activeElement).toBe(nameField(w).element)
+  })
+
+  it('after «Изменить данные» the last refusal is gone and a new start asks for a new code', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(410, 'x', 'login_expired'))
+    await codeField(w).setValue('123456')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(alertLine(w).exists()).toBe(true)
+
+    await editButton(w).trigger('click')
+    await flushPromises()
+    expect(alertLine(w).exists()).toBe(false)
+
+    vi.mocked(api.post).mockResolvedValueOnce({
+      attempt: 'att_2',
+      expires_at: '2026-11-30T12:20:00Z',
+    })
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect((codeField(w).element as HTMLInputElement).value).toBe('')
+    expect(submitButton(w).attributes('disabled')).toBeDefined()
+  })
+
+  it('while a code is out, the actions are shut and a second submit sends nothing', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
+    await codeField(w).setValue('123456')
+
+    // Two submits before the form re-renders: only the guard can stop the second.
+    const form = w.find('form').element
+    form.dispatchEvent(new Event('submit', { cancelable: true }))
+    form.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+
+    expect(completeCalls()).toHaveLength(1)
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
+    expect(editButton(w).attributes('disabled')).toBeDefined()
+  })
+
+  it('a second «Отправить код ещё раз» while the first is out sends nothing more', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
+
+    // Two clicks before the button re-renders disabled: the guard stops the second.
+    const resend = resendButton(w).element as HTMLButtonElement
+    resend.click()
+    resend.click()
+    await flushPromises()
+
+    expect(startCalls()).toHaveLength(2) // the first start, then one resend
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
   })
 })

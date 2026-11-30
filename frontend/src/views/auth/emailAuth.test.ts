@@ -14,7 +14,6 @@ import {
   emailNoticePhrase,
   emailSignUpNoticeFor,
   passwordFit,
-  passwordLength,
   waitMinutes,
 } from './emailAuth'
 
@@ -45,8 +44,9 @@ describe('emailLoginNoticeFor', () => {
 describe('the password rules, counted as the backend counts them', () => {
   it('counts code points, not UTF-16 units: an emoji is one character', () => {
     expect('🔑'.length).toBe(2)
-    expect(passwordLength('🔑')).toBe(1)
-    expect(passwordLength('пароль')).toBe(6)
+    // Ten emoji: 20 UTF-16 units, ten characters -- exactly the minimum.
+    expect(passwordFit('🔑'.repeat(10))).toBe('ok')
+    expect(passwordFit('пароль1234')).toBe('ok')
   })
 
   it('10 to 256 characters fit', () => {

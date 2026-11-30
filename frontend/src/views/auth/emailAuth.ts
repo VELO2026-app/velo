@@ -28,8 +28,11 @@ export const PASSWORD_MIN_CHARS = 10
 /** Most characters of a password (password.py PASSWORD_MAX_CHARS). */
 export const PASSWORD_MAX_CHARS = 256
 
-/** Longest address the backend takes (schemas.py, `address` max_length). */
-export const ADDRESS_MAX_CHARS = 320
+/**
+ * Longest address the backend takes: email_login.py ADDRESS_MAX_CHARS (a
+ * longer one is address_invalid; the body schema itself allows 320).
+ */
+export const ADDRESS_MAX_CHARS = 254
 
 /** Longest first name the backend takes (schemas.py, `first_name` max_length). */
 export const FIRST_NAME_MAX_CHARS = 100
@@ -38,7 +41,7 @@ export const FIRST_NAME_MAX_CHARS = 100
 export const CODE_DIGITS = 6
 
 /** A password's length as the backend counts it: in code points. */
-export function passwordLength(password: string): number {
+function passwordLength(password: string): number {
   return [...password].length
 }
 
@@ -66,10 +69,15 @@ export function passwordFit(password: string): 'short' | 'long' | 'ok' {
  */
 type CommonNotice = 'deactivated' | 'rate_limited' | 'closed' | 'unavailable' | 'network'
 
+/** A failure that is not the server's refusal: no answer, or something else. */
+function transportNoticeFor(error: unknown): 'network' | 'unavailable' {
+  return error instanceof ApiNetworkError || error instanceof ApiTimeoutError
+    ? 'network'
+    : 'unavailable'
+}
+
 /** The shared part of a refusal, or null when the door's own codes decide. */
-function commonNoticeFor(error: unknown): CommonNotice | null {
-  if (error instanceof ApiNetworkError || error instanceof ApiTimeoutError) return 'network'
-  if (!(error instanceof ApiResponseError)) return 'unavailable'
+function commonNoticeFor(error: ApiResponseError): CommonNotice | null {
   switch (error.status) {
     case 403:
       return 'deactivated'
@@ -91,12 +99,13 @@ export type EmailLoginNotice = CommonNotice | 'invalid_credentials' | 'address_i
 
 /** Word an error of POST /api/v1/auth/email/login as an EmailLoginNotice. */
 export function emailLoginNoticeFor(error: unknown): EmailLoginNotice {
-  const common = commonNoticeFor(error)
-  if (common) return common
-  const { code } = error as ApiResponseError
+  if (!(error instanceof ApiResponseError)) return transportNoticeFor(error)
   // Any other refusal of this door (401, the body's own 422 validation of an
   // over-long password) is a wrong password, worded as one.
-  return code === 'address_invalid' ? 'address_invalid' : 'invalid_credentials'
+  return (
+    commonNoticeFor(error) ??
+    (error.code === 'address_invalid' ? 'address_invalid' : 'invalid_credentials')
+  )
 }
 
 /**
@@ -128,7 +137,7 @@ export type EmailSignUpNotice =
   | 'email_taken'
   | 'invalid'
 
-const SIGN_UP_CODES: ReadonlySet<string> = new Set([
+const SIGN_UP_CODES: ReadonlySet<EmailSignUpNotice> = new Set<EmailSignUpNotice>([
   'address_invalid',
   'password_too_short',
   'password_too_long',
@@ -141,13 +150,18 @@ const SIGN_UP_CODES: ReadonlySet<string> = new Set([
 
 /** Word an error of POST /api/v1/auth/email/register/* as an EmailSignUpNotice. */
 export function emailSignUpNoticeFor(error: unknown): EmailSignUpNotice {
+  if (!(error instanceof ApiResponseError)) return transportNoticeFor(error)
   const common = commonNoticeFor(error)
   if (common) return common
-  const { code, status } = error as ApiResponseError
-  if (SIGN_UP_CODES.has(code)) return code as EmailSignUpNotice
-  if (status === 410) return 'expired'
-  if (status === 409) return 'email_taken'
+  if (isSignUpCode(error.code)) return error.code
+  if (error.status === 410) return 'expired'
+  if (error.status === 409) return 'email_taken'
   return 'invalid'
+}
+
+/** Whether a refusal code is one the sign-up words by its own name. */
+function isSignUpCode(code: string): code is EmailSignUpNotice {
+  return (SIGN_UP_CODES as ReadonlySet<string>).has(code)
 }
 
 /**

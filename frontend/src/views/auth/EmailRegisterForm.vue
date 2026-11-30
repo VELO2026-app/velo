@@ -6,7 +6,9 @@
   address the person came from (loginDestination) is never lost:
 
     details -- name, address, password -> POST /auth/email/register/start;
-               the language and the time zone come from this browser;
+               the language is the interface's (signed out: the browser's,
+               when the instance offers it -- locales/index.ts), the time
+               zone the device's (utils/deviceTimezone.ts);
     code    -- the code from the letter -> POST /auth/email/register/complete
                -> the account and a session in it -> a fresh page at the
                destination (stores/auth.ts, _finishOnFreshPage).
@@ -285,12 +287,17 @@ async function onResend(): Promise<void> {
   await focusCode()
 }
 
-/** Back to the details, as they were: a typo in the address is fixed there. */
-function onEdit(): void {
+/**
+ * Back to the details, as they were: a typo in the address is fixed there.
+ * The typed code needs no clearing: the code step comes back only through a
+ * new start, and sendDetails() clears it.
+ */
+async function onEdit(): Promise<void> {
   notice.value = null
   resent.value = false
-  code.value = ''
   step.value = 'details'
+  await nextTick()
+  firstField.value?.focus()
 }
 </script>
 

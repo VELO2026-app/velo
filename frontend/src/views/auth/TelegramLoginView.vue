@@ -222,6 +222,10 @@ async function onLogin(): Promise<void> {
   color: var(--velo-text-primary);
 }
 
+.login__hint {
+  color: var(--velo-text-muted);
+}
+
 /* FE-282: the switches between the ways in -- text buttons, not more pills,
    so each block keeps one call to action. */
 .login__switches {
@@ -229,7 +233,7 @@ async function onLogin(): Promise<void> {
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
-  margin: var(--space-5) 0 0 0;
+  margin: var(--space-6) 0 0 0;
 }
 
 .login__switch {
