@@ -182,6 +182,8 @@ export type {
   StudentFeedbackItem,
   StudentListItem,
   TelegramAuthRequest,
+  TelegramPendingLinkStartRequest,
+  TelegramPendingRequest,
   TopUser,
   TopupRequest,
   TopupResponse,

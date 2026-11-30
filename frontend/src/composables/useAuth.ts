@@ -30,6 +30,13 @@
 // LoginNotice for the login screen to word. The address the person was on
 // before the login screen rides along with the sign-in (loginDestination) and
 // roleRedirect lands there once signed in.
+//
+// FE-283: with the instance option login_email on, a Telegram the instance
+// does not know -- through the Mini App's initData or through the browser's
+// return -- is neither signed in nor refused: the store holds it
+// (authStore.heldTelegram) and App.vue asks the person who they are
+// (TelegramPendingView). Neither the login screen's notice nor the "open via
+// Telegram" stub is the answer to that, so no LoginNotice is set for it.
 // =============================================================================
 
 import { ref, computed, watch } from 'vue'
@@ -303,6 +310,13 @@ async function runInitAuth(): Promise<void> {
   // The id is read from the unsigned initData string -- enough, because the
   // check can only DROP a session or keep one this tab already holds; every
   // new session still comes from the server, which verifies the signature.
+  //
+  // FE-283: the id compared is the one /users/me answers NOW, not one kept
+  // from before. An account made by email has none until this Telegram is
+  // linked to it (the choice screen, "I have an account by email"); the link
+  // ends on a fresh page load, so this run reads the account WITH the id and
+  // the session survives the check. A session whose account has no id (or
+  // another) is still dropped, and initData decides.
   const restored = await authStore.restoreSession()
   if (restored === 'restored') {
     const ownerId = authStore.user?.telegram_id ?? null
@@ -354,8 +368,10 @@ async function initStandalone(authStore: ReturnType<typeof useAuthStore>): Promi
   const outcome = await authStore.restoreSession()
   if (outcome === 'restored') {
     // Signed in already: a refused return (someone else's link) has nothing
-    // to show on a screen this person will not see.
+    // to show on a screen this person will not see, and an unknown Telegram
+    // it brought has nothing to ask.
     loginNotice.value = null
+    authStore.dropHeldTelegram()
     return
   }
   restoreUnreachable.value = outcome === 'unreachable'
@@ -397,7 +413,9 @@ async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): P
     botAccessHint.value = !granted
     return true
   } catch (error) {
-    loginNotice.value = loginNoticeFor(error)
+    // A Telegram the instance does not know is held by the store: the person
+    // is asked (App.vue), there is no refusal to word.
+    if (!authStore.heldTelegram) loginNotice.value = loginNoticeFor(error)
     return false
   }
 }

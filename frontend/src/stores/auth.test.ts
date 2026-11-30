@@ -157,6 +157,61 @@ describe('useAuthStore', () => {
     })
   })
 
+  // FE-283: a Telegram the instance does not know is held for the choice
+  // (api/telegramPending.ts), at both doors -- and only until the next outcome.
+  describe('a Telegram the instance does not know', () => {
+    const door = Object.assign(
+      new ApiResponseError(409, 'This Telegram has no account here yet.', 'telegram_unknown'),
+      { extra: { pending: 'tok_pending', telegram: { first_name: 'Anna', username: 'anna' } } },
+    )
+    const held = { token: 'tok_pending', firstName: 'Anna', username: 'anna' }
+
+    const DOORS: Array<[string, (store: ReturnType<typeof useAuthStore>) => Promise<unknown>]> = [
+      ['the Mini App (initData)', (store) => store.loginViaTelegram('init_data_payload')],
+      [
+        'the browser return',
+        (store) => store.completeBrowserLogin('C1', 'S1', 'M1').catch(() => {}),
+      ],
+    ]
+
+    it.each(DOORS)('%s: held for the choice, no session', async (_name, signIn) => {
+      vi.mocked(api.post).mockRejectedValue(door)
+      const store = useAuthStore()
+
+      await signIn(store)
+
+      expect(store.heldTelegram).toEqual(held)
+      expect(store.token).toBeNull()
+      expect(store.isAuthenticated).toBe(false)
+    })
+
+    it.each(DOORS)(
+      '%s: a later sign-in forgets it -- a logout never brings the old choice back',
+      async (_name, signIn) => {
+        vi.mocked(api.post).mockRejectedValueOnce(door)
+        const store = useAuthStore()
+        await signIn(store)
+        expect(store.heldTelegram).toEqual(held)
+
+        vi.mocked(api.post).mockResolvedValue({
+          session_token: 'tok_1',
+          user: fakeUser(),
+          bot_access_granted: true,
+        })
+        await signIn(store)
+
+        expect(store.isAuthenticated).toBe(true)
+        expect(store.heldTelegram).toBeNull()
+      },
+    )
+
+    it('the browser return still throws it, for the caller that must not word it as a failure', async () => {
+      vi.mocked(api.post).mockRejectedValue(door)
+
+      await expect(useAuthStore().completeBrowserLogin('C1', 'S1', 'M1')).rejects.toBe(door)
+    })
+  })
+
   // FE-282: the email sign-in keeps the session in storage and loads the
   // destination anew -- the same fresh page every way in ends on.
   describe('loginViaEmail', () => {
