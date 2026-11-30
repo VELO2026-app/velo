@@ -43,18 +43,58 @@ def test_only_the_announcement_brings_its_own_words() -> None:
     assert request == {"system.announcement"}
 
 
-def test_only_leave_review_is_sent_by_no_code() -> None:
+def test_the_types_velo_sends_none_of() -> None:
+    """prompt.leave_review waits for a decision; login.email_code is comms'
+    own letter (comms v4.4, part A); account.email_changed is BE-276's,
+    which takes the line out when it sends it."""
     silent = {t for t, r in CONTRACT.items() if r.get("emitted") is False}
-    assert silent == {"prompt.leave_review"}
+    assert silent == {
+        "prompt.leave_review",
+        "login.email_code",
+        "account.email_changed",
+    }
 
 
-def test_open_link_is_comms_own_in_the_email_channel_only() -> None:
+def test_comms_fills_the_link_open_in_every_letter() -> None:
+    """open_link and button_text are comms' own variables of every letter
+    composed from the profile (part H: app/engine/formatters.py sets
+    variables["open_link"] and variables["button_text"]); the code letter
+    has its own four besides (section 16a)."""
     for type_key, record in CONTRACT.items():
         from_comms = record.get("from_comms", {})
-        if "email" in PEOPLE[type_key]:
-            assert from_comms == {"email": ["open_link"]}, type_key
+        if type_key == "login.email_code":
+            assert from_comms == {
+                "email": [
+                    "code",
+                    "expires_minutes",
+                    "purpose",
+                    "link_label",
+                    "open_link",
+                    "button_text",
+                ]
+            }
+            assert record["words"] == "comms" and record["variables"] == []
+        elif "email" in PEOPLE[type_key]:
+            assert from_comms == {"email": ["open_link", "button_text"]}, type_key
         else:
             assert from_comms == {}, type_key
+
+
+def test_every_person_type_but_the_account_letters_reaches_by_any_channel() -> None:
+    """BE-268: the bell plus the first outside channel with an address; the
+    money types put the letter first; the account letters and the code are
+    e-mail alone."""
+    for type_key, channels in PEOPLE.items():
+        record = PROFILE[type_key]
+        if type_key.startswith(("account.", "login.")):
+            assert channels == ("email",), type_key
+            assert "delivery" not in record, type_key
+        elif type_key.startswith("wallet."):
+            assert channels == ("in_app", "email", "telegram"), type_key
+            assert record["delivery"] == "first_with_address", type_key
+        else:
+            assert channels == ("in_app", "telegram", "email"), type_key
+            assert record["delivery"] == "first_with_address", type_key
 
 
 @pytest.mark.parametrize(
@@ -74,8 +114,8 @@ def test_open_link_is_comms_own_in_the_email_channel_only() -> None:
             "not variables",
         ),
         (
-            lambda c: c["booking.confirmed"].update(
-                from_comms={"email": ["open_link"]}
+            lambda c: c["account.exists"].update(
+                from_comms={"telegram": ["open_link"]}
             ),
             "not a channel of the type",
         ),
@@ -101,15 +141,16 @@ def test_a_type_written_twice_is_refused(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _repo_templates() -> dict:
-    root = cct.find("comms-profile/types.yaml").parent / "templates"
-    return {p.stem: cct.load_yaml(p) for p in sorted(root.glob("*.yaml"))}
-
-
-def test_the_profiles_templates_read_only_what_is_sent() -> None:
-    templates = _repo_templates()
-    assert set(templates) >= {"ru", "en"}
-    assert cct.template_problems(templates, CONTRACT, PROFILE, cover=False) == []
+def test_the_profile_has_no_templates_of_its_own() -> None:
+    """BE-268 (comms v4.4, part D): the templates are the brands' packages
+    of texts (<package>/comms/, the texts slot's mount for comms), and comms
+    refuses a profile with templates/ beside them. The check of the
+    templates against this contract is the brands' (section 3 below; CI,
+    .github/workflows/comms-texts.yml, with `comms validate --profile
+    --texts`). It used to read the profile's own templates/ here."""
+    profile = cct.find("comms-profile/types.yaml").parent
+    assert (profile / "types.yaml").is_file()
+    assert not (profile / "templates").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +198,21 @@ def test_a_package_without_comms_is_not_checked(tmp_path: Path) -> None:
 def test_a_complete_comms_is_clean(tmp_path: Path) -> None:
     package = _package(tmp_path, {"ru": _full_locale(), "en": _full_locale()})
     assert cct.package_problems(package, CONTRACT, PROFILE) == (True, [])
+
+
+def test_a_channel_one_language_has_and_another_has_not_is_named(
+    tmp_path: Path,
+) -> None:
+    """comms validate checks the types of the set, not every channel in
+    every language (its own warning): this check holds it."""
+    uk = _full_locale()
+    del uk["practice.cancelled"]["email"]
+    _, problems = cct.package_problems(
+        _package(tmp_path, {"ru": _full_locale(), "uk": uk}),
+        CONTRACT,
+        PROFILE,
+    )
+    assert problems == ["uk/practice.cancelled/email: no template"]
 
 
 def test_an_empty_comms_is_a_problem(tmp_path: Path) -> None:
@@ -224,13 +280,13 @@ def test_open_link_outside_email_and_unknown_types_and_fields_are_named(
     sheets = _full_locale()
     sheets["booking.confirmed"]["telegram"]["body"] = "{open_link}"
     sheets["booking.nope"] = {"telegram": {"title": "T", "body": "B"}}
-    sheets["booking.confirmed"]["email"] = {"subject": "S", "body": "B"}
+    sheets["account.exists"]["telegram"] = {"title": "T", "body": "B"}
     sheets["booking.confirmed"]["in_app"]["color"] = "red"
     _, problems = cct.package_problems(
         _package(tmp_path, {"ru": sheets}), CONTRACT, PROFILE
     )
     assert problems == [
-        "ru/booking.confirmed/email: not a channel of the type",
+        "ru/account.exists/telegram: not a channel of the type",
         "ru/booking.confirmed/in_app: unknown field 'color'",
         "ru/booking.confirmed/telegram/body: reads {open_link}, not sent for this type",
         "ru/booking.nope: not a type of the profile",

@@ -18,7 +18,6 @@
 # just as happily when the emit path is broken for everyone.
 # =============================================================================
 
-import string
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,6 +35,7 @@ from app.modules.admin.masters import service as admin_masters_service
 from app.modules.admin.users import service as admin_users_service
 from app.modules.masters.models import MasterProfile
 from app.modules.users.models import User, UserRole
+from scripts.check_comms_texts import load_contract
 from tests.helpers import (
     auth_headers,
     fresh_execute,
@@ -1000,20 +1000,18 @@ def test_the_status_types_are_routed_and_carry_no_category() -> None:
     types = yaml.safe_load((_profile_dir() / "types.yaml").read_text())["types"]
     for key in (*STATUS_TYPES, "master.application_received"):
         assert key in types, key
-        assert types[key] == {"channels": ["in_app", "telegram"]}, key
+        # BE-268: the bell plus the first outside channel with an address.
+        assert types[key] == {
+            "channels": ["in_app", "telegram", "email"],
+            "delivery": "first_with_address",
+        }, key
 
 
-def _sheet_fields(type_: str) -> set[str]:
-    fields: set[str] = set()
-    for locale in ("ru", "en"):
-        sheets = yaml.safe_load(
-            (_profile_dir() / "templates" / f"{locale}.yaml").read_text()
-        )
-        sheet = sheets[type_]["telegram"]
-        assert sheet["title"] and sheet["body"], (locale, type_)
-        for text in (sheet["title"], sheet["body"]):
-            fields |= {name for _, name, _, _ in string.Formatter().parse(text) if name}
-    return fields
+def _contract_fields(type_: str) -> set[str]:
+    """What the type's texts contract says velo sends (BE-268: the contract
+    the brands' templates are held to -- the profile's own sheets, read
+    here until then, left for the brands' packages)."""
+    return set(load_contract()[type_]["variables"])
 
 
 @pytest.mark.asyncio
@@ -1021,7 +1019,9 @@ async def test_every_variable_a_sheet_reads_is_sent(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """comms renders a missing variable as the literal '{name}' -- send them all."""
+    """comms renders a missing variable as the literal '{name}' -- send them
+    all: exactly the variables of each type's texts contract (BE-268; the
+    profile's sheets before)."""
     admin_token, _ = await _admin(client, db_session)
     a = await _user(client, _TID_A)
     b = await _user(client, _TID_B)
@@ -1040,7 +1040,7 @@ async def test_every_variable_a_sheet_reads_is_sent(
     }
     assert set(sent) == set(STATUS_TYPES)
     for type_, row in sent.items():
-        available = set(row.get("action_data") or {}) | {"title", "body"}
-        assert _sheet_fields(type_) <= available, type_
-    # Pair: the rejected sheet really does read one -- the check is not vacuous.
-    assert _sheet_fields(REJECTED) == {"reason"}
+        sent_vars = set(row.get("action_data") or {}) - {"action", "params"}
+        assert sent_vars == _contract_fields(type_), type_
+    # Pair: the rejected type really does carry one -- the check is not vacuous.
+    assert _contract_fields(REJECTED) == {"reason"}

@@ -61,6 +61,7 @@ from app.modules.practices.models import (
     PracticeType,
 )
 from app.modules.users.models import User, UserRole
+from scripts.check_comms_texts import load_contract
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 
 PRACTICES_URL = "/api/v1/practices"
@@ -318,73 +319,38 @@ async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 
 
 class TestProfile:
-    def test_every_template_sheet_names_a_declared_type(self) -> None:
-        """A sheet for a type nobody declares renders for nothing.
+    def test_every_type_for_people_has_a_texts_contract(self) -> None:
+        """A type comms delivers to a person needs its words somewhere.
 
-        Templates are a SUBSET, not an equal set: an llm type (channels
-        exactly [llm]) carries no sheet, because comms refuses one on it --
-        the letter is written by the product and goes to a model, not to a
-        person (comms deploy/INTEGRATION.md section 11). So the assertion is
-        containment, and the types without a sheet must be EXACTLY the llm
-        types: a type for people without a sheet fails, and so does an llm
-        type with one.
-
-        Until BE-184 the exceptions were named here by hand -- the two
-        translations of BE-166 -- and that list was right while they were
-        the only llm types. BE-184 added voice.transcribe and the hand list
-        broke on it; the set is now read off the profile, with the pair that
-        keeps it honest: the llm set is not empty and holds voice.transcribe.
-
-        The set used to hold a third member, support.thread_created, declared
-        with no sheet because it went to group:admins with its Russian stored
-        text. BE-172 removed that type; its successor support.message_received
-        has sheets in both locales, so the exceptions are the llm types alone.
+        Until BE-268 this held the profile's own sheets: every sheet names a
+        declared type, the types without a sheet are exactly the llm types,
+        and the two locales carry the same sheets. comms v4.4 (part D) takes
+        the templates out of the profile -- they are the brands' packages
+        of texts, each language checked complete by check_comms_texts.py and
+        by comms' own validate in CI. What stays here: every type for people
+        is in the texts contract the brands write to, and what is not in it
+        is exactly the llm types and comms' own msg.* (the pair: the llm set
+        is not empty and holds voice.transcribe).
         """
         records = _load_profile()
-        types = set(records)
-        for locale in ("ru", "en"):
-            sheets = set(
-                yaml.safe_load(
-                    (_profile_dir() / "templates" / f"{locale}.yaml").read_text()
-                )
-            )
-            assert sheets <= types, f"{locale}: {sorted(sheets - types)}"
-
-        ru = set(
-            yaml.safe_load(
-                (_profile_dir() / "templates" / "ru.yaml").read_text()
-            )
-        )
+        contract = load_contract()
+        assert set(contract) <= set(records)
         llm = {
             key
             for key, record in records.items()
             if record is not None and record.get("channels") == ["llm"]
         }
-        assert "voice.transcribe" in llm
-        assert types - ru == llm
+        own = {key for key in records if key.startswith("msg.")}
+        assert "voice.transcribe" in llm and own
+        assert set(records) - set(contract) == llm | own
 
-    def test_the_two_locales_carry_the_same_sheets(self) -> None:
-        """A type translated into one locale and not the other is how a
-        Russian user gets an English notification -- or none.
-
-        Compared per channel: until BE-271 every sheet was a telegram one
-        and this compared the telegram fields only; the account letters
-        (account.*) are email sheets, so the channels themselves are
-        compared first, then each channel's fields."""
-        ru = yaml.safe_load(
-            (_profile_dir() / "templates" / "ru.yaml").read_text()
-        )
-        en = yaml.safe_load(
-            (_profile_dir() / "templates" / "en.yaml").read_text()
-        )
-        assert set(ru) == set(en)
-        for key in ru:
-            assert set(ru[key]) == set(en[key]), key
-            for channel in ru[key]:
-                assert set(ru[key][channel]) == set(en[key][channel]), (
-                    key,
-                    channel,
-                )
+    def test_the_profile_carries_no_sheets_of_its_own(self) -> None:
+        """BE-268: a profile with templates/ beside the texts package's set
+        is refused by comms' start; a language missing a type or a channel
+        is the brands' check now (it was \"the two locales carry the same
+        sheets\" here, while the sheets were the profile's)."""
+        assert (_profile_dir() / "types.yaml").is_file()
+        assert not (_profile_dir() / "templates").exists()
 
     def test_the_three_new_types_carry_the_intended_categories(self) -> None:
         """A new type that lost its category becomes non-mutable BY

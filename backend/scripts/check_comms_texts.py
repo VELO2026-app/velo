@@ -13,9 +13,9 @@
 #     contract allows for that type and channel; with `cover=True` also
 #     every type of the profile has a template in every channel the profile
 #     routes it to, with the fields comms needs there -- the form of a
-#     brand's comms/ (comms v4.4, form D). The profile's own templates in
-#     this repository are the v4.0 form (no in_app sheets), so the suite
-#     checks their reads only;
+#     brand's comms/ (comms v4.4, form D). The profile has no templates of
+#     its own since BE-268; `cover=False` remains for a set held to its
+#     reads alone;
 #   - the brand packages pinned in .github/brand-skins.json (main): a brand
 #     whose pin names no `texts` directory, or whose package has no comms/,
 #     is reported "not checked" and passes; a comms/ that is there is
@@ -25,7 +25,8 @@
 # none today (texts contract 1.0: schema and contract only), so the set is
 # the <locale>.yaml files the package brings, each held complete on its
 # own. comms requires every language of the instance's LANGUAGES; that the
-# package brings them is `comms validate --profile --texts`' (BE-268).
+# package brings them is comms' start; `comms validate --profile --texts`
+# runs beside this in CI (BE-268).
 #
 # The suite imports this module (tests/notification_guard.py, tests/
 # test_comms_texts_contract.py); CI runs it (.github/workflows/
@@ -71,7 +72,7 @@ FILTERS = frozenset({"", "mask_email"})
 REQUEST_WORDS = frozenset({"title", "body"})
 
 _RECORD_KEYS = frozenset({"words", "variables", "from_comms", "emitted"})
-_WORDS = frozenset({"core", "request"})
+_WORDS = frozenset({"core", "request", "comms"})
 
 _HERE = Path(__file__).resolve()
 # The repository root from backend/scripts/, and the test image's root.

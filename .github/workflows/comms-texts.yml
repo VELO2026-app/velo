@@ -13,9 +13,13 @@
 #     there, every variable read one the contract allows -- else red.
 # A pin is raised only by a PR, so a red here stops the raise.
 #
-# NOT HERE: `comms validate --profile --texts` of comms itself (the form of
-# the set, the languages of an instance) -- with the lock on comms v4.4
-# (BE-268). Not a required status of the ruleset.
+# AND comms' own check (BE-268): comms at the tag and commit of primer.lock
+# -- the one place of the version --, its requirements.lock with hashes, and
+# `comms validate --profile comms-profile --texts <brand>/<texts>/comms` for
+# every pinned brand that names a texts package: every check of comms'
+# start but the instance's languages. comms checks the types of the set, not
+# every channel in every language (its own warning) -- the step above holds
+# that. Not a required status of the ruleset.
 # =============================================================================
 name: Comms texts
 
@@ -25,6 +29,7 @@ on:
     paths:
       - contracts/**
       - comms-profile/**
+      - primer.lock
       - .github/brand-skins.json
       - .github/scripts/fetch-brand-skins.mjs
       - backend/scripts/check_comms_texts.py
@@ -35,6 +40,7 @@ on:
     paths:
       - contracts/**
       - comms-profile/**
+      - primer.lock
       - .github/brand-skins.json
       - .github/scripts/fetch-brand-skins.mjs
       - backend/scripts/check_comms_texts.py
@@ -79,3 +85,41 @@ jobs:
 
       - name: Check the brand comms templates
         run: python backend/scripts/check_comms_texts.py --brands "$RUNNER_TEMP/brands"
+
+      # comms by the lock: the tag and the commit of primer.lock, checked
+      # against each other; its own pins, hashes required, in a venv of
+      # its own (comms is never installed: bin/comms runs it from the tree).
+      - name: comms at the version of primer.lock
+        run: |
+          read -r tag commit < <(python -c 'import yaml; d = yaml.safe_load(open("primer.lock"))["dependencies"]["comms"]; print(d["tag"], d["commit"])')
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/aivis-one/comms.git "$RUNNER_TEMP/comms"
+          got=$(git -C "$RUNNER_TEMP/comms" rev-parse HEAD)
+          if [ "$got" != "$commit" ]; then
+            echo "comms $tag is $got, primer.lock says $commit" >&2
+            exit 1
+          fi
+          python -m venv "$RUNNER_TEMP/comms-venv"
+          "$RUNNER_TEMP/comms-venv/bin/pip" install --no-cache-dir --require-hashes -r "$RUNNER_TEMP/comms/requirements.lock"
+
+      - name: comms validate --profile --texts, every pinned brand
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, sys
+          temp = os.environ["RUNNER_TEMP"]
+          pins = json.load(open(".github/brand-skins.json"))["brands"]
+          failed = False
+          for brand, pin in sorted(pins.items()):
+              texts = pin.get("texts")
+              if not texts:
+                  print(f"{brand}: not checked -- the pin names no texts package")
+                  continue
+              run = subprocess.run(
+                  [f"{temp}/comms-venv/bin/python", f"{temp}/comms/bin/comms",
+                   "validate", "--profile", "comms-profile",
+                   "--texts", f"{temp}/brands/{brand}/{texts}/comms"],
+                  env={"PATH": os.environ["PATH"], "PYTHONPATH": f"{temp}/comms"},
+              )
+              print(f"{brand}: comms validate exit {run.returncode}")
+              failed |= run.returncode != 0
+          sys.exit(1 if failed else 0)
+          PY

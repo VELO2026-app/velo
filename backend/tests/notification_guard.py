@@ -11,12 +11,12 @@
 #     missing, none None, none beyond the list -- and a type the contract
 #     marks `emitted: false` is not sent at all.
 #
-# WHY THE CONTRACT AND NOT THE SHEETS. The templates leave this repository
-# for the brands' texts packages (comms v4.4, form D): the sheets a job
-# meets are not here to read. The contract is the meeting point: the suite
-# holds the jobs to it (here), and the templates -- this repository's own
-# (tests/test_comms_texts_contract.py) and every brand's comms/
-# (backend/scripts/check_comms_texts.py, CI) -- read only what it allows.
+# WHY THE CONTRACT AND NOT THE SHEETS. The templates left this repository
+# for the brands' texts packages (comms v4.4, form D; BE-268): the sheets a
+# job meets are not here to read. The contract is the meeting point: the
+# suite holds the jobs to it (here), and every brand's comms/
+# (backend/scripts/check_comms_texts.py and comms validate, CI) reads only
+# what it allows.
 # A variable a template reads and the job lacks is not printed by comms --
 # the whole field falls back to the stored text, and with v4.4's
 # template-only requests there is no stored text; a None prints "None".

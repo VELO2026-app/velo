@@ -28,7 +28,6 @@
 # =============================================================================
 
 from datetime import UTC, datetime
-from string import Formatter
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -54,6 +53,7 @@ from app.modules.support import service as support_service
 from app.modules.support.models import TOPICS, SupportThread, SupportTicket
 from app.modules.users.models import User
 from scripts import seed, set_role
+from scripts.check_comms_texts import load_contract
 from tests.helpers import (
     auth_headers,
     fresh_execute,
@@ -614,26 +614,19 @@ class TestSenderName:
 
 
 class TestProfileSheets:
-    def test_both_sheets_read_only_what_the_emit_carries(self) -> None:
-        """comms fills a sheet with str.format; a variable the job does not
-        carry drops the whole sheet to the stored English text without a
-        word. Every variable of each sheet must be a key the emit sends,
-        and each sheet reads the sender and the topic line of ITS language
-        (BE-162: topic_line_ru / topic_line_en -- one `topic_line` before,
-        when the topic was the form's free text)."""
-        for locale in ("ru", "en"):
-            carried = {"sender_name", f"topic_line_{locale}"}
-            sheets = yaml.safe_load(
-                (_profile_dir() / "templates" / f"{locale}.yaml").read_text()
-            )
-            sheet = sheets[support_service.MESSAGE_RECEIVED_TYPE]["telegram"]
-            used = {
-                field
-                for text in (sheet["title"], sheet["body"])
-                for _, field, _, _ in Formatter().parse(text)
-                if field
-            }
-            assert used == carried, locale
+    def test_the_contract_lists_the_sender_and_both_topic_lines(self) -> None:
+        """comms fills a template with str.format; a variable the job does
+        not carry prints as its placeholder. The emit sends the sender and
+        the topic line in each language (BE-162: topic_line_ru /
+        topic_line_en -- one `topic_line` before), and the texts contract
+        the brands write to says exactly that. Until BE-268 this read the
+        profile's own ru/en sheets (each read the sender and the topic line
+        of ITS language); the sheets are the brands' now, held to this
+        contract by check_comms_texts.py."""
+        contract = load_contract()[support_service.MESSAGE_RECEIVED_TYPE]
+        assert set(contract["variables"]) == {
+            "sender_name", "topic_line_ru", "topic_line_en",
+        }
 
     def test_the_type_is_unmutable_and_reaches_telegram_at_any_hour(self) -> None:
         """No category (no mute), telegram, and -- since the owner's ruling
@@ -642,8 +635,11 @@ class TestProfileSheets:
         field added, so the record is still asserted whole."""
         types = yaml.safe_load((_profile_dir() / "types.yaml").read_text())["types"]
         record = types[support_service.MESSAGE_RECEIVED_TYPE]
+        # BE-268: plus e-mail for an admin without Telegram (first with an
+        # address); the bypass and no category stay.
         assert record == {
-            "channels": ["in_app", "telegram"],
+            "channels": ["in_app", "telegram", "email"],
+            "delivery": "first_with_address",
             "recipient_schedule": "bypass",
         }
         assert "support.thread_created" not in types

@@ -465,16 +465,32 @@ def test_comms_takes_its_profile_from_this_tree() -> None:
     4.5): the machine copies `data.profile` of this repository and runs
     `comms validate --profile` before the rollout. The machine checks only
     the form of the path; that it is a profile here is this test's -- a
-    directory with types.yaml, with templates for the default language
-    (comms does not start without them; ci.env's, an instance's passport is
-    checked by comms itself)."""
+    directory with types.yaml and, since comms v4.4 (BE-268, part D),
+    WITHOUT templates/: the templates are the comms/ directory of the
+    instance's texts package, and comms refuses a profile that has
+    templates/ beside them. The test used to want templates/<default>.yaml
+    here; the texts slot carries them now (the next test)."""
     comms = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["dependencies"]["comms"]
     assert comms.get("data") == {"profile": "comms-profile"}, comms
     profile = ROOT / comms["data"]["profile"]
     assert (profile / "types.yaml").is_file(), profile
-    language = _ci_env()["DEFAULT_LANGUAGE"]
-    assert language, "ci.env names a default language"
-    assert (profile / "templates" / f"{language}.yaml").is_file(), language
+    assert not (profile / "templates").exists(), profile
+
+
+def test_the_texts_slot_gives_comms_its_templates() -> None:
+    """BE-268 (comms v4.4, part D): the texts package's comms/ directory is
+    mounted into comms under the variable comms' own primer.yaml names for
+    it (accepts.texts.env) -- the machine's rule 10 wants the env on a
+    dependency's mount -- beside the frontend's mount of the whole
+    package; and comms is locked at a version that reads it."""
+    primer = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))
+    mounts = primer["packages"]["texts"]["mount"]
+    assert {"service": "frontend", "path": "/srv/texts"} in mounts
+    assert {
+        "dependency": "comms", "from": "comms", "env": "TEMPLATES_TEXTS_DIR",
+    } in mounts
+    assert len(mounts) == 2
+    assert primer["dependencies"]["comms"]["version"] == ">=4.4,<5"
 
 
 # -- BE-218: the skin's slot ----------------------------------------------------

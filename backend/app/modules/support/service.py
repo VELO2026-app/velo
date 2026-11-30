@@ -1604,7 +1604,7 @@ async def support_stats(
 
 
 # The admin signal's type (BE-172; comms-profile/types.yaml declares it,
-# templates/ru.yaml and en.yaml carry its sheets).
+# the brands' texts packages carry its templates -- BE-268).
 MESSAGE_RECEIVED_TYPE = "support.message_received"
 
 # Last rung of the sender-name chain: language-neutral, because this text
@@ -1671,10 +1671,10 @@ async def _emit_support_message_received(
     thread id of the ticket, the id the admin's thread screen is opened by
     (BE-172 fix).
 
-    Texts live in the profile's sheets (ru, en), filled from
-    `sender_name` and the topic line of the sheet's own language; the
-    stored title and body below are neutral English and are read only when
-    rendering fails.
+    Texts live in the brands' templates (texts/comms/<locale>.yaml, BE-268),
+    filled from `sender_name` and the topic line of the template's own
+    language; the stored title and body below are neutral English and are
+    read only when rendering fails.
     """
     from app.core.events.notify import (
         TARGET_GROUP_ADMINS,

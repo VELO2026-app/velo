@@ -3,8 +3,11 @@
 Source of the VELO product profile for the comms service: the type
 dictionary (`types.yaml`, schema `version: 2` -- the velo domain types
 + 3 comms-native `msg.*` chat-baseline types, each routed to its
-channels by the profile) and the template sheets (`templates/ru.yaml`,
-`templates/en.yaml`).
+channels by the profile). NO templates since comms v4.4 (BE-268, part
+D): the words of every message are the `comms/<locale>.yaml` set of the
+instance's texts package (the brands' `texts/comms/`), which the deploy
+machine mounts into comms as `TEMPLATES_TEXTS_DIR`; comms refuses a
+profile that keeps `templates/` beside them.
 
 This directory is the SOURCE, at the location LOCKED by the comms
 arch doc (decision 12 / §2.3): `comms-profile/` at the PRODUCT REPO
@@ -15,17 +18,21 @@ not a part of the backend and not deploy mechanics.
 
 The variables velo puts in each job, per type a person reads, are
 `contracts/comms-texts.yaml` at the repository root (BE-269) -- kept
-OUTSIDE this directory, which comms reads whole. The templates here and
-every brand's `comms/` read only what it allows; the suite holds every job
-velo writes to it (`backend/tests/notification_guard.py`).
+OUTSIDE this directory, which comms reads whole. Every brand's `comms/`
+reads only what it allows (`backend/scripts/check_comms_texts.py` and
+`comms validate --profile --texts` in `.github/workflows/comms-texts.yml`);
+the suite holds every job velo writes to it
+(`backend/tests/notification_guard.py`).
 
 ## Delivery: data of the deploy machine
 
 comms v4 takes this directory as data of the deploy machine
 (`primer.yaml`: `dependencies.comms.data.profile`, form D of protocol
 4.5): it is copied from this repository and checked by
-`comms validate --profile <dir>` before the rollout, and comms reads it
-as `TEMPLATES_DIR` (the `accepts.profile` of comms' own `primer.yaml`).
+`comms validate --profile <dir> --texts <set>` before the rollout, and
+comms reads it as `TEMPLATES_DIR` (the `accepts.profile` of comms' own
+`primer.yaml`) and the texts package's `comms/` as `TEMPLATES_TEXTS_DIR`
+(`accepts.texts`; the texts slot's mount in velo's `primer.yaml`).
 The copy is the machine's, made from the release it rolls out; no copy
 is kept by hand anywhere else.
 
@@ -49,6 +56,9 @@ velo repo, roll out (`pridem update`). No velo code or comms code is involved
 
 ## HTML escaping -- who owns it (read before editing templates)
 
+The templates are the brands' (`texts/comms/` of each texts package) since
+BE-268; this rule is velo's side of their contract and holds for them.
+
 The trust boundary is fixed by the comms arch doc (§2.3) and enforced
 in the comms telegram formatter (`_escape_html_variables`, applied
 before `ParseMode.HTML`):
@@ -63,7 +73,7 @@ before `ParseMode.HTML`):
   `</b><a href=evil>tap</a>` cannot inject markup: the value arrives
   escaped.
 
-So, when writing templates here:
+So, when writing templates:
 
 - DO wrap variables in markup freely (`<b>{amount}</b>`).
 - DO NOT hand-escape a variable yourself (`&lt;`, `html.escape`, a

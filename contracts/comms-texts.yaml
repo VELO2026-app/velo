@@ -8,16 +8,22 @@
 # below. A template of a type may read, in any field of any channel:
 #   - `variables`  -- the scalars velo puts in the job's action_data, every
 #                     one in every job of the type, never None;
-#   - `from_comms` -- what comms itself fills, per channel (`open_link` of
-#                     the email channel, form H);
+#   - `from_comms` -- what comms itself fills, per channel: in the email
+#                     channel `open_link` (<EMAIL_OPEN_URL>/open/<value>,
+#                     or "" with the option email_open off) and
+#                     `button_text` (the sheet's own `button_text` field,
+#                     rendered) -- comms v4.4, part H, app/engine/
+#                     formatters.py: `variables["open_link"]`,
+#                     `variables["button_text"]`; the code letter's own
+#                     variables (login.email_code below);
 #   - `{title}`, `{body}` -- ONLY for `words: request`: the words of the job
 #                     itself, written by a person (an admin's announcement),
 #                     not by velo's code.
 # Format: Python `{name}`; the one filter is `{name:mask_email}` (form 11).
 #
 # THE CHANNELS ARE THE PROFILE'S (comms-profile/types.yaml), not repeated
-# here: a type routed to [in_app, telegram] needs a template in both, one
-# routed to [email] in email. The fields a template closes per channel:
+# here: a type routed to [in_app, telegram, email] needs a template in
+# each of the three, one routed to [email] in email alone. The fields a template closes per channel:
 # in_app -- title, body; telegram -- title, body (button_text optional);
 # email -- subject, body (button_text optional).
 #
@@ -25,9 +31,14 @@
 # body (in Russian or English); BE-269 part 2 moves them into the templates
 # and the job carries the variables alone (with comms v4.4, BE-268).
 # `request` -- the words come with the request and stay there.
+# `comms` -- the request is comms' own (login.email_code, comms v4.4 part
+# A): velo sends none, the template is the whole letter, its variables are
+# comms' (code, expires_minutes, purpose, link_label).
 #
-# `emitted: false` -- declared in the profile, sent by no code (the type
-# waits for a decision); its variables are what its template reads today.
+# `emitted: false` -- declared in the profile, sent by no code of velo:
+# prompt.leave_review (waits for a decision; its variables are what its
+# template read), login.email_code (comms sends it), account.email_changed
+# (BE-276 sends it and takes this line out).
 #
 # THE TYPES. Every type of the profile routed to a channel a person reads
 # (in_app, telegram, email) -- exactly those, no more (tests/
@@ -35,7 +46,8 @@
 # person reads them) and comms' own msg.* (velo sends none).
 #
 # HELD BY: tests/test_comms_texts_contract.py (this file against the
-# profile and the profile's own templates), tests/notification_guard.py
+# profile, which has no templates of its own since BE-268),
+# tests/notification_guard.py
 # (every job the suite writes carries exactly the type's variables, none
 # None), backend/scripts/check_comms_texts.py with .github/workflows/
 # comms-texts.yml (the comms/ templates of the brand packages pinned in
@@ -46,157 +58,215 @@ types:
   booking.confirmed:
     words: core
     variables: [master_name, paid_amount, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   booking.cancelled_by_user:
     words: core
     variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   practice.cancelled:
     words: core
     variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   practice.rescheduled:
     words: core
     variables: [master_name, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   practice.cancelled_waitlist:
     words: core
     variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   waitlist.spot_available:
     words: core
     variables: [expires_at, master_name, practice_id, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   waitlist.expired:
     words: core
     variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   booking.reminder_24h:
     words: core
     variables: [master_name, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   booking.reminder_1h:
     words: core
     variables: [master_name, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   booking.reminder_10m:
     words: core
     variables: [master_name, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   prompt.leave_review:
     words: core
     variables: [master_name, practice_title]
+    from_comms: {email: [open_link, button_text]}
     emitted: false
   prompt.leave_feedback:
     words: core
     variables: [practice_title]
+    from_comms: {email: [open_link, button_text]}
   prompt.rate_support:
     words: core
     variables: []
+    from_comms: {email: [open_link, button_text]}
   wallet.topup_confirmed:
     words: core
     variables: [amount, balance]
+    from_comms: {email: [open_link, button_text]}
   wallet.withdrawal_approved:
     words: core
     variables: [amount]
+    from_comms: {email: [open_link, button_text]}
   wallet.withdrawal_rejected:
     words: core
     variables: [amount, reason]
+    from_comms: {email: [open_link, button_text]}
   master.verified:
     words: core
     variables: []
+    from_comms: {email: [open_link, button_text]}
   master.rejected:
     words: core
     variables: [reason]
+    from_comms: {email: [open_link, button_text]}
   master.application_received:
     words: core
     variables: [applicant_name]
+    from_comms: {email: [open_link, button_text]}
   master.application_submitted:
     words: core
     variables: []
+    from_comms: {email: [open_link, button_text]}
   master.suspended:
     words: core
     variables: []
+    from_comms: {email: [open_link, button_text]}
   system.announcement:
     words: request
     variables: []
+    from_comms: {email: [open_link, button_text]}
   account.exists:
     words: core
     variables: []
-    from_comms: {email: [open_link]}
+    from_comms: {email: [open_link, button_text]}
   account.password_changed:
     words: core
     variables: []
-    from_comms: {email: [open_link]}
+    from_comms: {email: [open_link, button_text]}
   account.telegram_linked:
     words: core
     variables: [telegram_label]
-    from_comms: {email: [open_link]}
+    from_comms: {email: [open_link, button_text]}
+  account.email_changed:
+    words: core
+    variables: [new_address]
+    from_comms: {email: [open_link, button_text]}
+    emitted: false
+  login.email_code:
+    words: comms
+    variables: []
+    from_comms: {email: [code, expires_minutes, purpose, link_label, open_link, button_text]}
+    emitted: false
   support.message_received:
     words: core
     variables: [sender_name, topic_line_en, topic_line_ru]
+    from_comms: {email: [open_link, button_text]}
   support.ticket_assigned:
     words: core
     variables: [actor_name, sender_name, topic_line_en, topic_line_ru]
+    from_comms: {email: [open_link, button_text]}
   support.ticket_released:
     words: core
     variables: [actor_name, sender_name, topic_line_en, topic_line_ru]
+    from_comms: {email: [open_link, button_text]}
   support.translation_unavailable:
     words: core
     variables: []
+    from_comms: {email: [open_link, button_text]}
   practice.cancelled_by_curator:
     words: core
     variables: [cancelled_count, practice_title, scheduled_at, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.transfer_offered:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.transfer_accepted:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.transfer_declined:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.member_removed:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.member_joined:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_offered:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.member_demoted:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.member_blocked:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.member_unblocked:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_verification_required:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_offer_accepted:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_offer_declined:
     words: core
     variables: [actor_name, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_offer_closed:
     words: core
     variables: [school_name, target_name]
+    from_comms: {email: [open_link, button_text]}
   school.practice_created_for_master:
     words: core
     variables: [actor_name, practice_title, scheduled_at, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_practice_published:
     words: core
     variables: [actor_name, practice_title, scheduled_at, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_practice_edited:
     words: core
     variables: [actor_name, practice_title, scheduled_at, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.master_practice_deleted:
     words: core
     variables: [actor_name, practice_title, scheduled_at, school_name]
+    from_comms: {email: [open_link, button_text]}
   school.practice_published:
     words: core
     variables: [actor_name, practice_title, school_name]
+    from_comms: {email: [open_link, button_text]}
   practice.master_reminder_1h:
     words: core
     variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   practice.checkin_received:
     words: core
     variables: [comment, mood, participant_name, practice_title]
+    from_comms: {email: [open_link, button_text]}
   practice.feedback_received:
     words: core
     variables: [comment, participant_name, practice_title, rating]
+    from_comms: {email: [open_link, button_text]}

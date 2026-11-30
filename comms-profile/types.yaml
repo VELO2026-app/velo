@@ -16,9 +16,15 @@
 # core/constants.py).
 #
 # CHANNELS ARE THE PROFILE'S (comms protocol 3.0.0): a request never
-# names a channel, the profile routes each type. Every velo-emitted
-# type is routed to [in_app, telegram] -- the bell always gets the row,
-# telegram delivers where the instance has it on. comms v4 accepts a
+# names a channel, the profile routes each type. Every velo-emitted type
+# for a person is routed to [in_app, telegram, email] with `delivery:
+# first_with_address` (comms v4.4, part B; BE-268): the bell always gets
+# the row, plus ONE outside channel -- Telegram for a person with a
+# Telegram id, else e-mail -- so a person without Telegram is reached by
+# mail and a person with both is not written twice. The three money
+# types put e-mail first, [in_app, email, telegram] (owner ruling,
+# BE-268: money -- the letter first). The account.* letters are e-mail
+# alone, as they were. comms v4 accepts a
 # type routed into a channel the instance switched off: a delivery into
 # it ends in the outcome "channel unavailable" and the type's other
 # channels go on (comms app/profile/loader.py, v4.0.0). velo keeps the
@@ -81,22 +87,26 @@ types:
 
   booking.confirmed:
     category: bookings
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   booking.cancelled_by_user:
     category: bookings
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   practice.cancelled:
     category: bookings
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     # BE-171: at any hour -- the person must not come to a cancelled or
     # moved practice; a newer state revokes this one if it is undelivered.
     recipient_schedule: bypass
 
   practice.rescheduled:
     category: bookings
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     # BE-171: at any hour -- the person must not come to a cancelled or
     # moved practice; a newer state revokes this one if it is undelivered.
     recipient_schedule: bypass
@@ -107,7 +117,8 @@ types:
   # 2026-07-28).
   practice.cancelled_waitlist:
     category: bookings
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # BE-132: bypass. The hold lasts 30 minutes and the job expires with it
   # (expiry_at = the hold's deadline, waitlist/service.py): held for the
@@ -115,12 +126,14 @@ types:
   # next in the queue.
   waitlist.spot_available:
     category: bookings
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     recipient_schedule: bypass
 
   waitlist.expired:
     category: bookings
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- Booking reminders (T1, ID-6): the donor reminder series re-keyed
   #    to the dot dictionary. Scheduled by velo as notification_request
@@ -133,7 +146,8 @@ types:
 
   booking.reminder_24h:
     category: reminders
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # BE-132: _1h and _10m bypass the schedule. Each expires when the
   # practice starts (expiry_at = practice.scheduled_at, core/events/
@@ -142,12 +156,14 @@ types:
   # not in the ruling and stays `respect`.
   booking.reminder_1h:
     category: reminders
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     recipient_schedule: bypass
 
   booking.reminder_10m:
     category: reminders
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     recipient_schedule: bypass
 
   # -- Post-practice prompts (category: reminders; scheduled via the
@@ -158,11 +174,13 @@ types:
 
   prompt.leave_review:
     category: reminders
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   prompt.leave_feedback:
     category: reminders
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- BE-162 delivery 3: a support ticket was resolved -- the person is
   #    asked to rate the help (1-5, a comment if they like). A prompt like
@@ -173,52 +191,62 @@ types:
 
   prompt.rate_support:
     category: reminders
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- Wallet (category: finance) --
 
   wallet.topup_confirmed:
     category: finance
-    channels: [in_app, telegram]
+    channels: [in_app, email, telegram]
+    delivery: first_with_address
 
   wallet.withdrawal_approved:
     category: finance
-    channels: [in_app, telegram]
+    channels: [in_app, email, telegram]
+    delivery: first_with_address
 
   wallet.withdrawal_rejected:
     category: finance
-    channels: [in_app, telegram]
+    channels: [in_app, email, telegram]
+    delivery: first_with_address
 
   # -- Master account status: NO category on purpose (decision A) --
   #    a category-less type bypasses the mute gate (§2.5) and the prefs
   #    facade never lists it -- non-mutable by mechanism. --
 
   master.verified:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   master.rejected:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   master.application_received:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # BE-104: the APPLICANT's own "your application is in". Same family and
   # same reading as master.verified / master.rejected -- news about your
   # own status, not a stream -- so NO category either.
   master.application_submitted:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # BE-104: "your master status is revoked" (revoke_master, verified ->
   # suspended). News about your own status like the three above -- NO
   # category, so it cannot be muted.
   master.suspended:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- System announcements: NO category on purpose (decision A, same
   #    mechanism as master.* above) --
 
   system.announcement:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- Account security (BE-271): NO category -- not mutable, like the
   #    master status types: a letter about one's own account that one could
@@ -241,6 +269,27 @@ types:
   account.telegram_linked:
     channels: [email]
 
+  # The address of the account was changed (G2): the letter goes to the
+  # PREVIOUS address, outside the address book (comms v4.4, part G,
+  # `address_target`; the sending is BE-276's). Email alone, as comms
+  # requires of a type that takes an address target.
+  account.email_changed:
+    channels: [email]
+    address_target: true
+
+  # The code of the sign-in by e-mail (comms v4.4, part A, section 16a):
+  # comms' OWN letter -- velo never sends it, comms refuses a request of
+  # this type from the product; velo declares it and the brands' texts
+  # write it. channels exactly [email], the lane interactive (someone waits
+  # for it right now), no address_target -- what comms requires. And
+  # recipient_schedule: bypass: a code lives 10 minutes and cannot wait for
+  # the person's allowed hours (comms INTEGRATION.md, recipient_schedule).
+  # No category: a code one could mute is a sign-in one could not finish.
+  login.email_code:
+    channels: [email]
+    lane: interactive
+    recipient_schedule: bypass
+
   # -- Support: NO category on purpose (owner ruling 2026-08-14, T-38 support
   #    build, PROMPT №710; kept by BE-172). Emitted on EVERY message a user
   #    sends to support -- the form and the conversation alike, claimed
@@ -260,7 +309,8 @@ types:
   #    switch holds it back. --
 
   support.message_received:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     recipient_schedule: bypass
 
   # -- BE-162 delivery 2: a ticket changed hands. comms tells nobody on an
@@ -272,11 +322,13 @@ types:
   #    cannot be muted. --
 
   support.ticket_assigned:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     recipient_schedule: bypass
 
   support.ticket_released:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     recipient_schedule: bypass
 
   # -- BE-166: support translation, one llm type per direction (comms
@@ -353,7 +405,8 @@ types:
 
   support.translation_unavailable:
     category: msg_participants
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- BE-21: the practice's own master learns his practice was cancelled by
   #    somebody else -- the curator of a school it was published to. NO
@@ -370,7 +423,8 @@ types:
   #    mechanism (§2.5), the way support.message_received does for an operator. --
 
   practice.cancelled_by_curator:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     # BE-171: at any hour -- the person must not come to a cancelled or
     # moved practice; a newer state revokes this one if it is undelivered.
     recipient_schedule: bypass
@@ -403,20 +457,25 @@ types:
   # ===========================================================================
 
   school.transfer_offered:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.transfer_accepted:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.transfer_declined:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.member_removed:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.member_joined:
     category: schools
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- GT-27, appointing a school master. The split follows the ADDRESSEE, not
   #    the event: the same appointment produces one message the candidate must
@@ -442,7 +501,8 @@ types:
   #    outcome, so schools, like the other two. --
 
   school.master_offered:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- BE-59 B1: member_demoted goes to the FORMER MASTER, and it is about
   #    their own standing in the school -- the role taken away by the
@@ -451,7 +511,8 @@ types:
   #    role is gone. --
 
   school.member_demoted:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- BE-79: member_blocked / member_unblocked go to the PERSON blocked, and
   #    they are about their own standing in the school -- the school taken
@@ -459,25 +520,31 @@ types:
   #    member_removed: silencing them would lose the only signal. --
 
   school.member_blocked:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.member_unblocked:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.master_verification_required:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.master_offer_accepted:
     category: schools
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.master_offer_declined:
     category: schools
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.master_offer_closed:
     category: schools
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- BE-102: practice_created_for_master goes to the MASTER a school's
   #    curator created a practice for -- since 3 October (owner) born
@@ -487,7 +554,8 @@ types:
   #    a published practice its own master does not know about. --
 
   school.practice_created_for_master:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- BE-63/BE-64: the curator published, edited or deleted the MASTER's
   #    practice. Same addressee and same reason for no category as
@@ -495,13 +563,16 @@ types:
   #    master's name, and the master is the one party who must know. --
 
   school.master_practice_published:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.master_practice_edited:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   school.master_practice_deleted:
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- BE-30, the school hears that its teacher opened something. The arrival
   #    the comment above predicted, and it lands in schools for the
@@ -518,7 +589,8 @@ types:
 
   school.practice_published:
     category: schools
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- Chat baseline (comms-native msg.* types; velo never emits these,
   #    the messaging engine does; mapping fixed by dispatch plan §6b) --
@@ -570,7 +642,8 @@ types:
 
   practice.master_reminder_1h:
     category: master_reminders
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
     recipient_schedule: bypass
 
   # -- A participant checked in before the master's practice. POSTED ONE BY
@@ -580,7 +653,8 @@ types:
 
   practice.checkin_received:
     category: practice_checkins
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- A participant left a review on the master's practice. Separate category
   #    from check-ins because they are separate rows on the screen: a master
@@ -589,4 +663,5 @@ types:
 
   practice.feedback_received:
     category: practice_reviews
-    channels: [in_app, telegram]
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
