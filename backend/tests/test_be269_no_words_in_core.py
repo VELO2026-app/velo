@@ -7,9 +7,10 @@
 # request` type (the announcement) carries the words a person wrote. Held
 # here: the seam (emit_notification -- both words or neither, none in the
 # envelope when there are none), the guard's new verdicts, and the source
-# itself -- the types sent with words are exactly the announcement and the
-# account letters the guard still tolerates (tests/notification_guard.py,
-# KNOWN CEILING), so the tolerance cannot outlive the words.
+# itself -- the one type sent with words is the announcement. (Until the
+# account letters of app/modules/auth/ lost theirs, the guard tolerated them
+# by name -- WORDS_TOLERATED and its KNOWN CEILING; both went with the words,
+# BE-269 part 3.)
 # =============================================================================
 import ast
 from pathlib import Path
@@ -20,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.models import OutboxEvent
 from app.core.events.notify import emit_notification
-from tests.notification_guard import WORDS_TOLERATED, check, contract
+from tests.notification_guard import check, contract
 
 APP = Path(__file__).resolve().parents[1] / "app"
 _KEY = "be269-no-words"
@@ -122,20 +123,27 @@ def test_a_core_type_with_words_is_a_violation(words: dict) -> None:
     assert check(payload) == []
 
 
-def test_the_tolerated_letters_pass_with_their_words() -> None:
-    for type_key in WORDS_TOLERATED:
-        assert contract()[type_key]["words"] == "core"
-        assert (
-            check(
-                {
-                    "type": type_key,
-                    "title": "T",
-                    "body": "B",
-                    **{"action_data": _vars(type_key)},
-                }
-            )
-            == []
-        )
+_ACCOUNT_LETTERS = (
+    "account.exists",
+    "account.password_changed",
+    "account.telegram_linked",
+    "account.email_changed",
+)
+
+
+@pytest.mark.parametrize("type_key", _ACCOUNT_LETTERS)
+def test_the_account_letters_are_refused_with_words(type_key: str) -> None:
+    """These four were tolerated with their words until auth/ stopped
+    sending them (BE-269 part 3): this test said they PASS with words, and
+    it was right while the guard let them. Now they are `words: core` like
+    every other, and words make them a verdict. Pair: without words they
+    pass."""
+    assert contract()[type_key]["words"] == "core"
+    payload = {"type": type_key, "action_data": _vars(type_key)}
+    assert check({**payload, "title": "T", "body": "B"}) == [
+        f"{type_key}: sends title and body -- its templates write them"
+    ]
+    assert check(payload) == []
 
 
 # ---------------------------------------------------------------------------
@@ -187,9 +195,11 @@ def _types_sent_with_words() -> set[str]:
     return found
 
 
-def test_the_tolerated_letters_still_carry_words() -> None:
-    """The types sent with words are EXACTLY the announcement (a person's
-    words) and the account letters the guard tolerates. A core type that
-    gains words fails here; a tolerated letter whose words are gone fails
-    here too -- then its name leaves WORDS_TOLERATED (KNOWN CEILING, point 4)."""
-    assert _types_sent_with_words() == {"system.announcement", *WORDS_TOLERATED}
+def test_only_the_announcement_is_sent_with_words() -> None:
+    """The source, not the suite: every emit_notification call in app/ that
+    passes title or body is the announcement's (a person's words). A core
+    type that gains words fails here even if no test emits it. This was
+    test_the_tolerated_letters_still_carry_words, which also held the
+    account letters the guard tolerated; they lost their words (BE-269
+    part 3), the set went, and this is what is left of it."""
+    assert _types_sent_with_words() == {"system.announcement"}

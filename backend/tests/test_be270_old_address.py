@@ -74,8 +74,6 @@ async def test_a_language_goes_with_an_address_only(db_session: AsyncSession) ->
             type="account.password_changed",
             target_type="user",
             target_value="00000000-0000-0000-0000-000000000000",
-            title="t",
-            body="b",
             language="ru",
         )
 
@@ -186,8 +184,6 @@ async def test_the_band_cleanup_finds_a_letter_to_a_band_address(
             type="account.email_changed",
             target_type="address",
             target_value=address,
-            title="t",
-            body="b",
             action_data={"new_address": band_email(_TID_MIN + 6)},
             language="en",
         )

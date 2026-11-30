@@ -59,34 +59,6 @@ from scripts.check_comms_texts import load_contract, load_profile
 # The job's routing, not variables of a template (notify.py, action_data).
 _ROUTING = frozenset({"action", "params"})
 
-# KNOWN CEILING -- the account letters still carry words written in code.
-#   1. Mechanics: account.exists, account.password_changed,
-#      account.telegram_linked and account.email_changed (the letter to the
-#      previous address, BE-270) are sent from app/modules/auth/ with an
-#      English title and body; comms renders the brands' templates over
-#      them (the template wins), so the person reads the template -- but the
-#      words still sit in the core, and the guard lets these four carry
-#      them while every other `words: core` type may not.
-#   2. Status: acknowledged by design.
-#   3. Task: none yet -- BE-276 and BE-270 landed with these words kept;
-#      taking them out is Alfa's line's (app/modules/auth/ is hers), by the
-#      dispatcher's ruling on BE-269 part 2, and no card names it yet.
-#   4. Unfreeze when: an emit site of one of these types stops passing
-#      title/body -- test_be269_no_words_in_core.py
-#      (test_the_tolerated_letters_still_carry_words) then fails and names
-#      the type, so the set cannot outlive the words it tolerates.
-#   5. Agreed fix: drop title=/body= at the five emit sites of auth/ and
-#      empty this set, in the same delivery.
-#   6. Rejected: touching auth/ in BE-269 part 2 -- two lines in one file
-#      at once (the dispatcher's ruling); marking the three `words: request`
-#      in the contract -- they are core words, and the contract would lie
-#      to the brands' authors.
-WORDS_TOLERATED = frozenset({
-    "account.exists", "account.password_changed", "account.telegram_linked",
-    "account.email_changed",
-})
-
-
 @cache
 def declared_types() -> frozenset[str]:
     """Every type comms-profile/types.yaml declares."""
@@ -114,7 +86,7 @@ def check(payload: dict[str, Any]) -> list[str]:
     if record["words"] == "request":
         if len(words) != 2:
             return [f"{type_key}: a person's words, title and body, are not sent"]
-    elif words and type_key not in WORDS_TOLERATED:
+    elif words:
         return [f"{type_key}: sends {' and '.join(words)} -- its templates write them"]
     sent = {
         key: value

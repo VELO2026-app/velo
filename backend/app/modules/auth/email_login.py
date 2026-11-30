@@ -362,11 +362,6 @@ async def register_start(
             type=NOTIFY_ACCOUNT_EXISTS,
             target_type="user",
             target_value=str(owner.id),
-            title="You already have an account",
-            body=(
-                "Someone tried to sign up with your address. Sign in, or "
-                "reset your password if you forgot it."
-            ),
         )
         logger.info("email_register_decoy")
         return started
@@ -550,8 +545,6 @@ async def reset_complete(
         type=NOTIFY_PASSWORD_CHANGED,
         target_type="user",
         target_value=str(user.id),
-        title="Your password was changed",
-        body="Your password was changed. If it was not you, reset it now.",
     )
     closed = await delete_sessions_except(user.id, None)
     logger.info("email_reset_completed", user_id=str(user.id), sessions=closed)
@@ -640,8 +633,6 @@ async def verify_complete(
             type=NOTIFY_EMAIL_CHANGED,
             target_type="address",
             target_value=previous,
-            title="The address of your account was changed",
-            body="The address of your account was changed.",
             action_data={"new_address": locked.email},
             language=settings.language_of(locked.language),
         )
