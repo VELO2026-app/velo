@@ -569,10 +569,17 @@ async def reset_complete(
 #
 # A CHANGE of the address writes the new one in place of the old; the
 # password stays (it belongs to the account, and there is an address
-# beside it). The letter to the old address (account.email_changed) needs
-# comms v4.4's address target and comes with BE-268.
+# beside it). The OLD address then gets the letter account.email_changed
+# (BE-276; comms v4.4 address_target): a stolen session that moved the
+# account to another mailbox shows to the mailbox it left. The letter
+# carries the new address alone -- comms keeps a letter's action_data for
+# 90 days, so nothing it does not show (the template masks it:
+# {new_address:mask_email}). A first address, or the same one confirmed
+# again, leaves no mailbox behind: no letter.
 
 KIND_VERIFY = "verify"
+
+NOTIFY_EMAIL_CHANGED = "account.email_changed"
 
 
 async def verify_start(user: User, *, address: str) -> Started:
@@ -614,6 +621,7 @@ async def verify_complete(
     locked = await lock_user_row(session, user.id)
     if locked is None:
         raise _expired()
+    previous = locked.email
     try:
         async with session.begin_nested():
             locked.email = answer["subject"]
@@ -625,6 +633,18 @@ async def verify_complete(
             ) from None
         raise
     await emit_user_upserted(session, locked)
+    if previous is not None and previous != locked.email:
+        await emit_notification(
+            session,
+            idempotency_key=f"email-changed:{locked.id}:{secrets.token_hex(16)}",
+            type=NOTIFY_EMAIL_CHANGED,
+            target_type="address",
+            target_value=previous,
+            title="The address of your account was changed",
+            body="The address of your account was changed.",
+            action_data={"new_address": locked.email},
+            language=settings.language_of(locked.language),
+        )
     logger.info("email_verified", user_id=str(locked.id))
     return locked
 

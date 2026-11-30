@@ -48,6 +48,9 @@
 # type of MAILING_TYPES, so no emit site can forget it; the contract
 # (contracts/comms-texts.yaml) lists it for exactly these types. A
 # transactional type -- a code, money, a booking, the account -- has none.
+# A LETTER TO AN ADDRESS (BE-276, comms v4.4 section 3 address_target):
+# target_type "address", the address as target_value, and the letter's
+# `language` -- the one target comms takes a language with.
 # =============================================================================
 
 from datetime import datetime
@@ -121,6 +124,7 @@ async def emit_notification(
     scheduled_at: datetime | None = None,
     expiry_at: datetime | None = None,
     correlation: str | None = None,
+    language: str | None = None,
 ) -> OutboxEvent:
     """Queue one notification_request in the caller's transaction.
 
@@ -132,8 +136,11 @@ async def emit_notification(
             must never share one (see the module header).
         type: Profile dictionary type key (e.g. "booking.confirmed");
             the profile routes it to its channels.
-        target_type: "user" | "group" | "all".
-        target_value: Bare target: user uuid string, group key, "*".
+        target_type: "user" | "group" | "all" | "address" (BE-276: a
+            letter to an address outside the address book, for a type
+            that declares address_target).
+        target_value: Bare target: user uuid string, group key, "*", the
+            address.
         title: Stored fallback title (pre-rendered, shown in the
             inbox bell; channel templates override at delivery).
         body: Stored fallback body (same rules).
@@ -147,10 +154,18 @@ async def emit_notification(
         correlation: The product's reference for reminder_cancel
             (1..200 chars), matched by equality. None = the job is never
             cancelled; the field is then absent from the envelope.
+        language: The letter's language, one of the instance's
+            LANGUAGES -- ONLY with target_type "address" (comms refuses it
+            with any other); None = comms' default.
+
+    Raises:
+        ValueError: a language with another target than "address".
 
     Returns:
         The pending OutboxEvent row.
     """
+    if language is not None and target_type != "address":
+        raise ValueError("a notification's language goes with an address only")
     if type in MAILING_TYPES:
         action_data = {**(action_data or {}), "unsubscribe_url": unsubscribe_url()}
     data: dict[str, Any] = {
@@ -171,6 +186,8 @@ async def emit_notification(
         data["expiry_at"] = expiry_at.isoformat()
     if correlation is not None:
         data["correlation"] = _envelope_string("correlation", correlation)
+    if language is not None:
+        data["language"] = language
     return await emit_event(session, EVENT_NOTIFICATION_REQUEST, data)
 
 

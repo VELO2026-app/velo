@@ -390,11 +390,16 @@ async def full_cleanup_range(
     #    carry data->>'recipient_id', except section_membership_changed,
     #    which names its person data->>'operator_id' (BE-172). Delete rows
     #    referencing band users so reruns do not accumulate unpublished
-    #    test events.
+    #    test events. BE-276: a letter to an ADDRESS (target_type address,
+    #    comms v4.4) names no user at all -- its target_value is the
+    #    address, so a band address finds it (_band_number), whatever user
+    #    the address belonged to by then.
     # -----------------------------------------------------------------------
+    address_target = _band_number(OutboxEvent.payload["target_value"].astext)
     await session.execute(
         delete(OutboxEvent).where(
             or_(
+                *(address_target.between(lo, hi) for lo, hi in ranges),
                 OutboxEvent.payload["target_value"].astext.in_(
                     user_ids_str_subq
                 ),

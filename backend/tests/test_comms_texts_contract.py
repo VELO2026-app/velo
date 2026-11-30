@@ -45,13 +45,13 @@ def test_only_the_announcement_brings_its_own_words() -> None:
 
 def test_the_types_velo_sends_none_of() -> None:
     """prompt.leave_review waits for a decision; login.email_code is comms'
-    own letter (comms v4.4, part A); account.email_changed is BE-276's,
-    which takes the line out when it sends it."""
+    own letter (comms v4.4, part A). account.email_changed was the third
+    until BE-276 sent it (auth/email_login.verify_complete) and took its
+    line out, as this test said it would."""
     silent = {t for t, r in CONTRACT.items() if r.get("emitted") is False}
     assert silent == {
         "prompt.leave_review",
         "login.email_code",
-        "account.email_changed",
     }
 
 
