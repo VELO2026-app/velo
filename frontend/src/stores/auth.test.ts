@@ -28,7 +28,7 @@
 // restoreSession/fetchMe go through @/api/users -- mocked there instead.
 // =============================================================================
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
@@ -154,6 +154,71 @@ describe('useAuthStore', () => {
       expect(store.token).toBeNull()
       expect(store.user).toBeNull()
       expect(sessionStorage.getItem('velo_token')).toBeNull()
+    })
+  })
+
+  // FE-282: the email sign-in keeps the session in storage and loads the
+  // destination anew -- the same fresh page every way in ends on.
+  describe('loginViaEmail', () => {
+    const credentials = { address: 'anna@example.test', password: 'long enough secret' }
+    let replace: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      replace.mockRestore()
+    })
+
+    it('posts the credentials, saves the session and loads the destination', async () => {
+      vi.mocked(api.post).mockResolvedValue({ session_token: 'tok_mail', user: fakeUser() })
+      const store = useAuthStore()
+
+      await store.loginViaEmail(credentials, '/admin/support?ticket=7')
+
+      expect(api.post).toHaveBeenCalledWith('/api/v1/auth/email/login', credentials)
+      expect(localStorage.getItem('velo_token')).toBe('tok_mail')
+      expect(replace).toHaveBeenCalledWith('/admin/support?ticket=7')
+      // The store waits for the fresh page: no user yet, the login screen stays.
+      expect(store.isAuthenticated).toBe(false)
+    })
+
+    it('without a destination lands on the root, where roleRedirect decides', async () => {
+      vi.mocked(api.post).mockResolvedValue({ session_token: 'tok_mail', user: fakeUser() })
+
+      await useAuthStore().loginViaEmail(credentials)
+
+      expect(replace).toHaveBeenCalledWith('/')
+    })
+
+    it('closes a session this browser still holds before it keeps the new one', async () => {
+      localStorage.setItem('velo_token', 'tok_old')
+      vi.mocked(api.post).mockImplementation(async (path: string) =>
+        path === '/api/v1/auth/email/login'
+          ? { session_token: 'tok_mail', user: fakeUser() }
+          : undefined,
+      )
+
+      await useAuthStore().loginViaEmail(credentials)
+
+      expect(vi.mocked(api.post).mock.calls.map((call) => call[0])).toEqual([
+        '/api/v1/auth/email/login',
+        '/api/v1/auth/logout',
+      ])
+      expect(localStorage.getItem('velo_token')).toBe('tok_mail')
+    })
+
+    it('a refusal saves nothing, goes nowhere and reaches the caller', async () => {
+      vi.mocked(api.post).mockRejectedValue(
+        new ApiResponseError(401, 'Session expired', 'unauthorized'),
+      )
+
+      await expect(useAuthStore().loginViaEmail(credentials)).rejects.toBeInstanceOf(
+        ApiResponseError,
+      )
+      expect(localStorage.getItem('velo_token')).toBeNull()
+      expect(replace).not.toHaveBeenCalled()
     })
   })
 

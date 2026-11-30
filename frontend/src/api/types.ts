@@ -83,6 +83,7 @@ export type {
   DiaryFeedItem,
   DiaryFeedResponse,
   DismissReportRequest,
+  EmailLoginRequest,
   ExistingReportResponse,
   ExternalActivityResponse,
   ExternalActivityType,

@@ -4,6 +4,8 @@
 //
 // The login screen outside Telegram: one button, and the reason the last
 // attempt did not get in -- always a phrase, never an error code.
+// FE-282: with the instance option login_email on (the unit suite has no
+// options block: every option on), a second way in -- the email sign-in.
 // =============================================================================
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -13,6 +15,7 @@ import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
 import { loginDestination, loginNotice, type LoginNotice } from '@/composables/useAuth'
 import { api, ApiResponseError } from '@/api/client'
 import { LOGIN_MARK_KEY } from '@/platform/browser-login'
+import { applyInstanceConfig } from '@/platform/instance'
 
 // The real auth store; only the network and the page change are stand-ins.
 vi.mock('@/api/client', async (importOriginal) => {
@@ -21,6 +24,7 @@ vi.mock('@/api/client', async (importOriginal) => {
 })
 
 const START = '/api/v1/auth/telegram/browser/start'
+const EMAIL_LOGIN = '/api/v1/auth/email/login'
 
 const ALL_NOTICES: LoginNotice[] = [
   'cancelled',
@@ -48,14 +52,36 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  applyInstanceConfig(null)
 })
 
 describe('TelegramLoginView', () => {
-  it('offers «Войти через Telegram» and no other way in', () => {
+  it('offers «Войти через Telegram» and no other way in while login_email is off', () => {
+    applyInstanceConfig({ options: { telegram: 'true', login_email: 'false' } })
     const w = mount(TelegramLoginView)
     expect(w.findAll('button').map((b) => b.text())).toEqual(['Войти через Telegram'])
     expect(w.find('input').exists()).toBe(false) // no e-mail, no password
     expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('login_email on: Telegram first, the email way one tap away', async () => {
+    applyInstanceConfig({ options: { telegram: 'true', login_email: 'true' } })
+    const w = mount(TelegramLoginView)
+    expect(w.findAll('button').map((b) => b.text())).toEqual([
+      'Войти через Telegram',
+      'Войти по почте',
+    ])
+    expect(w.find('input').exists()).toBe(false)
+
+    await w.find('button.login__switch').trigger('click')
+
+    expect(w.find('input[type="email"]').exists()).toBe(true)
+    expect(w.find('input[type="password"]').exists()).toBe(true)
+    expect(w.find('button.login__button').exists()).toBe(false)
+
+    await w.find('button.login__switch').trigger('click')
+    expect(button(w).text()).toBe('Войти через Telegram')
+    expect(w.find('input').exists()).toBe(false)
   })
 
   it.each(ALL_NOTICES)('notice "%s" is a human phrase, not the code', (notice) => {
@@ -116,5 +142,138 @@ describe('TelegramLoginView', () => {
     )
     expect(button(w).attributes('disabled')).toBeUndefined()
     expect(button(w).text()).toBe('Войти через Telegram')
+  })
+
+  describe('the email sign-in (FE-282)', () => {
+    async function emailForm(): Promise<ReturnType<typeof mount>> {
+      const w = mount(TelegramLoginView, { attachTo: document.body })
+      await w.find('button.login__switch').trigger('click')
+      return w
+    }
+
+    async function fill(w: ReturnType<typeof mount>, address: string, password: string) {
+      await w.find('input[type="email"]').setValue(address)
+      await w.find('input[type="password"]').setValue(password)
+    }
+
+    function submit(w: ReturnType<typeof mount>) {
+      return w.find('form').trigger('submit')
+    }
+
+    let replace: ReturnType<typeof vi.spyOn>
+    beforeEach(() => {
+      replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    })
+
+    it('the fields tell the browser what they hold, and the address field takes the focus', async () => {
+      const w = await emailForm()
+      const address = w.find('input[type="email"]')
+      const password = w.find('input[type="password"]')
+      expect(address.attributes('autocomplete')).toBe('username')
+      expect(address.attributes('inputmode')).toBe('email')
+      expect(password.attributes('autocomplete')).toBe('current-password')
+      // A form that would post by itself posts, never puts the password into a query.
+      expect(w.find('form').attributes('method')).toBe('post')
+      expect(document.activeElement).toBe(address.element)
+      w.unmount()
+    })
+
+    it('the button waits for both fields', async () => {
+      const w = await emailForm()
+      const signIn = () => w.find('button[type="submit"]')
+      expect(signIn().attributes('disabled')).toBeDefined()
+      await fill(w, 'anna@example.test', '')
+      expect(signIn().attributes('disabled')).toBeDefined()
+      await fill(w, 'anna@example.test', 'long enough secret')
+      expect(signIn().attributes('disabled')).toBeUndefined()
+      w.unmount()
+    })
+
+    it('signs in with the trimmed address and lands where the person was', async () => {
+      loginDestination.value = '/user/practice/42'
+      vi.mocked(api.post).mockResolvedValue({ session_token: 'tok_mail', user: {} })
+      const w = await emailForm()
+      await fill(w, '  anna@example.test ', 'long enough secret')
+
+      await submit(w)
+      await flushPromises()
+
+      expect(api.post).toHaveBeenCalledWith(EMAIL_LOGIN, {
+        address: 'anna@example.test',
+        password: 'long enough secret',
+      })
+      expect(replace).toHaveBeenCalledWith('/user/practice/42')
+      // The page is leaving: the button holds, nothing is said.
+      expect(w.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+      expect(w.find('.email-login__notice').exists()).toBe(false)
+      w.unmount()
+    })
+
+    it('a second submit while the first is out sends nothing more', async () => {
+      vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
+      const w = await emailForm()
+      await fill(w, 'anna@example.test', 'long enough secret')
+
+      await submit(w)
+      await submit(w)
+      await flushPromises()
+
+      expect(vi.mocked(api.post).mock.calls.filter((call) => call[0] === EMAIL_LOGIN)).toHaveLength(
+        1,
+      )
+      w.unmount()
+    })
+
+    it('a wrong address or password reads the same, and the person can try again', async () => {
+      vi.mocked(api.post).mockRejectedValue(new ApiResponseError(401, 'x', 'unauthorized'))
+      const w = await emailForm()
+      await fill(w, 'anna@example.test', 'not the password')
+
+      await submit(w)
+      await flushPromises()
+
+      expect(w.find('.email-login__notice').text()).toBe('Неверная почта или пароль.')
+      expect(w.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
+      expect(replace).not.toHaveBeenCalled()
+      w.unmount()
+    })
+
+    it('a malformed address is said under the address field', async () => {
+      vi.mocked(api.post).mockRejectedValue(new ApiResponseError(422, 'x', 'address_invalid'))
+      const w = await emailForm()
+      await fill(w, 'anna', 'long enough secret')
+
+      await submit(w)
+      await flushPromises()
+
+      const address = w.find('input[type="email"]')
+      expect(address.attributes('aria-invalid')).toBe('true')
+      const describedBy = address.attributes('aria-describedby') ?? ''
+      expect(w.find(`[id="${describedBy}"]`).text()).toBe('Это не похоже на адрес почты.')
+      expect(w.find('.email-login__notice').exists()).toBe(false)
+      w.unmount()
+    })
+
+    it.each([
+      [new ApiResponseError(403, 'x', 'account_deactivated'), 'Аккаунт отключён.'],
+      [
+        new ApiResponseError(429, 'x', 'too_many_requests'),
+        'Слишком много попыток. Подождите минуту.',
+      ],
+      [
+        new ApiResponseError(502, 'x', 'service_unavailable'),
+        'Сервис временно недоступен. Попробуйте через минуту.',
+      ],
+    ])('refusal %s is a phrase', async (error, phrase) => {
+      vi.mocked(api.post).mockRejectedValue(error)
+      const w = await emailForm()
+      await fill(w, 'anna@example.test', 'long enough secret')
+
+      await submit(w)
+      await flushPromises()
+
+      expect(w.find('.email-login__notice').text()).toBe(phrase)
+      w.unmount()
+    })
   })
 })
