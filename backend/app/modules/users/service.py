@@ -131,6 +131,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import emit_user_upserted  # Phase 6 / T0
 from app.core.exceptions import ConflictError, ForbiddenError
+from app.modules.auth.service import delete_sessions_except
 from app.modules.masters.models import MasterProfile
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
@@ -464,6 +465,14 @@ async def reset_user_to_onboarding(
     ORDER in app/modules/mcp/service.py -- an /mcp request writes its token
     row first and may lock this users row after). Imported here, not at the
     top: mcp/service.py imports lock_user_row from this module.
+
+    EVERY SESSION IS CLOSED (BE-277): "delete" on one device must not leave
+    another device inside the account -- the current session goes too
+    (delete_sessions_except with nothing kept). The ways in (Telegram, the
+    address, the password) are not touched: the next sign-in by any of them
+    lands in onboarding. Closed BEFORE the request's transaction commits: a
+    commit that fails afterwards leaves the account as it was and its
+    sessions closed -- the person signs in again, the safe side.
     """
     from app.modules.mcp.service import revoke_all_mcp_tokens
 
@@ -476,9 +485,12 @@ async def reset_user_to_onboarding(
 
     await session.flush()
 
+    closed = await delete_sessions_except(user.id, None)
+
     logger.info(
         "user_account_reset_to_onboarding",
         user_id=str(user.id),
+        sessions_closed=closed,
     )
 
     return user

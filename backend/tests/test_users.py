@@ -593,6 +593,11 @@ async def test_delete_me_resets_onboarding(client: AsyncClient) -> None:
     MVP semantics: account is NOT erased and NOT deactivated. After delete,
     onboarding_completed reads false again; is_active stays true; previously
     saved profile data (phone) is still present.
+
+    Until BE-277 this read the account with the token the delete came with.
+    The delete now closes every session, that one included (it answers
+    401), so the account is read after signing in again -- which is also
+    the MVP's promise: the next sign-in works and lands in onboarding.
     """
     data = await login_user(client, telegram_id=89474, first_name="Deleter")
     token = data["session_token"]
@@ -611,8 +616,16 @@ async def test_delete_me_resets_onboarding(client: AsyncClient) -> None:
     )
     assert delete_response.status_code == 204
 
+    # The session the delete came with is closed.
+    gone = await client.get("/api/v1/users/me", headers=auth_headers(token))
+    assert gone.status_code == 401
+
     # Onboarding reset, account still active, data still present.
-    me = await client.get("/api/v1/users/me", headers=auth_headers(token))
+    again = await login_user(client, telegram_id=89474, first_name="Deleter")
+    assert again["user"]["id"] == data["user"]["id"]
+    me = await client.get(
+        "/api/v1/users/me", headers=auth_headers(again["session_token"])
+    )
     assert me.status_code == 200
     body = me.json()
     assert body["onboarding_completed"] is False
