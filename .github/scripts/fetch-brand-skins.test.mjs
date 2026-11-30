@@ -19,6 +19,36 @@ test('the committed pins plan one package dir per brand', () => {
   )
 })
 
+test('the committed pins name the texts package of each brand (FE-280)', () => {
+  const plan = planBrands(config, '/out')
+  assert.deepEqual(
+    plan.map((b) => b.textsDir),
+    ['/out/velo-brand/texts', '/out/goodo-brand/texts'],
+  )
+})
+
+test('a pin without texts stays valid: the Visual job reads the base pins', () => {
+  const old = {
+    brands: {
+      x: { repo: 'a/b', tag: 'v1.0.0', sha: 'f'.repeat(40), dir: 'skin' },
+    },
+  }
+  const [b] = planBrands(old, '/out')
+  assert.equal(b.skinDir, '/out/x/skin')
+  assert.equal(b.textsDir, null)
+})
+
+test('a malformed texts dir throws instead of being skipped', () => {
+  const pin = { repo: 'a/b', tag: 'v1.0.0', sha: 'f'.repeat(40), dir: 'skin' }
+  for (const texts of ['a b', '', null, 'x/y']) {
+    assert.throws(
+      () => planBrands({ brands: { x: { ...pin, texts } } }, '/out'),
+      /bad texts dir/,
+      `texts ${JSON.stringify(texts)}`,
+    )
+  }
+})
+
 test('a malformed pin throws instead of dropping a brand', () => {
   const bad = {
     brands: {
