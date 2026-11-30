@@ -1,10 +1,9 @@
 <!--
   VELO Frontend -- One block of the sign-in and security screen (FE-281)
 
-  The frame every block of SecurityView shares: a card with a heading, a
-  line of explanation and the block's own content in the default slot. The
-  card is a named group, so a screen reader reads the heading with every
-  control inside it.
+  The frame every block of SecurityView shares: a card with a heading and the
+  block's own content in the default slot. The card is a named group, so a
+  screen reader reads the heading with every control inside it.
 
   FE-286 (sessions, notification channels) adds its blocks to SecurityView
   in this frame.

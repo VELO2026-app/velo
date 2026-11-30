@@ -93,6 +93,9 @@ function isNamedCode(code: string): code is SecurityNotice {
 export function securityNoticeFor(error: unknown): SecurityNotice {
   if (!(error instanceof ApiResponseError)) return transportNoticeFor(error)
   if (isNamedCode(error.code)) return error.code
+  // The account is gone under a live session (users/service lock): not "this
+  // is turned off", which is a 404 from the door itself (code not_found).
+  if (error.status === 404 && error.code === 'user_not_found') return 'unavailable'
   const common = commonNoticeFor(error)
   if (common) return common
   if (error.status === 410) return 'expired'

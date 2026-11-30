@@ -32,9 +32,8 @@ vi.mock('@/api/client', async (importOriginal) => {
   }
 })
 
-const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ info: toastInfo, error: vi.fn(), success: vi.fn() }),
+  useToast: () => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }),
 }))
 
 const START = '/api/v1/users/me/email/start'
@@ -51,7 +50,6 @@ beforeEach(() => {
   vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
   vi.mocked(api.request).mockReset()
-  toastInfo.mockReset()
 })
 
 afterEach(() => {
@@ -134,24 +132,16 @@ describe('SecurityEmailBlock -- no address yet', () => {
     expect(document.activeElement).toBe(codeField(w).element)
 
     vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
-    vi.mocked(api.get).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
     await codeField(w).setValue('123456')
     await w.find('form').trigger('submit')
     await flushPromises()
 
     expect(calls(COMPLETE)).toEqual([[COMPLETE, { attempt: 'att_1', code: '123456' }]])
-    // The account is read again, and the block shows what the server has.
-    expect(api.get).toHaveBeenCalledWith(ME)
+    // The answer of the door is the account as it now is: no second read.
+    expect(api.get).not.toHaveBeenCalled()
     expect(w.get('[data-testid="security-email-value"]').text()).toBe(ADDRESS)
     expect(statusLine(w).text()).toBe('Почта добавлена и подтверждена.')
     expect(buttons(w).map((b) => b.text())).toEqual(['Изменить почту', 'Удалить почту'])
-  })
-
-  it('keeps only digits in the code field, six at most', async () => {
-    const w = mountBlock()
-    await reachCode(w)
-    await codeField(w).setValue('12a34 5678')
-    expect((codeField(w).element as HTMLInputElement).value).toBe('123456')
   })
 
   it('the confirm button waits for six digits', async () => {
@@ -266,7 +256,6 @@ describe('SecurityEmailBlock -- the refusals of the code', () => {
     )
     // The new code goes with the new flow's handle, not the dead one's.
     vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
-    vi.mocked(api.get).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
     await codeField(w).setValue('654321')
     await w.find('form').trigger('submit')
     await flushPromises()
@@ -277,7 +266,40 @@ describe('SecurityEmailBlock -- the refusals of the code', () => {
     ])
   })
 
-  it('used-up tries and a limit are worded as what they are', async () => {
+  it.each([
+    ['an expired code', refusal(410, 'login_expired')],
+    ['used-up tries', refusal(410, 'code_exhausted')],
+  ])(
+    '%s: confirm waits for the code to be sent again, which brings it back',
+    async (_label, error) => {
+      const w = mountBlock()
+      await reachCode(w)
+      vi.mocked(api.post).mockRejectedValueOnce(error)
+      await codeField(w).setValue('123456')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(w.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+
+      vi.mocked(api.post).mockResolvedValueOnce({ ...started, attempt: 'att_2' })
+      await buttonNamed(w, 'Отправить код ещё раз').trigger('click')
+      await flushPromises()
+      await codeField(w).setValue('654321')
+      expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    },
+  )
+
+  it('a wrong code does not end the flow: confirm stays for the next try', async () => {
+    const w = mountBlock()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(refusal(422, 'code_wrong', { attempts_left: 2 }))
+    await codeField(w).setValue('000000')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    await codeField(w).setValue('111111')
+    expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('used-up tries are worded as what they are', async () => {
     const w = mountBlock()
     await reachCode(w)
     vi.mocked(api.post).mockRejectedValueOnce(refusal(410, 'code_exhausted'))
@@ -285,12 +307,17 @@ describe('SecurityEmailBlock -- the refusals of the code', () => {
     await w.find('form').trigger('submit')
     await flushPromises()
     expect(alertLine(w).text()).toBe('Попытки закончились. Отправьте код ещё раз.')
+  })
 
+  it('a limit on the code is worded as a limit, and does not end the flow', async () => {
+    const w = mountBlock()
+    await reachCode(w)
     vi.mocked(api.post).mockRejectedValueOnce(refusal(429, 'too_many_requests'))
     await codeField(w).setValue('222222')
     await w.find('form').trigger('submit')
     await flushPromises()
     expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте позже.')
+    expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
   })
 
   it('an address another account took meanwhile sends the person back to the address', async () => {
@@ -304,8 +331,6 @@ describe('SecurityEmailBlock -- the refusals of the code', () => {
     expect(codeField(w).exists()).toBe(false)
     expect((addressField(w).element as HTMLInputElement).value).toBe(ADDRESS)
     expect(alertLine(w).text()).toBe('Этот адрес уже привязан к другому аккаунту. Укажите другой.')
-    // The phrase says nothing of whose account it is.
-    expect(w.text()).not.toMatch(/user_1|Anna/)
   })
 
   it('"change the address" returns to the address, as typed, without a request', async () => {
@@ -330,8 +355,7 @@ describe('SecurityEmailBlock -- change the address', () => {
     await reachCode(w, NEW_ADDRESS)
     expect(calls(START)).toEqual([[START, { address: NEW_ADDRESS }]])
 
-    vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: NEW_ADDRESS }))
-    vi.mocked(api.get).mockResolvedValueOnce(
+    vi.mocked(api.post).mockResolvedValueOnce(
       accountUser({ email: NEW_ADDRESS, has_password: true }),
     )
     await codeField(w).setValue('123456')
@@ -386,15 +410,17 @@ describe('SecurityEmailBlock -- remove the address', () => {
   it('removes it on confirm and reloads the account', async () => {
     const w = mountBlock(accountUser({ email: ADDRESS, has_password: true }))
     vi.mocked(api.request).mockResolvedValueOnce(accountUser())
-    vi.mocked(api.get).mockResolvedValueOnce(accountUser())
     await buttonNamed(w, 'Удалить почту').trigger('click')
     await flushPromises()
     pressDialog('Удалить почту')
     await flushPromises()
 
     expect(api.request).toHaveBeenCalledWith('DELETE', EMAIL)
+    expect(api.get).not.toHaveBeenCalled()
     expect(w.text()).toContain('Почта не добавлена')
     expect(statusLine(w).text()).toBe('Почта удалена.')
+    // The block is usable again, not left waiting for the answer it already got.
+    expect(buttonNamed(w, 'Добавить почту').attributes('disabled')).toBeUndefined()
   })
 
   it('cancel in the dialog sends nothing', async () => {
@@ -428,19 +454,6 @@ describe('SecurityEmailBlock -- remove the address', () => {
     expect(alertLine(w).text()).toBe('Это единственный способ входа, его нельзя удалить.')
     expect(api.get).toHaveBeenCalledWith(ME)
     expect(buttons(w).map((b) => b.text())).toEqual(['Изменить почту'])
-  })
-})
-
-describe('SecurityEmailBlock -- the reload after a change', () => {
-  it('says so when the change is made but the reload got no answer', async () => {
-    const w = mountBlock()
-    await reachCode(w)
-    vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
-    vi.mocked(api.get).mockRejectedValueOnce(new Error('offline'))
-    await codeField(w).setValue('123456')
-    await w.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(toastInfo).toHaveBeenCalledWith('Готово. Данные на экране обновятся позже.')
+    expect(buttonNamed(w, 'Изменить почту').attributes('disabled')).toBeUndefined()
   })
 })

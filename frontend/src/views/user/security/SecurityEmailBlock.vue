@@ -21,8 +21,10 @@
     409 last_sign_in_method, so the button is not offered without Telegram;
     i18n:user.screens.security.email.lastWay says why). The password goes with
     the address; the dialog says so.
-  - Every change ends with a reload of the account (useAccountRefresh), so
-    the block reads the address from the auth store, never from its own copy.
+  - The block reads the address from the auth store, never from its own copy.
+    A change takes the account the server answers with into the store (the
+    store's confirmEmail and removeEmail), no second read; only a refusal that
+    says the screen was out of date reloads the account (useAccountRefresh).
 -->
 
 <template>
@@ -97,7 +99,7 @@
         :error="notice === 'code_wrong' ? securityNoticePhrase(notice, refusal) : ''"
         :disabled="pending"
       />
-      <VButton type="submit" block :loading="pending" :disabled="code.length !== CODE_DIGITS">
+      <VButton type="submit" block :loading="pending" :disabled="!codeReady">
         {{ t('auth.email.confirm') }}
       </VButton>
       <p v-if="formNotice" class="security-email__text" role="alert">{{ formNotice }}</p>
@@ -135,7 +137,7 @@ import { computed, nextTick, ref } from 'vue'
 import { t } from '@/locales'
 import { VButton, VConfirmDialog, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
-import { completeEmail, removeEmail, startEmail } from '@/api/users'
+import { startEmail } from '@/api/users'
 import EmailCodeField from '@/views/auth/EmailCodeField.vue'
 import { ADDRESS_MAX_CHARS, CODE_DIGITS } from '@/views/auth/emailAuth'
 import SecurityBlock from './SecurityBlock.vue'
@@ -182,6 +184,11 @@ const canRemove = computed(() => email.value !== null && hasTelegram.value)
 const status = computed((): string =>
   done.value === null ? '' : t(`user.screens.security.email.${done.value}`),
 )
+
+// A code that ran out of time or tries is over with its flow: sending it again
+// only earns the same refusal, so confirm waits for "send the code again".
+const flowOver = computed(() => notice.value === 'expired' || notice.value === 'code_exhausted')
+const codeReady = computed(() => code.value.length === CODE_DIGITS && !flowOver.value)
 
 const addressError = computed((): string =>
   notice.value === 'address_invalid' ? securityNoticePhrase(notice.value) : '',
@@ -259,27 +266,28 @@ async function onStart(): Promise<void> {
 }
 
 async function onComplete(): Promise<void> {
-  if (pending.value || code.value.length !== CODE_DIGITS) return
+  if (pending.value || !codeReady.value) return
   notice.value = null
   resent.value = false
   pending.value = true
   try {
-    await completeEmail({ attempt: attempt.value, code: code.value })
-  } catch (error) {
-    refuse(error)
-    pending.value = false
-    // The address got another account meanwhile: the flow is over, and the
-    // address is what to change.
-    if (notice.value === 'email_taken') await backToAddress(notice.value)
-    return
-  }
-  try {
-    await refresh()
+    let completed = false
+    try {
+      await authStore.confirmEmail({ attempt: attempt.value, code: code.value })
+      completed = true
+    } catch (error) {
+      refuse(error)
+      // The address got another account meanwhile: the flow is over, and the
+      // address is what to change. Not awaited: the finally below lifts
+      // `pending` first, so the address field is enabled when it takes focus.
+      if (notice.value === 'email_taken') void backToAddress(notice.value)
+    }
+    if (!completed) return
+    done.value = changing.value ? 'changed' : 'added'
+    onCancel()
   } finally {
     pending.value = false
   }
-  done.value = changing.value ? 'changed' : 'added'
-  onCancel()
 }
 
 /** A new code for the same address: a new flow (the old one is over). */
@@ -320,25 +328,23 @@ function onEdit(): Promise<void> {
 async function onRemove(): Promise<void> {
   if (pending.value) return
   notice.value = null
+  done.value = null
   pending.value = true
   try {
-    await removeEmail()
-  } catch (error) {
-    refuse(error)
-    removeOpen.value = false
-    pending.value = false
-    // The account is not what the screen showed (another tab removed it, or
-    // Telegram went): reload it and let the screen follow.
-    if (notice.value !== null && isStaleState(notice.value)) await refresh()
-    return
-  }
-  try {
-    await refresh()
+    try {
+      await authStore.removeEmail()
+    } catch (error) {
+      refuse(error)
+      // The account is not what the screen showed (another tab removed it, or
+      // Telegram went): reload it and let the screen follow.
+      if (notice.value !== null && isStaleState(notice.value)) await refresh()
+      return
+    }
+    done.value = 'removed'
   } finally {
     pending.value = false
     removeOpen.value = false
   }
-  done.value = 'removed'
 }
 </script>
 

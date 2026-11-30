@@ -23,6 +23,10 @@
 // completeTelegramLink() on the return (composables/useAuth.ts); both and
 // unlinkTelegram() put the account the server answers with into the store.
 //
+// FE-281: the doors of the signed-in account that answer with the account
+// (confirmEmail, removeEmail) put that answer into the store, as updateProfile
+// does: the answer of a change is the account as it now is, no second read.
+//
 // Profile reads/writes go through api/users.ts wrappers (getMe / updateMe)
 // instead of inline api.get/patch calls, so the endpoint path lives in one
 // place. updateProfile() is used by the profile screen and by the welcome
@@ -34,8 +38,10 @@ import { replaceEqualDeep } from '@/utils/structuralShare'
 import { ref, computed } from 'vue'
 import { api, setAuthToken, setOnUnauthorized, ApiResponseError } from '@/api/client'
 import {
+  completeEmail as apiCompleteEmail,
   completeTelegramLink as apiCompleteTelegramLink,
   getMe,
+  removeEmail as apiRemoveEmail,
   startTelegramLink as apiStartTelegramLink,
   switchRole as apiSwitchRole,
   unlinkTelegram as apiUnlinkTelegram,
@@ -491,6 +497,33 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   }
 
   /**
+   * Confirm the account's address with the code from the letter (FE-281;
+   * BE-270): the address is the account's, added or in place of the old one.
+   * The account the server answers with goes into the store.
+   *
+   * @throws The API error for the screen to word (422 code_wrong, 410
+   *   login_expired / code_exhausted, 409 email_taken, 429).
+   */
+  async function confirmEmail(body: EmailCodeRequest): Promise<UserResponse> {
+    const updated = await apiCompleteEmail(body)
+    _setUser(updated)
+    return updated
+  }
+
+  /**
+   * Remove the account's address and its password (FE-281; BE-270). The
+   * account the server answers with goes into the store.
+   *
+   * @throws The API error for the screen to word (409 last_sign_in_method,
+   *   404 no_email).
+   */
+  async function removeEmail(): Promise<UserResponse> {
+    const updated = await apiRemoveEmail()
+    _setUser(updated)
+    return updated
+  }
+
+  /**
    * Switch the current account's role (TEST-ONLY tester tool) and store the
    * fresh profile. Navigation to the new role's dashboard is the caller's
    * job.
@@ -564,6 +597,8 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     discardSession,
     fetchMe,
     updateProfile,
+    confirmEmail,
+    removeEmail,
     switchRole,
     logout,
   }

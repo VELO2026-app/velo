@@ -332,6 +332,49 @@ describe('useAuthStore', () => {
     })
   })
 
+  // FE-281: the email doors answer with the account as it now is; the store
+  // takes that answer (no second read), as updateProfile does.
+  describe('email of the account', () => {
+    it('confirmEmail sends the code and keeps the account the server answers with', async () => {
+      const store = useAuthStore()
+      store.token = 'tok'
+      store.user = fakeUser()
+      const answer = fakeUser({ email: 'anna@example.test' })
+      vi.mocked(usersApi.completeEmail).mockResolvedValue(answer)
+
+      expect(await store.confirmEmail({ attempt: 'att_1', code: '123456' })).toEqual(answer)
+
+      expect(usersApi.completeEmail).toHaveBeenCalledWith({ attempt: 'att_1', code: '123456' })
+      expect(store.user?.email).toBe('anna@example.test')
+      expect(usersApi.getMe).not.toHaveBeenCalled()
+    })
+
+    it('removeEmail keeps the account the server answers with', async () => {
+      const store = useAuthStore()
+      store.token = 'tok'
+      store.user = fakeUser({ email: 'anna@example.test' })
+      vi.mocked(usersApi.removeEmail).mockResolvedValue(fakeUser({ email: null }))
+
+      await store.removeEmail()
+
+      expect(store.user?.email).toBeNull()
+      expect(usersApi.getMe).not.toHaveBeenCalled()
+    })
+
+    it('a refusal leaves the account as it was and reaches the screen', async () => {
+      const store = useAuthStore()
+      store.token = 'tok'
+      store.user = fakeUser({ email: 'anna@example.test' })
+      vi.mocked(usersApi.removeEmail).mockRejectedValue(
+        new ApiResponseError(409, 'x', 'last_sign_in_method'),
+      )
+
+      await expect(store.removeEmail()).rejects.toBeInstanceOf(ApiResponseError)
+
+      expect(store.user?.email).toBe('anna@example.test')
+    })
+  })
+
   // Standalone phase 3 (gate R6): restoreSession reports HOW it ended instead
   // of a boolean. The old "getMe fails -> clears session, false" was right
   // for any failure when a token lived one Mini App run; with a 30-day token

@@ -31,8 +31,9 @@ vi.mock('@/api/client', async (importOriginal) => {
   }
 })
 
+const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ info: vi.fn(), error: vi.fn(), success: vi.fn() }),
+  useToast: () => ({ info: toastInfo, error: vi.fn(), success: vi.fn() }),
 }))
 
 const SET = '/api/v1/users/me/password'
@@ -49,6 +50,7 @@ beforeEach(() => {
   vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
   vi.mocked(api.put).mockReset()
+  toastInfo.mockReset()
 })
 
 afterEach(() => {
@@ -216,6 +218,21 @@ describe('SecurityPasswordBlock -- set the first password', () => {
   })
 })
 
+describe('SecurityPasswordBlock -- the reload after a change', () => {
+  it('says so when the password is set but the reload got no answer, and the block is usable again', async () => {
+    const w = mountBlock()
+    await buttonNamed(w, 'Задать пароль').trigger('click')
+    vi.mocked(api.put).mockResolvedValueOnce(undefined)
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('offline'))
+    await passwordAt(w, 0).setValue(NEW)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(toastInfo).toHaveBeenCalledWith('Готово. Данные на экране обновятся позже.')
+    expect(buttonNamed(w, 'Задать пароль').attributes('disabled')).toBeUndefined()
+  })
+})
+
 describe('SecurityPasswordBlock -- change the password', () => {
   const withPassword = () => accountUser({ email: ADDRESS, has_password: true })
 
@@ -294,6 +311,12 @@ describe('SecurityPasswordBlock -- change the password', () => {
     expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте через 15 мин.')
   })
 
+  it('the current password field takes at most what the backend takes', async () => {
+    const w = mountBlock(withPassword())
+    await openChange(w)
+    expect(passwordAt(w, 0).attributes('maxlength')).toBe('1024')
+  })
+
   it('a new password too short for the server is said under the new field', async () => {
     const w = mountBlock(withPassword())
     await openChange(w)
@@ -318,5 +341,81 @@ describe('SecurityPasswordBlock -- change the password', () => {
 
     expect(alertLine(w).text()).toBe('Пароль ещё не задан. Нажмите «Задать пароль».')
     expect(buttons(w).map((b) => b.text())).toEqual(['Задать пароль'])
+  })
+})
+
+// A password is held only while its form is open: the state of the block is
+// read through the component instance (`<script setup>` bindings), because
+// the DOM no longer shows it once the form is gone.
+describe('SecurityPasswordBlock -- the passwords do not outlive the form', () => {
+  const withPassword = () => accountUser({ email: ADDRESS, has_password: true })
+
+  /** The two password refs of the block's state. */
+  const held = (w: VueWrapper) => {
+    const { current, password } = w.vm as unknown as { current: string; password: string }
+    return { current, password }
+  }
+
+  async function typeBoth(w: VueWrapper): Promise<void> {
+    await buttonNamed(w, 'Сменить пароль').trigger('click')
+    await passwordAt(w, 0).setValue(OLD)
+    await passwordAt(w, 1).setValue(NEW)
+    expect(held(w)).toEqual({ current: OLD, password: NEW })
+  }
+
+  it('cancel forgets both', async () => {
+    const w = mountBlock(withPassword())
+    await typeBoth(w)
+    await buttonNamed(w, 'Отмена').trigger('click')
+    expect(held(w)).toEqual({ current: '', password: '' })
+  })
+
+  it('a change that went through forgets both', async () => {
+    const w = mountBlock(withPassword())
+    await typeBoth(w)
+    vi.mocked(api.post).mockResolvedValueOnce({ closed: 0 })
+    vi.mocked(api.get).mockResolvedValueOnce(withPassword())
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(held(w)).toEqual({ current: '', password: '' })
+  })
+
+  it('the first password that went through is forgotten too', async () => {
+    const w = mountBlock()
+    await buttonNamed(w, 'Задать пароль').trigger('click')
+    await passwordAt(w, 0).setValue(NEW)
+    vi.mocked(api.put).mockResolvedValueOnce(undefined)
+    vi.mocked(api.get).mockResolvedValueOnce(accountUser({ email: ADDRESS, has_password: true }))
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(held(w)).toEqual({ current: '', password: '' })
+  })
+
+  it('a refusal that closes the form (the state was out of date) forgets both', async () => {
+    const w = mountBlock(withPassword())
+    await typeBoth(w)
+    vi.mocked(api.post).mockRejectedValueOnce(refusal(409, 'no_password'))
+    vi.mocked(api.get).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(held(w)).toEqual({ current: '', password: '' })
+  })
+
+  it('a refusal that keeps the form keeps what was typed, so it can be corrected', async () => {
+    const w = mountBlock(withPassword())
+    await typeBoth(w)
+    vi.mocked(api.post).mockRejectedValueOnce(refusal(422, 'current_password_wrong'))
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(held(w)).toEqual({ current: OLD, password: NEW })
+  })
+
+  it('leaving the screen mid-form forgets both', async () => {
+    const w = mountBlock(withPassword())
+    await typeBoth(w)
+    const vm = w.vm as unknown as { current: string; password: string }
+    w.unmount()
+    wrapper = null
+    expect({ current: vm.current, password: vm.password }).toEqual({ current: '', password: '' })
   })
 })

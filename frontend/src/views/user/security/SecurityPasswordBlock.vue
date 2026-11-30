@@ -69,6 +69,7 @@
         name="current-password"
         type="password"
         autocomplete="current-password"
+        :maxlength="PASSWORD_BODY_MAX_CHARS"
         :label="t('user.screens.security.password.current')"
         :error="notice === 'current_password_wrong' ? securityNoticePhrase(notice) : ''"
         :disabled="pending"
@@ -109,13 +110,21 @@ import {
   type SecurityNotice,
 } from './securityNotice'
 
-/** Notices worded under a field, not in the block's alert line. */
-const FIELD_NOTICES: ReadonlySet<SecurityNotice> = new Set([
+/** The server's verdicts on the new password, worded under its field. */
+const PASSWORD_RULE_NOTICES: ReadonlySet<SecurityNotice> = new Set([
   'password_too_short',
   'password_too_long',
   'password_too_common',
+])
+
+/** Notices worded under a field, not in the block's alert line. */
+const FIELD_NOTICES: ReadonlySet<SecurityNotice> = new Set([
+  ...PASSWORD_RULE_NOTICES,
   'current_password_wrong',
 ])
+
+/** Longest password the backend takes in a body (schemas.py, _PASSWORD_BODY_MAX). */
+const PASSWORD_BODY_MAX_CHARS = 1024
 
 const authStore = useAuthStore()
 const { refresh } = useAccountRefresh()
@@ -148,7 +157,9 @@ const ready = computed(
 
 /** The server's verdict on the new password, worded for its field; '' for none. */
 const serverPasswordError = computed((): string =>
-  notice.value?.startsWith('password_') ? securityNoticePhrase(notice.value, refusal.value) : '',
+  notice.value !== null && PASSWORD_RULE_NOTICES.has(notice.value)
+    ? securityNoticePhrase(notice.value, refusal.value)
+    : '',
 )
 
 /** The block's alert line: every notice not worded under a field. */
@@ -175,7 +186,6 @@ function onOpen(): void {
   notice.value = null
   done.value = null
   changing.value = hasPassword.value
-  clearSecrets()
   step.value = 'form'
   // The first password field of the form: the current one when changing.
   void nextTick(() =>
@@ -193,33 +203,32 @@ async function onSubmit(): Promise<void> {
   if (pending.value || !ready.value) return
   notice.value = null
   pending.value = true
-  let closed = 0
   try {
-    if (changing.value) {
-      closed = (await changePassword({ current: current.value, new: password.value })).closed
-    } else {
-      await setPassword({ password: password.value })
+    let closed = 0
+    try {
+      if (changing.value) {
+        closed = (await changePassword({ current: current.value, new: password.value })).closed
+      } else {
+        await setPassword({ password: password.value })
+      }
+    } catch (error) {
+      refuse(error)
+      // The account is not what the screen showed (a password is already set,
+      // or none): leave the form, reload the account, and say why.
+      if (notice.value !== null && isStaleState(notice.value)) {
+        clearSecrets()
+        step.value = 'idle'
+        await refresh()
+      }
+      return
     }
-  } catch (error) {
-    refuse(error)
-    // The account is not what the screen showed (a password is already set,
-    // or none): leave the form, reload the account, and say why.
-    if (notice.value !== null && isStaleState(notice.value)) {
-      clearSecrets()
-      step.value = 'idle'
-      await refresh()
-    }
-    pending.value = false
-    return
-  }
-  try {
     await refresh()
+    done.value = changing.value ? (closed > 0 ? 'changedOthers' : 'changed') : 'setDone'
+    clearSecrets()
+    step.value = 'idle'
   } finally {
     pending.value = false
   }
-  done.value = changing.value ? (closed > 0 ? 'changedOthers' : 'changed') : 'setDone'
-  clearSecrets()
-  step.value = 'idle'
 }
 </script>
 
