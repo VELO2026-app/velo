@@ -54,6 +54,9 @@
     <p v-if="linked && !canUnlink" class="security-telegram__text">
       {{ t('user.screens.security.telegram.needEmailPassword') }}
     </p>
+    <p v-if="inBrowserHint" class="security-telegram__text">
+      {{ t('user.screens.security.telegram.inBrowser') }}
+    </p>
 
     <VConfirmDialog
       :open="unlinkOpen"
@@ -76,6 +79,7 @@ import { VButton, VConfirmDialog } from '@/components/ui'
 import { platform } from '@/platform'
 import { useAuthStore } from '@/stores/auth'
 import { takeTelegramLinkResult } from '@/composables/useAuth'
+import { usePageRestored } from '@/composables/usePageRestored'
 import SecurityBlock from './SecurityBlock.vue'
 import { useAccountRefresh } from './useAccountRefresh'
 import {
@@ -95,6 +99,11 @@ const { refresh } = useAccountRefresh()
 const returned = takeTelegramLinkResult()
 
 const pending = ref(false)
+// The browser's Back from Telegram restores this page as it was left, the link
+// button still waiting for a page that did not go: it is pressable again.
+usePageRestored(() => {
+  pending.value = false
+})
 const unlinkOpen = ref(false)
 const done = ref<'doneLinked' | 'doneUnlinked' | null>(returned === 'linked' ? 'doneLinked' : null)
 const notice = ref<string>(
@@ -104,6 +113,8 @@ const notice = ref<string>(
 const linked = computed(() => authStore.user?.telegram_id != null)
 // Telegram can be linked from a browser: a Mini App account has its Telegram.
 const showLink = computed(() => !linked.value && platform.name === 'standalone')
+// Inside Telegram, after an unlink: nothing to press here, and the person is told where.
+const inBrowserHint = computed(() => !linked.value && !showLink.value)
 // The last way in stays: Telegram goes only beside an address AND a password.
 const canUnlink = computed(
   () => linked.value && authStore.user?.email != null && authStore.user.has_password === true,

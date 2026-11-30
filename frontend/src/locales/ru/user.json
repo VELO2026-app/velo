@@ -659,6 +659,7 @@
           "title": "Telegram",
           "linked": "Telegram привязан к аккаунту.",
           "none": "Telegram не привязан. Привяжите его, чтобы входить в приложение через Telegram.",
+          "inBrowser": "Привязать Telegram можно в браузере: откройте приложение в браузере и войдите по почте и паролю.",
           "link": "Привязать Telegram",
           "opening": "Открываем Telegram…",
           "unlink": "Отвязать Telegram",

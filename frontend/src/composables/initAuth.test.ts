@@ -20,12 +20,14 @@ import {
   loginDestination,
   loginNoticeFor,
   takeTelegramLinkResult,
+  telegramLinkResult,
   telegramLinkResultFor,
   type LoginNotice,
   type TelegramLinkResult,
 } from '@/composables/useAuth'
 import { LOGIN_MARK_KEY, RETURN_PATH, rememberLoginMark } from '@/platform/browser-login'
 import { SESSION_TOKEN_KEY } from '@/platform/session-token'
+import { notifySessionEnd } from '@/platform/session'
 import type { UserResponse } from '@/api/types'
 
 vi.mock('@/api/client', async (importOriginal) => {
@@ -787,6 +789,19 @@ describe('initAuth outside Telegram -- the return of a Telegram link', () => {
     expect(auth.loginNotice.value).toBeNull()
   })
 
+  it('an outcome waiting for the screen does not outlive the session it belongs to', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeTelegramLink).mockResolvedValue(user({ telegram_id: 4242 }))
+    await run()
+    expect(telegramLinkResult.value).toBe('linked')
+
+    notifySessionEnd('dropped')
+
+    expect(telegramLinkResult.value).toBeNull()
+  })
+
   it('a mark without a kind is a sign-in, as every mark written before FE-281', async () => {
     rememberLoginMark({ state: 'S1', mark: 'M1' })
     openReturn('code=C1&state=S1')
@@ -849,14 +864,22 @@ describe('telegramLinkResultFor', () => {
   it.each<[string, unknown, TelegramLinkResult]>([
     ['409 taken', new ApiResponseError(409, 'x', 'telegram_taken'), 'taken'],
     ['409 set', new ApiResponseError(409, 'x', 'telegram_set'), 'already_linked'],
-    ['400 expired', new ApiResponseError(400, 'x', 'login_expired'), 'expired'],
-    ['400 foreign', new ApiResponseError(400, 'x', 'login_foreign'), 'foreign'],
-    ['400 telegram', new ApiResponseError(400, 'x', 'telegram_failed'), 'telegram_failed'],
-    ['403', new ApiResponseError(403, 'x', 'account_deactivated'), 'deactivated'],
-    ['429', new ApiResponseError(429, 'x', 'too_many_requests'), 'rate_limited'],
-    ['503', new ApiResponseError(503, 'x', 'service_unavailable'), 'unavailable'],
-    ['network', new ApiNetworkError(), 'network'],
+    // The option went off while the person was at Telegram: the door's own 404.
+    ['404 not_found', new ApiResponseError(404, 'x', 'not_found'), 'closed'],
+    // The account is gone under a live session: not "turned off".
+    ['404 user_not_found', new ApiResponseError(404, 'x', 'user_not_found'), 'unavailable'],
   ])('%s -> %s', (_label, error, result) => {
     expect(telegramLinkResultFor(error)).toBe(result)
+  })
+
+  it("everything else is the sign-in's own wording (loginNoticeFor)", () => {
+    for (const error of [
+      new ApiResponseError(400, 'x', 'login_expired'),
+      new ApiResponseError(400, 'x', 'login_foreign'),
+      new ApiResponseError(403, 'x', 'account_deactivated'),
+      new ApiNetworkError(),
+    ]) {
+      expect(telegramLinkResultFor(error)).toBe(loginNoticeFor(error))
+    }
   })
 })

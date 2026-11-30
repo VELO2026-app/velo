@@ -138,6 +138,25 @@ describe('TelegramLoginView', () => {
     expect(button(w).text()).toBe('Открываем Telegram…')
   })
 
+  it('Back from Telegram restores the page from the browser cache: the button is pressable again', async () => {
+    vi.mocked(api.post).mockImplementation(() => new Promise(() => {})) // navigating away
+    const w = mount(TelegramLoginView)
+    await button(w).trigger('click')
+    await flushPromises()
+    expect(button(w).attributes('disabled')).toBeDefined()
+
+    // An ordinary pageshow is no return: the page is still on its way out.
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }))
+    await flushPromises()
+    expect(button(w).attributes('disabled')).toBeDefined()
+
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    await flushPromises()
+    expect(button(w).attributes('disabled')).toBeUndefined()
+    expect(button(w).text()).toBe('Войти через Telegram')
+    w.unmount()
+  })
+
   it('the sign-in carries the address the person was on', async () => {
     loginDestination.value = '/admin'
     vi.mocked(api.post).mockResolvedValue({ url: 'https://oauth.telegram.org/auth', state: 'S9' })

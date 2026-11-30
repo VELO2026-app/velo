@@ -94,6 +94,8 @@ export const loginNotice = ref<LoginNotice | null>(null)
  *   taken           -- that Telegram is another account's (409 telegram_taken;
  *                      nothing is said about whose);
  *   already_linked  -- the account has a Telegram already (409 telegram_set);
+ *   closed          -- the instance option login_email went off while the
+ *                      person was at Telegram (the door answers 404 not_found);
  *   deactivated / rate_limited / unavailable / network -- as for a sign-in.
  */
 export type TelegramLinkResult =
@@ -104,6 +106,7 @@ export type TelegramLinkResult =
   | 'telegram_failed'
   | 'taken'
   | 'already_linked'
+  | 'closed'
   | 'deactivated'
   | 'rate_limited'
   | 'unavailable'
@@ -162,8 +165,11 @@ export function loginNoticeFor(error: unknown): LoginNotice {
 
 /** Word an error of POST /users/me/telegram/complete as a TelegramLinkResult. */
 export function telegramLinkResultFor(error: unknown): TelegramLinkResult {
-  if (error instanceof ApiResponseError && error.status === 409) {
-    return error.code === 'telegram_taken' ? 'taken' : 'already_linked'
+  if (error instanceof ApiResponseError) {
+    if (error.status === 409) return error.code === 'telegram_taken' ? 'taken' : 'already_linked'
+    // The option's own door (core/options.py): 404 not_found. The sign-in has
+    // no such outcome -- its endpoints are always open.
+    if (error.status === 404 && error.code === 'not_found') return 'closed'
   }
   return loginNoticeFor(error)
 }
@@ -190,6 +196,9 @@ export function beginLogout(): void {
 // module on demand, is what keeps auth -> useAuth -> auth out of the graph.
 onSessionEnd((reason) => {
   if (reason === 'logout' && platform.name === 'telegram') beginLogout()
+  // A link's outcome belongs to the account that began it: it does not wait
+  // for the screen across a session that ended (the link's own 401, a logout).
+  telegramLinkResult.value = null
   // Outside Telegram the login screen comes up over the page a DROPPED
   // session ended on (expired, revoked): the next sign-in lands there. Not
   // after a logout -- the next sign-in may be another account, and the page
@@ -438,13 +447,31 @@ async function initStandalone(authStore: ReturnType<typeof useAuthStore>): Promi
 }
 
 /**
+ * What a return from Telegram says before any request is made, for the
+ * sign-in and for a link alike: the problem the person is told about, or the
+ * three things the backend door takes. Refused WITHOUT a request: an error
+ * from Telegram (the person declined), a return without code and state, and a
+ * return this browser holds no mark for (another browser's link) or holds one
+ * for another state (platform/browser-login.ts, WHY THE MARK).
+ */
+function checkReturn(
+  back: LoginReturn,
+  started: LoginMark | null,
+):
+  | { problem: 'cancelled' | 'telegram_failed' | 'foreign' }
+  | { code: string; state: string; mark: string } {
+  if (back.error) return { problem: 'cancelled' }
+  if (!back.code || !back.state) return { problem: 'telegram_failed' }
+  if (!started || started.state !== back.state) return { problem: 'foreign' }
+  return { code: back.code, state: back.state, mark: started.mark }
+}
+
+/**
  * The return from Telegram, if this page is one. The address is wiped and
  * the mark taken FIRST, whatever happens next: a reload must not replay the
  * same state, and a mark serves one return only.
  *
- * Refused WITHOUT a request: an error from Telegram, a return without code
- * and state, and a return this browser holds no mark for (another browser's
- * link -- platform/browser-login.ts, WHY THE MARK).
+ * What is refused WITHOUT a request is checkReturn's call.
  */
 async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): Promise<boolean> {
   const back = takeLoginReturn()
@@ -459,21 +486,14 @@ async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): P
     return false
   }
 
-  if (back.error) {
-    loginNotice.value = 'cancelled'
-    return false
-  }
-  if (!back.code || !back.state) {
-    loginNotice.value = 'telegram_failed'
-    return false
-  }
-  if (!started || started.state !== back.state) {
-    loginNotice.value = 'foreign'
+  const checked = checkReturn(back, started)
+  if ('problem' in checked) {
+    loginNotice.value = checked.problem
     return false
   }
 
   try {
-    const granted = await authStore.completeBrowserLogin(back.code, back.state, started.mark)
+    const granted = await authStore.completeBrowserLogin(checked.code, checked.state, checked.mark)
     botAccessHint.value = !granted
     return true
   } catch (error) {
@@ -484,29 +504,20 @@ async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): P
 
 /**
  * Finish the link a return began (FE-281), once the saved session is back:
- * the outcome lands in telegramLinkResult for the security screen. Refused
- * WITHOUT a request: an error from Telegram, a return without code and
- * state, and a return whose state is not the one this browser started.
+ * the outcome lands in telegramLinkResult for the security screen (a return
+ * checkReturn refuses makes no request).
  */
 async function finishLink(authStore: ReturnType<typeof useAuthStore>): Promise<void> {
   const link = pendingLink
   pendingLink = null
   if (!link) return
-  const { back, started } = link
-  if (back.error) {
-    telegramLinkResult.value = 'cancelled'
-    return
-  }
-  if (!back.code || !back.state) {
-    telegramLinkResult.value = 'telegram_failed'
-    return
-  }
-  if (started.state !== back.state) {
-    telegramLinkResult.value = 'foreign'
+  const checked = checkReturn(link.back, link.started)
+  if ('problem' in checked) {
+    telegramLinkResult.value = checked.problem
     return
   }
   try {
-    await authStore.completeTelegramLink(back.code, back.state, started.mark)
+    await authStore.completeTelegramLink(checked.code, checked.state, checked.mark)
     telegramLinkResult.value = 'linked'
   } catch (error) {
     telegramLinkResult.value = telegramLinkResultFor(error)

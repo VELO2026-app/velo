@@ -659,6 +659,7 @@
           "title": "Telegram",
           "linked": "Telegram is linked to the account.",
           "none": "Telegram is not linked. Link it to log in to the app with Telegram.",
+          "inBrowser": "You can link Telegram in a browser: open the app in a browser and log in with your email and password.",
           "link": "Link Telegram",
           "opening": "Opening Telegram…",
           "unlink": "Unlink Telegram",

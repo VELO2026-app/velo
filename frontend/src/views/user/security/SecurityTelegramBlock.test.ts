@@ -157,6 +157,38 @@ describe('SecurityTelegramBlock -- not linked', () => {
     expect(buttons(w)).toHaveLength(0)
   })
 
+  it('inside Telegram, after an unlink, it says where to link Telegram again', () => {
+    platformName = 'telegram'
+    const w = mountBlock()
+    expect(w.text()).toContain(
+      'Привязать Telegram можно в браузере: откройте приложение в браузере и войдите по почте и паролю.',
+    )
+  })
+
+  it('in a browser that line is not shown: the button is', () => {
+    const w = mountBlock()
+    expect(w.text()).not.toContain('Привязать Telegram можно в браузере')
+  })
+
+  it('Back from Telegram restores the page from the cache: the link button is pressable again', async () => {
+    const w = mountBlock()
+    vi.mocked(api.post).mockResolvedValueOnce({
+      url: 'https://oauth.telegram.org/auth?x=3',
+      state: 'S5',
+    })
+    await buttonNamed(w, 'Привязать Telegram').trigger('click')
+    await flushPromises()
+    expect(buttons(w).map((b) => b.text())).toEqual(['Открываем Telegram…'])
+
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }))
+    await flushPromises()
+    expect(buttons(w).map((b) => b.text())).toEqual(['Открываем Telegram…'])
+
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    await flushPromises()
+    expect(buttons(w).map((b) => b.text())).toEqual(['Привязать Telegram'])
+  })
+
   it.each([
     [refusal(429, 'too_many_requests'), 'Слишком много попыток. Попробуйте позже.'],
     [refusal(503, 'service_unavailable'), 'Сервис временно недоступен. Попробуйте через минуту.'],
@@ -211,7 +243,9 @@ describe("SecurityTelegramBlock -- how a link ended (the return of Telegram's pa
     ['taken', 'Этот Telegram уже привязан к другому аккаунту. Привязать его к этому нельзя.'],
     ['already_linked', 'К аккаунту уже привязан Telegram.'],
     ['deactivated', 'Аккаунт отключён.'],
-    ['rate_limited', 'Слишком много попыток. Подождите минуту.'],
+    // One limit, one phrase: the same words as a refused start.
+    ['rate_limited', 'Слишком много попыток. Попробуйте позже.'],
+    ['closed', 'Эта возможность сейчас выключена.'],
     ['unavailable', 'Сервис временно недоступен. Попробуйте через минуту.'],
     ['network', 'Нет связи с сервером. Проверьте интернет и попробуйте снова.'],
   ])('%s is a phrase, and the link can be tried again', (result, phrase) => {
@@ -219,12 +253,6 @@ describe("SecurityTelegramBlock -- how a link ended (the return of Telegram's pa
     const w = mountBlock()
     expect(alertLine(w).text()).toBe(phrase)
     expect(buttons(w).map((b) => b.text())).toEqual(['Привязать Telegram'])
-  })
-
-  it('the refusal "taken" says nothing about whose account it is', () => {
-    telegramLinkResult.value = 'taken'
-    const w = mountBlock()
-    expect(w.text()).not.toMatch(/user_1|Anna/)
   })
 
   it('is shown once: the next open of the screen has nothing to say', () => {

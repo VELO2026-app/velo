@@ -59,6 +59,7 @@ import { computed, defineAsyncComponent, ref } from 'vue'
 import { VeloLogo } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { isOptionEnabled } from '@/platform/instance'
+import { usePageRestored } from '@/composables/usePageRestored'
 import {
   loginDestination,
   loginNotice,
@@ -141,6 +142,12 @@ function onResetDone(address: string): void {
   way.value = 'email'
 }
 const notice = computed(() => (loginNotice.value ? PHRASES[loginNotice.value] : null))
+
+// The browser's Back from Telegram may restore this page from its cache with
+// the button still waiting for a page that did not go (usePageRestored).
+usePageRestored(() => {
+  starting.value = false
+})
 
 async function onLogin(): Promise<void> {
   loginNotice.value = null

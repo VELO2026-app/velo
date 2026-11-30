@@ -154,15 +154,19 @@ export function securityNoticePhrase(notice: SecurityNotice, error: unknown = nu
 
 /**
  * The phrase for how linking Telegram ended (the return of Telegram's page,
- * composables/useAuth.ts). The shared outcomes -- the account switched off,
- * too many attempts, the service down, no network -- are the sign-in's
+ * composables/useAuth.ts). The outcomes a refused start can have too -- a
+ * limit, the option switched off -- say what the start's refusal says; the
+ * account switched off, the service down and no network are the sign-in's
  * phrases (auth.notice.*); `linked` is a status, not a refusal, and has no
  * phrase here.
  */
 export function linkResultPhrase(result: Exclude<TelegramLinkResult, 'linked'>): string {
   switch (result) {
-    case 'deactivated':
     case 'rate_limited':
+    case 'closed':
+      // The words of a refused start (securityNoticePhrase): one limit, one phrase.
+      return securityNoticePhrase(result)
+    case 'deactivated':
     case 'unavailable':
     case 'network':
       return t(`auth.notice.${result}`)
