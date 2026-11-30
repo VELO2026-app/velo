@@ -42,6 +42,12 @@
 # correlation: the product's own opaque reference, stored untouched by
 # comms; reminder_cancel matches it by EQUALITY. comms never reads the
 # letter (title/body/action_data) to find a job.
+# MAILINGS (BE-276): the types a person may unsubscribe from carry one
+# variable more, `unsubscribe_url` -- the app's page of notification
+# settings, which the letter's template links to. Added HERE, for every
+# type of MAILING_TYPES, so no emit site can forget it; the contract
+# (contracts/comms-texts.yaml) lists it for exactly these types. A
+# transactional type -- a code, money, a booking, the account -- has none.
 # =============================================================================
 
 from datetime import datetime
@@ -49,6 +55,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.events.models import OutboxEvent
 from app.core.events.service import (
     EVENT_NOTIFICATION_REQUEST,
@@ -76,6 +83,29 @@ def _envelope_string(name: str, value: str) -> str:
             f"characters, got {value!r}"
         )
     return value
+
+
+# The mailings (BE-276, owner at the gate 2026-11-30): the types a person
+# may switch off and whose letters say how. Every other type a person reads
+# is transactional.
+MAILING_TYPES = frozenset(
+    {
+        "system.announcement",
+        "school.practice_published",
+        "prompt.leave_review",
+        "prompt.leave_feedback",
+        "prompt.rate_support",
+    }
+)
+
+# The settings screen as the frontend's /open/ door names it (FE-287:
+# <app>/open/<startapp value>; the verb is the frontend's).
+UNSUBSCRIBE_PATH = "/open/notification_settings"
+
+
+def unsubscribe_url() -> str:
+    """Where a mailing's "unsubscribe" leads: the notification settings."""
+    return f"{settings.frontend_origin}{UNSUBSCRIBE_PATH}"
 
 
 async def emit_notification(
@@ -121,6 +151,8 @@ async def emit_notification(
     Returns:
         The pending OutboxEvent row.
     """
+    if type in MAILING_TYPES:
+        action_data = {**(action_data or {}), "unsubscribe_url": unsubscribe_url()}
     data: dict[str, Any] = {
         "idempotency_key": _envelope_string(
             "idempotency_key", idempotency_key,

@@ -411,8 +411,15 @@ class TestGuardVerdict:
     def test_title_and_body_are_comms_own(self) -> None:
         """system.announcement's sheets read {title} and {body}: comms
         sets both from the job's own text, never from action_data (its
-        contract record: words: request, no variables)."""
-        assert check({"type": "system.announcement", "action_data": {}}) == []
+        contract record: words: request). Its one variable is the
+        unsubscribe link every mailing carries (BE-276; it had none
+        before, and this checked an empty action_data)."""
+        assert check(
+            {
+                "type": "system.announcement",
+                "action_data": {"unsubscribe_url": "https://app.example/open/x"},
+            }
+        ) == []
 
     def test_a_type_without_sheets_reads_nothing(self) -> None:
         """An llm type has no sheet (comms refuses one) and is not in the

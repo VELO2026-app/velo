@@ -97,16 +97,16 @@ types:
     from_comms: {email: [open_link, button_text]}
   prompt.leave_review:
     words: core
-    variables: [master_name, practice_title]
+    variables: [master_name, practice_title, unsubscribe_url]
     from_comms: {email: [open_link, button_text]}
     emitted: false
   prompt.leave_feedback:
     words: core
-    variables: [practice_title]
+    variables: [practice_title, unsubscribe_url]
     from_comms: {email: [open_link, button_text]}
   prompt.rate_support:
     words: core
-    variables: []
+    variables: [unsubscribe_url]
     from_comms: {email: [open_link, button_text]}
   wallet.topup_confirmed:
     words: core
@@ -142,7 +142,7 @@ types:
     from_comms: {email: [open_link, button_text]}
   system.announcement:
     words: request
-    variables: []
+    variables: [unsubscribe_url]
     from_comms: {email: [open_link, button_text]}
   account.exists:
     words: core
@@ -256,7 +256,7 @@ types:
     from_comms: {email: [open_link, button_text]}
   school.practice_published:
     words: core
-    variables: [actor_name, practice_title, school_name]
+    variables: [actor_name, practice_title, school_name, unsubscribe_url]
     from_comms: {email: [open_link, button_text]}
   practice.master_reminder_1h:
     words: core
