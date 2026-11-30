@@ -11,6 +11,14 @@ arch doc (decision 12 / §2.3): `comms-profile/` at the PRODUCT REPO
 ROOT, next to `backend/` and `frontend/` -- a contract with comms,
 not a part of the backend and not deploy mechanics.
 
+## What velo sends each type: the texts contract
+
+The variables velo puts in each job, per type a person reads, are
+`contracts/comms-texts.yaml` at the repository root (BE-269) -- kept
+OUTSIDE this directory, which comms reads whole. The templates here and
+every brand's `comms/` read only what it allows; the suite holds every job
+velo writes to it (`backend/tests/notification_guard.py`).
+
 ## Delivery: data of the deploy machine
 
 comms v4 takes this directory as data of the deploy machine
