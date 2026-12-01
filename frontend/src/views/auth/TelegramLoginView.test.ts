@@ -156,32 +156,67 @@ describe('TelegramLoginView', () => {
       w.unmount()
     })
 
-    it('the same for the password reset', async () => {
+    it('a sign-up on its details step is kept too, the name focused on the way back', async () => {
+      const w = await openWay(['Войти по почте', 'Регистрация'])
+      await w.find('input[autocomplete="given-name"]').setValue('Anna')
+      await w.find('input[type="email"]').setValue('anna@example.test')
+
+      await go(w, 'Войти по почте')
+      await go(w, 'Регистрация')
+
+      const name = w.find('input[autocomplete="given-name"]')
+      expect((name.element as HTMLInputElement).value).toBe('Anna')
+      expect((w.find('input[type="email"]').element as HTMLInputElement).value).toBe(
+        'anna@example.test',
+      )
+      expect(document.activeElement).toBe(name.element)
+      w.unmount()
+    })
+
+    // Only the sign-up is kept: a reset is always a new one.
+    it('a reset is not kept: its code step is gone on the way back, a new reset starts at the address', async () => {
       vi.mocked(api.post).mockResolvedValue({ attempt: 'att_r', expires_at: 'x' })
       const w = await openWay(['Войти по почте', 'Забыли пароль?'])
       await w.find('input[type="email"]').setValue('anna@example.test')
       await w.find('form').trigger('submit')
       await flushPromises()
+      expect(w.find('[data-testid="email-reset-code"]').exists()).toBe(true)
 
       await go(w, 'Войти по почте')
       await go(w, 'Забыли пароль?')
 
-      expect(w.find('[data-testid="email-reset-code"]').exists()).toBe(true)
-      expect(document.activeElement).toBe(w.find('input[name="one-time-code"]').element)
+      expect(w.find('[data-testid="email-reset-code"]').exists()).toBe(false)
+      expect(w.find('[data-testid="email-reset"]').exists()).toBe(true)
+      expect((w.find('input[type="email"]').element as HTMLInputElement).value).toBe('')
       expect(startsOf(RESET_START)).toHaveLength(1)
       w.unmount()
     })
 
-    it('a reset not yet started is kept too, the address focused on the way back', async () => {
+    // The path the review found: a reset that ended must not come back as
+    // "password changed" when the person asks to reset the password again.
+    it('reset done, the sign-in did not take the new password, «Забыли пароль?» again: the address step, no password', async () => {
+      vi.mocked(api.post).mockResolvedValue({ attempt: 'att_r', expires_at: 'x' })
       const w = await openWay(['Войти по почте', 'Забыли пароль?'])
       await w.find('input[type="email"]').setValue('anna@example.test')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      await w.find('input[name="one-time-code"]').setValue('123456')
+      await w.find('input[type="password"]').setValue('long enough secret')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(w.find('[data-testid="email-reset-done"]').exists()).toBe(true)
 
-      await go(w, 'Войти по почте')
+      await w.find('[data-testid="email-reset-done"] button').trigger('click')
+      await formsLoaded()
+      expect(w.find('[data-testid="email-login"]').exists()).toBe(true)
       await go(w, 'Забыли пароль?')
 
-      const address = w.find('input[type="email"]')
-      expect((address.element as HTMLInputElement).value).toBe('anna@example.test')
-      expect(document.activeElement).toBe(address.element)
+      const open = ['email-reset', 'email-reset-code', 'email-reset-done'].filter((id) =>
+        w.find(`[data-testid="${id}"]`).exists(),
+      )
+      expect(open).toEqual(['email-reset'])
+      expect(w.find('input[type="password"]').exists()).toBe(false)
+      expect(w.find('input[type="email"]').exists()).toBe(true)
       w.unmount()
     })
 

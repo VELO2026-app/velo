@@ -191,7 +191,9 @@ test('a new account signing up by email from an invitation link meets the invita
 })
 
 // FE-289: a started sign-up is kept while the person looks at the email
-// sign-in: a new start would cost one of the four codes an hour.
+// sign-in: a new start would cost one of the four codes an hour. This
+// scenario holds the browser's side only (the form kept in the DOM, the focus,
+// one start); the states and the other ways are in TelegramLoginView.test.ts.
 test('a started sign-up survives a look at the sign-in: the code step is there, no second letter', async ({
   page,
 }) => {

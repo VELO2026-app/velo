@@ -65,6 +65,11 @@ export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
   const sentTo = ref('')
   const code = ref('')
   const codeField = ref<{ focus: () => void } | null>(null)
+
+  /** The function ref of the code field: `<EmailCodeField :ref="setCodeField" />`. */
+  function setCodeField(field: unknown): void {
+    codeField.value = field as { focus: () => void } | null
+  }
   const { left: resendLeft, start: startResendWait } = useResendCooldown()
 
   /** The server's verdict on the password, worded for its field; '' for none. */
@@ -142,12 +147,11 @@ export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
   return {
     pending,
     notice,
-    refusal,
     resent,
     attempt,
     sentTo,
     code,
-    codeField,
+    setCodeField,
     resendLeft,
     serverPasswordError,
     codeError,

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import EmailRegisterForm from '@/views/auth/EmailRegisterForm.vue'
+import { VInput } from '@/components/ui'
 import { loginDestination } from '@/composables/useAuth'
 import { api, ApiResponseError } from '@/api/client'
 
@@ -142,6 +143,26 @@ describe('EmailRegisterForm -- the details', () => {
       'Проверьте почту: письмо ушло на anna@example.test.',
     )
     expect(document.activeElement).toBe(codeField(w).element)
+  })
+
+  // A type=email input drops the spaces of what is typed, so a typed address is
+  // trimmed before the form sees it: the form's own trim is tested with the value
+  // handed in as the field's model, as a paste the browser did not clean would.
+  it('the address is trimmed by the form itself, in the request and in what the code step says', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ attempt: 'att_1', expires_at: 'x' })
+    const w = mountForm()
+    await fillDetails(w)
+    await w.findAllComponents(VInput)[1]?.setValue('  anna@example.test  ')
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(startCalls().map((call) => (call[1] as { address: string }).address)).toEqual([
+      'anna@example.test',
+    ])
+    expect(w.find('[role="status"]').text()).toBe(
+      'Проверьте почту: письмо ушло на anna@example.test.',
+    )
   })
 
   it('a second submit while the start is out sends nothing more', async () => {

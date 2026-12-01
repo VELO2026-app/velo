@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import EmailResetForm from '@/views/auth/EmailResetForm.vue'
+import { VInput } from '@/components/ui'
 import { api, ApiResponseError } from '@/api/client'
 
 vi.mock('@/api/client', async (importOriginal) => {
@@ -121,6 +122,22 @@ describe('EmailResetForm -- the address', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  // A type=email input drops the spaces of what is typed: the form's own trim is
+  // tested with the value handed in as the field's model.
+  it('the address is trimmed by the form itself, in the request and in what the code step says', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ attempt: 'att_1', expires_at: 'x' })
+    const w = mountForm()
+    await w.findAllComponents(VInput)[0]?.setValue(`  ${ADDRESS}  `)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledWith(START, { address: ADDRESS })
+    expect(w.find('[role="status"]').text()).toBe(
+      `Если на ${ADDRESS} есть аккаунт, мы отправили туда код.`,
+    )
+  })
+
   it('a malformed address lands under the field', async () => {
     vi.mocked(api.post).mockRejectedValue(new ApiResponseError(422, 'x', 'address_invalid'))
     const w = mountForm()
@@ -220,22 +237,6 @@ describe('EmailResetForm -- the code and the new password', () => {
     await flushPromises()
 
     expect(calls(COMPLETE)).toHaveLength(0)
-  })
-
-  it('once the password is saved, nothing of the flow is kept: not the password, the code, the handle', async () => {
-    const w = mountForm()
-    await reachCode(w)
-    vi.mocked(api.post).mockResolvedValueOnce(undefined)
-    await fillCode(w)
-
-    await w.find('form').trigger('submit')
-    await flushPromises()
-
-    expect(w.find('[data-testid="email-reset-done"]').exists()).toBe(true)
-    const kept = w.vm as unknown as { password: string; code: string; attempt: string }
-    expect(kept.password).toBe('')
-    expect(kept.code).toBe('')
-    expect(kept.attempt).toBe('')
   })
 
   it('a refused password lands under it, and the code is not spent', async () => {

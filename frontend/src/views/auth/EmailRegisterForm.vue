@@ -86,7 +86,7 @@
       {{ t('auth.email.codeSent', { address: sentTo }) }}
     </EmailFormNote>
     <EmailCodeField
-      ref="codeField"
+      :ref="setCodeField"
       v-model="code"
       enterkeyhint="go"
       :error="codeError"
@@ -146,7 +146,7 @@ const {
   attempt,
   sentTo,
   code,
-  codeField,
+  setCodeField,
   resendLeft,
   serverPasswordError,
   codeError,
@@ -166,7 +166,10 @@ const detailsReady = computed(
 onMounted(() => firstField.value?.focus())
 // Back from another way in (the login screen keeps a started sign-up, FE-289):
 // the focus goes where the person left off.
-onActivated(() => (step.value === 'code' ? codeField : firstField).value?.focus())
+onActivated(() => {
+  if (step.value === 'code') void focusCode()
+  else firstField.value?.focus()
+})
 
 function details(timezone: string | null): EmailRegisterStartRequest {
   return {

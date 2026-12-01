@@ -71,7 +71,7 @@
     </EmailFormNote>
     <input type="email" name="username" autocomplete="username" :value="sentTo" readonly hidden />
     <EmailCodeField
-      ref="codeField"
+      :ref="setCodeField"
       v-model="code"
       enterkeyhint="next"
       :error="codeError"
@@ -108,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
@@ -139,7 +139,7 @@ const {
   attempt,
   sentTo,
   code,
-  codeField,
+  setCodeField,
   resendLeft,
   serverPasswordError,
   codeError,
@@ -156,13 +156,6 @@ const codeReady = computed(
 )
 
 onMounted(() => addressField.value?.focus())
-// Back from another way in (the login screen keeps a started reset, FE-289):
-// the focus goes where the person left off.
-onActivated(() => {
-  if (step.value === 'address') addressField.value?.focus()
-  else if (step.value === 'code') codeField.value?.focus()
-  else doneButton.value?.$el.focus()
-})
 
 /** Ask for a code; a new one starts a new flow (the old one is over). */
 async function begin(): Promise<StartedFlow> {
