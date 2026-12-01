@@ -592,6 +592,39 @@ describe('ConsoleMasterDetailView: the summary', () => {
   })
 })
 
+describe('ConsoleMasterDetailView: the account of the master (FE-284)', () => {
+  const stat = (label: string) =>
+    Array.from(root?.querySelectorAll('.master-summary__stat') ?? [])
+      .find((el) => el.querySelector('dt')?.textContent?.trim() === label)
+      ?.querySelector('dd')
+      ?.textContent?.trim()
+
+  it('names the account address apart from the contact email of the profile card', async () => {
+    serve(master({ email: 'card@example.com', account_email: 'login@example.com' }))
+    await mount()
+
+    expect(stat('Почта')).toBe('card@example.com')
+    expect(stat('Почта аккаунта')).toBe('login@example.com')
+    expect(stat('Telegram ID')).toBe('1')
+  })
+
+  it('has no Telegram row for an account without Telegram, and tells it by the address', async () => {
+    serve(master({ telegram_id: null, account_email: 'login@example.com' }))
+    await mount()
+
+    expect(stat('Почта аккаунта')).toBe('login@example.com')
+    expect(stat('Telegram ID')).toBeUndefined()
+  })
+
+  it('has no account address row for an account without an address', async () => {
+    serve(master({ telegram_id: 7, account_email: null }))
+    await mount()
+
+    expect(stat('Telegram ID')).toBe('7')
+    expect(stat('Почта аккаунта')).toBeUndefined()
+  })
+})
+
 describe('ConsoleMasterDetailView: the way back', () => {
   function backButton(): HTMLButtonElement {
     const found = Array.from(root?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(

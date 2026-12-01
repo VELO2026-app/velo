@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { setLocale } from '@/locales'
 import {
   DASH,
+  accountLines,
   countText,
   methodChips,
   masterStatusLabel,
@@ -19,6 +20,24 @@ describe('countText and payoutText', () => {
     expect(countText(undefined)).toBe(DASH)
     expect(payoutText(2500)).toContain('25')
     expect(payoutText(null)).toBe(DASH)
+  })
+})
+
+describe('accountLines', () => {
+  it('names the confirmed address, then the Telegram id, whichever the account has', () => {
+    expect(accountLines(501, 'ksenia@example.com')).toEqual(['ksenia@example.com', 'ID: 501'])
+    expect(accountLines(null, 'ksenia@example.com')).toEqual(['ksenia@example.com'])
+    expect(accountLines(501, null)).toEqual(['ID: 501'])
+  })
+
+  it('has no line for an account without either, and no empty one for a blank address', () => {
+    expect(accountLines(null, null)).toEqual([])
+    expect(accountLines(undefined, undefined)).toEqual([])
+    expect(accountLines(null, '')).toEqual([])
+  })
+
+  it('keeps a Telegram id of zero as an id', () => {
+    expect(accountLines(0, null)).toEqual(['ID: 0'])
   })
 })
 
