@@ -82,37 +82,39 @@ import { errorMessage } from '@/api/errorMessages'
 import {
   updateNotificationPrefs,
   type NotificationChannel,
-  type NotificationChannels,
+  type NotificationChannelSwitches,
 } from '@/api/notifications'
 
 const props = defineProps<{
   /**
    * The `channels` of the last GET /notifications/prefs answer: only the
-   * channels the person has an address on. A new object (a re-read) replaces
-   * what the block shows.
+   * channels the person has an address on; absent while nothing was read (or
+   * comms sent none). A new object (a re-read) replaces what the block shows.
    */
-  channels: NotificationChannels
+  channels?: NotificationChannelSwitches | undefined
 }>()
 
-/** The channels the block can draw, in display order. */
-const CHANNELS: readonly NotificationChannel[] = ['email', 'telegram']
-
-/** What each switch is called and what it says under its name. */
-function describe(name: NotificationChannel): { label: string; hint: string } {
-  return name === 'email'
-    ? {
-        label: t('user.screens.notifications.channels.email'),
-        hint: t('user.screens.notifications.channels.emailHint'),
-      }
-    : {
-        label: t('user.screens.notifications.channels.telegram'),
-        hint: t('user.screens.notifications.channels.telegramHint'),
-      }
+/**
+ * What each switch is called and what it says under its name. One entry per
+ * channel the API names: a new channel is a type error here until it has words.
+ */
+const COPY: Record<NotificationChannel, () => { label: string; hint: string }> = {
+  email: () => ({
+    label: t('user.screens.notifications.channels.email'),
+    hint: t('user.screens.notifications.channels.emailHint'),
+  }),
+  telegram: () => ({
+    label: t('user.screens.notifications.channels.telegram'),
+    hint: t('user.screens.notifications.channels.telegramHint'),
+  }),
 }
+
+/** The channels the block can draw, in display order (the order of COPY). */
+const CHANNELS = Object.keys(COPY) as NotificationChannel[]
 
 // What the switches show: the server's answer, with the press that is being
 // saved applied on top of it (and taken back if the save is refused).
-const enabled = reactive<NotificationChannels>({})
+const enabled = reactive<NotificationChannelSwitches>({})
 watch(
   () => props.channels,
   (next) => {
@@ -127,7 +129,7 @@ const saving = ref<NotificationChannel | null>(null)
 const notice = ref('')
 
 const shown = computed(() =>
-  CHANNELS.filter((name) => name in enabled).map((name) => ({ name, ...describe(name) })),
+  CHANNELS.filter((name) => name in enabled).map((name) => ({ name, ...COPY[name]() })),
 )
 /**
  * Every outside channel the person has is off: only the bell is left. Read only

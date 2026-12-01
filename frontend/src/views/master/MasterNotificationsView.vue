@@ -66,8 +66,8 @@
         </div>
       </section>
 
-      <!-- FE-286: only after a read that named the channels; a failed read draws none. -->
-      <NotificationChannels v-if="channels" :channels="channels" />
+      <!-- FE-286: the block draws nothing until a read named channels; a failed read names none. -->
+      <NotificationChannels :channels="channels" />
 
       <!-- Delivery schedule -->
       <section class="mn-section">
@@ -131,7 +131,7 @@ import NotificationChannels from '@/components/shared/NotificationChannels.vue'
 import {
   getNotificationPrefs,
   updateNotificationPrefs,
-  type NotificationChannels as ChannelSwitches,
+  type NotificationChannelSwitches,
 } from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/api/errorMessages'
@@ -236,10 +236,10 @@ const toggles = reactive<Record<ToggleKey, boolean>>({
 })
 
 // --- Outside channels (FE-286, BE-276) ---------------------------------------
-// The channels the person has an address on, from the read. Null until a read
+// The channels the person has an address on, from the read. Unset until a read
 // answered: unlike the toggles above, a switch for an address is never drawn
 // from a default -- a failed read leaves the block out.
-const channels = ref<ChannelSwitches | null>(null)
+const channels = ref<NotificationChannelSwitches>()
 
 // --- Delivery schedule -----------------------------------------------------
 // FE-76: ALL SEVEN days on by default. Since comms 2.0.0 an unticked day is
@@ -284,7 +284,7 @@ async function loadPrefs(): Promise<void> {
         toggles[key as ToggleKey] = enabled
       }
     }
-    channels.value = prefs.channels ?? {}
+    channels.value = prefs.channels
     if (prefs.schedule) {
       schedule.from = prefs.schedule.from
       schedule.to = prefs.schedule.to

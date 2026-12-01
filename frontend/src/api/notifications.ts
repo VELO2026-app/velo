@@ -90,7 +90,7 @@ export function markAllNotificationsRead(): Promise<NotificationUnread> {
 export type NotificationChannel = 'telegram' | 'email'
 
 /** The switches of the outside channels; a channel the person has no address on is absent. */
-export type NotificationChannels = Partial<Record<NotificationChannel, boolean>>
+export type NotificationChannelSwitches = Partial<Record<NotificationChannel, boolean>>
 
 /** Category keys the VELO profile declares (comms-profile/types.yaml).
  *  The facade emits one boolean per declared category; unknown future
@@ -100,7 +100,7 @@ export interface NotificationPrefsResponse {
   /** BE-276: only the outside channels the person has an address on (Telegram with a
    *  Telegram account, email with a confirmed address). A channel that is not here
    *  has no switch. The key is absent while comms does not send it. */
-  channels?: NotificationChannels
+  channels?: NotificationChannelSwitches
   schedule: { from: string; to: string; days: string[] } | null
   timezone: string | null
 }
@@ -109,7 +109,7 @@ export interface NotificationPrefsResponse {
 export interface NotificationPrefsUpdate {
   categories?: Record<string, boolean>
   /** Only the channels named change. A channel with no address of the person is a 422 `channel_unavailable`. */
-  channels?: NotificationChannels
+  channels?: NotificationChannelSwitches
   schedule?: { from: string; to: string; days: string[] } | null
 }
 

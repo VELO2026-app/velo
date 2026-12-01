@@ -16,7 +16,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import NotificationChannels from './NotificationChannels.vue'
 import { ApiNetworkError, ApiResponseError } from '@/api/client'
 import * as notificationsApi from '@/api/notifications'
-import type { NotificationChannels as ChannelSwitches } from '@/api/notifications'
+import type { NotificationChannelSwitches } from '@/api/notifications'
 
 vi.mock('@/api/notifications')
 
@@ -35,7 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function mountBlock(channels: ChannelSwitches): VueWrapper {
+function mountBlock(channels?: NotificationChannelSwitches): VueWrapper {
   wrapper = mount(NotificationChannels, { props: { channels }, attachTo: document.body })
   return wrapper
 }
@@ -62,6 +62,16 @@ describe('NotificationChannels -- which switches there are', () => {
     const w = mountBlock({})
     expect(w.find('[data-testid="notification-channels"]').exists()).toBe(false)
     expect(w.text()).toBe('')
+  })
+
+  it('draws nothing before a read has answered, and the channels a later read brings', async () => {
+    const w = mountBlock()
+    expect(w.find('[data-testid="notification-channels"]').exists()).toBe(false)
+
+    await w.setProps({ channels: { telegram: true } })
+
+    expect(switches(w)).toHaveLength(1)
+    expect(isOn(w, 'telegram')).toBe(true)
   })
 
   it('draws a switch for each channel the read named, email first, with its state', () => {

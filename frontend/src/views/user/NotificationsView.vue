@@ -111,7 +111,7 @@ import NotificationChannels from '@/components/shared/NotificationChannels.vue'
 import {
   getNotificationPrefs,
   updateNotificationPrefs,
-  type NotificationChannels as ChannelSwitches,
+  type NotificationChannelSwitches,
 } from '@/api/notifications'
 
 const router = useRouter()
@@ -160,7 +160,7 @@ const SECTION_TITLE = t('user.screens.notifications.whatToSend')
 const categories = reactive<Record<string, boolean>>({})
 // The outside channels the person has an address on (FE-286); the block that
 // draws them is drawn only with the rest, after the first read.
-const channels = ref<ChannelSwitches>({})
+const channels = ref<NotificationChannelSwitches>()
 /**
  * Where the first read stands: no rows are drawn until it answers (see the
  * template), and a failed one is retried through `loadPrefs`.
@@ -194,7 +194,7 @@ async function loadPrefs(): Promise<void> {
         categories[row.key] = enabled
       }
     }
-    channels.value = prefs.channels ?? {}
+    channels.value = prefs.channels
     loadStatus.value = 'ready'
   } catch (error) {
     // comms down (502/504) or this recipient not synced yet (404). No row is
