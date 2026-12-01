@@ -98,6 +98,7 @@
               t('user.screens.security.sessions.closeAria', {
                 device: deviceLabel(session.client),
                 at: formatDate(session.last_seen_at, timezone),
+                since: formatDate(session.created_at, timezone),
               })
             "
             :loading="closing === session.id"

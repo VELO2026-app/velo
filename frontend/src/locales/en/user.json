@@ -704,7 +704,7 @@
           "lastSeen": "Last active: {at}",
           "signedIn": "Logged in: {at}",
           "close": "Log out",
-          "closeAria": "Log out on {device}, last active {at}",
+          "closeAria": "Log out on {device}, last active {at}, logged in {since}",
           "closeOthers": "Log out everywhere except this device",
           "closeOthersTitle": "Log out on your other devices?",
           "closeOthersMessage": "You will be logged out everywhere except this device. To log in there again, you will need Telegram or your email and password.",

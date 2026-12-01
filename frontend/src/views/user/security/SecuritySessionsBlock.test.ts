@@ -164,14 +164,25 @@ describe('SecuritySessionsBlock -- the list', () => {
 
     expect(rowAt(w, 1).find('[data-testid="session-current"]').exists()).toBe(false)
     expect(closeButtons(w)).toHaveLength(1)
-    // The last activity is in the name (09:15 Berlin), so that two rows of one device differ.
+    // The last activity (09:15 Berlin) and the login (11:00 the day before) are in the
+    // name, so that two rows of one device differ.
     expect(closeButtonAt(w, 0).attributes('aria-label')).toMatch(
-      /^Выйти на устройстве: Telegram · iOS, последняя активность 30 ноября\D+09:15$/,
+      /^Выйти на устройстве: Telegram · iOS, последняя активность 30 ноября\D+09:15, вход 29 ноября\D+11:00$/,
     )
   })
 
   it('tells the close buttons of two sessions of one device apart by name', async () => {
     const other: SessionItem = { ...PHONE, id: 'phone-2', last_seen_at: '2026-11-28T18:40:00Z' }
+    vi.mocked(sessionsApi.listSessions).mockResolvedValue([HERE, PHONE, other])
+    const w = await mountBlock()
+
+    const names = closeButtons(w).map((b) => b.attributes('aria-label'))
+    expect(names).toHaveLength(2)
+    expect(new Set(names).size).toBe(2)
+  })
+
+  it('tells them apart by the login when the last activity falls in the same minute', async () => {
+    const other: SessionItem = { ...PHONE, id: 'phone-2', created_at: '2026-11-28T08:00:00Z' }
     vi.mocked(sessionsApi.listSessions).mockResolvedValue([HERE, PHONE, other])
     const w = await mountBlock()
 
