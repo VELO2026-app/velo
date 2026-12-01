@@ -561,7 +561,6 @@
         "revokeText": "The master becomes a regular user again and their schools freeze. Data is kept; access can be restored with \"Make a master\".",
         "email": "Email",
         "accountEmail": "Account email",
-        "telegramId": "Telegram ID",
         "removeCertificate": "Remove certificate: {name}",
         "quoted": "“{label}”"
       },

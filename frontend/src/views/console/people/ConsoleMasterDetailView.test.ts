@@ -605,22 +605,20 @@ describe('ConsoleMasterDetailView: the account of the master (FE-284)', () => {
 
     expect(stat('Почта')).toBe('card@example.com')
     expect(stat('Почта аккаунта')).toBe('login@example.com')
-    expect(stat('Telegram ID')).toBe('1')
   })
 
-  it('has no Telegram row for an account without Telegram, and tells it by the address', async () => {
+  it('tells an account without Telegram by its address', async () => {
     serve(master({ telegram_id: null, account_email: 'login@example.com' }))
     await mount()
 
     expect(stat('Почта аккаунта')).toBe('login@example.com')
-    expect(stat('Telegram ID')).toBeUndefined()
   })
 
   it('has no account address row for an account without an address', async () => {
-    serve(master({ telegram_id: 7, account_email: null }))
+    serve(master({ account_email: null }))
     await mount()
 
-    expect(stat('Telegram ID')).toBe('7')
+    expect(stat('Почта')).toBe('anna@example.com')
     expect(stat('Почта аккаунта')).toBeUndefined()
   })
 })

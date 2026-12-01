@@ -5,9 +5,9 @@
   /admin/masters/:id): the master's card of the console.
 
     left   -- who the master is: avatar, name, the contact email of the profile,
-              the account's own confirmed address and Telegram id (each only
-              when the account has it), directions and the counters the list
-              carries (schools, practices, students, payout);
+              the account's own confirmed address (only when it has one),
+              directions and the counters the list carries (schools,
+              practices, students, payout);
     right  -- the verdict card while the application is pending (approve /
               reject with a reason), the profile as editable rows, and for a
               verified master the rights and the revoke card.
@@ -178,8 +178,7 @@ const chips = computed(() => (master.value ? methodChips(master.value) : []))
 // The summary: how to reach the master, which account it is, then the counters
 // the list carries. `email` is the address of the master's profile card; the
 // account's own confirmed address (`account_email`) is another fact and has its
-// own row. A row of the account (address, Telegram id) is there only when the
-// account has it: an account without Telegram has no empty Telegram row.
+// own row, there only when the account has one.
 const stats = computed(() => {
   const m = master.value
   if (!m) return []
@@ -192,15 +191,6 @@ const stats = computed(() => {
             key: 'accountEmail',
             label: t('console.masters.detail.accountEmail'),
             value: m.account_email,
-          },
-        ]
-      : []),
-    ...(m.telegram_id !== null && m.telegram_id !== undefined
-      ? [
-          {
-            key: 'telegramId',
-            label: t('console.masters.detail.telegramId'),
-            value: String(m.telegram_id),
           },
         ]
       : []),
