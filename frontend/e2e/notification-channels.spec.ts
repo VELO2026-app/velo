@@ -9,7 +9,7 @@
  * Mini App opens the same screen from the profile).
  */
 import { expect, test } from './support/test'
-import { mockApi, type MockApi } from './support/api'
+import { mockApi, type MockApi, type MockHandler } from './support/api'
 import { makeUser, mockSignedIn, seedSession, stubTelegram } from './support/fixtures'
 
 const PREFS = '/api/v1/notifications/prefs'
@@ -37,10 +37,11 @@ function prefsAnswer(channels?: Record<string, boolean>): Record<string, unknown
 function mockPrefs(api: MockApi, start: Record<string, boolean>): void {
   const channels = { ...start }
   api.on('GET', PREFS, () => ({ body: prefsAnswer(channels) }))
-  api.on('PUT', PREFS, ({ body }) => {
+  const write: MockHandler = ({ body }) => {
     Object.assign(channels, (body as { channels?: Record<string, boolean> }).channels)
     return { body: prefsAnswer(channels) }
-  })
+  }
+  api.on('PUT', PREFS, write)
 }
 
 test('browser tab: switches email off, then Telegram, and is told only the bell is left', async ({
