@@ -18,6 +18,7 @@ import {
   ApiResponseError,
   ApiTimeoutError,
   isGoneError,
+  parseRetryAfter,
   resetClientState,
   setAuthToken,
   setOnUnauthorized,
@@ -86,6 +87,62 @@ describe('request() request id suffix (W29-trimmed)', () => {
   })
 })
 
+// FE-282: the email doors (BE-271) put more into a refusal -- the wait of a
+// 429 in Retry-After, the tries left after a wrong code in the body.
+describe('a refusal carries its wait and its extra fields (FE-282)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reads Retry-After in seconds off a 429', async () => {
+    stubFetch(
+      429,
+      { error: 'too_many_requests', message: 'Too many attempts.' },
+      { 'Retry-After': '120' },
+    )
+    const err = await captureError()
+    expect(err.status).toBe(429)
+    expect(err.retryAfterSeconds).toBe(120)
+  })
+
+  it('no Retry-After (or one this origin may not read) is no wait', async () => {
+    stubFetch(429, { error: 'too_many_requests', message: 'Too many attempts.' })
+    expect((await captureError()).retryAfterSeconds).toBeNull()
+  })
+
+  it('keeps the body fields beside error and message', async () => {
+    stubFetch(422, { error: 'code_wrong', message: 'The code is not right.', attempts_left: 3 })
+    const err = await captureError()
+    expect(err.code).toBe('code_wrong')
+    expect(err.extra).toEqual({ attempts_left: 3 })
+  })
+
+  it('a plain refusal has no extra fields', async () => {
+    stubFetch(400, { error: 'bad_request', message: 'Insufficient balance' })
+    expect((await captureError()).extra).toEqual({})
+  })
+})
+
+describe('parseRetryAfter', () => {
+  const NOW = Date.parse('2026-11-30T12:00:00Z')
+
+  it.each([
+    ['90', 90],
+    [' 5 ', 5],
+    ['0', null],
+    ['-3', null],
+    ['soon', null],
+    ['Mon, 30 Nov 2026 12:02:00 GMT', 120],
+    ['Mon, 30 Nov 2026 11:59:00 GMT', null],
+  ])('%j -> %s', (value, seconds) => {
+    expect(parseRetryAfter(value, NOW)).toBe(seconds)
+  })
+
+  it('no header is no wait', () => {
+    expect(parseRetryAfter(null, NOW)).toBeNull()
+  })
+})
+
 describe('isGoneError (FE-242)', () => {
   it('404 and 403 mean gone; any other failure is retryable', () => {
     expect(isGoneError(new ApiResponseError(404, 'x'))).toBe(true)
@@ -138,10 +195,10 @@ describe('GET in-flight dedupe', () => {
     const first = api.get('/x')
     await api.patch('/x', {})
     const second = api.get('/x')
-    pending[0]!() // GET#1 settles while GET#2 is in flight
+    pending[0]?.() // GET#1 settles while GET#2 is in flight
     await first
     const third = api.get('/x') // must join GET#2, not open a new request
-    pending[1]!()
+    pending[1]?.()
     await Promise.all([second, third])
     expect(fetchMock).toHaveBeenCalledTimes(3) // GET, PATCH, one shared GET
   })

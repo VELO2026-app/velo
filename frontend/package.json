@@ -1,6 +1,5 @@
 {
   "name": "velo-frontend",
-  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -70,7 +69,7 @@
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
     "postcss-html": "^2.0.0",
-    "prettier": "^3.5.0",
+    "prettier": "^3.10.1",
     "stylelint": "^18.0.0",
     "stylelint-config-html": "2.0.0",
     "stylelint-config-recommended": "18.0.0",

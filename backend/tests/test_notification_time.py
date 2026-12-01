@@ -174,7 +174,8 @@ async def test_the_master_reads_the_practice_zone_and_the_student_their_own(
 
     (booked,) = await _payloads("booking.confirmed", student_id)
     assert booked["action_data"]["scheduled_at"] == _local("Asia/Tokyo")
-    assert _local("Asia/Tokyo") in booked["body"]
+    # BE-269 part 2: no words -- the brands' templates write them
+    assert "body" not in booked
     # The student's reminders are in the student's zone too.
     reminders = await _payloads("booking.reminder_24h", student_id)
     assert reminders and all(

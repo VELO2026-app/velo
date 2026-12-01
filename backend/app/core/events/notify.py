@@ -16,11 +16,13 @@
 #     user-targeted emits; communication audiences (group:admins,
 #     group:all, group:masters, all) go as ONE emit that comms
 #     resolves over its contact book;
-#   - the STORED FALLBACK title/body: the inbox bell shows the parent
-#     notification's stored text, and templates only override at
-#     CHANNEL delivery -- so emit sites pass short, PRE-RENDERED,
-#     human-readable Russian strings (the product's primary locale),
-#     never "{placeholder}" skeletons;
+#   - NO WORDS (BE-269 part 2, comms v4.4 part E): the words of every
+#     message are the brands' templates (texts/comms/<locale>.yaml), in
+#     the recipient's language, the bell included; a request carries the
+#     variables alone and comms takes title and body from the template of
+#     each channel. title/body go only with a type whose words a PERSON
+#     wrote (`words: request` in contracts/comms-texts.yaml: an admin's
+#     announcement) -- tests/notification_guard.py holds both ways;
 #   - action_data: the deep-link intent {action, params} plus SCALAR
 #     template variables; dates as pre-formatted strings (arch §2.3 --
 #     datetime does not survive the wire).
@@ -42,6 +44,15 @@
 # correlation: the product's own opaque reference, stored untouched by
 # comms; reminder_cancel matches it by EQUALITY. comms never reads the
 # letter (title/body/action_data) to find a job.
+# MAILINGS (BE-276): the types a person may unsubscribe from carry one
+# variable more, `unsubscribe_url` -- the app's page of notification
+# settings, which the letter's template links to. Added HERE, for every
+# type of MAILING_TYPES, so no emit site can forget it; the contract
+# (contracts/comms-texts.yaml) lists it for exactly these types. A
+# transactional type -- a code, money, a booking, the account -- has none.
+# A LETTER TO AN ADDRESS (BE-276, comms v4.4 section 3 address_target):
+# target_type "address", the address as target_value, and the letter's
+# `language` -- the one target comms takes a language with.
 # =============================================================================
 
 from datetime import datetime
@@ -49,6 +60,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.events.models import OutboxEvent
 from app.core.events.service import (
     EVENT_NOTIFICATION_REQUEST,
@@ -78,6 +90,29 @@ def _envelope_string(name: str, value: str) -> str:
     return value
 
 
+# The mailings (BE-276, owner at the gate 2026-11-30): the types a person
+# may switch off and whose letters say how. Every other type a person reads
+# is transactional.
+MAILING_TYPES = frozenset(
+    {
+        "system.announcement",
+        "school.practice_published",
+        "prompt.leave_review",
+        "prompt.leave_feedback",
+        "prompt.rate_support",
+    }
+)
+
+# The settings screen as the frontend's /open/ door names it (FE-287:
+# <app>/open/<startapp value>; the verb is the frontend's).
+UNSUBSCRIBE_PATH = "/open/notification_settings"
+
+
+def unsubscribe_url() -> str:
+    """Where a mailing's "unsubscribe" leads: the notification settings."""
+    return f"{settings.frontend_origin}{UNSUBSCRIBE_PATH}"
+
+
 async def emit_notification(
     session: AsyncSession,
     *,
@@ -85,12 +120,13 @@ async def emit_notification(
     type: str,
     target_type: str,
     target_value: str,
-    title: str,
-    body: str,
+    title: str | None = None,
+    body: str | None = None,
     action_data: dict[str, Any] | None = None,
     scheduled_at: datetime | None = None,
     expiry_at: datetime | None = None,
     correlation: str | None = None,
+    language: str | None = None,
 ) -> OutboxEvent:
     """Queue one notification_request in the caller's transaction.
 
@@ -102,11 +138,15 @@ async def emit_notification(
             must never share one (see the module header).
         type: Profile dictionary type key (e.g. "booking.confirmed");
             the profile routes it to its channels.
-        target_type: "user" | "group" | "all".
-        target_value: Bare target: user uuid string, group key, "*".
-        title: Stored fallback title (pre-rendered, shown in the
-            inbox bell; channel templates override at delivery).
-        body: Stored fallback body (same rules).
+        target_type: "user" | "group" | "all" | "address" (BE-276: a
+            letter to an address outside the address book, for a type
+            that declares address_target).
+        target_value: Bare target: user uuid string, group key, "*", the
+            address.
+        title: The words a PERSON wrote (a `words: request` type, the
+            announcement) -- None for every other type, whose words are
+            its templates (module header). Both or neither.
+        body: Same rules.
         action_data: Deep-link intent + scalar template variables;
             datetimes must already be formatted strings.
         scheduled_at: "Not before" -- this is how a REMINDER is
@@ -117,10 +157,22 @@ async def emit_notification(
         correlation: The product's reference for reminder_cancel
             (1..200 chars), matched by equality. None = the job is never
             cancelled; the field is then absent from the envelope.
+        language: The letter's language, one of the instance's
+            LANGUAGES -- ONLY with target_type "address" (comms refuses it
+            with any other); None = comms' default.
+
+    Raises:
+        ValueError: a language with another target than "address".
 
     Returns:
         The pending OutboxEvent row.
     """
+    if (title is None) != (body is None):
+        raise ValueError(f"{type}: title and body go together, or neither")
+    if language is not None and target_type != "address":
+        raise ValueError("a notification's language goes with an address only")
+    if type in MAILING_TYPES:
+        action_data = {**(action_data or {}), "unsubscribe_url": unsubscribe_url()}
     data: dict[str, Any] = {
         "idempotency_key": _envelope_string(
             "idempotency_key", idempotency_key,
@@ -128,9 +180,10 @@ async def emit_notification(
         "type": type,
         "target_type": target_type,
         "target_value": target_value,
-        "title": title,
-        "body": body,
     }
+    if title is not None:
+        data["title"] = title
+        data["body"] = body
     if action_data is not None:
         data["action_data"] = action_data
     if scheduled_at is not None:
@@ -139,6 +192,8 @@ async def emit_notification(
         data["expiry_at"] = expiry_at.isoformat()
     if correlation is not None:
         data["correlation"] = _envelope_string("correlation", correlation)
+    if language is not None:
+        data["language"] = language
     return await emit_event(session, EVENT_NOTIFICATION_REQUEST, data)
 
 

@@ -66,7 +66,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session, get_session_factory
 from app.core.exceptions import ForbiddenError, UnauthorizedError
-from app.modules.auth.service import get_session
+from app.modules.auth.service import get_session, touch_session
 from app.modules.masters.models import MasterProfile
 from app.modules.users.models import User, UserRole
 
@@ -119,7 +119,11 @@ async def _authenticated_user_id(request: Request) -> UUID:
     if not session_data:
         raise UnauthorizedError("Invalid or expired session")
 
-    return _parse_user_id(session_data)
+    user_id = _parse_user_id(session_data)
+    # BE-275: the session's last use, for the person's list of sessions
+    # (at most once per LAST_SEEN_STEP_SECONDS; touch_session).
+    await touch_session(token, session_data)
+    return user_id
 
 
 async def _active_user(user_id: UUID, session: AsyncSession) -> User:
@@ -143,11 +147,12 @@ async def _active_user(user_id: UUID, session: AsyncSession) -> User:
 async def _auth_session() -> AsyncIterator[AsyncSession]:
     """A session of the auth dependency's own, closed before it returns.
 
-    READ-ONLY BY CONSTRUCTION: the auth path writes nothing -- no flush, no
-    commit; the users row is only SELECTed (the Redis session is not touched
-    either: get_session is a plain GET). Closing therefore discards nothing
-    and returns the connection to the pool, on success and on every raise
-    alike (BE-146, see the module header).
+    READ-ONLY BY CONSTRUCTION: the auth path writes nothing to the database
+    -- no flush, no commit; the users row is only SELECTed. (The Redis
+    session is written at most once per LAST_SEEN_STEP_SECONDS, by
+    touch_session before this session opens -- BE-275.) Closing therefore
+    discards nothing and returns the connection to the pool, on success and
+    on every raise alike (BE-146, see the module header).
     """
     async with get_session_factory()() as session:
         yield session
@@ -221,6 +226,7 @@ async def get_optional_user(request: Request) -> User | None:
         return None
 
     user_id = _parse_user_id(session_data)
+    await touch_session(token, session_data)
     async with _auth_session() as session:
         stmt = select(User).where(User.id == user_id)
         result = await session.execute(stmt)

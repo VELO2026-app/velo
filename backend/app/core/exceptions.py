@@ -42,10 +42,18 @@ class VeloError(Exception):
         message: str = "An error occurred",
         code: str = "internal_error",
         status_code: int = 500,
+        *,
+        extra: dict | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.message = message
         self.code = code
         self.status_code = status_code
+        # BE-271: fields a refusal adds to the body beside error/message
+        # (e.g. attempts_left of a wrong code), and response headers (e.g.
+        # Retry-After) -- velo_error_handler (main.py) sends both.
+        self.extra = extra or {}
+        self.headers = headers or {}
         super().__init__(message)
 
 

@@ -387,11 +387,6 @@ async def announce_booking_confirmed(
         target_value=str(user.id),
         # BE-171: revocable when the booking ends (revoke_booking_state).
         correlation=booking_correlation(str(booking.id)),
-        title="Бронирование подтверждено",
-        body=(
-            f"Вы записаны на практику «{practice.title}». "
-            f"Начало: {when_text}. Мастер: {master_name}."
-        ),
         action_data={
             "action": "open_practice",
             "params": {"practice_id": str(practice.id)},
@@ -635,15 +630,6 @@ async def cancel_booking(
         type="booking.cancelled_by_user",
         target_type="user",
         target_value=str(practice.master_id),
-        title="Участник отменил бронирование",
-        body=(
-            f"Участник отменил бронирование на практику "
-            f"«{practice.title}» "
-            f"({format_event_time(practice.scheduled_at, practice.timezone)})."
-            if practice.scheduled_at is not None
-            else f"Участник отменил бронирование на практику "
-                 f"«{practice.title}»."
-        ),
         action_data={
             "action": "open_practice",
             "params": {"practice_id": str(booking.practice_id)},

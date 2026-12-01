@@ -11,12 +11,22 @@
        token stays saved for that attempt), or the bootstrap itself threw --
        platform.init() or the first-screen gate, in Telegram too (FE-157).
     3. Not authenticated:
+         a Telegram the instance does not know is held (FE-283: the door
+         answered 409 telegram_unknown, login_email on; Mini App or browser)
+                      -> TelegramPendingView, "I am new" / "I have an
+                         account by email" -- before the two below, which
+                         would otherwise take it for a failed sign-in;
          in Telegram  -> TelegramStubView (initData sign-in failed or the
                          session ended -- unchanged by Standalone phase 3);
-         outside      -> TelegramLoginView, the ONLY way in from a
-                         browser (i18n:auth.loginCta). The sign-in ends on a
-                         fresh page load (useAuth.ts), so the stage below is
-                         decided with the user already known.
+         outside      -> WebStubView (FE-293): no web version for people
+                         yet, the way to the bot; or, for the web console's
+                         sign-in, a notice of the last attempt and while
+                         login_email is on (views/auth/webStub.ts),
+                         TelegramLoginView, the ONLY
+                         way in from a browser (i18n:auth.loginCta). The
+                         sign-in ends on a fresh page load (useAuth.ts), so
+                         the stage below is decided with the user already
+                         known.
     4. Authenticated -> a small entry state machine (stage). FE-39: the INITIAL
        stage is decided once initAuth() resolves, not hardcoded:
          onboarding_completed === true  -> 'app'   (returning user: the splash
@@ -58,12 +68,17 @@
          splash dissolves into the first screen instead of cutting to it.
          Simultaneous, not out-in -- no added wait on the way in. -->
     <Transition name="velo-stage">
-      <LoadingView v-if="!isReady || isLoggingOut || stage === null" />
-      <LoadingErrorView v-else-if="restoreUnreachable" />
-      <TelegramStubView v-else-if="!isAuthenticated && inTelegram" />
-      <TelegramLoginView v-else-if="!isAuthenticated" />
-      <WelcomeView v-else-if="stage === 'welcome'" @enter="onWelcomeEnter" />
-      <OnboardingView v-else-if="stage === 'onboarding'" @done="stage = 'app'" />
+      <LoadingView v-if="screen === 'loading'" />
+      <LoadingErrorView v-else-if="screen === 'error'" />
+      <TelegramPendingView
+        v-else-if="screen === 'pending' && authStore.heldTelegram"
+        :held="authStore.heldTelegram"
+      />
+      <TelegramStubView v-else-if="screen === 'telegram-stub'" />
+      <WebStubView v-else-if="screen === 'web-stub'" />
+      <TelegramLoginView v-else-if="screen === 'login'" />
+      <WelcomeView v-else-if="screen === 'welcome'" @enter="onWelcomeEnter" />
+      <OnboardingView v-else-if="screen === 'onboarding'" @done="stage = 'app'" />
       <RouterView v-else />
     </Transition>
   </AppFrame>
@@ -73,10 +88,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { firstScreenReady } from '@/router/firstScreen'
-import { useAuth, isSchoolInviteStartParam } from '@/composables/useAuth'
+import {
+  useAuth,
+  isSchoolInviteStartParam,
+  loginDestination,
+  loginNotice,
+} from '@/composables/useAuth'
 import { useAuthStore } from '@/stores/auth'
 import { applyUserLanguage, clearLocaleHint, setSignedOutLocale } from '@/locales'
 import { platform } from '@/platform'
@@ -93,9 +113,21 @@ import LoadingView from '@/views/auth/LoadingView.vue'
 import LoadingErrorView from '@/views/auth/LoadingErrorView.vue'
 import TelegramStubView from '@/views/auth/TelegramStubView.vue'
 import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
+import { showsWebStub } from '@/views/auth/webStub'
 import BotAccessHint from '@/views/auth/BotAccessHint.vue'
 import WelcomeView from '@/views/auth/WelcomeView.vue'
 import OnboardingView from '@/views/auth/OnboardingView.vue'
+
+// FE-283: the choice after an unknown Telegram loads when there is one to ask
+// about -- the login screen is in the startup bundle (and the PWA precache,
+// src/pwa/precache-shell.ts); a screen most launches never show is not.
+const TelegramPendingView = defineAsyncComponent(
+  () => import('@/views/auth/TelegramPendingView.vue'),
+)
+// FE-293: the web stub loads when a browser visitor is shown it -- a person
+// who opens the app (in Telegram, or signed in) never pays for it, and the
+// startup bundle and the PWA precache stay as they were.
+const WebStubView = defineAsyncComponent(() => import('@/views/auth/WebStubView.vue'))
 
 const { isReady, isAuthenticated, isLoggingOut, restoreUnreachable, botAccessHint, initAuth } =
   useAuth()
@@ -165,11 +197,36 @@ provideToast()
 type EntryStage = 'welcome' | 'onboarding' | 'app'
 const stage = ref<EntryStage | null>(null)
 
+/** The screen the gate shows (the order of the header's list). */
+type GateScreen =
+  'loading' | 'error' | 'pending' | 'telegram-stub' | 'web-stub' | 'login' | EntryStage
+
+/**
+ * The one decision of the gate: the template and the frame both read it, so
+ * the two cannot drift apart.
+ *
+ * @remarks Signed out, outside Telegram: the web stub, unless the sign-in
+ * screen is due (FE-293, views/auth/webStub.ts) -- the web console's sign-in,
+ * login_email on, or a notice of the last attempt to word (a return from
+ * Telegram refused or expired).
+ */
+const screen = computed<GateScreen>(() => {
+  if (!isReady.value || isLoggingOut.value || stage.value === null) return 'loading'
+  if (restoreUnreachable.value) return 'error'
+  if (!isAuthenticated.value) {
+    if (authStore.heldTelegram) return 'pending'
+    if (inTelegram) return 'telegram-stub'
+    return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : 'login'
+  }
+  return stage.value
+})
+
 // FE-262: a web screen (route meta.web -- the /admin zone) spans the whole
-// window instead of the phone column, once the app itself is on screen.
+// window instead of the phone column, once the app itself is on screen. So
+// does the web stub (FE-293): two columns on a laptop.
 const route = useRoute()
 const wideFrame = computed(
-  () => isAuthenticated.value && stage.value === 'app' && route.meta.web === true,
+  () => screen.value === 'web-stub' || (screen.value === 'app' && route.meta.web === true),
 )
 
 /**

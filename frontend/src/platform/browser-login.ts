@@ -23,6 +23,13 @@
 // (sessionStorage is per tab). It is one-time: taken (read and removed) at
 // the first return, whatever the outcome.
 //
+// LINKING TELEGRAM (FE-281, BE-270): a signed-in account that has no Telegram
+// starts the same Telegram sign-in to LINK it. Telegram sends the browser back
+// to the SAME RETURN_PATH (BotFather knows one address), so the return itself
+// cannot say which it is: the record kept beside the mark does -- `kind:
+// 'link'`. The browser decides by what IT started; the backend refuses a
+// state of the other kind (a link's state is no sign-in, and the reverse).
+//
 // WHERE THE PERSON LANDS: the address they were on before the login screen
 // (say /admin/support?ticket=...) travels with the mark as `destination`.
 // The return itself comes to RETURN_PATH and the router's first navigation
@@ -33,6 +40,14 @@
 // WHY THE ADDRESS IS WIPED: the code and state stay in the address bar and in
 // history otherwise -- every reload would re-read an already used state, and
 // the person would see "the link is out of date" on each open.
+//
+// THE BOT HINT (FE-283): a sign-in that ends in the browser on the return page
+// raises the "the bot may not write to you" hint in memory (useAuth.ts,
+// botAccessHint). A sign-in that ends on a FRESH PAGE LOAD -- the choice after
+// an unknown Telegram -- would lose it with the page, so the fact rides across
+// in a one-shot flag: set just before the page leaves, taken (read and
+// removed) by the first start that follows. sessionStorage: it belongs to this
+// tab's page loads and dies with the tab, so it cannot reach a later sign-in.
 // =============================================================================
 
 import { host } from './host'
@@ -58,6 +73,12 @@ export interface LoginMark {
   mark: string
   /** Where to land once signed in (safeLoginDestination). */
   destination?: string | undefined
+  /**
+   * `link`: started by a signed-in account to link Telegram to it, not to
+   * sign in (FE-281). Absent: an ordinary sign-in -- every record written
+   * before FE-281 reads so.
+   */
+  kind?: 'link' | undefined
 }
 
 /** Longest address kept as a destination; a longer one is dropped. */
@@ -131,6 +152,7 @@ export function takeLoginMark(storage: () => Storage = () => host.localStorage):
         state: (value as LoginMark).state,
         mark: (value as LoginMark).mark,
         destination: safeLoginDestination((value as LoginMark).destination) ?? undefined,
+        kind: (value as LoginMark).kind === 'link' ? 'link' : undefined,
       }
     }
   } catch {
@@ -159,4 +181,40 @@ export function takeLoginReturn(win: Window = host): LoginReturn | null {
   // The router owns history.state; keep it, change only the address.
   win.history.replaceState(win.history.state, '', '/')
   return found
+}
+
+/** sessionStorage key of the one-shot bot-hint flag. */
+export const BOT_HINT_KEY = 'velo:bot-hint'
+
+/**
+ * Carry the bot hint across the page load the sign-in ends on, or clear a
+ * flag an earlier sign-in left (every sign-in that ends on a fresh page says
+ * what it carries, so a stale flag never outlives the next one).
+ *
+ * @param show - Whether the page the sign-in lands on shows the hint.
+ */
+export function carryBotHint(
+  show: boolean,
+  storage: () => Storage = () => host.sessionStorage,
+): void {
+  try {
+    if (show) storage().setItem(BOT_HINT_KEY, '1')
+    else storage().removeItem(BOT_HINT_KEY)
+  } catch {
+    // Unwritable storage: the hint is simply not shown after the reload.
+  }
+}
+
+/**
+ * Whether the page load that just began should raise the bot hint. The flag is
+ * removed as it is read: the hint serves one landing.
+ */
+export function takeBotHint(storage: () => Storage = () => host.sessionStorage): boolean {
+  try {
+    const carried = storage().getItem(BOT_HINT_KEY) === '1'
+    storage().removeItem(BOT_HINT_KEY)
+    return carried
+  } catch {
+    return false
+  }
 }

@@ -17,7 +17,7 @@
 //     store action -- a THIRD seam, @/api/masters again (same module as
 //     getMyMasterProfile, so one vi.mock covers all three, but they are
 //     driven and asserted as the three independent behaviours they are).
-//   - LOCAL-FORM HALF: `form` (reactive: firstName/lastName/bio/email,
+//   - LOCAL-FORM HALF: `form` (reactive: firstName/lastName/bio,
 //     .vue:371-376), `selectedMethods`/`selectedLanguages` (refs seeded by a
 //     `watch(..., {immediate:true})` off the store data, .vue:265-272,
 //     307-314), and the whole delete-modal state (showDeleteModal/
@@ -145,6 +145,7 @@ function user(overrides: Partial<UserResponse> = {}): UserResponse {
     phone: null,
     bio: 'Люблю практики',
     email: 'anya@example.com',
+    has_password: false,
     role_switch: null,
     birth_date: null,
     goals: [],
@@ -245,12 +246,11 @@ function bioErrorText(): string {
   const row = host?.querySelector('.v-textarea__error')
   return row?.classList.contains('v-field-error--open') ? norm(row?.textContent).trim() : ''
 }
-function emailErrorText(): string {
-  // #err-email is the inner <p> (the aria-describedby target); the --open
-  // class lives on its row root. Only an OPEN row counts: a collapsed
-  // VFieldError keeps its last text for the collapse animation.
-  const row = host?.querySelector('#err-email')?.closest('.v-field-error')
-  return row?.classList.contains('v-field-error--open') ? norm(row?.textContent).trim() : ''
+/** Labels of every VInput on the screen, in render order. */
+function inputLabels(): string[] {
+  return Array.from(host?.querySelectorAll('.v-input .v-input__label') ?? []).map(
+    (l) => l.textContent?.trim() ?? '',
+  )
 }
 function buttonByText(t: string): HTMLButtonElement | undefined {
   return Array.from(host?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
@@ -294,6 +294,16 @@ function consentCheckbox(): HTMLButtonElement | undefined {
 function confirmTextInput(): HTMLInputElement | undefined {
   const wrap = modalOverlay()?.querySelector('.edit-profile__del-confirm-hint')?.parentElement
   return wrap?.querySelector<HTMLInputElement>('input') ?? undefined
+}
+function requireConfirmInput(): HTMLInputElement {
+  const el = confirmTextInput()
+  if (!el) throw new Error('confirmation-word input did not render')
+  return el
+}
+function requireButton(label: string): HTMLButtonElement {
+  const b = buttonByText(label)
+  if (!b) throw new Error(`no button «${label}»`)
+  return b
 }
 
 // Methods/languages chips live in different containers -- scoped so a method
@@ -380,13 +390,12 @@ describe('EditProfileView', () => {
 
   // ===========================================================================
   describe('profile fields: prefilled from the real user, saved as a partial diff', () => {
-    it('prefills Имя/Фамилия/E-mail/О себе from authStore.user', async () => {
+    it('prefills Имя/Фамилия/О себе from authStore.user', async () => {
       mount()
       await flush()
 
       expect(inputByLabel('Имя').value).toBe('Аня')
       expect(inputByLabel('Фамилия').value).toBe('Иванова')
-      expect(inputByLabel('E-mail').value).toBe('anya@example.com')
       expect(bioField().value).toBe('Люблю практики')
     })
 
@@ -438,8 +447,8 @@ describe('EditProfileView', () => {
       saveBtn().click()
       await flush()
 
-      // first_name never enters the body; last_name/bio/email are unchanged
-      // too, so this is the "no changes" path.
+      // first_name never enters the body; last_name/bio are unchanged too, so
+      // this is the "no changes" path.
       expect(usersApi.updateMe).not.toHaveBeenCalled()
       expect(toastInfo).toHaveBeenCalledWith('Нет изменений')
     })
@@ -480,41 +489,30 @@ describe('EditProfileView', () => {
   })
 
   // ===========================================================================
-  describe('email validation', () => {
-    it('an invalid email blocks Save with a toast and an inline message; valid clears it', async () => {
+  describe('no E-mail field (FE-281, part 1)', () => {
+    // The account address is data the backend confirms (BE-265): PATCH
+    // /users/me no longer takes `email`, and the screen must not offer it.
+    it('renders no E-mail input and a save never carries an email key, even for a user who has an address', async () => {
+      // The default fixture user holds 'anya@example.com'.
+      expect(useAuthStore().user?.email).toBe('anya@example.com')
       mount()
       await flush()
 
-      setValue(inputByLabel('E-mail'), 'not-an-email')
+      expect(inputLabels()).toEqual(['Имя', 'Фамилия'])
+      expect(host?.querySelector('input[type="email"]')).toBeNull()
+      expect(text()).not.toContain('anya@example.com')
+
+      // Other fields still save; the address is neither shown, sent, nor cleared.
+      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(bioField(), 'Новое описание')
       await flush()
-
-      expect(emailErrorText()).toBe('Введите корректный e-mail')
-
       saveBtn().click()
       await flush()
 
-      expect(toastError).toHaveBeenCalledWith('Проверьте правильность заполнения полей')
-      expect(usersApi.updateMe).not.toHaveBeenCalled()
-
-      // Both directions -- fixing it clears the error AND unblocks save.
-      setValue(inputByLabel('E-mail'), 'valid@example.com')
-      await flush()
-      expect(emailErrorText()).toBe('')
-
-      toastError.mockClear()
-      saveBtn().click()
-      await flush()
-      expect(usersApi.updateMe).toHaveBeenCalledWith({ email: 'valid@example.com' })
-    })
-
-    it('an empty email is explicitly allowed (clears the field), not an error', async () => {
-      mount()
-      await flush()
-
-      setValue(inputByLabel('E-mail'), '')
-      await flush()
-
-      expect(emailErrorText()).toBe('')
+      expect(usersApi.updateMe).toHaveBeenCalledTimes(1)
+      const body = vi.mocked(usersApi.updateMe).mock.calls[0]?.[0]
+      expect(body).toEqual({ first_name: 'Мария', bio: 'Новое описание' })
+      expect(body).not.toHaveProperty('email')
     })
   })
 
@@ -573,7 +571,7 @@ describe('EditProfileView', () => {
           method_change_request: null,
         }),
       )
-      buttonByText('Повторить')!.click()
+      requireButton('Повторить').click()
       await flush()
 
       expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
@@ -743,7 +741,7 @@ describe('EditProfileView', () => {
       // Consent alone, no word yet.
       expect(modalButtonByText('Удалить навсегда')?.disabled).toBe(true)
 
-      setValue(confirmTextInput()!, 'удалить') // lower-case accepted (C7)
+      setValue(requireConfirmInput(), 'удалить') // lower-case accepted (C7)
       await flush()
       expect(modalButtonByText('Удалить навсегда')?.disabled).toBe(false)
     })
@@ -774,7 +772,7 @@ describe('EditProfileView', () => {
 
       deleteOpenBtn().click()
       await flush()
-      setValue(confirmTextInput()!, 'УДАЛИТЬ')
+      setValue(requireConfirmInput(), 'УДАЛИТЬ')
       await flush()
 
       const confirmBtn = modalButtonByText('Удалить навсегда')
@@ -802,7 +800,7 @@ describe('EditProfileView', () => {
       await flush()
       consentCheckbox()?.click()
       await flush()
-      setValue(confirmTextInput()!, 'УДАЛИТЬ')
+      setValue(requireConfirmInput(), 'УДАЛИТЬ')
       await flush()
       modalButtonByText('Отмена')?.click()
       await flush()

@@ -18,7 +18,6 @@
 # just as happily when the emit path is broken for everyone.
 # =============================================================================
 
-import string
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,6 +35,7 @@ from app.modules.admin.masters import service as admin_masters_service
 from app.modules.admin.users import service as admin_users_service
 from app.modules.masters.models import MasterProfile
 from app.modules.users.models import User, UserRole
+from scripts.check_comms_texts import load_contract
 from tests.helpers import (
     auth_headers,
     fresh_execute,
@@ -249,7 +249,8 @@ async def test_an_application_tells_the_applicant_once(
     assert row["idempotency_key"] == f"master-status-submitted:{uid}:{applied_at}"
     assert row["target_type"] == "user"
     assert row["target_value"] == uid
-    assert row["title"] and row["body"]
+    # BE-269 part 2: no words -- the brands' templates write them
+    assert "title" not in row and "body" not in row
     assert row["action_data"] == {
         "action": "open_master_application",
         "params": {},
@@ -333,8 +334,10 @@ async def test_a_nameless_applicant_with_a_bare_form_gets_the_same_letter(
 
     (n,) = await _status_rows(named["user"]["id"], SUBMITTED)
     (b,) = await _status_rows(bare["user"]["id"], SUBMITTED)
-    assert b["title"] == n["title"] and b["body"] == n["body"]
-    assert b["body"] and "None" not in b["body"]
+    # BE-269 part 2: the letter is the template; the two jobs carry the
+    # same variables and no words (a nameless form cannot leak "None").
+    assert b["action_data"] == n["action_data"]
+    assert "body" not in b and "title" not in b
 
 
 @pytest.mark.asyncio
@@ -377,8 +380,11 @@ async def test_verification_tells_the_applicant_once(
     (row,) = rows
     assert row["idempotency_key"].startswith(f"master-status-verified:{uid}:")
     assert row["action_data"] == {"action": "open_master_zone", "params": {}}
-    # One text for every path: it must not speak of an application.
-    assert "заявк" not in (row["title"] + row["body"]).lower()
+    # One letter for every path (verify and make_master): it used to be
+    # checked here that its text did not speak of an application; the text
+    # is the brands' template of master.verified now (BE-269 part 2), and the
+    # job carries no words of its own.
+    assert "title" not in row and "body" not in row
 
     # SHORTAGE / REPEAT axes: verify a verified profile -> 409, nothing queued.
     again = await _verify(client, admin_token, uid)
@@ -406,7 +412,8 @@ async def test_a_rejection_carries_its_reason_and_is_sent_once(
         "params": {},
         "reason": reason,
     }
-    assert reason in row["body"]
+    # BE-269 part 2: no words -- the brands' templates write them
+    assert "body" not in row
 
     again = await _reject(client, admin_token, uid, reason)
     assert again.status_code == 409, again.text
@@ -848,8 +855,8 @@ async def test_a_revoked_master_is_told_once(
     assert row["idempotency_key"].startswith(f"master-status-suspended:{uid}:")
     assert row["target_type"] == "user" and row["target_value"] == uid
     assert row["action_data"] == {"action": "open_support", "params": {}}
-    assert row["title"] == "Статус мастера приостановлен"
-    assert "данные сохранены" in row["body"]
+    # BE-269 part 2: no words -- the brands' templates write them
+    assert "title" not in row and "body" not in row
     user = await fresh_get(User, UUID(uid))
     assert user is not None and user.role == UserRole.USER.value
 
@@ -961,8 +968,9 @@ async def test_a_nameless_master_gets_the_same_suspension_letter(
     assert (await _revoke(client, admin_token, bare)).status_code == 200
     (n,) = await _status_rows(named, SUSPENDED)
     (b,) = await _status_rows(bare, SUSPENDED)
-    assert (b["title"], b["body"]) == (n["title"], n["body"])
-    assert b["body"] and "None" not in b["body"]
+    # BE-269 part 2: the letter is the template; same variables, no words.
+    assert b["action_data"] == n["action_data"]
+    assert "body" not in b and "title" not in b
 
 
 @pytest.mark.asyncio
@@ -1000,20 +1008,18 @@ def test_the_status_types_are_routed_and_carry_no_category() -> None:
     types = yaml.safe_load((_profile_dir() / "types.yaml").read_text())["types"]
     for key in (*STATUS_TYPES, "master.application_received"):
         assert key in types, key
-        assert types[key] == {"channels": ["in_app", "telegram"]}, key
+        # BE-268: the bell plus the first outside channel with an address.
+        assert types[key] == {
+            "channels": ["in_app", "telegram", "email"],
+            "delivery": "first_with_address",
+        }, key
 
 
-def _sheet_fields(type_: str) -> set[str]:
-    fields: set[str] = set()
-    for locale in ("ru", "en"):
-        sheets = yaml.safe_load(
-            (_profile_dir() / "templates" / f"{locale}.yaml").read_text()
-        )
-        sheet = sheets[type_]["telegram"]
-        assert sheet["title"] and sheet["body"], (locale, type_)
-        for text in (sheet["title"], sheet["body"]):
-            fields |= {name for _, name, _, _ in string.Formatter().parse(text) if name}
-    return fields
+def _contract_fields(type_: str) -> set[str]:
+    """What the type's texts contract says velo sends (BE-268: the contract
+    the brands' templates are held to -- the profile's own sheets, read
+    here until then, left for the brands' packages)."""
+    return set(load_contract()[type_]["variables"])
 
 
 @pytest.mark.asyncio
@@ -1021,7 +1027,9 @@ async def test_every_variable_a_sheet_reads_is_sent(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """comms renders a missing variable as the literal '{name}' -- send them all."""
+    """comms renders a missing variable as the literal '{name}' -- send them
+    all: exactly the variables of each type's texts contract (BE-268; the
+    profile's sheets before)."""
     admin_token, _ = await _admin(client, db_session)
     a = await _user(client, _TID_A)
     b = await _user(client, _TID_B)
@@ -1040,7 +1048,7 @@ async def test_every_variable_a_sheet_reads_is_sent(
     }
     assert set(sent) == set(STATUS_TYPES)
     for type_, row in sent.items():
-        available = set(row.get("action_data") or {}) | {"title", "body"}
-        assert _sheet_fields(type_) <= available, type_
-    # Pair: the rejected sheet really does read one -- the check is not vacuous.
-    assert _sheet_fields(REJECTED) == {"reason"}
+        sent_vars = set(row.get("action_data") or {}) - {"action", "params"}
+        assert sent_vars == _contract_fields(type_), type_
+    # Pair: the rejected type really does carry one -- the check is not vacuous.
+    assert _contract_fields(REJECTED) == {"reason"}

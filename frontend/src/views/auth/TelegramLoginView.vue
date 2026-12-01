@@ -13,34 +13,66 @@
   the person was on (loginDestination), so it ends there, not on the role's zone.
 
   Same look as TelegramStubView (01_Welcome.png): logo, title, pill button.
+
+  FE-282: while the instance option login_email is on, a second way in sits
+  under the button -- i18n:auth.email.choose swaps the Telegram block for the
+  email sign-in (EmailLoginForm), and i18n:auth.loginCta swaps it back. From
+  the email sign-in i18n:auth.email.register opens the sign-up
+  (EmailRegisterForm). With the option off the screen is the Telegram one
+  alone.
 -->
 
 <template>
   <div class="login velo-kbd-scroll" data-testid="login">
     <div class="login__logo">
-      <VeloLogo :size="120" />
+      <VeloLogo :size="way === 'telegram' ? 120 : 72" />
     </div>
     <h1 class="login__title">{{ t('common.brandName') }}</h1>
-    <p class="login__message">{{ t('auth.tagline1') }}<br />{{ t('auth.tagline2') }}</p>
-    <button type="button" class="login__button" :disabled="starting" @click="onLogin">
-      {{ starting ? t('auth.loginOpening') : t('auth.loginCta') }}
-    </button>
-    <p v-if="notice" class="login__notice" role="alert">{{ notice }}</p>
-    <p v-else class="login__hint">{{ t('auth.sameAccount') }}</p>
+    <template v-if="way === 'telegram'">
+      <p class="login__message">{{ t('auth.tagline1') }}<br />{{ t('auth.tagline2') }}</p>
+      <button type="button" class="login__button" :disabled="starting" @click="onLogin">
+        {{ starting ? t('auth.loginOpening') : t('auth.loginCta') }}
+      </button>
+      <p v-if="notice" class="login__notice" role="alert">{{ notice }}</p>
+      <p v-else class="login__hint">{{ t('auth.sameAccount') }}</p>
+    </template>
+    <EmailLoginForm v-else-if="way === 'email'" :initial-address="resetAddress" />
+    <EmailRegisterForm v-else-if="way === 'register'" />
+    <EmailResetForm v-else @sign-in="onResetDone" />
+    <div v-if="emailOn" class="login__switches">
+      <button
+        v-for="target in switches"
+        :key="target"
+        type="button"
+        class="login__switch"
+        @click="way = target"
+      >
+        {{ SWITCH_LABEL[target] }}
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { VeloLogo } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import { isOptionEnabled } from '@/platform/instance'
+import { usePageRestored } from '@/composables/usePageRestored'
 import {
   loginDestination,
   loginNotice,
   loginNoticeFor,
   type LoginNotice,
 } from '@/composables/useAuth'
+
+// FE-282: the email forms load on the first switch to them -- most people
+// sign in with Telegram, and the login screen is in the startup bundle (and
+// so in the PWA precache, src/pwa/precache-shell.ts); the forms are not.
+const EmailLoginForm = defineAsyncComponent(() => import('./EmailLoginForm.vue'))
+const EmailRegisterForm = defineAsyncComponent(() => import('./EmailRegisterForm.vue'))
+const EmailResetForm = defineAsyncComponent(() => import('./EmailResetForm.vue'))
 
 // tz-i18n: phrases resolve per notice code from auth.notice.*.
 const PHRASES: Record<LoginNotice, string> = {
@@ -72,7 +104,50 @@ const PHRASES: Record<LoginNotice, string> = {
 
 const authStore = useAuthStore()
 const starting = ref(false)
+// FE-282: the email way in exists only on an instance that turns it on.
+const emailOn = isOptionEnabled('login_email')
+type Way = 'telegram' | 'email' | 'register' | 'reset'
+const way = ref<Way>('telegram')
+// The address a finished password reset hands to the email sign-in.
+const resetAddress = ref('')
+
+/** The label of the switch to each way in (tz-i18n: resolved per read). */
+const SWITCH_LABEL: Record<Way, string> = {
+  get telegram(): string {
+    return t('auth.loginCta')
+  },
+  get email(): string {
+    return t('auth.email.choose')
+  },
+  get register(): string {
+    return t('auth.email.register')
+  },
+  get reset(): string {
+    return t('auth.email.forgot')
+  },
+}
+
+/** The switches under each way: the email sign-in leads to the sign-up. */
+const SWITCHES: Record<Way, readonly Way[]> = {
+  telegram: ['email'],
+  email: ['reset', 'register', 'telegram'],
+  register: ['email', 'telegram'],
+  reset: ['email', 'telegram'],
+}
+const switches = computed(() => SWITCHES[way.value])
+
+/** A reset is done: the email sign-in, with the address filled in. */
+function onResetDone(address: string): void {
+  resetAddress.value = address
+  way.value = 'email'
+}
 const notice = computed(() => (loginNotice.value ? PHRASES[loginNotice.value] : null))
+
+// The browser's Back from Telegram may restore this page from its cache with
+// the button still waiting for a page that did not go (usePageRestored).
+usePageRestored(() => {
+  starting.value = false
+})
 
 async function onLogin(): Promise<void> {
   loginNotice.value = null
@@ -170,5 +245,27 @@ async function onLogin(): Promise<void> {
 
 .login__hint {
   color: var(--velo-text-muted);
+}
+
+/* FE-282: the switches between the ways in -- text buttons, not more pills,
+   so each block keeps one call to action. */
+.login__switches {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-6) 0 0 0;
+}
+
+.login__switch {
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-16);
+  color: var(--velo-text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 </style>

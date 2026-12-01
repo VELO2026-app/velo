@@ -48,6 +48,15 @@
           >
             <template #icon><IconPen :size="20" /></template>
           </VMenuRow>
+          <!-- FE-281: email and password beside Telegram -- the backend's
+               doors open with the «login_email» instance option. -->
+          <VMenuRow
+            v-if="loginEmailEnabled"
+            :label="t('user.screens.security.title')"
+            @click="onSecurity"
+          >
+            <template #icon><IconLock :size="20" /></template>
+          </VMenuRow>
           <VMenuRow
             :label="t('masterScreens.masterProfile.menu.messages')"
             :badge="messagesCount || undefined"
@@ -165,6 +174,7 @@ import {
   IconGlobe,
   IconSupport,
   IconLogout,
+  IconLock,
 } from '@/components/icons'
 import { useMasterProfile } from '@/composables/queries/master'
 import { useAuthStore } from '@/stores/auth'
@@ -180,6 +190,8 @@ const { profile: masterProfile } = useMasterProfile(() => authStore.role === 'ma
 // (i18n:masterScreens.masterProfile.menu.withdraw) on instances with
 // the payments option off (FE-151) (see the template comment at the menu row).
 const paymentsEnabled = isOptionEnabled('payments')
+// FE-281: the «login_email» instance option owns the sign-in and security row.
+const loginEmailEnabled = isOptionEnabled('login_email')
 
 const displayName = computed(
   () =>
@@ -189,8 +201,9 @@ const displayName = computed(
 )
 const avatarUrl = computed(() => authStore.user?.avatar_url ?? undefined)
 
-// Forward-looking: email isn't captured by the backend yet (the edit screen
-// stubs it). Shown when the backend starts returning user.email; hidden now. -> Zod.
+// The account address (UserResponse.email). The edit-profile screen no longer
+// writes it (FE-281); the backend owns it as confirmed data (BE-265, BE-270).
+// Shown when the backend returns one, hidden while it is null.
 const userEmail = computed(
   () => (authStore.user as { email?: string | null } | null | undefined)?.email ?? '',
 )
@@ -229,6 +242,9 @@ async function loadMessagesCount(): Promise<void> {
 // -- Menu actions --
 function onEditProfile(): void {
   void router.push({ name: 'master-edit-profile' })
+}
+function onSecurity(): void {
+  void router.push({ name: 'master-security' })
 }
 function onMessages(): void {
   void router.push({ name: 'master-messages' })

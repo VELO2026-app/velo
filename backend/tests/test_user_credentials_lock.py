@@ -11,10 +11,21 @@
 #
 #   Every writer of credentials rewrites the whole dict from the copy in
 #   memory. Before BE-85 none of them locked the row, so a writer that had
-#   read it before another committed put the old blob back. For the email
-#   that is a divergence from comms: update_user emits the new address, a
-#   stale switch_user_role restores the old one, the snapshot_version
-#   trigger raises the version, nobody emits.
+#   read it before another committed put the old blob back: a lost update.
+#
+#   THE PROBE MOVED WITH BE-265. These tests used to write the email, then a
+#   key of credentials and a field of the comms snapshot at once, and
+#   asserted that the email in the row was the email of the last snapshot:
+#   a stale writer restoring the old blob restored the old address, the
+#   trigger raised the version, nobody emitted. That was right while the
+#   address lived in credentials. BE-265 made it the users.email column,
+#   which no PATCH writes, and no field of the snapshot is in credentials
+#   any more. What the lock still guards is the lost update itself -- of
+#   any key, the switched-away-admin marker among them. So the PATCH under
+#   test now writes `phone` (a key of credentials: the one a stale writer
+#   would lose) together with `language` (a snapshot field: it makes the
+#   PATCH emit, which is where the holder pauses), and the assert is that
+#   the PATCH's phone is in the row beside what the rival wrote.
 #
 #   Now each writer takes the row with lock_user_row (FOR NO KEY UPDATE,
 #   populate_existing) before it reads it, and the order with
@@ -28,9 +39,10 @@
 # way the auth dependency does -- a plain SELECT, before the holder
 # commits -- so it holds exactly the stale copy a real request would.
 #
-# WHAT IS ASSERTED IS AN INVARIANT, NOT A WINNER: the email in the row is
-# the email of the last user_upserted snapshot in the outbox, and the
-# version too; plus the pair -- what each side wrote is still there.
+# WHAT IS ASSERTED IS AN INVARIANT, NOT A WINNER: what each side wrote is
+# still there; and the row's locale and version are those of the last
+# user_upserted snapshot in the outbox -- no write changed the snapshot
+# without sending it.
 # =============================================================================
 
 from collections.abc import AsyncGenerator
@@ -58,6 +70,11 @@ _TID_MAX = 70899
 
 _DEADLOCK = "40P01"
 _LOCK_NOT_AVAILABLE = "55P03"
+
+# The probe key of credentials (WHAT IS UNDER TEST): the value a writer
+# found, and the one the PATCH under test writes.
+_OLD_PHONE = "+4930000000"
+_NEW_PHONE = "+4930000001"
 
 
 @pytest.fixture(autouse=True)
@@ -150,8 +167,8 @@ async def _assert_row_matches_last_snapshot(user_id: UUID) -> User:
     snaps = await _snapshots(user_id)
     assert snaps, "the PATCH emitted no snapshot -- nothing to compare with"
     last = snaps[-1]
-    assert (row.credentials or {}).get("email") == last["email"], (
-        f"row email {row.credentials.get('email')!r} vs last snapshot {last['email']!r}"
+    assert row.language == last["locale"], (
+        f"row language {row.language!r} vs last snapshot {last['locale']!r}"
     )
     assert row.snapshot_version == last["version"], (
         f"row version {row.snapshot_version} vs last snapshot "
@@ -180,7 +197,7 @@ async def _nowait_probe(user_id: UUID, strength: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# The invariant: PATCH email against an admin's role switch
+# The invariant: PATCH against an admin's role switch
 # ---------------------------------------------------------------------------
 
 # PUSTOTA: {} is the reachable empty blob (server_default '{}'); None is
@@ -189,27 +206,27 @@ async def _nowait_probe(user_id: UUID, strength: str) -> str | None:
 _INITIAL = [
     pytest.param({}, id="empty-credentials"),
     pytest.param(
-        {"email": "old@lock.example", "telegram_username": "keepme"},
+        {"phone": _OLD_PHONE, "telegram_username": "keepme"},
         id="filled-credentials",
     ),
 ]
 
 
 @pytest.mark.parametrize("initial", _INITIAL)
-async def test_patch_email_then_stale_switch_keeps_row_equal_to_snapshot(
+async def test_patch_then_stale_switch_keeps_both_writes(
     monkeypatch: pytest.MonkeyPatch, initial: dict
 ) -> None:
-    """The PATCH holds the row (email written, snapshot emitted); a switch
+    """The PATCH holds the row (phone written, snapshot emitted); a switch
     that loaded the user before the PATCH committed comes in. It must wait,
-    re-read, and leave the new email -- otherwise it writes its stale copy
-    back and the row disagrees with the snapshot comms got."""
+    re-read, and leave the new phone -- otherwise it writes its stale copy
+    of credentials back and the PATCH's key is lost."""
     uid = await _make_user(
         _TID_MIN + 1, role=UserRole.ADMIN.value, credentials=dict(initial)
     )
 
     async def holder(s: AsyncSession) -> None:
         user = await _load_unlocked(s, uid)
-        await update_user(user, UserUpdate(email="new@lock.example"), s)
+        await update_user(user, UserUpdate(phone=_NEW_PHONE, language="ru"), s)
 
     async def rival(s: AsyncSession) -> None:
         user = await _load_unlocked(s, uid)
@@ -228,23 +245,23 @@ async def test_patch_email_then_stale_switch_keeps_row_equal_to_snapshot(
     assert result.rival_waited, "the two never met -- the test proves nothing"
 
     row = await _assert_row_matches_last_snapshot(uid)
-    assert row.credentials["email"] == "new@lock.example"
+    assert row.credentials["phone"] == _NEW_PHONE
     # The pair: the switch's own effect is there too.
     assert row.role == UserRole.USER.value
     assert row.credentials["role_switch"]["home_role"] == UserRole.ADMIN.value
     for key, value in initial.items():
-        if key != "email":
+        if key != "phone":
             assert row.credentials[key] == value
 
 
 @pytest.mark.parametrize("initial", _INITIAL)
-async def test_switch_then_stale_patch_keeps_marker_and_email(
+async def test_switch_then_stale_patch_keeps_marker_and_phone(
     monkeypatch: pytest.MonkeyPatch, initial: dict
 ) -> None:
     """The other start order: the switch holds the row and has decided; a
     PATCH that loaded the user before it committed comes in. The PATCH must
     wait and merge into the switched row -- otherwise one of the two blobs
-    is lost (the marker, or the email the snapshot already carries)."""
+    is lost (the marker, or the PATCH's phone)."""
     uid = await _make_user(
         _TID_MIN + 2, role=UserRole.ADMIN.value, credentials=dict(initial)
     )
@@ -255,7 +272,7 @@ async def test_switch_then_stale_patch_keeps_marker_and_email(
 
     async def rival(s: AsyncSession) -> None:
         user = await _load_unlocked(s, uid)
-        await update_user(user, UserUpdate(email="new@lock.example"), s)
+        await update_user(user, UserUpdate(phone=_NEW_PHONE, language="ru"), s)
 
     result = await race(
         monkeypatch,
@@ -270,7 +287,7 @@ async def test_switch_then_stale_patch_keeps_marker_and_email(
     assert result.rival_waited, "the two never met -- the test proves nothing"
 
     row = await _assert_row_matches_last_snapshot(uid)
-    assert row.credentials["email"] == "new@lock.example"
+    assert row.credentials["phone"] == _NEW_PHONE
     assert row.role == UserRole.USER.value
     assert row.credentials["role_switch"]["home_role"] == UserRole.ADMIN.value
 
@@ -312,10 +329,10 @@ async def _rival_revoke(s: AsyncSession, uid: UUID, admin_id: UUID) -> None:
         ),
     ],
 )
-async def test_patch_email_then_stale_writer_keeps_row_equal_to_snapshot(
+async def test_patch_then_stale_writer_keeps_both_writes(
     monkeypatch: pytest.MonkeyPatch, rival_call, role, with_profile, offset
 ) -> None:
-    """Every other credentials writer against a PATCH of the email that
+    """Every other credentials writer against a PATCH of the phone that
     holds the row: each must wait and write into the PATCHed row. The user
     carries the switched-away-admin marker, so make_master and revoke do
     rewrite credentials (they clear it); reset always does."""
@@ -325,14 +342,14 @@ async def test_patch_email_then_stale_writer_keeps_row_equal_to_snapshot(
     uid = await _make_user(
         _TID_MIN + offset,
         role=role,
-        credentials={"email": "old@lock.example", **_MARKER},
+        credentials={"phone": _OLD_PHONE, **_MARKER},
     )
     if with_profile:
         await _add_verified_profile(uid)
 
     async def holder(s: AsyncSession) -> None:
         user = await _load_unlocked(s, uid)
-        await update_user(user, UserUpdate(email="new@lock.example"), s)
+        await update_user(user, UserUpdate(phone=_NEW_PHONE, language="ru"), s)
 
     async def rival(s: AsyncSession) -> None:
         await rival_call(s, uid, admin_id)
@@ -349,7 +366,7 @@ async def test_patch_email_then_stale_writer_keeps_row_equal_to_snapshot(
     assert result.rival.committed, result.rival.error
     assert result.rival_waited, "the two never met -- the test proves nothing"
     row = await _assert_row_matches_last_snapshot(uid)
-    assert row.credentials["email"] == "new@lock.example"
+    assert row.credentials["phone"] == _NEW_PHONE
 
 
 # ---------------------------------------------------------------------------
@@ -362,19 +379,21 @@ async def test_concurrent_patches_of_different_fields_both_survive(
 ) -> None:
     """Two PATCHes at once, different credentials fields: the second waits
     and merges into the first one's row instead of writing back the copy
-    it read before -- phone and bio both survive, and the email in the row
-    is the email of the last snapshot."""
+    it read before -- phone and bio both survive, and the language in the
+    row is the locale of the last snapshot. (The two PATCHes sent two
+    emails before BE-265; the language is the snapshot field a PATCH still
+    writes, and it changes twice -- ru, then back to en.)"""
     uid = await _make_user(_TID_MIN + 3, role=UserRole.USER.value, credentials={})
 
     async def holder(s: AsyncSession) -> None:
         user = await _load_unlocked(s, uid)
         await update_user(
-            user, UserUpdate(email="first@lock.example", phone="+4930123456"), s
+            user, UserUpdate(language="ru", phone="+4930123456"), s
         )
 
     async def rival(s: AsyncSession) -> None:
         user = await _load_unlocked(s, uid)
-        await update_user(user, UserUpdate(email="second@lock.example", bio="bio"), s)
+        await update_user(user, UserUpdate(language="en", bio="bio"), s)
 
     result = await race(
         monkeypatch,
@@ -391,27 +410,28 @@ async def test_concurrent_patches_of_different_fields_both_survive(
     row = await _assert_row_matches_last_snapshot(uid)
     assert row.credentials["phone"] == "+4930123456"
     assert row.credentials["bio"] == "bio"
-    assert row.credentials["email"] == "second@lock.example"
+    assert row.language == "en"
     versions = [snap["version"] for snap in await _snapshots(uid)]
     assert versions == sorted(versions) and len(set(versions)) == 2, versions
 
 
 async def test_same_patch_twice_in_a_row_raises_the_version_once() -> None:
-    """Sequential repeat: the second PATCH with the same email is a replay
-    -- it emits again with the SAME version, and the row still matches."""
+    """Sequential repeat: the second PATCH with the same language is a
+    replay -- it emits again with the SAME version, and the row still
+    matches. (The same email before BE-265: no PATCH writes it now.)"""
     uid = await _make_user(_TID_MIN + 4, role=UserRole.USER.value, credentials={})
     factory = get_session_factory()
     for _ in range(2):
         async with factory() as s:
             user = await _load_unlocked(s, uid)
-            await update_user(user, UserUpdate(email="same@lock.example"), s)
+            await update_user(user, UserUpdate(language="ru"), s)
             await s.commit()
 
     await _assert_row_matches_last_snapshot(uid)
     snaps = await _snapshots(uid)
     assert len(snaps) == 2
     assert snaps[0]["version"] == snaps[1]["version"]
-    assert snaps[1]["email"] == "same@lock.example"
+    assert snaps[1]["locale"] == "ru"
 
 
 # ---------------------------------------------------------------------------
@@ -423,12 +443,12 @@ async def test_writer_failing_after_the_lock_leaves_row_and_outbox(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """update_user throws after it locked, wrote and emitted. The session
-    is rolled back the way get_db_session does it (P-01): the email is the
+    is rolled back the way get_db_session does it (P-01): the phone is the
     old one, no snapshot left, and the lock is gone with the transaction."""
     uid = await _make_user(
         _TID_MIN + 5,
         role=UserRole.USER.value,
-        credentials={"email": "old@lock.example"},
+        credentials={"phone": _OLD_PHONE},
     )
     real_emit = users_service.emit_user_upserted
 
@@ -442,7 +462,7 @@ async def test_writer_failing_after_the_lock_leaves_row_and_outbox(
     async with factory() as s:
         user = await _load_unlocked(s, uid)
         with pytest.raises(RuntimeError, match="boom after emit"):
-            await update_user(user, UserUpdate(email="new@lock.example"), s)
+            await update_user(user, UserUpdate(phone=_NEW_PHONE, language="ru"), s)
         # While the failed transaction is still open the row is held ...
         assert await _nowait_probe(uid, "FOR NO KEY UPDATE") == (_LOCK_NOT_AVAILABLE)
         await s.rollback()
@@ -450,7 +470,7 @@ async def test_writer_failing_after_the_lock_leaves_row_and_outbox(
     # ... and after the rollback it is free, unchanged, with no snapshot.
     assert await _nowait_probe(uid, "FOR NO KEY UPDATE") is None
     row = await _row(uid)
-    assert row.credentials == {"email": "old@lock.example"}
+    assert row.credentials == {"phone": _OLD_PHONE}
     assert await _snapshots(uid) == []
 
 
@@ -464,12 +484,12 @@ async def test_child_insert_does_not_wait_for_a_credentials_writer(
 ) -> None:
     """While update_user holds the row, an insert of a child row (the FK
     check takes KEY SHARE on users) goes through without waiting. Pair:
-    both committed, the PATCH's email is in the row."""
+    both committed, the PATCH's phone is in the row."""
     uid = await _make_user(_TID_MIN + 6, role=UserRole.USER.value, credentials={})
 
     async def holder(s: AsyncSession) -> None:
         user = await _load_unlocked(s, uid)
-        await update_user(user, UserUpdate(email="new@lock.example"), s)
+        await update_user(user, UserUpdate(phone=_NEW_PHONE, language="ru"), s)
 
     async def rival(s: AsyncSession) -> None:
         s.add(
@@ -518,7 +538,7 @@ async def test_revoke_against_cli_downgrade_does_not_deadlock(
     await _add_verified_profile(master_id)
 
     async def holder(s: AsyncSession) -> None:
-        user = await set_role._find_user(s, master_tid)
+        user = await set_role._find_user(s, ("telegram_id", master_tid))
         applied = await set_role.to_user(s, user, True)
         assert applied
 
@@ -564,7 +584,7 @@ async def test_set_role_find_user_takes_the_row() -> None:
     uid = await _make_user(tid, role=UserRole.USER.value, credentials={})
     factory = get_session_factory()
     async with factory() as s:
-        user = await set_role._find_user(s, tid)
+        user = await set_role._find_user(s, ("telegram_id", tid))
         assert user is not None and user.id == uid
         assert await _nowait_probe(uid, "FOR NO KEY UPDATE") == (_LOCK_NOT_AVAILABLE)
         assert await _nowait_probe(uid, "FOR KEY SHARE") is None

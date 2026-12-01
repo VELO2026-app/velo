@@ -19,9 +19,13 @@
 #      https redirect URIs only, rate-limited per source address.
 #   5. GET /authorize                     -> the SDK checks client, redirect
 #      URI and scope; VeloOAuthProvider.authorize keeps the request in Redis
-#      and sends the browser to Telegram's login (oauth.telegram.org).
+#      and sends the browser to Telegram's login (oauth.telegram.org) -- or,
+#      with the instance option `login_email` on, to SIGN_IN_PATH, a page of
+#      two ways in: that same Telegram link, and the address and password
+#      (THE SECOND DOOR below).
 #   6. GET CALLBACK_PATH                  -> the Telegram code is exchanged,
 #      the student found by telegram_id, and the consent page rendered.
+#      (Or POST PASSWORD_PATH: the student found by address and password.)
 #   7. POST CONSENT_PATH                  -> "Отказать": access_denied to the
 #      client; "Разрешить": a one-time code, back to the client.
 #   8. POST /token, authorization_code    -> the SDK checks client, redirect
@@ -56,6 +60,34 @@
 # progress and codes: Redis, keyed by the sha256 of their secret, with a
 # TTL. Redis is disposable; losing it loses only logins in progress.
 #
+# THE SECOND DOOR (BE-273): an account without Telegram connects an AI client
+# by its address and password, behind the option `login_email` like the whole
+# sign-in by email (off -> the flow above, byte for byte, and SIGN_IN_PATH /
+# PASSWORD_PATH answer the app's plain 404). The password is checked by the
+# sign-in of the app itself, not by a copy: email_login.check_address,
+# limit_login (the SAME counters per address and per source as POST
+# /api/v1/auth/email/login -- two doors, one budget) and sign_in (one 401 for
+# no account, no password and a wrong one, an argon2 verify on every branch,
+# the failed-sign-in audit queued as a background task). That task rides on
+# whatever page answers -- the refusal too: the OAuth routes are Starlette's,
+# outside the app-wide dependency of core/background.py, so _with_tasks hands
+# the same BackgroundTasks to the response here, the repair of that module
+# applied on this path. A wrong try READS the request and keeps it (the
+# student types again); the right one TAKES it (GETDEL), so two right
+# submits make one consent. After either door the same code runs
+# (_after_identity): the account's state, the grant's name, the token limit,
+# the consent page.
+#
+# FORGED POSTS. The form carries the request id the page was rendered with:
+# 32 random bytes (secrets.token_urlsafe), alive for
+# mcp_oauth_request_ttl_seconds, never in a cookie -- a POST without it, or
+# with one that is not alive, is a 400 and checks no password. A page on
+# another site cannot read it out of ours (the page refuses framing, the
+# API's CORS admits none of its paths). What a forger who HAS a request id
+# could do -- sign the student into the forger's own account at the consent
+# page -- is the login-CSRF the Telegram door has too: the consent page names
+# the account ("Вы вошли как") before anything is allowed.
+#
 # THE DOOR. Every path here sits behind OAuthDoor: MCP switched off -> the
 # app's plain 404 (the same door_closed as /mcp). OAuth is always configured
 # (BE-192): the issuer is the API's own origin and the two TELEGRAM_LOGIN_*
@@ -85,11 +117,12 @@ import secrets
 import time
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 import httpx
 import structlog
+from fastapi import BackgroundTasks
 from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.provider import (
     AuthorizationCode,
@@ -118,10 +151,16 @@ from starlette.routing import Route, Router
 
 from app.core.config import settings
 from app.core.database import get_session_factory
+from app.core.exceptions import (
+    ForbiddenError,
+    TooManyRequestsError,
+    UnauthorizedError,
+    VeloError,
+)
 from app.core.middleware import client_ip
 from app.core.ratelimit import over_source_limit
 from app.core.redis import get_redis
-from app.modules.auth import telegram_oidc
+from app.modules.auth import email_login, telegram_oidc
 from app.modules.mcp.models import McpOAuthClient, McpScope, scope_label
 from app.modules.mcp.server import MCP_PATH, door_closed, send_not_found
 from app.modules.mcp.service import (
@@ -144,6 +183,9 @@ TOKEN_PATH = "/token"
 REGISTER_PATH = "/register"
 CALLBACK_PATH = "/oauth/telegram/callback"
 CONSENT_PATH = "/oauth/consent"
+# BE-273: the second door, behind the option `login_email` (header).
+SIGN_IN_PATH = "/oauth/sign-in"
+PASSWORD_PATH = "/oauth/password"
 # Every path the door serves; main.py routes exactly these to it.
 OAUTH_PATHS = (
     PRM_PATH,
@@ -153,6 +195,8 @@ OAUTH_PATHS = (
     REGISTER_PATH,
     CALLBACK_PATH,
     CONSENT_PATH,
+    SIGN_IN_PATH,
+    PASSWORD_PATH,
 )
 
 SCOPES = [s.value for s in McpScope]
@@ -193,6 +237,13 @@ def _key(kind: str, secret: str) -> str:
 
 async def _put(kind: str, secret: str, data: dict, ttl: int) -> None:
     await get_redis().set(_key(kind, secret), json.dumps(data), ex=ttl)
+
+
+async def _peek(kind: str, secret: str) -> dict | None:
+    """GET: the value, kept -- for a page shown again and a wrong password
+    typed again (THE SECOND DOOR in the header)."""
+    raw = await get_redis().get(_key(kind, secret))
+    return json.loads(raw) if raw is not None else None
 
 
 async def _take(kind: str, secret: str) -> dict | None:
@@ -552,9 +603,13 @@ class VeloOAuthProvider:
                 "resource": params.resource,
                 "tg_verifier": login.code_verifier,
                 "tg_bot_access": login.bot_access,
+                # BE-273: the sign-in page shows this same link.
+                "tg_url": login.url,
             },
             settings.mcp_oauth_request_ttl_seconds,
         )
+        if settings.option_login_email:
+            return f"{issuer_url()}{SIGN_IN_PATH}?{urlencode({'request': request_id})}"
         return login.url
 
     # -- the code -----------------------------------------------------------
@@ -652,7 +707,7 @@ def _token_response(tokens: OAuthTokens) -> OAuthToken:
 
 
 # ---------------------------------------------------------------------------
-# Pages: Telegram callback and consent
+# Pages: Telegram callback, the sign-in by password (BE-273) and consent
 # ---------------------------------------------------------------------------
 
 _PAGE_HEADERS = {
@@ -682,6 +737,17 @@ PHRASE_TELEGRAM_FAILED = (
 )
 PHRASE_UNKNOWN_USER = (
     "Сначала откройте VELO в Telegram — после этого подключение заработает."
+)
+# BE-273: with the second door open, a Telegram no account has is not the
+# end -- the address and password may be (no brand in the new words).
+PHRASE_UNKNOWN_TELEGRAM = (
+    "Учётной записи с этим Telegram нет. Войдите по адресу и паролю "
+    "или сначала откройте приложение в Telegram."
+)
+PHRASE_WRONG_PASSWORD = "Неверный адрес или пароль."
+PHRASE_TOO_MANY = "Слишком много попыток входа. Попробуйте позже."
+PHRASE_BAD_ADDRESS = (
+    "Проверьте адрес: в нём должен быть знак @ и не должно быть пробелов."
 )
 PHRASE_INACTIVE = "Ваш аккаунт VELO отключён — подключение невозможно."
 PHRASE_LIMIT = (
@@ -780,18 +846,32 @@ async def telegram_callback(request: Request) -> Response:
         logger.info("mcp_oauth_telegram_failed", reason=exc.reason)
         return _message_page(PHRASE_TELEGRAM_FAILED, 400)
 
-    host = _redirect_host(data["redirect_uri"])
     async with get_session_factory()() as session:
         user = (
             await session.execute(
                 select(User).where(User.telegram_id == identity.telegram_id)
             )
         ).scalar_one_or_none()
-        if user is None:
-            # Not created here: creating users is the Standalone's job.
-            return _message_page(PHRASE_UNKNOWN_USER, 403)
-        if not user.is_active:
-            return _message_page(PHRASE_INACTIVE, 403)
+    if user is None:
+        # Not created here: creating users is the Standalone's job.
+        phrase = (
+            PHRASE_UNKNOWN_TELEGRAM if settings.option_login_email
+            else PHRASE_UNKNOWN_USER
+        )
+        return _message_page(phrase, 403)
+    return await _after_identity(user, data, identity.first_name or user.first_name)
+
+
+async def _after_identity(
+    user: User, data: dict, first_name: str | None
+) -> Response:
+    """Whichever door found the student (Telegram, or address and password):
+    the account's state, the grant's name, the token limit -- then the
+    consent page. ONE function for both doors (module header)."""
+    if not user.is_active:
+        return _message_page(PHRASE_INACTIVE, 403)
+    host = _redirect_host(data["redirect_uri"])
+    async with get_session_factory()() as session:
         # Early warnings only; the exchange decides again (service.py).
         name = await oauth_grant_name(session, user.id, data["client_name"], host)
         if name is None:
@@ -816,7 +896,7 @@ async def telegram_callback(request: Request) -> Response:
         )
     } | {
         "user_id": str(user.id),
-        "first_name": identity.first_name or user.first_name,
+        "first_name": first_name,
         "redirect_host": host,
         "app_host": _app_host(data["client_id"], host),
     }
@@ -827,6 +907,101 @@ async def telegram_callback(request: Request) -> Response:
     except RedisError:
         return _message_page(PHRASE_UNAVAILABLE, 503)
     return _consent_page(consent_id, consent)
+
+
+def _sign_in_page(
+    request_id: str, data: dict, error: str | None = None, status: int = 200
+) -> HTMLResponse:
+    """The two ways in (THE SECOND DOOR): the Telegram link authorize would
+    have sent the browser to, and the address and password."""
+    warn = f"<p><b>{html.escape(error)}</b></p>" if error else ""
+    return _page(
+        "<h1>Вход для подключения ИИ-клиента</h1>"
+        f"<p><a href='{html.escape(data['tg_url'])}'>Войти через Telegram</a></p>"
+        "<p>Или по адресу и паролю:</p>"
+        f"{warn}"
+        f"<form method='post' action='{PASSWORD_PATH}'>"
+        f"<input type='hidden' name='request' value='{html.escape(request_id)}'>"
+        "<label>Адрес <input type='email' name='address' "
+        "autocomplete='username' required></label>"
+        "<label>Пароль <input type='password' name='password' "
+        "autocomplete='current-password' required></label>"
+        "<button type='submit'>Войти</button>"
+        "</form>",
+        status,
+    )
+
+
+async def sign_in_page(request: Request) -> Response:
+    """GET SIGN_IN_PATH?request=<id>: where authorize sends the browser while
+    `login_email` is on (OAuthDoor answers 404 while it is off)."""
+    request_id = request.query_params.get("request")
+    if not request_id:
+        return _message_page(PHRASE_EXPIRED, 400)
+    try:
+        data = await _peek("req", request_id)
+    except RedisError:
+        return _message_page(PHRASE_UNAVAILABLE, 503)
+    if data is None:
+        return _message_page(PHRASE_EXPIRED, 400)
+    return _sign_in_page(request_id, data)
+
+
+def _with_tasks(response: Response, tasks: BackgroundTasks) -> Response:
+    """The tasks sign_in queued -- the failed-sign-in audit -- ride on the
+    page that answers, whichever it is (module header, THE SECOND DOOR)."""
+    response.background = tasks
+    return response
+
+
+async def password_sign_in(request: Request) -> Response:
+    """POST PASSWORD_PATH: the address and password of THE SECOND DOOR."""
+    form = await request.form()
+    request_id = form.get("request")
+    if not isinstance(request_id, str) or not request_id:
+        return _message_page(PHRASE_BAD_REQUEST, 400)
+    try:
+        data = await _peek("req", request_id)
+    except RedisError:
+        return _message_page(PHRASE_UNAVAILABLE, 503)
+    if data is None:
+        return _message_page(PHRASE_EXPIRED, 400)
+    address = form.get("address")
+    password = form.get("password")
+    tasks = BackgroundTasks()
+    try:
+        value = email_login.check_address(address if isinstance(address, str) else "")
+        await email_login.limit_login(value)
+        async with get_session_factory()() as session:
+            user = await email_login.sign_in(
+                session, tasks, address=value,
+                password=password if isinstance(password, str) else "",
+            )
+    except TooManyRequestsError:
+        return _with_tasks(
+            _sign_in_page(request_id, data, PHRASE_TOO_MANY, 429), tasks
+        )
+    except UnauthorizedError:
+        return _with_tasks(
+            _sign_in_page(request_id, data, PHRASE_WRONG_PASSWORD, 401), tasks
+        )
+    except ForbiddenError:
+        return _with_tasks(_message_page(PHRASE_INACTIVE, 403), tasks)
+    except VeloError:
+        return _with_tasks(
+            _sign_in_page(request_id, data, PHRASE_BAD_ADDRESS, 400), tasks
+        )
+    except RedisError:
+        return _with_tasks(_message_page(PHRASE_UNAVAILABLE, 503), tasks)
+    # The right password takes the request: one consent per request.
+    try:
+        taken = await _take("req", request_id)
+    except RedisError:
+        return _with_tasks(_message_page(PHRASE_UNAVAILABLE, 503), tasks)
+    if taken is None:
+        return _with_tasks(_message_page(PHRASE_EXPIRED, 400), tasks)
+    logger.info("mcp_oauth_password_sign_in", user_id=str(user.id))
+    return _with_tasks(await _after_identity(user, taken, user.first_name), tasks)
 
 
 async def consent_decision(request: Request) -> Response:
@@ -937,6 +1112,8 @@ def _router(issuer: str) -> Router:
     routes += [
         Route(CALLBACK_PATH, telegram_callback, methods=["GET"]),
         Route(CONSENT_PATH, consent_decision, methods=["POST"]),
+        Route(SIGN_IN_PATH, sign_in_page, methods=["GET"]),
+        Route(PASSWORD_PATH, password_sign_in, methods=["POST"]),
     ]
     return Router(routes=routes)
 
@@ -946,6 +1123,12 @@ class OAuthDoor:
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http" or door_closed():
+            await send_not_found(send)
+            return
+        # BE-273: the second door is the sign-in by email's -- closed with it.
+        if scope["path"] in (SIGN_IN_PATH, PASSWORD_PATH) and not (
+            settings.option_login_email
+        ):
             await send_not_found(send)
             return
         if scope["path"] == REGISTER_PATH and scope["method"] == "POST":

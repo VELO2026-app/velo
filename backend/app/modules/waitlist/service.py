@@ -393,14 +393,6 @@ async def confirm_waitlist(
             type="waitlist.expired",
             target_type="user",
             target_value=str(entry.user_id),
-            title="Бронь по листу ожидания истекла",
-            body=(
-                # Neutral for BOTH exit paths: the handoff to the next
-                # in line is gated on a confirmable practice (below), so
-                # "passed to the next" would be a lie on a dead one.
-                f"Вы не подтвердили место на практику "
-                f"«{practice.title}» вовремя -- бронь истекла."
-            ),
             action_data={
                 "action": "open_practice",
                 "params": {"practice_id": str(entry.practice_id)},
@@ -635,12 +627,6 @@ async def process_waitlist(
         # BE-171: an offer on a practice that is then cancelled is revoked
         # if still undelivered -- no "a spot opened up" on a cancelled one.
         correlation=practice_correlation(str(practice_id)),
-        title="Освободилось место",
-        body=(
-            f"Освободилось место на практику «{practice.title}» "
-            f"({when_text}, мастер: {master_name}). Подтвердите "
-            f"участие до {expires_text}."
-        ),
         action_data={
             "action": "confirm_waitlist",
             "params": {"waitlist_id": str(entry.id)},

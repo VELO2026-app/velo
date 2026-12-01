@@ -194,8 +194,10 @@ async def test_participants_list_shape_and_count(
     assert {"items", "total", "limit", "offset"} == set(data.keys())
     assert data["items"], "expected at least one participant"
     item = data["items"][0]
+    # BE-273: "email" joined the shape -- the confirmed address next to
+    # telegram_id, how an account without Telegram is told apart.
     assert {
-        "id", "name", "telegram_id", "avatar_url",
+        "id", "name", "telegram_id", "email", "avatar_url",
         "practices_count", "created_at", "last_login_at",
     } == set(item.keys())
 

@@ -188,6 +188,14 @@ def configured(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "domain_api", ISSUER.removeprefix("https://"))
     monkeypatch.setattr(settings, "telegram_login_client_id", TG_CLIENT_ID)
     monkeypatch.setattr(settings, "telegram_login_client_secret", TG_SECRET)
+    # BE-273: this file walks the door while the instance option login_email
+    # is OFF -- /authorize sends the browser straight to Telegram, as it did
+    # before the second door. ci.env turns every option on, so the file turns
+    # this one off: its claims were made for, and still hold in, that
+    # configuration ("off -> the flow, byte for byte"). With the option on,
+    # /authorize shows the page of two ways in and the Telegram leg starts
+    # from its link -- test_be273_mcp_password_door.py walks that, end to end.
+    monkeypatch.setattr(settings, "option_login_email", False)
 
 
 @pytest.fixture(autouse=True)

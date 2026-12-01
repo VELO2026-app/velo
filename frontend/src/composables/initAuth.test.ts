@@ -19,10 +19,21 @@ import {
   initDataUserId,
   loginDestination,
   loginNoticeFor,
+  takeTelegramLinkResult,
+  telegramLinkResult,
+  telegramLinkResultFor,
   type LoginNotice,
+  type TelegramLinkResult,
 } from '@/composables/useAuth'
-import { LOGIN_MARK_KEY, RETURN_PATH, rememberLoginMark } from '@/platform/browser-login'
+import {
+  BOT_HINT_KEY,
+  LOGIN_MARK_KEY,
+  RETURN_PATH,
+  carryBotHint,
+  rememberLoginMark,
+} from '@/platform/browser-login'
 import { SESSION_TOKEN_KEY } from '@/platform/session-token'
+import { notifySessionEnd } from '@/platform/session'
 import type { UserResponse } from '@/api/types'
 
 vi.mock('@/api/client', async (importOriginal) => {
@@ -80,6 +91,20 @@ function openReturn(query: string): void {
 
 function postsTo(path: string): unknown[][] {
   return vi.mocked(api.post).mock.calls.filter((call) => call[0] === path)
+}
+
+/** A Telegram door's refusal for a Telegram the instance does not know (BE-272). */
+function unknownTelegram(pending = 'tok_pending'): ApiResponseError {
+  return Object.assign(
+    new ApiResponseError(409, 'This Telegram has no account here yet.', 'telegram_unknown'),
+    {
+      extra: {
+        pending,
+        expires_at: '2026-11-30T12:10:00+00:00',
+        telegram: { first_name: 'B', username: null },
+      },
+    },
+  )
 }
 
 async function run(): Promise<ReturnType<typeof useAuth>> {
@@ -382,6 +407,72 @@ describe('initAuth outside Telegram', () => {
     expect(useAuthStore().token).toBe('old_tok')
     expect(auth.isAuthenticated.value).toBe(true)
   })
+
+  // FE-283: a Telegram the instance does not know is a question, not a refusal.
+  it('the return of a Telegram the instance does not know: held for the choice, no notice, the destination kept', async () => {
+    rememberLoginMark({ state: 'S1', mark: 'M1', destination: '/admin' })
+    openReturn('code=C1&state=S1')
+    vi.mocked(api.post).mockRejectedValue(unknownTelegram())
+
+    const auth = await run()
+
+    expect(useAuthStore().heldTelegram).toEqual({
+      token: 'tok_pending',
+      firstName: 'B',
+      username: null,
+    })
+    expect(auth.isReady.value).toBe(true)
+    expect(auth.isAuthenticated.value).toBe(false)
+    expect(auth.loginNotice.value).toBeNull()
+    expect(loginDestination.value).toBe('/admin')
+    // The code, the state and the mark are spent: the choice is all that is left.
+    expect(window.location.pathname).toBe('/')
+    expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+  })
+
+  // FE-283: the choice after an unknown Telegram ends on a fresh page load; the
+  // "bot may not write" hint its sign-in could not raise in memory comes with a
+  // one-shot flag, and is raised here, once.
+  it('the bot hint a choice sign-in carried is raised on the page it lands on, and only there', async () => {
+    localStorage.setItem(SESSION_TOKEN_KEY, 'chosen_tok')
+    vi.mocked(usersApi.getMe).mockResolvedValue(user())
+    carryBotHint(true)
+
+    const first = await run()
+    expect(first.isAuthenticated.value).toBe(true)
+    expect(first.botAccessHint.value).toBe(true)
+    expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+
+    // The next start of the same tab: signed in as before, nothing to say.
+    setActivePinia(createPinia())
+    const second = await run()
+    expect(second.isAuthenticated.value).toBe(true)
+    expect(second.botAccessHint.value).toBe(false)
+  })
+
+  it('a carried hint with no session to land in is spent all the same: it does not wait for a later sign-in', async () => {
+    carryBotHint(true)
+
+    const auth = await run()
+
+    expect(auth.isAuthenticated.value).toBe(false)
+    expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+    expect(auth.botAccessHint.value).toBe(false)
+  })
+
+  it('that return over a session this browser already holds: signed in, the held Telegram dropped', async () => {
+    localStorage.setItem(SESSION_TOKEN_KEY, 'mine_tok')
+    vi.mocked(usersApi.getMe).mockResolvedValue(user())
+    rememberLoginMark({ state: 'S1', mark: 'M1' })
+    openReturn('code=C1&state=S1')
+    vi.mocked(api.post).mockRejectedValue(unknownTelegram())
+
+    const auth = await run()
+
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(useAuthStore().heldTelegram).toBeNull()
+    expect(auth.loginNotice.value).toBeNull()
+  })
 })
 
 // The initData of the person who opened the Mini App: Telegram user 1001.
@@ -553,6 +644,64 @@ describe('initAuth inside Telegram -- whose session is restored', () => {
     expect(postsTo(LOGOUT)).toHaveLength(0)
     expect(postsTo(TG_LOGIN)).toHaveLength(1)
   })
+
+  // FE-283: the door answers 409 telegram_unknown for a Telegram the instance
+  // does not know (login_email on). The Mini App asks who the person is
+  // instead of showing the "open via Telegram" stub for a sign-in that failed.
+  it('a Telegram the instance does not know: ready, not signed in, held for the choice', async () => {
+    vi.mocked(api.post).mockRejectedValue(unknownTelegram())
+
+    const auth = await run()
+
+    expect(auth.isReady.value).toBe(true)
+    expect(auth.isAuthenticated.value).toBe(false)
+    expect(auth.restoreUnreachable.value).toBe(false)
+    expect(useAuthStore().heldTelegram?.token).toBe('tok_pending')
+    expect(sessionStorage.getItem(SESSION_TOKEN_KEY)).toBeNull()
+  })
+
+  it('a refusal that is not the door asking leaves nothing held', async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(unknownTelegram())
+    await run()
+    expect(useAuthStore().heldTelegram).not.toBeNull()
+
+    // The next open: initData too old for the door.
+    vi.mocked(api.post).mockRejectedValue(new ApiResponseError(400, 'x', 'bad_request'))
+    await run()
+
+    expect(useAuthStore().heldTelegram).toBeNull()
+  })
+
+  // "I have an account by email" ends on a fresh page load. The account now
+  // carries this Telegram's id, so the restored-session check passes on the
+  // reloaded page: the person stays in the account the code opened, with no
+  // second sign-in through initData.
+  it('after the link the reloaded Mini App restores the account that now carries this Telegram', async () => {
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    vi.mocked(api.post).mockRejectedValue(unknownTelegram())
+    await run()
+    vi.mocked(api.post).mockResolvedValue({
+      session_token: 'tok_mail',
+      user: user({ id: 'user_mail', telegram_id: 1001 }),
+      bot_access_granted: false,
+    })
+    await useAuthStore().completeTelegramLink({ attempt: 'att_1', code: '123456' })
+    expect(replace).toHaveBeenCalledWith('/')
+    expect(sessionStorage.getItem(SESSION_TOKEN_KEY)).toBe('tok_mail')
+
+    // The reloaded page: a new store, the same initData, /users/me answers
+    // the account WITH the Telegram id now.
+    setActivePinia(createPinia())
+    vi.mocked(api.post).mockReset()
+    vi.mocked(usersApi.getMe).mockResolvedValue(user({ id: 'user_mail', telegram_id: 1001 }))
+    const auth = await run()
+
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(useAuthStore().user?.id).toBe('user_mail')
+    expect(useAuthStore().token).toBe('tok_mail')
+    expect(vi.mocked(api.post)).not.toHaveBeenCalled()
+    replace.mockRestore()
+  })
 })
 
 describe('initDataUserId', () => {
@@ -632,5 +781,249 @@ describe('loginNoticeFor', () => {
     ['anything else', new Error('boom'), 'telegram_failed'],
   ])('%s -> %s', (_label, error, notice) => {
     expect(loginNoticeFor(error)).toBe(notice)
+  })
+})
+
+// FE-281: Telegram's page sends a LINK back to the same address as a sign-in;
+// the record kept beside the mark says which this browser began. A link needs
+// the account it belongs to: the saved session is restored first, then the
+// link is completed, and the outcome waits for the security screen.
+describe('initAuth outside Telegram -- the return of a Telegram link', () => {
+  const SECURITY = '/user/profile/security'
+
+  function startLink(state = 'S1'): void {
+    rememberLoginMark({ state, mark: 'M1', destination: SECURITY, kind: 'link' })
+  }
+
+  function signedIn(): void {
+    localStorage.setItem(SESSION_TOKEN_KEY, 'mine_tok')
+    vi.mocked(usersApi.getMe).mockResolvedValue(user())
+    vi.mocked(usersApi.completeAccountTelegramLink).mockReset()
+  }
+
+  it('restores the session first, completes the LINK (not a sign-in) and keeps the account it answers with', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeAccountTelegramLink).mockResolvedValue(user({ telegram_id: 4242 }))
+
+    const auth = await run()
+
+    expect(usersApi.completeAccountTelegramLink).toHaveBeenCalledWith({
+      code: 'C1',
+      state: 'S1',
+      mark: 'M1',
+    })
+    // The session was asked about before the link was completed.
+    expect(vi.mocked(usersApi.getMe).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(usersApi.completeAccountTelegramLink).mock.invocationCallOrder[0] ?? 0,
+    )
+    // Never a sign-in: the browser/complete door is not touched, the session stays.
+    expect(postsTo(COMPLETE)).toHaveLength(0)
+    expect(useAuthStore().token).toBe('mine_tok')
+    expect(useAuthStore().user?.telegram_id).toBe(4242)
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(auth.loginNotice.value).toBeNull()
+    expect(auth.isReady.value).toBe(true)
+    // The address is wiped, the mark spent, the outcome waits for the screen.
+    expect(window.location.search).toBe('')
+    expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+    expect(takeTelegramLinkResult()).toBe('linked')
+    expect(takeTelegramLinkResult()).toBeNull()
+  })
+
+  it('lands where the link was started: the destination rides with the mark', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeAccountTelegramLink).mockResolvedValue(user({ telegram_id: 4242 }))
+
+    await run()
+
+    expect(loginDestination.value).toBe(SECURITY)
+  })
+
+  it('a Telegram that is another account\'s: "taken", the session and the account stay', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeAccountTelegramLink).mockRejectedValue(
+      new ApiResponseError(409, 'x', 'telegram_taken'),
+    )
+
+    const auth = await run()
+
+    expect(takeTelegramLinkResult()).toBe('taken')
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(useAuthStore().user?.telegram_id).toBeUndefined()
+  })
+
+  it('declined on Telegram\'s page: "cancelled", nothing called, mark spent', async () => {
+    signedIn()
+    startLink()
+    openReturn('error=access_denied&state=S1')
+
+    await run()
+
+    expect(usersApi.completeAccountTelegramLink).not.toHaveBeenCalled()
+    expect(takeTelegramLinkResult()).toBe('cancelled')
+    expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+  })
+
+  it('a state that is not the one this browser started: "foreign", nothing called', async () => {
+    signedIn()
+    startLink('MINE')
+    openReturn('code=C1&state=OTHER')
+
+    await run()
+
+    expect(usersApi.completeAccountTelegramLink).not.toHaveBeenCalled()
+    expect(takeTelegramLinkResult()).toBe('foreign')
+  })
+
+  it('a return without a code: Telegram did not confirm, nothing called', async () => {
+    signedIn()
+    startLink()
+    openReturn('state=S1')
+
+    await run()
+
+    expect(usersApi.completeAccountTelegramLink).not.toHaveBeenCalled()
+    expect(takeTelegramLinkResult()).toBe('telegram_failed')
+  })
+
+  it.each([
+    ['nothing saved', () => undefined],
+    [
+      'a saved session the server refuses',
+      () => {
+        localStorage.setItem(SESSION_TOKEN_KEY, 'old_tok')
+        vi.mocked(usersApi.getMe).mockRejectedValue(new ApiResponseError(401, 'x', 'unauthorized'))
+      },
+    ],
+  ])(
+    'no session to link to (%s): nothing is completed, the login screen says the link is out of date',
+    async (_label, setup) => {
+      setup()
+      vi.mocked(usersApi.completeAccountTelegramLink).mockReset()
+      startLink()
+      openReturn('code=C1&state=S1')
+
+      const auth = await run()
+
+      expect(usersApi.completeAccountTelegramLink).not.toHaveBeenCalled()
+      expect(postsTo(COMPLETE)).toHaveLength(0)
+      expect(auth.isAuthenticated.value).toBe(false)
+      expect(auth.loginNotice.value).toBe('expired')
+      expect(takeTelegramLinkResult()).toBeNull()
+    },
+  )
+
+  it('a session the server cannot be asked about: the "try again" screen, no notice', async () => {
+    localStorage.setItem(SESSION_TOKEN_KEY, 'mine_tok')
+    vi.mocked(usersApi.getMe).mockRejectedValue(new ApiNetworkError())
+    vi.mocked(usersApi.completeAccountTelegramLink).mockReset()
+    startLink()
+    openReturn('code=C1&state=S1')
+
+    const auth = await run()
+
+    expect(usersApi.completeAccountTelegramLink).not.toHaveBeenCalled()
+    expect(auth.restoreUnreachable.value).toBe(true)
+    expect(auth.loginNotice.value).toBeNull()
+  })
+
+  it('an outcome waiting for the screen does not outlive the session it belongs to', async () => {
+    signedIn()
+    startLink()
+    openReturn('code=C1&state=S1')
+    vi.mocked(usersApi.completeAccountTelegramLink).mockResolvedValue(user({ telegram_id: 4242 }))
+    await run()
+    expect(telegramLinkResult.value).toBe('linked')
+
+    notifySessionEnd('dropped')
+
+    expect(telegramLinkResult.value).toBeNull()
+  })
+
+  it('a mark without a kind is a sign-in, as every mark written before FE-281', async () => {
+    rememberLoginMark({ state: 'S1', mark: 'M1' })
+    openReturn('code=C1&state=S1')
+    vi.mocked(api.post).mockResolvedValue({
+      session_token: 'new_tok',
+      user: user(),
+      bot_access_granted: true,
+    })
+    vi.mocked(usersApi.completeAccountTelegramLink).mockReset()
+
+    const auth = await run()
+
+    expect(postsTo(COMPLETE)).toHaveLength(1)
+    expect(usersApi.completeAccountTelegramLink).not.toHaveBeenCalled()
+    expect(auth.isAuthenticated.value).toBe(true)
+    expect(takeTelegramLinkResult()).toBeNull()
+  })
+})
+
+describe('startAccountTelegramLink', () => {
+  it('remembers { state, mark, destination, kind: link } and leaves for Telegram', async () => {
+    vi.mocked(usersApi.startAccountTelegramLink).mockResolvedValue({
+      url: 'https://oauth.telegram.org/auth?x=2',
+      state: 'S7',
+    })
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+
+    await useAuthStore().startAccountTelegramLink('/user/profile/security')
+
+    const sentMark = vi.mocked(usersApi.startAccountTelegramLink).mock.calls[0]?.[0]
+    expect(sentMark).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    const kept = JSON.parse(localStorage.getItem(LOGIN_MARK_KEY) ?? 'null')
+    expect(kept).toEqual({
+      state: 'S7',
+      mark: sentMark,
+      destination: '/user/profile/security',
+      kind: 'link',
+    })
+    expect(assign).toHaveBeenCalledWith('https://oauth.telegram.org/auth?x=2')
+    assign.mockRestore()
+  })
+
+  it('a refused start keeps no mark and goes nowhere', async () => {
+    vi.mocked(usersApi.startAccountTelegramLink).mockRejectedValue(
+      new ApiResponseError(409, 'x', 'telegram_set'),
+    )
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+
+    await expect(
+      useAuthStore().startAccountTelegramLink('/user/profile/security'),
+    ).rejects.toBeInstanceOf(ApiResponseError)
+
+    expect(localStorage.getItem(LOGIN_MARK_KEY)).toBeNull()
+    expect(assign).not.toHaveBeenCalled()
+    assign.mockRestore()
+  })
+})
+
+describe('telegramLinkResultFor', () => {
+  it.each<[string, unknown, TelegramLinkResult]>([
+    ['409 taken', new ApiResponseError(409, 'x', 'telegram_taken'), 'taken'],
+    ['409 set', new ApiResponseError(409, 'x', 'telegram_set'), 'already_linked'],
+    // The option went off while the person was at Telegram: the door's own 404.
+    ['404 not_found', new ApiResponseError(404, 'x', 'not_found'), 'closed'],
+    // The account is gone under a live session: not "turned off".
+    ['404 user_not_found', new ApiResponseError(404, 'x', 'user_not_found'), 'unavailable'],
+  ])('%s -> %s', (_label, error, result) => {
+    expect(telegramLinkResultFor(error)).toBe(result)
+  })
+
+  it("everything else is the sign-in's own wording (loginNoticeFor)", () => {
+    for (const error of [
+      new ApiResponseError(400, 'x', 'login_expired'),
+      new ApiResponseError(400, 'x', 'login_foreign'),
+      new ApiResponseError(403, 'x', 'account_deactivated'),
+      new ApiNetworkError(),
+    ]) {
+      expect(telegramLinkResultFor(error)).toBe(loginNoticeFor(error))
+    }
   })
 })

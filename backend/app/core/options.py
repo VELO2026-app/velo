@@ -32,6 +32,8 @@
 #   llm       voice transcription and the support translation retry answer
 #             404; no translation is queued and the listener's translation
 #             sweep is skipped (support/translation.py).
+#   login_email  the sign-up, sign-in and password reset by email
+#             (auth/email_router.py, BE-271).
 #   telegram  nothing: it is in options_required, and the machine never
 #             starts velo with it off.
 # =============================================================================

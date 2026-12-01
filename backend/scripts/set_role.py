@@ -3,17 +3,29 @@
 # VELO Backend -- Role management CLI (verb setrole of primer.yaml)
 # =============================================================================
 #
-# Sets a user's role (admin / master / user) by Telegram ID, or -- with no
-# arguments -- lists the current admins and masters.
+# Sets a user's role (admin / master / user), the account named by its
+# Telegram ID or by its confirmed address, or -- with no arguments -- lists
+# the current admins and masters.
 #
 # Invoked through the deploy machine (primer.yaml verbs, always --yes):
-#     pridem verb setrole telegram_id=<telegram_id> role=<A|M|U>
+#     pridem verb setrole account=<telegram_id or address> role=<A|M|U>
 # which runs, inside the app container:
-#     python scripts/set_role.py --yes <telegram_id> <role>
+#     python scripts/set_role.py --yes <account> <role>
 # The listing (no arguments) has no verb: the verb takes both arguments.
 # Directly, inside the app container:
-#     python scripts/set_role.py <telegram_id> <A|M|U> [--yes]
+#     python scripts/set_role.py <account> <A|M|U> [--yes]
 #     python scripts/set_role.py         # list current admins & masters.
+#
+# THE ACCOUNT (BE-273): one argument, two forms that cannot be mistaken for
+# each other -- a Telegram ID is digits only, an address always has an "@":
+#   - digits only ([0-9]+, nothing around them)  -> users.telegram_id;
+#   - one "@" with something on both sides and no whitespace inside, after
+#     normalize_address (app/modules/auth/password.py: trimmed, lower-cased,
+#     comms' rule) -- THE SAME FUNCTION the email sign-in looks an address
+#     up by (BE-271), not a copy of it -> users.email, which holds CONFIRMED
+#     addresses only (BE-265), so an unconfirmed address finds no one;
+#   - anything else -> exit 2, before the database.
+# An account that has both is found by either -- the same row.
 #
 # NON-STANDARD BITS THIS SCRIPT RELIES ON (verified against the codebase):
 #   * ORM only -- no raw SQL. Own async session via get_session_factory(),
@@ -53,11 +65,13 @@
 #   0 -- the change was committed, or there was nothing to do (already
 #        admin / already a verified master / already a plain user), or the
 #        list was printed;
-#   1 -- refused, nothing committed: the user does not exist, the downgrade
+#   1 -- refused, nothing committed: no account has this Telegram ID or
+#        confirmed address, the downgrade
 #        guard found a live master side, the confirmation was answered "n",
 #        or the last admin would lose the role (last_admin);
-#   2 -- the arguments are wrong (argparse): no role after the id, a role
-#        letter that is not A/M/U, an id that is not a number.
+#   2 -- the arguments are wrong (argparse): no role after the account, a
+#        role letter that is not A/M/U, an account that is neither a Telegram
+#        ID nor an address (THE ACCOUNT above).
 # A handler returns True (commit) or False (nothing to do) and RAISES on a
 # refusal -- RoleChangeRefused here, ConflictError from the service layer;
 # main turns both into 1.
@@ -68,6 +82,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import copy
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,6 +106,7 @@ from app.core.events import (  # noqa: E402  # Phase 6 / T0
     sync_membership_delta,
 )
 from app.core.exceptions import ConflictError  # noqa: E402  # BE-202
+from app.modules.auth.password import normalize_address  # noqa: E402  # BE-273
 from app.modules.masters.models import MasterProfile  # noqa: E402
 from app.modules.practices.models import Practice, PracticeStatus  # noqa: E402
 from app.modules.schools.service import (  # noqa: E402  # BE-59
@@ -171,7 +187,28 @@ def _full_name(user: User) -> str:
     return name or "—"
 
 
-async def _find_user(session: AsyncSession, telegram_id: int) -> User | None:
+_TELEGRAM_ID = re.compile(r"[0-9]+")
+_ADDRESS = re.compile(r"[^@\s]+@[^@\s]+")
+
+
+def parse_account(raw: str) -> tuple[str, int | str]:
+    """("telegram_id", <int>) or ("email", <normalised address>) for the
+    account argument (THE ACCOUNT in the header); ValueError for anything
+    that is neither."""
+    if _TELEGRAM_ID.fullmatch(raw):
+        return "telegram_id", int(raw)
+    address = normalize_address(raw)
+    if _ADDRESS.fullmatch(address):
+        return "email", address
+    raise ValueError(
+        f"Not an account: {raw!r}. Give a Telegram ID (digits only) "
+        f"or a confirmed address (name@domain)."
+    )
+
+
+async def _find_user(
+    session: AsyncSession, account: tuple[str, int | str],
+) -> User | None:
     """The user to change, taken FOR NO KEY UPDATE (BE-85).
 
     Every handler rewrites role and credentials (_set_role), to_master and
@@ -185,9 +222,11 @@ async def _find_user(session: AsyncSession, telegram_id: int) -> User | None:
     app/modules/users/service.py).
     """
     await take_admin_roster_lock(session)
+    kind, value = account
+    column = User.telegram_id if kind == "telegram_id" else User.email
     stmt = (
         select(User)
-        .where(User.telegram_id == telegram_id)
+        .where(column == value)
         .with_for_update(key_share=True)
     )
     return (await session.execute(stmt)).scalar_one_or_none()
@@ -225,6 +264,7 @@ async def _pending_withdrawals(session: AsyncSession, user_id) -> int:
 async def _print_summary(session: AsyncSession, user: User) -> None:
     """Print the target user's current data (shown before any change)."""
     info(f"  telegram_id : {user.telegram_id}")
+    info(f"  email       : {user.email or '—'}")
     info(f"  name        : {_full_name(user)}")
     info(f"  username    : {_username(user)}")
     info(f"  role        : {user.role}")
@@ -266,8 +306,9 @@ async def list_privileged(session: AsyncSession) -> None:
     masters = [u for u in users if u.role == UserRole.MASTER]
 
     def _key(u: User):
-        # telegram_id is nullable in principle -> keep Nones last, no TypeError.
-        return (u.telegram_id is None, u.telegram_id)
+        # telegram_id is nullable (an account by address alone, BE-273):
+        # those go last, in address order -- no None compared with an int.
+        return (u.telegram_id is None, u.telegram_id or 0, u.email or "")
 
     def _dump(title: str, rows: list[User]) -> None:
         print(f"{C}{title} ({len(rows)}):{N}")
@@ -275,7 +316,10 @@ async def list_privileged(session: AsyncSession) -> None:
             print("  (none)")
             return
         for u in sorted(rows, key=_key):
-            print(f"  {u.telegram_id} · {_full_name(u)} · {_username(u)}")
+            print(
+                f"  {u.telegram_id} · {u.email or '—'} · "
+                f"{_full_name(u)} · {_username(u)}"
+            )
 
     _dump("Admins", admins)
     _dump("Masters", masters)
@@ -603,15 +647,18 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="set_role.py",
         description=(
-            "Set a user's role (admin/master/user) by Telegram ID. "
-            "With no arguments, lists the current admins and masters."
+            "Set a user's role (admin/master/user) by Telegram ID or "
+            "confirmed address. With no arguments, lists the current admins "
+            "and masters."
         ),
     )
     p.add_argument(
-        "telegram_id",
+        "account",
         nargs="?",
-        type=int,
-        help="Target user's Telegram ID. Omit to list admins & masters.",
+        help=(
+            "Target account: its Telegram ID (digits) or its confirmed "
+            "address. Omit to list admins & masters."
+        ),
     )
     p.add_argument(
         "role",
@@ -633,27 +680,32 @@ async def main() -> int:
     # BE-219: wrong arguments exit 2, before any database work (header,
     # EXIT CODES) -- parser.error prints the usage and raises SystemExit(2).
     role: UserRole | None = None
-    if args.telegram_id is not None:
+    account: tuple[str, int | str] | None = None
+    if args.account is not None:
         if args.role is None:
-            parser.error("a role is required after the telegram_id: A, M or U")
+            parser.error("a role is required after the account: A, M or U")
         try:
+            account = parse_account(args.account)
             role = normalize_role(args.role)
         except ValueError as exc:
             parser.error(str(exc))
     session_factory = get_session_factory()
     try:
         async with session_factory() as session:
-            # No telegram_id -> list mode (read-only, no commit).
-            if role is None:
+            # No account -> list mode (read-only, no commit).
+            if account is None:
                 await list_privileged(session)
                 return 0
 
-            user = await _find_user(session, args.telegram_id)
+            user = await _find_user(session, account)
             if user is None:
+                kind, value = account
                 err(
-                    f"User with telegram_id={args.telegram_id} not found. "
-                    f"The account must open the bot at least once (create a "
-                    f"User row), then retry."
+                    f"No account with telegram_id={value}. It must open the "
+                    f"bot at least once (create a User row), then retry."
+                    if kind == "telegram_id"
+                    else f"No account with the confirmed address {value}. "
+                    f"The address must be confirmed first, then retry."
                 )
                 return 1
 

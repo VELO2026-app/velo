@@ -1953,7 +1953,7 @@ async def test_group_invite_returns_stable_url_on_repeat_calls(
     url1 = resp1.json()["invite_url"]
     url2 = resp2.json()["invite_url"]
     assert url1 == url2  # idempotent -- the master re-taps expecting the SAME link
-    assert url1.startswith(f"{_BOT_URL}?startapp=group_invite__")
+    assert url1.startswith(f"{settings.api_origin}/i/group_invite__")  # BE-267
 
 
 @pytest.mark.asyncio

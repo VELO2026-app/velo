@@ -16,11 +16,13 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 
 import structlog
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
+from app.core.app_links import links_router as invite_links_router
+from app.core.background import publish_background_tasks
 from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.config import settings
 from app.core.database import dispose_engine
@@ -30,6 +32,9 @@ from app.core.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.core.report import Report
 from app.core.redis import close_redis, init_redis
 from app.modules.admin.router import router as admin_router
+from app.modules.auth.account_router import router as account_router
+from app.modules.auth.email_router import router as auth_email_router
+from app.modules.auth.pending_router import router as auth_pending_router
 from app.modules.auth.router import router as auth_router
 from app.modules.masters.router import router as masters_router
 from app.modules.masters.finance_router import (                  # E2
@@ -302,17 +307,27 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 # served, and that is what type generation reads (backend/scripts/
 # dump_openapi.py, run in the app's image by the deploy machine as the
 # `openapi` command of primer.yaml, stacks.velo.types) and what CI reads.
+#
+# No `version=` (BE-239): the product's version lives in the root
+# package.json alone, and the release of a running app is PRIMER_RELEASE
+# (GET /health, the log lines). The schema's info.version is FastAPI's own
+# default, not a version of velo.
 app = FastAPI(
     title="VELO API",
     description="Platform for wellness practice facilitators",
-    version="0.1.0",
     lifespan=lifespan,
     openapi_url=None,
     docs_url=None,
     redoc_url=None,
+    # BE-271: background tasks survive an error response -- app-wide on
+    # purpose (core/background.py).
+    dependencies=[Depends(publish_background_tasks)],
 )
 
 app.include_router(auth_router)
+app.include_router(auth_email_router)         # BE-271
+app.include_router(account_router)            # BE-270
+app.include_router(auth_pending_router)       # BE-272
 app.include_router(users_router)
 app.include_router(masters_router)
 app.include_router(masters_finance_router)        # E2
@@ -328,9 +343,11 @@ app.include_router(practices_router)
 # T-35: the /z/{code} link wrapper. Mounted at the ROOT, deliberately outside
 # /api/v1 -- nginx proxies "/" on the public host straight here, so the route
 # publishes itself, and the link a master pastes into a Telegram channel stays
-# short. It is also the ONLY router here serving HTML to an anonymous browser
-# rather than JSON to our client.
+# short. It and the /i/{startapp} invite page (BE-267, core/app_links.py,
+# mounted the same way) are the ONLY routers here serving HTML to an
+# anonymous browser rather than JSON to our client.
 app.include_router(practices_public_router)       # T-35
+app.include_router(invite_links_router)           # BE-267: /i/{startapp}
 app.include_router(taxonomy_router)               # R5 stage 3a
 app.include_router(bookings_router)
 app.include_router(practices_waitlist_router)    # Phase 5.3
@@ -395,9 +412,14 @@ async def velo_error_handler(request: Request, exc: VeloError) -> JSONResponse:
             path=request.url.path,
         )
 
+    # BE-271: the tasks queued before the raise run with THIS response
+    # (core/background.py); `extra` and `headers` are what a refusal adds
+    # to the two keys every refusal has (VeloError).
     return JSONResponse(
         status_code=exc.status_code,
-        content={"error": exc.code, "message": exc.message},
+        content={**exc.extra, "error": exc.code, "message": exc.message},
+        headers=exc.headers or None,
+        background=getattr(request.state, "background_tasks", None),
     )
 
 
@@ -462,8 +484,9 @@ app.add_middleware(RequestContextMiddleware)
 # ---------------------------------------------------------------------------
 @app.get("/")
 async def root() -> dict:
-    """Root endpoint -- API info."""
-    return {"name": "VELO API", "version": "0.1.0"}
+    """Root endpoint -- the API's name. No version (BE-239): the release of
+    a running app is the `release` of GET /health."""
+    return {"name": "VELO API"}
 
 
 # GET /health and GET /ready of protocol 9 (core/report.py).

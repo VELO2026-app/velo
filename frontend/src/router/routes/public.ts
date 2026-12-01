@@ -1,11 +1,11 @@
 // =============================================================================
 // VELO Frontend -- routes outside every zone: the root redirect, the
-// sign-in return, the error screens and the catch-all
+// sign-in return, the e-mail link, the error screens and the catch-all
 // =============================================================================
 
 import type { RouteRecordRaw } from 'vue-router'
 import { RETURN_PATH } from '@/platform/browser-login'
-import { roleRedirect } from '@/router/guards'
+import { openLinkGuard, roleRedirect } from '@/router/guards'
 
 /** `/`: never rendered -- roleRedirect sends the session to its zone or deep link. */
 export const ROOT_ROUTE: RouteRecordRaw = {
@@ -15,7 +15,7 @@ export const ROOT_ROUTE: RouteRecordRaw = {
   component: { template: '' },
 }
 
-/** The sign-in return, the error screens and the catch-all (declared last). */
+/** The sign-in return, the e-mail link, the error screens and the catch-all (declared last). */
 export const PUBLIC_ROUTES: RouteRecordRaw[] = [
   // Return from Telegram's sign-in page (Standalone phase 3). The page is
   // never shown. The address keeps code/state until the first navigation
@@ -26,6 +26,17 @@ export const PUBLIC_ROUTES: RouteRecordRaw[] = [
   {
     path: RETURN_PATH,
     redirect: '/',
+  },
+
+  // FE-287: the "Open" button of a notification e-mail -- /open/<the value a
+  // Mini App button carries as startapp>. openLinkGuard sends a signed-in
+  // person to the screen the Mini App would open; a value that is no link
+  // stays here and OpenLinkView says so.
+  {
+    path: '/open/:value',
+    name: 'open-link',
+    beforeEnter: openLinkGuard,
+    component: () => import('@/views/OpenLinkView.vue'),
   },
 
   {

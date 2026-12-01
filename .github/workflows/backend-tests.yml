@@ -2,13 +2,29 @@
 # VELO CI -- the backend pytest suite on branch deploy-machine (BE-197)
 #
 # WHY. ci.yml has no backend suite, and the deploy machine runs the suite
-# only on a rollout to a box of the role test (primer.yaml test.run, before
-# the migrations): without this job a push to deploy-machine reaches no
-# backend test at all.
+# only on a box of the role test (pridem steps/tests.py, before the
+# migrations); on prod and preview it skips the step (code `role`) and
+# installs a release tag vX.Y.Z. This job is what proves the backend of a
+# release: release.yml makes the tag only when this job is green on the very
+# commit (BE-239), and the deploy-machine ruleset requires it on every PR
+# (docs/ci/deploy-machine-ruleset.md). A permanent workflow.
 #
-# TEMPORARY. When velo-test on the deploy machine is green, the machine itself
-# runs the tests before every migration (protocol test.run), and this
-# workflow is deleted.
+# WHEN THE SUITE RUNS (BE-239). The workflow starts on every PR to
+# deploy-machine and every push to it -- no `paths`, so the required status
+# never waits in "Expected" on a frontend PR (.github/scripts/ruleset-
+# checks.test.mjs holds that). Whether the suite runs is decided inside the
+# job, by its first step, the way the gate of ci.yml sizes itself:
+#   pull_request -- the PR's own diff (the merge commit against its first
+#                   parent, renames as delete + add) against the list in
+#                   that step, the inputs of the suite and of its images; no
+#                   file of the list -> every later step is skipped and the
+#                   job is green, the reason in the step summary; a diff git
+#                   cannot make -> red, never a skip.
+#   push         -- always the whole suite: release.yml reads this status on
+#                   the commit itself, and a push sized by its range would
+#                   turn a frontend commit after a red backend one green.
+# Pushes are never cancelled (one group per commit, as in ci.yml): every
+# commit of deploy-machine gets its own verdict.
 #
 # THE SUITE AS THE DEPLOY MACHINE RUNS IT, NOT A SUITE OF ITS OWN. The
 # command is `python -m pytest tests/ -v --tb=short` with SERVER_ROLE=test
@@ -55,42 +71,12 @@ name: Backend tests
 on:
   push:
     branches: [deploy-machine]
-    paths:
-      - backend/**
-      - comms-profile/**
-      - docker-compose.yml
-      - docker-compose.storage.yml
-      - primer.yaml
-      - primer.lock
-      - .github/workflows/backend-tests.yml
-      - frontend/nginx.conf
-      - frontend/Dockerfile
-      - frontend/scripts/lib/texts-package.mjs
-      - frontend/scripts/lib/skin-package.mjs
-      - frontend/vite.config.ts
-      - frontend/src/platform/skin.ts
-      - frontend/src/api/**
   pull_request:
     branches: [deploy-machine]
-    paths:
-      - backend/**
-      - comms-profile/**
-      - docker-compose.yml
-      - docker-compose.storage.yml
-      - primer.yaml
-      - primer.lock
-      - .github/workflows/backend-tests.yml
-      - frontend/nginx.conf
-      - frontend/Dockerfile
-      - frontend/scripts/lib/texts-package.mjs
-      - frontend/scripts/lib/skin-package.mjs
-      - frontend/vite.config.ts
-      - frontend/src/platform/skin.ts
-      - frontend/src/api/**
 
 concurrency:
-  group: backend-tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: backend-tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -116,8 +102,49 @@ jobs:
       RELEASE: ci-${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # PR: the merge commit and its first parent, the base tip -- the
+          # diff between them is what the PR contributes. Push: the commit.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+
+      # The decision of WHEN THE SUITE RUNS (header). The list is the inputs
+      # of the suite and of the images it builds: what the former `paths`
+      # filter named, one to one.
+      - name: Does this change reach the suite
+        id: scope
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "$GITHUB_EVENT_NAME: the whole suite, on every commit of deploy-machine" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A failing diff fails the step (the default shell is bash -e):
+          # never a skip.
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          run=false
+          while IFS= read -r file; do
+            case "$file" in
+              backend/* | comms-profile/* | contracts/* | \
+              docker-compose.yml | docker-compose.storage.yml | \
+              primer.yaml | primer.lock | \
+              .github/workflows/backend-tests.yml | \
+              frontend/nginx.conf | frontend/Dockerfile | \
+              frontend/scripts/lib/texts-package.mjs | \
+              frontend/scripts/lib/skin-package.mjs | \
+              frontend/vite.config.ts | frontend/src/platform/skin.ts | \
+              frontend/src/api/*)
+                run=true
+                echo "reaches the suite: $file" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            esac
+          done <<< "$files"
+          if [ "$run" = false ]; then
+            echo "not run: no file of this PR reaches the suite or its images" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
       - name: Build the backend test image (backend/Dockerfile, stage test)
+        if: steps.scope.outputs.run == 'true'
         run: |
           docker build -f backend/Dockerfile --target test \
             --build-arg PRIMER_RELEASE="$RELEASE" \
@@ -125,6 +152,7 @@ jobs:
             -t "$IMAGE" .
 
       - name: Check the runtime image and the test image
+        if: steps.scope.outputs.run == 'true'
         run: |
           docker build -f backend/Dockerfile --target runtime \
             --build-arg PRIMER_RELEASE="$RELEASE" \
@@ -161,6 +189,7 @@ jobs:
           for path in ("/app/tests", "/app/pyproject.toml", "/primer.yaml", "/primer.lock",
                        "/docker-compose.yml",
                        "/docker-compose.storage.yml", "/comms-profile/types.yaml",
+                       "/contracts/comms-texts.yaml",
                        "/frontend/nginx.conf", "/frontend/Dockerfile",
                        "/frontend/scripts/lib/texts-package.mjs",
                        "/frontend/scripts/lib/skin-package.mjs",
@@ -184,6 +213,7 @@ jobs:
           done
 
       - name: A build without its arguments is refused
+        if: steps.scope.outputs.run == 'true'
         run: |
           # Each case must fail AND name the argument: a build that fails for
           # another reason proves nothing about the check. The message is
@@ -203,6 +233,7 @@ jobs:
           refused PRIMER_COMMIT --build-arg PRIMER_RELEASE="$RELEASE" --build-arg PRIMER_COMMIT=
 
       - name: Another commit takes the dependency layers from the cache
+        if: steps.scope.outputs.run == 'true'
         run: |
           docker build -f backend/Dockerfile --target test --progress=plain \
             --build-arg PRIMER_RELEASE="$RELEASE" \
@@ -238,6 +269,7 @@ jobs:
           PY
 
       - name: Read the Postgres and Redis images from docker-compose.yml
+        if: steps.scope.outputs.run == 'true'
         id: images
         run: |
           docker run --rm \
@@ -256,6 +288,7 @@ jobs:
           cat "$GITHUB_OUTPUT"
 
       - name: Start velo-storage and run velo-storage-init
+        if: steps.scope.outputs.run == 'true'
         run: |
           compose() { docker compose -p "$PROJECT" -f docker-compose.storage.yml "$@"; }
           compose up -d --wait velo-storage
@@ -276,6 +309,7 @@ jobs:
           echo "network: $net"
 
       - name: Check velo-storage as the verb storage-check runs it
+        if: steps.scope.outputs.run == 'true'
         run: |
           # The init's read-only mode right after apply: exactly the command
           # the machine builds for primer.yaml's `storage-check` -- run --rm
@@ -286,6 +320,7 @@ jobs:
             run --rm --no-deps -T velo-storage-init --check
 
       - name: Start Postgres and Redis on the same network
+        if: steps.scope.outputs.run == 'true'
         env:
           PG_IMAGE: ${{ steps.images.outputs.postgres }}
           REDIS_IMAGE: ${{ steps.images.outputs.redis }}
@@ -319,6 +354,7 @@ jobs:
           done
 
       - name: Run the backend suite (python -m pytest tests/)
+        if: steps.scope.outputs.run == 'true'
         # Every required key of Settings from backend/ci.env, the one settings
         # environment of CI (tests/test_primer_env.py); here only what this
         # place has of its own: the addresses of its services (the storage's
@@ -336,7 +372,7 @@ jobs:
             "$IMAGE" python -m pytest tests/ -v --tb=short
 
       - name: Logs of the services (on failure)
-        if: failure()
+        if: failure() && steps.scope.outputs.run == 'true'
         run: |
           for c in velo-ci-postgres velo-ci-redis; do
             echo "::group::$c"; docker logs "$c" 2>&1 | tail -n 200 || true; echo "::endgroup::"

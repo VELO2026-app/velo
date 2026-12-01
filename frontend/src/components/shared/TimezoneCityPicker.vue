@@ -238,10 +238,17 @@ html.is-keyboard-open .tz-picker__list {
   color: var(--velo-text-primary);
 }
 
+/* FE-285: a long zone id is one word ("America/North_Dakota/New_Salem")
+   wider than this column on a 320 px screen; it ran over the UTC offset
+   next to it. One line, cut with an ellipsis: the row height stays fixed
+   (--tz-row-h) and the button's name still reads the full id. */
 .tz-picker__zone {
   font-size: var(--velo-fs-12);
   line-height: 16px;
   color: var(--velo-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tz-picker__meta {

@@ -85,9 +85,17 @@ def _mark_hash(mark: str) -> str:
     return hashlib.sha256(mark.encode()).hexdigest()
 
 
-async def start(*, redirect_uri: str, mark: str) -> tuple[str, str]:
+async def start(
+    *, redirect_uri: str, mark: str, link_user_id: str | None = None
+) -> tuple[str, str]:
     """Begin a sign-in for the browser holding `mark`, returning to
     `redirect_uri` (return_url(), checked by the caller).
+
+    `link_user_id` (BE-270): the same Telegram sign-in started by a
+    signed-in account to LINK Telegram to itself. Kept under the state, so
+    a linking state is good only for the link's complete and a sign-in's
+    state only for the sign-in's (is_link). The return address is the same
+    one: BotFather knows one.
 
     Returns (Telegram URL, state). Bot access is always asked (owner ruling,
     Standalone §1 item 15.3): Telegram shows that consent on its own page.
@@ -105,6 +113,7 @@ async def start(*, redirect_uri: str, mark: str) -> tuple[str, str]:
                 "verifier": login.code_verifier,
                 "bot_access": login.bot_access,
                 "mark_hash": _mark_hash(mark),
+                "link_user_id": link_user_id,
             }
         ),
         ex=LOGIN_TTL_SECONDS,
@@ -118,6 +127,12 @@ async def take(state: str) -> dict | None:
     RedisError."""
     raw = await get_redis().getdel(_key(state))
     return json.loads(raw) if raw is not None else None
+
+
+def link_user_id(started: dict) -> str | None:
+    """The account a started state links Telegram to (BE-270), or None for
+    a sign-in's state."""
+    return started.get("link_user_id")
 
 
 def mark_matches(started: dict, mark: str) -> bool:

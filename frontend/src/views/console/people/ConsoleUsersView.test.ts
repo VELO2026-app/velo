@@ -46,6 +46,7 @@ function user(overrides: Partial<UserResponse> = {}): UserResponse {
     phone: null,
     bio: null,
     email: null,
+    has_password: false,
     birth_date: null,
     goals: [],
     goals_custom: null,
@@ -276,6 +277,55 @@ describe('ConsoleUsersView', () => {
       expect(router.currentRoute.value.query).toEqual({ active: mark })
     },
   )
+
+  describe('who a row tells apart (FE-284)', () => {
+    /** The muted lines under the name of a row. */
+    const subLines = (row: HTMLElement | undefined): string[] =>
+      Array.from(row?.querySelectorAll('.person-cell__sub') ?? []).map(
+        (el) => el.textContent?.trim() ?? '',
+      )
+
+    function serveUsers(items: UserResponse[]): void {
+      vi.mocked(adminApi.getUsersList).mockImplementation(
+        async (_role, limit = 100, offset = 0) => ({
+          items: limit === 1 ? [] : items,
+          total: items.length,
+          limit,
+          offset,
+        }),
+      )
+    }
+
+    it('shows the confirmed address of an account without Telegram, and no empty Telegram line', async () => {
+      serveUsers([user({ telegram_id: null, email: 'ksenia@example.com' })])
+      await mount()
+
+      expect(subLines(rows()[0])).toEqual(['ksenia@example.com'])
+      expect(rows()[0]?.textContent).not.toContain('ID:')
+    })
+
+    it('shows both the address and the Telegram id when the account has both', async () => {
+      serveUsers([user({ telegram_id: 501, email: 'ksenia@example.com' })])
+      await mount()
+
+      expect(subLines(rows()[0])).toEqual(['ksenia@example.com', 'ID: 501'])
+    })
+
+    it('keeps the Telegram id of an account without an address', async () => {
+      serveUsers([user({ telegram_id: 501, email: null })])
+      await mount()
+
+      expect(subLines(rows()[0])).toEqual(['ID: 501'])
+    })
+
+    it('names a person without a name, yet the address tells the account', async () => {
+      serveUsers([user({ first_name: null, last_name: null, telegram_id: null, email: 'a@b.co' })])
+      await mount()
+
+      expect(rows()[0]?.textContent).toContain('Без имени')
+      expect(subLines(rows()[0])).toEqual(['a@b.co'])
+    })
+  })
 
   it('offers "Make a master" on a member row only', async () => {
     await mount()

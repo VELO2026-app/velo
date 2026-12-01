@@ -1244,12 +1244,6 @@ async def _emit_handover(
         type=type,
         target_type=target[0],
         target_value=target[1],
-        title=(
-            "A support request was handed to you"
-            if type == ASSIGNED_TYPE
-            else "A support request is back in the pool"
-        ),
-        body=f"{actor_name}: {sender_name}{topic_line_en}",
         action_data={
             "action": "open_admin_support",
             "params": {"thread_id": str(pointer.comms_thread_id)},
@@ -1366,8 +1360,6 @@ async def _emit_rating_request(
         type=RATING_REQUEST_TYPE,
         target_type="user",
         target_value=str(pointer.client_user_id),
-        title="How did we do?",
-        body="Your support request is resolved. Rate our help: it takes a second.",
         action_data={
             "action": "open_support_rating",
             "params": {"thread_id": str(pointer.comms_thread_id)},
@@ -1604,7 +1596,7 @@ async def support_stats(
 
 
 # The admin signal's type (BE-172; comms-profile/types.yaml declares it,
-# templates/ru.yaml and en.yaml carry its sheets).
+# the brands' texts packages carry its templates -- BE-268).
 MESSAGE_RECEIVED_TYPE = "support.message_received"
 
 # Last rung of the sender-name chain: language-neutral, because this text
@@ -1613,11 +1605,16 @@ _NO_NAME = "—"
 
 
 def _sender_name(user: User) -> str:
-    """Who wrote, for the admin signal: the name, else @username, else a dash.
+    """Who wrote, for the admin signal: the name, else @username, else the
+    confirmed address (BE-273: an account without Telegram), else a dash.
 
     Never empty -- the stored body is built on it, and comms refuses an
     empty body. Language-neutral on every rung: the signal goes to all
-    admins at once, whatever language each one reads.
+    admins at once, whatever language each one reads -- the address is the
+    person's own string, no word of either language. users.email holds a
+    confirmed address only (BE-265), so an address awaiting confirmation
+    never names anyone here. One chain for every signal that names a person
+    (the client of a ticket and the admin who took or released it).
     """
     name = " ".join(
         part.strip()
@@ -1629,6 +1626,8 @@ def _sender_name(user: User) -> str:
     username = (user.credentials or {}).get("telegram_username")
     if isinstance(username, str) and username.strip():
         return f"@{username.strip()}"
+    if user.email:
+        return user.email
     return _NO_NAME
 
 
@@ -1664,10 +1663,9 @@ async def _emit_support_message_received(
     thread id of the ticket, the id the admin's thread screen is opened by
     (BE-172 fix).
 
-    Texts live in the profile's sheets (ru, en), filled from
-    `sender_name` and the topic line of the sheet's own language; the
-    stored title and body below are neutral English and are read only when
-    rendering fails.
+    Texts live in the brands' templates (texts/comms/<locale>.yaml, BE-268),
+    filled from `sender_name` and the topic line of the template's own
+    language; the job carries no words of its own (BE-269 part 2).
     """
     from app.core.events.notify import (
         TARGET_GROUP_ADMINS,
@@ -1686,8 +1684,6 @@ async def _emit_support_message_received(
         type=MESSAGE_RECEIVED_TYPE,
         target_type=target_type,
         target_value=target_value,
-        title="New message to support",
-        body=f"{sender_name}{topic_line_en}",
         action_data={
             "action": "open_admin_support",
             "params": {"thread_id": str(thread_id)},

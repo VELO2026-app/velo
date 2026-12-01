@@ -1,0 +1,113 @@
+# =============================================================================
+# VELO CI -- the release of velo, by the button (BE-239)
+#
+# A release is a tag vX.Y.Z on a commit of deploy-machine, made by this
+# workflow alone: Actions -> release -> Run workflow on deploy-machine. The
+# deploy machine installs prod and preview from such a tag and runs no tests
+# of the product there (pridem steps/tests.py skips them on those roles), so
+# the tag is the proof that the commit was checked. After the machine's own
+# release.yml (github.com/inzoddwetrust/primer), without its wheel and
+# install.sh.
+#
+# Before anything is made, .github/scripts/release-gate.mjs (its header has
+# the rules) answers three questions, in this order:
+#   plan   -- the tag is v<version> of the root package.json, the one place of
+#             the product's version: X.Y.Z, not made yet, after the last
+#             release by number, with at least one commit since it;
+#   checks -- every status docs/ci/deploy-machine-ruleset-gate.json requires
+#             is green: on this commit, or -- a check that runs on PRs alone
+#             -- on the head of the PR this commit merged. A check still
+#             running refuses; no waiting.
+#   notes  -- the notes from the `Task:` trailers since the last release.
+# The gate's own test runs first: the rules that decide are the rules of this
+# commit.
+#
+# Then the tag, made by POST git/refs -- GitHub refuses it when the ref is
+# there, so the check and the make are one -- and the GitHub release on it
+# (--verify-tag: a tag made by someone else in the meantime is never taken).
+# A release that fails after its tag deletes the tag, and only when it still
+# points at this commit. No checkout keeps the job token in .git/config.
+# =============================================================================
+name: release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # the tag (POST git/refs) and the GitHub release
+      contents: write
+      # the required checks on the commit and on the head of its PR
+      checks: read
+      pull-requests: read
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # every tag, and the history since the last release (the notes)
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: The gate's own test
+        run: node --test .github/scripts/release-gate.test.mjs
+
+      - name: The tag and the commit of this release
+        run: node .github/scripts/release-gate.mjs plan
+
+      - name: Every required check is green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release-gate.mjs checks
+
+      - name: Release notes from the Task trailers
+        run: |
+          node .github/scripts/release-gate.mjs notes > "$RUNNER_TEMP/notes.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/notes.md"
+
+      # The tag, made here and only here: POST git/refs is refused (422) when
+      # the ref is there -- the check and the make in one.
+      - name: The tag, made where it is not
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$SHA" > /dev/null
+          echo "TAG_MADE=1" >> "$GITHUB_ENV"
+          echo "$TAG made at $SHA"
+
+      - name: The GitHub release on that tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --verify-tag --title "velo $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # A release that failed after its tag: the tag goes -- only when it
+      # still points at this commit (a lightweight tag: its object is the
+      # commit itself).
+      - name: The tag of a failed release goes
+        if: failure() && env.TAG_MADE == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          at=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha) || at=
+          if [ "$at" = "$SHA" ]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG"
+            echo "$TAG deleted: the release failed"
+          else
+            echo "$TAG points at '${at}', not at $SHA: it stays"
+          fi

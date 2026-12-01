@@ -66,6 +66,12 @@ class AdminMasterListItem(BaseModel):
 
     id: UUID
     telegram_id: int | None = None
+    # BE-273: the account's CONFIRMED address (users.email, BE-265) -- the
+    # other way to tell this person, next to telegram_id, for an account
+    # without Telegram. Not the master's contact `email` of the profile
+    # card (AdminMasterDetail.email, data.profile): two different facts,
+    # hence two names. None = the account has no confirmed address.
+    account_email: str | None = None
     first_name: str | None = None
     last_name: str | None = None
     avatar_url: str | None = None

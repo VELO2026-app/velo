@@ -234,6 +234,14 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
   },
   {
     rule: 'color-contrast',
+    routes: ['master-security', 'user-security'],
+    detail: '#ffffff on #627a9c',
+    skins: ['gold'],
+    reason: REASON.GOLD_PRIMARY,
+    task: 'FE-252',
+  },
+  {
+    rule: 'color-contrast',
     routes: ['master-finance'],
     detail: '#eff2f5 on #627a9c',
     skins: ['gold'],
@@ -278,6 +286,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
       'master-student-profile',
       'master-timezone',
       'not-found',
+      'open-link',
       'practice-detail',
       'root',
       'school-join',

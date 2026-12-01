@@ -30,10 +30,9 @@
 #   row with lock_user_row() BEFORE it reads either. They all rewrite the
 #   whole credentials dict from the copy in memory, so under READ COMMITTED
 #   a writer that read the row before another one committed would put the
-#   old blob back: a lost update, and for credentials['email'] a silent
-#   divergence from the snapshot already sent to comms (update_user emits
-#   the new address; a stale writer restores the old one, the trigger
-#   raises the version, nobody emits). The writers: update_user,
+#   old blob back: a lost update of any key, the switched-away-admin
+#   marker among them -- the key the admin capability is read from (LOCK
+#   ORDER below). The writers: update_user,
 #   switch_user_role, reset_user_to_onboarding (here), make_master
 #   (admin/users), revoke_master (admin/masters), scripts/set_role,
 #   scripts/seed and scripts/dev_admin_simulator (--reset-master, BE-219:
@@ -132,6 +131,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import emit_user_upserted  # Phase 6 / T0
 from app.core.exceptions import ConflictError, ForbiddenError
+from app.modules.auth.service import delete_sessions_except
 from app.modules.masters.models import MasterProfile
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
@@ -233,12 +233,12 @@ logger = structlog.get_logger()
 # master_onboarding_completed: bool flag (master-zone welcome flow, E15) --
 #   the exact same lifecycle as onboarding_completed, persisted so the master
 #   onboarding survives re-login.
-# phone / bio / email: profile fields (schema-on-read). They allow an empty
+# phone / bio: profile fields (schema-on-read). They allow an empty
 #   string "" as a valid stored value (means "cleared"); None is still dropped
 #   below, so clearing is done by sending "", not null. This reuses the
 #   exact same write path as onboarding_completed -- no special-casing.
-#   email (E11): Telegram provides none, so it is captured via the profile
-#   edit form and stored here (additive JSONB, no column, no migration).
+#   (The account's address is not here: it is the confirmed users.email
+#   column since BE-265, and no PATCH writes it.)
 # birth_date / goals / goals_custom (FE-101 onboarding answers): same flat
 #   schema-on-read path. birth_date is an ISO "YYYY-MM-DD" string, goals a
 #   list of canonical slugs, goals_custom the free text behind the "custom"
@@ -250,7 +250,6 @@ _JSONB_CREDENTIAL_FIELDS = frozenset(
         "master_onboarding_completed",
         "phone",
         "bio",
-        "email",
         "birth_date",
         "goals",
         "goals_custom",
@@ -338,14 +337,15 @@ async def update_user(
     await session.flush()
 
     # Phase 6 / T0: re-sync the comms identity projection when a field
-    # of the user_upserted snapshot was SENT. `language` / `timezone`
-    # are columns, `email` lives in credentials -- all three arrive
-    # through this PATCH. This filter only spares needless sends; whether
-    # the snapshot CHANGED is the database's answer (the snapshot_version
-    # trigger compares content): the same value sent again leaves the
-    # version and reaches comms as a replay. Emitted in THIS transaction
+    # of the user_upserted snapshot was SENT. Of the snapshot's fields
+    # only `language` and `timezone` arrive through this PATCH (the
+    # address does not, since BE-265). This filter only spares needless
+    # sends; whether the snapshot CHANGED is the database's answer (the
+    # snapshot_version trigger compares content): the same value sent
+    # again leaves the version and reaches comms as a replay. Emitted in
+    # THIS transaction
     # (ID-2); name/bio edits do not touch the projection and stay silent.
-    if {"language", "timezone", "email"} & updates.keys():
+    if {"language", "timezone"} & updates.keys():
         await emit_user_upserted(session, user)
 
     logger.info(
@@ -465,6 +465,14 @@ async def reset_user_to_onboarding(
     ORDER in app/modules/mcp/service.py -- an /mcp request writes its token
     row first and may lock this users row after). Imported here, not at the
     top: mcp/service.py imports lock_user_row from this module.
+
+    EVERY SESSION IS CLOSED (BE-277): "delete" on one device must not leave
+    another device inside the account -- the current session goes too
+    (delete_sessions_except with nothing kept). The ways in (Telegram, the
+    address, the password) are not touched: the next sign-in by any of them
+    lands in onboarding. Closed BEFORE the request's transaction commits: a
+    commit that fails afterwards leaves the account as it was and its
+    sessions closed -- the person signs in again, the safe side.
     """
     from app.modules.mcp.service import revoke_all_mcp_tokens
 
@@ -477,9 +485,12 @@ async def reset_user_to_onboarding(
 
     await session.flush()
 
+    closed = await delete_sessions_except(user.id, None)
+
     logger.info(
         "user_account_reset_to_onboarding",
         user_id=str(user.id),
+        sessions_closed=closed,
     )
 
     return user
