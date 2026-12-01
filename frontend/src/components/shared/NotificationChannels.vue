@@ -39,7 +39,7 @@
     <h2 class="notification-channels__title">
       {{ t('user.screens.notifications.channels.title') }}
     </h2>
-    <p class="notification-channels__sub">{{ t('user.screens.notifications.channels.hint') }}</p>
+    <p class="notification-channels__note">{{ t('user.screens.notifications.channels.hint') }}</p>
 
     <div v-for="row in shown" :key="row.name" class="notification-channels__row">
       <div class="notification-channels__text">
@@ -57,13 +57,13 @@
 
     <p
       v-if="allOff"
-      class="notification-channels__sub"
+      class="notification-channels__note"
       role="status"
       data-testid="channels-all-off"
     >
       {{ t('user.screens.notifications.channels.allOff') }}
     </p>
-    <p v-if="notice" class="notification-channels__sub" role="alert">{{ notice }}</p>
+    <p v-if="notice" class="notification-channels__note" role="alert">{{ notice }}</p>
   </section>
 </template>
 
@@ -196,12 +196,22 @@ async function onToggle(name: NotificationChannel, value: boolean): Promise<void
   letter-spacing: 0.02em;
 }
 
-/* The line under the title, the lines under a label and the notices share one look. */
-.notification-channels__sub {
+.notification-channels__sub,
+.notification-channels__note {
   margin: 0;
   font-size: var(--velo-fs-14);
-  color: var(--velo-text-secondary);
   letter-spacing: 0.02em;
   line-height: 1.25;
+}
+
+/* Under a label: on the card. */
+.notification-channels__sub {
+  color: var(--velo-text-secondary);
+}
+
+/* The line under the title and the notices lie on the page itself, not on a card:
+   the skins pair the page text token with the page background. */
+.notification-channels__note {
+  color: var(--velo-text-on-bg-secondary);
 }
 </style>
