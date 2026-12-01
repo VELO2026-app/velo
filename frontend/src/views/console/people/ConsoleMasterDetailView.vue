@@ -4,8 +4,10 @@
   The master's card in the web console (console-masters-detail,
   /admin/masters/:id): the master's card of the console.
 
-    left   -- who the master is: avatar, name, email, directions and the
-              counters the list carries (schools, practices, students, payout);
+    left   -- who the master is: avatar, name, the contact email of the profile,
+              the account's own confirmed address (only when it has one),
+              directions and the counters the list carries (schools,
+              practices, students, payout);
     right  -- the verdict card while the application is pending (approve /
               reject with a reason), the profile as editable rows, and for a
               verified master the rights and the revoke card.
@@ -173,13 +175,25 @@ const isPending = computed(() => master.value?.master_status === 'pending')
 const isVerified = computed(() => master.value?.master_status === 'verified')
 const chips = computed(() => (master.value ? methodChips(master.value) : []))
 
-// The summary: how to reach the master, then the counters the list carries.
+// The summary: how to reach the master, which account it is, then the counters
+// the list carries. `email` is the address of the master's profile card; the
+// account's own confirmed address (`account_email`) is another fact and has its
+// own row, there only when the account has one.
 const stats = computed(() => {
   const m = master.value
   if (!m) return []
   return [
     { key: 'phone', label: t('adminScreens.adminMasterReview.phone'), value: m.phone || DASH },
     { key: 'email', label: t('console.masters.detail.email'), value: m.email || DASH },
+    ...(m.account_email
+      ? [
+          {
+            key: 'accountEmail',
+            label: t('console.masters.detail.accountEmail'),
+            value: m.account_email,
+          },
+        ]
+      : []),
     {
       key: 'schools',
       label: t('console.masters.columns.schools'),
@@ -294,8 +308,11 @@ function toQueue(): void {
 }
 
 .master-summary__stat dd {
+  min-width: 0;
   margin: 0;
   color: var(--velo-text-primary);
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 
 .master-summary__processed {

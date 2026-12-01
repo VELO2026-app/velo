@@ -1,8 +1,9 @@
 <!--
   VELO Frontend -- PersonCell (FE-262)
 
-  The "who" cell of a console table row: an avatar, the name and a muted line
-  under it (an id, a role). Used by the masters, users and schools tables.
+  The "who" cell of a console table row: an avatar, the name and muted lines
+  under it (an address, an id, a role). Used by the masters, users and schools
+  tables.
 -->
 
 <template>
@@ -10,22 +11,28 @@
     <VAvatar :name="name" :url="url ?? undefined" size="sm" />
     <div class="person-cell__text">
       <span class="person-cell__name">{{ name }}</span>
-      <span v-if="sub" class="person-cell__sub">{{ sub }}</span>
+      <span v-for="line in lines" :key="line" class="person-cell__sub">{{ line }}</span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { VAvatar } from '@/components/ui'
 
-defineProps<{
+const props = defineProps<{
   /** The person's name. */
   name: string
   /** Avatar image; none -- the initials. */
   url?: string | null | undefined
-  /** The muted line under the name. */
-  sub?: string | undefined
+  /** The muted line, or lines, under the name. */
+  sub?: string | readonly string[] | undefined
 }>()
+
+const lines = computed<readonly string[]>(() => {
+  if (props.sub === undefined) return []
+  return typeof props.sub === 'string' ? (props.sub ? [props.sub] : []) : props.sub
+})
 </script>
 
 <style scoped>
@@ -50,11 +57,10 @@ defineProps<{
   white-space: nowrap;
 }
 
+/* An address is what tells the account apart: it wraps instead of being cut. */
 .person-cell__sub {
-  overflow: hidden;
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 </style>
