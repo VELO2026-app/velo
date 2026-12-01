@@ -10,7 +10,8 @@
   (a Telegram account; a confirmed email while the instance option login_email
   is on). A channel that is not in `channels` has no switch -- a switch for an
   address that does not exist would do nothing. With no channel at all the block
-  draws nothing, not even its title. The bell is no outside channel: it has no
+  draws nothing, not even its title -- except the line of a refusal that took the
+  last switch away (below), which stays on screen. The bell is no outside channel: it has no
   switch and keeps working with every switch off, which the block says.
 
   WHAT THE SCREEN OWNS. The screen reads the preferences and hands the channels
@@ -24,45 +25,50 @@
                 saved;
     422 channel_unavailable -- the address is gone since the screen read it
                 (the account was changed on another device): the switch leaves
-                the block with a phrase that says why.
+                the block, and the phrase that says why stays, also when it was
+                the last switch.
 
   The write is `PUT /notifications/prefs { channels: { <name>: <on> } }`: a
   partial body, so a channel switch can never overwrite a category or the hours.
 -->
 
 <template>
+  <!-- The section outlives its last switch while it holds a refusal: the line that
+       says why a switch left must not leave with it. -->
   <section
-    v-if="shown.length > 0"
+    v-if="shown.length > 0 || notice"
     class="notification-channels"
     data-testid="notification-channels"
   >
-    <h2 class="notification-channels__title">
-      {{ t('user.screens.notifications.channels.title') }}
-    </h2>
-    <p class="notification-channels__note">{{ t('user.screens.notifications.channels.hint') }}</p>
+    <template v-if="shown.length > 0">
+      <h2 class="notification-channels__title">
+        {{ t('user.screens.notifications.channels.title') }}
+      </h2>
+      <p class="notification-channels__note">{{ t('user.screens.notifications.channels.hint') }}</p>
 
-    <div v-for="row in shown" :key="row.name" class="notification-channels__row">
-      <div class="notification-channels__text">
-        <span class="notification-channels__label">{{ row.label }}</span>
-        <span class="notification-channels__sub">{{ row.hint }}</span>
+      <div v-for="row in shown" :key="row.name" class="notification-channels__row">
+        <div class="notification-channels__text">
+          <span class="notification-channels__label">{{ row.label }}</span>
+          <span class="notification-channels__sub">{{ row.hint }}</span>
+        </div>
+        <VSwitch
+          :model-value="enabled[row.name] ?? false"
+          :disabled="saving !== null"
+          :aria-label="row.label"
+          :data-testid="`channel-${row.name}`"
+          @update:model-value="(value) => onToggle(row.name, value)"
+        />
       </div>
-      <VSwitch
-        :model-value="enabled[row.name] ?? false"
-        :disabled="saving !== null"
-        :aria-label="row.label"
-        :data-testid="`channel-${row.name}`"
-        @update:model-value="(value) => onToggle(row.name, value)"
-      />
-    </div>
 
-    <p
-      v-if="allOff"
-      class="notification-channels__note"
-      role="status"
-      data-testid="channels-all-off"
-    >
-      {{ t('user.screens.notifications.channels.allOff') }}
-    </p>
+      <p
+        v-if="allOff"
+        class="notification-channels__note"
+        role="status"
+        data-testid="channels-all-off"
+      >
+        {{ t('user.screens.notifications.channels.allOff') }}
+      </p>
+    </template>
     <p v-if="notice" class="notification-channels__note" role="alert">{{ notice }}</p>
   </section>
 </template>

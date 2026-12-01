@@ -211,7 +211,7 @@ describe('NotificationChannels -- a refusal', () => {
     expect(switches(w).every((s) => s.attributes('disabled') === undefined)).toBe(true)
   })
 
-  it('the last channel gone with the 422 takes the whole block away, and the reason with it', async () => {
+  it('the last channel gone with the 422 leaves only the reason on screen: no switch, no title, the phrase', async () => {
     const w = mountBlock({ email: true })
     vi.mocked(notificationsApi.updateNotificationPrefs).mockRejectedValue(
       new ApiResponseError(422, 'no address', 'channel_unavailable'),
@@ -220,8 +220,13 @@ describe('NotificationChannels -- a refusal', () => {
     await switchOf(w, 'email').trigger('click')
     await flushPromises()
 
-    // Nothing left to switch: the block is not drawn, and the line it would hold goes too.
-    expect(w.find('[data-testid="notification-channels"]').exists()).toBe(false)
+    // The person pressed a switch: what happened to it must be said, not only shown.
+    expect(alertLine(w).text()).toBe(
+      'На этом канале у вас нет адреса, поэтому его нельзя переключить',
+    )
+    expect(switches(w)).toHaveLength(0)
+    expect(w.find('h2').exists()).toBe(false)
+    expect(allOffLine(w).exists()).toBe(false)
   })
 
   it('clears the previous refusal when the next save starts', async () => {
