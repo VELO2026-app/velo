@@ -53,6 +53,8 @@
 !.github/workflows/ci.yml
 !.github/workflows/backend-tests.yml
 !comms-profile/
+# BE-269: the texts contract of comms (the test stage, /contracts).
+!contracts/
 
 # Inside the allowed directories: local leftovers, never part of a build.
 **/.env

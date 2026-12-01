@@ -63,6 +63,7 @@ from app.modules.schools.models import (
     SchoolMemberKind,
 )
 from app.modules.users.models import User, UserRole
+from scripts.check_comms_texts import load_contract
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 
 PRACTICES_URL = "/api/v1/practices"
@@ -790,13 +791,10 @@ class TestProfile:
         # Schema v2: the records live under `types:`.
         types = yaml.safe_load((profile / "types.yaml").read_text())["types"]
         assert _TYPE in types
-
-        for locale in ("ru", "en"):
-            sheets = yaml.safe_load(
-                (profile / "templates" / f"{locale}.yaml").read_text()
-            )
-            assert _TYPE in sheets, locale
-            assert set(sheets) <= set(types), locale
+        # BE-268: the words are the brands' packages (comms v4.4, part D),
+        # written to the texts contract -- the type is there; the profile's
+        # own ru/en sheets, checked here until then, are gone.
+        assert _TYPE in load_contract()
 
     def test_the_new_type_is_silenceable_with_the_school_family(self) -> None:
         """schools, and for the reason that made the category.
@@ -821,4 +819,4 @@ class TestProfile:
         # with the record actually being there.
         offered = types["school.transfer_offered"]
         assert "category" not in offered
-        assert offered["channels"] == ["in_app", "telegram"]
+        assert offered["channels"] == ["in_app", "telegram", "email"]

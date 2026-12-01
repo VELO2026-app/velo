@@ -1503,6 +1503,7 @@ export interface PracticeSummary {
 /** Partial update: only supplied parts change (mirrors comms PATCH). Unknown keys are rejected -- silently swallowing a field the client believed it set is how settings screens lie (frozen 3b wording). */
 export interface PrefsUpdate {
   categories?: Record<string, unknown> | null
+  channels?: Record<string, unknown> | null
   schedule?: ScheduleIn | null
 }
 

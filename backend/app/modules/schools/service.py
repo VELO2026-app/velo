@@ -554,8 +554,6 @@ async def _notify_school_event(
     type: str,
     journal_event_id: UUID,
     recipient_id: UUID,
-    title: str,
-    body: str,
     school_id: UUID,
     school_name: str,
     actor_name: str,
@@ -599,8 +597,6 @@ async def _notify_school_event(
         idempotency_key=f"school-event:{journal_event_id}",
         type=type,
         recipient_id=recipient_id,
-        title=title,
-        body=body,
         school_id=school_id,
         variables={"school_name": school_name, "actor_name": actor_name},
         # None -> the shared school verb (defined below this function).
@@ -625,8 +621,6 @@ async def _notify_school(
     idempotency_key: str,
     type: str,
     recipient_id: UUID,
-    title: str,
-    body: str,
     school_id: UUID,
     variables: dict[str, str],
     action: str = _OPEN_SCHOOL,
@@ -651,8 +645,6 @@ async def _notify_school(
         type=type,
         target_type="user",
         target_value=str(recipient_id),
-        title=title,
-        body=body,
         action_data={
             "action": action,
             "params": {"school_id": str(school_id)},
@@ -1464,11 +1456,6 @@ async def remove_school_member(
         journal_event_id=journal.id,
         type="school.member_removed",
         recipient_id=user_id,
-        title="Вы больше не в школе",
-        body=(
-            f"Вас удалили из школы «{school.name}». Её практики больше не "
-            f"отображаются."
-        ),
         school_id=school.id,
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -1807,11 +1794,6 @@ async def block_school_member(
         journal_event_id=journal.id,
         type="school.member_blocked",
         recipient_id=user_id,
-        title="Вас заблокировали в школе",
-        body=(
-            f"Куратор заблокировал вас в школе «{school.name}». Её практики "
-            f"вам больше недоступны."
-        ),
         school_id=school.id,
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -1883,11 +1865,6 @@ async def unblock_school_member(
         journal_event_id=journal.id,
         type="school.member_unblocked",
         recipient_id=user_id,
-        title="Вас разблокировали в школе",
-        body=(
-            f"Куратор снял блокировку в школе «{school.name}». Вы снова "
-            f"участник, её практики вам доступны."
-        ),
         school_id=school.id,
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -2022,11 +1999,6 @@ async def demote_school_master(
         journal_event_id=journal.id,
         type="school.member_demoted",
         recipient_id=user_id,
-        title="Вы больше не мастер школы",
-        body=(
-            f"{actor_name} перевёл вас в ученики школы «{school.name}». "
-            f"Вы остаётесь в школе, но больше не ведёте в ней практики."
-        ),
         school_id=school.id,
         school_name=school.name,
         actor_name=actor_name,
@@ -3030,11 +3002,6 @@ async def join_school_by_token(
                 journal_event_id=journal.id,
                 type="school.member_joined",
                 recipient_id=school.curator_user_id,
-                title="Новый участник школы",
-                body=(
-                    f"{display_name(actor.first_name, actor.last_name)} "
-                    f"вступил в школу «{school.name}»."
-                ),
                 school_id=school.id,
                 school_name=school.name,
                 actor_name=display_name(actor.first_name, actor.last_name),
@@ -3290,12 +3257,6 @@ async def offer_school_transfer(
         journal_event_id=journal.id,
         type="school.transfer_offered",
         recipient_id=to_user_id,
-        title="Вам предлагают школу",
-        body=(
-            f"{display_name(actor.first_name, actor.last_name)} предлагает "
-            f"вам стать куратором школы «{school.name}». Откройте приложение, "
-            f"чтобы принять или отклонить."
-        ),
         school_id=school.id,
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -3561,11 +3522,6 @@ async def accept_school_transfer(
         journal_event_id=journal.id,
         type="school.transfer_accepted",
         recipient_id=previous_curator_id,
-        title="Школа передана",
-        body=(
-            f"{display_name(actor.first_name, actor.last_name)} принял школу "
-            f"«{school.name}». Вы больше не её куратор."
-        ),
         school_id=school.id,
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -3657,11 +3613,6 @@ async def decline_school_transfer(
         journal_event_id=journal.id,
         type="school.transfer_declined",
         recipient_id=offered_by,
-        title="Передача отклонена",
-        body=(
-            f"{display_name(actor.first_name, actor.last_name)} отклонил "
-            f"передачу школы «{declined_school_name}». Школа осталась за вами."
-        ),
         school_id=declined.school_id,
         school_name=declined_school_name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -3834,20 +3785,6 @@ async def delete_school_preview(
 
 
 _MASTER_OFFERED_TYPE = "school.master_offered"
-_MASTER_OFFERED_TITLE = "Вас приглашают вести школу"
-
-
-def _master_offered_body(curator_name: str, school_name: str) -> str:
-    """The "become a master of this school? yes / no" text, written once.
-
-    Two senders: the offer to a verified candidate, and the verification
-    that turns a waiting offer into a question (announce_pending_master_
-    offers). One prompt, one wording, whichever of them sent it.
-    """
-    return (
-        f"{curator_name} предлагает вам стать мастером школы "
-        f"«{school_name}». Откройте приложение, чтобы принять или отклонить."
-    )
 
 
 def _master_offer_state_expr(
@@ -4036,8 +3973,6 @@ async def offer_school_master(
             journal_event_id=journal.id,
             type=_MASTER_OFFERED_TYPE,
             recipient_id=to_user_id,
-            title=_MASTER_OFFERED_TITLE,
-            body=_master_offered_body(actor_name, school.name),
             school_id=school.id,
             school_name=school.name,
             actor_name=actor_name,
@@ -4052,13 +3987,6 @@ async def offer_school_master(
         idempotency_key=f"school-event:{journal.id}",
         type="school.master_verification_required",
         recipient_id=to_user_id,
-        title="Нужна верификация мастера",
-        body=(
-            f"{actor_name} предлагает вам стать мастером школы "
-            f"«{school.name}». Для этого нужна верификация мастера: подайте "
-            f"заявку или дождитесь решения по уже поданной. Приглашение "
-            f"придёт после верификации."
-        ),
         school_id=school.id,
         variables={"school_name": school.name, "actor_name": actor_name},
         action=_OPEN_MASTER_APPLICATION,
@@ -4179,11 +4107,6 @@ async def accept_school_master_offer(
         journal_event_id=journal.id,
         type="school.master_offer_accepted",
         recipient_id=school.curator_user_id,
-        title="Назначение принято",
-        body=(
-            f"{display_name(actor.first_name, actor.last_name)} принял "
-            f"назначение мастером школы «{school.name}»."
-        ),
         school_id=school.id,
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -4247,11 +4170,6 @@ async def decline_school_master_offer(
         journal_event_id=journal.id,
         type="school.master_offer_declined",
         recipient_id=curator_id,
-        title="Назначение отклонено",
-        body=(
-            f"{display_name(actor.first_name, actor.last_name)} отклонил "
-            f"назначение мастером школы «{school_name}»."
-        ),
         school_id=school_id,
         school_name=school_name,
         actor_name=display_name(actor.first_name, actor.last_name),
@@ -4417,8 +4335,6 @@ async def announce_pending_master_offers(
             ),
             type=_MASTER_OFFERED_TYPE,
             recipient_id=user_id,
-            title=_MASTER_OFFERED_TITLE,
-            body=_master_offered_body(curator_name, school_name),
             school_id=school_id,
             variables={"school_name": school_name, "actor_name": curator_name},
             action=_OPEN_MASTER_OFFER,  # Links: the offer screen, not the school
@@ -4475,11 +4391,6 @@ async def close_pending_master_offers(
             idempotency_key=f"school-master-offer-closed:{offer_id}",
             type="school.master_offer_closed",
             recipient_id=curator_id,
-            title="Назначение закрыто",
-            body=(
-                f"{candidate_name} не прошёл верификацию мастера. "
-                f"Приглашение мастером школы «{school_name}» закрыто."
-            ),
             school_id=school_id,
             variables={
                 "school_name": school_name,
@@ -4621,11 +4532,6 @@ async def announce_published_practice(
             target_value=str(recipient_id),
             # BE-171: revoked, if undelivered, when the practice is cancelled.
             correlation=practice_correlation(str(practice.id)),
-            title="Новая практика в школе",
-            body=(
-                f"{actor_name} опубликовал практику «{practice.title}» "
-                f"в школе «{school.name}»."
-            ),
             action_data={
                 # open_practice, not open_school: the message is
                 # about a practice, and a link to the school page would

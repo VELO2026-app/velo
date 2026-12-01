@@ -2,13 +2,18 @@
 // =============================================================================
 // VELO CI -- fetch the brand skin packages at their pinned tags (FE-234)
 //
-// Reads .github/brand-skins.json (repo, tag, commit, package dir per brand),
-// clones each repository at its tag into <out-dir>/<brand> through the shared
-// clone module (FE-239: frontend/scripts/lib/brand-git.mjs -- the Figma
-// variables sync clones the same packages the same way), checks that the tag
-// still points at the pinned commit, and prints one line for $GITHUB_ENV:
+// Reads .github/brand-skins.json (repo, tag, commit, skin package dir and an
+// optional texts package dir per brand), clones each repository at its tag
+// into <out-dir>/<brand> through the shared clone module (FE-239:
+// frontend/scripts/lib/brand-git.mjs -- the Figma variables sync clones the
+// same packages the same way), checks that the tag still points at the pinned
+// commit, and prints one line for $GITHUB_ENV:
 //   BRAND_SKIN_ARGS=--skin <out-dir>/<brand>/<dir> ...
-// (the form scripts/build-matrix.mjs takes).
+// (the form scripts/build-matrix.mjs takes). The texts package (slot `texts`,
+// the comms/ message templates) lives in the same clone; it is not a build
+// input, so the line names only the skin packages. A brand that names `texts`
+// must have its package there: the `comms validate --texts` step (BE-268) will
+// read that directory.
 //
 // A private brand repository needs a read key: set BRAND_REPO_TOKEN (the
 // workflows pass the secret of that name; empty = anonymous, enough while the
@@ -32,19 +37,30 @@ const CONFIG = join(dirname(fileURLToPath(import.meta.url)), '..', 'brand-skins.
 const FORK_HINT =
   'the repository may be private: set the BRAND_REPO_TOKEN secret (read access), or the tag is missing. Secrets are not passed to pull requests from forks'
 
-/** The brands of the config as { name, repo, tag, sha, target, skinDir }; a
+/** The brands of the config as { name, repo, tag, sha, target, skinDir,
+ *  textsDir }; textsDir is null when the brand names no texts package. A
  *  malformed entry throws, so a typo cannot silently drop a brand. */
 export function planBrands(config, outDir) {
   const names = Object.keys(config.brands ?? {})
   if (names.length === 0) throw new Error('brand-skins.json: no brands')
   return names.map((name) => {
-    const { repo, tag, sha, dir } = config.brands[name]
+    const { repo, tag, sha, dir, texts } = config.brands[name]
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '')) throw new Error(`${name}: bad repo "${repo}"`)
     if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '')) throw new Error(`${name}: bad tag "${tag}"`)
     if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error(`${name}: bad sha "${sha}"`)
     if (!/^[\w.-]+$/.test(dir ?? '')) throw new Error(`${name}: bad dir "${dir}"`)
+    if (texts !== undefined && !/^[\w.-]+$/.test(texts ?? ''))
+      throw new Error(`${name}: bad texts dir "${texts}"`)
     const target = join(outDir, name)
-    return { name, repo, tag, sha, target, skinDir: join(target, dir) }
+    return {
+      name,
+      repo,
+      tag,
+      sha,
+      target,
+      skinDir: join(target, dir),
+      textsDir: texts === undefined ? null : join(target, texts),
+    }
   })
 }
 
@@ -70,6 +86,8 @@ function main() {
     })
     if (!existsSync(join(b.skinDir, 'primer-package.yaml')))
       throw new Error(`${b.name} ${b.tag}: no package at ${b.skinDir}`)
+    if (b.textsDir && !existsSync(join(b.textsDir, 'primer-package.yaml')))
+      throw new Error(`${b.name} ${b.tag}: no texts package at ${b.textsDir}`)
   }
   console.log(`BRAND_SKIN_ARGS=${brands.map((b) => `--skin ${b.skinDir}`).join(' ')}`)
 }

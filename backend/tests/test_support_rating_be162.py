@@ -35,6 +35,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.models import OutboxEvent
+from app.core.events.notify import unsubscribe_url
 from app.core.exceptions import ConflictError
 from app.modules.support import service, translation
 from app.modules.support.models import TOPICS, SupportThread, SupportTicket
@@ -236,9 +237,13 @@ class TestRequest:
             user["user"]["id"],
         )
         assert request["idempotency_key"] == f"support-rating:{thread}:2"
+        # prompt.rate_support is a mailing since BE-276: the job also
+        # carries the link to the notification settings (core/events/
+        # notify.py, MAILING_TYPES). The deep link itself is unchanged.
         assert request["action_data"] == {
             "action": "open_support_rating",
             "params": {"thread_id": str(thread)},
+            "unsubscribe_url": unsubscribe_url(),
         }
         assert str((await _row(thread)).resolved_by_user_id) == admin["user"]["id"]
 

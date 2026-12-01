@@ -36,6 +36,9 @@
   means, and the proxy's 400 `delivery_window_empty` (from == to) is shown
   AT the time row (VFieldError) instead of the generic save toast.
 
+  FE-286 (BE-276): between the categories and the schedule, the switches of the
+  outside channels (email, Telegram), components/shared/NotificationChannels.vue.
+
   Route: /master/profile/notifications (name 'master-notifications',
   meta.hideTabBar — back-nav settings sub-screen, no tab bar per the design).
 -->
@@ -62,6 +65,9 @@
           />
         </div>
       </section>
+
+      <!-- FE-286: the block draws nothing until a read named channels; a failed read names none. -->
+      <NotificationChannels :channels="channels" />
 
       <!-- Delivery schedule -->
       <section class="mn-section">
@@ -121,7 +127,12 @@ import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VSwitch, VDayPicker, VFieldError } from '@/components/ui'
 import TimePickerSheet from '@/components/shared/TimePickerSheet.vue'
-import { getNotificationPrefs, updateNotificationPrefs } from '@/api/notifications'
+import NotificationChannels from '@/components/shared/NotificationChannels.vue'
+import {
+  getNotificationPrefs,
+  updateNotificationPrefs,
+  type NotificationChannelSwitches,
+} from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/api/errorMessages'
 import { useToast } from '@/composables/useToast'
@@ -224,6 +235,12 @@ const toggles = reactive<Record<ToggleKey, boolean>>({
   schools: true,
 })
 
+// --- Outside channels (FE-286, BE-276) ---------------------------------------
+// The channels the person has an address on, from the read. Unset until a read
+// answered: unlike the toggles above, a switch for an address is never drawn
+// from a default -- a failed read leaves the block out.
+const channels = ref<NotificationChannelSwitches>()
+
 // --- Delivery schedule -----------------------------------------------------
 // FE-76: ALL SEVEN days on by default. Since comms 2.0.0 an unticked day is
 // total silence (owner decision 2026-09-16), so a Mon-Fri default would mute
@@ -267,6 +284,7 @@ async function loadPrefs(): Promise<void> {
         toggles[key as ToggleKey] = enabled
       }
     }
+    channels.value = prefs.channels
     if (prefs.schedule) {
       schedule.from = prefs.schedule.from
       schedule.to = prefs.schedule.to

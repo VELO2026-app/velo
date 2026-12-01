@@ -15,7 +15,7 @@
 //                            no key beyond the declared set. A renamed env
 //                            var (DEFAULT_LOCALE -> DEFAULT_LANGUAGE, FE-158)
 //                            shows up as an empty or unrendered value. The
-//                            six option flags OPTION_<O> land in the
+//                            option flags OPTION_<O> (every one of primer.yaml) land in the
 //                            `options` block (FE-151), on AND off.
 //   /                     -- 200, the SPA's index.html.
 //   /health, /ready       -- 404: closed in this container (protocol 9.3).
@@ -51,6 +51,8 @@ const ENV = {
   OPTION_TELEGRAM: 'true',
   OPTION_LLM: 'false',
   OPTION_LOGIN_EMAIL: 'true',
+  OPTION_EMAIL: 'true',
+  OPTION_EMAIL_OPEN: 'false',
 }
 // config.json key -> the env var it must carry (nginx/config.json.template).
 // A dotted key is a key inside a block: `options.payments` is
@@ -67,6 +69,8 @@ const CONFIG = {
   'options.telegram': 'OPTION_TELEGRAM',
   'options.llm': 'OPTION_LLM',
   'options.login_email': 'OPTION_LOGIN_EMAIL',
+  'options.email': 'OPTION_EMAIL',
+  'options.email_open': 'OPTION_EMAIL_OPEN',
 }
 // The value at a dotted CONFIG key, or undefined.
 const at = (obj, key) => key.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj)

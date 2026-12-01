@@ -153,8 +153,6 @@ async def change_password(
         type=NOTIFY_PASSWORD_CHANGED,
         target_type="user",
         target_value=str(locked.id),
-        title="Your password was changed",
-        body="Your password was changed. If it was not you, reset it now.",
     )
     closed = await delete_sessions_except(locked.id, current_token)
     logger.info("password_changed", user_id=str(locked.id), sessions=closed)
@@ -241,8 +239,6 @@ async def link_telegram(
         type=NOTIFY_TELEGRAM_LINKED,
         target_type="user",
         target_value=str(locked.id),
-        title="Telegram was linked to your account",
-        body=f"{label} can now sign in to your account.",
         action_data={"telegram_label": label},
     )
     logger.info("telegram_linked", user_id=str(locked.id))

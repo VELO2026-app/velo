@@ -152,6 +152,13 @@ export const keys = {
     /** `GET /practices/{id}/insights` -- a practice's anonymous check-in / feedback tallies (the master's view). */
     insights: (practiceId: string) => ['diary', 'insights', practiceId] as const,
   },
+  /** The signed-in person's live sessions (the security screen's «where you are signed in»). */
+  sessions: {
+    /** Prefix of every session key. */
+    root: () => ['sessions'] as const,
+    /** `GET /auth/sessions` -- the person's live sessions, most recently used first. */
+    list: () => ['sessions', 'list'] as const,
+  },
   /** Bookings of the signed-in user and what is derived from them. */
   bookings: {
     /** Prefix of every booking key. */

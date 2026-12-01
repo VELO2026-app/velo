@@ -18,6 +18,22 @@
 // an account with a code from a letter; like the Telegram sign-in each ENDS
 // on a fresh page load. startPasswordReset() / completePasswordReset() set a
 // new password with a code; no session comes of it -- the person signs in.
+// FE-283: with the same option on, a Telegram the instance does not know is
+// not signed up silently: the doors refuse it (409 telegram_unknown), the
+// store keeps it as `heldTelegram`, and the person chooses -- "I am new"
+// (signInAsNewTelegram) or "I have an account by email" (startTelegramLink,
+// then completeTelegramLink with the code from the letter). Both ways end on
+// a fresh page load, like the email sign-in.
+// FE-281: a signed-in account links Telegram with startAccountTelegramLink()
+// (the same Telegram sign-in, its record marked `link`) and
+// completeAccountTelegramLink() on the return (composables/useAuth.ts); both
+// and unlinkTelegram() put the account the server answers with into the store.
+// (Not FE-283's startTelegramLink / completeTelegramLink above: those link a
+// HELD Telegram, signed out, by an email code.)
+//
+// FE-281: the doors of the signed-in account that answer with the account
+// (confirmEmail, removeEmail) put that answer into the store, as updateProfile
+// does: the answer of a change is the account as it now is, no second read.
 //
 // Profile reads/writes go through api/users.ts wrappers (getMe / updateMe)
 // instead of inline api.get/patch calls, so the endpoint path lives in one
@@ -29,11 +45,21 @@ import { defineStore, getActivePinia } from 'pinia'
 import { replaceEqualDeep } from '@/utils/structuralShare'
 import { ref, computed } from 'vue'
 import { api, setAuthToken, setOnUnauthorized, ApiResponseError } from '@/api/client'
-import { getMe, updateMe, switchRole as apiSwitchRole } from '@/api/users'
+import { heldTelegramFrom, type HeldTelegram } from '@/api/telegramPending'
+import {
+  completeEmail as apiCompleteEmail,
+  completeAccountTelegramLink as apiCompleteAccountTelegramLink,
+  getMe,
+  removeEmail as apiRemoveEmail,
+  startAccountTelegramLink as apiStartAccountTelegramLink,
+  switchRole as apiSwitchRole,
+  unlinkTelegram as apiUnlinkTelegram,
+  updateMe,
+} from '@/api/users'
 import { platform } from '@/platform'
 import { clearPersisted, setPersistOwner } from '@/composables/persistedCache'
 import { host } from '@/platform/host'
-import { newMark, rememberLoginMark } from '@/platform/browser-login'
+import { carryBotHint, newMark, rememberLoginMark } from '@/platform/browser-login'
 import { notifySessionEnd, resetAccountScope, type SessionEndReason } from '@/platform/session'
 import type {
   AuthResponse,
@@ -46,6 +72,8 @@ import type {
   EmailResetStartRequest,
   EmailStartResponse,
   MasterApplicationInfo,
+  TelegramPendingLinkStartRequest,
+  TelegramPendingRequest,
   UserResponse,
   UserRole,
   UserUpdate,
@@ -75,6 +103,11 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   const user = ref<UserResponse | null>(null)
   const token = ref<string | null>(null)
   const loading = ref(false)
+  // FE-283: the Telegram a door held instead of making an account for it
+  // (api/telegramPending.ts). Set by the door's refusal, read by the choice
+  // screen; kept in memory only -- it is a 10-minute handle, and a reload
+  // simply asks the door again.
+  const heldTelegram = ref<HeldTelegram | null>(null)
 
   const isAuthenticated = computed(() => !!token.value && !!user.value)
 
@@ -144,11 +177,15 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
       })
       _setToken(response.session_token)
       _setUser(response.user)
+      heldTelegram.value = null
       return true
-    } catch {
+    } catch (error) {
       // NEW-8: no console.error -- auth failure is a normal flow in production
       // (expired initData, banned user). Caller gets false and handles it.
       _clearSession()
+      // FE-283: a Telegram the instance does not know is not a failure to
+      // word: the person is asked who they are (heldTelegram).
+      heldTelegram.value = heldTelegramFrom(error)
       return false
     } finally {
       loading.value = false
@@ -241,7 +278,9 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
    * @returns Whether THIS sign-in gave the bot the right to write.
    *
    * @throws The API error for the login screen to word; the saved session is
-   *   then left as it was.
+   *   then left as it was. For a Telegram the instance does not know it is the
+   *   door's 409 and `heldTelegram` is set: the caller asks the person
+   *   instead of wording it.
    */
   async function completeBrowserLogin(code: string, state: string, mark: string): Promise<boolean> {
     loading.value = true
@@ -256,7 +295,11 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
       }
       _setToken(response.session_token)
       _setUser(response.user)
+      heldTelegram.value = null
       return response.bot_access_granted
+    } catch (error) {
+      heldTelegram.value = heldTelegramFrom(error)
+      throw error
     } finally {
       loading.value = false
     }
@@ -277,10 +320,14 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
    *
    * @param destination - Where to land (useAuth.ts, loginDestination); null
    *   lands on `/`, where roleRedirect picks the role's zone.
+   * @param botHint - Whether the page this lands on raises the bot hint
+   *   (platform/browser-login.ts, THE BOT HINT). Always written, so a flag an
+   *   earlier sign-in left does not outlive this one.
    */
   async function _finishOnFreshPage(
     sessionToken: string,
     destination: string | null,
+    botHint: boolean = false,
   ): Promise<void> {
     const previous = platform.readSessionToken()
     if (previous && previous !== sessionToken) {
@@ -288,7 +335,18 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
       setAuthToken(null)
     }
     platform.writeSessionToken(sessionToken)
+    carryBotHint(botHint)
     host.location.replace(destination ?? '/')
+  }
+
+  /**
+   * Whether the page a sign-in of the held-Telegram choice lands on raises the
+   * bot hint: only in the browser (in the Mini App the backend always answers
+   * false and the bot is the app's own entry), and only when this sign-in did
+   * not give the bot the right to write.
+   */
+  function _botHintFor(response: BrowserLoginResponse): boolean {
+    return platform.name !== 'telegram' && !response.bot_access_granted
   }
 
   /**
@@ -364,6 +422,117 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   }
 
   /**
+   * "I am new" (FE-283; BE-272): the held Telegram becomes an account, as the
+   * door would have made it, and the session is kept as a sign-in keeps it
+   * (_finishOnFreshPage). The server spends the held Telegram first, so a
+   * refusal here is final for it: expired, or the account is deactivated.
+   *
+   * @param body - The held Telegram's token (`pending`, HeldTelegram.token).
+   * @param destination - Where to land once signed in (loginDestination).
+   * @throws The API error for the choice screen to word; nothing is saved.
+   */
+  async function signInAsNewTelegram(
+    body: TelegramPendingRequest,
+    destination: string | null = null,
+  ): Promise<void> {
+    const response = await api.post<BrowserLoginResponse>('/api/v1/auth/telegram/pending/new', body)
+    await _finishOnFreshPage(response.session_token, destination, _botHintFor(response))
+  }
+
+  /**
+   * "I have an account by email", step 1 (FE-283; BE-272): a code goes to the
+   * address -- if an active account has it; the answer is the same for any
+   * address, so nothing here tells which. The letter names the Telegram that
+   * would be linked. Holds the held Telegram longer, as long as the code
+   * lives.
+   *
+   * @param body - The held Telegram's token (`pending`, HeldTelegram.token) and
+   *   the account's address.
+   * @returns The flow's handle (`attempt`) for step 2.
+   * @throws The API error for the choice screen to word.
+   */
+  async function startTelegramLink(
+    body: TelegramPendingLinkStartRequest,
+  ): Promise<EmailStartResponse> {
+    return await api.post<EmailStartResponse>('/api/v1/auth/telegram/pending/link/start', body)
+  }
+
+  /**
+   * "I have an account by email", step 2: the code proves the mailbox, the
+   * held Telegram is written into that account, and the session is the
+   * account's, kept as a sign-in keeps it (_finishOnFreshPage). The reloaded
+   * page then finds the account carrying this Telegram's id, which is what
+   * the Mini App's restored-session check compares (useAuth.ts, initAuth).
+   *
+   * @param destination - Where to land once signed in (loginDestination).
+   * @throws The API error for the choice screen to word; nothing is saved.
+   *   telegram_set and telegram_taken leave the held Telegram for "I am new".
+   */
+  async function completeTelegramLink(
+    body: EmailCodeRequest,
+    destination: string | null = null,
+  ): Promise<void> {
+    const response = await api.post<BrowserLoginResponse>(
+      '/api/v1/auth/telegram/pending/link/complete',
+      body,
+    )
+    await _finishOnFreshPage(response.session_token, destination, _botHintFor(response))
+  }
+
+  /** Forget the held Telegram: the choice is over (or no longer wanted). */
+  function dropHeldTelegram(): void {
+    heldTelegram.value = null
+  }
+
+  /**
+   * Link Telegram, step 1 (FE-281; BE-270, open while the instance option
+   * login_email is on): ask the backend for Telegram's URL for THIS account,
+   * remember `{ state, mark, destination, kind: 'link' }` in this browser and
+   * leave for Telegram. Telegram sends the browser back to the sign-in's
+   * return address; useAuth.ts reads `kind` and finishes the link, not a
+   * sign-in.
+   *
+   * @param destination - The page to come back to (the security screen).
+   * @throws The API error for the screen to word (409 telegram_set, 429, 503).
+   */
+  async function startAccountTelegramLink(destination: string): Promise<void> {
+    const mark = newMark()
+    const started = await apiStartAccountTelegramLink(mark)
+    rememberLoginMark({ state: started.state, mark, destination, kind: 'link' })
+    host.location.assign(started.url)
+  }
+
+  /**
+   * Link Telegram, step 2 (on the return, after the mark matched and the
+   * session was restored): trade Telegram's code for the link. The account
+   * the server answers with goes into the store.
+   *
+   * @throws The API error for the screen to word (400 login_expired /
+   *   login_foreign / telegram_failed, 409 telegram_taken / telegram_set).
+   */
+  async function completeAccountTelegramLink(
+    code: string,
+    state: string,
+    mark: string,
+  ): Promise<UserResponse> {
+    const updated = await apiCompleteAccountTelegramLink({ code, state, mark })
+    _setUser(updated)
+    return updated
+  }
+
+  /**
+   * Unlink Telegram from the account (FE-281). The backend allows it only
+   * while the account has a confirmed address and a password.
+   *
+   * @throws The API error for the screen to word (409 last_sign_in_method).
+   */
+  async function unlinkTelegram(): Promise<UserResponse> {
+    const updated = await apiUnlinkTelegram()
+    _setUser(updated)
+    return updated
+  }
+
+  /**
    * Refetch /users/me and write the result into the store -- UNLESS the
    * session this call started under is no longer the current one by the
    * time it resolves (PROMPT №550, closing a PROMPT №549 adversarial finding).
@@ -432,6 +601,33 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   }
 
   /**
+   * Confirm the account's address with the code from the letter (FE-281;
+   * BE-270): the address is the account's, added or in place of the old one.
+   * The account the server answers with goes into the store.
+   *
+   * @throws The API error for the screen to word (422 code_wrong, 410
+   *   login_expired / code_exhausted, 409 email_taken, 429).
+   */
+  async function confirmEmail(body: EmailCodeRequest): Promise<UserResponse> {
+    const updated = await apiCompleteEmail(body)
+    _setUser(updated)
+    return updated
+  }
+
+  /**
+   * Remove the account's address and its password (FE-281; BE-270). The
+   * account the server answers with goes into the store.
+   *
+   * @throws The API error for the screen to word (409 last_sign_in_method,
+   *   404 no_email).
+   */
+  async function removeEmail(): Promise<UserResponse> {
+    const updated = await apiRemoveEmail()
+    _setUser(updated)
+    return updated
+  }
+
+  /**
    * Switch the current account's role (TEST-ONLY tester tool) and store the
    * fresh profile. Navigation to the new role's dashboard is the caller's
    * job.
@@ -486,6 +682,7 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     user,
     token,
     loading,
+    heldTelegram,
     isAuthenticated,
     role,
     allowedRoles,
@@ -499,9 +696,18 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     completeEmailRegistration,
     startPasswordReset,
     completePasswordReset,
+    signInAsNewTelegram,
+    startTelegramLink,
+    completeTelegramLink,
+    dropHeldTelegram,
+    startAccountTelegramLink,
+    completeAccountTelegramLink,
+    unlinkTelegram,
     discardSession,
     fetchMe,
     updateProfile,
+    confirmEmail,
+    removeEmail,
     switchRole,
     logout,
   }

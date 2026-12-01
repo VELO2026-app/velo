@@ -125,8 +125,6 @@ async def approve_withdrawal(
         type="wallet.withdrawal_approved",
         target_type="user",
         target_value=str(withdrawal.user_id),
-        title="Вывод средств одобрен",
-        body=f"Ваш запрос на вывод средств одобрен: €{payout_text}.",
         action_data={
             "action": "open_wallet",
             "params": {},
@@ -210,11 +208,6 @@ async def reject_withdrawal(
         type="wallet.withdrawal_rejected",
         target_type="user",
         target_value=str(withdrawal.user_id),
-        title="Вывод средств отклонён",
-        body=(
-            f"Ваш запрос на вывод €{amount_text} не был одобрен."
-            + (f" Причина: {note}" if note else "")
-        ),
         action_data={
             "action": "open_wallet",
             "params": {},

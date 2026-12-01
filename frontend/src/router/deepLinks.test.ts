@@ -70,6 +70,11 @@ describe('parseStartParam', () => {
         'master',
         { name: 'master-chat', params: { id }, query: { rate: '1' } },
       ],
+      // FE-286 / BE-276: the "unsubscribe" link of a mailing letter lands on the
+      // notification settings of the person's zone; an admin has the user zone's.
+      ['notification_settings', 'user', { name: 'user-notifications' }],
+      ['notification_settings', 'master', { name: 'master-notifications' }],
+      ['notification_settings', 'admin', { name: 'user-notifications' }],
     ] as const)('%s as %s', (param, role, route) => {
       expect(parseStartParam(param, role)).toEqual(route)
     })
@@ -117,6 +122,11 @@ describe('parseStartParam', () => {
         expect(parseStartParam(param, 'user')).toBeNull()
       },
     )
+
+    it(`notification_settings__${id} -> no route (the settings take no parameter)`, () => {
+      expect(parseStartParam(`notification_settings__${id}`, 'user')).toBeNull()
+      expect(parseStartParam(`notification_settings__${id}`, 'master')).toBeNull()
+    })
 
     it.each(['open_admin_support', `open_admin_support__${id}`])(
       '%s without the admin role -> no route',

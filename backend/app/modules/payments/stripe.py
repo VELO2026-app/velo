@@ -452,8 +452,6 @@ async def handle_checkout_completed(
         type="wallet.topup_confirmed",
         target_type="user",
         target_value=str(payment.user_id),
-        title="Баланс пополнен",
-        body=f"Ваш баланс пополнен на €{amount_text}.",
         action_data={
             "action": "open_wallet",
             "params": {},

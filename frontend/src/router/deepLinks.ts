@@ -129,6 +129,8 @@ const START_HOME = 'home'
  *   `open_admin_support__{uuid}  -> { name: 'console-support', query: { ticket: id } }, admin only`
  *                                  (FE-103/BE-172: the comms THREAD id -- owner
  *                                  ruling in the BE-172 fix)
+ *   `notification_settings       -> { name: 'user-notifications' | 'master-notifications' }`
+ *                                  (FE-286: the "unsubscribe" link of a mailing letter)
  *   `<action>[__{uuid}]          -> the bell's screen for that notification verb (Links)`;
  *                                  the session `role` picks the zone where bells differ
  *
@@ -254,6 +256,15 @@ function interpretStartParam(
       return id ? null : { name: asMaster ? 'master-support' : 'user-support' }
     case 'open_master_practices':
       return id ? null : { name: 'master-practices' }
+    case 'notification_settings':
+      // FE-286 / BE-276: the "unsubscribe" link of a mailing letter
+      // (unsubscribe_url = <app address>/open/notification_settings) lands on
+      // the notification settings, where the channel switches are. The same
+      // screen the profile menu opens, one per zone like the bells; a person
+      // with no session reaches it the way every other verb does (openLinkGuard
+      // hands an anonymous address to the sign-in, OpenLinkView resolves it
+      // once the person is in). Bare: the settings take no parameter.
+      return id ? null : { name: asMaster ? 'master-notifications' : 'user-notifications' }
     case 'open_thread':
       // FE-103: the Telegram twin of the bell's msg.* buttons -- the support
       // notification and the "translation unavailable" notice carry

@@ -483,7 +483,12 @@ async def test_the_not_delivered_text_follows_the_language_on_the_instance(
     stored: str | None,
     expected: str,
 ) -> None:
-    """ru or en only (KNOWN CEILING at translation._UNAVAILABLE_TEXT)."""
+    """BE-269 part 2: velo no longer chooses the words by the person's
+    language -- it chose ru or en (a KNOWN CEILING: uk read en); comms
+    renders the brands' template of the person's language. Whatever the
+    language on the instance, the signal goes once and carries no words.
+    (`expected` named the text velo picked; it names nothing now and stays
+    only as the case's label.)"""
     monkeypatch.setattr(settings, "languages", ("en", "ru"))
     monkeypatch.setattr(settings, "default_language", default)
     sent = AsyncMock()
@@ -496,8 +501,6 @@ async def test_the_not_delivered_text_follows_the_language_on_the_instance(
     await translation._emit_unavailable(_Session(user), row)  # type: ignore[arg-type]
 
     sent.assert_awaited_once()
-    title, body = translation._UNAVAILABLE_TEXT[expected]
-    assert (sent.await_args.kwargs["title"], sent.await_args.kwargs["body"]) == (
-        title,
-        body,
-    )
+    assert "title" not in sent.await_args.kwargs
+    assert "body" not in sent.await_args.kwargs
+    assert sent.await_args.kwargs["type"] == translation.UNAVAILABLE_TYPE

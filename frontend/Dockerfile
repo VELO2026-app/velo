@@ -129,7 +129,7 @@ RUN rm -f /etc/nginx/conf.d/default.conf
 # the repo root since FE-116, so COPY paths carry the frontend/ prefix.
 ENV NGINX_ENVSUBST_TEMPLATE_DIR=/etc/nginx/templates \
     NGINX_ENVSUBST_OUTPUT_DIR=/usr/share/nginx/html \
-    NGINX_ENVSUBST_FILTER='^(API_BASE_URL|TELEGRAM_BOT_URL|DEFAULT_LANGUAGE|LANGUAGES|OPTION_PAYMENTS|OPTION_SCHOOLS|OPTION_MCP|OPTION_ZOOM|OPTION_TELEGRAM|OPTION_LLM|OPTION_LOGIN_EMAIL)$'
+    NGINX_ENVSUBST_FILTER='^(API_BASE_URL|TELEGRAM_BOT_URL|DEFAULT_LANGUAGE|LANGUAGES|OPTION_PAYMENTS|OPTION_SCHOOLS|OPTION_MCP|OPTION_ZOOM|OPTION_TELEGRAM|OPTION_LLM|OPTION_LOGIN_EMAIL|OPTION_EMAIL|OPTION_EMAIL_OPEN)$'
 COPY frontend/nginx/config.json.template /etc/nginx/templates/config.json.template
 # FE-155: instance part of the manifest (lang, description) at start.
 COPY --chmod=755 frontend/nginx/40-manifest-locale.sh /docker-entrypoint.d/40-manifest-locale.sh

@@ -23,7 +23,6 @@
 # synthetic ids that no band user owns, cleaned up by those ids.
 # =============================================================================
 
-import string
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -62,6 +61,7 @@ from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import Purchase, PurchaseStatus
 from app.modules.practices.models import Practice
 from app.modules.users.models import User, UserRole
+from scripts.check_comms_texts import load_contract
 from tests.helpers import auth_headers, full_cleanup_range, login_user, sent_data
 
 _TID_MIN = 88000
@@ -731,6 +731,7 @@ class TestProfileV2:
         doc = self._doc()
         assert set(doc) == {"version", "types"}
         assert doc["version"] == 2
+        # 59 since BE-268 (account.email_changed, login.email_code);
         # 57 since BE-272 (account.telegram_linked);
         # 56 since BE-271 (account.exists / account.password_changed);
         # 54 since BE-184 (voice.transcribe, the third llm type);
@@ -745,7 +746,7 @@ class TestProfileV2:
         # (practice_created_for_master); 39 after BE-59 B1 (member_demoted);
         # 38 after BE-59 A (master_verification_required,
         # master_offer_closed); 36 before.
-        assert len(doc["types"]) == 57
+        assert len(doc["types"]) == 59
 
     def test_every_record_is_closed(self) -> None:
         """An unknown key refuses comms startup; only x-... is tolerated.
@@ -764,8 +765,16 @@ class TestProfileV2:
         and max_audio_bytes (comms deploy/INTEGRATION.md section 3, the type
         record). Which llm types, and their values, is
         test_the_llm_types_are_the_two_translations_and_voice's.
+        BE-268 (comms v4.4) widened the set for people by three fields:
+        `delivery` (first_with_address, part B), `lane` (the code letter,
+        part A) and `address_target` (the letter to the old address, part
+        G); which types carry them is test_velo_types_are_routed_and_msg_
+        types_are_not's.
         """
-        people = {"category", "channels", "recipient_schedule"}
+        people = {
+            "category", "channels", "recipient_schedule",
+            "delivery", "lane", "address_target",
+        }
         llm = {
             "channels",
             "llm_sets",
@@ -802,15 +811,25 @@ class TestProfileV2:
         types = self._doc()["types"]
         account = {k: v for k, v in types.items() if k.startswith("account.")}
         assert sorted(account) == [
+            "account.email_changed",
             "account.exists",
             "account.password_changed",
             "account.telegram_linked",
         ]
         for key, record in account.items():
-            assert record == {"channels": ["email"]}, key
+            if key == "account.email_changed":
+                # BE-268: the letter to the previous address (comms part G).
+                assert record == {"channels": ["email"], "address_target": True}
+            else:
+                assert record == {"channels": ["email"]}, key
+        # BE-268: comms' own code letter (part A), declared by velo.
+        assert types["login.email_code"] == {
+            "channels": ["email"], "lane": "interactive",
+            "recipient_schedule": "bypass",
+        }
         velo = {
             k: v for k, v in types.items()
-            if not k.startswith(("msg.", "account."))
+            if not k.startswith(("msg.", "account.", "login."))
             and v.get("channels") != ["llm"]
         }
         comms_own = {k: v for k, v in types.items() if k.startswith("msg.")}
@@ -826,8 +845,17 @@ class TestProfileV2:
             "msg.support_message",
             "msg.thread_closed",
         ]
+        # BE-268 (comms v4.4, part B): the bell plus ONE outside channel,
+        # the first with the person's address -- Telegram, else e-mail; the
+        # money types put the letter first (owner ruling). Until BE-268
+        # every one of them was [in_app, telegram], and the test said so.
         for key, record in velo.items():
-            assert record["channels"] == ["in_app", "telegram"], key
+            first = (
+                ["in_app", "email", "telegram"] if key.startswith("wallet.")
+                else ["in_app", "telegram", "email"]
+            )
+            assert record["channels"] == first, key
+            assert record["delivery"] == "first_with_address", key
         for key, record in comms_own.items():
             assert "channels" not in record, key
             assert record["category"], key
@@ -873,7 +901,8 @@ class TestProfileV2:
             }, key
         assert types["support.translation_unavailable"] == {
             "category": "msg_participants",
-            "channels": ["in_app", "telegram"],
+            "channels": ["in_app", "telegram", "email"],
+            "delivery": "first_with_address",
         }
 
     def test_the_header_states_the_closed_record(self) -> None:
@@ -893,6 +922,7 @@ class TestProfileV2:
 # Owner ruling 2026-10-11: the four types whose job expires (expiry_at)
 # before a held delivery would come out. comms-profile/types.yaml header.
 BYPASS_TYPES = {
+    "login.email_code",
     "booking.reminder_1h",
     "booking.reminder_10m",
     "practice.master_reminder_1h",
@@ -904,8 +934,6 @@ BYPASS_TYPES = {
     "practice.rescheduled",
     "practice.cancelled_by_curator",
 }
-# The button the sheets give every other type whose action is open_practice.
-_OPEN_PRACTICE_LABEL = {"ru": "Открыть практику", "en": "Open practice"}
 
 
 class _RefusingDuplicatesLoader(yaml.SafeLoader):
@@ -927,18 +955,14 @@ def _strict(path: Path) -> dict:
     return yaml.load(path.read_text(), Loader=_RefusingDuplicatesLoader)
 
 
-def _sheets(locale: str) -> dict:
-    return _strict(_profile_dir() / "templates" / f"{locale}.yaml")
-
-
 class TestRecipientSchedule:
     def test_no_key_is_declared_twice(self) -> None:
-        """POVTOR: one file per check -- the dictionary and both sheets."""
+        """POVTOR: one file per check -- the dictionary (and, since BE-268,
+        no sheets of its own: the templates are the brands' packages, checked
+        by .github/workflows/comms-texts.yml)."""
         _strict(_profile_dir() / "types.yaml")
-        for locale in ("ru", "en"):
-            _sheets(locale)
 
-    def test_exactly_the_ten_types_bypass_the_schedule(self) -> None:
+    def test_exactly_the_eleven_types_bypass_the_schedule(self) -> None:
         """The set of types that go at any hour, written out whole.
 
         Until BE-172 it was four -- the three reminders and the waitlist
@@ -953,7 +977,9 @@ class TestRecipientSchedule:
         the test said seven, rightly. BE-171 (owner ruling 2026-10-22)
         added three for a third reason: a practice's cancellation and move
         reach the person at any hour, so nobody comes to a cancelled one.
-        Ten.
+        Ten -- and the test said ten, rightly. BE-268 added the eleventh,
+        login.email_code: a code that lives ten minutes cannot wait for the
+        person's allowed hours (comms INTEGRATION.md, recipient_schedule).
         """
         types = _strict(_profile_dir() / "types.yaml")["types"]
         declaring = {k for k, v in types.items() if "recipient_schedule" in v}
@@ -964,48 +990,37 @@ class TestRecipientSchedule:
             assert types[key]["recipient_schedule"] == "bypass", key
         # Pair: everyone else declares nothing, and is there.
         others = set(types) - BYPASS_TYPES
-        assert len(BYPASS_TYPES) == 10
-        assert len(others) == len(types) - 10 > 0
+        assert len(BYPASS_TYPES) == 11
+        assert len(others) == len(types) - 11 > 0
         for key in others:
             assert "recipient_schedule" not in types[key], key
 
-    @pytest.mark.parametrize("locale", ["ru", "en"])
-    def test_every_booking_reminder_names_its_start_time(self, locale: str) -> None:
+    def test_every_booking_reminder_sends_its_start_time(self) -> None:
         """A reminder that comes after the practice moved says WHICH time it
-        is about: _10m did not (BE-132 audit), _24h and _1h already did."""
-        sheets = _sheets(locale)
+        is about: _10m did not (BE-132 audit), _24h and _1h already did.
+        Until BE-268 this read the profile's own sheets (ru, en) for
+        {scheduled_at}; the sheets are the brands' now (comms v4.4, part D),
+        so the velo side of the promise is held here -- every reminder's
+        texts contract lists scheduled_at -- and the templates' side by the
+        brands' check against that contract (check_comms_texts.py, CI).
+        The test of the reminders' button label went with the sheets: the
+        label is the brands' wording, their package's to keep."""
+        contract = load_contract()
         for key in BOOKING_REMINDER_TYPES:
-            body = sheets[key]["telegram"]["body"]
-            fields = {name for _, name, _, _ in string.Formatter().parse(body)}
-            assert "scheduled_at" in fields, (locale, key)
-
-    @pytest.mark.parametrize("locale", ["ru", "en"])
-    def test_the_booking_reminders_button_opens_the_practice(
-        self, locale: str,
-    ) -> None:
-        """Their action is open_practice (core/events/reminders.py), so the
-        button says so -- it used to say "open wallet". Pair: the label is
-        the one the other open_practice types already carry, and the wallet
-        types keep theirs."""
-        sheets = _sheets(locale)
-        label = _OPEN_PRACTICE_LABEL[locale]
-        assert sheets["booking.confirmed"]["telegram"]["button_text"] == label
-        for key in BOOKING_REMINDER_TYPES:
-            assert sheets[key]["telegram"]["button_text"] == label, key
-        wallet = sheets["wallet.topup_confirmed"]["telegram"]["button_text"]
-        assert wallet != label and wallet
+            assert "scheduled_at" in contract[key]["variables"], key
 
 
 @pytest.mark.asyncio
-async def test_every_variable_a_reminder_sheet_reads_is_sent(
+async def test_every_variable_a_reminders_contract_lists_is_sent(
     db_session: AsyncSession,
 ) -> None:
     """comms fills a sheet from the job's action_data (comms
     app/engine/formatters.py build_variables) -- so {scheduled_at} reaches
     the _10m sheet only if velo sends it, as a finished string. One series,
     in the reader's zone: each reminder carries the same time, the one
-    format_event_time gives, and every name its sheets read in both
-    locales; its action is open_practice."""
+    format_event_time gives, and exactly the variables its texts contract
+    lists (BE-268: the contract, not the profile's sheets, which left for
+    the brands' packages); its action is open_practice."""
     anchor = datetime(2031, 3, 7, 18, 30, tzinfo=UTC)
     await schedule_booking_reminders(
         db_session,
@@ -1032,10 +1047,6 @@ async def test_every_variable_a_reminder_sheet_reads_is_sent(
     for key, data in sent.items():
         assert data["scheduled_at"] == expected, key
         assert data["action"] == "open_practice", key
-        for locale in ("ru", "en"):
-            sheet = _sheets(locale)[key]["telegram"]
-            for text in (sheet["title"], sheet["body"]):
-                for _, name, _, _ in string.Formatter().parse(text):
-                    if name:
-                        assert name in data, (locale, key, name)
+        variables = set(data) - {"action", "params"}
+        assert variables == set(load_contract()[key]["variables"]), key
 

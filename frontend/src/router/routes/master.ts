@@ -143,6 +143,14 @@ export function masterRoutes(): RouteRecordRaw[] {
           component: () => import('@/views/user/EditProfileView.vue'),
         },
         {
+          // FE-281: the role-agnostic sign-in and security screen (see
+          // user-security in routes/user.ts).
+          path: 'profile/security',
+          name: 'master-security',
+          meta: { option: 'login_email', hideTabBar: true },
+          component: () => import('@/views/user/SecurityView.vue'),
+        },
+        {
           path: 'profile/notifications',
           name: 'master-notifications',
           meta: { hideTabBar: true },

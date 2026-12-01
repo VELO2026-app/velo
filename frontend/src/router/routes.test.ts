@@ -88,6 +88,8 @@ describe('route table: instance options (FE-151, meta.option)', () => {
       'school-join': 'schools',
       'school-master-offer': 'schools',
       'user-ai-connections': 'mcp',
+      'user-security': 'login_email',
+      'master-security': 'login_email',
     })
   })
 })
@@ -157,6 +159,7 @@ describe('route table: access requirements (meta.requires, router/guards.ts)', (
       'master-analytics',
       'master-profile',
       'master-edit-profile',
+      'master-security',
       'master-notifications',
       'master-timezone',
       'master-support',

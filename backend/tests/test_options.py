@@ -130,7 +130,10 @@ def test_an_unknown_option_is_a_programming_error() -> None:
 
 def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> None:
     s = build_settings(monkeypatch, option_mcp="false", option_llm="false")
-    assert s.enabled_options == ["login_email", "schools", "telegram", "zoom"]
+    # BE-268: email and email_open joined the options (comms v4.4).
+    assert s.enabled_options == [
+        "email", "email_open", "login_email", "schools", "telegram", "zoom",
+    ]
 
 
 # -- the census -------------------------------------------------------------------

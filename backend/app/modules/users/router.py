@@ -165,11 +165,14 @@ async def delete_me(
     MVP SEMANTICS (see reset_user_to_onboarding): this does NOT erase data or
     deactivate the account. It resets the onboarding flag so the next login
     sends the user through the welcome flow again, with their old data intact.
-    It also revokes every live MCP token of the user (BE-138).
+    It also revokes every live MCP token of the user (BE-138) and closes
+    every session of the user, this one included (BE-277).
     The endpoint contract ("DELETE my account") is kept so that real deletion
     can later be implemented by changing only the service body.
 
     Returns 204 No Content. The frontend then logs the user out (which closes
-    the Mini App in Telegram / redirects in standalone).
+    the Mini App in Telegram / redirects in standalone); its logout call
+    meets the session already closed -- 401, which the frontend's
+    _revokeOnServer reads as "already gone".
     """
     await reset_user_to_onboarding(user, session)

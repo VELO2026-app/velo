@@ -315,11 +315,6 @@ async def _emit_application_received(
         type="master.application_received",
         target_type=target_type,
         target_value=target_value,
-        title="Новая заявка мастера",
-        body=(
-            f"{applicant} подал(а) заявку на профиль мастера -- "
-            f"требуется проверка."
-        ),
         action_data={
             "action": "open_admin_masters",
             "params": {"user_id": str(user.id)},
@@ -393,8 +388,6 @@ async def _emit_master_status(
     kind: str,
     discriminator: str,
     type_: str,
-    title: str,
-    body: str,
     action: str,
     variables: dict[str, str] | None = None,
 ) -> None:
@@ -407,8 +400,6 @@ async def _emit_master_status(
         type=type_,
         target_type="user",
         target_value=str(user_id),
-        title=title,
-        body=body,
         action_data={"action": action, "params": {}, **(variables or {})},
     )
 
@@ -423,11 +414,6 @@ async def _emit_application_submitted(
         kind="submitted",
         discriminator=applied_at,
         type_=MASTER_APPLICATION_SUBMITTED_TYPE,
-        title="Заявка отправлена",
-        body=(
-            "Заявка на профиль мастера получена -- мы проверим её и "
-            "сообщим о решении."
-        ),
         action=ACTION_OPEN_MASTER_APPLICATION,
     )
 
@@ -446,11 +432,6 @@ async def emit_master_verified(session: AsyncSession, user_id: UUID) -> None:
         kind="verified",
         discriminator=str(uuid4()),
         type_=MASTER_VERIFIED_TYPE,
-        title="Профиль мастера открыт",
-        body=(
-            "Вам открыт профиль мастера -- теперь вы можете создавать "
-            "практики."
-        ),
         action=ACTION_OPEN_MASTER_ZONE,
     )
 
@@ -471,11 +452,6 @@ async def emit_master_rejected(
         kind="rejected",
         discriminator=rejected_at,
         type_=MASTER_REJECTED_TYPE,
-        title="Заявка отклонена",
-        body=(
-            "Заявка на профиль мастера не одобрена -- вы можете подать "
-            f"новую. Причина: {reason}"
-        ),
         action=ACTION_OPEN_MASTER_APPLICATION,
         variables={"reason": reason},
     )
@@ -494,12 +470,6 @@ async def emit_master_suspended(session: AsyncSession, user_id: UUID) -> None:
         kind="suspended",
         discriminator=str(uuid4()),
         type_=MASTER_SUSPENDED_TYPE,
-        title="Статус мастера приостановлен",
-        body=(
-            "Ваш профиль мастера приостановлен -- создавать практики сейчас "
-            "нельзя. Ваши данные сохранены. Если это ошибка, напишите в "
-            "поддержку."
-        ),
         action=ACTION_OPEN_SUPPORT,
     )
 

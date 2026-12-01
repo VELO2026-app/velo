@@ -98,11 +98,6 @@ async def notify_master_of_checkin(
         # BE-171: revoked, if still undelivered, when this booking ends --
         # a cancellation must not be followed by "checked in".
         correlation=booking_correlation(str(checkin.booking_id)),
-        title="Новый чек-ин",
-        body=(
-            f"{name} отметился перед практикой «{practice.title}»."
-            + (f" {comment}" if comment else "")
-        ),
         action_data={
             "action": "open_practice",
             "params": {"practice_id": str(practice.id)},
@@ -143,11 +138,6 @@ async def notify_master_of_feedback(
         type=FEEDBACK_RECEIVED_TYPE,
         target_type="user",
         target_value=str(practice.master_id),
-        title="Новый отзыв",
-        body=(
-            f"{name} оставил отзыв о практике «{practice.title}»."
-            + (f" {comment}" if comment else "")
-        ),
         action_data={
             "action": "open_practice",
             "params": {"practice_id": str(practice.id)},
