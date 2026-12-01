@@ -34,7 +34,7 @@ import App from '@/App.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useEscapeLayer } from '@/components/ui'
 import { clearLocaleHint, getLocale, readLocaleHint, setLocale } from '@/locales'
-import { loginDestination } from '@/composables/useAuth'
+import { loginDestination, loginNotice } from '@/composables/useAuth'
 import { applyInstanceConfig } from '@/platform/instance'
 import type { UserResponse } from '@/api/types'
 
@@ -205,6 +205,7 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   loginDestination.value = null
+  loginNotice.value = null
   applyInstanceConfig(null)
 })
 
@@ -329,6 +330,18 @@ describe('App entry gate (FE-39)', () => {
       expect(w.find('.login').exists()).toBe(true)
       expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
       expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    // A return from Telegram this browser holds no mark for: no destination
+    // comes back, and the notice must reach the person (review of #274).
+    it('a refused return from Telegram: the sign-in screen with its notice, not the stub', async () => {
+      loginNotice.value = 'foreign'
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.login').exists()).toBe(true)
+      expect(w.find('[role="alert"]').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
     })
 
     it('inside Telegram: the Telegram stub, never the web stub', async () => {

@@ -16,23 +16,34 @@ describe('showsWebStub', () => {
       '/master/apply',
     ])('the stub for %s', (destination) => {
       applyInstanceConfig({ options: { login_email: 'false' } })
-      expect(showsWebStub(destination)).toBe(true)
+      expect(showsWebStub(destination, null)).toBe(true)
     })
 
     it.each(['/admin', '/admin/', '/admin/users?page=2', '/admin?tab=x', '/admin#top'])(
       'the console sign-in for %s',
       (destination) => {
         applyInstanceConfig({ options: { login_email: 'false' } })
-        expect(showsWebStub(destination)).toBe(false)
+        expect(showsWebStub(destination, null)).toBe(false)
       },
     )
   })
+
+  // A refused or expired return from Telegram: the sign-in screen says why,
+  // whatever the destination (a foreign return carries none).
+  it.each(['foreign', 'expired', 'cancelled'] as const)(
+    'login_email off, a %s notice: the sign-in screen, not the stub',
+    (notice) => {
+      applyInstanceConfig({ options: { login_email: 'false' } })
+      expect(showsWebStub(null, notice)).toBe(false)
+      expect(showsWebStub('/user/diary', notice)).toBe(false)
+    },
+  )
 
   it.each([null, '/user/diary', '/admin'])(
     'login_email on: the sign-in screen for %s (an e-mail account has no other way in)',
     (destination) => {
       applyInstanceConfig({ options: { login_email: 'true' } })
-      expect(showsWebStub(destination)).toBe(false)
+      expect(showsWebStub(destination, null)).toBe(false)
     },
   )
 })

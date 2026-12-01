@@ -87,11 +87,34 @@ describe('encodeQr', () => {
     expect(encodeQr('ж'.repeat(72))?.version).toBe(8)
   })
 
-  it('picks one of the eight masks and draws the symbol it scored', () => {
-    const auto = encodeQr('https://t.me/velo_app_bot')
-    expect(auto?.mask).toBeGreaterThanOrEqual(0)
-    expect(auto?.mask).toBeLessThanOrEqual(7)
-    expect(auto?.modules).toEqual(encodeQr('https://t.me/velo_app_bot', auto?.mask)?.modules)
+  // The mask choice (ISO/IEC 18004 7.8.3 penalties N1-N4). The reference is
+  // Project Nayuki's generator (nayuki-qr-code-generator@1.8.0, outside the
+  // repo: encodeSegments(makeBytes(utf8), MEDIUM, 1, 40, -1, boostEcl false)),
+  // which scores masks by the standard; qrcode-generator above scores its
+  // own way. One link per mask 0..7, then the four bot links of the mock-up:
+  // with the modules of a fixed mask pinned above, the mask pins the symbol.
+  it.each([
+    ['https://t.me/velo_bot?start=0', 0],
+    ['https://t.me/velo_bot?start=19', 1],
+    ['https://t.me/velo_bot?start=7', 2],
+    ['https://t.me/velo_bot?start=8', 3],
+    ['https://t.me/velo_bot?start=9', 4],
+    ['https://t.me/velo_bot?start=31', 5],
+    ['https://t.me/velo_bot?start=11', 6],
+    ['https://t.me/velo_bot?start=5', 7],
+    ['https://t.me/velo_app_bot', 6],
+    ['https://t.me/velo_practice_space_meetings_bot', 4],
+    ['https://t.me/goodo_app_bot', 1],
+    ['https://t.me/goodo_practice_space_support_bot', 2],
+    // Each one would pick another mask without one rule: N1 past five in a
+    // run, the lowest mask on a tied score, N4 (the dark/light balance).
+    ['https://t.me/velo_bot?start=14', 3],
+    ['https://t.me/velo_bot?start=2', 0],
+    ['a'.repeat(22), 1],
+  ])('%s: the lowest ISO penalty is mask %i, as the standard reference picks', (text, mask) => {
+    const auto = encodeQr(text)
+    expect(auto?.mask).toBe(mask)
+    expect(auto?.modules).toEqual(encodeQr(text, mask)?.modules)
   })
 })
 
