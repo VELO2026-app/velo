@@ -63,8 +63,7 @@
       <div v-if="state === 'open'" class="waitlist-confirm__body">
         <p class="waitlist-confirm__lead">
           {{ t('user.screens.waitlistConfirm.leadLine') }}
-          <b>{{ formatFeedDateTime(entry.expires_at!, entry.practice.timezone) }}</b
-          >.
+          <b>{{ formatFeedDateTime(entry.expires_at!, entry.practice.timezone) }}</b>.
         </p>
         <VButton block :loading="confirming" @click="onConfirm">{{
           t('user.screens.waitlistConfirm.confirm.cta')

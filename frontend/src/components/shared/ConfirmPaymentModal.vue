@@ -18,24 +18,23 @@
 
       <div class="cpm__box">
         <div class="cpm__row">
-          <span class="cpm__k">{{ t('payout.amount') }}</span
-          ><span class="cpm__v">{{ amount }}</span>
+          <span class="cpm__k">{{ t('payout.amount') }}</span><span class="cpm__v">{{
+            amount
+          }}</span>
         </div>
         <div class="cpm__row">
-          <span class="cpm__k">{{ t('payout.fee') }}</span
-          ><span class="cpm__v">{{ fee }}</span>
+          <span class="cpm__k">{{ t('payout.fee') }}</span><span class="cpm__v">{{ fee }}</span>
         </div>
         <div class="cpm__row">
-          <span class="cpm__k">{{ t('payout.net') }}</span
-          ><span class="cpm__v">{{ net }}</span>
+          <span class="cpm__k">{{ t('payout.net') }}</span><span class="cpm__v">{{ net }}</span>
         </div>
         <div class="cpm__row">
-          <span class="cpm__k">{{ t('payout.bank') }}</span
-          ><span class="cpm__v">{{ bank }}</span>
+          <span class="cpm__k">{{ t('payout.bank') }}</span><span class="cpm__v">{{ bank }}</span>
         </div>
         <div class="cpm__row">
-          <span class="cpm__k">{{ masterLabel ?? t('payout.master') }}</span
-          ><span class="cpm__v">{{ master }}</span>
+          <span class="cpm__k">{{ masterLabel ?? t('payout.master') }}</span><span class="cpm__v">{{
+            master
+          }}</span>
         </div>
       </div>
 
