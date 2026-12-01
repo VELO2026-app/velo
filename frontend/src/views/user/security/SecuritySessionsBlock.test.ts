@@ -311,9 +311,7 @@ describe('SecuritySessionsBlock -- log out on one session', () => {
     await closeButtonAt(w, 0).trigger('click')
     await flushPromises()
 
-    expect(alertLine(w).text()).toBe(
-      'Этого входа уже нет: возможно, вы уже вышли на нём. Список обновлён.',
-    )
+    expect(alertLine(w).text()).toBe('Этого входа уже нет: возможно, вы уже вышли на нём.')
     expect(rows(w)).toHaveLength(1)
   })
 

@@ -714,7 +714,7 @@
           "last_sign_in_method": "This is the only way to log in, so it cannot be removed.",
           "no_telegram": "The account has no Telegram linked any more.",
           "telegram_set": "The account already has a Telegram linked.",
-          "session_not_found": "That login is already gone: you may have logged out there. The list is updated."
+          "session_not_found": "That login is already gone: you may have logged out there."
         }
       },
       "support": {
