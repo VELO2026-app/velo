@@ -88,6 +88,74 @@ test('every sensitive zone is R3', () => {
   }
 })
 
+// Every file of the "auth" zone, one path each (FE-279, FE-290).
+// Drop a pattern from SENSITIVE and the path named in the message goes red.
+const AUTH_ZONE = [
+  // The session, the stores and the router's doors (FE-279).
+  'frontend/src/platform/session.ts',
+  'frontend/src/platform/session-token.ts',
+  'frontend/src/platform/session-memo.ts',
+  'frontend/src/platform/browser-login.ts',
+  'frontend/src/platform/telegram.ts',
+  'frontend/src/platform/telegram-sdk.ts',
+  'frontend/src/platform/launch.ts',
+  'frontend/src/platform/standalone.ts',
+  'frontend/src/stores/auth.ts',
+  'frontend/src/composables/useAuth.ts',
+  'frontend/src/composables/useRoleFreshness.ts',
+  'frontend/src/router/guards.ts',
+  'frontend/src/router/deepLinks.ts',
+  'frontend/src/api/client.ts',
+  'frontend/src/api/idempotent.ts',
+  'frontend/src/api/mcpTokens.ts',
+  // The entry gate and the e-mail link screen.
+  'frontend/src/App.vue',
+  'frontend/src/views/OpenLinkView.vue',
+  'frontend/src/views/auth/TelegramLoginView.vue',
+  'frontend/src/views/auth/webStub.ts',
+  // Sign-in, sign-up and reset by e-mail.
+  'frontend/src/views/auth/EmailLoginForm.vue',
+  'frontend/src/views/auth/EmailRegisterForm.vue',
+  'frontend/src/views/auth/EmailResetForm.vue',
+  'frontend/src/views/auth/EmailCodeField.vue',
+  'frontend/src/views/auth/NewPasswordField.vue',
+  'frontend/src/views/auth/emailAuth.ts',
+  // The choice after an unknown Telegram.
+  'frontend/src/views/auth/TelegramPendingView.vue',
+  'frontend/src/views/auth/TelegramLinkForm.vue',
+  'frontend/src/views/auth/telegramPending.ts',
+  'frontend/src/api/telegramPending.ts',
+  // Sessions and the sign-in and security screen.
+  'frontend/src/api/sessions.ts',
+  'frontend/src/composables/queries/sessions.ts',
+  'frontend/src/views/user/security/SecurityEmailBlock.vue',
+  'frontend/src/views/user/security/SecurityPasswordBlock.vue',
+  'frontend/src/views/user/security/SecuritySessionsBlock.vue',
+  'frontend/src/views/user/security/SecurityTelegramBlock.vue',
+  'frontend/src/views/user/security/securityNotice.ts',
+]
+
+test('every sign-in and session file is R3 on a one-line edit, with the zone named', () => {
+  for (const path of AUTH_ZONE) {
+    assert.deepEqual(floor([file(path)]), { floor: 'R3', reasons: [`auth: ${path}`] }, path)
+  }
+})
+
+test('a test of a sign-in file, and a neighbour that only draws, stay out of the auth zone', () => {
+  for (const path of AUTH_ZONE) {
+    assert.equal(lvl(file(path.replace(/\.(vue|ts)$/, '.test.ts'))), 'R1', path)
+  }
+  for (const path of [
+    'frontend/src/views/auth/WebStubView.vue',
+    'frontend/src/views/auth/WebStubQr.vue',
+    'frontend/src/views/auth/WelcomeView.vue',
+    'frontend/src/views/user/security/SecurityBlock.vue',
+    'frontend/src/views/user/security/sessionClient.ts',
+  ]) {
+    assert.equal(lvl(file(path)), path.endsWith('.vue') ? 'R1' : 'R2', path)
+  }
+})
+
 test('an allowlist weakens a gate by growing, the sweep route list by shrinking', () => {
   const entry = ['  { route: "/x", rule: "overflow" },']
   assert.equal(lvl(file('frontend/e2e/support/layout-allowlist.ts', entry)), 'R3')
