@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import EmailResetForm from '@/views/auth/EmailResetForm.vue'
+import { VInput } from '@/components/ui'
 import { api, ApiResponseError } from '@/api/client'
 
 vi.mock('@/api/client', async (importOriginal) => {
@@ -52,9 +53,9 @@ const addressField = (w: VueWrapper) => w.find('input[type="email"][name="email"
 const codeField = (w: VueWrapper) => w.find('input[name="one-time-code"]')
 const passwordField = (w: VueWrapper) => w.find('input[type="password"]')
 const submitButton = (w: VueWrapper) => w.find('button[type="submit"]')
-const alertLine = (w: VueWrapper) => w.find('[role="alert"].email-reset__text')
-const resendButton = (w: VueWrapper) => w.get('.email-reset__action:first-child')
-const editButton = (w: VueWrapper) => w.get('.email-reset__action:last-child')
+const alertLine = (w: VueWrapper) => w.find('.email-form-note[role="alert"]')
+const resendButton = (w: VueWrapper) => w.get('.email-code-actions__action:first-child')
+const editButton = (w: VueWrapper) => w.get('.email-code-actions__action:last-child')
 const calls = (path: string) => vi.mocked(api.post).mock.calls.filter((call) => call[0] === path)
 
 /** The text of the error row a field is described by, or ''. */
@@ -104,6 +105,39 @@ describe('EmailResetForm -- the address', () => {
     expect(document.activeElement).toBe(codeField(w).element)
   })
 
+  it('the address field takes the 254 characters the backend takes, no more', () => {
+    const w = mountForm()
+    expect(addressField(w).attributes('maxlength')).toBe('254')
+  })
+
+  it('an empty address is not sent: the button is shut, and a stray submit does nothing', async () => {
+    const w = mountForm()
+    await addressField(w).setValue('   ')
+    expect(submitButton(w).attributes('disabled')).toBeDefined()
+
+    // A submit that skips the shut button (Enter in the field, a script).
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  // A type=email input drops the spaces of what is typed: the form's own trim is
+  // tested with the value handed in as the field's model.
+  it('the address is trimmed by the form itself, in the request and in what the code step says', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({ attempt: 'att_1', expires_at: 'x' })
+    const w = mountForm()
+    await w.findAllComponents(VInput)[0]?.setValue(`  ${ADDRESS}  `)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledWith(START, { address: ADDRESS })
+    expect(w.find('[role="status"]').text()).toBe(
+      `Если на ${ADDRESS} есть аккаунт, мы отправили туда код.`,
+    )
+  })
+
   it('a malformed address lands under the field', async () => {
     vi.mocked(api.post).mockRejectedValue(new ApiResponseError(422, 'x', 'address_invalid'))
     const w = mountForm()
@@ -113,6 +147,7 @@ describe('EmailResetForm -- the address', () => {
     await flushPromises()
 
     expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+    expect(alertLine(w).exists()).toBe(false)
   })
 
   it('too many starts: says how long to wait when the server names it', async () => {
@@ -190,6 +225,20 @@ describe('EmailResetForm -- the code and the new password', () => {
     expect(w.emitted('signIn')).toEqual([[ADDRESS]])
   })
 
+  it('the save waits for six digits and the rule: a stray submit sends nothing', async () => {
+    const w = mountForm()
+    await reachCode(w)
+
+    // A submit that skips the shut button (Enter in a field, a script).
+    await fillCode(w, '12345', PASSWORD)
+    await w.find('form').trigger('submit')
+    await fillCode(w, '123456', 'short')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(calls(COMPLETE)).toHaveLength(0)
+  })
+
   it('a refused password lands under it, and the code is not spent', async () => {
     const w = mountForm()
     await reachCode(w)
@@ -215,6 +264,7 @@ describe('EmailResetForm -- the code and the new password', () => {
     await flushPromises()
 
     expect(fieldError(w, codeField(w))).toBe('Неверный код. Осталось попыток: 1.')
+    expect(alertLine(w).exists()).toBe(false)
   })
 
   it.each([
@@ -230,6 +280,8 @@ describe('EmailResetForm -- the code and the new password', () => {
     await flushPromises()
 
     expect(alertLine(w).text()).toBe(phrase)
+    // Said in the form's line, not under the code field.
+    expect(fieldError(w, codeField(w))).toBe('')
   })
 
   it('a second submit while the first is out sends nothing more; the actions are shut', async () => {
@@ -255,13 +307,16 @@ describe('EmailResetForm -- the code and the new password', () => {
     vi.mocked(api.post).mockResolvedValueOnce({ attempt: 'att_2', expires_at: 'x' })
 
     await waitOutResend()
+    // The person pressed the button: the focus is on it, and the code is next.
+    ;(resendButton(w).element as HTMLButtonElement).focus()
     await resendButton(w).trigger('click')
     await flushPromises()
 
     expect((codeField(w).element as HTMLInputElement).value).toBe('')
-    expect(w.find('[role="status"].email-reset__text:not(:first-child)').text()).toBe(
+    expect(w.find('.email-form-note[role="status"]:not(:first-child)').text()).toBe(
       'Отправили новый код.',
     )
+    expect(document.activeElement).toBe(codeField(w).element)
     vi.mocked(api.post).mockResolvedValueOnce(undefined)
     await fillCode(w, '222222')
     await w.find('form').trigger('submit')

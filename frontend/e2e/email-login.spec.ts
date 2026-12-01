@@ -190,6 +190,37 @@ test('a new account signing up by email from an invitation link meets the invita
   await expect(page.getByTestId('welcome')).toHaveCount(0)
 })
 
+// FE-289: a started sign-up is kept while the person looks at the email
+// sign-in: a new start would cost one of the four codes an hour. This
+// scenario holds the browser's side only (the form kept in the DOM, the focus,
+// one start); the states and the other ways are in TelegramLoginView.test.ts.
+test('a started sign-up survives a look at the sign-in: the code step is there, no second letter', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  api.on('POST', '/api/v1/auth/email/register/start', () => ({
+    status: 202,
+    body: { attempt: 'att-1', expires_at: '2026-11-30T12:10:00Z' },
+  }))
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await page.getByLabel('Name').fill('Anna')
+  await page.getByLabel('Email').fill(ADDRESS)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Get the code' }).click()
+  await page.getByLabel('Code from the letter').fill('1234')
+
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await expect(page.getByTestId('email-login')).toBeVisible()
+  await page.getByRole('button', { name: 'Sign up' }).click()
+
+  await expect(page.getByLabel('Code from the letter')).toHaveValue('1234')
+  await expect(page.getByLabel('Code from the letter')).toBeFocused()
+  expect(api.bodies('POST', '/api/v1/auth/email/register/start')).toHaveLength(1)
+})
+
 test('too many sign-up starts: the wait the server names is said', async ({ page, crashes }) => {
   crashes.allow({
     reason: 'FE-282: the refused start and its wait are the point of this test',
