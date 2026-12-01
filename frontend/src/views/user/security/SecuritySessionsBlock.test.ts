@@ -164,7 +164,20 @@ describe('SecuritySessionsBlock -- the list', () => {
 
     expect(rowAt(w, 1).find('[data-testid="session-current"]').exists()).toBe(false)
     expect(closeButtons(w)).toHaveLength(1)
-    expect(closeButtonAt(w, 0).attributes('aria-label')).toBe('Выйти на устройстве: Telegram · iOS')
+    // The last activity is in the name (09:15 Berlin), so that two rows of one device differ.
+    expect(closeButtonAt(w, 0).attributes('aria-label')).toMatch(
+      /^Выйти на устройстве: Telegram · iOS, последняя активность 30 ноября\D+09:15$/,
+    )
+  })
+
+  it('tells the close buttons of two sessions of one device apart by name', async () => {
+    const other: SessionItem = { ...PHONE, id: 'phone-2', last_seen_at: '2026-11-28T18:40:00Z' }
+    vi.mocked(sessionsApi.listSessions).mockResolvedValue([HERE, PHONE, other])
+    const w = await mountBlock()
+
+    const names = closeButtons(w).map((b) => b.attributes('aria-label'))
+    expect(names).toHaveLength(2)
+    expect(new Set(names).size).toBe(2)
   })
 
   it('a session that says nothing about itself is shown as an unrecognized device, with no method line', async () => {
@@ -282,6 +295,25 @@ describe('SecuritySessionsBlock -- log out on one session', () => {
     expect(closeOthersButton(w).attributes('disabled')).toBeUndefined()
   })
 
+  it('two presses before the screen redraws close once: the second is dropped, even on another row', async () => {
+    vi.mocked(sessionsApi.listSessions).mockResolvedValue([HERE, PHONE, OLD])
+    const w = await mountBlock()
+    const answer = held<void>()
+    vi.mocked(sessionsApi.closeSession).mockReturnValue(answer.promise)
+
+    // Synchronous clicks: no render between them, so no button is disabled yet.
+    const first = closeButtonAt(w, 0).element as HTMLButtonElement
+    const second = closeButtonAt(w, 1).element as HTMLButtonElement
+    first.click()
+    first.click()
+    second.click()
+    answer.resolve()
+    await flushPromises()
+
+    expect(sessionsApi.closeSession).toHaveBeenCalledTimes(1)
+    expect(sessionsApi.closeSession).toHaveBeenCalledWith('phone')
+  })
+
   it('a refusal is worded, the row stays, and the buttons are released', async () => {
     const w = await mountBlock()
     vi.mocked(sessionsApi.closeSession).mockRejectedValue(
@@ -291,7 +323,7 @@ describe('SecuritySessionsBlock -- log out on one session', () => {
     await closeButtonAt(w, 0).trigger('click')
     await flushPromises()
 
-    expect(alertLine(w).text()).not.toBe('')
+    expect(alertLine(w).text()).toBe('Сервис временно недоступен. Попробуйте через минуту.')
     expect(statusLine(w)).toBeUndefined()
     expect(rows(w)).toHaveLength(2)
     expect(closeButtonAt(w, 0).attributes('disabled')).toBeUndefined()
@@ -397,6 +429,22 @@ describe('SecuritySessionsBlock -- log out everywhere else', () => {
     expect(closeButtons(w).every((b) => b.attributes('disabled') === undefined)).toBe(true)
   })
 
+  it('two presses of "Выйти" before the dialog redraws close once', async () => {
+    const w = await mountBlock()
+    const answer = held<{ closed: number }>()
+    vi.mocked(sessionsApi.closeOtherSessions).mockReturnValue(answer.promise)
+
+    await closeOthersButton(w).trigger('click')
+    const confirm = dialogButtons().find((b) => b.textContent?.trim() === 'Выйти')
+    if (!confirm) throw new Error('no dialog button "Выйти"')
+    confirm.click()
+    confirm.click()
+    answer.resolve({ closed: 1 })
+    await flushPromises()
+
+    expect(sessionsApi.closeOtherSessions).toHaveBeenCalledTimes(1)
+  })
+
   it('a refusal is worded, the dialog closes, the rows stay and the buttons are released', async () => {
     const w = await mountBlock()
     vi.mocked(sessionsApi.closeOtherSessions).mockRejectedValue(
@@ -407,7 +455,7 @@ describe('SecuritySessionsBlock -- log out everywhere else', () => {
     pressDialog('Выйти')
     await flushPromises()
 
-    expect(alertLine(w).text()).not.toBe('')
+    expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте позже.')
     expect(statusLine(w)).toBeUndefined()
     expect(rows(w)).toHaveLength(2)
     expect(document.body.querySelector('.v-confirm__actions')).toBeNull()
