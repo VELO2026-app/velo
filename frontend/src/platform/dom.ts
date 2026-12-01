@@ -246,3 +246,16 @@ export function isConstrainedNetwork(): boolean {
   if (connection.saveData === true) return true
   return connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g'
 }
+
+/**
+ * Select the whole text of an element, as a triple-click would: the manual
+ * copy when the clipboard refuses (FE-293, the web stub's bot name).
+ */
+export function selectElementText(element: Element): void {
+  const selection = document.getSelection()
+  if (!selection) return
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  selection.removeAllRanges()
+  selection.addRange(range)
+}

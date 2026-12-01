@@ -211,8 +211,10 @@ export const roleRedirect: NavigationGuardWithThis<undefined> = async () => {
  * that is no link stays on `/open/:value`, where OpenLinkView says so.
  *
  * Signed out: the navigation stays too. App.vue shows the sign-in screen
- * over it, and the address is already kept as the sign-in destination
- * (useAuth.ts, loginDestination), so the sign-in returns here. A sign-in
+ * over it while the instance turns login_email on (FE-293: otherwise the
+ * web stub, the way to the bot), and the address is already kept as the
+ * sign-in destination (useAuth.ts, loginDestination), so the sign-in
+ * returns here. A sign-in
  * that does not reload the page (no new navigation to the same address)
  * leaves OpenLinkView to do the resolving once the person is in.
  */

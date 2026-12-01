@@ -34,6 +34,8 @@ import App from '@/App.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useEscapeLayer } from '@/components/ui'
 import { clearLocaleHint, getLocale, readLocaleHint, setLocale } from '@/locales'
+import { loginDestination, loginNotice } from '@/composables/useAuth'
+import { applyInstanceConfig } from '@/platform/instance'
 import type { UserResponse } from '@/api/types'
 
 // FE-157 s2: the boot must not warm the other locales (App.vue used to load
@@ -202,6 +204,9 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  loginDestination.value = null
+  loginNotice.value = null
+  applyInstanceConfig(null)
 })
 
 describe('App entry gate (FE-39)', () => {
@@ -266,7 +271,9 @@ describe('App entry gate (FE-39)', () => {
 
   // Standalone phase 3 replaced "no session -> the standalone stub" (right
   // while no sign-in existed outside Telegram) with a split by platform: the
-  // stub stays for Telegram, the browser gets the login screen.
+  // stub stays for Telegram, the browser gets the login screen. FE-293: the
+  // login screen while login_email is on (here: no options block, every
+  // option on); the web stub otherwise, below.
   it('no session outside Telegram: the login screen -- «Войти через Telegram» -- never the app', async () => {
     const store = useAuthStore()
     store.token = null
@@ -291,6 +298,96 @@ describe('App entry gate (FE-39)', () => {
     expect(w.find('.stub').exists()).toBe(true)
     expect(w.find('.login').exists()).toBe(false)
     expect(w.find('.route-stub').exists()).toBe(false)
+  })
+
+  // FE-293: with login_email off, a browser visitor with no session gets the
+  // web stub on `/` and on user addresses; the console's sign-in (a
+  // destination under /admin) keeps the login screen; Telegram keeps its own
+  // stub (the Mini App path, initData).
+  describe('FE-293: the web stub (login_email off)', () => {
+    beforeEach(() => {
+      applyInstanceConfig({ options: { login_email: 'false' } })
+      useAuthStore().token = null
+    })
+
+    it('a browser on a user address: the web stub over the whole window, not the login screen', async () => {
+      loginDestination.value = '/user/diary'
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(true)
+      expect(w.find('.app-frame--wide').exists()).toBe(true)
+      expect(w.find('.login').exists()).toBe(false)
+      expect(w.find('.route-stub').exists()).toBe(false)
+    })
+
+    it('the console sign-in (/admin): the login screen, in the phone column', async () => {
+      loginDestination.value = '/admin/users'
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.login').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    // A return from Telegram this browser holds no mark for: no destination
+    // comes back, and the notice must reach the person (review of #274).
+    it('a refused return from Telegram: the sign-in screen with its notice, not the stub', async () => {
+      loginNotice.value = 'foreign'
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.login').exists()).toBe(true)
+      expect(w.find('[role="alert"]').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+    })
+
+    it('inside Telegram: the Telegram stub, never the web stub', async () => {
+      platformName = 'telegram'
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.stub').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    it.each([
+      [
+        'a held Telegram (the choice)',
+        () => (useAuthStore().heldTelegram = { token: 't', firstName: null, username: null }),
+      ],
+      ['the "try again" screen', () => (restoreUnreachable.value = true)],
+      ['a logout in progress (the splash)', () => (loggingOut.value = true)],
+    ])('%s: not the web stub, not the wide frame', async (_name, arrange) => {
+      arrange()
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    it('the splash is not the web stub: the frame widens only once auth is in', async () => {
+      initAuth.mockImplementation(() => new Promise<void>(() => {}))
+      const w = await mountGate()
+
+      expect(w.find('.loading').exists()).toBe(true)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    it('a signed-in browser: the app, never the web stub', async () => {
+      setAuthUser({ onboarding_completed: true })
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.route-stub').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
   })
 
   // FE-283: a Telegram the instance does not know (the door's 409, login_email
