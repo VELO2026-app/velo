@@ -42,6 +42,11 @@
   comms proxy, which stamps recipient_id from the session. No mapping table --
   the rows already speak category names. credentials["notifications"] is gone.
 
+  FE-286 (BE-276): under the categories, the switches of the outside channels
+  (email, Telegram) -- components/shared/NotificationChannels.vue. It shows only
+  the channels the read answer names, and it is drawn with the rest, so it has
+  no loading or failed state of its own.
+
   Route: /user/profile/notifications (name: 'user-notifications')
 -->
 
@@ -87,6 +92,8 @@
             />
           </div>
         </div>
+
+        <NotificationChannels :channels="channels" />
       </template>
     </div>
   </div>
@@ -100,7 +107,12 @@ import { VHeader } from '@/components/layout'
 import { VSwitch, VLoader } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
-import { getNotificationPrefs, updateNotificationPrefs } from '@/api/notifications'
+import NotificationChannels from '@/components/shared/NotificationChannels.vue'
+import {
+  getNotificationPrefs,
+  updateNotificationPrefs,
+  type NotificationChannelSwitches,
+} from '@/api/notifications'
 
 const router = useRouter()
 const toast = useToast()
@@ -146,6 +158,9 @@ const SECTION_TITLE = t('user.screens.notifications.whatToSend')
 // does not report is one we cannot honestly control, so its row is disabled
 // rather than shown as a working switch.
 const categories = reactive<Record<string, boolean>>({})
+// The outside channels the person has an address on (FE-286); the block that
+// draws them is drawn only with the rest, after the first read.
+const channels = ref<NotificationChannelSwitches>()
 /**
  * Where the first read stands: no rows are drawn until it answers (see the
  * template), and a failed one is retried through `loadPrefs`.
@@ -179,6 +194,7 @@ async function loadPrefs(): Promise<void> {
         categories[row.key] = enabled
       }
     }
+    channels.value = prefs.channels
     loadStatus.value = 'ready'
   } catch (error) {
     // comms down (502/504) or this recipient not synced yet (404). No row is

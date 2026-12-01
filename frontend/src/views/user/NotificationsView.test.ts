@@ -98,6 +98,14 @@ function mount(): HTMLElement {
   return host
 }
 
+/** Take the screen away (a test that mounts it twice). */
+function unmountApp(): void {
+  app?.unmount()
+  app = null
+  host?.remove()
+  host = null
+}
+
 // onMounted load -> await -> re-render; then each save is another await chain.
 async function flush(): Promise<void> {
   for (let i = 0; i < 8; i++) await nextTick()
@@ -404,5 +412,79 @@ describe('NotificationsView -- unsynced recipient / comms down', () => {
       'bookings',
       'msg_participants',
     ])
+  })
+})
+
+describe('NotificationsView -- the outside channels (FE-286)', () => {
+  const channelSwitch = (name: 'email' | 'telegram') =>
+    host?.querySelector<HTMLButtonElement>(`[data-testid="channel-${name}"]`) ?? null
+  const channelsBlock = () => host?.querySelector('[data-testid="notification-channels"]') ?? null
+
+  it('draws a switch for each channel the read named, under the categories', async () => {
+    prefsGet.mockResolvedValue({ ...prefs(), channels: { email: true, telegram: false } })
+    mount()
+    await flush()
+
+    expect(channelSwitch('email')?.getAttribute('aria-checked')).toBe('true')
+    expect(channelSwitch('telegram')?.getAttribute('aria-checked')).toBe('false')
+    const rows = host?.querySelectorAll('.notifications__row, .notification-channels__row') ?? []
+    expect(Array.from(rows).at(-1)?.classList.contains('notification-channels__row')).toBe(true)
+  })
+
+  it('draws nothing for the channels when the read named none, or did not carry them', async () => {
+    prefsGet.mockResolvedValueOnce({ ...prefs(), channels: {} })
+    mount()
+    await flush()
+    expect(channelsBlock()).toBeNull()
+    unmountApp()
+
+    // An older answer has no `channels` key at all.
+    prefsGet.mockResolvedValueOnce(prefs())
+    mount()
+    await flush()
+    expect(isOn(LABEL.reminders)).toBe(true)
+    expect(channelsBlock()).toBeNull()
+  })
+
+  it('draws no channel switch while the first read is on its way, or after it failed', async () => {
+    let answer: (v: unknown) => void = () => {}
+    prefsGet.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    mount()
+    await flush()
+    expect(channelsBlock()).toBeNull()
+
+    answer({ ...prefs(), channels: { email: true } })
+    await flush()
+    expect(channelSwitch('email')).not.toBeNull()
+    unmountApp()
+
+    prefsGet.mockRejectedValueOnce(new Error('comms down'))
+    mount()
+    await flush()
+    expect(host?.querySelector('[data-testid="screen-error"]')).not.toBeNull()
+    expect(channelsBlock()).toBeNull()
+
+    // Retry brings the block with the answer.
+    prefsGet.mockResolvedValue({ ...prefs(), channels: { telegram: true } })
+    Array.from(host?.querySelectorAll('button') ?? [])
+      .find((b) => b.textContent?.includes('Повторить'))
+      ?.click()
+    await flush()
+    expect(channelSwitch('telegram')).not.toBeNull()
+    expect(channelSwitch('email')).toBeNull()
+  })
+
+  it('a press writes the channel only, and leaves the categories as they were', async () => {
+    prefsGet.mockResolvedValue({ ...prefs(), channels: { email: true, telegram: true } })
+    mount()
+    await flush()
+
+    channelSwitch('email')?.click()
+    await flush()
+
+    expect(prefsPut).toHaveBeenCalledTimes(1)
+    expect(prefsPut).toHaveBeenCalledWith({ channels: { email: false } })
+    expect(isOn(LABEL.master)).toBe(true)
+    expect(isOn(LABEL.bookings)).toBe(true)
   })
 })
