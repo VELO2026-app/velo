@@ -421,6 +421,15 @@
         "title": "Notifications",
         "muteHint": "Turn off to receive nothing",
         "whatToSend": "What to send",
+        "channels": {
+          "title": "Where to send",
+          "hint": "Choose where to get notifications. The bell in the app always gets them.",
+          "email": "Email",
+          "emailHint": "Emails to your address. Emails with a login code always arrive.",
+          "telegram": "Telegram",
+          "telegramHint": "Messages in the chat with the bot",
+          "allOff": "All channels are off. Notifications stay in the bell in the app only."
+        },
         "toast": {
           "loadFailed": "Failed to load the notification settings",
           "saveFailed": "Failed to save the setting"

@@ -21,7 +21,8 @@
 //       DELIVERY-window schedule (the proxy already converted the
 //       comms quiet-window semantics) + read-only timezone
 //   PUT  /api/v1/notifications/prefs -- partial write: only the parts
-//       sent change; schedule is a full replace when present
+//       sent change; schedule is a full replace when present; `channels` is
+//       partial like `categories` (BE-276)
 //
 // Types are hand-written (not generated.ts): the shapes are the comms
 // contracts passed through, owned by comms rather than the velo
@@ -85,11 +86,21 @@ export function markAllNotificationsRead(): Promise<NotificationUnread> {
   return api.post<NotificationUnread>('/api/v1/notifications/read-all', {})
 }
 
+/** An outside channel the person can switch (BE-276). The bell is no outside channel and has no switch. */
+export type NotificationChannel = 'telegram' | 'email'
+
+/** The switches of the outside channels; a channel the person has no address on is absent. */
+export type NotificationChannels = Partial<Record<NotificationChannel, boolean>>
+
 /** Category keys the VELO profile declares (comms-profile/types.yaml).
  *  The facade emits one boolean per declared category; unknown future
  *  categories flow through untouched. */
 export interface NotificationPrefsResponse {
   categories: Record<string, boolean>
+  /** BE-276: only the outside channels the person has an address on (Telegram with a
+   *  Telegram account, email with a confirmed address). A channel that is not here
+   *  has no switch. The key is absent while comms does not send it. */
+  channels?: NotificationChannels
   schedule: { from: string; to: string; days: string[] } | null
   timezone: string | null
 }
@@ -97,6 +108,8 @@ export interface NotificationPrefsResponse {
 /** Partial notification-prefs write: only the parts sent change; a present schedule replaces fully. */
 export interface NotificationPrefsUpdate {
   categories?: Record<string, boolean>
+  /** Only the channels named change. A channel with no address of the person is a 422 `channel_unavailable`. */
+  channels?: NotificationChannels
   schedule?: { from: string; to: string; days: string[] } | null
 }
 
