@@ -5,8 +5,9 @@
  * with no address with 422 channel_unavailable. The build has no /config.json
  * here -- the golden build, every instance option on.
  *
- * One scenario in a browser tab (the student's screen), one inside Telegram (the
- * Mini App opens the same screen from the profile).
+ * Scenarios in a browser tab (the student's screen), one inside Telegram (the
+ * Mini App opens the same screen from the profile). What the block does with a
+ * given answer is its own test's; here are the flows through the real client.
  */
 import { expect, test } from './support/test'
 import { mockApi, type MockApi, type MockHandler } from './support/api'
@@ -81,22 +82,7 @@ test('browser tab: switches email off, then Telegram, and is told only the bell 
   expect(api.unhandled).toEqual([])
 })
 
-test('browser tab: a person with no address on a channel has no switch for it', async ({
-  page,
-}) => {
-  const api = await mockApi(page)
-  mockSignedIn(api, makeUser())
-  mockPrefs(api, { telegram: true })
-  await seedSession(page)
-
-  await page.goto('/user/profile/notifications')
-  const block = page.getByTestId('notification-channels')
-  await expect(block.getByRole('switch', { name: 'Telegram' })).toBeChecked()
-  await expect(block.getByRole('switch')).toHaveCount(1)
-  await expect(page.getByRole('switch', { name: 'Email' })).toHaveCount(0)
-})
-
-test('browser tab: a channel whose address is gone leaves the screen with the reason (422)', async ({
+test('browser tab: the last channel, its address gone, leaves the screen and the reason stays (422)', async ({
   page,
   crashes,
 }) => {
@@ -107,8 +93,9 @@ test('browser tab: a channel whose address is gone leaves the screen with the re
   })
   const api = await mockApi(page)
   mockSignedIn(api, makeUser())
-  mockPrefs(api, { email: true, telegram: true })
-  // The address went away on another device after the screen read it.
+  mockPrefs(api, { email: true })
+  // The address went away on another device after the screen read it. The real
+  // client turns the body's `error` into the code the block words.
   api.on('PUT', PREFS, () => ({
     status: 422,
     body: {
@@ -123,11 +110,11 @@ test('browser tab: a channel whose address is gone leaves the screen with the re
   const block = page.getByTestId('notification-channels')
   await block.getByRole('switch', { name: 'Email' }).click()
 
+  // Nothing left to switch, and what happened to the press is still said.
   await expect(block.getByRole('alert')).toHaveText(
     'You have no address on this channel, so it cannot be switched',
   )
-  await expect(block.getByRole('switch', { name: 'Email' })).toHaveCount(0)
-  await expect(block.getByRole('switch', { name: 'Telegram' })).toBeChecked()
+  await expect(block.getByRole('switch')).toHaveCount(0)
 })
 
 test('inside Telegram: the same switches in the Mini App', async ({ page }) => {
