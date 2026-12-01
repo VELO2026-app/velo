@@ -85,6 +85,7 @@
     <EmailCodeField
       ref="codeField"
       v-model="code"
+      enterkeyhint="go"
       :error="notice === 'code_wrong' ? emailNoticePhrase(notice, refusal) : ''"
       :disabled="pending"
     />
@@ -96,8 +97,15 @@
       {{ t('auth.email.codeResent') }}
     </p>
     <div class="email-register__actions">
-      <button type="button" class="email-register__action" :disabled="pending" @click="onResend">
-        {{ t('auth.email.resend') }}
+      <button
+        type="button"
+        class="email-register__action"
+        :disabled="pending || resendActive"
+        @click="onResend"
+      >
+        {{
+          resendActive ? t('auth.email.resendIn', { seconds: resendLeft }) : t('auth.email.resend')
+        }}
       </button>
       <button type="button" class="email-register__action" :disabled="pending" @click="onEdit">
         {{ t('auth.email.edit') }}
@@ -114,6 +122,7 @@ import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
 import { ApiResponseError } from '@/api/client'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
+import { useResendCooldown } from '@/composables/useResendCooldown'
 import NewPasswordField from './NewPasswordField.vue'
 import EmailCodeField from './EmailCodeField.vue'
 import type { EmailRegisterStartRequest } from '@/api/types'
@@ -154,6 +163,9 @@ const attempt = ref('')
 const sentTo = ref('')
 const firstField = ref<{ focus: () => void } | null>(null)
 const codeField = ref<{ focus: () => void } | null>(null)
+
+// A new code can be asked for once the wait is over (useResendCooldown).
+const { left: resendLeft, active: resendActive, start: startResendWait } = useResendCooldown()
 
 const fit = computed(() => passwordFit(password.value))
 const detailsReady = computed(
@@ -205,6 +217,7 @@ async function sendDetails(): Promise<void> {
   }
   sentTo.value = address.value.trim()
   code.value = ''
+  startResendWait()
 }
 
 async function onStart(): Promise<void> {
@@ -257,6 +270,8 @@ async function onResend(): Promise<void> {
     await sendDetails()
   } catch (error) {
     refuse(error)
+    // The limit is spent: asking again at once ends the same way.
+    if (notice.value === 'code_limit') startResendWait()
     return
   } finally {
     pending.value = false

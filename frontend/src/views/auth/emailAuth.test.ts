@@ -78,7 +78,8 @@ describe('emailCodeFlowNoticeFor', () => {
     [409, 'email_taken', 'email_taken'],
     [403, 'account_deactivated', 'deactivated'],
     [404, 'unknown', 'closed'],
-    [429, 'too_many_requests', 'rate_limited'],
+    // The doors that send a code limit codes: their 429 has a phrase of its own.
+    [429, 'too_many_requests', 'code_limit'],
     [502, 'service_unavailable', 'unavailable'],
   ] as const)('%i %s -> %s', (status, code, notice) => {
     expect(emailCodeFlowNoticeFor(new ApiResponseError(status, 'x', code))).toBe(notice)
@@ -112,6 +113,16 @@ describe('the wait and the tries the server names', () => {
   it('the phrases say them', () => {
     expect(emailNoticePhrase('rate_limited', refusal({ retryAfterSeconds: 600 }))).toBe(
       'Слишком много попыток. Попробуйте через 10 мин.',
+    )
+    // The limit of codes: the wait when the server names it, else the longest it lasts.
+    expect(emailNoticePhrase('code_limit', refusal({ retryAfterSeconds: 600 }))).toBe(
+      'Слишком много попыток. Попробуйте через 10 мин.',
+    )
+    expect(emailNoticePhrase('code_limit', refusal({}))).toBe(
+      'Слишком много запросов кода. Попробуйте позже: ограничение действует до часа.',
+    )
+    expect(emailNoticePhrase('rate_limited', refusal({}))).toBe(
+      'Слишком много попыток. Попробуйте позже.',
     )
     expect(emailNoticePhrase('code_wrong', refusal({ extra: { attempts_left: 3 } }))).toBe(
       'Неверный код. Осталось попыток: 3.',

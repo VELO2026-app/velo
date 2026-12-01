@@ -116,6 +116,11 @@ export function emailLoginNoticeFor(error: unknown): EmailLoginNotice {
  *                           password rules (password.py);
  *   timezone_invalid     -- the server does not know the device's zone
  *                           (sign-up);
+ *   code_limit           -- too many codes asked for (429): the backend lets
+ *                           an address start four an hour (email_login.py)
+ *                           and names no wait the browser can read (BE-279),
+ *                           so the phrase gives the longest it can last; the
+ *                           wait, when the server names one, is waitMinutes();
  *   code_wrong           -- the code is not right (attemptsLeft());
  *   expired              -- the code ran out of time, or the flow is over
  *                           (the reset: the account changed meanwhile):
@@ -133,6 +138,7 @@ export type EmailCodeFlowNotice =
   | 'password_too_long'
   | 'password_too_common'
   | 'timezone_invalid'
+  | 'code_limit'
   | 'code_wrong'
   | 'expired'
   | 'code_exhausted'
@@ -157,6 +163,8 @@ const NAMED_CODES: ReadonlySet<EmailCodeFlowNotice> = new Set<EmailCodeFlowNotic
 export function emailCodeFlowNoticeFor(error: unknown): EmailCodeFlowNotice {
   if (!(error instanceof ApiResponseError)) return transportNoticeFor(error)
   const common = commonNoticeFor(error)
+  // These doors limit codes, not tries: the wait of a 429 is the wait for a letter.
+  if (common === 'rate_limited') return 'code_limit'
   if (common) return common
   if (isNamedCode(error.code)) return error.code
   if (error.status === 410) return 'expired'
@@ -203,6 +211,12 @@ export function emailNoticePhrase(
       const minutes = waitMinutes(error)
       return minutes === null
         ? t('auth.email.notice.rate_limited')
+        : t('auth.email.notice.rate_limited_in', { minutes })
+    }
+    case 'code_limit': {
+      const minutes = waitMinutes(error)
+      return minutes === null
+        ? t('auth.email.notice.code_limit')
         : t('auth.email.notice.rate_limited_in', { minutes })
     }
     case 'code_wrong': {

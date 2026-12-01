@@ -77,6 +77,7 @@
     <EmailCodeField
       ref="codeField"
       v-model="code"
+      enterkeyhint="go"
       :error="notice === 'code_wrong' ? pendingNoticePhrase(notice, refusal) : ''"
       :disabled="working"
     />

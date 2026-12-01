@@ -279,6 +279,8 @@ describe('TelegramPendingView -- "I have an account by email"', () => {
       `Если на ${ADDRESS} есть аккаунт, мы отправили туда код. В письме указано, какой Telegram будет привязан.`,
     )
     expect(document.activeElement).toBe(codeField(w).element)
+    // The last field before the button: the keyboard's Enter key says "go" (FE-289).
+    expect(codeField(w).attributes('enterkeyhint')).toBe('go')
     expect(w.find('button[type="submit"]').attributes('disabled')).toBeDefined()
 
     vi.mocked(api.post).mockResolvedValueOnce(SESSION)
