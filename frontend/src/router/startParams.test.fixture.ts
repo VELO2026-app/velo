@@ -139,6 +139,12 @@ export const START_PARAM_KINDS: readonly StartParamKind[] = [
     lands: everyone({ name: 'master-practices' }),
   },
   {
+    // FE-286: the "unsubscribe" link of a mailing letter.
+    kind: 'notification_settings',
+    value: 'notification_settings',
+    lands: byZone({ name: 'user-notifications' }, { name: 'master-notifications' }),
+  },
+  {
     kind: 'open_thread',
     value: `open_thread__${ID}`,
     lands: byZone(
@@ -178,6 +184,7 @@ export const NOT_LINKS: readonly string[] = [
   'open_feedback',
   'open_thread__not-a-uuid',
   `open_support__${ID}`,
+  `notification_settings__${ID}`,
   'school__tooshort',
   `zoom__${'A'.repeat(21)}`,
   // Outside the alphabet of a startapp value, [A-Za-z0-9_-].

@@ -20,6 +20,27 @@ import {
 /** What a cell shows for a value the server does not have. */
 export const DASH = '—'
 
+/**
+ * The lines under a person's name that tell the account apart: the confirmed
+ * address first, then the Telegram id (i18n:console.telegramId). An account
+ * without Telegram has the address alone, an account without an address the id
+ * alone; none of the two is a line of its own, so there is no empty line.
+ *
+ * @param telegramId - the account's Telegram id, null when it has none
+ * @param email - the account's confirmed address, null when it has none
+ */
+export function accountLines(
+  telegramId: number | null | undefined,
+  email: string | null | undefined,
+): string[] {
+  const lines: string[] = []
+  if (email) lines.push(email)
+  if (telegramId !== null && telegramId !== undefined) {
+    lines.push(t('console.telegramId', { id: telegramId }))
+  }
+  return lines
+}
+
 /** A counter as a cell shows it: the number, or a dash when the server has none. */
 export function countText(n: number | null | undefined): string {
   return n === null || n === undefined ? DASH : String(n)
