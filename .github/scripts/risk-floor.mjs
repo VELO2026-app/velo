@@ -56,11 +56,13 @@ const SENSITIVE = {
     /^frontend\/src\/stores\/auth\.ts$/,
     /^frontend\/src\/composables\/(useAuth|useRoleFreshness)\.ts$/,
     /^frontend\/src\/router\/(guards|deepLinks)\.ts$/,
+    /^frontend\/src\/api\/(client|idempotent|mcpTokens|users)\.ts$/,
     // The entry gate (which screen a signed-out visitor sees) and the screen
     // that resolves an e-mail link once the person is in.
     /^frontend\/src\/App\.vue$/,
     /^frontend\/src\/views\/OpenLinkView\.vue$/,
-    /^frontend\/src\/views\/auth\/(TelegramLoginView\.vue|webStub\.ts)$/,
+    /^frontend\/src\/views\/auth\/TelegramLoginView\.vue$/,
+    /^frontend\/src\/views\/auth\/webStub\.ts$/,
     // Sign-in, sign-up and reset by e-mail: password, code from the letter.
     /^frontend\/src\/views\/auth\/(EmailLoginForm|EmailRegisterForm|EmailResetForm|EmailCodeField|NewPasswordField)\.vue$/,
     /^frontend\/src\/views\/auth\/emailAuth\.ts$/,
@@ -68,13 +70,13 @@ const SENSITIVE = {
     // to an account by a code.
     /^frontend\/src\/views\/auth\/(TelegramPendingView|TelegramLinkForm)\.vue$/,
     /^frontend\/src\/views\/auth\/telegramPending\.ts$/,
-    /^frontend\/src\/api\/(telegramPending|sessions)\.ts$/,
-    /^frontend\/src\/composables\/queries\/sessions\.ts$/,
+    /^frontend\/src\/api\/telegramPending\.ts$/,
     // The sign-in and security screen: change of e-mail, password, Telegram,
     // closing sessions.
+    /^frontend\/src\/api\/sessions\.ts$/,
+    /^frontend\/src\/composables\/queries\/sessions\.ts$/,
     /^frontend\/src\/views\/user\/security\/(SecurityEmailBlock|SecurityPasswordBlock|SecuritySessionsBlock|SecurityTelegramBlock)\.vue$/,
     /^frontend\/src\/views\/user\/security\/securityNotice\.ts$/,
-    /^frontend\/src\/api\/(client|idempotent|mcpTokens)\.ts$/,
   ],
   money: [
     /^frontend\/src\/api\/(payments|promos)\.ts$/,

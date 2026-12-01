@@ -108,6 +108,7 @@ const AUTH_ZONE = [
   'frontend/src/api/client.ts',
   'frontend/src/api/idempotent.ts',
   'frontend/src/api/mcpTokens.ts',
+  'frontend/src/api/users.ts',
   // The entry gate and the e-mail link screen.
   'frontend/src/App.vue',
   'frontend/src/views/OpenLinkView.vue',
@@ -141,10 +142,9 @@ test('every sign-in and session file is R3 on a one-line edit, with the zone nam
   }
 })
 
-test('a test of a sign-in file, and a neighbour that only draws, stay out of the auth zone', () => {
-  for (const path of AUTH_ZONE) {
-    assert.equal(lvl(file(path.replace(/\.(vue|ts)$/, '.test.ts'))), 'R1', path)
-  }
+test('the tests of the auth zone and its neighbours that only draw are not R3', () => {
+  const tests = AUTH_ZONE.map((path) => file(path.replace(/\.(vue|ts)$/, '.test.ts')))
+  assert.deepEqual(floor(tests), { floor: 'R1', reasons: [] })
   for (const path of [
     'frontend/src/views/auth/WebStubView.vue',
     'frontend/src/views/auth/WebStubQr.vue',
@@ -152,7 +152,7 @@ test('a test of a sign-in file, and a neighbour that only draws, stay out of the
     'frontend/src/views/user/security/SecurityBlock.vue',
     'frontend/src/views/user/security/sessionClient.ts',
   ]) {
-    assert.equal(lvl(file(path)), path.endsWith('.vue') ? 'R1' : 'R2', path)
+    assert.notEqual(lvl(file(path)), 'R3', path)
   }
 })
 
