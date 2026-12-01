@@ -18,8 +18,10 @@
   under the button -- i18n:auth.email.choose swaps the Telegram block for the
   email sign-in (EmailLoginForm), and i18n:auth.loginCta swaps it back. From
   the email sign-in i18n:auth.email.register opens the sign-up
-  (EmailRegisterForm). With the option off the screen is the Telegram one
-  alone.
+  (EmailRegisterForm) and i18n:auth.email.forgot the password reset
+  (EmailResetForm). A sign-up or a reset already started is kept while the
+  person looks at the email sign-in (FE-289); going to Telegram ends it. With
+  the option off the screen is the Telegram one alone.
 -->
 
 <template>
@@ -36,9 +38,15 @@
       <p v-if="notice" class="login__notice" role="alert">{{ notice }}</p>
       <p v-else class="login__hint">{{ t('auth.sameAccount') }}</p>
     </template>
-    <EmailLoginForm v-else-if="way === 'email'" :initial-address="resetAddress" />
-    <EmailRegisterForm v-else-if="way === 'register'" />
-    <EmailResetForm v-else @sign-in="onResetDone" />
+    <!-- FE-289: a started sign-up or reset survives a look at the email
+         sign-in -- a new start costs one of the four codes an hour. The
+         sign-in keeps nothing (its password goes with it), and so does a way
+         to Telegram: that block is outside this cache. -->
+    <KeepAlive v-else include="EmailRegisterForm,EmailResetForm">
+      <EmailLoginForm v-if="way === 'email'" :initial-address="resetAddress" />
+      <EmailRegisterForm v-else-if="way === 'register'" />
+      <EmailResetForm v-else @sign-in="onResetDone" />
+    </KeepAlive>
     <div v-if="emailOn" class="login__switches">
       <button
         v-for="target in switches"

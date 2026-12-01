@@ -104,6 +104,118 @@ describe('TelegramLoginView', () => {
     expect(w.find('input').exists()).toBe(false)
   })
 
+  // FE-289: a way's form is dropped when the person goes to another way, and a
+  // new start costs one of the four codes an hour the backend lets an address
+  // have. The sign-up and the reset keep a started flow across a look at the
+  // email sign-in (the likeliest next tap: "I have an account"); the sign-in
+  // keeps nothing, its password included.
+  describe('a started flow survives a look at the email sign-in (FE-289)', () => {
+    const REGISTER_START = '/api/v1/auth/email/register/start'
+    const RESET_START = '/api/v1/auth/email/reset/start'
+
+    async function openWay(path: string[]): Promise<ReturnType<typeof mount>> {
+      applyInstanceConfig({ options: { telegram: 'true', login_email: 'true' } })
+      const w = mount(TelegramLoginView, { attachTo: document.body })
+      for (const label of path) await go(w, label)
+      return w
+    }
+
+    async function go(w: ReturnType<typeof mount>, label: string): Promise<void> {
+      const target = w.findAll('button.login__switch').find((b) => b.text() === label)
+      if (!target) throw new Error(`no switch "${label}"`)
+      await target.trigger('click')
+      await formsLoaded()
+    }
+
+    const startsOf = (path: string) =>
+      vi.mocked(api.post).mock.calls.filter((call) => call[0] === path)
+
+    it('«Войти по почте» from the sign-up code step, and back: the code step, the letter not sent again', async () => {
+      vi.mocked(api.post).mockResolvedValue({ attempt: 'att_1', expires_at: 'x' })
+      const w = await openWay(['Войти по почте', 'Регистрация'])
+      await w.find('input[autocomplete="given-name"]').setValue('Anna')
+      await w.find('input[type="email"]').setValue('anna@example.test')
+      await w.find('input[type="password"]').setValue('long enough secret')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      await w.find('input[name="one-time-code"]').setValue('1234')
+
+      await go(w, 'Войти по почте')
+      expect(w.find('[data-testid="email-login"]').exists()).toBe(true)
+      expect(w.find('[data-testid="email-register-code"]').exists()).toBe(false)
+      await go(w, 'Регистрация')
+
+      expect(w.find('[data-testid="email-register-code"]').exists()).toBe(true)
+      expect(w.find('[role="status"]').text()).toBe(
+        'Проверьте почту: письмо ушло на anna@example.test.',
+      )
+      expect((w.find('input[name="one-time-code"]').element as HTMLInputElement).value).toBe('1234')
+      // The focus is where the person left off.
+      expect(document.activeElement).toBe(w.find('input[name="one-time-code"]').element)
+      expect(startsOf(REGISTER_START)).toHaveLength(1)
+      w.unmount()
+    })
+
+    it('the same for the password reset', async () => {
+      vi.mocked(api.post).mockResolvedValue({ attempt: 'att_r', expires_at: 'x' })
+      const w = await openWay(['Войти по почте', 'Забыли пароль?'])
+      await w.find('input[type="email"]').setValue('anna@example.test')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+
+      await go(w, 'Войти по почте')
+      await go(w, 'Забыли пароль?')
+
+      expect(w.find('[data-testid="email-reset-code"]').exists()).toBe(true)
+      expect(document.activeElement).toBe(w.find('input[name="one-time-code"]').element)
+      expect(startsOf(RESET_START)).toHaveLength(1)
+      w.unmount()
+    })
+
+    it('a reset not yet started is kept too, the address focused on the way back', async () => {
+      const w = await openWay(['Войти по почте', 'Забыли пароль?'])
+      await w.find('input[type="email"]').setValue('anna@example.test')
+
+      await go(w, 'Войти по почте')
+      await go(w, 'Забыли пароль?')
+
+      const address = w.find('input[type="email"]')
+      expect((address.element as HTMLInputElement).value).toBe('anna@example.test')
+      expect(document.activeElement).toBe(address.element)
+      w.unmount()
+    })
+
+    it('the sign-in keeps nothing: its password is gone when the person comes back', async () => {
+      const w = await openWay(['Войти по почте'])
+      await w.find('input[type="password"]').setValue('typed once')
+
+      await go(w, 'Регистрация')
+      await go(w, 'Войти по почте')
+
+      expect((w.find('input[type="password"]').element as HTMLInputElement).value).toBe('')
+      w.unmount()
+    })
+
+    it('going to Telegram ends the flow: the way back is the details, empty', async () => {
+      vi.mocked(api.post).mockResolvedValue({ attempt: 'att_1', expires_at: 'x' })
+      const w = await openWay(['Войти по почте', 'Регистрация'])
+      await w.find('input[autocomplete="given-name"]').setValue('Anna')
+      await w.find('input[type="email"]').setValue('anna@example.test')
+      await w.find('input[type="password"]').setValue('long enough secret')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+
+      await go(w, 'Войти через Telegram')
+      await go(w, 'Войти по почте')
+      await go(w, 'Регистрация')
+
+      expect(w.find('[data-testid="email-register"]').exists()).toBe(true)
+      expect((w.find('input[type="email"]').element as HTMLInputElement).value).toBe('')
+      expect((w.find('input[type="password"]').element as HTMLInputElement).value).toBe('')
+      w.unmount()
+    })
+  })
+
   it.each(ALL_NOTICES)('notice "%s" is a human phrase, not the code', (notice) => {
     loginNotice.value = notice
     const w = mount(TelegramLoginView)
@@ -211,6 +323,8 @@ describe('TelegramLoginView', () => {
       const password = w.find('input[type="password"]')
       expect(address.attributes('autocomplete')).toBe('username')
       expect(address.attributes('inputmode')).toBe('email')
+      // The longest address the backend takes (email_login.py, ADDRESS_MAX_CHARS).
+      expect(address.attributes('maxlength')).toBe('254')
       expect(password.attributes('autocomplete')).toBe('current-password')
       // A form that would post by itself posts, never puts the password into a query.
       expect(w.find('form').attributes('method')).toBe('post')

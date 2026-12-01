@@ -19,6 +19,9 @@
   - The password rules (10 to 256 characters, counted as the backend counts
     them; no composition rules) are on screen BEFORE the submit; "too common"
     only the server knows, and its answer lands under the password field.
+  - The code step -- its state, its refusals, the new code behind a wait -- is
+    shared with the password reset (useEmailCodeFlow.ts); the actions under
+    the code are EmailCodeActions.
   - The password lives in this form's state only, while the code step may
     still need it to send the code again: into the request body and nowhere
     else. The code field asks the browser not to fill it in.
@@ -68,7 +71,7 @@
     <VButton type="submit" block :loading="pending" :disabled="!detailsReady">
       {{ t('auth.email.getCode') }}
     </VButton>
-    <p v-if="formNotice" class="email-register__notice" role="alert">{{ formNotice }}</p>
+    <EmailFormNote v-if="formNotice" role="alert">{{ formNotice }}</EmailFormNote>
   </form>
 
   <form
@@ -79,71 +82,54 @@
     data-testid="email-register-code"
     @submit.prevent="onComplete"
   >
-    <p class="email-register__sent" role="status">
+    <EmailFormNote role="status">
       {{ t('auth.email.codeSent', { address: sentTo }) }}
-    </p>
+    </EmailFormNote>
     <EmailCodeField
       ref="codeField"
       v-model="code"
       enterkeyhint="go"
-      :error="notice === 'code_wrong' ? emailNoticePhrase(notice, refusal) : ''"
+      :error="codeError"
       :disabled="pending"
     />
     <VButton type="submit" block :loading="pending" :disabled="code.length !== CODE_DIGITS">
       {{ t('auth.email.confirm') }}
     </VButton>
-    <p v-if="formNotice" class="email-register__notice" role="alert">{{ formNotice }}</p>
-    <p v-else-if="resent" class="email-register__notice" role="status">
+    <EmailFormNote v-if="formNotice" role="alert">{{ formNotice }}</EmailFormNote>
+    <EmailFormNote v-else-if="resent" role="status">
       {{ t('auth.email.codeResent') }}
-    </p>
-    <div class="email-register__actions">
-      <button
-        type="button"
-        class="email-register__action"
-        :disabled="pending || resendActive"
-        @click="onResend"
-      >
-        {{
-          resendActive ? t('auth.email.resendIn', { seconds: resendLeft }) : t('auth.email.resend')
-        }}
-      </button>
-      <button type="button" class="email-register__action" :disabled="pending" @click="onEdit">
-        {{ t('auth.email.edit') }}
-      </button>
-    </div>
+    </EmailFormNote>
+    <EmailCodeActions
+      :pending="pending"
+      :resend-left="resendLeft"
+      :edit-label="t('auth.email.edit')"
+      @resend="resend"
+      @edit="onEdit"
+    />
   </form>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref } from 'vue'
 import { getLocale, t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
 import { ApiResponseError } from '@/api/client'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
-import { useResendCooldown } from '@/composables/useResendCooldown'
 import NewPasswordField from './NewPasswordField.vue'
 import EmailCodeField from './EmailCodeField.vue'
+import EmailCodeActions from './EmailCodeActions.vue'
+import EmailFormNote from './EmailFormNote.vue'
+import { useEmailCodeFlow, type StartedFlow } from './useEmailCodeFlow'
 import type { EmailRegisterStartRequest } from '@/api/types'
 import {
   ADDRESS_MAX_CHARS,
   CODE_DIGITS,
   FIRST_NAME_MAX_CHARS,
   emailNoticePhrase,
-  emailCodeFlowNoticeFor,
   passwordFit,
-  type EmailCodeFlowNotice,
 } from './emailAuth'
-
-/** Notices worded under a field, not in the form's alert line. */
-const FIELD_NOTICES: ReadonlySet<EmailCodeFlowNotice> = new Set([
-  'address_invalid',
-  'password_too_short',
-  'password_too_long',
-  'password_too_common',
-  'code_wrong',
-])
 
 const authStore = useAuthStore()
 
@@ -151,45 +137,36 @@ const step = ref<'details' | 'code'>('details')
 const firstName = ref('')
 const address = ref('')
 const password = ref('')
-const code = ref('')
-const pending = ref(false)
-const notice = ref<EmailCodeFlowNotice | null>(null)
-// The refusal behind the notice: the wait of a 429 and the tries left after
-// a wrong code are worded from it.
-const refusal = ref<unknown>(null)
-const resent = ref(false)
-// The flow's handle from the start, and the address it went to (as sent).
-const attempt = ref('')
-const sentTo = ref('')
 const firstField = ref<{ focus: () => void } | null>(null)
-const codeField = ref<{ focus: () => void } | null>(null)
 
-// A new code can be asked for once the wait is over (useResendCooldown).
-const { left: resendLeft, active: resendActive, start: startResendWait } = useResendCooldown()
+const {
+  pending,
+  notice,
+  resent,
+  attempt,
+  sentTo,
+  code,
+  codeField,
+  resendLeft,
+  serverPasswordError,
+  codeError,
+  formNotice,
+  refuse,
+  clearNotices,
+  focusCode,
+  sendCode,
+  resend,
+} = useEmailCodeFlow(begin)
 
 const fit = computed(() => passwordFit(password.value))
 const detailsReady = computed(
   () => firstName.value.trim() !== '' && address.value.trim() !== '' && fit.value === 'ok',
 )
 
-/** The server's verdict on the password, worded for its field; '' for none. */
-const serverPasswordError = computed((): string =>
-  notice.value?.startsWith('password_') ? emailNoticePhrase(notice.value, refusal.value) : '',
-)
-
-/** The form-level line: every notice not worded under a field. */
-const formNotice = computed((): string | null =>
-  notice.value && !FIELD_NOTICES.has(notice.value)
-    ? emailNoticePhrase(notice.value, refusal.value)
-    : null,
-)
-
 onMounted(() => firstField.value?.focus())
-
-function refuse(error: unknown): void {
-  notice.value = emailCodeFlowNoticeFor(error)
-  refusal.value = error
-}
+// Back from another way in (the login screen keeps a started sign-up, FE-289):
+// the focus goes where the person left off.
+onActivated(() => (step.value === 'code' ? codeField : firstField).value?.focus())
 
 function details(timezone: string | null): EmailRegisterStartRequest {
   return {
@@ -202,51 +179,31 @@ function details(timezone: string | null): EmailRegisterStartRequest {
 }
 
 /**
- * Send the details. A zone the server does not know is not the person's
- * problem: the start goes again without one (the account starts on UTC and
- * the onboarding sets the zone).
+ * Start the flow with the details. A zone the server does not know is not the
+ * person's problem: the start goes again without one (the account starts on
+ * UTC and the onboarding sets the zone).
  */
-async function sendDetails(): Promise<void> {
+async function begin(): Promise<StartedFlow> {
+  let started
   try {
-    const started = await authStore.startEmailRegistration(details(detectDeviceTimezone()))
-    attempt.value = started.attempt
+    started = await authStore.startEmailRegistration(details(detectDeviceTimezone()))
   } catch (error) {
     if (!(error instanceof ApiResponseError) || error.code !== 'timezone_invalid') throw error
-    const started = await authStore.startEmailRegistration(details(null))
-    attempt.value = started.attempt
+    started = await authStore.startEmailRegistration(details(null))
   }
-  sentTo.value = address.value.trim()
-  code.value = ''
-  startResendWait()
+  return { attempt: started.attempt, sentTo: address.value.trim() }
 }
 
 async function onStart(): Promise<void> {
-  if (pending.value || !detailsReady.value) return
-  notice.value = null
-  pending.value = true
-  try {
-    await sendDetails()
-  } catch (error) {
-    refuse(error)
-    return
-  } finally {
-    pending.value = false
-  }
-  resent.value = false
+  if (!detailsReady.value) return
+  if (!(await sendCode())) return
   step.value = 'code'
   await focusCode()
 }
 
-/** Focus the code field once it is on screen and enabled again. */
-async function focusCode(): Promise<void> {
-  await nextTick()
-  codeField.value?.focus()
-}
-
 async function onComplete(): Promise<void> {
   if (pending.value || code.value.length !== CODE_DIGITS) return
-  notice.value = null
-  resent.value = false
+  clearNotices()
   pending.value = true
   try {
     await authStore.completeEmailRegistration(
@@ -260,34 +217,13 @@ async function onComplete(): Promise<void> {
   }
 }
 
-/** A new code: the same details start a new flow (the old one is over). */
-async function onResend(): Promise<void> {
-  if (pending.value) return
-  notice.value = null
-  resent.value = false
-  pending.value = true
-  try {
-    await sendDetails()
-  } catch (error) {
-    refuse(error)
-    // The limit is spent: asking again at once ends the same way.
-    if (notice.value === 'code_limit') startResendWait()
-    return
-  } finally {
-    pending.value = false
-  }
-  resent.value = true
-  await focusCode()
-}
-
 /**
  * Back to the details, as they were: a typo in the address is fixed there.
  * The typed code needs no clearing: the code step comes back only through a
- * new start, and sendDetails() clears it.
+ * new start, and sendCode() clears it.
  */
 async function onEdit(): Promise<void> {
-  notice.value = null
-  resent.value = false
+  clearNotices()
   step.value = 'details'
   await nextTick()
   firstField.value?.focus()
@@ -302,40 +238,5 @@ async function onEdit(): Promise<void> {
   width: 100%;
   max-width: var(--velo-content-width);
   text-align: left;
-}
-
-.email-register__sent,
-.email-register__notice {
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
-  color: var(--velo-text-primary);
-  margin: 0;
-  line-height: 1.4;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.email-register__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2) var(--space-4);
-}
-
-.email-register__action {
-  padding: var(--space-2) var(--space-1);
-  border: none;
-  background: none;
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
-  color: var(--velo-text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.email-register__action:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 </style>

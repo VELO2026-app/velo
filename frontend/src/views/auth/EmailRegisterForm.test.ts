@@ -57,11 +57,11 @@ const addressField = (w: VueWrapper) => w.find('input[type="email"]')
 const passwordField = (w: VueWrapper) => w.find('input[type="password"]')
 const codeField = (w: VueWrapper) => w.find('input[name="one-time-code"]')
 const submitButton = (w: VueWrapper) => w.find('button[type="submit"]')
-const alertLine = (w: VueWrapper) => w.find('.email-register__notice[role="alert"]')
+const alertLine = (w: VueWrapper) => w.find('.email-form-note[role="alert"]')
 const startCalls = () => vi.mocked(api.post).mock.calls.filter((call) => call[0] === START)
 const completeCalls = () => vi.mocked(api.post).mock.calls.filter((call) => call[0] === COMPLETE)
-const resendButton = (w: VueWrapper) => w.get('.email-register__action:first-child')
-const editButton = (w: VueWrapper) => w.get('.email-register__action:last-child')
+const resendButton = (w: VueWrapper) => w.get('.email-code-actions__action:first-child')
+const editButton = (w: VueWrapper) => w.get('.email-code-actions__action:last-child')
 
 /** The text of the error row a field is described by, or ''. */
 function fieldError(w: VueWrapper, field: ReturnType<VueWrapper['find']>): string {
@@ -97,6 +97,12 @@ describe('EmailRegisterForm -- the details', () => {
     expect(document.activeElement).toBe(nameField(w).element)
     // Consents wait for BE-225: no checkbox yet.
     expect(w.find('input[type="checkbox"]').exists()).toBe(false)
+  })
+
+  it('the address field takes the 254 characters the backend takes, the name 100', () => {
+    const w = mountForm()
+    expect(addressField(w).attributes('maxlength')).toBe('254')
+    expect(nameField(w).attributes('maxlength')).toBe('100')
   })
 
   it('the button waits for a name, an address and a password within the rule', async () => {
@@ -191,6 +197,24 @@ describe('EmailRegisterForm -- the details', () => {
     await flushPromises()
 
     expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+    expect(alertLine(w).exists()).toBe(false)
+  })
+
+  it('a refusal that is gone after a good start: the code step opens clean', async () => {
+    vi.mocked(api.post)
+      .mockRejectedValueOnce(new ApiResponseError(502, 'x', 'service_unavailable'))
+      .mockResolvedValueOnce({ attempt: 'att_1', expires_at: '2026-11-30T12:10:00Z' })
+    const w = mountForm()
+    await fillDetails(w)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(alertLine(w).exists()).toBe(true)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(codeField(w).exists()).toBe(true)
+    expect(alertLine(w).exists()).toBe(false)
   })
 
   it('too many starts: says how long to wait when the server names it', async () => {
@@ -255,7 +279,20 @@ describe('EmailRegisterForm -- the code', () => {
     await flushPromises()
 
     expect(fieldError(w, codeField(w))).toBe('Неверный код. Осталось попыток: 2.')
+    expect(alertLine(w).exists()).toBe(false)
     expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('the confirm waits for six digits: a stray submit sends nothing', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    await codeField(w).setValue('12345')
+
+    // A submit that skips the shut button (Enter in the field, a script).
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(completeCalls()).toHaveLength(0)
   })
 
   it.each([
@@ -264,7 +301,7 @@ describe('EmailRegisterForm -- the code', () => {
     [
       'email_taken',
       409,
-      'На этот адрес уже есть аккаунт. Войдите по почте или задайте пароль через «Забыли пароль?».',
+      'На этот адрес уже есть аккаунт. Нажмите «Войти по почте». Если пароля нет или он забыт, там же есть «Забыли пароль?».',
     ],
   ])('%s is a phrase', async (code, status, phrase) => {
     const w = mountForm()
@@ -276,6 +313,8 @@ describe('EmailRegisterForm -- the code', () => {
     await flushPromises()
 
     expect(alertLine(w).text()).toBe(phrase)
+    // Said in the form's line, not under the code field.
+    expect(fieldError(w, codeField(w))).toBe('')
   })
 
   it('a new code starts a new flow, and the next code goes to it', async () => {
@@ -287,11 +326,16 @@ describe('EmailRegisterForm -- the code', () => {
     })
 
     await waitOutResend()
+    // The person pressed the button: the focus is on it, and the code is next.
+    ;(resendButton(w).element as HTMLButtonElement).focus()
     await resendButton(w).trigger('click')
     await flushPromises()
 
     expect(startCalls()).toHaveLength(2)
-    expect(w.find('.email-register__notice[role="status"]').text()).toBe('Отправили новый код.')
+    expect(w.find('.email-form-note[role="status"]:not(:first-child)').text()).toBe(
+      'Отправили новый код.',
+    )
+    expect(document.activeElement).toBe(codeField(w).element)
 
     vi.mocked(api.post).mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
     await codeField(w).setValue('654321')
