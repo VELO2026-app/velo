@@ -141,7 +141,8 @@ async function onNew(): Promise<void> {
     // The page is leaving for the destination: the button holds until then.
   } catch (error) {
     working.value = false
-    const refused = pendingNoticeFor(error)
+    // The sign-in of the choice sends no letter: its 429 is the plain one.
+    const refused = pendingNoticeFor(error, 'complete')
     if (refused === 'expired' || refused === 'deactivated') {
       endChoice(refused)
       return

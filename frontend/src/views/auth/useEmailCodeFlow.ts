@@ -19,7 +19,12 @@
 
 import { computed, nextTick, ref } from 'vue'
 import { useResendCooldown } from '@/composables/useResendCooldown'
-import { emailCodeFlowNoticeFor, emailNoticePhrase, type EmailCodeFlowNotice } from './emailAuth'
+import {
+  emailCodeFlowNoticeFor,
+  emailNoticePhrase,
+  type EmailCodeFlowNotice,
+  type EmailFlowRequest,
+} from './emailAuth'
 
 /** Notices worded under a field, not in the form's alert line. */
 const FIELD_NOTICES: ReadonlySet<EmailCodeFlowNotice> = new Set([
@@ -79,8 +84,9 @@ export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
       : null,
   )
 
-  function refuse(error: unknown): void {
-    notice.value = emailCodeFlowNoticeFor(error)
+  /** Word a refusal of `request`: the start sends a letter, the form's own completion does not. */
+  function refuse(error: unknown, request: EmailFlowRequest): void {
+    notice.value = emailCodeFlowNoticeFor(error, request)
     refusal.value = error
   }
 
@@ -115,7 +121,7 @@ export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
       startResendWait()
       return true
     } catch (error) {
-      refuse(error)
+      refuse(error, 'start')
       return false
     } finally {
       pending.value = false

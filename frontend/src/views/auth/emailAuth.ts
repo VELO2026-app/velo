@@ -116,11 +116,13 @@ export function emailLoginNoticeFor(error: unknown): EmailLoginNotice {
  *                           password rules (password.py);
  *   timezone_invalid     -- the server does not know the device's zone
  *                           (sign-up);
- *   code_limit           -- too many codes asked for (429): the backend lets
- *                           an address start four an hour (email_login.py)
- *                           and names no wait the browser can read (BE-279),
- *                           so the phrase gives the longest it can last; the
- *                           wait, when the server names one, is waitMinutes();
+ *   code_limit           -- too many codes asked for: the 429 of a START
+ *                           (the backend lets an address start four an hour,
+ *                           email_login.py, and names no wait the browser can
+ *                           read, BE-279), so the phrase gives the longest it
+ *                           can last; the wait, when the server names one, is
+ *                           waitMinutes(). The 429 of any other request is
+ *                           rate_limited, as everywhere;
  *   code_wrong           -- the code is not right (attemptsLeft());
  *   expired              -- the code ran out of time, or the flow is over
  *                           (the reset: the account changed meanwhile):
@@ -157,14 +159,27 @@ const NAMED_CODES: ReadonlySet<EmailCodeFlowNotice> = new Set<EmailCodeFlowNotic
 ])
 
 /**
+ * The request of a flow with a code from a letter that was refused: the
+ * `start` (it sends a letter) or any other (`complete`, the sign-in of the
+ * choice after an unknown Telegram: no letter goes).
+ */
+export type EmailFlowRequest = 'start' | 'complete'
+
+/**
  * Word an error of POST /api/v1/auth/email/register/* or
  * /api/v1/auth/email/reset/* as an EmailCodeFlowNotice.
+ *
+ * @param request - Which request was refused: only a start has its 429 worded
+ *   as the limit of codes (code_limit).
  */
-export function emailCodeFlowNoticeFor(error: unknown): EmailCodeFlowNotice {
+export function emailCodeFlowNoticeFor(
+  error: unknown,
+  request: EmailFlowRequest,
+): EmailCodeFlowNotice {
   if (!(error instanceof ApiResponseError)) return transportNoticeFor(error)
   const common = commonNoticeFor(error)
-  // These doors limit codes, not tries: the wait of a 429 is the wait for a letter.
-  if (common === 'rate_limited') return 'code_limit'
+  // A start limits letters: the wait of its 429 is the wait for a letter.
+  if (common === 'rate_limited' && request === 'start') return 'code_limit'
   if (common) return common
   if (isNamedCode(error.code)) return error.code
   if (error.status === 410) return 'expired'

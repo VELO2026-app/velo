@@ -189,7 +189,7 @@ async function onComplete(): Promise<void> {
       password: password.value,
     })
   } catch (error) {
-    refuse(error)
+    refuse(error, 'complete')
     return
   } finally {
     pending.value = false

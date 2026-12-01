@@ -212,7 +212,7 @@ async function onComplete(): Promise<void> {
     )
     // The page is leaving for the destination: the button holds until then.
   } catch (error) {
-    refuse(error)
+    refuse(error, 'complete')
     pending.value = false
   }
 }

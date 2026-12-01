@@ -78,15 +78,25 @@ describe('emailCodeFlowNoticeFor', () => {
     [409, 'email_taken', 'email_taken'],
     [403, 'account_deactivated', 'deactivated'],
     [404, 'unknown', 'closed'],
-    // The doors that send a code limit codes: their 429 has a phrase of its own.
-    [429, 'too_many_requests', 'code_limit'],
     [502, 'service_unavailable', 'unavailable'],
-  ] as const)('%i %s -> %s', (status, code, notice) => {
-    expect(emailCodeFlowNoticeFor(new ApiResponseError(status, 'x', code))).toBe(notice)
+  ] as const)('%i %s -> %s, whichever request it was', (status, code, notice) => {
+    for (const request of ['start', 'complete'] as const) {
+      expect(emailCodeFlowNoticeFor(new ApiResponseError(status, 'x', code), request)).toBe(notice)
+    }
+  })
+
+  // The limit of codes is the start's: a letter is what it limits. The 429 of
+  // any other request is the plain "too many attempts".
+  it('429 on the start is the limit of codes, on any other request the plain one', () => {
+    const limit = new ApiResponseError(429, 'x', 'too_many_requests')
+    expect(emailCodeFlowNoticeFor(limit, 'start')).toBe('code_limit')
+    expect(emailCodeFlowNoticeFor(limit, 'complete')).toBe('rate_limited')
   })
 
   it('no answer is the network', () => {
-    expect(emailCodeFlowNoticeFor(new ApiNetworkError())).toBe('network')
+    for (const request of ['start', 'complete'] as const) {
+      expect(emailCodeFlowNoticeFor(new ApiNetworkError(), request)).toBe('network')
+    }
   })
 })
 
