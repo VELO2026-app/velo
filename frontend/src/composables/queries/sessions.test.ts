@@ -209,7 +209,7 @@ describe('useCloseSession', () => {
     expect(held()?.map((s) => s.id)).toEqual(['here', 'laptop'])
   })
 
-  it('a 404 of the door itself (the option is off) is not "already gone": no reload', async () => {
+  it('a 404 without the session_not_found code (no such endpoint) is not "already gone": no reload', async () => {
     mountScreen()
     await flush()
     vi.mocked(sessionsApi.closeSession).mockRejectedValue(
@@ -222,7 +222,7 @@ describe('useCloseSession', () => {
     expect(sessionsApi.listSessions).toHaveBeenCalledTimes(1)
   })
 
-  it('writes and refetches nothing when the session ended while the DELETE was in flight', async () => {
+  it('writes and refetches nothing when the person logged out while the DELETE was in flight', async () => {
     mountScreen()
     await flush()
     let answer!: () => void
