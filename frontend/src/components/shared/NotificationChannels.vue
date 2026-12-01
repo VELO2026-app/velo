@@ -152,7 +152,7 @@ async function onToggle(name: NotificationChannel, value: boolean): Promise<void
     } else {
       if (before === undefined) delete enabled[name]
       else enabled[name] = before
-      notice.value = t('user.screens.notifications.toast.saveFailed')
+      notice.value = t('user.screens.notifications.channels.saveFailed')
     }
     console.warn('notification channel save failed', error)
   } finally {
