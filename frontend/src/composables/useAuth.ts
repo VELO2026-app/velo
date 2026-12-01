@@ -63,7 +63,7 @@ import { onSessionEnd } from '@/platform/session'
 import { useAuthStore } from '@/stores/auth'
 import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
 import { heldTelegramFrom } from '@/api/telegramPending'
-import { isSchoolInviteParam } from '@/router/deepLinks'
+import { isSchoolInviteParam, isSchoolInvitePath } from '@/router/deepLinks'
 
 /** Whether auth initialization has completed. */
 const isReady = ref(false)
@@ -255,19 +255,27 @@ export const pendingStartParam = ref<string | null>(null)
 const READY_TIMEOUT_MS = 10_000
 
 /**
- * FE-81: did the app open via a school invite deep link (`school__<token>`)?
+ * FE-81: did the app open on a school invitation -- the startapp
+ * `school__<token>` of a Telegram launch, or, outside Telegram, the address
+ * `/schools/join/<token>` (FE-289)?
  *
  * The entry gate (App.vue) defers the new-user Welcome for exactly this one
- * startapp kind: the router has already resolved the link to the standalone
+ * kind of launch: the router has already resolved the link to the standalone
  * invitation screen, so the gate opens the RouterView around it, and the join
  * view runs the onboarding carousel after a successful join (FE-83).
  *
- * Reads the platform live instead of pendingStartParam: roleRedirect may
- * already have consumed and cleared the pending copy by the time the gate
- * decides its initial stage -- both run right after initAuth() resolves.
+ * @remarks The address is the browser's only sign of an invitation. It is
+ * where a sign-in or a sign-up by email ends -- on a fresh page load at the
+ * address the person came from (stores/auth.ts, _finishOnFreshPage).
+ *
+ * Reads the platform and the address live instead of pendingStartParam:
+ * roleRedirect may already have consumed and cleared the pending copy by the
+ * time the gate decides its initial stage -- both run right after initAuth()
+ * resolves. The router's own state is no better a source for the same
+ * reason: its first navigation may not have settled yet.
  */
-export function isSchoolInviteStartParam(): boolean {
-  return isSchoolInviteParam(platform.getStartParam())
+export function opensOnSchoolInvite(): boolean {
+  return isSchoolInviteParam(platform.getStartParam()) || isSchoolInvitePath(host.location.pathname)
 }
 
 /**

@@ -22,6 +22,7 @@ const START = '/api/v1/auth/email/reset/start'
 const COMPLETE = '/api/v1/auth/email/reset/complete'
 const ADDRESS = 'anna@example.test'
 const PASSWORD = 'a new long secret'
+const RESEND_WAIT_MS = 60_000
 
 let replace: ReturnType<typeof vi.spyOn>
 let wrapper: VueWrapper | null = null
@@ -31,11 +32,14 @@ beforeEach(() => {
   localStorage.clear()
   vi.mocked(api.post).mockReset()
   replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+  // The wait before a new code runs on the clock; flushPromises keeps its own timer.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
 })
 
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -57,6 +61,12 @@ const calls = (path: string) => vi.mocked(api.post).mock.calls.filter((call) => 
 function fieldError(w: VueWrapper, field: ReturnType<VueWrapper['find']>): string {
   const id = field.attributes('aria-describedby')
   return id ? w.find(`[id="${id}"]`).text() : ''
+}
+
+/** The wait before a new code is over: the resend button opens. */
+async function waitOutResend(): Promise<void> {
+  vi.advanceTimersByTime(RESEND_WAIT_MS)
+  await flushPromises()
 }
 
 async function reachCode(w: VueWrapper, attempt = 'att_1'): Promise<void> {
@@ -142,6 +152,8 @@ describe('EmailResetForm -- the code and the new password', () => {
     expect(fieldError(w, passwordField(w))).toBe(
       'От 10 до 256 знаков. Слишком простой пароль не подойдёт.',
     )
+    // The new password follows the code: the keyboard's Enter key says "next" (FE-289).
+    expect(codeField(w).attributes('enterkeyhint')).toBe('next')
 
     await fillCode(w, '12345', PASSWORD)
     expect(submitButton(w).attributes('disabled')).toBeDefined()
@@ -242,6 +254,7 @@ describe('EmailResetForm -- the code and the new password', () => {
     await codeField(w).setValue('111111')
     vi.mocked(api.post).mockResolvedValueOnce({ attempt: 'att_2', expires_at: 'x' })
 
+    await waitOutResend()
     await resendButton(w).trigger('click')
     await flushPromises()
 
@@ -263,6 +276,7 @@ describe('EmailResetForm -- the code and the new password', () => {
   it('a second «Отправить код ещё раз» while the first is out sends nothing more', async () => {
     const w = mountForm()
     await reachCode(w)
+    await waitOutResend()
     vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
 
     const resend = resendButton(w).element as HTMLButtonElement
@@ -287,5 +301,93 @@ describe('EmailResetForm -- the code and the new password', () => {
     expect((addressField(w).element as HTMLInputElement).value).toBe(ADDRESS)
     expect(document.activeElement).toBe(addressField(w).element)
     expect(alertLine(w).exists()).toBe(false)
+  })
+})
+
+// FE-289: the same wait and the same refusal as the sign-up's code step.
+describe('EmailResetForm -- the wait before a new code', () => {
+  const LIMIT_PHRASE =
+    'Слишком много запросов кода. Попробуйте позже: ограничение действует до часа.'
+
+  it('the button waits a minute after a code is sent, and counts the seconds down', async () => {
+    const w = mountForm()
+    await reachCode(w)
+
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 60 с')
+
+    vi.advanceTimersByTime(59_000)
+    await flushPromises()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 1 с')
+
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз')
+    expect(resendButton(w).attributes('disabled')).toBeUndefined()
+  })
+
+  it('a new code sent starts the wait again', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    await waitOutResend()
+    vi.mocked(api.post).mockResolvedValueOnce({ attempt: 'att_2', expires_at: 'x' })
+
+    await resendButton(w).trigger('click')
+    await flushPromises()
+
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 60 с')
+  })
+
+  it('a new code refused for the limit says how long it can last, not "a new code is sent"', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    await waitOutResend()
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
+
+    await resendButton(w).trigger('click')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe(LIMIT_PHRASE)
+    expect(w.text()).not.toContain('Отправили новый код.')
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 60 с')
+    expect(codeField(w).exists()).toBe(true)
+  })
+
+  it('the first start refused for the limit, no wait named: the limit of codes, the address stays', async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
+    const w = mountForm()
+    await addressField(w).setValue(ADDRESS)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe(LIMIT_PHRASE)
+    expect(codeField(w).exists()).toBe(false)
+  })
+
+  it('a save refused with 429 is the plain "too many attempts", not the limit of codes', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
+    await fillCode(w)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте позже.')
+  })
+
+  it('a new code refused for another reason leaves the button open at once', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    await waitOutResend()
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(502, 'x', 'service_unavailable'))
+
+    await resendButton(w).trigger('click')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe('Сервис временно недоступен. Попробуйте через минуту.')
+    expect(resendButton(w).attributes('disabled')).toBeUndefined()
   })
 })

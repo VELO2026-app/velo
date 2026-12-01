@@ -70,6 +70,7 @@
     <EmailCodeField
       ref="codeField"
       v-model="code"
+      enterkeyhint="next"
       :error="notice === 'code_wrong' ? emailNoticePhrase(notice, refusal) : ''"
       :disabled="pending"
     />
@@ -87,8 +88,15 @@
       {{ t('auth.email.codeResent') }}
     </p>
     <div class="email-reset__actions">
-      <button type="button" class="email-reset__action" :disabled="pending" @click="onResend">
-        {{ t('auth.email.resend') }}
+      <button
+        type="button"
+        class="email-reset__action"
+        :disabled="pending || resendActive"
+        @click="onResend"
+      >
+        {{
+          resendActive ? t('auth.email.resendIn', { seconds: resendLeft }) : t('auth.email.resend')
+        }}
       </button>
       <button type="button" class="email-reset__action" :disabled="pending" @click="onEdit">
         {{ t('auth.email.editAddress') }}
@@ -109,6 +117,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import { useResendCooldown } from '@/composables/useResendCooldown'
 import NewPasswordField from './NewPasswordField.vue'
 import EmailCodeField from './EmailCodeField.vue'
 import {
@@ -118,6 +127,7 @@ import {
   emailNoticePhrase,
   passwordFit,
   type EmailCodeFlowNotice,
+  type EmailFlowRequest,
 } from './emailAuth'
 
 const emit = defineEmits<{
@@ -153,6 +163,9 @@ const addressField = ref<{ focus: () => void } | null>(null)
 const codeField = ref<{ focus: () => void } | null>(null)
 const doneButton = ref<{ $el: HTMLElement } | null>(null)
 
+// A new code can be asked for once the wait is over (useResendCooldown).
+const { left: resendLeft, active: resendActive, start: startResendWait } = useResendCooldown()
+
 const codeReady = computed(
   () => code.value.length === CODE_DIGITS && passwordFit(password.value) === 'ok',
 )
@@ -171,8 +184,9 @@ const formNotice = computed((): string | null =>
 
 onMounted(() => addressField.value?.focus())
 
-function refuse(error: unknown): void {
-  notice.value = emailCodeFlowNoticeFor(error)
+/** Word a refusal of `request`: the start sends a letter, the completion does not. */
+function refuse(error: unknown, request: EmailFlowRequest): void {
+  notice.value = emailCodeFlowNoticeFor(error, request)
   refusal.value = error
 }
 
@@ -183,6 +197,7 @@ async function sendCode(): Promise<void> {
   attempt.value = started.attempt
   sentTo.value = to
   code.value = ''
+  startResendWait()
 }
 
 async function onStart(): Promise<void> {
@@ -192,7 +207,7 @@ async function onStart(): Promise<void> {
   try {
     await sendCode()
   } catch (error) {
-    refuse(error)
+    refuse(error, 'start')
     return
   } finally {
     pending.value = false
@@ -215,7 +230,7 @@ async function onComplete(): Promise<void> {
       password: password.value,
     })
   } catch (error) {
-    refuse(error)
+    refuse(error, 'complete')
     return
   } finally {
     pending.value = false
@@ -235,7 +250,9 @@ async function onResend(): Promise<void> {
   try {
     await sendCode()
   } catch (error) {
-    refuse(error)
+    refuse(error, 'start')
+    // The limit is spent: asking again at once ends the same way.
+    if (notice.value === 'code_limit') startResendWait()
     return
   } finally {
     pending.value = false

@@ -35,7 +35,8 @@
          onboarding_completed === false -> 'welcome' (new user: Welcome ->
                                          onboarding carousel -> app)
          FE-81 exception: a new user arriving via a school invite deep link
-         (school__ startapp) goes straight to 'app' too -- the RouterView then
+         (school__ startapp, or the browser address /schools/join/<token>)
+         goes straight to 'app' too -- the RouterView then
          renders the invitation screen, and the join view runs the onboarding
          carousel itself after the join (FE-83), landing in the joined school
          on finish or skip (FE-84).
@@ -91,12 +92,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { firstScreenReady } from '@/router/firstScreen'
-import {
-  useAuth,
-  isSchoolInviteStartParam,
-  loginDestination,
-  loginNotice,
-} from '@/composables/useAuth'
+import { useAuth, opensOnSchoolInvite, loginDestination, loginNotice } from '@/composables/useAuth'
 import { useAuthStore } from '@/stores/auth'
 import { applyUserLanguage, clearLocaleHint, setSignedOutLocale } from '@/locales'
 import { platform } from '@/platform'
@@ -237,8 +233,9 @@ const wideFrame = computed(
  * still land on Welcome first; a missing flag falls back to 'welcome',
  * never to the dashboard.
  *
- * FE-81: the one exception is a school invite deep link. The router has
- * already navigated to the standalone invitation screen, so the gate opens
+ * FE-81: the one exception is a school invite deep link, from Telegram or
+ * (FE-289) from a browser address. The router has already navigated, or is
+ * about to, to the standalone invitation screen, so the gate opens
  * the app around it: the user sees the invite copy
  * (i18n:masterScreens.schoolJoin.invited.title) BEFORE any
  * onboarding, and the join view runs the carousel after the join (FE-83),
@@ -246,7 +243,7 @@ const wideFrame = computed(
  */
 function decideInitialStage(): EntryStage {
   if (authStore.user?.onboarding_completed) return 'app'
-  if (isSchoolInviteStartParam()) return 'app'
+  if (opensOnSchoolInvite()) return 'app'
   return 'welcome'
 }
 

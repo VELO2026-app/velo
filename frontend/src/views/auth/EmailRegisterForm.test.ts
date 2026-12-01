@@ -25,6 +25,7 @@ vi.mock('@/utils/deviceTimezone', () => ({ detectDeviceTimezone: () => 'Europe/B
 const START = '/api/v1/auth/email/register/start'
 const COMPLETE = '/api/v1/auth/email/register/complete'
 const PASSWORD = 'long enough secret'
+const RESEND_WAIT_MS = 60_000
 
 let replace: ReturnType<typeof vi.spyOn>
 let wrapper: VueWrapper | null = null
@@ -35,11 +36,14 @@ beforeEach(() => {
   localStorage.clear()
   vi.mocked(api.post).mockReset()
   replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+  // The wait before a new code runs on the clock; flushPromises keeps its own timer.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
 })
 
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -69,6 +73,12 @@ async function fillDetails(w: VueWrapper, password = PASSWORD): Promise<void> {
   await nameField(w).setValue(' Anna ')
   await addressField(w).setValue(' anna@example.test ')
   await passwordField(w).setValue(password)
+}
+
+/** The wait before a new code is over: the resend button opens. */
+async function waitOutResend(): Promise<void> {
+  vi.advanceTimersByTime(RESEND_WAIT_MS)
+  await flushPromises()
 }
 
 async function reachCode(w: VueWrapper, attempt = 'att_1'): Promise<void> {
@@ -207,6 +217,8 @@ describe('EmailRegisterForm -- the code', () => {
     const field = codeField(w)
     expect(field.attributes('autocomplete')).toBe('off')
     expect(field.attributes('inputmode')).toBe('numeric')
+    // The last field of the sign-up: the keyboard's Enter key says "go" (FE-289).
+    expect(field.attributes('enterkeyhint')).toBe('go')
 
     await field.setValue('12a-34 5678')
     expect((field.element as HTMLInputElement).value).toBe('123456')
@@ -274,6 +286,7 @@ describe('EmailRegisterForm -- the code', () => {
       expires_at: '2026-11-30T12:20:00Z',
     })
 
+    await waitOutResend()
     await resendButton(w).trigger('click')
     await flushPromises()
 
@@ -343,6 +356,7 @@ describe('EmailRegisterForm -- the code', () => {
   it('a second «Отправить код ещё раз» while the first is out sends nothing more', async () => {
     const w = mountForm()
     await reachCode(w)
+    await waitOutResend()
     vi.mocked(api.post).mockImplementation(() => new Promise(() => {}))
 
     // Two clicks before the button re-renders disabled: the guard stops the second.
@@ -353,5 +367,107 @@ describe('EmailRegisterForm -- the code', () => {
 
     expect(startCalls()).toHaveLength(2) // the first start, then one resend
     expect(resendButton(w).attributes('disabled')).toBeDefined()
+  })
+})
+
+// FE-289: the backend lets an address start four codes an hour and names no
+// wait the browser can read, so the button for a new code counts a short wait
+// down, and the refusal says how long the limit can last.
+describe('EmailRegisterForm -- the wait before a new code', () => {
+  const LIMIT_PHRASE =
+    'Слишком много запросов кода. Попробуйте позже: ограничение действует до часа.'
+
+  it('the button waits a minute after a code is sent, and counts the seconds down', async () => {
+    const w = mountForm()
+    await reachCode(w)
+
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 60 с')
+
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 59 с')
+
+    vi.advanceTimersByTime(58_000)
+    await flushPromises()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 1 с')
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
+
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз')
+    expect(resendButton(w).attributes('disabled')).toBeUndefined()
+  })
+
+  it('a new code sent starts the wait again', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    await waitOutResend()
+    vi.mocked(api.post).mockResolvedValueOnce({
+      attempt: 'att_2',
+      expires_at: '2026-11-30T12:20:00Z',
+    })
+
+    await resendButton(w).trigger('click')
+    await flushPromises()
+
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 60 с')
+  })
+
+  it('a new code refused for the limit says how long it can last, and the wait starts again', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    await waitOutResend()
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
+
+    await resendButton(w).trigger('click')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe(LIMIT_PHRASE)
+    expect(w.text()).not.toContain('Отправили новый код.')
+    expect(resendButton(w).attributes('disabled')).toBeDefined()
+    expect(resendButton(w).text()).toBe('Отправить код ещё раз через 60 с')
+    // The code step stays: the person can still type the code of the last letter.
+    expect(codeField(w).exists()).toBe(true)
+  })
+
+  it('the first start refused for the limit says the same, and the details stay', async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
+    const w = mountForm()
+    await fillDetails(w)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe(LIMIT_PHRASE)
+    // No letter went: the code step does not open, the details are still there.
+    expect(codeField(w).exists()).toBe(false)
+    expect((addressField(w).element as HTMLInputElement).value).toBe('anna@example.test')
+  })
+
+  it('a code refused with 429 is the plain "too many attempts", not the limit of codes', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
+
+    await codeField(w).setValue('123456')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте позже.')
+  })
+
+  it('a new code refused for another reason leaves the button open at once', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    await waitOutResend()
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(502, 'x', 'service_unavailable'))
+
+    await resendButton(w).trigger('click')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe('Сервис временно недоступен. Попробуйте через минуту.')
+    expect(resendButton(w).attributes('disabled')).toBeUndefined()
   })
 })

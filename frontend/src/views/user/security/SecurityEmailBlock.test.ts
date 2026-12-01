@@ -130,6 +130,8 @@ describe('SecurityEmailBlock -- no address yet', () => {
     expect(calls(START)).toEqual([[START, { address: ADDRESS }]])
     expect(statusLine(w).text()).toBe('Проверьте почту: письмо ушло на anna@example.test.')
     expect(document.activeElement).toBe(codeField(w).element)
+    // The last field before the button: the keyboard's Enter key says "go" (FE-289).
+    expect(codeField(w).attributes('enterkeyhint')).toBe('go')
 
     vi.mocked(api.post).mockResolvedValueOnce(accountUser({ email: ADDRESS }))
     await codeField(w).setValue('123456')

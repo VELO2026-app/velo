@@ -42,11 +42,16 @@ describe('pendingNoticeFor -- what the choice adds to the code flows (pending_ro
       'invalid',
     ],
   ])('%s', (_name, error, expected) => {
-    expect(pendingNoticeFor(error)).toBe(expected)
+    expect(pendingNoticeFor(error, 'complete')).toBe(expected)
   })
 
   it('the codes the code flows share still reach their phrase through the choice', () => {
-    expect(pendingNoticeFor(refusal(403, 'account_deactivated'))).toBe('deactivated')
+    expect(pendingNoticeFor(refusal(403, 'account_deactivated'), 'complete')).toBe('deactivated')
+  })
+
+  it('a 429 is the limit of codes on the start of the link, the plain one anywhere else', () => {
+    expect(pendingNoticeFor(refusal(429, 'too_many_requests'), 'start')).toBe('code_limit')
+    expect(pendingNoticeFor(refusal(429, 'too_many_requests'), 'complete')).toBe('rate_limited')
   })
 })
 
@@ -54,6 +59,7 @@ describe('pendingNoticePhrase', () => {
   const ALL: PendingNotice[] = [
     'deactivated',
     'rate_limited',
+    'code_limit',
     'closed',
     'unavailable',
     'network',
@@ -97,6 +103,16 @@ describe('pendingNoticePhrase', () => {
     expect(pendingNoticePhrase('rate_limited', error)).toBe(
       'Слишком много попыток. Попробуйте через 10 мин.',
     )
+    expect(pendingNoticePhrase('code_limit', error)).toBe(
+      'Слишком много попыток. Попробуйте через 10 мин.',
+    )
+  })
+
+  it('the limit of codes with no wait named says how long it can last', () => {
+    expect(pendingNoticePhrase('code_limit')).toBe(
+      'Слишком много запросов кода. Попробуйте позже: ограничение действует до часа.',
+    )
+    expect(pendingNoticePhrase('rate_limited')).toBe('Слишком много попыток. Попробуйте позже.')
   })
 })
 

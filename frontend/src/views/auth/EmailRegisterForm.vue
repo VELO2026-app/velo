@@ -85,6 +85,7 @@
     <EmailCodeField
       ref="codeField"
       v-model="code"
+      enterkeyhint="go"
       :error="notice === 'code_wrong' ? emailNoticePhrase(notice, refusal) : ''"
       :disabled="pending"
     />
@@ -96,8 +97,15 @@
       {{ t('auth.email.codeResent') }}
     </p>
     <div class="email-register__actions">
-      <button type="button" class="email-register__action" :disabled="pending" @click="onResend">
-        {{ t('auth.email.resend') }}
+      <button
+        type="button"
+        class="email-register__action"
+        :disabled="pending || resendActive"
+        @click="onResend"
+      >
+        {{
+          resendActive ? t('auth.email.resendIn', { seconds: resendLeft }) : t('auth.email.resend')
+        }}
       </button>
       <button type="button" class="email-register__action" :disabled="pending" @click="onEdit">
         {{ t('auth.email.edit') }}
@@ -114,6 +122,7 @@ import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
 import { ApiResponseError } from '@/api/client'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
+import { useResendCooldown } from '@/composables/useResendCooldown'
 import NewPasswordField from './NewPasswordField.vue'
 import EmailCodeField from './EmailCodeField.vue'
 import type { EmailRegisterStartRequest } from '@/api/types'
@@ -125,6 +134,7 @@ import {
   emailCodeFlowNoticeFor,
   passwordFit,
   type EmailCodeFlowNotice,
+  type EmailFlowRequest,
 } from './emailAuth'
 
 /** Notices worded under a field, not in the form's alert line. */
@@ -155,6 +165,9 @@ const sentTo = ref('')
 const firstField = ref<{ focus: () => void } | null>(null)
 const codeField = ref<{ focus: () => void } | null>(null)
 
+// A new code can be asked for once the wait is over (useResendCooldown).
+const { left: resendLeft, active: resendActive, start: startResendWait } = useResendCooldown()
+
 const fit = computed(() => passwordFit(password.value))
 const detailsReady = computed(
   () => firstName.value.trim() !== '' && address.value.trim() !== '' && fit.value === 'ok',
@@ -174,8 +187,9 @@ const formNotice = computed((): string | null =>
 
 onMounted(() => firstField.value?.focus())
 
-function refuse(error: unknown): void {
-  notice.value = emailCodeFlowNoticeFor(error)
+/** Word a refusal of `request`: the start sends a letter, the completion does not. */
+function refuse(error: unknown, request: EmailFlowRequest): void {
+  notice.value = emailCodeFlowNoticeFor(error, request)
   refusal.value = error
 }
 
@@ -205,6 +219,7 @@ async function sendDetails(): Promise<void> {
   }
   sentTo.value = address.value.trim()
   code.value = ''
+  startResendWait()
 }
 
 async function onStart(): Promise<void> {
@@ -214,7 +229,7 @@ async function onStart(): Promise<void> {
   try {
     await sendDetails()
   } catch (error) {
-    refuse(error)
+    refuse(error, 'start')
     return
   } finally {
     pending.value = false
@@ -242,7 +257,7 @@ async function onComplete(): Promise<void> {
     )
     // The page is leaving for the destination: the button holds until then.
   } catch (error) {
-    refuse(error)
+    refuse(error, 'complete')
     pending.value = false
   }
 }
@@ -256,7 +271,9 @@ async function onResend(): Promise<void> {
   try {
     await sendDetails()
   } catch (error) {
-    refuse(error)
+    refuse(error, 'start')
+    // The limit is spent: asking again at once ends the same way.
+    if (notice.value === 'code_limit') startResendWait()
     return
   } finally {
     pending.value = false
