@@ -113,6 +113,83 @@ test('signs up with email: details, the code in the same place, back on the page
   expect(stored).not.toContain(PASSWORD)
 })
 
+// FE-289 / FE-81: a school's invitation link in a browser (the /i/ page's
+// "Open in the browser" button, backend app_links.py) is the app's entry for a
+// NEW account: the invitation comes first, the onboarding after the join. The
+// Telegram launch has the startapp for that; here the address is the link.
+const INVITE_TOKEN = 'tok_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+const INVITE_PATH = `/schools/join/${INVITE_TOKEN}`
+const INVITE_TITLE = 'You have been invited to a school!'
+
+/** The card behind the link, and the new account both sign-ins end on. */
+function mockInvitationFor(api: Awaited<ReturnType<typeof mockApi>>): void {
+  api.on('GET', `/api/v1/schools/invites/${INVITE_TOKEN}`, {
+    school: {
+      id: '00000000-0000-4000-8000-0000000000d1',
+      name: 'Lotus School',
+      description: null,
+      avatar_url: null,
+      curator_name: 'Mira Master',
+      masters_count: 2,
+      students_count: 14,
+    },
+    can_join: true,
+    reason: null,
+    relation: 'student',
+  })
+}
+
+test('a new account signing in by email from an invitation link meets the invitation, not Welcome', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  const fresh = makeUser({ onboarding_completed: false })
+  api.on('POST', '/api/v1/auth/email/login', { session_token: 'mail-token', user: fresh })
+  mockInvitationFor(api)
+
+  await page.goto(INVITE_PATH)
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await page.getByLabel('Email').fill(ADDRESS)
+  await page.getByLabel('Password').fill(PASSWORD)
+  mockSignedIn(api, fresh)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+
+  await expect(page.getByText(INVITE_TITLE)).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`${INVITE_PATH}$`))
+  await expect(page.getByTestId('welcome')).toHaveCount(0)
+})
+
+test('a new account signing up by email from an invitation link meets the invitation, not Welcome', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  const fresh = makeUser({ onboarding_completed: false })
+  api.on('POST', '/api/v1/auth/email/register/start', () => ({
+    status: 202,
+    body: { attempt: 'att-1', expires_at: '2026-11-30T12:10:00Z' },
+  }))
+  api.on('POST', '/api/v1/auth/email/register/complete', {
+    session_token: 'new-token',
+    user: fresh,
+  })
+  mockInvitationFor(api)
+
+  await page.goto(INVITE_PATH)
+  await page.getByRole('button', { name: 'Log in with email' }).click()
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await page.getByLabel('Name').fill('Anna')
+  await page.getByLabel('Email').fill(ADDRESS)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Get the code' }).click()
+  await page.getByLabel('Code from the letter').fill('123456')
+  mockSignedIn(api, fresh)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+
+  await expect(page.getByText(INVITE_TITLE)).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`${INVITE_PATH}$`))
+  await expect(page.getByTestId('welcome')).toHaveCount(0)
+})
+
 test('too many sign-up starts: the wait the server names is said', async ({ page, crashes }) => {
   crashes.allow({
     reason: 'FE-282: the refused start and its wait are the point of this test',

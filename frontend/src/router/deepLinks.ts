@@ -16,9 +16,9 @@
 //
 // Pure: no platform, network or store access, so every verb is testable as
 // a plain call (router/deepLinks.test.ts). The one platform read --
-// isSchoolInviteStartParam() for the App.vue entry gate -- stays in
-// composables/useAuth.ts and shares SCHOOL_INVITE_PARAM through
-// isSchoolInviteParam().
+// opensOnSchoolInvite() for the App.vue entry gate -- stays in
+// composables/useAuth.ts and shares the school invite's token pattern
+// through isSchoolInviteParam() and isSchoolInvitePath().
 //
 // The T-44 codec vector for decodePracticeCode stays in
 // composables/useAuth.test.ts: the CI job codec vector
@@ -92,12 +92,15 @@ export function decodePracticeCode(code: string): string | null {
 /**
  * The school invite token pattern (FE-18): ONE copy shared by parseStartParam
  * (route resolution) and isSchoolInviteParam (the FE-81 entry-gate deferral,
- * composables/useAuth.ts isSchoolInviteStartParam),
+ * composables/useAuth.ts opensOnSchoolInvite),
  * so a startapp that counts as an invite for one counts for the other -- a
  * malformed token degrades to the plain new-user flow, never opens the app
- * around the gate.
+ * around the gate. The browser's address of the same invite (FE-289,
+ * isSchoolInvitePath) uses the same token pattern.
  */
-const SCHOOL_INVITE_PARAM = /^school__([A-Za-z0-9_-]{16,128})$/
+const SCHOOL_INVITE_TOKEN = '[A-Za-z0-9_-]{16,128}'
+const SCHOOL_INVITE_PARAM = new RegExp(`^school__(${SCHOOL_INVITE_TOKEN})$`)
+const SCHOOL_INVITE_PATH = new RegExp(`^/schools/join/${SCHOOL_INVITE_TOKEN}/?$`)
 
 /**
  * The startapp value of a verb the app knows that has no screen of its own
@@ -313,6 +316,20 @@ function interpretStartParam(
  */
 export function isSchoolInviteParam(startParam: string | null): boolean {
   return SCHOOL_INVITE_PARAM.test(startParam ?? '')
+}
+
+/**
+ * Whether a browser path is a school invite's address (`/schools/join/<token>`,
+ * FE-289): the route `school-join`, with a token of the startapp's form.
+ *
+ * @remarks The browser twin of isSchoolInviteParam. The invite page of the
+ * backend (core/app_links.py, "Open in the browser") leads to this address,
+ * and a sign-in or a sign-up from it ends on a fresh page load there. Outside
+ * Telegram there is no startapp, so the address is the only sign that the app
+ * opens on an invitation. A test holds the pattern to the route table.
+ */
+export function isSchoolInvitePath(path: string): boolean {
+  return SCHOOL_INVITE_PATH.test(path)
 }
 
 /**

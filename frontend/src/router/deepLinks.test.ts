@@ -15,7 +15,7 @@
 
 import { describe, it, expect } from 'vitest'
 import router from '@/router'
-import { isSchoolInviteParam, parseStartParam } from '@/router/deepLinks'
+import { isSchoolInviteParam, isSchoolInvitePath, parseStartParam } from '@/router/deepLinks'
 import { NOT_LINKS, START_PARAM_KINDS, START_PARAM_ROLES } from '@/router/startParams.test.fixture'
 import { applyInstanceConfig } from '@/platform/instance'
 
@@ -308,6 +308,24 @@ describe('isSchoolInviteParam (FE-81 entry gate)', () => {
 
   it('no parameter is no invite', () => {
     expect(isSchoolInviteParam(null)).toBe(false)
+  })
+})
+
+describe('isSchoolInvitePath (FE-289 entry gate)', () => {
+  const token = 'S'.repeat(43)
+
+  it('is the address of the route school-join, for the tokens the startapp accepts', () => {
+    for (const candidate of [token, 'tooshort', 'c'.repeat(16), 'c'.repeat(128), 'c'.repeat(129)]) {
+      const path = router.resolve({ name: 'school-join', params: { token: candidate } }).path
+      expect(isSchoolInvitePath(path), candidate).toBe(isSchoolInviteParam(`school__${candidate}`))
+    }
+  })
+
+  it('takes a trailing slash and nothing else', () => {
+    expect(isSchoolInvitePath(`/schools/join/${token}/`)).toBe(true)
+    expect(isSchoolInvitePath(`/schools/join/${token}/x`)).toBe(false)
+    expect(isSchoolInvitePath(`/x/schools/join/${token}`)).toBe(false)
+    expect(isSchoolInvitePath('')).toBe(false)
   })
 })
 

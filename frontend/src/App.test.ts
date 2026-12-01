@@ -67,7 +67,7 @@ const restoreUnreachable = ref(false)
 const botAccessHint = ref(false)
 const initAuth = vi.fn()
 // FE-81: whether the gate sees a school invite startapp. A plain let, not a
-// ref: isSchoolInviteStartParam is a plain function, and the mock closure
+// ref: opensOnSchoolInvite is a plain function, and the mock closure
 // dereferences it at call time, like mockRole in the join-screen tests.
 let schoolInviteStartParam = false
 let platformName: 'telegram' | 'standalone' = 'standalone'
@@ -100,7 +100,7 @@ vi.mock('@/composables/useAuth', async () => {
       isAuthenticated: computed(() => useAuthStore().isAuthenticated),
       initAuth,
     }),
-    isSchoolInviteStartParam: () => schoolInviteStartParam,
+    opensOnSchoolInvite: () => schoolInviteStartParam,
     // TelegramLoginView's own imports.
     loginNotice: vueRef(null),
     loginNoticeFor: () => 'telegram_failed',

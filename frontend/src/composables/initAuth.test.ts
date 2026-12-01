@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth'
 import {
   useAuth,
   initDataUserId,
+  opensOnSchoolInvite,
   loginDestination,
   loginNoticeFor,
   takeTelegramLinkResult,
@@ -47,6 +48,7 @@ vi.mock('@/api/users')
 
 let platformName: 'telegram' | 'standalone' = 'standalone'
 let initData: string | null = null
+let startParam: string | null = null
 let platformInitError: Error | null = null
 vi.mock('@/platform', async () => {
   const { sessionTokenStore } = await import('@/platform/session-token')
@@ -61,7 +63,7 @@ vi.mock('@/platform', async () => {
         init: async () => {
           if (platformInitError) throw platformInitError
         },
-        getStartParam: () => null,
+        getStartParam: () => startParam,
         getInitData: () => initData,
         close: () => {},
         readSessionToken: () => carriers[platformName].read(),
@@ -123,6 +125,7 @@ beforeEach(() => {
   vi.mocked(usersApi.getMe).mockReset()
   platformName = 'standalone'
   initData = null
+  startParam = null
 })
 
 describe('initAuth outside Telegram', () => {
@@ -701,6 +704,46 @@ describe('initAuth inside Telegram -- whose session is restored', () => {
     expect(useAuthStore().token).toBe('tok_mail')
     expect(vi.mocked(api.post)).not.toHaveBeenCalled()
     replace.mockRestore()
+  })
+})
+
+// FE-289 / FE-81: the entry gate defers a new account's Welcome for a school
+// invitation -- the startapp of a Telegram launch, or the address a browser
+// opened (a sign-in or a sign-up by email ends on a fresh page there).
+describe('opensOnSchoolInvite', () => {
+  const token = 'S'.repeat(43)
+
+  it('a Telegram launch with the school startapp', () => {
+    startParam = `school__${token}`
+    expect(opensOnSchoolInvite()).toBe(true)
+  })
+
+  it('a browser address of the invitation, with or without a trailing slash', () => {
+    window.history.replaceState(null, '', `/schools/join/${token}`)
+    expect(opensOnSchoolInvite()).toBe(true)
+    window.history.replaceState(null, '', `/schools/join/${token}/`)
+    expect(opensOnSchoolInvite()).toBe(true)
+  })
+
+  it('no startapp and the root address: not an invitation', () => {
+    expect(opensOnSchoolInvite()).toBe(false)
+  })
+
+  it.each([
+    ['another invite kind', `/groups/join/${token}`],
+    ['a master invite', `/master/invite/${token}`],
+    ['a token too short for a link', '/schools/join/short'],
+    ['a token outside the startapp alphabet', `/schools/join/${'!'.repeat(20)}`],
+    ['the page of a school, not its invitation', `/schools/${token}`],
+    ['the invitation as a prefix', `/schools/join/${token}/more`],
+  ])('%s is not the invitation', (_label, path) => {
+    window.history.replaceState(null, '', path)
+    expect(opensOnSchoolInvite()).toBe(false)
+  })
+
+  it('a startapp that is another kind of link is not an invitation', () => {
+    startParam = `group_invite__${token}`
+    expect(opensOnSchoolInvite()).toBe(false)
   })
 })
 
