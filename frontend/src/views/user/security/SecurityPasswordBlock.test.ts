@@ -10,11 +10,19 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
+import { defineComponent, h } from 'vue'
 import SecurityPasswordBlock from './SecurityPasswordBlock.vue'
 import { accountUser } from './security.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import { api, ApiResponseError } from '@/api/client'
+import * as sessionsApi from '@/api/sessions'
+import { coladaOptions } from '@/composables/queries/setup'
+import { useSessions } from '@/composables/queries/sessions'
+import type { SessionItem } from '@/api/types'
+
+vi.mock('@/api/sessions')
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
@@ -44,12 +52,15 @@ const OLD = 'old long secret'
 const NEW = 'new long secret'
 
 let wrapper: VueWrapper | null = null
+let pinia: Pinia
 
 beforeEach(() => {
-  setActivePinia(createPinia())
+  pinia = createPinia()
+  setActivePinia(pinia)
   vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
   vi.mocked(api.put).mockReset()
+  vi.mocked(sessionsApi.listSessions).mockReset().mockResolvedValue([])
   toastInfo.mockReset()
 })
 
@@ -59,13 +70,40 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function mountBlock(user = accountUser({ email: ADDRESS })): VueWrapper {
+function mountBlock(
+  user = accountUser({ email: ADDRESS }),
+  component: typeof SecurityPasswordBlock | typeof WithSessions = SecurityPasswordBlock,
+): VueWrapper {
   const auth = useAuthStore()
   auth.token = 'token'
   auth.user = user
-  wrapper = mount(SecurityPasswordBlock, { attachTo: document.body })
+  wrapper = mount(component, {
+    attachTo: document.body,
+    global: { plugins: [pinia, [PiniaColada, coladaOptions]] },
+  })
   return wrapper
 }
+
+/** The block with a reader of the sessions list beside it, as the security screen has it. */
+const WithSessions = defineComponent({
+  setup() {
+    const { sessions } = useSessions()
+    return () =>
+      h('div', [
+        h(SecurityPasswordBlock),
+        h('p', { 'data-testid': 'session-count' }, sessions.value.length),
+      ])
+  },
+})
+const HERE: SessionItem = {
+  id: 'here',
+  method: 'password',
+  client: null,
+  created_at: '2026-11-30T09:00:00Z',
+  last_seen_at: '2026-11-30T12:30:00Z',
+  current: true,
+}
+const PHONE: SessionItem = { ...HERE, id: 'phone', current: false }
 
 function refusal(status: number, code: string) {
   return new ApiResponseError(status, 'detail', code)
@@ -144,6 +182,19 @@ describe('SecurityPasswordBlock -- set the first password', () => {
     expect(statusLine(w).text()).toBe('Пароль задан. Теперь можно входить по почте и паролю.')
     // Now the account has one: the button changes it.
     expect(buttons(w).map((b) => b.text())).toEqual(['Сменить пароль'])
+  })
+
+  it('does not ask for the list of sessions again: the first password closes none', async () => {
+    const w = mountBlock(accountUser({ email: ADDRESS }), WithSessions)
+    await flushPromises()
+    await buttonNamed(w, 'Задать пароль').trigger('click')
+    vi.mocked(api.put).mockResolvedValueOnce(undefined)
+    vi.mocked(api.get).mockResolvedValueOnce(accountUser({ email: ADDRESS, has_password: true }))
+    await passwordAt(w, 0).setValue(NEW)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(sessionsApi.listSessions).toHaveBeenCalledTimes(1)
   })
 
   it('the password is in the request body only, and gone from the block after', async () => {
@@ -281,6 +332,39 @@ describe('SecurityPasswordBlock -- change the password', () => {
     await flushPromises()
 
     expect(statusLine(w).text()).toBe('Пароль изменён.')
+  })
+
+  it('reads the list of sessions again: the backend closed the other ones', async () => {
+    vi.mocked(sessionsApi.listSessions)
+      .mockResolvedValueOnce([HERE, PHONE])
+      .mockResolvedValue([HERE])
+    const w = mountBlock(withPassword(), WithSessions)
+    await flushPromises()
+    expect(w.get('[data-testid="session-count"]').text()).toBe('2')
+
+    await openChange(w)
+    vi.mocked(api.post).mockResolvedValueOnce({ closed: 1 })
+    vi.mocked(api.get).mockResolvedValueOnce(withPassword())
+    await passwordAt(w, 0).setValue(OLD)
+    await passwordAt(w, 1).setValue(NEW)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(sessionsApi.listSessions).toHaveBeenCalledTimes(2)
+    expect(w.get('[data-testid="session-count"]').text()).toBe('1')
+  })
+
+  it('leaves the list of sessions alone when the change is refused', async () => {
+    const w = mountBlock(withPassword(), WithSessions)
+    await flushPromises()
+    await openChange(w)
+    vi.mocked(api.post).mockRejectedValueOnce(refusal(422, 'current_password_wrong'))
+    await passwordAt(w, 0).setValue('wrong password')
+    await passwordAt(w, 1).setValue(NEW)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(sessionsApi.listSessions).toHaveBeenCalledTimes(1)
   })
 
   it('a wrong current password is said under its field and the form stays', async () => {

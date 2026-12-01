@@ -97,6 +97,11 @@ export const INVALIDATES = {
    * gone -- the list of sessions.
    */
   closeOtherSessions: [keys.sessions.root()],
+  /**
+   * `POST /users/me/password/change`: the backend closes every session but the
+   * current one -- the list of sessions.
+   */
+  changePassword: [keys.sessions.root()],
 } as const satisfies Record<string, readonly EntryKey[]>
 
 /** Name of a mutation that has a row in `INVALIDATES`. */

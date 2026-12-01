@@ -91,6 +91,7 @@ const EXPECTED: Record<MutationName, Domain[]> = {
   deleteGroup: ['groupList'],
   closeSession: ['sessions'],
   closeOtherSessions: ['sessions'],
+  changePassword: ['sessions'],
 }
 
 function stale(domain: Domain): boolean {
