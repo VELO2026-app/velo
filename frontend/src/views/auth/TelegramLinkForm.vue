@@ -166,7 +166,7 @@ onMounted(() => addressField.value?.focus())
  *   is the code's flow being over, not proof that the held Telegram is gone.
  */
 function refuse(error: unknown, onCode: boolean = false): void {
-  const refused = pendingNoticeFor(error)
+  const refused = pendingNoticeFor(error, onCode ? 'complete' : 'start')
   if (refused === 'expired') {
     if (onCode) emit('refused', 'link_expired')
     else emit('expired')

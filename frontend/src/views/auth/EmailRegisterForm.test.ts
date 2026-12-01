@@ -432,7 +432,7 @@ describe('EmailRegisterForm -- the wait before a new code', () => {
     expect(codeField(w).exists()).toBe(true)
   })
 
-  it('the first start refused for the limit says the same, and the button stays open', async () => {
+  it('the first start refused for the limit says the same, and the details stay', async () => {
     vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
     const w = mountForm()
     await fillDetails(w)
@@ -441,7 +441,21 @@ describe('EmailRegisterForm -- the wait before a new code', () => {
     await flushPromises()
 
     expect(alertLine(w).text()).toBe(LIMIT_PHRASE)
-    expect(submitButton(w).attributes('disabled')).toBeUndefined()
+    // No letter went: the code step does not open, the details are still there.
+    expect(codeField(w).exists()).toBe(false)
+    expect((addressField(w).element as HTMLInputElement).value).toBe('anna@example.test')
+  })
+
+  it('a code refused with 429 is the plain "too many attempts", not the limit of codes', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(429, 'x', 'too_many_requests'))
+
+    await codeField(w).setValue('123456')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте позже.')
   })
 
   it('a new code refused for another reason leaves the button open at once', async () => {

@@ -24,7 +24,12 @@
 import { ApiResponseError } from '@/api/client'
 import type { HeldTelegram } from '@/api/telegramPending'
 import { t } from '@/locales'
-import { emailCodeFlowNoticeFor, emailNoticePhrase, type EmailCodeFlowNotice } from './emailAuth'
+import {
+  emailCodeFlowNoticeFor,
+  emailNoticePhrase,
+  type EmailCodeFlowNotice,
+  type EmailFlowRequest,
+} from './emailAuth'
 
 /** Notices of the email flows that cannot come from the choice's routes. */
 const EMAIL_ONLY = [
@@ -39,8 +44,9 @@ type EmailOnlyNotice = (typeof EMAIL_ONLY)[number]
 
 /**
  * Why a step of the choice did not go through: the refusals the code flows
- * share (emailAuth.ts: deactivated, rate_limited, closed, unavailable,
- * network, address_invalid, code_wrong, code_exhausted, expired, invalid),
+ * share (emailAuth.ts: deactivated, rate_limited, code_limit, closed,
+ * unavailable, network, address_invalid, code_wrong, code_exhausted, expired,
+ * invalid),
  * the two of this choice, and `link_expired`: the code's flow is over (410
  * login_expired on the code), not necessarily the held Telegram.
  */
@@ -56,14 +62,18 @@ function isEmailOnly(notice: EmailCodeFlowNotice): notice is EmailOnlyNotice {
  * Word an error of POST /api/v1/auth/telegram/pending/* as a PendingNotice.
  * A 409 the choice does not name is the server's trouble, not a refusal of
  * the person's.
+ *
+ * @param request - Which request was refused: the start of the link's code
+ *   sends a letter (its 429 is code_limit); the code, and the choice's own
+ *   sign-in ("I am new"), send none (their 429 is rate_limited).
  */
-export function pendingNoticeFor(error: unknown): PendingNotice {
+export function pendingNoticeFor(error: unknown, request: EmailFlowRequest): PendingNotice {
   if (error instanceof ApiResponseError && error.status === 409) {
     return error.code === 'telegram_set' || error.code === 'telegram_taken'
       ? error.code
       : 'unavailable'
   }
-  const notice = emailCodeFlowNoticeFor(error)
+  const notice = emailCodeFlowNoticeFor(error, request)
   return isEmailOnly(notice) ? 'invalid' : notice
 }
 

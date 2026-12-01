@@ -127,6 +127,7 @@ import {
   emailNoticePhrase,
   passwordFit,
   type EmailCodeFlowNotice,
+  type EmailFlowRequest,
 } from './emailAuth'
 
 const emit = defineEmits<{
@@ -183,8 +184,9 @@ const formNotice = computed((): string | null =>
 
 onMounted(() => addressField.value?.focus())
 
-function refuse(error: unknown): void {
-  notice.value = emailCodeFlowNoticeFor(error)
+/** Word a refusal of `request`: the start sends a letter, the completion does not. */
+function refuse(error: unknown, request: EmailFlowRequest): void {
+  notice.value = emailCodeFlowNoticeFor(error, request)
   refusal.value = error
 }
 
@@ -205,7 +207,7 @@ async function onStart(): Promise<void> {
   try {
     await sendCode()
   } catch (error) {
-    refuse(error)
+    refuse(error, 'start')
     return
   } finally {
     pending.value = false
@@ -228,7 +230,7 @@ async function onComplete(): Promise<void> {
       password: password.value,
     })
   } catch (error) {
-    refuse(error)
+    refuse(error, 'complete')
     return
   } finally {
     pending.value = false
@@ -248,7 +250,7 @@ async function onResend(): Promise<void> {
   try {
     await sendCode()
   } catch (error) {
-    refuse(error)
+    refuse(error, 'start')
     // The limit is spent: asking again at once ends the same way.
     if (notice.value === 'code_limit') startResendWait()
     return
