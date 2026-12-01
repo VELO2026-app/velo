@@ -421,6 +421,16 @@
         "title": "Notifications",
         "muteHint": "Turn off to receive nothing",
         "whatToSend": "What to send",
+        "channels": {
+          "title": "Where to send",
+          "hint": "Choose where to get notifications. The bell in the app gets them even if every channel is off.",
+          "email": "Email",
+          "emailHint": "Emails to your address. Emails with a login code always arrive.",
+          "telegram": "Telegram",
+          "telegramHint": "Messages in the chat with the bot",
+          "allOff": "All channels are off. Notifications stay in the bell in the app only.",
+          "saveFailed": "Failed to save the setting"
+        },
         "toast": {
           "loadFailed": "Failed to load the notification settings",
           "saveFailed": "Failed to save the setting"
@@ -694,7 +704,7 @@
           "lastSeen": "Last active: {at}",
           "signedIn": "Logged in: {at}",
           "close": "Log out",
-          "closeAria": "Log out on {device}",
+          "closeAria": "Log out on {device}, last active {at}, logged in {since}",
           "closeOthers": "Log out everywhere except this device",
           "closeOthersTitle": "Log out on your other devices?",
           "closeOthersMessage": "You will be logged out everywhere except this device. To log in there again, you will need Telegram or your email and password.",
@@ -714,7 +724,7 @@
           "last_sign_in_method": "This is the only way to log in, so it cannot be removed.",
           "no_telegram": "The account has no Telegram linked any more.",
           "telegram_set": "The account already has a Telegram linked.",
-          "session_not_found": "That login is already gone: you may have logged out there. The list is updated."
+          "session_not_found": "That login is already gone: you may have logged out there."
         }
       },
       "support": {

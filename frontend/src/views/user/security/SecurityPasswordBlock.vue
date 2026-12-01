@@ -10,7 +10,8 @@
     has a password -- "Change password": the current one and the new one ->
                       POST /users/me/password/change. The backend closes every
                       OTHER session of the account; the status says so when it
-                      closed any.
+                      closed any, and the sessions list on this screen is asked
+                      for again.
 
   - The new password's rule (10 to 256 characters) is on screen before the
     submit (views/auth/NewPasswordField.vue, as the sign-up has it); "too
@@ -96,8 +97,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { t } from '@/locales'
+import { useQueryCache } from '@pinia/colada'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import { invalidateAfter } from '@/composables/queries/invalidation'
 import { changePassword, setPassword } from '@/api/users'
 import NewPasswordField from '@/views/auth/NewPasswordField.vue'
 import { passwordFit } from '@/views/auth/emailAuth'
@@ -127,6 +130,7 @@ const FIELD_NOTICES: ReadonlySet<SecurityNotice> = new Set([
 const PASSWORD_BODY_MAX_CHARS = 1024
 
 const authStore = useAuthStore()
+const queryCache = useQueryCache()
 const { refresh } = useAccountRefresh()
 
 const step = ref<'idle' | 'form'>('idle')
@@ -222,6 +226,9 @@ async function onSubmit(): Promise<void> {
       }
       return
     }
+    // The backend closed the other sessions of a change: the sessions block
+    // (a sibling on this screen) must not keep showing them. Never rejects.
+    if (changing.value) void invalidateAfter(queryCache, 'changePassword')
     await refresh()
     done.value = changing.value ? (closed > 0 ? 'changedOthers' : 'changed') : 'setDone'
     clearSecrets()

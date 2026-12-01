@@ -83,8 +83,6 @@ describe('isStaleState', () => {
       'current_password_wrong',
       'email_taken',
       'rate_limited',
-      // The sessions block reloads its own list; the account is not out of date.
-      'session_not_found',
     ] as const) {
       expect(isStaleState(notice)).toBe(false)
     }
@@ -101,7 +99,7 @@ describe('securityNoticePhrase', () => {
       'Это единственный способ входа, его нельзя удалить.',
     )
     expect(securityNoticePhrase('session_not_found')).toBe(
-      'Этого входа уже нет: возможно, вы уже вышли на нём. Список обновлён.',
+      'Этого входа уже нет: возможно, вы уже вышли на нём.',
     )
   })
 })

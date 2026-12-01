@@ -567,3 +567,70 @@ describe('MasterNotificationsView', () => {
     })
   })
 })
+
+describe('MasterNotificationsView -- the outside channels (FE-286)', () => {
+  const channelSwitch = (name: 'email' | 'telegram') =>
+    host?.querySelector<HTMLButtonElement>(`[data-testid="channel-${name}"]`) ?? null
+  const channelsBlock = () => host?.querySelector('[data-testid="notification-channels"]') ?? null
+
+  it('draws the channels the read named between the categories and the schedule', async () => {
+    prefsGet.mockResolvedValue({
+      ...structuredClone(FACADE),
+      channels: { email: true, telegram: false },
+    })
+    mount()
+    await flush()
+
+    expect(channelSwitch('email')?.getAttribute('aria-checked')).toBe('true')
+    expect(channelSwitch('telegram')?.getAttribute('aria-checked')).toBe('false')
+
+    const block = channelsBlock()
+    const sections = Array.from(host?.querySelectorAll('.mn-section, .notification-channels') ?? [])
+    const at = sections.indexOf(block as Element)
+    expect(at).toBeGreaterThan(0)
+    // The category groups come before it, the delivery hours after.
+    expect(sections[at - 1]?.classList.contains('mn-section')).toBe(true)
+    expect(sections[at + 1]?.querySelector('.mn-sched')).not.toBeNull()
+  })
+
+  it('draws nothing for the channels when the read named none or did not carry them', async () => {
+    prefsGet.mockResolvedValueOnce({ ...structuredClone(FACADE), channels: {} })
+    mount()
+    await flush()
+    expect(channelsBlock()).toBeNull()
+    unmountOnly()
+
+    prefsGet.mockResolvedValueOnce(structuredClone(FACADE))
+    mount()
+    await flush()
+    expect(isOn('Напоминание')).toBe(true)
+    expect(channelsBlock()).toBeNull()
+  })
+
+  it('draws no channel switch after a failed read, while the category defaults stay', async () => {
+    prefsGet.mockRejectedValueOnce(new Error('comms down'))
+    mount()
+    await flush()
+
+    expect(toastError).toHaveBeenCalledWith('Не удалось загрузить настройки уведомлений')
+    expect(channelsBlock()).toBeNull()
+    expect(isOn('Напоминание')).toBe(true)
+  })
+
+  it('a press writes the channel only; the delivery hours and the categories are not sent', async () => {
+    prefsGet.mockResolvedValue({
+      ...structuredClone(FACADE),
+      channels: { email: true, telegram: true },
+      schedule: { from: '09:00', to: '21:00', days: ['mon'] },
+    })
+    mount()
+    await flush()
+
+    channelSwitch('telegram')?.click()
+    await flush()
+
+    expect(prefsPut).toHaveBeenCalledTimes(1)
+    expect(prefsPut).toHaveBeenCalledWith({ channels: { telegram: false } })
+    expect(channelSwitch('telegram')?.getAttribute('aria-checked')).toBe('false')
+  })
+})
