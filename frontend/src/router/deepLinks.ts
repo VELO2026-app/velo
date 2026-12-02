@@ -340,6 +340,18 @@ export function isSchoolInvitePath(path: string): boolean {
  */
 const OPEN_VALUE = /^[A-Za-z0-9_-]{1,64}$/
 
+/**
+ * Whether a string has the form of a startapp value (OPEN_VALUE).
+ *
+ * @remarks The one check of an `/open/<value>` address: resolveOpenLink reads
+ * the value of a link with it, and the web stub (views/auth/webStub.ts) hands
+ * the same value on to the bot as `?startapp=`, so what the browser door
+ * accepts and what Telegram carries never differ.
+ */
+export function isOpenValue(value: string): boolean {
+  return OPEN_VALUE.test(value)
+}
+
 /** Where `/open/<value>` sends a person: a screen, or `/` (the role's start screen). */
 export type OpenLinkDestination = DeepLinkTarget | { path: '/' }
 
@@ -361,7 +373,7 @@ export type OpenLinkDestination = DeepLinkTarget | { path: '/' }
  *   or length, an unknown verb, a verb with a missing or malformed parameter.
  */
 export function resolveOpenLink(value: string, role: UserRole | null): OpenLinkDestination | null {
-  if (!OPEN_VALUE.test(value)) return null
+  if (!isOpenValue(value)) return null
   const meaning = interpretStartParam(value, role)
   return meaning === START_HOME ? { path: '/' } : meaning
 }

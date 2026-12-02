@@ -4,6 +4,8 @@
 // The button and the name lead to the bot of the instance; the copy button
 // puts `@name` on the clipboard and says so for two seconds, or selects the
 // name when the clipboard refuses; the QR code is there from 744 px only.
+// FE-297: on an `/open/<value>` address the button, the name and the QR code
+// lead to the bot with `?startapp=<value>`.
 // Which screen App.vue shows is App.test.ts; the layout is the browser's
 // (e2e/web-stub.spec.ts).
 // =============================================================================
@@ -12,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { applyInstanceConfig } from '@/platform/instance'
 import WebStubView from '@/views/auth/WebStubView.vue'
+import WebStubQr from '@/views/auth/WebStubQr.vue'
 
 const BOT = 'https://t.me/velo_app_bot'
 
@@ -33,9 +36,9 @@ function stubMatchMedia(): void {
   })
 }
 
-async function mountStub(url = BOT): Promise<VueWrapper> {
+async function mountStub(url = BOT, destination: string | null = null): Promise<VueWrapper> {
   applyInstanceConfig({ telegramBotUrl: url })
-  wrapper = mount(WebStubView, { attachTo: document.body })
+  wrapper = mount(WebStubView, { attachTo: document.body, props: { destination } })
   await vi.dynamicImportSettled()
   await flushPromises()
   return wrapper
@@ -142,5 +145,35 @@ describe('WebStubView', () => {
 
     expect(w.find('[data-testid="web-stub-qr"]').exists()).toBe(false)
     expect(w.find('[data-testid="web-stub-copy"]').exists()).toBe(true)
+  })
+
+  // FE-297: the link of an e-mail's "Open" button is not lost on the stub.
+  describe('an /open/<value> address', () => {
+    const LINK = `${BOT}?startapp=open_wallet`
+
+    it('the button and the @name lead to the bot with ?startapp=<value>', async () => {
+      const w = await mountStub(BOT, '/open/open_wallet')
+
+      expect(w.findAll('a').map((a) => a.attributes('href'))).toEqual([LINK, LINK])
+    })
+
+    // Whether a scanner reads the code is not this test's business: the encoder
+    // has its own tests against a reference encoder, and the round trip through
+    // a reference decoder was run outside the repo. This one holds that the QR
+    // code is given the same link.
+    it('the QR code is given the same link, not the bare bot link', async () => {
+      wide = true
+      const w = await mountStub(BOT, '/open/open_wallet')
+
+      expect(w.findComponent(WebStubQr).props('url')).toBe(LINK)
+    })
+
+    // The form check in the browser (webStub.test.ts holds the table): an address
+    // that is no value reaches the screen as the bare bot link.
+    it('an address with no value in it: the bot link as before', async () => {
+      const w = await mountStub(BOT, '/open/not.a.value')
+
+      expect(w.findAll('a').map((a) => a.attributes('href'))).toEqual([BOT, BOT])
+    })
   })
 })

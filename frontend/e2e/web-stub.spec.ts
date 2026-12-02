@@ -64,6 +64,21 @@ test('a laptop: the QR code next to the button', async ({ page }) => {
   await expect(page.getByText('Or point your phone camera at the QR code')).toBeVisible()
 })
 
+// FE-297: the address of an e-mail's "Open" button is the one the router and
+// the sign-in destination really see; the link must reach the bot through them.
+test('/open/<value>: the button, the name and the QR code lead to the bot with the value', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/open/open_wallet')
+
+  const stub = page.getByTestId('web-stub')
+  const link = `https://t.me/${BOT}?startapp=open_wallet`
+  await expect(stub.getByRole('link', { name: 'Open in Telegram' })).toHaveAttribute('href', link)
+  await expect(stub.getByRole('link', { name: `@${BOT}` })).toHaveAttribute('href', link)
+  await expect(page.getByTestId('web-stub-qr')).toBeVisible()
+})
+
 test('the web console keeps its sign-in', async ({ page }) => {
   await page.goto('/admin')
 
