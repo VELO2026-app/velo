@@ -20,6 +20,7 @@ import {
   opensOnSchoolInvite,
   loginDestination,
   loginNoticeFor,
+  takeLoginDestination,
   takeTelegramLinkResult,
   telegramLinkResult,
   telegramLinkResultFor,
@@ -744,6 +745,67 @@ describe('opensOnSchoolInvite', () => {
   it('a startapp that is another kind of link is not an invitation', () => {
     startParam = `group_invite__${token}`
     expect(opensOnSchoolInvite()).toBe(false)
+  })
+
+  // FE-296: the Telegram sign-in of a browser ends on its own page load, at
+  // RETURN_PATH (wiped to `/` at once), so the address is no sign there: the
+  // mark this browser kept before leaving for Telegram carries it back.
+  describe('after the return from Telegram (FE-296)', () => {
+    const INVITE = `/schools/join/${'S'.repeat(43)}`
+
+    /** The browser comes back from Telegram, the mark naming `destination`. */
+    async function returnTo(destination: string | undefined): Promise<void> {
+      rememberLoginMark({ state: 'S1', mark: 'M1', destination })
+      openReturn('code=C1&state=S1')
+      vi.mocked(api.post).mockResolvedValue({
+        session_token: 'new_tok',
+        user: user({ onboarding_completed: false }),
+        bot_access_granted: true,
+      })
+      await run()
+    }
+
+    it('a sign-in that began on the invitation: the app opens on it, though the address is `/`', async () => {
+      await returnTo(INVITE)
+
+      expect(window.location.pathname).toBe('/')
+      expect(opensOnSchoolInvite()).toBe(true)
+    })
+
+    it('still after roleRedirect took the destination: the gate and the router do not race', async () => {
+      await returnTo(INVITE)
+
+      expect(takeLoginDestination()).toBe(INVITE)
+      expect(opensOnSchoolInvite()).toBe(true)
+    })
+
+    it('the invitation with a query and a hash is the invitation', async () => {
+      await returnTo(`${INVITE}?utm=mail#top`)
+
+      expect(opensOnSchoolInvite()).toBe(true)
+    })
+
+    it.each([
+      ['no destination', undefined],
+      ['another page of the app', '/user/diary'],
+      ['the console', '/admin/masters?tab=new'],
+      ['another invite kind', `/groups/join/${'S'.repeat(43)}`],
+      ['a token too short for a link', '/schools/join/short'],
+      ['the invitation as a prefix', `${INVITE}/more`],
+    ])('%s: not an invitation', async (_label, destination) => {
+      await returnTo(destination)
+
+      expect(opensOnSchoolInvite()).toBe(false)
+    })
+
+    it('the next start of the page does not inherit it', async () => {
+      await returnTo(INVITE)
+      window.history.replaceState(null, '', '/')
+
+      await run()
+
+      expect(opensOnSchoolInvite()).toBe(false)
+    })
   })
 })
 

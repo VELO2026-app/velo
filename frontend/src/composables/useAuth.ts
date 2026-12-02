@@ -255,9 +255,21 @@ export const pendingStartParam = ref<string | null>(null)
 const READY_TIMEOUT_MS = 10_000
 
 /**
+ * FE-296: the sign-in this page is the return of began on a school
+ * invitation's address (isSchoolInvitePath), per the destination its mark
+ * carried. Module state like the notices above, reset by resetAuthState().
+ *
+ * Its own flag, not a read of loginDestination: roleRedirect takes that
+ * destination (takeLoginDestination) in the same breath as the entry gate
+ * decides its stage, and the gate would find it gone.
+ */
+let returnedFromInvite = false
+
+/**
  * FE-81: did the app open on a school invitation -- the startapp
  * `school__<token>` of a Telegram launch, or, outside Telegram, the address
- * `/schools/join/<token>` (FE-289)?
+ * `/schools/join/<token>` (FE-289), or the return from the Telegram sign-in
+ * that began on that address (FE-296)?
  *
  * The entry gate (App.vue) defers the new-user Welcome for exactly this one
  * kind of launch: the router has already resolved the link to the standalone
@@ -266,7 +278,10 @@ const READY_TIMEOUT_MS = 10_000
  *
  * @remarks The address is the browser's only sign of an invitation. It is
  * where a sign-in or a sign-up by email ends -- on a fresh page load at the
- * address the person came from (stores/auth.ts, _finishOnFreshPage).
+ * address the person came from (stores/auth.ts, _finishOnFreshPage). The
+ * Telegram sign-in ends on its own page load, at RETURN_PATH, so there the
+ * address comes back with the mark (completeFromReturn) and
+ * roleRedirect lands on it.
  *
  * Reads the platform and the address live instead of pendingStartParam:
  * roleRedirect may already have consumed and cleared the pending copy by the
@@ -275,7 +290,11 @@ const READY_TIMEOUT_MS = 10_000
  * reason: its first navigation may not have settled yet.
  */
 export function opensOnSchoolInvite(): boolean {
-  return isSchoolInviteParam(platform.getStartParam()) || isSchoolInvitePath(host.location.pathname)
+  return (
+    isSchoolInviteParam(platform.getStartParam()) ||
+    isSchoolInvitePath(host.location.pathname) ||
+    returnedFromInvite
+  )
 }
 
 /**
@@ -286,6 +305,7 @@ export function resetAuthState(): void {
   isLoggingOut.value = false
   pendingStartParam.value = null
   loginDestination.value = null
+  returnedFromInvite = false
   loginNotice.value = null
   telegramLinkResult.value = null
   pendingLink = null
@@ -509,6 +529,9 @@ async function completeFromReturn(authStore: ReturnType<typeof useAuthStore>): P
   if (!back) return false
   const started = takeLoginMark()
   loginDestination.value = started?.destination ?? null
+  // The destination is an address with its query and hash: the invitation is
+  // told by the path alone, as the browser's own address is (opensOnSchoolInvite).
+  returnedFromInvite = isSchoolInvitePath(started?.destination?.split(/[?#]/, 1)[0] ?? '')
 
   // FE-281: this browser began a LINK, not a sign-in. Its session comes
   // first (initStandalone restores it), then finishLink().
