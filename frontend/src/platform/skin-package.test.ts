@@ -306,8 +306,8 @@ describe("the brand record's layouts (contract 2.6, FE-303)", () => {
   })
 
   it('every known family is accepted, so a family added to the core needs no skin-side change (FE-305: checkin)', () => {
-    for (const family of LAYOUT_FAMILIES) expect(withLayouts({ [family]: 'goodo' })).toBe('')
-    expect(withLayouts({ checkin: 'goodo' })).toBe('')
+    for (const family of LAYOUT_FAMILIES) expect(withLayouts({ [family]: 'alt' })).toBe('')
+    expect(withLayouts({ checkin: 'alt' })).toBe('')
   })
 
   it('a 2.5 or older reader refuses the field as unknown, so the package must say 2.6', () => {

@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- VoiceCommentField tests (FE-305; Goodo "Check-in / Comment Field")
+// VELO Frontend -- VoiceCommentField tests (FE-305; design "Check-in / Comment Field")
 //
 // The contract, and how it DIFFERS from VoiceTextarea's take-over (FE-94):
 //   - Idle: the plate with the mic disc inside it (the `plate` disc).

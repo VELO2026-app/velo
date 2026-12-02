@@ -15,7 +15,7 @@
   `compact` mirrors the composer's capsule mode (single-line field): 36px
   discs instead of 44px, same 44px tappable skirt (FE-26 contract).
 
-  `plate` (FE-305, Goodo "Check-in / Comment Field", state Recording): the same
+  `plate` (FE-305, design "Check-in / Comment Field", state Recording): the same
   row for a comment field whose plate stays visible above it. Cancel is an
   outlined 40px circle, the dot and the stopwatch wear the text colour, the
   stopwatch is the Body role, and the stop disc shows the mic glyph (the design's
@@ -93,7 +93,7 @@ const props = withDefaults(
     elapsedSec: number
     /** Composer's capsule mode -- 36px discs on the slim single-line band. */
     compact?: boolean
-    /** A comment field's plate (Goodo Check-in): 40px discs, outlined cancel, mic glyph on the stop disc. */
+    /** A comment field's plate (the `alt` Check-in): 40px discs, outlined cancel, mic glyph on the stop disc. */
     plate?: boolean
   }>(),
   { compact: false, plate: false },
@@ -224,7 +224,7 @@ const formattedTime = computed(() => formatStopwatch(props.elapsedSec))
   letter-spacing: 0.32px;
 }
 
-/* === plate (FE-305): Goodo "Check-in / Comment Field", state Recording === */
+/* === plate (FE-305): design "Check-in / Comment Field", state Recording === */
 .voice-panel--plate {
   /* cancel -> indicator group */
   gap: var(--space-4);

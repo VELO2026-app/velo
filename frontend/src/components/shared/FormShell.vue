@@ -203,7 +203,7 @@ const props = defineProps<{
   showSkip?: boolean
   /** Opt-in voice dictation in the comment field (FE-305): the mic disc sits in the plate,
    *  a take shows cancel, the recording dot with the stopwatch and the stop disc in one row.
-   *  The caller gates it (CheckinView: the Goodo layout of the screen and the `llm` option);
+   *  The caller gates it (CheckinView: the `alt` layout of the screen and the `llm` option);
    *  omitted = the plain field. */
   voiceInput?: boolean
   submitted: boolean

@@ -106,7 +106,7 @@ describe('VoiceRecordingPanel -- processing', () => {
   })
 })
 
-describe('VoiceRecordingPanel -- plate (FE-305, the Goodo comment field)', () => {
+describe('VoiceRecordingPanel -- plate (FE-305, the voice comment field)', () => {
   it('the plate row is on the root class; the default row is not', () => {
     mount({ state: 'recording', elapsedSec: 0, plate: true })
     expect(host?.querySelector('.voice-panel--plate')).not.toBeNull()

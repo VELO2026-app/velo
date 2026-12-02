@@ -1103,8 +1103,8 @@ describe('CheckinView', () => {
   })
 
   describe('voice dictation in the comment (FE-305)', () => {
-    it('Goodo layout and llm on: the comment plate carries the mic disc inside it', async () => {
-      voiceGate.layouts = { checkin: 'goodo' }
+    it('alt layout and llm on: the comment plate carries the mic disc inside it', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
       mount()
       await flush()
 
@@ -1115,7 +1115,7 @@ describe('CheckinView', () => {
       expect(host?.querySelector('textarea')?.getAttribute('maxlength')).toBe('1000')
     })
 
-    it('classic layout (the core, gold, a package without the field): the plain field, no mic, llm on or not', async () => {
+    it('classic layout (the core, a package without the field): the plain field, no mic, llm on or not', async () => {
       mount()
       await flush()
 
@@ -1126,8 +1126,8 @@ describe('CheckinView', () => {
       expect(field?.getAttribute('maxlength')).toBe('1000')
     })
 
-    it('another family on goodo does not switch this screen: the mode is read per family', async () => {
-      voiceGate.layouts = { diary: 'goodo' }
+    it('another family on alt does not switch this screen: the mode is read per family', async () => {
+      voiceGate.layouts = { diary: 'alt' }
       mount()
       await flush()
 
@@ -1142,8 +1142,8 @@ describe('CheckinView', () => {
       expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
     })
 
-    it('Goodo layout but llm off (the instance without transcription): no mic, the plain field', async () => {
-      voiceGate.layouts = { checkin: 'goodo' }
+    it('alt layout but llm off (the instance without transcription): no mic, the plain field', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
       voiceGate.llm = false
       mount()
       await flush()
@@ -1152,8 +1152,8 @@ describe('CheckinView', () => {
       expect(host?.querySelector('textarea')?.getAttribute('rows')).toBe('3')
     })
 
-    it('typing still reaches the submitted comment on the Goodo layout', async () => {
-      voiceGate.layouts = { checkin: 'goodo' }
+    it('typing still reaches the submitted comment on the alt layout', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
       mount()
       await flush()
 

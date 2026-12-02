@@ -1,5 +1,5 @@
 <!--
-  VELO Frontend -- VoiceCommentField (FE-305; Goodo "Check-in / Comment Field")
+  VELO Frontend -- VoiceCommentField (FE-305; design "Check-in / Comment Field")
 
   The comment plate of a form screen (FormShell) with voice dictation, in the
   design's two states:
@@ -22,7 +22,7 @@
   is read-only, so the soft keyboard cannot rise over the controls.
 
   The mic is gated by the CALLER: FormShell mounts this component only when its
-  `voiceInput` is on (CheckinView: the skin's Goodo layout of the screen AND the
+  `voiceInput` is on (CheckinView: the skin's `alt` layout of the screen AND the
   `llm` option). Off, the form renders the plain VTextarea it always had.
 
   Usage:

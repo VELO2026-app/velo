@@ -111,12 +111,12 @@ const toast = useToast()
 
 const practiceId = routeParam(route, 'practiceId')
 
-// Voice dictation in the comment (FE-305). The Goodo layout of this screen draws the mic
-// inside the comment plate; the classic one (the core and gold) keeps the plain field --
+// Voice dictation in the comment (FE-305). The `alt` layout of this screen draws the mic
+// inside the comment plate; the classic one (the neutral core, and any skin that names none) keeps the plain field --
 // the skin's `layouts.checkin` picks (contract 2.6, platform/layout.ts). Both gates must
 // hold: the layout, and the instance's `llm` option (TEXTAREA_VOICE_INPUT): the mic needs
 // POST /api/v1/ai/transcribe.
-const voiceInput = TEXTAREA_VOICE_INPUT && useLayoutMode('checkin') === 'goodo'
+const voiceInput = TEXTAREA_VOICE_INPUT && useLayoutMode('checkin') === 'alt'
 const viewerTz = useViewerTimezone()
 
 const practice = computed(() => practicesStore.selected)

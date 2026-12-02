@@ -14,7 +14,7 @@
   The parent v-ifs the disc away for the whole span of a take, so no disabled
   state is needed here.
 
-  `plate` (FE-305, Goodo "Check-in / Comment Field"): the disc that sits INSIDE
+  `plate` (FE-305, design "Check-in / Comment Field"): the disc that sits INSIDE
   the white plate of a comment field, 40px, with the glyph in --velo-on-accent
   (a tint on the accent disc, white in the core). Still a 44px tap target: the
   same invisible skirt the composer's capsule discs wear (FE-26). The default
