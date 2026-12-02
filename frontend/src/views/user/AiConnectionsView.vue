@@ -79,7 +79,12 @@
               <div class="ai-conn__item-main">
                 <div class="ai-conn__item-name">
                   <span>{{ token.name }}</span>
-                  <VBadge v-if="!token.revoked_at" variant="success" data-test="connected-badge">
+                  <VBadge
+                    v-if="!token.revoked_at"
+                    variant="success"
+                    class="ai-conn__item-badge"
+                    data-test="connected-badge"
+                  >
                     {{ t('user.screens.aiConnections.connected') }}
                   </VBadge>
                 </div>
@@ -447,6 +452,13 @@ onMounted(load)
   align-items: center;
   gap: var(--space-2);
   font-weight: var(--velo-fw-medium);
+}
+
+/* The "connected" badge keeps the weight of the name it sits next to. VBadge sets its own
+   weight token now (FE-298), which would otherwise replace the inherited medium weight
+   (500 on the golden skin). */
+.ai-conn__item-name .ai-conn__item-badge {
+  font-weight: inherit;
 }
 
 .ai-conn__item-prefix {

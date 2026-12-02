@@ -120,7 +120,8 @@ export default defineConfig({
       // FE-162: the key screens from recorded API answers, no backend. Run
       // twice by e2e/visual/run.sh (base build, head build).
       name: 'visual',
-      testMatch: 'visual/visual.spec.ts',
+      // visual.spec.ts shoots the screens; work-area.spec.ts measures the Goodo content area.
+      testMatch: ['visual/visual.spec.ts', 'visual/work-area.spec.ts'],
     },
     {
       // FE-162: re-record the HARs against a running seeded stack.
