@@ -322,6 +322,26 @@ describe('App entry gate (FE-39)', () => {
       expect(w.find('.route-stub').exists()).toBe(false)
     })
 
+    // FE-297: the address the visitor opened rides on to the bot. loginDestination
+    // (declared in composables/useAuth.ts) is the one source of both the choice
+    // of the stub and its link; App.vue hands it to WebStubView.
+    it.each([
+      ['/open/open_wallet', 'https://t.me/velo_app_bot?startapp=open_wallet'],
+      ['/user/diary', 'https://t.me/velo_app_bot'],
+    ])('the address %s: the stub leads to %s', async (destination, link) => {
+      applyInstanceConfig({
+        options: { login_email: 'false' },
+        telegramBotUrl: 'https://t.me/velo_app_bot',
+      })
+      loginDestination.value = destination
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(true)
+      expect(w.findAll('.web-stub a').map((a) => a.attributes('href'))).toEqual([link, link])
+    })
+
     it('the console sign-in (/admin): the login screen, in the phone column', async () => {
       loginDestination.value = '/admin/users'
       const w = await mountGate()

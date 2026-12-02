@@ -19,6 +19,11 @@
   a `<button>`), same tab, no target: the universal link reasons of
   TelegramStubView's header.
 
+  FE-297: on the address `/open/<value>` (the "Open" button of a notification
+  e-mail, FE-287) the button, the name and the QR code lead to the bot with
+  `?startapp=<value>`, so the Mini App opens on that screen (webStub.ts,
+  stubBotUrl). Every other address: the bot's link as it is.
+
   Layout (DSGN-42): the content on a white card (the mock-up's «Cards»
   sheet, owner 1.12: on gold's background the hint is below AA, DSGN-37;
   on the card every text passes). One centred column on a phone; from
@@ -78,12 +83,20 @@ import { INSTANCE } from '@/platform/instance'
 import { host } from '@/platform/host'
 import { selectElementText } from '@/platform/dom'
 import { botNameBreaks, telegramBotName } from '@/utils/telegramBot'
+import { stubBotUrl } from './webStub'
+
+const props = defineProps<{
+  /** Where a sign-in would land (loginDestination): an `/open/<value>` address is handed to the bot. */
+  destination: string | null
+}>()
 
 // The QR code and its encoder load only where the code is shown.
 const WebStubQr = defineAsyncComponent(() => import('./WebStubQr.vue'))
 
-const botUrl = INSTANCE.telegramBotUrl
-const botName = telegramBotName(botUrl)
+const instanceBotUrl = INSTANCE.telegramBotUrl
+/** The link of the button, the name and the QR code (FE-297). */
+const botUrl = computed(() => stubBotUrl(instanceBotUrl, props.destination))
+const botName = telegramBotName(instanceBotUrl)
 const nameBreaks = botName ? botNameBreaks(botName) : []
 
 /** From 744 px the QR code is shown (DSGN-42); the same edge as the CSS. */
