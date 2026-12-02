@@ -341,7 +341,9 @@ function autogrow(): void {
   // ~29px: 16px @1.3 line-height + 8px padding), two lines ~58px. The 51px
   // cut sits between them with margin on both sides -- no font-metric
   // fragility, and it can never disagree with the height the same function
-  // just set. Empty field: stays true (never flipped off).
+  // just set. The alt pill's textarea floor is 50px (FE-310): still under the
+  // cut, and Composer.capsule.test.ts keeps it there. Empty field: stays true
+  // (never flipped off).
   singleLine.value = el.scrollHeight < 51
   if (el.selectionStart === el.value.length) {
     el.scrollTop = el.scrollHeight
@@ -849,9 +851,16 @@ defineExpose({ focus: focusField, discardDraft })
   height: var(--velo-size-40);
 }
 
+/* FE-310: the textarea is a tap target (FE-249), so it fills the whole 50 px inside of the
+   pill, over the field's 5 px paddings (the negative margin keeps the pill at its height).
+   The text stays centred: 16 px above it, the rest below. The paddings keep the 22 px sum
+   of the base rule above, so autogrow() reads the same text height: one line measures the
+   50 px floor (under its 51 px cut), two lines 58. */
 .composer--inline-mic.composer--single .composer__input {
-  min-height: var(--velo-size-40);
-  margin-block: 0;
+  min-height: var(--velo-size-50);
+  margin-block: calc(-1 * var(--velo-gap-5));
+  padding-block: calc(var(--velo-gap-11) + var(--velo-gap-5))
+    calc(var(--velo-gap-11) - var(--velo-gap-5));
   align-self: center;
 }
 
