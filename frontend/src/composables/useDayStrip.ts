@@ -20,26 +20,10 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { DateTime } from 'luxon'
 import { localDateKey } from '@/stores/calendar'
+import { clampToToday, daysBetweenKeys, isDayKey, shiftDayKey } from '@/utils/dayKeys'
 
 /** Day pills the strip shows besides its stationary month chip (WeekStrip: six columns). */
 export const STRIP_VISIBLE_DAYS = 5
-
-const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/
-
-/** A local-midnight day of a 'YYYY-MM-DD' key. */
-function dayOf(key: string): DateTime {
-  return DateTime.fromISO(key)
-}
-
-/** The key `delta` calendar days from `key` (DST-safe: calendar arithmetic, not 24 h steps). */
-function shiftKey(key: string, delta: number): string {
-  return dayOf(key).plus({ days: delta }).toFormat('yyyy-MM-dd')
-}
-
-/** Whole calendar days from `from` to `to` (negative when `to` is earlier). */
-function daysBetween(from: string, to: string): number {
-  return Math.round(dayOf(to).diff(dayOf(from), 'days').days)
-}
 
 /** The state a WeekStrip needs from its screen. */
 export interface DayStrip {
@@ -73,32 +57,27 @@ export function useDayStrip(
 ): DayStrip {
   const todayKey = computed(() => localDateKey(new Date(now.value)))
 
-  const start =
-    initialDay !== null &&
-    DAY_KEY.test(initialDay) &&
-    dayOf(initialDay).isValid &&
-    initialDay >= todayKey.value
-      ? initialDay
-      : todayKey.value
+  // A day that is no day opens on today; a past day does too (the clamps below).
+  const start = initialDay !== null && isDayKey(initialDay) ? initialDay : todayKey.value
 
   const selected = ref(start)
   // A restored day inside the first five pills keeps today first; a farther one
   // opens as the first pill, so it is on screen.
   const anchor = ref(
-    daysBetween(todayKey.value, start) < STRIP_VISIBLE_DAYS ? todayKey.value : start,
+    daysBetweenKeys(todayKey.value, start) < STRIP_VISIBLE_DAYS ? todayKey.value : start,
   )
 
-  // Keys sort as dates, so "not before today" is a string comparison.
-  const anchorKey = computed(() => (anchor.value < todayKey.value ? todayKey.value : anchor.value))
-  const selectedDate = computed(() =>
-    selected.value < todayKey.value ? todayKey.value : selected.value,
-  )
+  // "Never before today": the stored day may fall behind a clock that passes midnight.
+  const anchorKey = computed(() => clampToToday(anchor.value, todayKey.value))
+  const selectedDate = computed(() => clampToToday(selected.value, todayKey.value))
 
   const days = computed(() =>
-    Array.from({ length: 7 }, (_, i) => dayOf(shiftKey(anchorKey.value, i)).toJSDate()),
+    Array.from({ length: 7 }, (_, i) =>
+      DateTime.fromISO(shiftDayKey(anchorKey.value, i)).toJSDate(),
+    ),
   )
-  const visibleEndKey = computed(() => shiftKey(anchorKey.value, STRIP_VISIBLE_DAYS - 1))
-  const maxBackDays = computed(() => daysBetween(todayKey.value, anchorKey.value))
+  const visibleEndKey = computed(() => shiftDayKey(anchorKey.value, STRIP_VISIBLE_DAYS - 1))
+  const maxBackDays = computed(() => daysBetweenKeys(todayKey.value, anchorKey.value))
 
   function selectDay(key: string): void {
     selected.value = key
@@ -107,7 +86,7 @@ export function useDayStrip(
   function shiftDays(delta: number): void {
     // Counted from the effective anchor, which is never before today: a shift
     // back past today lands on today, and the next shift starts from there.
-    anchor.value = shiftKey(anchorKey.value, delta)
+    anchor.value = shiftDayKey(anchorKey.value, delta)
   }
 
   return { days, selectedDate, todayKey, visibleEndKey, maxBackDays, selectDay, shiftDays }

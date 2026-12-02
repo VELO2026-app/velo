@@ -312,6 +312,15 @@ function onPointerDown(e: PointerEvent): void {
 
 function onPointerMove(e: PointerEvent): void {
   if (!pointerDown.value) return
+  // The press ended where this strip did not hear it: before the axis lock the
+  // pointer is not captured, so a mouse button released outside the strip sends no
+  // pointerup here. A mouse moving with no button down is not dragging: end the
+  // gesture. (Only the mouse: a touch contact reports buttons 1, and a platform
+  // that reports it differently must not lose its drag.)
+  if (e.pointerType === 'mouse' && e.buttons === 0) {
+    onPointerCancel(e)
+    return
+  }
   const dx = e.clientX - startX
   const dy = e.clientY - startY
 

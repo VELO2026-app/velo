@@ -21,9 +21,11 @@
   loaded ones reach past the selected day and the five visible pills, so a day
   never reads empty only because its practices are on a page not yet asked
   for. A practice sits under its day in ITS OWN timezone -- the date its card
-  shows -- and a draft dated before today sits under today: it stays listed
-  until the master publishes or deletes it. The selected day rides the URL
-  (?day=, like ?tab=) so a back-navigation restores it.
+  shows -- and one whose day has already passed (a draft the master has not
+  published or deleted, say) sits under today, so it stays reachable. A page
+  that fails to load leaves the day with an error and «Retry», not "no
+  practices". The selected day rides the URL (?day=, like ?tab=) so a
+  back-navigation restores it.
 
   Card (operator SVG 2026-06-11):
     - direction icon + title + "date, time • N min"
@@ -156,6 +158,17 @@
         <div v-else-if="coverPending" class="master-practices__loader">
           <VLoader size="lg" />
         </div>
+        <!-- A page for the day failed: not "no practices" -- the day is unknown. -->
+        <VEmptyState
+          v-else-if="coverError !== null"
+          icon="warning"
+          :title="t('masterScreens.masterPractices.upcoming.dayFailed.title')"
+          :description="coverError"
+        >
+          <VButton size="sm" variant="outline" @click="retryStripPages">
+            {{ t('common.retry') }}
+          </VButton>
+        </VEmptyState>
         <VEmptyState
           v-else-if="upcomingPractices.length > 0"
           icon="calendar"
@@ -231,8 +244,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed, onMounted, watch } from 'vue'
-import { DateTime } from 'luxon'
+import { ref, computed, onMounted, onScopeDispose, watch } from 'vue'
 import { useNow } from '@/composables/useNow'
 import { useDayStrip } from '@/composables/useDayStrip'
 import { useRoute, useRouter } from 'vue-router'
@@ -256,6 +268,7 @@ import { zonePercents, zoneTotal, type MoodScaleKey } from '@/utils/moodScale'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { relativeDayCode, formatShortDate, formatTime, dayKeyOf } from '@/utils/format'
 import { localDateKey } from '@/stores/calendar'
+import { clampToToday, shiftDayKey } from '@/utils/dayKeys'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import type { PracticeResponse } from '@/api/types'
 
@@ -311,13 +324,13 @@ const upcomingPractices = computed(() =>
 
 /**
  * The strip day a practice sits under: its calendar day in ITS OWN timezone --
- * the date its card shows -- and never before today. A draft keeps its date
- * after it has passed (see upcomingPractices); under its own day it would hang
- * on a day the strip cannot select, out of the master's reach.
+ * the date its card shows -- and never before today. A practice whose day has
+ * passed but which is still listed (a draft keeps its date until it is published
+ * or deleted) would otherwise hang on a day the strip cannot select, out of the
+ * master's reach.
  */
 function dayKeyFor(p: PracticeResponse): string {
-  const key = dayKeyOf(p.scheduled_at, p.timezone)
-  return key < strip.todayKey.value ? strip.todayKey.value : key
+  return clampToToday(dayKeyOf(p.scheduled_at, p.timezone), strip.todayKey.value)
 }
 
 // Server order (nearest first) is kept inside each day.
@@ -455,22 +468,38 @@ const wantedThrough = computed(() =>
 function needsMorePages(): boolean {
   const last = upcoming.practices.value.at(-1)
   if (!upcoming.hasMore.value || !last) return false
-  const wanted = DateTime.fromISO(wantedThrough.value).plus({ days: TZ_SLACK_DAYS })
-  return dayKeyFor(last) <= wanted.toFormat('yyyy-MM-dd')
+  return dayKeyFor(last) <= shiftDayKey(wantedThrough.value, TZ_SLACK_DAYS)
 }
 
 // A page being fetched for the strip: an empty day waits for it instead of
 // reading "no practices".
 const coverPending = ref(false)
+// The text of a page that failed while the selected day is still unknown (empty):
+// the day shows it with «Retry» instead of "no practices".
+const coverError = ref<string | null>(null)
 let covering = false
+// The screen is gone: no more pages, no toast for one that was in flight.
+let leaving = false
+onScopeDispose(() => {
+  leaving = true
+})
+
+/**
+ * Checked before EVERY page, not only the first: the master may leave a long chain
+ * of pages behind, by the tab or by the screen.
+ */
+function pagesStillWanted(): boolean {
+  return !leaving && activeTab.value === 'upcoming' && needsMorePages()
+}
 
 async function loadPagesForStrip(): Promise<void> {
   // A request in flight: asked now, loadMore would join it and add nothing.
   // The watch below asks again when it settles.
-  if (covering || activeTab.value !== 'upcoming' || upcoming.fetching.value) return
+  if (covering || upcoming.fetching.value) return
   covering = true
+  coverError.value = null
   try {
-    while (needsMorePages()) {
+    while (pagesStillWanted()) {
       const loaded = upcoming.practices.value.length
       coverPending.value = true
       await upcoming.loadMore()
@@ -478,12 +507,23 @@ async function loadPagesForStrip(): Promise<void> {
       if (upcoming.practices.value.length === loaded) break
     }
   } catch (e) {
-    // The list on screen stays; the next day the master picks asks again.
-    toast.error(extractApiError(e, t('masterScreens.masterPractices.loadFailed')))
+    if (leaving) return
+    // A day that has practices keeps them and the master is told; an empty day is
+    // unknown, not empty -- it shows the error and a way to retry.
+    if (dayPractices.value.length > 0) {
+      toast.error(extractApiError(e, t('masterScreens.masterPractices.loadFailed')))
+    } else {
+      coverError.value = extractApiError(e, t('common.checkConnection'))
+    }
   } finally {
     covering = false
     coverPending.value = false
   }
+}
+
+/** «Retry» of a day whose pages failed. */
+function retryStripPages(): void {
+  void loadPagesForStrip()
 }
 
 watch(

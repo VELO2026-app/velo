@@ -105,6 +105,11 @@ describe('useDayStrip', () => {
 
     expect(keysOf(s.days.value)[0]).toBe('2026-07-20')
     expect(s.maxBackDays.value).toBe(0)
+
+    // The next shift starts from TODAY, not from where the overshoot would have been.
+    s.shiftDays(2)
+
+    expect(keysOf(s.days.value)[0]).toBe('2026-07-22')
   })
 
   it('a shift across a month and a DST border still moves by calendar days', () => {

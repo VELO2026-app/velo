@@ -695,6 +695,9 @@
         "emptyDay": {
           "title": "No practices on this day",
           "text": "Pick another day or create a practice"
+        },
+        "dayFailed": {
+          "title": "Couldn't load this day's practices"
         }
       },
       "past": {

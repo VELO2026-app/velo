@@ -78,8 +78,21 @@ function viewport(): HTMLElement {
   return el as HTMLElement
 }
 
-function ptr(type: string, x: number, y = 10): void {
-  viewport().dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }))
+interface PointerExtras {
+  /** MouseEvent has no pointerType; the handlers read it. */
+  pointerType?: string
+  buttons?: number
+}
+
+function ptr(type: string, x: number, y = 10, extras: PointerExtras = {}): void {
+  const event = new MouseEvent(type, {
+    clientX: x,
+    clientY: y,
+    buttons: extras.buttons ?? 0,
+    bubbles: true,
+  })
+  if (extras.pointerType) Object.defineProperty(event, 'pointerType', { value: extras.pointerType })
+  viewport().dispatchEvent(event)
 }
 
 async function settle(): Promise<void> {
@@ -178,6 +191,46 @@ describe('WeekStrip -- day ribbon', () => {
     ptr('pointermove', 180) // 20 px sideways: the drag begins
     expect(capture).toHaveBeenCalledTimes(1)
     ptr('pointerup', 180)
+    unmount()
+  })
+
+  it('a mouse press released OUTSIDE the strip does not leave the gesture running', async () => {
+    // Before the axis lock nothing is captured, so the pointerup of a press that
+    // ends outside the strip never arrives. A hover afterwards (no button) must
+    // not drag the ribbon, and the next click must still select its day.
+    mount()
+    const days = root().querySelector<HTMLElement>('.week-strip__days')
+    const rest = days?.style.transform
+    const mouse = { pointerType: 'mouse', buttons: 1 }
+
+    ptr('pointerdown', 200, 10, mouse)
+    ptr('pointermove', 196, 10, mouse) // 4 px: below the axis lock, no capture
+    // ... the button goes up outside: no pointerup. The cursor comes back over the strip:
+    ptr('pointermove', 100, 10, { pointerType: 'mouse', buttons: 0 })
+    ptr('pointermove', 40, 10, { pointerType: 'mouse', buttons: 0 })
+    await settle()
+
+    expect(days?.style.transform).toBe(rest)
+    expect(viewport().classList.contains('week-strip__viewport--dragging')).toBe(false)
+    expect(shiftDays).not.toHaveBeenCalled()
+
+    // The next click is a click.
+    ptr('pointerdown', 200, 10, mouse)
+    ptr('pointerup', 200, 10, { pointerType: 'mouse', buttons: 0 })
+    root().querySelectorAll<HTMLElement>('.week-strip__day')[9]?.click()
+    await nextTick()
+    expect(selectDay).toHaveBeenCalledWith(keyOf(dayAt(2)))
+    unmount()
+  })
+
+  it('a touch drag reporting buttons 0 is still a drag (only the mouse is cancelled that way)', async () => {
+    mount()
+    const touch = { pointerType: 'touch', buttons: 0 }
+    ptr('pointerdown', 200, 10, touch)
+    ptr('pointermove', 140, 10, touch)
+    ptr('pointerup', 140, 10, touch)
+    await settle()
+    expect(shiftDays).toHaveBeenCalledWith(1)
     unmount()
   })
 

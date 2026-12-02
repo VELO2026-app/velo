@@ -1105,7 +1105,7 @@ describe('MasterPracticesView', () => {
     // The button belongs to the PAST tab (FE-302): the upcoming tab loads its
     // own pages as the day strip reaches for them (the day strip block below).
     // This stub serves `first` as page 1 of a past list of `total` rows.
-    function mockPastFirstPage(first: PracticeResponse[], total: number): void {
+    function mockPastPage(first: PracticeResponse[], total: number): void {
       vi.mocked(mastersApi.getMyPractices).mockImplementation(
         async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) =>
           bucket === 'past' ? page(first, total, offset) : page([]),
@@ -1133,7 +1133,7 @@ describe('MasterPracticesView', () => {
     })
 
     it('does not follow the master from the past tab onto the upcoming one', async () => {
-      mockPastFirstPage([P_RECENT], 2)
+      mockPastPage([P_RECENT], 2)
       await mountOnPast()
       expect(buttonWith('Показать ещё')).toBeDefined()
 
@@ -1145,11 +1145,11 @@ describe('MasterPracticesView', () => {
     })
 
     it('pages from the offset and APPENDS, rather than replacing', async () => {
-      mockPastFirstPage([P_RECENT], 2)
+      mockPastPage([P_RECENT], 2)
       await mountOnPast()
       expect(buttonWith('Показать ещё')).toBeDefined()
 
-      mockPastFirstPage([P_OLD], 2)
+      mockPastPage([P_OLD], 2)
       buttonWith('Показать ещё')?.click()
       await flush()
 
@@ -1161,7 +1161,7 @@ describe('MasterPracticesView', () => {
     it('loads the insights of the newly paged-in past practices', async () => {
       // onLoadMore re-runs loadTabData (.vue:295-298), or the new cards sit
       // there badge-less until something else re-triggers it.
-      mockPastFirstPage([P_RECENT], 2)
+      mockPastPage([P_RECENT], 2)
       await mountOnPast()
 
       const NEXT = practice('p-next', {
@@ -1170,7 +1170,7 @@ describe('MasterPracticesView', () => {
         scheduled_at: '2026-07-05T10:00:00Z',
       })
       INSIGHTS['p-next'] = insights('p-next', 4, { bad: 0, low: 0, neutral: 0, good: 2, fire: 2 })
-      mockPastFirstPage([NEXT], 2)
+      mockPastPage([NEXT], 2)
 
       buttonWith('Показать ещё')?.click()
       await flush()
@@ -1190,7 +1190,7 @@ describe('MasterPracticesView', () => {
       // The loading rung is guarded on `practices.length === 0` (.vue:50), so a
       // load-more must NOT blank the screen into a full-page loader -- the
       // button carries its own spinner instead (.vue:161).
-      mockPastFirstPage([P_RECENT], 2)
+      mockPastPage([P_RECENT], 2)
       await mountOnPast()
 
       vi.mocked(mastersApi.getMyPractices).mockReturnValue(new Promise(() => {}))
@@ -1215,7 +1215,7 @@ describe('MasterPracticesView', () => {
       // actually does). So this follows the admin lists instead:
       // keep the list AND toast. Both halves are
       // asserted below; drop either and this test fails.
-      mockPastFirstPage([P_RECENT], 2)
+      mockPastPage([P_RECENT], 2)
       await mountOnPast()
       expect(cardTitles()).toEqual(['Недавняя'])
 
@@ -1253,7 +1253,7 @@ describe('MasterPracticesView', () => {
     })
 
     it('a failed load-more toasts once; the next attempt appends and does not re-toast', async () => {
-      mockPastFirstPage([P_RECENT], 2)
+      mockPastPage([P_RECENT], 2)
       await mountOnPast()
 
       vi.mocked(mastersApi.getMyPractices).mockRejectedValue(
@@ -1264,7 +1264,7 @@ describe('MasterPracticesView', () => {
       expect(toastError).toHaveBeenCalledTimes(1)
       expect(text()).not.toContain('Не удалось загрузить практики')
 
-      mockPastFirstPage([P_OLD], 2)
+      mockPastPage([P_OLD], 2)
       buttonWith('Показать ещё')?.click()
       await flush()
 
@@ -1394,7 +1394,8 @@ describe('MasterPracticesView', () => {
         expect(replace).not.toHaveBeenCalled()
       })
 
-      it.each(['2026-07-19', 'завтра', '2026-13-45', '2026-7-21', ''])(
+      // The full list of bad days is useDayStrip.test.ts; here only that the screen forwards the URL.
+      it.each(['2026-07-19', 'завтра'])(
         'ignores ?day=%s: a past or malformed day opens on today',
         async (day) => {
           routeQuery = { day }
@@ -1477,6 +1478,148 @@ describe('MasterPracticesView', () => {
         for (let i = 0; i < 3; i++) await flush()
 
         expect(upcomingOffsets()).toEqual([0, 1, 2])
+      })
+
+      it('no loader flashes for a day when every page is already loaded', async () => {
+        // The one page is all there is (hasMore is false): picking a day must not even
+        // try for another. Colada would answer such a call with no request, so the only
+        // trace of a wrong try is the loader showing for one render.
+        servePages([on('a', '2026-07-20T15:00:00Z')])
+        mount()
+        for (let i = 0; i < 3; i++) await flush()
+        const flashed: string[] = []
+        const watcher = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of Array.from(record.addedNodes)) {
+              if (node instanceof HTMLElement && node.matches('.master-practices__loader')) {
+                flashed.push(node.className)
+              }
+            }
+          }
+        })
+        if (host) watcher.observe(host, { childList: true, subtree: true })
+
+        await pickDay(3)
+        watcher.disconnect()
+
+        expect(text()).toContain('На этот день практик нет')
+        expect(flashed).toEqual([])
+      })
+
+      it('a page that fails over a day with nothing loaded shows the error and «Повторить», never «no practices»', async () => {
+        // Today holds nothing yet and the page that could hold it failed: the day is
+        // unknown. The error says so; a stuck loader would hide it for ever.
+        const all = [on('a', '2026-07-21T10:00:00Z'), on('b', '2026-07-23T10:00:00Z')]
+        let down = true
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            if (offset === 1 && down) throw new ApiResponseError(503, 'Сеть недоступна', 'net_down')
+            return page(all.slice(offset, offset + 1), all.length, offset)
+          },
+        )
+        mount()
+        for (let i = 0; i < 3; i++) await flush()
+
+        expect(text()).toContain('Не удалось загрузить практики этого дня')
+        expect(text()).toContain('Проверьте соединение и попробуйте ещё раз')
+        expect(text()).not.toContain('На этот день практик нет')
+        expect(loader()).toBeNull()
+        // The error is on screen: no second voice from a toast.
+        expect(toastError).not.toHaveBeenCalled()
+
+        down = false
+        buttonWith('Повторить')?.click()
+        for (let i = 0; i < 2; i++) await flush()
+
+        // Both pages are in; today is really empty, and nothing is left loading.
+        expect(text()).not.toContain('Не удалось загрузить практики этого дня')
+        expect(text()).toContain('На этот день практик нет')
+        expect(loader()).toBeNull()
+        expect(dottedPills()).toEqual([1, 3])
+      })
+
+      it('a chain of pages stops when the master switches to «Прошедшие»', async () => {
+        const items = [
+          on('a', '2026-07-20T15:00:00Z'),
+          on('b', '2026-07-21T10:00:00Z'),
+          on('c', '2026-07-22T10:00:00Z'),
+          on('d', '2026-07-23T10:00:00Z'),
+        ]
+        const gate: { release: () => void } = { release: () => {} }
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            if (offset === 1) await new Promise<void>((r) => (gate.release = r))
+            return page(items.slice(offset, offset + 1), items.length, offset)
+          },
+        )
+        mount()
+        await flush()
+        expect(upcomingOffsets()).toEqual([0, 1]) // page 2 is in flight
+
+        tab('Прошедшие')?.click()
+        await flush()
+        gate.release()
+        for (let i = 0; i < 3; i++) await flush()
+
+        // Page 2 arrived; pages 3 and 4 were never asked for.
+        expect(upcomingOffsets()).toEqual([0, 1])
+      })
+
+      describe('the master leaves while a page is in flight', () => {
+        /** Page 1 at once, page 2 when the test says; the screen is gone before it does. */
+        async function leaveDuringPage(): Promise<{
+          settle: (outcome: 'ok' | 'fail') => Promise<void>
+        }> {
+          const items = [
+            on('a', '2026-07-20T15:00:00Z'),
+            on('b', '2026-07-21T10:00:00Z'),
+            on('c', '2026-07-22T10:00:00Z'),
+          ]
+          const gate: { ok: () => void; fail: () => void } = { ok: () => {}, fail: () => {} }
+          vi.mocked(mastersApi.getMyPractices).mockImplementation(
+            async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+              if (bucket !== 'upcoming') return page([])
+              if (offset === 1) {
+                await new Promise<void>((resolve, reject) => {
+                  gate.ok = resolve
+                  gate.fail = () => reject(new ApiResponseError(503, 'Сеть недоступна', 'net_down'))
+                })
+              }
+              return page(items.slice(offset, offset + 1), items.length, offset)
+            },
+          )
+          mount()
+          await flush()
+          expect(upcomingOffsets()).toEqual([0, 1])
+
+          app?.unmount()
+          host?.remove()
+          app = null
+          host = null
+          return {
+            settle: async (outcome) => {
+              if (outcome === 'ok') gate.ok()
+              else gate.fail()
+              for (let i = 0; i < 3; i++) await flush()
+            },
+          }
+        }
+
+        it('asks for no more pages once the page in flight lands', async () => {
+          const left = await leaveDuringPage()
+          await left.settle('ok')
+
+          expect(upcomingOffsets()).toEqual([0, 1])
+        })
+
+        it('a page that fails after that tells nobody', async () => {
+          const left = await leaveDuringPage()
+          await left.settle('fail')
+
+          expect(toastError).not.toHaveBeenCalled()
+        })
       })
 
       it('asks for nothing more while the loaded pages already pass the days on screen', async () => {
