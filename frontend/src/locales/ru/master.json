@@ -13,6 +13,7 @@
         "noPractices": "За выбранный период практик нет"
       },
       "morePractices": "ещё {count} практика | ещё {count} практики | ещё {count} практик",
+      "reviewsLabel": "Отзыв | Отзыва | Отзывов",
       "sections": {
         "attention": "Требуют внимания",
         "revenue": "Доход за период",
