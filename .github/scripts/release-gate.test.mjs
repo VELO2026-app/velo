@@ -5,16 +5,21 @@
 // Run by the scope job of ci.yml and by release.yml before the gate itself.
 // Locally: node --test .github/scripts/release-gate.test.mjs
 // =============================================================================
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
   GITHUB_ACTIONS_APP,
+  MACHINE_EMAIL,
   ROOT,
   Refusal,
+  checkCommitMsg,
   checkProblems,
+  isDirectPush,
   classify,
   lastTag,
   latestRun,
@@ -24,8 +29,11 @@ import {
   productVersion,
   readWorkflow,
   releaseNotes,
+  releaseProblems,
   requiredAt,
   runProblem,
+  subjectProblems,
+  trunkCommits,
   workflowsAt,
 } from './release-gate.mjs'
 
@@ -284,5 +292,106 @@ test('the notes: each task once, the subject of its first own commit, by key', (
   assert.equal(
     releaseNotes({ sha: SHA, last: 'v1.0.0', commits: [{ subject: 'Merge', tasks: [] }] }),
     '1 commits since v1.0.0.\n\nNo `Task:` trailer in these commits.\n',
+  )
+})
+
+// -- BE-285: the commit of a direct push ----------------------------------------
+
+test('a direct push is asked the checks of the push, not the PR-only ones', () => {
+  const kinds = new Map([
+    ['A', 'push'],
+    ['B', 'pr'],
+  ])
+  const runs = (name, conclusion) => [run(1, conclusion, { name })]
+  const base = { kinds, sha: SHA, pull: null, headRuns: new Map(), direct: true }
+  assert.deepEqual(checkProblems({ ...base, shaRuns: new Map([['A', runs('A', 'success')]]) }), [])
+  // The push check still decides: red -> a refusal with its reason.
+  assert.deepEqual(checkProblems({ ...base, shaRuns: new Map([['A', runs('A', 'failure')]]) }), [
+    `"A" on ${SHA}: failure`,
+  ])
+  assert.deepEqual(checkProblems({ ...base, shaRuns: new Map() }), [`"A" on ${SHA}: no run`])
+  // A merge commit no PR made is refused as before.
+  assert.deepEqual(
+    checkProblems({ ...base, direct: false, shaRuns: new Map([['A', runs('A', 'success')]]) }),
+    [`"B" runs on PRs alone, and no PR into deploy-machine merged ${SHA}`],
+  )
+})
+
+test('the subjects: the rule of commit subjects, the machine left alone', () => {
+  const judge = (message) => (message.startsWith('BE-') ? null : 'no key')
+  const c = (sha, email, message) => ({ sha, email, message })
+  assert.deepEqual(subjectProblems([], judge), [])
+  assert.deepEqual(subjectProblems([c(SHA, 'zodd@x', 'BE-1: ok')], judge), [])
+  assert.deepEqual(subjectProblems([c(SHA, 'zodd@x', 'fix it')], judge), [
+    `the subject of ${SHA.slice(0, 12)}: no key`,
+  ])
+  // The deploy machine's types commit: not judged, as commit subjects leaves
+  // a bot's PR alone; anyone else with the same words is.
+  assert.deepEqual(
+    subjectProblems([c(SHA, `velo-types${MACHINE_EMAIL}`, 'Regenerate x')], judge),
+    [],
+  )
+  assert.deepEqual(subjectProblems([c(SHA, 'velo-types@example.com', 'Regenerate x')], judge), [
+    `the subject of ${SHA.slice(0, 12)}: no key`,
+  ])
+})
+
+test('the judge is scripts/check-commit-msg.sh --ci itself', () => {
+  assert.equal(checkCommitMsg('BE-285: release a direct push\n\nTask: BE-285\n'), null)
+  assert.notEqual(checkCommitMsg('release a direct push\n'), null)
+  assert.notEqual(checkCommitMsg('fixup! BE-285: x\n'), null) // --ci refuses fixups
+})
+
+test('the trunk: its first-parent line, no merges, no PR-side commits', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-gate-'))
+  const g = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
+  g('init', '-q', '-b', 'trunk')
+  g('config', 'user.email', 'z@x')
+  g('config', 'user.name', 'z')
+  const commit = (name) => {
+    writeFileSync(join(dir, name), name)
+    g('add', name)
+    g('commit', '-q', '-m', `BE-1: ${name}`)
+    return g('rev-parse', 'HEAD')
+  }
+  const first = commit('a')
+  g('tag', 'v1.0.0')
+  const direct = commit('b')
+  g('checkout', '-q', '-b', 'pr')
+  const sideCommit = commit('c')
+  g('checkout', '-q', 'trunk')
+  g('merge', '-q', '--no-ff', '-m', 'Merge pull request #1', 'pr')
+  const head = commit('d')
+  const seen = trunkCommits('v1.0.0', head, dir).map((c) => c.sha)
+  assert.deepEqual(seen, [head, direct]) // newest first; no merge, no PR side
+  assert.ok(!seen.includes(sideCommit))
+  // No last tag: the whole first-parent line, loud, never skipped.
+  assert.deepEqual(
+    trunkCommits(null, head, dir).map((c) => c.sha),
+    [head, direct, first],
+  ) // One parent: a direct push; the merge has two.
+  assert.equal(isDirectPush(head, dir), true)
+  assert.equal(isDirectPush(g('rev-parse', 'HEAD~1'), dir), false)
+})
+
+test('a release is refused by a check or by a subject, each with its reason', () => {
+  const kinds = new Map([['A', 'push']])
+  const green = new Map([['A', [run(1, 'success', { name: 'A' })]]])
+  const base = { kinds, sha: SHA, shaRuns: green, pull: null, headRuns: new Map(), direct: true }
+  const judge = (message) => (message.startsWith('BE-') ? null : 'no key')
+  const good = { sha: SHA, email: 'z@x', message: 'BE-1: x' }
+  const bad = { sha: SHA, email: 'z@x', message: 'x' }
+  assert.deepEqual(releaseProblems({ ...base, commits: [good], judge }), [])
+  assert.deepEqual(releaseProblems({ ...base, commits: [bad], judge }), [
+    `the subject of ${SHA.slice(0, 12)}: no key`,
+  ])
+  assert.deepEqual(
+    releaseProblems({
+      ...base,
+      shaRuns: new Map([['A', [run(1, 'failure', { name: 'A' })]]]),
+      commits: [good],
+      judge,
+    }),
+    [`"A" on ${SHA}: failure`],
   )
 })

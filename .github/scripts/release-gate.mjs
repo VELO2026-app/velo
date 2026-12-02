@@ -20,10 +20,25 @@
 //              alone (labels, commit subjects, the visual verdict) has no
 //              run on a commit of the branch, so it must be `success` or
 //              `skipped` (what the ruleset accepts) on the head of the PR
-//              this commit merged. A commit no PR merged is refused. Which of
-//              the two a check is, is read from its workflow, not listed here.
-//              The latest run of a name from GitHub Actions decides; one that
-//              is still queued or running refuses at once -- no waiting.
+//              this commit merged; a merge commit no PR made is refused.
+//              Which of the two a check is, is read from its workflow, not
+//              listed here. The latest run of a name from GitHub Actions
+//              decides; one that is still queued or running refuses at once
+//              -- no waiting.
+//              A COMMIT OF A DIRECT PUSH (BE-285; one parent -- the owner,
+//              02.12: the backend is delivered by direct push, no branches
+//              and no PRs, ever): no PR made it, so the PR-only checks (the
+//              bundle, the visual verdict) are not the release's to ask;
+//              the checks of the push are, as for every commit.
+//   subjects -- (part of checks, BE-285) every commit the trunk itself took
+//              since the last tag -- its first-parent line, merges left out,
+//              so the direct pushes and never a PR's own commits, which
+//              `commit subjects` judged in their PR -- passes
+//              scripts/check-commit-msg.sh --ci, the very rule of `commit
+//              subjects`. The deploy machine's own commits (the types step,
+//              author <name>@pridem.invalid) are not judged: commit subjects
+//              leaves a bot's PR alone the same way. With no last tag the
+//              whole first-parent history is judged -- loud, never skipped.
 //   notes   -- the release notes: the `Task:` trailers of the commits since
 //              the last tag, each key once, with the subject of its first
 //              commit titled `KEY-N: ...` (else of its first commit). The
@@ -236,13 +251,19 @@ export function mergedPull(pulls, sha) {
   return hits[0] ?? null
 }
 
-/** Every reason the required checks do not let `sha` be released. */
-export function checkProblems({ kinds, sha, shaRuns, pull, headRuns }) {
+/**
+ * Every reason the required checks do not let `sha` be released. `direct`:
+ * the commit of a direct push (one parent) -- the PR-only checks are not
+ * asked of it (header, BE-285).
+ */
+export function checkProblems({ kinds, sha, shaRuns, pull, headRuns, direct = false }) {
   const problems = []
   for (const [name, kind] of kinds) {
     if (kind === 'push') {
       const why = runProblem(latestRun(shaRuns.get(name) ?? [], name), ['success'])
       if (why) problems.push(`"${name}" on ${sha}: ${why}`)
+    } else if (direct) {
+      continue
     } else if (!pull) {
       problems.push(`"${name}" runs on PRs alone, and no PR into ${BRANCH} merged ${sha}`)
     } else {
@@ -252,6 +273,73 @@ export function checkProblems({ kinds, sha, shaRuns, pull, headRuns }) {
     }
   }
   return problems
+}
+
+// -- subjects (BE-285) --------------------------------------------------------
+
+/** The author domain of the deploy machine's own commits (pridem's types
+ * step commits as <commit_as>@pridem.invalid). */
+export const MACHINE_EMAIL = '@pridem.invalid'
+
+/**
+ * Every reason the subjects of `commits` -- [{sha, email, message}], the
+ * trunk's own commits since the last tag -- do not pass. `judge(message)`
+ * is the rule of `commit subjects`: null when the message passes, else why.
+ */
+export function subjectProblems(commits, judge) {
+  const problems = []
+  for (const { sha, email, message } of commits) {
+    if (email.endsWith(MACHINE_EMAIL)) continue
+    const why = judge(message)
+    if (why) problems.push(`the subject of ${sha.slice(0, 12)}: ${why}`)
+  }
+  return problems
+}
+
+/** Every reason not to release: the checks and the subjects (BE-285). */
+export function releaseProblems({ commits, judge, ...checks }) {
+  return [...checkProblems(checks), ...subjectProblems(commits, judge)]
+}
+
+/** A commit of a direct push: one parent (a merge has two). */
+export function isDirectPush(sha, cwd = ROOT) {
+  const line = execFileSync('git', ['rev-list', '--parents', '-n', '1', sha], {
+    cwd,
+    encoding: 'utf8',
+  })
+  return line.trim().split(' ').length - 1 === 1
+}
+
+/** scripts/check-commit-msg.sh --ci on a message: null, or its complaint. */
+export function checkCommitMsg(message) {
+  try {
+    execFileSync('bash', [join(ROOT, 'scripts', 'check-commit-msg.sh'), '--ci', '-'], {
+      input: message,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    return null
+  } catch (error) {
+    const said = `${error.stderr ?? ''}${error.stdout ?? ''}`.trim().split('\n')[0]
+    return said || `check-commit-msg.sh exited ${error.status}`
+  }
+}
+
+/**
+ * The trunk's own commits of the range, newest first (header, subjects):
+ * [{sha, email, message}]. `cwd`: the repository (a test's own).
+ */
+export function trunkCommits(last, sha, cwd = ROOT) {
+  const run = (...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 << 20 })
+  const range = last ? `${last}..${sha}` : sha
+  return run('rev-list', '--first-parent', '--no-merges', range)
+    .split('\n')
+    .filter(Boolean)
+    .map((commit) => ({
+      sha: commit,
+      email: run('show', '-s', '--format=%ae', commit).trim(),
+      message: run('show', '-s', '--format=%B', commit),
+    }))
 }
 
 // -- notes ----------------------------------------------------------------------
@@ -376,17 +464,33 @@ async function checks() {
   const names = (kind) => [...kinds].filter(([, k]) => k === kind).map(([n]) => n)
   const shaRuns = new Map()
   for (const name of names('push')) shaRuns.set(name, await runsOf(sha, name))
+  // One parent: a direct push (BE-285); more: a merge, which a PR made.
+  const direct = isDirectPush(sha)
   let pull = null
   const headRuns = new Map()
-  if (names('pr').length) {
+  if (!direct && names('pr').length) {
     pull = mergedPull(await api(`commits/${sha}/pulls?per_page=100`), sha)
     if (pull) for (const name of names('pr')) headRuns.set(name, await runsOf(pull.head.sha, name))
   }
-  for (const [name, kind] of kinds)
-    console.log(`${kind === 'push' ? 'on the commit' : 'on the PR head'}: ${name}`)
-  const problems = checkProblems({ kinds, sha, shaRuns, pull, headRuns })
+  for (const [name, kind] of kinds) {
+    const where =
+      kind === 'push' ? 'on the commit' : direct ? 'not asked (direct push)' : 'on the PR head'
+    console.log(`${where}: ${name}`)
+  }
+  const commits = trunkCommits(process.env.LAST || null, sha)
+  const problems = releaseProblems({
+    kinds,
+    sha,
+    shaRuns,
+    pull,
+    headRuns,
+    direct,
+    commits,
+    judge: checkCommitMsg,
+  })
   if (problems.length) throw new Refusal(`not released:\n  ${problems.join('\n  ')}`)
-  console.log(`every required check is green${pull ? ` (PR #${pull.number})` : ''}`)
+  const how = direct ? 'a direct push' : `PR #${pull.number}`
+  console.log(`every required check is green (${how}); ${commits.length} subjects judged`)
 }
 
 function notes() {

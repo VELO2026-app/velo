@@ -16,8 +16,12 @@
 #             release by number, with at least one commit since it;
 #   checks -- every status docs/ci/deploy-machine-ruleset-gate.json requires
 #             is green: on this commit, or -- a check that runs on PRs alone
-#             -- on the head of the PR this commit merged. A check still
-#             running refuses; no waiting.
+#             -- on the head of the PR this commit merged; a commit of a
+#             direct push (one parent, BE-285) is asked the checks of the
+#             push alone. And the subjects of the trunk's own commits since
+#             the last release pass `commit subjects`' rule
+#             (scripts/check-commit-msg.sh --ci). A check still running
+#             refuses; no waiting.
 #   notes  -- the notes from the `Task:` trailers since the last release.
 # The gate's own test runs first: the rules that decide are the rules of this
 # commit.
