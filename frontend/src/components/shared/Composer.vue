@@ -52,7 +52,11 @@
 <template>
   <div
     class="composer"
-    :class="{ 'composer--composing': composing, 'composer--single': singleLine }"
+    :class="{
+      'composer--composing': composing,
+      'composer--single': singleLine,
+      'composer--inline-mic': inlineMic,
+    }"
   >
     <div class="composer__field" @click="focusField">
       <!-- [voice input MVP] While a take owns the field, the panel stands in
@@ -172,12 +176,17 @@ const props = withDefaults(
      *  unmounts it. False keeps the disc unmounted and every piece of voice
      *  machinery unreachable; consumers need no other change. */
     voiceInput?: boolean
+    /** FE-303 (the diary's alt layout): the mic disc nests INSIDE the pill, left
+     *  of the send disc, and the pill takes the design's 50 px band with 40 px
+     *  discs. Off (the default): the mic sits outside, as everywhere else. */
+    inlineMic?: boolean
   }>(),
   {
     maxLength: 4000,
     draftKey: null,
     showDraftPreview: false,
     voiceInput: false,
+    inlineMic: false,
   },
 )
 
@@ -804,5 +813,56 @@ defineExpose({ focus: focusField, discardDraft })
 
 .composer__btn:not(:disabled):hover {
   opacity: 0.85;
+}
+
+/* -- FE-303, the alt layout of the diary: the mic nests in the pill (Figma
+   "Diary / Composer": a 50 px band, 40 px discs 8 px apart, 6 px from
+   the right edge, the text in the Body role). The mic stays a sibling of the
+   field; it is laid over the field's right end, and the textarea keeps clear
+   of it. Only the diary asks for it (the `inlineMic` prop). -- */
+.composer--inline-mic {
+  position: relative;
+}
+
+.composer--inline-mic .composer__input,
+.composer--inline-mic .composer__preview {
+  font-size: var(--velo-fs-14);
+  letter-spacing: 0;
+}
+
+.composer--inline-mic .composer__input {
+  /* One 14 px line (18 px) centred in the 40 px band: 11 px above and below. Two lines
+     measure 58 px, far over the 51 px that turns the capsule into the card. */
+  padding-block: var(--velo-gap-11);
+  /* the mic disc (40) and its gap to the send disc (8) */
+  padding-right: calc(var(--velo-size-40) + var(--space-2));
+}
+
+.composer--inline-mic.composer--single .composer__field {
+  min-height: var(--velo-size-50);
+  padding: var(--velo-gap-5) var(--velo-gap-6) var(--velo-gap-5) var(--space-5);
+}
+
+.composer--inline-mic.composer--single .composer__slot,
+.composer--inline-mic.composer--single .composer__btn {
+  width: var(--velo-size-40);
+  height: var(--velo-size-40);
+}
+
+.composer--inline-mic.composer--single .composer__input {
+  min-height: var(--velo-size-40);
+  margin-block: 0;
+  align-self: center;
+}
+
+.composer--inline-mic.composer--single .composer__btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.composer--inline-mic .composer__btn--side {
+  position: absolute;
+  right: calc(var(--velo-gap-6) + var(--velo-size-40) + var(--space-2));
+  bottom: var(--velo-gap-5);
 }
 </style>

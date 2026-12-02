@@ -196,6 +196,9 @@
         "searchNoHits": "No entries for the query \"{query}\"",
         "resetFilterAria": "Reset the filter",
         "exitAria": "Leave the diary",
+        "mode": {
+          "aria": "Diary mode"
+        },
         "showMapAria": "Show as a map",
         "showListAria": "Show as a list",
         "cancel": "Cancel",

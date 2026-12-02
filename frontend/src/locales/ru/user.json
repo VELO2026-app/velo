@@ -196,6 +196,9 @@
         "searchNoHits": "По запросу «{query}» записей нет",
         "resetFilterAria": "Сбросить фильтр",
         "exitAria": "Выйти из дневника",
+        "mode": {
+          "aria": "Режим дневника"
+        },
         "showMapAria": "Показать картой",
         "showListAria": "Показать списком",
         "cancel": "Отменить",

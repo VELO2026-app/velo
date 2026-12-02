@@ -36,6 +36,7 @@
     :draft-key="draftKey"
     :grow-cap="growCap"
     :voice-input="COMPOSER_VOICE_INPUT"
+    :inline-mic="inlineMic"
     show-draft-preview
     @sent="emit('created')"
     @composing-change="onComposingChange"
@@ -49,8 +50,12 @@ import Composer, { type ComposerSendResult } from './Composer.vue'
 import { useDiaryStore } from '@/stores/diary'
 import { useComposerGrowCap } from '@/composables/useComposerGrowCap'
 import { COMPOSER_VOICE_INPUT } from '@/utils/constants'
+import { useLayoutMode } from '@/composables/useLayoutMode'
 
 const MAX_LEN = 10000
+
+// FE-303: the alt layout nests the mic inside the pill (the skin's `layouts.diary` picks it).
+const inlineMic = useLayoutMode('diary') === 'alt'
 
 const props = withDefaults(
   defineProps<{

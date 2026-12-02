@@ -196,6 +196,9 @@
         "searchNoHits": "За запитом «{query}» записів немає",
         "resetFilterAria": "Скинути фільтр",
         "exitAria": "Вийти зі щоденника",
+        "mode": {
+          "aria": "Режим щоденника"
+        },
         "showMapAria": "Показати картою",
         "showListAria": "Показати списком",
         "cancel": "Скасувати",
