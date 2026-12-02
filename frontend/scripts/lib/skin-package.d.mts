@@ -31,7 +31,7 @@ export interface SkinBrand {
 export type SupportMark = 'logo' | 'icon'
 
 /** Families of screens whose layout a skin may choose (contract 2.6, FE-303). */
-export type LayoutFamily = 'diary'
+export type LayoutFamily = 'diary' | 'checkin'
 /** The built-in layout modes: `classic` is the layout before the field existed. */
 export type LayoutMode = 'classic' | 'goodo'
 

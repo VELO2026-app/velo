@@ -25,7 +25,7 @@ import { SKIN_LAYOUTS } from 'virtual:skin-brand'
 import { setRootAttribute } from '@/platform/dom'
 
 /** Families of screens whose layout a skin may choose. Mirrors the build-side list. */
-export const LAYOUT_FAMILIES = ['diary'] as const
+export const LAYOUT_FAMILIES = ['diary', 'checkin'] as const
 /** A family of screens. */
 export type LayoutFamily = (typeof LAYOUT_FAMILIES)[number]
 

@@ -148,15 +148,25 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, info: toastInfo, success: vi.fn() }),
 }))
 
-// The `llm` kill-switch of voice fields (FE-305): the real constant is read once at import and
-// is on in a test run (no options block), so a test that needs it off flips this flag.
-const voiceFlag = vi.hoisted(() => ({ on: true }))
+// The two gates of the voice comment (FE-305): the `llm` option (the real constant is read once at
+// import and is on in a test run, no options block) and the skin's layout of this screen family
+// (`layouts.checkin`, contract 2.6). A test flips them through this state.
+const voiceGate = vi.hoisted(() => ({ llm: true, layouts: {} as Record<string, string> }))
 vi.mock('@/utils/constants', async () => {
   const actual = await vi.importActual<typeof import('@/utils/constants')>('@/utils/constants')
   return {
     ...actual,
     get TEXTAREA_VOICE_INPUT() {
-      return voiceFlag.on
+      return voiceGate.llm
+    },
+  }
+})
+vi.mock('virtual:skin-brand', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('virtual:skin-brand')>()
+  return {
+    ...actual,
+    get SKIN_LAYOUTS() {
+      return voiceGate.layouts
     },
   }
 })
@@ -333,7 +343,8 @@ beforeEach(() => {
   setActivePinia(pinia)
   useAuthStore().user = user()
   routeParams.practiceId = 'p1'
-  voiceFlag.on = true
+  voiceGate.llm = true
+  voiceGate.layouts = {}
 
   getPracticeMock.mockReset().mockResolvedValue(practice())
   getMyBookingsMock.mockReset().mockResolvedValue(bookingsPage([booking()]))
@@ -1092,7 +1103,8 @@ describe('CheckinView', () => {
   })
 
   describe('voice dictation in the comment (FE-305)', () => {
-    it('on: the comment plate carries the mic disc inside it', async () => {
+    it('Goodo layout and llm on: the comment plate carries the mic disc inside it', async () => {
+      voiceGate.layouts = { checkin: 'goodo' }
       mount()
       await flush()
 
@@ -1103,8 +1115,7 @@ describe('CheckinView', () => {
       expect(host?.querySelector('textarea')?.getAttribute('maxlength')).toBe('1000')
     })
 
-    it('off (the instance without llm): the plain field of before, no mic', async () => {
-      voiceFlag.on = false
+    it('classic layout (the core, gold, a package without the field): the plain field, no mic, llm on or not', async () => {
       mount()
       await flush()
 
@@ -1115,7 +1126,34 @@ describe('CheckinView', () => {
       expect(field?.getAttribute('maxlength')).toBe('1000')
     })
 
-    it('typing still reaches the submitted comment', async () => {
+    it('another family on goodo does not switch this screen: the mode is read per family', async () => {
+      voiceGate.layouts = { diary: 'goodo' }
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+    })
+
+    it('an unknown mode reads as classic', async () => {
+      voiceGate.layouts = { checkin: 'fancy' }
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+    })
+
+    it('Goodo layout but llm off (the instance without transcription): no mic, the plain field', async () => {
+      voiceGate.layouts = { checkin: 'goodo' }
+      voiceGate.llm = false
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+      expect(host?.querySelector('textarea')?.getAttribute('rows')).toBe('3')
+    })
+
+    it('typing still reaches the submitted comment on the Goodo layout', async () => {
+      voiceGate.layouts = { checkin: 'goodo' }
       mount()
       await flush()
 

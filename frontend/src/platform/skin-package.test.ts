@@ -15,6 +15,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync 
 import { join } from 'node:path'
 
 import {
+  LAYOUT_FAMILIES,
   SKIN_CONTRACT,
   goldenTokenMap,
   loadSkinPackage,
@@ -304,6 +305,11 @@ describe("the brand record's layouts (contract 2.6, FE-303)", () => {
     expect(withLayouts({})).toBe('')
   })
 
+  it('every known family is accepted, so a family added to the core needs no skin-side change (FE-305: checkin)', () => {
+    for (const family of LAYOUT_FAMILIES) expect(withLayouts({ [family]: 'goodo' })).toBe('')
+    expect(withLayouts({ checkin: 'goodo' })).toBe('')
+  })
+
   it('a 2.5 or older reader refuses the field as unknown, so the package must say 2.6', () => {
     expect(withLayouts({ diary: 'goodo' }, '2.5')).toContain(
       'layouts needs contract "2.6" or later, got "2.5"',
@@ -315,7 +321,7 @@ describe("the brand record's layouts (contract 2.6, FE-303)", () => {
 
   it('an unknown family or mode is refused with the known ones named', () => {
     expect(withLayouts({ sessions: 'goodo' })).toContain(
-      '$extensions["velo-skin"].layouts.sessions: unknown screen family (known: diary)',
+      `$extensions["velo-skin"].layouts.sessions: unknown screen family (known: ${LAYOUT_FAMILIES.join(', ')})`,
     )
     expect(withLayouts({ diary: 'modern' })).toContain(
       '$extensions["velo-skin"].layouts.diary: "classic" or "goodo"',

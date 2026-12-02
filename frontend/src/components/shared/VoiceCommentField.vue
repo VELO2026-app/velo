@@ -21,9 +21,9 @@
   external-activity form. Here the field stays on screen for the whole take and
   is read-only, so the soft keyboard cannot rise over the controls.
 
-  The mic is kill-switched by the CALLER: FormShell mounts this component only
-  when its `voiceInput` is on (TEXTAREA_VOICE_INPUT, the `llm` option). Off, the
-  form renders the plain VTextarea it always had.
+  The mic is gated by the CALLER: FormShell mounts this component only when its
+  `voiceInput` is on (CheckinView: the skin's Goodo layout of the screen AND the
+  `llm` option). Off, the form renders the plain VTextarea it always had.
 
   Usage:
     <VoiceCommentField v-model="comment" :maxlength="1000" placeholder="..." />

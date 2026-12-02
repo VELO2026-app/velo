@@ -22,7 +22,7 @@
     :disabled-hint="practice && windowClosed ? t('user.screens.checkin.windowClosedHint') : ''"
     :submit-label="t('common.submitSend')"
     :show-skip="true"
-    :voice-input="TEXTAREA_VOICE_INPUT"
+    :voice-input="voiceInput"
     :submitted="submitted"
     :success-title="t('user.screens.checkin.toast.sent')"
     :success-text="t('user.screens.checkin.toast.recorded')"
@@ -92,6 +92,7 @@ import { IconCalendar, IconCheck } from '@/components/icons'
 import { formatDate } from '@/utils/format'
 import { MOOD_SCALE_DEFAULT_SCORE } from '@/utils/moodScale'
 import { TEXTAREA_VOICE_INPUT } from '@/utils/constants'
+import { useLayoutMode } from '@/composables/useLayoutMode'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
 const route = useRoute()
@@ -109,6 +110,13 @@ const diaryStore = useDiaryStore()
 const toast = useToast()
 
 const practiceId = routeParam(route, 'practiceId')
+
+// Voice dictation in the comment (FE-305). The Goodo layout of this screen draws the mic
+// inside the comment plate; the classic one (the core and gold) keeps the plain field --
+// the skin's `layouts.checkin` picks (contract 2.6, platform/layout.ts). Both gates must
+// hold: the layout, and the instance's `llm` option (TEXTAREA_VOICE_INPUT): the mic needs
+// POST /api/v1/ai/transcribe.
+const voiceInput = TEXTAREA_VOICE_INPUT && useLayoutMode('checkin') === 'goodo'
 const viewerTz = useViewerTimezone()
 
 const practice = computed(() => practicesStore.selected)

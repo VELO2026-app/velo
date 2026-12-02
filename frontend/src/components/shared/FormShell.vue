@@ -117,8 +117,8 @@
 
         <!-- Comment textarea. @focus scrolls it above the soft keyboard once the
            keyboard settles (batch I — shared useKeyboardFieldScroll). With
-           `voiceInput` the plate carries the mic (FE-305); the caller's kill-switch
-           (TEXTAREA_VOICE_INPUT) decides, off keeps the plain field. -->
+           `voiceInput` the plate carries the mic (FE-305); the caller decides (the
+           skin's layout and the `llm` option), off keeps the plain field. -->
         <VoiceCommentField
           v-if="voiceInput"
           :model-value="comment"
@@ -203,7 +203,8 @@ const props = defineProps<{
   showSkip?: boolean
   /** Opt-in voice dictation in the comment field (FE-305): the mic disc sits in the plate,
    *  a take shows cancel, the recording dot with the stopwatch and the stop disc in one row.
-   *  The caller passes its kill-switch (TEXTAREA_VOICE_INPUT); omitted = the plain field. */
+   *  The caller gates it (CheckinView: the Goodo layout of the screen and the `llm` option);
+   *  omitted = the plain field. */
   voiceInput?: boolean
   submitted: boolean
   /** Optional: emoji string for the success screen. Prefer the #success-icon

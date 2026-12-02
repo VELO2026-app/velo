@@ -179,7 +179,7 @@ export const SUPPORT_MARKS = ['logo', 'icon']
  * skin); an absent field or family reads as `classic`. A new family is added
  * here and in src/platform/layout.ts (a test pins the two lists together).
  */
-export const LAYOUT_FAMILIES = ['diary']
+export const LAYOUT_FAMILIES = ['diary', 'checkin']
 export const LAYOUT_MODES = ['classic', 'goodo']
 /** A support address: a plain local part, a domain with a dot. A closed
  *  alphabet: it lands in a mailto: href, so no `?` or `%` (a query or an
