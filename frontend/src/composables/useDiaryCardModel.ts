@@ -26,7 +26,7 @@ import {
 import { EXTERNAL_ACTIVITY_MOOD_HIDDEN } from '@/utils/constants'
 import { MOOD_SCALE_DEFAULT_SCORE, moodKeyFromScore, moodLabelFromScore } from '@/utils/moodScale'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
-import { formatTime, formatDate, formatDuration } from '@/utils/format'
+import { formatTime, formatDate, formatDayMonth, formatDuration } from '@/utils/format'
 import type { DiaryFeedItem, DiaryEventKind, ExternalActivityType } from '@/api/types'
 
 const BANNER_KINDS: DiaryEventKind[] = [
@@ -57,6 +57,8 @@ export interface DiaryCardModel {
   practiceTitle: ComputedRef<string>
   masterName: ComputedRef<string>
   masterAvatarUrl: ComputedRef<string | null>
+  /** The master's verified mark, frozen in the snapshot at the event (practice cards). */
+  masterVerified: ComputedRef<boolean>
   practiceTime: ComputedRef<string>
   practiceDuration: ComputedRef<string>
   outcomeStatus: ComputedRef<string>
@@ -65,6 +67,8 @@ export interface DiaryCardModel {
   ratingLabel: ComputedRef<string>
   /** Mood label alone (`score -> zone label`; the check-in bubble's no-comment fallback). */
   moodLabel: ComputedRef<string>
+  /** Day and month of the event ("15.02"), in the user's timezone. */
+  dayMonthLine: ComputedRef<string>
   /** note / dream are editable (open the entry screen). */
   editable: ComputedRef<boolean>
 }
@@ -177,6 +181,9 @@ export function useDiaryCardModel(
   )
   const masterName = computed(() => snapStr('master_name') ?? '')
   const masterAvatarUrl = computed(() => snapStr('master_avatar_url'))
+  // `master_verified` is written by the backend's practice snapshot (projections.py);
+  // anything but a literal true reads as "not verified".
+  const masterVerified = computed(() => snap.value['master_verified'] === true)
   // Practice card shows time + duration (not the full date — the day is in the
   // timeline's day separator). Duration comes from the snapshot (backend).
   const practiceTime = computed(() => {
@@ -240,6 +247,8 @@ export function useDiaryCardModel(
   // separator, so the per-card line stays minimal (operator feedback, item 3).
   const dateLine = computed(() => formatTime(item.value.occurred_at, tz.value))
 
+  const dayMonthLine = computed(() => formatDayMonth(item.value.occurred_at, tz.value))
+
   const editable = computed(() => kind.value === 'note' || kind.value === 'dream')
 
   return {
@@ -257,12 +266,14 @@ export function useDiaryCardModel(
     practiceTitle,
     masterName,
     masterAvatarUrl,
+    masterVerified,
     practiceTime,
     practiceDuration,
     outcomeStatus,
     outcomeLabel,
     ratingLabel,
     moodLabel,
+    dayMonthLine,
     editable,
   }
 }

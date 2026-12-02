@@ -23,6 +23,7 @@
     :class="{
       'diary-feed--composing': composing,
       'diary-feed--searching': searchMode,
+      'diary-feed--alt': alt,
     }"
     :style="composerStyle"
   >
@@ -51,6 +52,20 @@
         "
         @click="onBack"
       />
+      <!-- FE-303, alt layout: the switch between the whole diary and the dream
+           book. It is the feed's `dreams` category in a header control: the diary
+           (i18n:diary.categories.entries) = no category filter, the dream book
+           (i18n:diary.categories.dreams) = only dreams (and the composer then
+           writes a dream, see diaryWriteTarget). -->
+      <VSegment
+        v-if="alt"
+        class="diary-feed__switch"
+        compact
+        :model-value="feedMode"
+        :options="modeOptions"
+        :aria-label="t('user.screens.diaryFeed.mode.aria')"
+        @update:model-value="onSwitchMode"
+      />
       <!-- "..." on one line with the arrow, at the right rail (owner
            2026-09-08: the "under the arrow" column is cancelled): the plain
            DS look (owner 2026-09-07, round 2: blue glass removed); expands
@@ -60,7 +75,7 @@
         <!-- Trigger glyph: vertical dots that rotate to horizontal while the
              menu is open (a state cue, approved animation). The shared default
              trigger is horizontal dots; the diary overrides it here. -->
-        <template #trigger="{ open }">
+        <template v-if="!alt" #trigger="{ open }">
           <svg
             class="diary-feed__dots"
             :class="{ 'diary-feed__dots--open': open }"
@@ -413,6 +428,7 @@ import {
   VBackButton,
   VMenu,
   VMenuItem,
+  VSegment,
   VSkeletonBubbles,
 } from '@/components/ui'
 import { IconDiaryBook } from '@/components/icons'
@@ -428,6 +444,7 @@ import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiaryFeed, useDiaryJump } from '@/composables/queries/diary'
 import { diaryWriteTarget } from '@/utils/diaryComposeTarget'
+import { useLayoutMode } from '@/composables/useLayoutMode'
 import type { DiaryFeedItem, DiaryFeedCategory } from '@/api/types'
 
 const router = useRouter()
@@ -632,6 +649,34 @@ function onBack(): void {
 
 // Current categories from the store, used to seed the filter modal's draft.
 const activeCategories = computed<DiaryFeedCategory[]>(() => feedFilters.value.categories ?? [])
+
+// FE-303: the skin's layout mode of the diary (brand record `layouts`, contract 2.6).
+const alt = useLayoutMode('diary') === 'alt'
+
+// The alt layout's header switch is the `dreams` category: the dream book is that
+// category alone, everything else (no category, or another filter) is the diary.
+type FeedMode = 'diary' | 'dreams'
+const feedMode = computed<FeedMode>(() =>
+  activeCategories.value.length === 1 && activeCategories.value[0] === 'dreams'
+    ? 'dreams'
+    : 'diary',
+)
+const modeOptions = computed(() => [
+  { value: 'diary', label: t('diary.categories.entries') },
+  { value: 'dreams', label: t('diary.categories.dreams') },
+])
+
+/** Switch to the dream book, or back to the whole diary (every category; the date window stays). */
+async function onSwitchMode(value: string): Promise<void> {
+  const dreams = value === 'dreams'
+  // Nothing to do when the feed is already what the tap asks for.
+  if (dreams ? feedMode.value === 'dreams' : activeCategories.value.length === 0) return
+  await onApplyFilter({
+    categories: dreams ? ['dreams'] : [],
+    date_from: feedFilters.value.date_from,
+    date_to: feedFilters.value.date_to,
+  })
+}
 
 // Write-mode state (DiaryComposer emits on focus/blur of its field) -- drives
 // the tap-catcher and the composer's own compose-time styling. No longer
@@ -1266,6 +1311,53 @@ html.is-keyboard-closing .diary-feed {
   transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* -- alt layout (FE-303) --
+   The overlay rows (header, composer) stand on the same content rail as the feed
+   (33 px where a package sets it: the design's 336 px working area). */
+.diary-feed--alt {
+  --diary-overlay-rail: var(--velo-rail-pad-x);
+}
+
+/* The header switch: an outlined pill, the active half filled with the accent
+   (Figma "Diary / Header"). VSegment's compact track, restyled from here:
+   no tint, the design's 4 px track padding, items in the Action small role. */
+.diary-feed__switch {
+  background: transparent;
+  border-color: var(--velo-border);
+  padding: var(--space-1);
+  gap: 0;
+}
+
+/* The design's items are frames of fixed width around a centred label (116 and 89). */
+.diary-feed__switch :deep(.v-segment__item:first-child) {
+  min-width: 116px;
+}
+
+.diary-feed__switch :deep(.v-segment__item:last-child) {
+  min-width: 89px;
+}
+
+.diary-feed__switch :deep(.v-segment__item) {
+  padding: var(--velo-gap-5) var(--velo-gap-15);
+  font-size: var(--velo-fs-14);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
+  text-transform: lowercase;
+}
+
+/* On a narrow screen (320 px leaves 254 px for back, switch and kebab) the items give up
+   their fixed width and part of their padding, so the kebab stays on the screen. */
+@media (max-width: 359px) {
+  .diary-feed__switch :deep(.v-segment__item:first-child),
+  .diary-feed__switch :deep(.v-segment__item:last-child) {
+    min-width: 0;
+  }
+
+  .diary-feed__switch :deep(.v-segment__item) {
+    padding-inline: var(--velo-gap-6);
+  }
+}
+
 .diary-feed__dots--open {
   transform: rotate(-90deg);
 }
@@ -1585,4 +1677,11 @@ html.is-keyboard-closing .diary-feed {
    outside-tap blur now rides a CLICK capture on the root
    (onRootClickCapture): clicks fire after the gesture, so scrolling is
    untouched. The whole №665/№668 history is preserved in git. */
+
+/* The switch fills the middle of the header row (the classic date node clears the
+   corner buttons beside it), so the thread starts below the row: the row's top, its
+   44 px, and 28 px of air (the design's gap between the header and the first date). */
+.diary-feed--alt:not(.diary-feed--searching) .diary-feed__body {
+  padding-top: calc(var(--velo-fog-headerless-top) + var(--velo-size-44) + var(--space-6));
+}
 </style>

@@ -243,3 +243,28 @@ describe('useDiaryCardModel -- external_activity (FE-70 / BE-27)', () => {
     expect(m.dateLine.value).toBe('13:30')
   })
 })
+
+describe('useDiaryCardModel -- the alt card fields (FE-303)', () => {
+  it('masterVerified is the snapshot flag, true only for a literal true', () => {
+    const verified = (snapshot: Record<string, unknown>): boolean =>
+      model(item('practice_outcome', snapshot)).masterVerified.value
+    expect(verified({ master_verified: true })).toBe(true)
+    expect(verified({ master_verified: false })).toBe(false)
+    expect(verified({})).toBe(false)
+    // A truthy string is not the backend's boolean: it must not draw the mark.
+    expect(verified({ master_verified: 'true' })).toBe(false)
+  })
+
+  it('dayMonthLine reads occurred_at in the timezone, like dateLine does', () => {
+    const m = model(
+      item(
+        'external_activity',
+        { activity_type: 'meditation' },
+        { occurred_at: '2026-02-14T22:00:00Z' },
+      ),
+      'Europe/Moscow',
+    )
+    expect(m.dateLine.value).toBe('01:00')
+    expect(m.dayMonthLine.value).toBe('15.02')
+  })
+})

@@ -2,10 +2,26 @@
 // VELO Frontend -- DiaryTimeline unit tests (FE-157 s1: per-row work)
 // =============================================================================
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import DiaryTimeline from '@/components/shared/DiaryTimeline.vue'
 import type { DiaryFeedItem } from '@/api/types'
+
+// The skin's layouts (contract 2.6): the one thing the alt tests turn. The core build has none.
+const skin = vi.hoisted(() => ({ layouts: {} as Record<string, string> }))
+vi.mock('virtual:skin-brand', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('virtual:skin-brand')>()
+  return {
+    ...actual,
+    get SKIN_LAYOUTS() {
+      return skin.layouts
+    },
+  }
+})
+
+beforeEach(() => {
+  skin.layouts = {}
+})
 
 const stubs = { DiaryThreadCard: { template: '<div class="card-stub" />' } }
 
@@ -43,5 +59,65 @@ describe('DiaryTimeline', () => {
     expect(failed.classes()).toContain('timeline__row--failed')
     expect(failed.find('.timeline__not-sent').exists()).toBe(true)
     expect(w.find('[data-entry-id="a"]').find('.timeline__not-sent').exists()).toBe(false)
+  })
+})
+
+describe('DiaryTimeline -- the layout the skin picks (FE-303)', () => {
+  const stubsOf = {
+    DiaryThreadCard: { template: '<div class="card-classic" />' },
+    DiaryThreadCardAlt: { template: '<div class="card-alt" />' },
+  }
+  const mountTimeline = () =>
+    mount(DiaryTimeline, { props: { items, timezone: 'UTC' }, global: { stubs: stubsOf } })
+
+  it('classic (no field): ornaments, decor links, the scaled rows and the classic card', () => {
+    const w = mountTimeline()
+    expect(w.find('.timeline--alt').exists()).toBe(false)
+    expect(w.findAll('.card-classic')).toHaveLength(3)
+    expect(w.find('.card-alt').exists()).toBe(false)
+    expect(w.find('.timeline__dash').exists()).toBe(false)
+    expect(w.find('.timeline__squiggle').exists()).toBe(false)
+    expect(w.findAll('.timeline__row').every((row) => row.classes('diary-entry-scale'))).toBe(true)
+  })
+
+  it('alt: half-moons at both sides of each date, the curled arrow, a dash between two cards', () => {
+    skin.layouts = { diary: 'alt' }
+    const w = mountTimeline()
+    expect(w.find('.timeline--alt').exists()).toBe(true)
+    expect(w.findAll('.card-alt')).toHaveLength(3)
+    expect(w.find('.card-classic').exists()).toBe(false)
+    // Two days: a moon pair each; the arrow after each date and one more before the second date.
+    expect(w.findAll('.timeline__date-node')).toHaveLength(2)
+    for (const node of w.findAll('.timeline__date-node')) {
+      const parts = node.element.children
+      expect(parts).toHaveLength(3)
+      expect(parts[1]?.classList.contains('timeline__date-label')).toBe(true)
+    }
+    expect(w.findAll('.timeline__squiggle')).toHaveLength(3)
+    // Day 1 holds one card, day 2 holds two: exactly one dash, between those two.
+    expect(w.findAll('.timeline__dash')).toHaveLength(1)
+  })
+
+  it('alt: the date takes the Heading role and the rows leave the diary entry scale', () => {
+    skin.layouts = { diary: 'alt' }
+    const w = mountTimeline()
+    expect(w.findAll('.timeline__date-label').every((l) => l.classes('velo-type-heading'))).toBe(
+      true,
+    )
+    expect(w.findAll('.timeline__row').some((row) => row.classes('diary-entry-scale'))).toBe(false)
+  })
+
+  it('alt keeps the order, the row keys and the pending states of the classic thread', () => {
+    skin.layouts = { diary: 'alt' }
+    const w = mount(DiaryTimeline, {
+      props: {
+        items,
+        timezone: 'UTC',
+        pendingState: (i: DiaryFeedItem) => (i.id === 'c' ? ('sending' as const) : undefined),
+      },
+      global: { stubs: stubsOf },
+    })
+    expect(ids(w)).toEqual(['a', 'b', 'c'])
+    expect(w.find('[data-entry-id="c"]').classes()).toContain('timeline__row--sending')
   })
 })
