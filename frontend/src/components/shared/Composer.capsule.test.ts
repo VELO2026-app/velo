@@ -54,3 +54,30 @@ describe('Composer capsule band (FE-249: the textarea is a 44px tap target)', ()
     expect(host?.querySelector('.composer--single')).toBeNull()
   })
 })
+
+describe('Composer inlineMic (FE-303: the mic nests in the pill of the alt diary)', () => {
+  async function mountWith(props: Record<string, unknown>): Promise<void> {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp(Composer, {
+      placeholder: 'Message',
+      send: async () => ({ ok: true }),
+      voiceInput: true,
+      ...props,
+    }).use(createTestI18n())
+    app.mount(host)
+    await nextTick()
+  }
+
+  it('the pill carries the modifier only when asked; the mic stays a sibling of the field', async () => {
+    await mountWith({ inlineMic: true })
+    expect(host?.querySelector('.composer--inline-mic')).not.toBeNull()
+    expect(host?.querySelector('.composer > .composer__btn--side')).not.toBeNull()
+  })
+
+  it('off by default: the mic is outside, as in the chat', async () => {
+    await mountWith({})
+    expect(host?.querySelector('.composer--inline-mic')).toBeNull()
+    expect(host?.querySelector('.composer__btn--side')).not.toBeNull()
+  })
+})
