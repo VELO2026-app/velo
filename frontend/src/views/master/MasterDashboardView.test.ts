@@ -88,7 +88,10 @@
 // is configured), but nothing here relies on it.
 // =============================================================================
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createTestI18n } from '@/locales/testing'
+import { declarationsOf } from '@/styles/declarationsOf.test.fixture'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
@@ -1219,6 +1222,151 @@ describe('MasterDashboardView', () => {
 
       expect(push).toHaveBeenCalledWith({ name: 'master-groups' })
       expect(toastInfo).not.toHaveBeenCalled()
+    })
+  })
+
+  // ===========================================================================
+  // FE-301: the Goodo design of the header and the grid of the screen. happy-dom
+  // draws no boxes, so what is pinned here is the STRUCTURE the grid classes act on
+  // (the pixels are measured in a browser, see the PR): which element sits in which
+  // block. Move the toggle back into the title row, or split the figures block, and
+  // the screen is a different layout that no value-level test above would notice.
+  describe('the header and the grid of blocks (FE-301)', () => {
+    const TITLE = 'Главная мастера'
+
+    function screenRoot(): HTMLElement {
+      const el = host?.querySelector<HTMLElement>('.master-dashboard')
+      if (!el) throw new Error('the dashboard did not render')
+      return el
+    }
+    function topRow(): HTMLElement {
+      const el = host?.querySelector<HTMLElement>('.master-dashboard__top-row')
+      if (!el) throw new Error('the title row did not render')
+      return el
+    }
+    /** One entry per direct child of the screen root: its grid classes, or `button` for a lone button. */
+    function blockClasses(): string[] {
+      return Array.from(screenRoot().children).map((el) =>
+        el.tagName === 'BUTTON' ? 'button' : el.className.trim(),
+      )
+    }
+
+    it('the screen is a stack of three blocks: header, figures, nearest practices', async () => {
+      mount()
+      await flush()
+
+      expect(screenRoot().classList.contains('velo-stack')).toBe(true)
+      expect(blockClasses()).toEqual(['velo-block', 'velo-items velo-items--column', 'velo-block'])
+    })
+
+    it('the title stands first in the row and the bell last: left and right, one row', async () => {
+      mount()
+      await flush()
+
+      const row = topRow()
+      expect(Array.from(row.children).map((el) => el.tagName)).toEqual(['H1', 'BUTTON'])
+      expect(norm(row.querySelector('h1')?.textContent).trim()).toBe(TITLE)
+      // The page heading: one h1, and the list heading under it is an h2 (heading order).
+      expect(host?.querySelectorAll('h1')).toHaveLength(1)
+      expect(row.querySelector('h1')?.classList.contains('velo-type-heading')).toBe(true)
+      expect(row.querySelector('button')?.getAttribute('aria-label')).toBe('Уведомления')
+    })
+
+    it('the period toggle is the second item of the header block, under the title row', async () => {
+      mount()
+      await flush()
+
+      const header = topRow().parentElement as HTMLElement
+      expect(header.classList.contains('velo-block')).toBe(true)
+      expect(Array.from(header.children)).toHaveLength(2)
+      expect(header.children[0]).toBe(topRow())
+      expect(header.children[1]?.querySelector('.v-segment-track')).not.toBeNull()
+      // Not in the title row any more: before FE-301 it shared the row with the bell.
+      expect(topRow().querySelector('.v-segment-track')).toBeNull()
+      expect(periodButton('Неделя')?.getAttribute('aria-selected')).toBe('true')
+    })
+
+    it('the stat cards and «Мои группы» are ONE block: two equal cards, then the row', async () => {
+      mount()
+      await flush()
+
+      const figures = screenRoot().children[1] as HTMLElement
+      expect(Array.from(figures.children).map((el) => el.className.trim())).toEqual([
+        'velo-items velo-items--fill',
+        'v-menu-row',
+      ])
+      expect(figures.querySelectorAll('.velo-items--fill > .v-stat')).toHaveLength(2)
+    })
+
+    it('a failed stats read keeps «Мои группы» in the same block, under the error', async () => {
+      vi.mocked(mastersApi.getMasterStats).mockRejectedValueOnce(new TypeError('boom'))
+      mount()
+      await flush()
+
+      const figures = screenRoot().children[1] as HTMLElement
+      expect(figures.classList.contains('velo-items--column')).toBe(true)
+      expect(figures.querySelector('.v-stat')).toBeNull()
+      expect(figures.querySelector('.v-menu-row')).not.toBeNull()
+      expect(norm(figures.textContent)).toContain('Не удалось загрузить')
+    })
+
+    it('the list heading and the practice cards are one block, the cards 10 px apart in a column', async () => {
+      mount()
+      await flush()
+
+      const nearest = screenRoot().children[2] as HTMLElement
+      expect(nearest.classList.contains('velo-block')).toBe(true)
+      expect(Array.from(nearest.children).map((el) => el.tagName)).toEqual(['H2', 'DIV'])
+      const list = nearest.children[1] as HTMLElement
+      expect(list.className.trim()).toBe('velo-items velo-items--column')
+      expect(Array.from(list.children)).toEqual(blocks())
+      // A practice block is a column of its own: card, actions, and the failed-Zoom note.
+      for (const block of blocks()) {
+        expect(block.classList.contains('velo-items--column')).toBe(true)
+      }
+    })
+
+    it('the zero-state button is a block of its own: a direct child of the stack', async () => {
+      mockBucketedPractices([])
+      mount()
+      await flush()
+
+      expect(createCta()?.parentElement).toBe(screenRoot())
+      expect(blockClasses()).toEqual([
+        'velo-block',
+        'velo-items velo-items--column',
+        'button',
+        'velo-block',
+      ])
+    })
+
+    // happy-dom computes no SFC styles, so the two rules that carry the look are read
+    // from the <style> of the view as text (the way type-roles.test.ts reads VHeader).
+    describe('the rules of the view that happy-dom cannot compute', () => {
+      const sfc = readFileSync(
+        resolve(process.cwd(), 'src/views/master/MasterDashboardView.vue'),
+        'utf8',
+      )
+      const style = sfc.slice(sfc.indexOf('<style scoped>'))
+
+      it('the period toggle fills the working area, its three options in equal shares', () => {
+        expect(declarationsOf(style, '.master-dashboard__period :deep(.v-segment-track)')).toEqual({
+          width: '100%',
+        })
+        expect(
+          declarationsOf(style, '.master-dashboard__period :deep(.v-segment-track__btn)'),
+        ).toEqual({ flex: '1 1 0', 'min-width': '0' })
+      })
+
+      it("the gaps of the screen are the grid's: no flex column and no gap of the root's own", () => {
+        const root = declarationsOf(style, '.master-dashboard')
+        expect(root).not.toHaveProperty('display')
+        expect(root).not.toHaveProperty('gap')
+        // The card actions keep their own two-column grid, on the 10 px item gap.
+        expect(declarationsOf(style, '.master-dashboard__practice-actions').gap).toBe(
+          'var(--velo-gap-10)',
+        )
+      })
     })
   })
 

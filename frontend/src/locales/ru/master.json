@@ -369,6 +369,7 @@
       "masterOnlyNote": "Создавать школы может мастер, которому администратор выдал это право."
     },
     "masterDashboard": {
+      "title": "Главная мастера",
       "notifications": "Уведомления",
       "statPractices": "Практик",
       "statMembers": "Участников",
