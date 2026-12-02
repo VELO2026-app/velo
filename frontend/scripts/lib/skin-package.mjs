@@ -87,8 +87,9 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.2 (FE-251): the brand record may carry supportEmail.
  *      2.2 (FE-261): ... and supportMark (one minor, two fields).
  *  2.3 (FE-273): the package may carry the mood icon set (assets/mood/).
- *  2.4 (FE-278): the package may set the weight tokens velo.fw.*. */
-export const SKIN_CONTRACT = '2.4'
+ *  2.4 (FE-278): the package may set the weight tokens velo.fw.*.
+ *  2.5 (FE-298): the package may set velo.fw.label and velo.lh.tight. */
+export const SKIN_CONTRACT = '2.5'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -102,6 +103,8 @@ const BRAND_FIELD_MINORS = [
  *  the product"), so the package that sets one must declare that minor. */
 const TOKEN_MINORS = [
   { prefix: 'velo.fw.', minor: 4 }, // FE-278: weight tokens
+  { prefix: 'velo.fw.label', minor: 5 }, // FE-298: badge and label weight
+  { prefix: 'velo.lh.', minor: 5 }, // FE-298: line height of the text roles
 ]
 /** The custom property that holds the weight of headings, header titles and
  *  buttons (FE-278): the one place to choose medium or bold. */
@@ -1070,10 +1073,16 @@ export function loadSkinPackage(dir, tokensDoc) {
   // A token newer than the declared minor (TOKEN_MINORS).
   if (contract !== null) {
     const declared = contractMinor(contract)
-    for (const path of tokens.keys())
-      for (const { prefix, minor } of TOKEN_MINORS)
-        if (path.startsWith(prefix) && declared < minor)
-          problems.push(`tokens: ${path} needs contract "2.${minor}" or later, got "${contract}"`)
+    for (const path of tokens.keys()) {
+      // Several prefixes may match one path (velo.fw. and velo.fw.label): the newest minor
+      // decides, so a package gets one refusal per token, with the minor it must declare.
+      const needed = Math.max(
+        0,
+        ...TOKEN_MINORS.filter(({ prefix }) => path.startsWith(prefix)).map(({ minor }) => minor),
+      )
+      if (declared < needed)
+        problems.push(`tokens: ${path} needs contract "2.${needed}" or later, got "${contract}"`)
+    }
   }
 
   // A reference cycle (velo.primary -> {velo.primary}, or through a golden

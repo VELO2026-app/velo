@@ -145,6 +145,10 @@ defineEmits<{
      the weight is the heading step (--velo-fw-heading). */
   font-weight: var(--velo-fw-heading);
   color: var(--velo-primary);
+  /* A one-line title clipped by overflow: hidden needs a line box taller than its glyphs: the
+     heading token (--velo-lh-tight, 1.111 on Goodo) would cut the descenders of g and y. The
+     value is the heading line height the core always had. */
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
