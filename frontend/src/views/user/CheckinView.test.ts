@@ -148,6 +148,19 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, info: toastInfo, success: vi.fn() }),
 }))
 
+// The `llm` kill-switch of voice fields (FE-305): the real constant is read once at import and
+// is on in a test run (no options block), so a test that needs it off flips this flag.
+const voiceFlag = vi.hoisted(() => ({ on: true }))
+vi.mock('@/utils/constants', async () => {
+  const actual = await vi.importActual<typeof import('@/utils/constants')>('@/utils/constants')
+  return {
+    ...actual,
+    get TEXTAREA_VOICE_INPUT() {
+      return voiceFlag.on
+    },
+  }
+})
+
 const upsertCheckinMock = vi.mocked(upsertCheckin)
 const listDiaryFeedMock = vi.mocked(listDiaryFeed)
 const getMyBookingsMock = vi.mocked(getMyBookings)
@@ -320,6 +333,7 @@ beforeEach(() => {
   setActivePinia(pinia)
   useAuthStore().user = user()
   routeParams.practiceId = 'p1'
+  voiceFlag.on = true
 
   getPracticeMock.mockReset().mockResolvedValue(practice())
   getMyBookingsMock.mockReset().mockResolvedValue(bookingsPage([booking()]))
@@ -584,7 +598,7 @@ describe('CheckinView', () => {
         b.textContent?.includes('Повторить'),
       )
       expect(retry).toBeDefined()
-      retry!.click()
+      retry?.click()
       await flush()
 
       expect(getPracticeMock).toHaveBeenCalledWith('p1')
@@ -634,7 +648,7 @@ describe('CheckinView', () => {
       expect(submitBtn()).toBeUndefined()
 
       getMyBookingsMock.mockResolvedValue(bookingsPage([booking({ has_checkin: false })]))
-      button('Повторить')!.click()
+      button('Повторить')?.click()
       await flush()
 
       expect(submitBtn()).toBeDefined()
@@ -1074,6 +1088,44 @@ describe('CheckinView', () => {
       expect(skipCheckinMock).not.toHaveBeenCalled()
       expect(useBookingsStore().dismissedCheckins).toContain('p1')
       expect(push).toHaveBeenCalledWith({ name: 'user-dashboard' })
+    })
+  })
+
+  describe('voice dictation in the comment (FE-305)', () => {
+    it('on: the comment plate carries the mic disc inside it', async () => {
+      mount()
+      await flush()
+
+      const mic = host?.querySelector('[data-testid="voice-mic"]')
+      expect(mic).not.toBeNull()
+      // The disc sits in the field's own row: the plate, not a band beside the form.
+      expect(host?.querySelector('.v-textarea__row')?.contains(mic ?? null)).toBe(true)
+      expect(host?.querySelector('textarea')?.getAttribute('maxlength')).toBe('1000')
+    })
+
+    it('off (the instance without llm): the plain field of before, no mic', async () => {
+      voiceFlag.on = false
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+      const field = host?.querySelector('textarea')
+      expect(field).not.toBeNull()
+      expect(field?.getAttribute('rows')).toBe('3')
+      expect(field?.getAttribute('maxlength')).toBe('1000')
+    })
+
+    it('typing still reaches the submitted comment', async () => {
+      mount()
+      await flush()
+
+      typeComment('  Спокойно  ')
+      await flush()
+      submitBtn()?.click()
+      await flush()
+
+      expect(upsertCheckinMock).toHaveBeenCalledTimes(1)
+      expect(upsertCheckinMock.mock.calls[0]?.[1]).toMatchObject({ comment: 'Спокойно' })
     })
   })
 

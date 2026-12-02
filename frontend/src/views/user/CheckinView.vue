@@ -22,6 +22,7 @@
     :disabled-hint="practice && windowClosed ? t('user.screens.checkin.windowClosedHint') : ''"
     :submit-label="t('common.submitSend')"
     :show-skip="true"
+    :voice-input="TEXTAREA_VOICE_INPUT"
     :submitted="submitted"
     :success-title="t('user.screens.checkin.toast.sent')"
     :success-text="t('user.screens.checkin.toast.recorded')"
@@ -90,6 +91,7 @@ import MoodSlider from '@/components/shared/MoodSlider.vue'
 import { IconCalendar, IconCheck } from '@/components/icons'
 import { formatDate } from '@/utils/format'
 import { MOOD_SCALE_DEFAULT_SCORE } from '@/utils/moodScale'
+import { TEXTAREA_VOICE_INPUT } from '@/utils/constants'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
 const route = useRoute()
