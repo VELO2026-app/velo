@@ -148,6 +148,29 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, info: toastInfo, success: vi.fn() }),
 }))
 
+// The two gates of the voice comment (FE-305): the `llm` option (the real constant is read once at
+// import and is on in a test run, no options block) and the skin's layout of this screen family
+// (`layouts.checkin`, contract 2.6). A test flips them through this state.
+const voiceGate = vi.hoisted(() => ({ llm: true, layouts: {} as Record<string, string> }))
+vi.mock('@/utils/constants', async () => {
+  const actual = await vi.importActual<typeof import('@/utils/constants')>('@/utils/constants')
+  return {
+    ...actual,
+    get TEXTAREA_VOICE_INPUT() {
+      return voiceGate.llm
+    },
+  }
+})
+vi.mock('virtual:skin-brand', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('virtual:skin-brand')>()
+  return {
+    ...actual,
+    get SKIN_LAYOUTS() {
+      return voiceGate.layouts
+    },
+  }
+})
+
 const upsertCheckinMock = vi.mocked(upsertCheckin)
 const listDiaryFeedMock = vi.mocked(listDiaryFeed)
 const getMyBookingsMock = vi.mocked(getMyBookings)
@@ -320,6 +343,8 @@ beforeEach(() => {
   setActivePinia(pinia)
   useAuthStore().user = user()
   routeParams.practiceId = 'p1'
+  voiceGate.llm = true
+  voiceGate.layouts = {}
 
   getPracticeMock.mockReset().mockResolvedValue(practice())
   getMyBookingsMock.mockReset().mockResolvedValue(bookingsPage([booking()]))
@@ -584,7 +609,7 @@ describe('CheckinView', () => {
         b.textContent?.includes('Повторить'),
       )
       expect(retry).toBeDefined()
-      retry!.click()
+      retry?.click()
       await flush()
 
       expect(getPracticeMock).toHaveBeenCalledWith('p1')
@@ -634,7 +659,7 @@ describe('CheckinView', () => {
       expect(submitBtn()).toBeUndefined()
 
       getMyBookingsMock.mockResolvedValue(bookingsPage([booking({ has_checkin: false })]))
-      button('Повторить')!.click()
+      button('Повторить')?.click()
       await flush()
 
       expect(submitBtn()).toBeDefined()
@@ -1074,6 +1099,71 @@ describe('CheckinView', () => {
       expect(skipCheckinMock).not.toHaveBeenCalled()
       expect(useBookingsStore().dismissedCheckins).toContain('p1')
       expect(push).toHaveBeenCalledWith({ name: 'user-dashboard' })
+    })
+  })
+
+  describe('voice dictation in the comment (FE-305)', () => {
+    it('alt layout and llm on: the comment plate carries the mic disc inside it', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      mount()
+      await flush()
+
+      const mic = host?.querySelector('[data-testid="voice-mic"]')
+      expect(mic).not.toBeNull()
+      // The disc sits in the field's own row: the plate, not a band beside the form.
+      expect(host?.querySelector('.v-textarea__row')?.contains(mic ?? null)).toBe(true)
+      expect(host?.querySelector('textarea')?.getAttribute('maxlength')).toBe('1000')
+    })
+
+    it('classic layout (the core, a package without the field): the plain field, no mic, llm on or not', async () => {
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+      const field = host?.querySelector('textarea')
+      expect(field).not.toBeNull()
+      expect(field?.getAttribute('rows')).toBe('3')
+      expect(field?.getAttribute('maxlength')).toBe('1000')
+    })
+
+    it('another family on alt does not switch this screen: the mode is read per family', async () => {
+      voiceGate.layouts = { diary: 'alt' }
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+    })
+
+    it('an unknown mode reads as classic', async () => {
+      voiceGate.layouts = { checkin: 'fancy' }
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+    })
+
+    it('alt layout but llm off (the instance without transcription): no mic, the plain field', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      voiceGate.llm = false
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+      expect(host?.querySelector('textarea')?.getAttribute('rows')).toBe('3')
+    })
+
+    it('typing still reaches the submitted comment on the alt layout', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      mount()
+      await flush()
+
+      typeComment('  Спокойно  ')
+      await flush()
+      submitBtn()?.click()
+      await flush()
+
+      expect(upsertCheckinMock).toHaveBeenCalledTimes(1)
+      expect(upsertCheckinMock.mock.calls[0]?.[1]).toMatchObject({ comment: 'Спокойно' })
     })
   })
 
