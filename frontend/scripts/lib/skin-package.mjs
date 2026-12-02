@@ -35,6 +35,11 @@
 //                                supportMark?: "logo" (default) | "icon" --
 //                                what the support conversation's mark shows
 //                                (the logo set, or the brand's favicon.svg)
+//                                -- and, since contract "2.6" (FE-303),
+//                                layouts?: { <screen family>: "classic" |
+//                                "goodo" } -- which of the built-in layout
+//                                modes a family of screens draws (absent =
+//                                "classic" everywhere; see LAYOUT_FAMILIES)
 //   assets/<name>.svg|png        the fixed generation-1 asset names: the
 //                                app icons always; the logo set (mandala
 //                                rings, wordmarks, logo-white) whole or not
@@ -89,8 +94,10 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.3 (FE-273): the package may carry the mood icon set (assets/mood/).
  *  2.4 (FE-278): the package may set the weight tokens velo.fw.*.
  *  2.5 (FE-298, FE-299): the package may set velo.fw.label, velo.lh.tight
- *      and velo.gap.10. */
-export const SKIN_CONTRACT = '2.5'
+ *      and velo.gap.10.
+ *  2.6 (FE-303): the brand record may carry `layouts` (a layout mode per family
+ *      of screens). */
+export const SKIN_CONTRACT = '2.6'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -98,6 +105,7 @@ const BRAND_FIELD_MINORS = [
   { field: 'contrastExceptions', minor: 1 }, // FE-230
   { field: 'supportEmail', minor: 2 }, // FE-251
   { field: 'supportMark', minor: 2 }, // FE-261
+  { field: 'layouts', minor: 6 }, // FE-303
 ]
 /** Token groups a package may set only from a given minor of contract 2: a
  *  reader of an older minor refuses the token as unknown ("not a token of
@@ -162,6 +170,17 @@ export function preloadedFonts(fonts, headingWeight) {
 
 /** supportMark values: the logo set (the default) or the brand's app icon. */
 export const SUPPORT_MARKS = ['logo', 'icon']
+/**
+ * The families of screens whose layout a skin may choose (brand record
+ * `layouts`, contract 2.6, FE-303), and the layout modes a family may take.
+ * A mode is a built-in layout of the core: a skin cannot change markup, it
+ * only picks one of two layouts that both ship in the core. `classic` is the
+ * layout every screen had before the field existed (the core and the gold
+ * skin); an absent field or family reads as `classic`. A new family is added
+ * here and in src/platform/layout.ts (a test pins the two lists together).
+ */
+export const LAYOUT_FAMILIES = ['diary']
+export const LAYOUT_MODES = ['classic', 'goodo']
 /** A support address: a plain local part, a domain with a dot. A closed
  *  alphabet: it lands in a mailto: href, so no `?` or `%` (a query or an
  *  escape), no spaces, quotes or markup. 254 is the SMTP path limit. */
@@ -806,6 +825,7 @@ function checkBrand(record, files, problems) {
     'contrastExceptions',
     'supportEmail',
     'supportMark',
+    'layouts',
   ])
   for (const key of Object.keys(record))
     if (!known.has(key)) problems.push(`${where}.${key}: unknown field`)
@@ -847,7 +867,30 @@ function checkBrand(record, files, problems) {
     // Absent = null (like supportEmail): BRAND_FIELD_MINORS reads a carried
     // field as `!== null`, so a 2.0/2.1 package without it must stay null.
     supportMark: SUPPORT_MARKS.includes(record.supportMark) ? record.supportMark : null,
+    layouts: checkLayouts(record.layouts, where, problems),
   }
+}
+
+/** layouts (contract 2.6): { <family>: <mode> }, or null when the record has
+ *  none -- every family then draws `classic`. Only the valid entries come
+ *  back; each refused one is a problem of its own. */
+function checkLayouts(value, where, problems) {
+  if (value === undefined) return null
+  if (!isObject(value)) {
+    problems.push(`${where}.layouts: must be an object { <screen family>: <layout mode> }`)
+    return null
+  }
+  const layouts = {}
+  for (const [family, mode] of Object.entries(value)) {
+    if (!LAYOUT_FAMILIES.includes(family))
+      problems.push(
+        `${where}.layouts.${family}: unknown screen family (known: ${LAYOUT_FAMILIES.join(', ')})`,
+      )
+    else if (!LAYOUT_MODES.includes(mode))
+      problems.push(`${where}.layouts.${family}: ${LAYOUT_MODES.map((m) => `"${m}"`).join(' or ')}`)
+    else layouts[family] = mode
+  }
+  return layouts
 }
 
 /** supportEmail (contract 2.2): the brand's support address, or null when

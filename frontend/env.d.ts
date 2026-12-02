@@ -134,6 +134,17 @@ declare module 'virtual:skin-brand' {
   /** The brand's support address; null = no address line (FE-251). */
   export const SKIN_SUPPORT_EMAIL: string | null
   export const SKIN_SUPPORT_MARK: 'logo' | 'icon'
+  /** The layout mode of each family of screens the brand record names (contract
+   *  2.6, FE-303); `{}` = every family draws `classic`. Read through
+   *  composables/useLayoutMode.ts, not directly. */
+  export const SKIN_LAYOUTS: Readonly<
+    Partial<
+      Record<
+        import('./scripts/lib/skin-package.mjs').LayoutFamily,
+        import('./scripts/lib/skin-package.mjs').LayoutMode
+      >
+    >
+  >
 }
 /** The skin's mood icon set (contract 2.3, FE-273): five SVG trees, or null =
  *  the package ships none, the mood places draw the core faces. */

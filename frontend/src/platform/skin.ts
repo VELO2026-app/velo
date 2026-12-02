@@ -26,13 +26,15 @@ import {
   readGoldenTokens,
   shipsLogo,
   skinCss,
+  type LayoutFamily,
+  type LayoutMode,
   type LoadedSkinPackage,
   type MoodIconSet,
   type SkinFont,
   type SupportMark,
 } from '../../scripts/lib/skin-package.mjs'
 
-export type { MoodIconSet, SkinFont, SupportMark }
+export type { LayoutFamily, LayoutMode, MoodIconSet, SkinFont, SupportMark }
 
 /** A skin package's brand identity, materialized into the build's derivatives. */
 export interface SkinPackage {
@@ -64,6 +66,10 @@ export interface SkinPackage {
    *  parsed SVG trees the mood places draw instead of the core faces. Null =
    *  the package ships none (and the core build): the core faces draw. */
   moodIcons: MoodIconSet | null
+  /** The layout mode each family of screens draws (brand record `layouts`,
+   *  contract 2.6, FE-303). A family the record does not name -- or no record
+   *  field at all, the core and every older package -- draws `classic`. */
+  layouts: Partial<Record<LayoutFamily, LayoutMode>>
   /** The weight headings and buttons are drawn in (FE-278): `--velo-fw-heading`
    *  resolved over the package's overrides. The font preload follows it, so
    *  the heading face is fetched with the first paint. Null = no number. */
@@ -84,6 +90,7 @@ export const CORE_SKIN: SkinPackage = {
   supportEmail: null,
   supportMark: 'logo',
   moodIcons: null,
+  layouts: {},
   headingWeight: null,
 }
 
@@ -124,6 +131,7 @@ export function readSkin(publicDir: string): SkinPackage | null {
     supportEmail,
     supportMark: brand.supportMark ?? 'logo',
     moodIcons: pkg.moodIcons,
+    layouts: brand.layouts ?? {},
     headingWeight: pkg.headingWeight,
   }
 }

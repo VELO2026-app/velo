@@ -55,6 +55,17 @@ describe('skinVirtualModules', () => {
     expect(serve(plugin, SKIN_BRAND_ID)).toContain('SKIN_SUPPORT_EMAIL = null')
     // FE-261: the support mark defaults to the logo set.
     expect(serve(plugin, SKIN_BRAND_ID)).toContain('SKIN_SUPPORT_MARK = "logo"')
+    // FE-303: no package, no layouts -- every family draws classic.
+    expect(serve(plugin, SKIN_BRAND_ID)).toContain('SKIN_LAYOUTS = {}')
+  })
+
+  it("skin build: the brand record's layouts reach the brand module; a package without the field serves {} (FE-303)", () => {
+    const dir = publicWithTokens({ primary: { $value: '#123456' } })
+    const skin = readSkin(dir)
+    if (skin === null) throw new Error('the fixture skin did not load')
+    expect(serve(skinVirtualModules(dir, skin), SKIN_BRAND_ID)).toContain('SKIN_LAYOUTS = {}')
+    const plugin = skinVirtualModules(dir, { ...skin, layouts: { diary: 'goodo' } })
+    expect(serve(plugin, SKIN_BRAND_ID)).toContain('SKIN_LAYOUTS = {"diary":"goodo"}')
   })
 
   it('skin build: the skin tokens, its display name and support address', () => {
