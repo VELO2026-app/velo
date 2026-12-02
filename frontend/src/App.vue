@@ -76,7 +76,7 @@
         :held="authStore.heldTelegram"
       />
       <TelegramStubView v-else-if="screen === 'telegram-stub'" />
-      <WebStubView v-else-if="screen === 'web-stub'" />
+      <WebStubView v-else-if="screen === 'web-stub'" :destination="loginDestination" />
       <TelegramLoginView v-else-if="screen === 'login'" />
       <WelcomeView v-else-if="screen === 'welcome'" @enter="onWelcomeEnter" />
       <OnboardingView v-else-if="screen === 'onboarding'" @done="stage = 'app'" />

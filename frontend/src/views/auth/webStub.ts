@@ -19,11 +19,20 @@
 //   - The sign-in screen everywhere while the instance turns login_email on
 //     (owner 1.12): an account made by e-mail has no other way in from a
 //     browser. Read from /config.json like every option: no request of its own.
+//
+// FE-297: the stub does not lose a link. A visitor on `/open/<value>` (the
+// "Open" button of a notification e-mail, FE-287) is led to the bot with
+// `?startapp=<value>` -- the button, the name and the QR code -- so the Mini App
+// opens on the screen the letter meant (stubBotUrl).
 // =============================================================================
 
 import type { LoginNotice } from '@/composables/useAuth'
 import { isOptionEnabled } from '@/platform/instance'
+import { isOpenValue } from '@/router/deepLinks'
 import { CONSOLE_BASE } from '@/utils/console/modules'
+
+/** The address of an e-mail's "Open" button: `/open/<one segment>`, as the router matches it. */
+const OPEN_ADDRESS = /^\/open\/([^/]+)\/?$/i
 
 /** Whether a path (query and hash allowed) is the web console's. */
 function isConsoleAddress(address: string): boolean {
@@ -45,4 +54,49 @@ export function showsWebStub(destination: string | null, notice: LoginNotice | n
   if (isOptionEnabled('login_email')) return false
   if (notice !== null) return false
   return destination === null || !isConsoleAddress(destination)
+}
+
+/**
+ * The `<value>` of an `/open/<value>` address, or null.
+ *
+ * @param destination - where a sign-in would land (loginDestination); the
+ *   path may carry a query or a hash
+ * @returns the value as the router reads it (decoded), when it has the form of
+ *   a startapp value (isOpenValue); null for any other address, a value that
+ *   does not decode, and one with characters or a length Telegram does not carry
+ */
+export function openLinkValue(destination: string | null): string | null {
+  const pathname = destination?.split(/[?#]/, 1)[0] ?? ''
+  const segment = OPEN_ADDRESS.exec(pathname)?.[1]
+  if (segment === undefined) return null
+  let value: string
+  try {
+    value = decodeURIComponent(segment)
+  } catch {
+    return null
+  }
+  return isOpenValue(value) ? value : null
+}
+
+/**
+ * The link the stub leads to: the instance's bot, with the link of an
+ * `/open/<value>` address handed on as `?startapp=<value>`.
+ *
+ * @param botUrl - the instance's TELEGRAM_BOT_URL
+ * @param destination - where a sign-in would land (loginDestination)
+ * @returns `botUrl` as it is for every other address, and for a bot link that
+ *   is no URL; otherwise `botUrl` with `startapp` set to the value (any other
+ *   query of the bot link stays, a `startapp` of its own is replaced)
+ */
+export function stubBotUrl(botUrl: string, destination: string | null): string {
+  const value = openLinkValue(destination)
+  if (value === null) return botUrl
+  let url: URL
+  try {
+    url = new URL(botUrl)
+  } catch {
+    return botUrl
+  }
+  url.searchParams.set('startapp', value)
+  return url.toString()
 }

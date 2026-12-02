@@ -4,6 +4,8 @@
 // The button and the name lead to the bot of the instance; the copy button
 // puts `@name` on the clipboard and says so for two seconds, or selects the
 // name when the clipboard refuses; the QR code is there from 744 px only.
+// FE-297: on an `/open/<value>` address the button, the name and the QR code
+// lead to the bot with `?startapp=<value>`; the copied @name is the same.
 // Which screen App.vue shows is App.test.ts; the layout is the browser's
 // (e2e/web-stub.spec.ts).
 // =============================================================================
@@ -12,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { applyInstanceConfig } from '@/platform/instance'
 import WebStubView from '@/views/auth/WebStubView.vue'
+import { encodeQr, qrSvg } from '@/utils/qr'
 
 const BOT = 'https://t.me/velo_app_bot'
 
@@ -33,9 +36,9 @@ function stubMatchMedia(): void {
   })
 }
 
-async function mountStub(url = BOT): Promise<VueWrapper> {
+async function mountStub(url = BOT, destination: string | null = null): Promise<VueWrapper> {
   applyInstanceConfig({ telegramBotUrl: url })
-  wrapper = mount(WebStubView, { attachTo: document.body })
+  wrapper = mount(WebStubView, { attachTo: document.body, props: { destination } })
   await vi.dynamicImportSettled()
   await flushPromises()
   return wrapper
@@ -142,5 +145,62 @@ describe('WebStubView', () => {
 
     expect(w.find('[data-testid="web-stub-qr"]').exists()).toBe(false)
     expect(w.find('[data-testid="web-stub-copy"]').exists()).toBe(true)
+  })
+
+  // FE-297: the link of an e-mail's "Open" button is not lost on the stub.
+  describe('an /open/<value> address', () => {
+    const LINK = `${BOT}?startapp=open_wallet`
+
+    it('the button and the @name lead to the bot with ?startapp=<value>', async () => {
+      const w = await mountStub(BOT, '/open/open_wallet')
+
+      expect(w.findAll('a').map((a) => a.attributes('href'))).toEqual([LINK, LINK])
+    })
+
+    it('the copy button still puts the bare @name on the clipboard', async () => {
+      const w = await mountStub(BOT, '/open/open_wallet')
+
+      await w.get('[data-testid="web-stub-copy"]').trigger('click')
+      await flushPromises()
+
+      expect(writeText).toHaveBeenCalledWith('@velo_app_bot')
+    })
+
+    it('the QR code carries the same link, not the bare bot link', async () => {
+      wide = true
+      const w = await mountStub(BOT, '/open/open_wallet')
+
+      const drawn = (url: string): string => {
+        const code = encodeQr(url)
+        return code ? qrSvg(code).path : ''
+      }
+      const path = w.get('[data-testid="web-stub-qr"] path').attributes('d')
+      expect(path).toBe(drawn(LINK))
+      expect(path).not.toBe(drawn(BOT))
+    })
+
+    it.each(['/', '/user/diary', '/open/not.a.value'])(
+      'the address %s: the bot link as before',
+      async (destination) => {
+        const w = await mountStub(BOT, destination)
+
+        expect(w.findAll('a').map((a) => a.attributes('href'))).toEqual([BOT, BOT])
+      },
+    )
+
+    // The encoder's 213 bytes: a bot link that fits alone may not fit with the value.
+    it('a link too long for the encoder only with the value: no QR code, the button stays', async () => {
+      wide = true
+      const long = `https://t.me/velo_app_bot?start=${'a'.repeat(160)}`
+      const alone = await mountStub(long)
+      expect(alone.find('[data-testid="web-stub-qr"]').exists()).toBe(true)
+      alone.unmount()
+      wrapper = null
+
+      const w = await mountStub(long, '/open/' + 'b'.repeat(64))
+
+      expect(w.find('[data-testid="web-stub-qr"]').exists()).toBe(false)
+      expect(w.get('a').attributes('href')).toBe(`${long}&startapp=${'b'.repeat(64)}`)
+    })
   })
 })
