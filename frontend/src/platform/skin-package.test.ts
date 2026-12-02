@@ -289,20 +289,27 @@ describe("the brand record's supportMark (contract 2.2, FE-261)", () => {
   })
 })
 
+/** The problems of a package that declares `contract` and sets `tokens`: the contract-minor
+ *  suites below (weights 2.4, then the 2.5 tokens) share it. */
+const problemsWithTokens = (contract: string, tokens: Record<string, unknown>): string =>
+  problemsOf(
+    writeSkinPackage({
+      manifest: `schema: 1\ncontract: "${contract}"\n`,
+      tokens,
+      brand: {
+        displayName: 'X',
+        shortName: 'X',
+        themeColor: '#334d6e',
+        backgroundColor: '#ffffff',
+      },
+    }),
+  )
+
 describe('weight tokens (contract 2.4, FE-278)', () => {
   const withWeights = (contract: string): string =>
-    problemsOf(
-      writeSkinPackage({
-        manifest: `schema: 1\ncontract: "${contract}"\n`,
-        tokens: { velo: { fw: { medium: { $value: 500 }, bold: { $value: 700 } } } },
-        brand: {
-          displayName: 'X',
-          shortName: 'X',
-          themeColor: '#334d6e',
-          backgroundColor: '#ffffff',
-        },
-      }),
-    )
+    problemsWithTokens(contract, {
+      velo: { fw: { medium: { $value: 500 }, bold: { $value: 700 } } },
+    })
 
   it('a 2.4 package sets velo.fw.medium and velo.fw.bold', () => {
     expect(withWeights('2.4')).toBe('')
@@ -317,43 +324,26 @@ describe('weight tokens (contract 2.4, FE-278)', () => {
 
 describe('badge weight and text line height (contract 2.5, FE-298)', () => {
   const withTokens = (contract: string): string =>
-    problemsOf(
-      writeSkinPackage({
-        manifest: `schema: 1\ncontract: "${contract}"\n`,
-        tokens: { velo: { fw: { label: { $value: 600 } }, lh: { tight: { $value: 1.111 } } } },
-        brand: {
-          displayName: 'X',
-          shortName: 'X',
-          themeColor: '#334d6e',
-          backgroundColor: '#ffffff',
-        },
-      }),
-    )
+    problemsWithTokens(contract, {
+      velo: { fw: { label: { $value: 600 } }, lh: { tight: { $value: 1.111 } } },
+    })
 
   it('a 2.5 package sets velo.fw.label and velo.lh.tight', () => {
     expect(withTokens('2.5')).toBe('')
   })
 
   it('a 2.4 package may not: a 2.4 reader refuses both as unknown, so the package must say 2.5', () => {
-    const problems = withTokens('2.4')
-    expect(problems).toContain('tokens: velo.fw.label needs contract "2.5" or later, got "2.4"')
-    expect(problems).toContain('tokens: velo.lh.tight needs contract "2.5" or later, got "2.4"')
+    expect(withTokens('2.4').split('\n')).toEqual([
+      'tokens: velo.fw.label needs contract "2.5" or later, got "2.4"',
+      'tokens: velo.lh.tight needs contract "2.5" or later, got "2.4"',
+    ])
   })
 
-  it('a 2.4 package keeps velo.fw.medium: the label rule does not widen the weight rule', () => {
-    const weights = problemsOf(
-      writeSkinPackage({
-        manifest: 'schema: 1\ncontract: "2.4"\n',
-        tokens: { velo: { fw: { medium: { $value: 500 } } } },
-        brand: {
-          displayName: 'X',
-          shortName: 'X',
-          themeColor: '#334d6e',
-          backgroundColor: '#ffffff',
-        },
-      }),
-    )
-    expect(weights).toBe('')
+  it('a 2.3 package gets one refusal per token, with the newest minor: velo.fw.label matches velo.fw. (2.4) and velo.fw.label (2.5)', () => {
+    expect(withTokens('2.3').split('\n')).toEqual([
+      'tokens: velo.fw.label needs contract "2.5" or later, got "2.3"',
+      'tokens: velo.lh.tight needs contract "2.5" or later, got "2.3"',
+    ])
   })
 })
 

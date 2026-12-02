@@ -1073,10 +1073,16 @@ export function loadSkinPackage(dir, tokensDoc) {
   // A token newer than the declared minor (TOKEN_MINORS).
   if (contract !== null) {
     const declared = contractMinor(contract)
-    for (const path of tokens.keys())
-      for (const { prefix, minor } of TOKEN_MINORS)
-        if (path.startsWith(prefix) && declared < minor)
-          problems.push(`tokens: ${path} needs contract "2.${minor}" or later, got "${contract}"`)
+    for (const path of tokens.keys()) {
+      // Several prefixes may match one path (velo.fw. and velo.fw.label): the newest minor
+      // decides, so a package gets one refusal per token, with the minor it must declare.
+      const needed = Math.max(
+        0,
+        ...TOKEN_MINORS.filter(({ prefix }) => path.startsWith(prefix)).map(({ minor }) => minor),
+      )
+      if (declared < needed)
+        problems.push(`tokens: ${path} needs contract "2.${needed}" or later, got "${contract}"`)
+    }
   }
 
   // A reference cycle (velo.primary -> {velo.primary}, or through a golden

@@ -646,6 +646,9 @@ async function onSubmit(): Promise<void> {
   font-size: var(--velo-fs-18);
   letter-spacing: 0.36px;
   color: var(--velo-text-primary);
+  /* Clipped by overflow: hidden: keeps a line box taller than its glyphs (see .v-header__title),
+     not the heading token. */
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
