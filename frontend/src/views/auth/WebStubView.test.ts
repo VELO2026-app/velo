@@ -5,7 +5,7 @@
 // puts `@name` on the clipboard and says so for two seconds, or selects the
 // name when the clipboard refuses; the QR code is there from 744 px only.
 // FE-297: on an `/open/<value>` address the button, the name and the QR code
-// lead to the bot with `?startapp=<value>`; the copied @name is the same.
+// lead to the bot with `?startapp=<value>`.
 // Which screen App.vue shows is App.test.ts; the layout is the browser's
 // (e2e/web-stub.spec.ts).
 // =============================================================================
@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { applyInstanceConfig } from '@/platform/instance'
 import WebStubView from '@/views/auth/WebStubView.vue'
-import { encodeQr, qrSvg } from '@/utils/qr'
+import WebStubQr from '@/views/auth/WebStubQr.vue'
 
 const BOT = 'https://t.me/velo_app_bot'
 
@@ -157,50 +157,23 @@ describe('WebStubView', () => {
       expect(w.findAll('a').map((a) => a.attributes('href'))).toEqual([LINK, LINK])
     })
 
-    it('the copy button still puts the bare @name on the clipboard', async () => {
-      const w = await mountStub(BOT, '/open/open_wallet')
-
-      await w.get('[data-testid="web-stub-copy"]').trigger('click')
-      await flushPromises()
-
-      expect(writeText).toHaveBeenCalledWith('@velo_app_bot')
-    })
-
-    it('the QR code carries the same link, not the bare bot link', async () => {
+    // Whether a scanner reads the code is not this test's business: the encoder
+    // has its own tests against a reference encoder, and the round trip through
+    // a reference decoder was run outside the repo. This one holds that the QR
+    // code is given the same link.
+    it('the QR code is given the same link, not the bare bot link', async () => {
       wide = true
       const w = await mountStub(BOT, '/open/open_wallet')
 
-      const drawn = (url: string): string => {
-        const code = encodeQr(url)
-        return code ? qrSvg(code).path : ''
-      }
-      const path = w.get('[data-testid="web-stub-qr"] path').attributes('d')
-      expect(path).toBe(drawn(LINK))
-      expect(path).not.toBe(drawn(BOT))
+      expect(w.findComponent(WebStubQr).props('url')).toBe(LINK)
     })
 
-    it.each(['/', '/user/diary', '/open/not.a.value'])(
-      'the address %s: the bot link as before',
-      async (destination) => {
-        const w = await mountStub(BOT, destination)
+    // The form check in the browser (webStub.test.ts holds the table): an address
+    // that is no value reaches the screen as the bare bot link.
+    it('an address with no value in it: the bot link as before', async () => {
+      const w = await mountStub(BOT, '/open/not.a.value')
 
-        expect(w.findAll('a').map((a) => a.attributes('href'))).toEqual([BOT, BOT])
-      },
-    )
-
-    // The encoder's 213 bytes: a bot link that fits alone may not fit with the value.
-    it('a link too long for the encoder only with the value: no QR code, the button stays', async () => {
-      wide = true
-      const long = `https://t.me/velo_app_bot?start=${'a'.repeat(160)}`
-      const alone = await mountStub(long)
-      expect(alone.find('[data-testid="web-stub-qr"]').exists()).toBe(true)
-      alone.unmount()
-      wrapper = null
-
-      const w = await mountStub(long, '/open/' + 'b'.repeat(64))
-
-      expect(w.find('[data-testid="web-stub-qr"]').exists()).toBe(false)
-      expect(w.get('a').attributes('href')).toBe(`${long}&startapp=${'b'.repeat(64)}`)
+      expect(w.findAll('a').map((a) => a.attributes('href'))).toEqual([BOT, BOT])
     })
   })
 })

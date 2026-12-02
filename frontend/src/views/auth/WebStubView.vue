@@ -87,7 +87,7 @@ import { stubBotUrl } from './webStub'
 
 const props = defineProps<{
   /** Where a sign-in would land (loginDestination): an `/open/<value>` address is handed to the bot. */
-  destination?: string | null
+  destination: string | null
 }>()
 
 // The QR code and its encoder load only where the code is shown.
@@ -95,7 +95,7 @@ const WebStubQr = defineAsyncComponent(() => import('./WebStubQr.vue'))
 
 const instanceBotUrl = INSTANCE.telegramBotUrl
 /** The link of the button, the name and the QR code (FE-297). */
-const botUrl = computed(() => stubBotUrl(instanceBotUrl, props.destination ?? null))
+const botUrl = computed(() => stubBotUrl(instanceBotUrl, props.destination))
 const botName = telegramBotName(instanceBotUrl)
 const nameBreaks = botName ? botNameBreaks(botName) : []
 

@@ -322,8 +322,9 @@ describe('App entry gate (FE-39)', () => {
       expect(w.find('.route-stub').exists()).toBe(false)
     })
 
-    // FE-297: the address the visitor opened rides on to the bot, App.vue's
-    // loginDestination being the one source of the stub and of the link.
+    // FE-297: the address the visitor opened rides on to the bot. loginDestination
+    // (declared in composables/useAuth.ts) is the one source of both the choice
+    // of the stub and its link; App.vue hands it to WebStubView.
     it.each([
       ['/open/open_wallet', 'https://t.me/velo_app_bot?startapp=open_wallet'],
       ['/user/diary', 'https://t.me/velo_app_bot'],

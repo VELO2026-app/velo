@@ -31,7 +31,10 @@ import { isOptionEnabled } from '@/platform/instance'
 import { isOpenValue } from '@/router/deepLinks'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 
-/** The address of an e-mail's "Open" button: `/open/<one segment>`, as the router matches it. */
+/**
+ * The address of an e-mail's "Open" button: `/open/<one segment>`, as the router matches it
+ * (router/routes/public.ts, `/open/:value`: case-insensitive, a slash at the end allowed).
+ */
 const OPEN_ADDRESS = /^\/open\/([^/]+)\/?$/i
 
 /** Whether a path (query and hash allowed) is the web console's. */
@@ -65,7 +68,7 @@ export function showsWebStub(destination: string | null, notice: LoginNotice | n
  *   a startapp value (isOpenValue); null for any other address, a value that
  *   does not decode, and one with characters or a length Telegram does not carry
  */
-export function openLinkValue(destination: string | null): string | null {
+function openLinkValue(destination: string | null): string | null {
   const pathname = destination?.split(/[?#]/, 1)[0] ?? ''
   const segment = OPEN_ADDRESS.exec(pathname)?.[1]
   if (segment === undefined) return null

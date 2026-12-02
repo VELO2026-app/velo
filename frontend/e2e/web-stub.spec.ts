@@ -79,15 +79,6 @@ test('/open/<value>: the button, the name and the QR code lead to the bot with t
   await expect(page.getByTestId('web-stub-qr')).toBeVisible()
 })
 
-test('/open/<not a value>: the bot link as before', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/open/not.a.value')
-
-  await expect(
-    page.getByTestId('web-stub').getByRole('link', { name: 'Open in Telegram' }),
-  ).toHaveAttribute('href', `https://t.me/${BOT}`)
-})
-
 test('the web console keeps its sign-in', async ({ page }) => {
   await page.goto('/admin')
 

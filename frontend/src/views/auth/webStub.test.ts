@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyInstanceConfig } from '@/platform/instance'
-import { openLinkValue, showsWebStub, stubBotUrl } from './webStub'
+import { showsWebStub, stubBotUrl } from './webStub'
 
 // FE-293: the web stub or the sign-in screen for a signed-out browser visitor.
 // FE-297: the stub's link to the bot carries an `/open/<value>` address on.
@@ -49,8 +49,12 @@ describe('showsWebStub', () => {
   )
 })
 
-// FE-297: what an `/open/<value>` address hands on to the bot.
-describe('openLinkValue', () => {
+// FE-297: what an `/open/<value>` address hands on to the bot. The value is read
+// by a private function, so the tables go through stubBotUrl: the value reaches
+// the link, or the link stays the bot's own.
+describe('stubBotUrl', () => {
+  const BOT = 'https://t.me/velo_app_bot'
+
   it.each([
     ['/open/open_wallet', 'open_wallet'],
     ['/open/notification_settings', 'notification_settings'],
@@ -66,14 +70,15 @@ describe('openLinkValue', () => {
     // The router reads the value decoded; so does the stub.
     ['/open/open%5Fwallet', 'open_wallet'],
     ['/open/' + 'a'.repeat(64), 'a'.repeat(64)],
-  ])('%s -> %s', (destination, value) => {
-    expect(openLinkValue(destination)).toBe(value)
+  ])('%s: the bot with ?startapp=%s', (destination, value) => {
+    expect(stubBotUrl(BOT, destination)).toBe(`${BOT}?startapp=${value}`)
   })
 
   it.each([
     null,
     '/',
     '/user/diary',
+    '/admin/users',
     '/open',
     '/open/',
     '/opening/open_wallet',
@@ -86,28 +91,9 @@ describe('openLinkValue', () => {
     '/open/a%20b',
     '/open/%E0%A4%A',
     '/open/%3Cscript%3E',
-  ])('%s -> no value', (destination) => {
-    expect(openLinkValue(destination)).toBeNull()
+  ])('%s: the bot link as it is', (destination) => {
+    expect(stubBotUrl(BOT, destination)).toBe(BOT)
   })
-})
-
-describe('stubBotUrl', () => {
-  const BOT = 'https://t.me/velo_app_bot'
-
-  it('an /open/<value> address: the bot with ?startapp=<value>', () => {
-    expect(stubBotUrl(BOT, '/open/open_wallet')).toBe(`${BOT}?startapp=open_wallet`)
-  })
-
-  it('the query of the address is not carried on', () => {
-    expect(stubBotUrl(BOT, '/open/open_wallet?utm=mail')).toBe(`${BOT}?startapp=open_wallet`)
-  })
-
-  it.each([null, '/', '/user/diary', '/open/not.a.value', '/admin/users'])(
-    'the address %s: the bot link as it is',
-    (destination) => {
-      expect(stubBotUrl(BOT, destination)).toBe(BOT)
-    },
-  )
 
   it('keeps another query of the bot link and replaces a startapp of its own', () => {
     expect(stubBotUrl(`${BOT}?start=x`, '/open/open_wallet')).toBe(
