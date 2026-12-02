@@ -51,10 +51,14 @@ import { accountScopePlugin } from './platform/session'
 import { coladaOptions } from './composables/queries/setup'
 import { setBootLocale } from './locales'
 import { loadInstanceTexts } from './platform/texts'
+import { applyLayoutAttributes } from './platform/layout'
 
 // Initialize the Telegram SDK (best-effort) before mounting. Safe outside
 // Telegram: it detects the environment and no-ops on failure.
 initTelegramSdk()
+
+// FE-303: the skin's layout mode of each family of screens, on <html> for CSS (platform/layout.ts).
+applyLayoutAttributes()
 
 const app = createApp(App)
 

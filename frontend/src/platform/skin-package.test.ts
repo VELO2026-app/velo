@@ -289,6 +289,63 @@ describe("the brand record's supportMark (contract 2.2, FE-261)", () => {
   })
 })
 
+describe("the brand record's layouts (contract 2.6, FE-303)", () => {
+  const withLayouts = (layouts: unknown, contract = '2.6'): string =>
+    problemsOf(
+      writeSkinPackage({
+        manifest: `schema: 1\ncontract: "${contract}"\n`,
+        brand: { ...FIXTURE_BRAND, layouts },
+      }),
+    )
+
+  it('a family may take either built-in mode from contract 2.6 on', () => {
+    expect(withLayouts({ diary: 'goodo' })).toBe('')
+    expect(withLayouts({ diary: 'classic' })).toBe('')
+    expect(withLayouts({})).toBe('')
+  })
+
+  it('a 2.5 or older reader refuses the field as unknown, so the package must say 2.6', () => {
+    expect(withLayouts({ diary: 'goodo' }, '2.5')).toContain(
+      'layouts needs contract "2.6" or later, got "2.5"',
+    )
+    expect(withLayouts({ diary: 'goodo' }, '2.2')).toContain(
+      'layouts needs contract "2.6" or later, got "2.2"',
+    )
+  })
+
+  it('an unknown family or mode is refused with the known ones named', () => {
+    expect(withLayouts({ sessions: 'goodo' })).toContain(
+      '$extensions["velo-skin"].layouts.sessions: unknown screen family (known: diary)',
+    )
+    expect(withLayouts({ diary: 'modern' })).toContain(
+      '$extensions["velo-skin"].layouts.diary: "classic" or "goodo"',
+    )
+  })
+
+  it('a value that is no object is refused', () => {
+    for (const value of ['goodo', ['diary'], 7])
+      expect(withLayouts(value)).toContain(
+        '$extensions["velo-skin"].layouts: must be an object { <screen family>: <layout mode> }',
+      )
+  })
+
+  it('only the valid entries come back; absent is null and fine on every minor', () => {
+    const dir = writeSkinPackage({
+      manifest: 'schema: 1\ncontract: "2.6"\n',
+      brand: { ...FIXTURE_BRAND, layouts: { diary: 'goodo', sessions: 'goodo' } },
+    })
+    expect(loadSkinPackage(dir, GOLDEN).brand?.layouts).toEqual({ diary: 'goodo' })
+    for (const minor of ['2.0', '2.5', '2.6']) {
+      const old = loadSkinPackage(
+        writeSkinPackage({ manifest: `schema: 1\ncontract: "${minor}"\n` }),
+        GOLDEN,
+      )
+      expect(old.problems).toEqual([])
+      expect(old.brand?.layouts).toBeNull()
+    }
+  })
+})
+
 /** The problems of a package that declares `contract` and sets `tokens`: the contract-minor
  *  suites below (weights 2.4, then the 2.5 tokens) share it. */
 const problemsWithTokens = (contract: string, tokens: Record<string, unknown>): string =>
@@ -592,7 +649,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.5"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.6"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 
