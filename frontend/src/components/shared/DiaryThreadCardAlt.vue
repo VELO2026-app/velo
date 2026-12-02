@@ -5,7 +5,7 @@
   (Figma frame 4559:8519, components "Diary / ..." in the section
   4557:8328, file IV92js0q2cBHmHmDxB0zxM). DiaryTimeline picks this card when
   the skin's `layouts.diary` is `alt` (composables/useLayoutMode.ts); the
-  classic card stays as it is, so the gold layout does not move.
+  classic card stays as it is, so the classic layout does not move.
 
   What differs from the classic card:
     banner   -- an outlined line, no fill, any tone;
@@ -128,13 +128,12 @@
 
   <!-- ===================== UNKNOWN KIND (explicit fallback) ===================== -->
   <div v-else class="tg tg--fallback">
-    <p v-if="baseTitle" class="velo-type-caption tg__fallback-title">{{ baseTitle }}</p>
+    <p v-if="baseTitle" class="velo-type-caption">{{ baseTitle }}</p>
     <p v-if="preview" class="velo-type-caption">{{ preview }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { t } from '@/locales'
 import { computed } from 'vue'
 import { useDiaryCardModel } from '@/composables/useDiaryCardModel'
 import DiaryBubbleShape from '@/components/shared/DiaryBubbleShape.vue'
@@ -146,7 +145,7 @@ import {
   IconDiaryJournal,
   IconVerified,
 } from '@/components/icons'
-import type { DiaryEventKind, DiaryFeedItem } from '@/api/types'
+import type { DiaryFeedItem } from '@/api/types'
 
 const props = defineProps<{
   item: DiaryFeedItem
@@ -166,7 +165,6 @@ const {
   dayMonthLine,
   standardIcon,
   directionIcon,
-  bannerSubtitle,
   practiceTitle,
   masterName,
   masterAvatarUrl,
@@ -175,52 +173,16 @@ const {
   practiceDuration,
   outcomeStatus,
   outcomeLabel,
-  ratingLabel,
-  moodLabel,
-  editable,
+  threadForm: form,
+  bannerLine1,
+  bannerLine2,
+  bubblePreview,
+  outcomeAttended,
+  tapPayload,
 } = useDiaryCardModel(
   () => props.item,
   () => props.timezone,
 )
-
-// -- form resolution: explicit kind -> form, anything else is the inert fallback ------
-type ThreadForm = 'banner' | 'checkin' | 'feedback' | 'practice' | 'entry' | 'activity' | 'fallback'
-
-const FORM_BY_KIND: Record<DiaryEventKind, ThreadForm> = {
-  booking_confirmed: 'banner',
-  booking_cancelled_by_user: 'banner',
-  practice_rescheduled: 'banner',
-  practice_cancelled_by_master: 'banner',
-  checkin: 'checkin',
-  feedback: 'feedback',
-  practice_outcome: 'practice',
-  note: 'entry',
-  dream: 'entry',
-  external_activity: 'activity',
-  thread_started: 'fallback',
-}
-// The feed's kind is an open string at runtime: the lookup is typed open.
-const formByKind: Readonly<Partial<Record<string, ThreadForm>>> = FORM_BY_KIND
-const form = computed<ThreadForm>(() => formByKind[kind.value] ?? 'fallback')
-
-// -- banner copy: the same lines as the classic card ------------------------------------
-const bannerLine1 = computed(() =>
-  kind.value === 'booking_confirmed' ? t('diary.bannerConfirmedTitle') : baseTitle.value,
-)
-const bannerLine2 = computed(() => {
-  if (kind.value !== 'booking_confirmed') return bannerSubtitle.value
-  return masterName.value
-    ? t('diary.bannerConfirmedRef', { title: practiceTitle.value, master: masterName.value })
-    : t('diary.bannerConfirmedRefNoMaster', { title: practiceTitle.value })
-})
-
-// -- bubble copy: the comment preview; the mood / rating label only when there is none ----
-const bubblePreview = computed(() => {
-  if (preview.value) return preview.value
-  return form.value === 'checkin' ? moodLabel.value : ratingLabel.value
-})
-
-const outcomeAttended = computed(() => outcomeStatus.value === 'attended')
 
 // An activity of a dictionary type is titled by its label (i18n:display.externalActivity.*), set lowercase like the
 // other kind labels; a custom activity keeps the user's own name as typed.
@@ -230,7 +192,7 @@ const activityTypeKnown = computed(() => {
 })
 
 function onTap(): void {
-  emit('tap', { item: props.item, editable: editable.value })
+  emit('tap', tapPayload.value)
 }
 </script>
 

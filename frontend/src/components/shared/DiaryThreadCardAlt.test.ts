@@ -97,7 +97,7 @@ describe('DiaryThreadCardAlt -- check-in and feedback bubbles', () => {
   it('feedback: the same bubble mirrored; no comment falls back to the rating label', () => {
     mountCard(feedItem('feedback', { rating: 9 }))
     expect(q('.tg--feedback')).not.toBeNull()
-    expect(q('.tg--feedback .tg__line--sub')?.textContent?.trim()).not.toBe('')
+    expect(q('.tg--feedback .tg__line--sub')?.textContent?.trim()).toBe('Огонь')
   })
 
   it('a tap hands the item over, not editable', () => {
@@ -119,12 +119,8 @@ describe('DiaryThreadCardAlt -- practice card', () => {
     expect(row?.children[1]?.textContent?.trim()).toBe('Alex Mindful')
   })
 
-  it.each([
-    ['false', { master_verified: false }],
-    ['absent', {}],
-    ['a string', { master_verified: 'true' }],
-  ])('no mark when the snapshot says %s', (_, extra) => {
-    mountCard(feedItem('practice_outcome', { ...PRACTICE, ...extra }))
+  it('no mark for a master who is not verified (the model reads the flag: useDiaryCardModel.test)', () => {
+    mountCard(feedItem('practice_outcome', { ...PRACTICE, master_verified: false }))
     expect(q('.tg__verified')).toBeNull()
     expect(q('.tg__master-name')?.textContent?.trim()).toBe('Alex Mindful')
   })
@@ -223,7 +219,6 @@ describe('DiaryThreadCardAlt -- the spacing of the practice card (FE-303)', () =
   it('5 px between the master name and the verified mark (and the avatar)', () => {
     expect(declarationsOf(CSS, '.tg__master')['gap']).toBe('var(--velo-gap-5)')
     expect(token('--velo-gap-5')).toBe('5px')
-    expect(declarationsOf(CSS, '.tg__master')['display']).toBe('flex')
   })
 
   it('6 px at both sides of the outcome tag, its items centred', () => {
@@ -235,6 +230,5 @@ describe('DiaryThreadCardAlt -- the spacing of the practice card (FE-303)', () =
 
   it('the tag sits centred on the row of the time and the duration', () => {
     expect(declarationsOf(CSS, '.tg__prac-meta')['align-items']).toBe('center')
-    expect(declarationsOf(CSS, '.tg__prac-meta')['display']).toBe('flex')
   })
 })

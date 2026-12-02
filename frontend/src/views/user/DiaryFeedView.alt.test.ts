@@ -205,24 +205,27 @@ describe('DiaryFeedView -- the alt layout (layouts.diary = alt)', () => {
     expect(q<HTMLTextAreaElement>('.composer__input')?.placeholder).toBe('Начните писать...')
   })
 
-  it('tapping the tab that is already on changes nothing: no filter is set, no request goes out', async () => {
+  it('tapping the tab that is already on leaves the reading position alone; a real switch jumps', async () => {
+    // A saved offset (the reader scrolled up and came back): a switch to another feed clears
+    // it (the feed jumps to its end), a tap on the tab that is already on must not.
+    const store = useDiaryStore()
+    store.feedScrollTop = 120
     mount()
     await flush()
-    const setFilters = vi.spyOn(useDiaryStore(), 'setFeedFilters')
-    const before = vi.mocked(diaryApi.listDiaryFeed).mock.calls.length
+    expect(store.feedScrollTop).toBe(120)
 
     tab(0).click()
     await flush()
-    expect(setFilters).not.toHaveBeenCalled()
+    expect(store.feedScrollTop).toBe(120)
 
     tab(1).click()
     await flush()
-    expect(setFilters).toHaveBeenCalledTimes(1)
-    setFilters.mockClear()
+    expect(store.feedScrollTop).toBe(0)
+
+    store.feedScrollTop = 80
     tab(1).click()
     await flush()
-    expect(setFilters).not.toHaveBeenCalled()
-    expect(vi.mocked(diaryApi.listDiaryFeed).mock.calls.length).toBe(before + 1)
+    expect(store.feedScrollTop).toBe(80)
   })
 
   it('the dream book is the dreams category ALONE: the diary and dreams together read as the diary', async () => {

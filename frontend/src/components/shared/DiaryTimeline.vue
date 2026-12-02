@@ -182,13 +182,18 @@ const dayGroups = computed<DayGroup[]>(() => {
 }
 
 .timeline__date-label {
-  /* Strong date node (thread-events reference): big bold label, one line. */
   font-family: var(--font-body);
+  color: var(--velo-text-primary);
+  white-space: nowrap;
+}
+
+/* Strong date node (thread-events reference): big bold label, one line. Classic only: the alt
+   layout takes size, weight and line height from its role class (.velo-type-heading), which a
+   scoped rule on the label itself would outweigh (the role is a global class, one step lower). */
+.timeline:not(.timeline--alt) .timeline__date-label {
   font-size: var(--velo-fs-18);
   font-weight: var(--velo-fw-bold);
   line-height: 1;
-  color: var(--velo-text-primary);
-  white-space: nowrap;
 }
 
 /* Decor links on the thread: big = day separator (above & below the date),

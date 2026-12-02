@@ -1320,7 +1320,9 @@ html.is-keyboard-closing .diary-feed {
 
 /* The header switch: an outlined pill, the active half filled with the accent
    (Figma "Diary / Header"). VSegment's compact track, restyled from here:
-   no tint, the design's 4 px track padding, items in the Action small role. */
+   no tint, the design's 4 px track padding, items in the Action small role. VSegment takes
+   no class for its items, so the role's own properties (size, weight, line height) are set
+   here by hand with the same tokens the role class reads. */
 .diary-feed__switch {
   background: transparent;
   border-color: var(--velo-border);

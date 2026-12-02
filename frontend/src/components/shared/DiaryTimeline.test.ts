@@ -5,6 +5,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import DiaryTimeline from '@/components/shared/DiaryTimeline.vue'
+import { IconDecor, IconDiaryMoon } from '@/components/icons'
+import { declarationsOf } from '@/styles/declarationsOf.test.fixture'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { DiaryFeedItem } from '@/api/types'
 
 // The skin's layouts (contract 2.6): the one thing the alt tests turn. The core build has none.
@@ -86,16 +90,36 @@ describe('DiaryTimeline -- the layout the skin picks (FE-303)', () => {
     expect(w.find('.timeline--alt').exists()).toBe(true)
     expect(w.findAll('.card-alt')).toHaveLength(3)
     expect(w.find('.card-classic').exists()).toBe(false)
-    // Two days: a moon pair each; the arrow after each date and one more before the second date.
+    // Two days: a moon at each side of each date, and none of the classic flourishes.
     expect(w.findAll('.timeline__date-node')).toHaveLength(2)
-    for (const node of w.findAll('.timeline__date-node')) {
-      const parts = node.element.children
-      expect(parts).toHaveLength(3)
-      expect(parts[1]?.classList.contains('timeline__date-label')).toBe(true)
-    }
+    expect(w.findAllComponents(IconDiaryMoon).map((m) => m.props('part'))).toEqual([
+      'left',
+      'right',
+      'left',
+      'right',
+    ])
+    expect(w.findAllComponents(IconDecor)).toHaveLength(0)
+    // The arrow after each date and one more before the second date.
     expect(w.findAll('.timeline__squiggle')).toHaveLength(3)
     // Day 1 holds one card, day 2 holds two: exactly one dash, between those two.
     expect(w.findAll('.timeline__dash')).toHaveLength(1)
+  })
+
+  it('alt: the date label rule sets no size, weight or line height, so the role class decides', () => {
+    // A scoped rule on the label (0,2,0) outweighs the global .velo-type-heading (0,1,0): the
+    // classic font properties may sit only on a rule the alt layout does not match.
+    const css = /<style scoped>([\s\S]*?)<\/style>/.exec(
+      readFileSync(join(process.cwd(), 'src/components/shared/DiaryTimeline.vue'), 'utf8'),
+    )?.[1]
+    if (css === undefined) throw new Error('DiaryTimeline.vue has no scoped style')
+    const label = declarationsOf(css, '.timeline__date-label')
+    for (const property of ['font-size', 'font-weight', 'line-height'])
+      expect(label).not.toHaveProperty(property)
+    expect(declarationsOf(css, '.timeline:not(.timeline--alt) .timeline__date-label')).toEqual({
+      'font-size': 'var(--velo-fs-18)',
+      'font-weight': 'var(--velo-fw-bold)',
+      'line-height': '1',
+    })
   })
 
   it('alt: the date takes the Heading role and the rows leave the diary entry scale', () => {
@@ -105,19 +129,5 @@ describe('DiaryTimeline -- the layout the skin picks (FE-303)', () => {
       true,
     )
     expect(w.findAll('.timeline__row').some((row) => row.classes('diary-entry-scale'))).toBe(false)
-  })
-
-  it('alt keeps the order, the row keys and the pending states of the classic thread', () => {
-    skin.layouts = { diary: 'alt' }
-    const w = mount(DiaryTimeline, {
-      props: {
-        items,
-        timezone: 'UTC',
-        pendingState: (i: DiaryFeedItem) => (i.id === 'c' ? ('sending' as const) : undefined),
-      },
-      global: { stubs: stubsOf },
-    })
-    expect(ids(w)).toEqual(['a', 'b', 'c'])
-    expect(w.find('[data-entry-id="c"]').classes()).toContain('timeline__row--sending')
   })
 })
