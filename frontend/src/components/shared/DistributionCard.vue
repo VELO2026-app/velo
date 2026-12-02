@@ -27,19 +27,39 @@
       empty-text="<empty-state text>"
       :bars="[{ key: 'fire', label: '<category label>', count: 1, fill: 'var(--velo-peach-300)' }]"
     />
+
+  Layout (FE-304): `layout="classic"` (the default) is the card as every screen has
+  always drawn it. `layout="alt"` is the design of the Figma library card "Analytics /
+  Feedback Distribution": the role classes (.velo-type-*) for the
+  heading, the count and the rows, the grid gaps (.velo-block, .velo-items), the
+  design's card padding and a compact reveal pill. A screen asks for it when its
+  skin's layout is `alt` (FE-303); the markup is the same, only the look differs.
 -->
 <template>
-  <VCard class="distribution" role="region" :aria-labelledby="titleId">
+  <VCard
+    class="distribution"
+    :class="{ 'distribution--alt velo-block': alt }"
+    :padding="alt ? 'none' : true"
+    role="region"
+    :aria-labelledby="titleId"
+  >
     <div class="distribution__heading">
-      <h2 :id="titleId">{{ title }}</h2>
-      <span class="distribution__count">
-        <IconGroup :size="18" aria-hidden="true" /> {{ countLabel }}
+      <h2 :id="titleId" :class="{ 'velo-type-heading': alt }">{{ title }}</h2>
+      <span class="distribution__count" :class="{ 'velo-type-body': alt }">
+        <IconGroup :size="alt ? 16 : 18" aria-hidden="true" /> {{ countLabel }}
       </span>
     </div>
 
-    <p v-if="total === 0" class="distribution__empty">{{ emptyText }}</p>
+    <p v-if="total === 0" class="distribution__empty" :class="{ 'velo-type-body': alt }">
+      {{ emptyText }}
+    </p>
     <template v-else>
-      <div class="distribution__stack" role="list" :aria-label="title">
+      <div
+        class="distribution__stack"
+        :class="{ 'velo-type-caption': alt }"
+        role="list"
+        :aria-label="title"
+      >
         <div
           v-for="bar in visibleBars"
           :key="bar.key"
@@ -52,10 +72,15 @@
         </div>
       </div>
 
-      <div v-show="expanded" :id="detailsId" class="distribution__details">
+      <div
+        v-show="expanded"
+        :id="detailsId"
+        class="distribution__details"
+        :class="{ 'velo-items velo-items--column': alt }"
+      >
         <div v-for="bar in details" :key="bar.key">
-          <div class="distribution__label">
-            <component :is="bar.icon" v-if="bar.icon" :size="22" aria-hidden="true" />
+          <div class="distribution__label" :class="{ 'velo-type-body': alt }">
+            <component :is="bar.icon" v-if="bar.icon" :size="alt ? 18 : 22" aria-hidden="true" />
             <span>{{ bar.label }}</span>
             <span class="distribution__value"
               >({{ bar.count }}) {{ formatPercent(bar.percent) }}</span
@@ -114,9 +139,13 @@ const props = withDefaults(
     bars: ReadonlyArray<DistributionBar>
     emptyText: string
     initiallyExpanded?: boolean
+    /** The card's look: the classic one (every screen so far) or the alternative design. */
+    layout?: 'classic' | 'alt'
   }>(),
-  { initiallyExpanded: false },
+  { initiallyExpanded: false, layout: 'classic' },
 )
+
+const alt = computed(() => props.layout === 'alt')
 
 const expanded = ref(props.initiallyExpanded)
 const detailsId = useId()
@@ -138,6 +167,8 @@ const details = computed(() => [...props.bars].reverse().map((bar) => withPercen
 .distribution {
   display: flex;
   flex-direction: column;
+}
+.distribution:not(.distribution--alt) {
   gap: var(--space-3);
 }
 .distribution__heading,
@@ -153,16 +184,22 @@ const details = computed(() => [...props.bars].reverse().map((bar) => withPercen
 }
 .distribution h2 {
   margin: 0;
+}
+.distribution:not(.distribution--alt) h2 {
   font-size: var(--velo-fs-20);
 }
 .distribution__count {
   white-space: nowrap;
+}
+.distribution:not(.distribution--alt) .distribution__count {
   font-size: var(--velo-fs-14);
 }
 .distribution__stack {
   display: flex;
   gap: var(--velo-gap-3);
   height: 28px;
+}
+.distribution:not(.distribution--alt) .distribution__stack {
   font-size: var(--velo-fs-12);
 }
 .distribution__segment {
@@ -174,16 +211,20 @@ const details = computed(() => [...props.bars].reverse().map((bar) => withPercen
   display: grid;
   place-items: center;
   border-radius: var(--velo-radius-badge);
+}
+.distribution:not(.distribution--alt) .distribution__segment {
   font-size: var(--velo-fs-12);
 }
-.distribution__details {
+.distribution:not(.distribution--alt) .distribution__details {
   display: grid;
   gap: var(--space-3);
 }
 .distribution__label {
   margin-bottom: var(--space-1);
-  font-size: var(--velo-fs-18);
   flex-wrap: wrap;
+}
+.distribution:not(.distribution--alt) .distribution__label {
+  font-size: var(--velo-fs-18);
 }
 .distribution__label svg {
   flex-shrink: 0;
@@ -208,11 +249,47 @@ const details = computed(() => [...props.bars].reverse().map((bar) => withPercen
   margin: 0;
   color: var(--velo-text-secondary);
 }
-.distribution :deep(.v-show-more) {
+.distribution:not(.distribution--alt) :deep(.v-show-more) {
   min-height: 44px;
 }
 .distribution :deep(.v-show-more:focus-visible) {
   outline: 2px solid var(--velo-primary);
   outline-offset: 3px;
+}
+
+/* ===== Alt layout (FE-304): the design of the library card "Analytics / Feedback Distribution" =====
+   The card is a block of the grid (.velo-block: 15 px between its parts, the rows are
+   .velo-items), the texts are the role classes; here only what a class cannot say. */
+.distribution--alt {
+  padding: var(--velo-card-padding-y) var(--velo-inset-row);
+}
+.distribution.distribution--alt .distribution__heading,
+.distribution.distribution--alt .distribution__label,
+.distribution.distribution--alt .distribution__count {
+  gap: var(--velo-gap-5);
+}
+.distribution.distribution--alt .distribution__stack {
+  height: var(--space-5);
+}
+.distribution.distribution--alt .distribution__label {
+  margin-bottom: var(--velo-gap-5);
+}
+.distribution--alt .distribution__track {
+  height: var(--velo-size-10);
+}
+/* The reveal pill: the design's compact outline pill, the body role, a hairline border.
+   The tap target stays 44 px tall through the invisible layer (VSegmentTrack's recipe). */
+.distribution--alt :deep(.v-show-more) {
+  position: relative;
+  margin-top: 0;
+  padding: var(--space-1) var(--space-5);
+  border-width: var(--space-hairline);
+  font-size: var(--velo-fs-14);
+  line-height: var(--velo-lh-tight);
+}
+.distribution--alt :deep(.v-show-more)::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--velo-size-44)) / 2)) 0;
 }
 </style>

@@ -13,6 +13,7 @@
         "noPractices": "За вибраний період практик немає"
       },
       "morePractices": "ще {count} практика | ще {count} практики | ще {count} практик",
+      "reviewsLabel": "Відгук | Відгуки | Відгуків",
       "sections": {
         "attention": "Потребують уваги",
         "revenue": "Дохід за період",

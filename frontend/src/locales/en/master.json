@@ -13,6 +13,7 @@
         "noPractices": "No practices in the selected period"
       },
       "morePractices": "{count} more practice | {count} more practices",
+      "reviewsLabel": "Review | Reviews",
       "sections": {
         "attention": "Needs attention",
         "revenue": "Revenue for the period",

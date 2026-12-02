@@ -36,6 +36,16 @@ import type {
 
 vi.mock('@/api/masters')
 
+// The skin's `layouts` record (FE-303): empty by default (classic); the alt describe names
+// the `analytics` family. The rest of the virtual module stays the real one.
+const skin = vi.hoisted(() => ({ layouts: {} as Record<string, string> }))
+vi.mock('virtual:skin-brand', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  get SKIN_LAYOUTS() {
+    return skin.layouts
+  },
+}))
+
 const push = vi.fn()
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
@@ -87,6 +97,19 @@ function clickText(label: string): void {
   ).find((b) => b.textContent?.trim() === label)
   if (!el) throw new Error(`no control labelled ${label}`)
   el.click()
+}
+
+/** The mounted screen's root; reading it before `mount()` is a bug of the test. */
+function root(): HTMLElement {
+  if (!host) throw new Error('the screen is not mounted')
+  return host
+}
+
+/** The element of `selector` inside the mounted screen; its absence fails the test. */
+function elOf(selector: string, within: ParentNode = root()): HTMLElement {
+  const found = within.querySelector<HTMLElement>(selector)
+  if (!found) throw new Error(`no element for ${selector}`)
+  return found
 }
 
 const zones = (bad = 0, low = 0, neutral = 0, good = 0, fire = 0): ScoreZoneCounts => ({
@@ -166,6 +189,7 @@ function attentionReview(): MasterReviewItem {
 
 describe('AnalyticsView (master)', () => {
   beforeEach(() => {
+    skin.layouts = {}
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-20T12:00:00Z'))
     vi.mocked(mastersApi.getMasterAnalytics).mockReset().mockResolvedValue(analytics())
@@ -194,6 +218,29 @@ describe('AnalyticsView (master)', () => {
     // "N of M" on the heading line: 8 reviews out of 20 bookings, the server's percent.
     expect(text()).toContain('Процент фидбеков')
     expect(text()).toContain('40% · 8 из 20')
+  })
+
+  it('the classic layout keeps two numbers and the attention card with its message button (FE-304)', async () => {
+    vi.mocked(mastersApi.getMasterReviews).mockResolvedValue({
+      items: [attentionReview()],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    } as never)
+    mount()
+    await flush()
+
+    expect(Array.from(root().querySelectorAll('.v-stat')).map((c) => c.textContent)).toEqual([
+      '80%Check-in',
+      '40%Feedback',
+    ])
+    expect(root().querySelector('.attention-card')).toBeNull()
+    expect(root().querySelector('.distribution--alt')).toBeNull()
+    expect(root().querySelector('[aria-label="Написать сообщение"]')).not.toBeNull()
+    // The period slider is the full-width one.
+    expect(root().querySelector('.analytics__period')?.getAttribute('data-velo-variant')).toBe(
+      'tabs',
+    )
   })
 
   it('each card shows the numbers of its own practice in each block, "N из M"', async () => {
@@ -300,17 +347,17 @@ describe('AnalyticsView (master)', () => {
     mount()
     await flush()
 
-    host!.querySelector<HTMLElement>('.conducted-practice__detail')!.click()
+    elOf('.conducted-practice__detail').click()
     expect(push).not.toHaveBeenCalled()
 
-    host!.querySelector<HTMLElement>('.conducted-practice__summary')!.click()
+    elOf('.conducted-practice__summary').click()
     expect(push).toHaveBeenCalledWith({ name: 'master-practice-reviews', params: { id: 'p2' } })
   })
 
   it('Enter and Space on a practice summary open its analytics', async () => {
     mount()
     await flush()
-    const summary = cardOf('Медитация').querySelector<HTMLElement>('.conducted-practice__summary')!
+    const summary = elOf('.conducted-practice__summary', cardOf('Медитация'))
 
     summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     expect(push).toHaveBeenLastCalledWith({
@@ -358,12 +405,68 @@ describe('AnalyticsView (master)', () => {
       limit: 20,
       offset: 0,
     } as never)
-    Array.from(host!.querySelectorAll('button'))
-      .find((b) => b.textContent?.includes('Повторить'))!
-      .click()
+    clickText('Повторить')
     await flush()
 
     expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
     expect(text()).toContain('Анна')
+  })
+
+  describe('the alt layout (FE-304)', () => {
+    beforeEach(() => {
+      skin.layouts = { analytics: 'alt' }
+    })
+
+    it("puts the period's reviews count beside the two rates, named in the count's own plural form", async () => {
+      vi.mocked(mastersApi.getMasterAnalytics).mockResolvedValue(analytics({ feedbacks_count: 21 }))
+      mount()
+      await flush()
+
+      const cards = Array.from(root().querySelectorAll('.v-stat')).map((c) => c.textContent)
+      expect(cards).toEqual(['80%Check-in', '40%Feedback', '21Отзыв'])
+    })
+
+    it('the heading line of the distribution carries the pair only; the percent is the Feedback card', async () => {
+      mount()
+      await flush()
+
+      expect(text()).toContain('Процент фидбеков 8 из 20')
+      expect(text()).not.toContain('40% · 8 из 20')
+      // The card is asked for its alt look.
+      expect(root().querySelector('.distribution--alt')).not.toBeNull()
+    })
+
+    it('the period still names the week first and a tap on another asks for it', async () => {
+      mount()
+      await flush()
+      expect(vi.mocked(mastersApi.getMasterAnalytics)).toHaveBeenLastCalledWith('week')
+      // The period slider is the compact one at the end of the row.
+      expect(root().querySelector('.analytics__period')?.getAttribute('data-velo-variant')).toBe(
+        'toggle',
+      )
+
+      clickText('Месяц')
+      await flush()
+      expect(vi.mocked(mastersApi.getMasterAnalytics)).toHaveBeenLastCalledWith('month')
+    })
+
+    it("a tap on an attention card opens the reviewer's profile, and the card carries no message button", async () => {
+      vi.mocked(mastersApi.getMasterReviews).mockResolvedValue({
+        items: [attentionReview()],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      } as never)
+      mount()
+      await flush()
+
+      expect(root().querySelector('[aria-label="Написать сообщение"]')).toBeNull()
+      elOf('.attention-card').click()
+      expect(push).toHaveBeenCalledWith({
+        name: 'master-student-profile',
+        params: { id: 'u1' },
+        query: { name: 'Анна' },
+      })
+    })
   })
 })
