@@ -72,10 +72,13 @@
 - **do not pull in new icon packages** — a new icon = a new SVG component in the barrel (as in `Design_prototype/assets/icons/`).
 - schools (`tz-curator.md` §1.2/§1.4): `IconSchool` — the "Schools" tab (academic cap); `IconUsers` — students, `IconMeditation` — masters in the school row and hero.
 - `IconLock` — "Block" in the student profile menu (master zone); the owner's artwork (2026-09-30), monochrome `currentColor`.
+- FE-303, the alt layout of the diary (`design.rules.md`, «Раскладки, которые выбирает скин»): `IconDiaryMoon` (half-moon at a date, `part` left/right), `IconDiarySquiggle` (the curled link), `IconDiaryJournal` and `IconDiaryActivity` (card artwork: ink `currentColor`, lavender `--velo-blue-200`), `IconVerified` (verified-master mark: disc `--velo-glass-teal-30`, check `--velo-success`).
 
 ## Feature composites (`shared/`, `layout/`)
 
 Not part of the DS and not in the map: they are assembled from the components above (examples — `BookingCard`, `CalendarPracticeCard`, `DiarySearchResults`, `WeekStrip`, `VTabBar`). When building a new screen, look for a ready-made one here first, then in the DS map.
+
+`DiaryThreadCardAlt` (FE-303): the diary's thread card in the alt layout, chosen by `DiaryTimeline` when the skin's `layouts.diary` is `alt`; it shares the model (`useDiaryCardModel`) and the bubble silhouette (`DiaryBubbleShape`) with `DiaryThreadCard`, sizes are the design's px, text takes the `.velo-type-*` roles.
 
 Registered new ones (registry `tz-curator.md` §7.2):
 

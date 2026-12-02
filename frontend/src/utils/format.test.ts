@@ -9,6 +9,7 @@ import {
   formatDateShort,
   formatShortDate,
   formatTime,
+  formatDayMonth,
   formatParticipants,
   isFull,
   dayLabelOf,
@@ -321,6 +322,22 @@ describe('formatTime', () => {
     // UTC 07:00 -> Europe/Moscow is UTC+3 -> 10:00
     const result = formatTime('2026-02-28T07:00:00Z', 'Europe/Moscow')
     expect(result).toBe('10:00')
+  })
+})
+
+// -----------------------------------------------------------------------
+// formatDayMonth (FE-303: the alt activity card)
+// -----------------------------------------------------------------------
+describe('formatDayMonth', () => {
+  it('is the numeric day and month in the order of the locale', () => {
+    expect(formatDayMonth('2026-02-15T07:30:00Z', 'UTC', 'uk')).toBe('15.02')
+    expect(formatDayMonth('2026-02-15T07:30:00Z', 'UTC', 'en-US')).toBe('02/15')
+  })
+
+  it('reads the day in the given timezone, rolling it over midnight', () => {
+    // 22:00 UTC on the 14th is 01:00 on the 15th in Moscow (UTC+3).
+    expect(formatDayMonth('2026-02-14T22:00:00Z', 'Europe/Moscow', 'uk')).toBe('15.02')
+    expect(formatDayMonth('2026-02-14T22:00:00Z', 'UTC', 'uk')).toBe('14.02')
   })
 })
 

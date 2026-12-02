@@ -243,3 +243,87 @@ describe('useDiaryCardModel -- external_activity (FE-70 / BE-27)', () => {
     expect(m.dateLine.value).toBe('13:30')
   })
 })
+
+describe('useDiaryCardModel -- the alt card fields (FE-303)', () => {
+  it('masterVerified is the snapshot flag, true only for a literal true', () => {
+    const verified = (snapshot: Record<string, unknown>): boolean =>
+      model(item('practice_outcome', snapshot)).masterVerified.value
+    expect(verified({ master_verified: true })).toBe(true)
+    expect(verified({ master_verified: false })).toBe(false)
+    expect(verified({})).toBe(false)
+    // A truthy string is not the backend's boolean: it must not draw the mark.
+    expect(verified({ master_verified: 'true' })).toBe(false)
+  })
+
+  it('dayMonthLine reads occurred_at in the timezone, like dateLine does', () => {
+    const m = model(
+      item(
+        'external_activity',
+        { activity_type: 'meditation' },
+        { occurred_at: '2026-02-14T22:00:00Z' },
+      ),
+      'Europe/Moscow',
+    )
+    expect(m.dateLine.value).toBe('01:00')
+    expect(m.dayMonthLine.value).toBe('15.02')
+  })
+})
+
+describe('useDiaryCardModel -- what both thread cards share (FE-303)', () => {
+  it('threadForm resolves every kind explicitly; an unknown kind is the inert fallback', () => {
+    const formOf = (kind: string) => model(item(kind)).threadForm.value
+    expect(
+      [
+        'booking_confirmed',
+        'booking_cancelled_by_user',
+        'practice_rescheduled',
+        'practice_cancelled_by_master',
+      ].map(formOf),
+    ).toEqual(['banner', 'banner', 'banner', 'banner'])
+    expect(
+      ['checkin', 'feedback', 'practice_outcome', 'note', 'dream', 'external_activity'].map(formOf),
+    ).toEqual(['checkin', 'feedback', 'practice', 'entry', 'entry', 'activity'])
+    expect(formOf('thread_started')).toBe('fallback')
+    expect(formOf('something_new')).toBe('fallback')
+  })
+
+  it('a confirmed booking banner is the title line plus the bracketed reference; the master drops out cleanly', () => {
+    const withMaster = model(
+      item('booking_confirmed', { practice_title: 'Йога', master_name: 'Анна' }),
+    )
+    expect(withMaster.bannerLine1.value).toBe('Вы записались на')
+    expect(withMaster.bannerLine2.value).toBe('[Йога с Анна]')
+    const alone = model(item('booking_confirmed', { practice_title: 'Йога' }))
+    expect(alone.bannerLine2.value).toBe('[Йога]')
+  })
+
+  it('the other banner kinds keep their own title and subtitle', () => {
+    const m = model(item('booking_cancelled_by_user', { practice_title: 'Йога' }))
+    expect(m.bannerLine1.value).toBe('Вы отменили запись')
+    expect(m.bannerLine2.value).toBe('Йога')
+  })
+
+  it('a bubble shows the comment; with none, the label of the mood (check-in) or of the rating (feedback)', () => {
+    expect(model(item('checkin', { mood: 6, comment_preview: 'неделя' })).bubblePreview.value).toBe(
+      'неделя',
+    )
+    expect(model(item('checkin', { mood: 9 })).bubblePreview.value).toBe('Огонь')
+    expect(model(item('feedback', { rating: 1 })).bubblePreview.value).toBe('Плохо')
+  })
+
+  it('outcomeAttended is true for an attended practice and false for a miss', () => {
+    expect(
+      model(item('practice_outcome', { outcome_status: 'attended' })).outcomeAttended.value,
+    ).toBe(true)
+    expect(
+      model(item('practice_outcome', { outcome_status: 'no_show' })).outcomeAttended.value,
+    ).toBe(false)
+  })
+
+  it('the tap payload carries the item and whether it opens the entry screen', () => {
+    const note = item('note', { content_preview: 'x' })
+    expect(model(note).tapPayload.value).toEqual({ item: note, editable: true })
+    const checkin = item('checkin', { mood: 6 })
+    expect(model(checkin).tapPayload.value).toEqual({ item: checkin, editable: false })
+  })
+})
