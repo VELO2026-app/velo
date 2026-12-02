@@ -47,6 +47,13 @@ test('the keyboard copies the @name and the screen says so', async ({ page }) =>
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
 
+  // FE-306: the stub is on screen before the router's first navigation ends
+  // (`/` goes to /user/dashboard once that screen's chunk has loaded). When the
+  // navigation ends, the app blurs the focused element (useViewportGeometry:
+  // the keyboard closes on every navigation). A button focused before that
+  // loses focus, Enter goes to the page body, and the status stays empty.
+  // Wait for the navigation, then focus.
+  await expect(page).toHaveURL(/\/user\/dashboard$/)
   const copy = page.getByRole('button', { name: 'Copy the bot name' })
   await expect(copy).toBeVisible()
   await copy.focus()
