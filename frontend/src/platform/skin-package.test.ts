@@ -322,20 +322,25 @@ describe('weight tokens (contract 2.4, FE-278)', () => {
   })
 })
 
-describe('badge weight and text line height (contract 2.5, FE-298)', () => {
+describe('badge weight, text line height and item gap (contract 2.5, FE-298, FE-299)', () => {
   const withTokens = (contract: string): string =>
     problemsWithTokens(contract, {
-      velo: { fw: { label: { $value: 600 } }, lh: { tight: { $value: 1.111 } } },
+      velo: {
+        fw: { label: { $value: 600 } },
+        lh: { tight: { $value: 1.111 } },
+        gap: { '10': { $value: '10px' } },
+      },
     })
 
-  it('a 2.5 package sets velo.fw.label and velo.lh.tight', () => {
+  it('a 2.5 package sets velo.fw.label, velo.lh.tight and velo.gap.10', () => {
     expect(withTokens('2.5')).toBe('')
   })
 
-  it('a 2.4 package may not: a 2.4 reader refuses both as unknown, so the package must say 2.5', () => {
+  it('a 2.4 package may not: a 2.4 reader refuses all three as unknown, so the package must say 2.5', () => {
     expect(withTokens('2.4').split('\n')).toEqual([
       'tokens: velo.fw.label needs contract "2.5" or later, got "2.4"',
       'tokens: velo.lh.tight needs contract "2.5" or later, got "2.4"',
+      'tokens: velo.gap.10 needs contract "2.5" or later, got "2.4"',
     ])
   })
 
@@ -343,7 +348,16 @@ describe('badge weight and text line height (contract 2.5, FE-298)', () => {
     expect(withTokens('2.3').split('\n')).toEqual([
       'tokens: velo.fw.label needs contract "2.5" or later, got "2.3"',
       'tokens: velo.lh.tight needs contract "2.5" or later, got "2.3"',
+      'tokens: velo.gap.10 needs contract "2.5" or later, got "2.3"',
     ])
+  })
+
+  it('a 2.4 package keeps the older gap tokens: the velo.gap.10 rule matches that path only', () => {
+    // velo-brand v0.4.1 declares contract 2.4 and sets velo.gap.2, 3, 6, 11, 15 and 21.
+    const gaps = Object.fromEntries(
+      ['2', '3', '6', '11', '15', '21'].map((step) => [step, { $value: `${step}px` }]),
+    )
+    expect(problemsWithTokens('2.4', { velo: { gap: gaps } })).toBe('')
   })
 })
 

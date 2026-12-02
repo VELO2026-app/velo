@@ -88,7 +88,8 @@ export const SKIN_CONTRACT_MAJOR = 2
  *      2.2 (FE-261): ... and supportMark (one minor, two fields).
  *  2.3 (FE-273): the package may carry the mood icon set (assets/mood/).
  *  2.4 (FE-278): the package may set the weight tokens velo.fw.*.
- *  2.5 (FE-298): the package may set velo.fw.label and velo.lh.tight. */
+ *  2.5 (FE-298, FE-299): the package may set velo.fw.label, velo.lh.tight
+ *      and velo.gap.10. */
 export const SKIN_CONTRACT = '2.5'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
@@ -105,6 +106,7 @@ const TOKEN_MINORS = [
   { prefix: 'velo.fw.', minor: 4 }, // FE-278: weight tokens
   { prefix: 'velo.fw.label', minor: 5 }, // FE-298: badge and label weight
   { prefix: 'velo.lh.', minor: 5 }, // FE-298: line height of the text roles
+  { prefix: 'velo.gap.10', minor: 5 }, // FE-299: the item gap of the grid
 ]
 /** The custom property that holds the weight of headings, header titles and
  *  buttons (FE-278): the one place to choose medium or bold. */

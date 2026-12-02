@@ -173,6 +173,8 @@ Artifact `visual-out-<скин>` у job `visual — base vs head (<скин>)` (
 
 Локально (из `frontend/`): `node scripts/apply-skin.mjs <пакет> && pnpm build` (с FE-234 CI собирает обе стороны с настоящим пакетом скина — `velo-brand` и `goodo-brand`, по job на скин: вместо `make-test-skin.mjs` — `node scripts/apply-skin.mjs <пакет>`), затем `sh e2e/visual/run.sh <dist-базы> dist`. Базу собрать из `test` отдельным worktree. `VISUAL_STRICT=1` — выходной код 1 при любом отличии (в CI так по умолчанию, без метки `visual-change`).
 
+В проект `visual` входит и `e2e/visual/work-area.spec.ts` (FE-299): замер рабочей области Goodo, 336 px при экране 402 px (поле контейнера `--velo-rail-pad-x`, у Goodo 33 px из пакета). Тест читает `VISUAL_SKIN` (в CI его задаёт ячейка скина) и без `VISUAL_SKIN=goodo-brand` пропускается: ядро и gold держат рельс 24 px. Он идёт и на base, и на head.
+
 ### Если job упал не на отчёте
 
 Падение со строкой `api: ... net::ERR_FAILED` значит, что приложение запросило то, чего нет в записи: HAR устарел. Перезаписать.
