@@ -369,6 +369,7 @@
       "masterOnlyNote": "Only a master granted this right by the administrator can create schools."
     },
     "masterDashboard": {
+      "title": "Master home",
       "notifications": "Notifications",
       "statPractices": "Practices",
       "statMembers": "Participants",
