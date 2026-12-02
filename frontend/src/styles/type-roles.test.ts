@@ -20,6 +20,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { declarationsOf } from './cssRule'
 
 const globalCss = readFileSync(resolve(process.cwd(), 'src/styles/global.css'), 'utf8')
 const variablesCss = readFileSync(resolve(process.cwd(), 'src/styles/variables.css'), 'utf8')
@@ -27,23 +28,6 @@ const vBadge = readFileSync(
   resolve(process.cwd(), '../packages/velo-ui/src/components/VBadge/VBadge.vue'),
   'utf8',
 )
-
-/** The declarations of one rule `selector { ... }` of a stylesheet, as a map. */
-function declarationsOf(css: string, selector: string): Record<string, string> {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css)
-  expect(match, `${selector} is not a rule of the stylesheet`).not.toBeNull()
-  const out: Record<string, string> = {}
-  // Comments go first: one may hold a colon or a semicolon of its own.
-  const body = (match?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '')
-  for (const line of body.split(';')) {
-    const at = line.indexOf(':')
-    if (at < 0) continue
-    const name = line.slice(0, at).trim()
-    if (name) out[name] = line.slice(at + 1).trim()
-  }
-  return out
-}
 
 const HEADING = 'var(--velo-fw-heading)'
 const LABEL = 'var(--velo-fw-label)'

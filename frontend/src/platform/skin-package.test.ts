@@ -315,12 +315,18 @@ describe('weight tokens (contract 2.4, FE-278)', () => {
   })
 })
 
-describe('badge weight and text line height (contract 2.5, FE-298)', () => {
+describe('badge weight, text line height and item gap (contract 2.5, FE-298, FE-299)', () => {
   const withTokens = (contract: string): string =>
     problemsOf(
       writeSkinPackage({
         manifest: `schema: 1\ncontract: "${contract}"\n`,
-        tokens: { velo: { fw: { label: { $value: 600 } }, lh: { tight: { $value: 1.111 } } } },
+        tokens: {
+          velo: {
+            fw: { label: { $value: 600 } },
+            lh: { tight: { $value: 1.111 } },
+            gap: { '10': { $value: '10px' } },
+          },
+        },
         brand: {
           displayName: 'X',
           shortName: 'X',
@@ -330,14 +336,15 @@ describe('badge weight and text line height (contract 2.5, FE-298)', () => {
       }),
     )
 
-  it('a 2.5 package sets velo.fw.label and velo.lh.tight', () => {
+  it('a 2.5 package sets velo.fw.label, velo.lh.tight and velo.gap.10', () => {
     expect(withTokens('2.5')).toBe('')
   })
 
-  it('a 2.4 package may not: a 2.4 reader refuses both as unknown, so the package must say 2.5', () => {
+  it('a 2.4 package may not: a 2.4 reader refuses all three as unknown, so the package must say 2.5', () => {
     const problems = withTokens('2.4')
     expect(problems).toContain('tokens: velo.fw.label needs contract "2.5" or later, got "2.4"')
     expect(problems).toContain('tokens: velo.lh.tight needs contract "2.5" or later, got "2.4"')
+    expect(problems).toContain('tokens: velo.gap.10 needs contract "2.5" or later, got "2.4"')
   })
 
   it('a 2.4 package keeps velo.fw.medium: the label rule does not widen the weight rule', () => {

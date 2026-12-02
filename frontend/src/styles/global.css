@@ -688,6 +688,56 @@ html.is-keyboard-open .mobile-layout__main--fog {
   line-height: var(--velo-lh-tight);
 }
 
+/* === Grid of the Goodo design (DS canon, FE-299) ===
+   Figma frame "Goodo, spacing and working area". Three rules, three gaps, all tokens:
+     blocks of a screen       25 px   --velo-gap-25   .velo-stack
+     block title -> content   15 px   --velo-gap-15   .velo-block
+     items of a block         10 px   --velo-gap-10   .velo-items
+   The working area is 336 px on a 402 px screen: the frame is capped at
+   --velo-screen-width and the content takes --velo-screen-padding (33 px) on
+   each side. The gaps go inside it, never padding on the blocks themselves.
+   Neighbouring items without a title are one block (.velo-items); a lone button
+   is a block of its own, so it is a direct child of .velo-stack. When the row
+   runs out of room it wraps (.velo-items) or the items narrow
+   (.velo-items--fill). Locked by styles/layout-grid.test.ts.
+     <div class="velo-stack">
+       <section class="velo-block">
+         <h2 class="velo-type-heading">Title</h2>
+         <div class="velo-items velo-items--fill"> item  item </div>
+       </section>
+       <button>Alone, a block of its own</button>
+     </div> */
+.velo-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--velo-gap-25);
+}
+
+.velo-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--velo-gap-15);
+}
+
+.velo-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--velo-gap-10);
+}
+
+/* Items of equal width that narrow before the row wraps (the two 163 px items
+   of the design example). */
+.velo-items--fill > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Items one under another (a list of rows, a column of buttons). */
+.velo-items--column {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
 /* === Faux-bold (DS canon) ===
    Some titles fake extra weight on the regular face with a hair stroke
    (designer's choice, before the golden skin had Medium and Bold faces).

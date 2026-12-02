@@ -17,6 +17,10 @@
 
 Размер, вес и межстрочный интервал текста берутся классом роли `.velo-type-<роль>` из `src/styles/global.css` (десять ролей макета «Типографика Goodo»: title, heading, card-title, button-submit, button, action-small, badge, label, body, caption), а не пишутся руками. Таблица «роль → токены» и округление кеглей 17→18, 15→14 — в комментарии над классами; тест `src/styles/type-roles.test.ts` держит её. Скин меняет вид ролей тремя токенами: `--velo-fw-heading`, `--velo-fw-label`, `--velo-lh-tight`.
 
+### Сетка Goodo
+
+Рабочая область — 336 px на экране 402 px (рамка минус `--velo-screen-padding` с двух сторон). Отступы между блоками экрана, от заголовка блока до содержимого и между элементами блока — классы `.velo-stack` (25 px), `.velo-block` (15 px) и `.velo-items` (10 px, ряд переносится; `--fill` сужает равные элементы, `--column` ставит их в колонку) из `src/styles/global.css`, а не отступы руками. Соседние элементы без заголовков — один блок, кнопка может быть отдельным блоком. Тест `src/styles/layout-grid.test.ts` держит классы, три значения и ширину 336.
+
 ## 3. Только компоненты из карты
 
 - Компоненты — из [component-map.md](./component-map.md), импорт через барелы `@/components/ui` и `@/components/icons`.
