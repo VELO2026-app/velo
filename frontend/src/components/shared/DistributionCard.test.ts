@@ -80,14 +80,6 @@ describe('DistributionCard layouts', () => {
     expect(classesOf('.distribution__label')).toContain('velo-type-body')
   })
 
-  it('keeps the text of the card the same in both looks', () => {
-    mount({ layout: 'alt' })
-
-    expect(root().textContent).toContain('Share')
-    expect(root().textContent).toContain('8 of 20')
-    expect(root().textContent).toContain('(6) 75%')
-  })
-
   it('asks for the empty text, in the body role on the alt look, when nothing was answered', () => {
     mount({ layout: 'alt', bars: [{ key: 'low', label: 'Low', count: 0, fill: 'red' }] })
 

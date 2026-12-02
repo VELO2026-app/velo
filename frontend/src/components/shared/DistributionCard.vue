@@ -111,6 +111,7 @@ import { VCard } from '@/components/ui'
 import { IconGroup } from '@/components/icons'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import { formatPercent } from '@/utils/format'
+import type { LayoutMode } from '@/platform/layout'
 
 // tz-i18n 2.2b: the expand pill via common.hide/distribution.breakdown
 // (title/countLabel/emptyText are caller props).
@@ -140,7 +141,7 @@ const props = withDefaults(
     emptyText: string
     initiallyExpanded?: boolean
     /** The card's look: the classic one (every screen so far) or the alternative design. */
-    layout?: 'classic' | 'alt'
+    layout?: LayoutMode
   }>(),
   { initiallyExpanded: false, layout: 'classic' },
 )

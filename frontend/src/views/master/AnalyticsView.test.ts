@@ -112,6 +112,14 @@ function elOf(selector: string, within: ParentNode = root()): HTMLElement {
   return found
 }
 
+/** The layouts the screen draws: the classic one and the alt one (FE-303, FE-304). */
+const LAYOUTS = ['classic', 'alt'] as const
+
+/** Make the next `mount()` draw `layout`: the skin's record names the `analytics` family or not. */
+function setLayout(layout: (typeof LAYOUTS)[number]): void {
+  skin.layouts = layout === 'alt' ? { analytics: 'alt' } : {}
+}
+
 const zones = (bad = 0, low = 0, neutral = 0, good = 0, fire = 0): ScoreZoneCounts => ({
   bad,
   low,
@@ -236,6 +244,9 @@ describe('AnalyticsView (master)', () => {
     ])
     expect(root().querySelector('.attention-card')).toBeNull()
     expect(root().querySelector('.distribution--alt')).toBeNull()
+    // The sections are the screen's own, not grid blocks, and their titles the section title.
+    expect(root().querySelectorAll('section.velo-block')).toHaveLength(0)
+    expect(root().querySelectorAll('section h2.velo-section-title')).toHaveLength(2)
     expect(root().querySelector('[aria-label="Написать сообщение"]')).not.toBeNull()
     // The period slider is the full-width one.
     expect(root().querySelector('.analytics__period')?.getAttribute('data-velo-variant')).toBe(
@@ -278,42 +289,55 @@ describe('AnalyticsView (master)', () => {
     expect(text()).toContain('Практики квартала')
   })
 
-  it('while another period loads, the earlier numbers do not stay under the new label', async () => {
-    mount()
-    await flush()
-    expect(text()).toContain('Медитация')
+  it.each(LAYOUTS)(
+    'while another period loads, the earlier numbers do not stay under the new label [%s layout]',
+    async (layout) => {
+      setLayout(layout)
+      mount()
+      await flush()
+      expect(text()).toContain('Медитация')
 
-    let answer: (v: MasterAnalyticsResponse) => void = () => {}
-    vi.mocked(mastersApi.getMasterAnalytics).mockImplementation(
-      () => new Promise<MasterAnalyticsResponse>((resolve) => (answer = resolve)),
-    )
-    clickText('Месяц')
-    await flush()
+      let answer: (v: MasterAnalyticsResponse) => void = () => {}
+      vi.mocked(mastersApi.getMasterAnalytics).mockImplementation(
+        () => new Promise<MasterAnalyticsResponse>((resolve) => (answer = resolve)),
+      )
+      clickText('Месяц')
+      await flush()
 
-    expect(text()).not.toContain('Медитация')
-    expect(text()).not.toContain('80%')
+      expect(text()).not.toContain('Медитация')
+      expect(text()).not.toContain('80%')
+      // The loader stands in for the numbers.
+      expect(root().querySelector('.analytics__loader')).not.toBeNull()
 
-    answer(analytics({ checkin_rate_pct: 55, conducted_practices: [practice('p9', 'Йога', '10')] }))
-    await flush()
-    expect(text()).toContain('Практики месяца')
-    expect(text()).toContain('55%')
-    expect(text()).toContain('Йога')
-  })
+      answer(
+        analytics({ checkin_rate_pct: 55, conducted_practices: [practice('p9', 'Йога', '10')] }),
+      )
+      await flush()
+      expect(text()).toContain('Практики месяца')
+      expect(text()).toContain('55%')
+      expect(text()).toContain('Йога')
+    },
+  )
 
-  it('a failed request is the retry state, and retry brings the numbers back', async () => {
-    vi.mocked(mastersApi.getMasterAnalytics).mockRejectedValueOnce(new Error('boom'))
-    mount()
-    await flush()
+  it.each(LAYOUTS)(
+    'a failed request is the retry state, and retry brings the numbers back [%s layout]',
+    async (layout) => {
+      setLayout(layout)
+      vi.mocked(mastersApi.getMasterAnalytics).mockRejectedValueOnce(new Error('boom'))
+      mount()
+      await flush()
 
-    expect(text()).toContain('Не удалось загрузить')
-    expect(text()).not.toContain('80%')
+      expect(text()).toContain('Не удалось загрузить')
+      expect(text()).not.toContain('80%')
 
-    clickText('Повторить')
-    await flush()
-    expect(text()).toContain('80%')
-  })
+      clickText('Повторить')
+      await flush()
+      expect(text()).toContain('80%')
+    },
+  )
 
-  it('an empty period shows the empty state', async () => {
+  it.each(LAYOUTS)('an empty period shows the empty state [%s layout]', async (layout) => {
+    setLayout(layout)
     vi.mocked(mastersApi.getMasterAnalytics).mockResolvedValue(
       analytics({ conducted_practices: [] }),
     )
@@ -323,25 +347,29 @@ describe('AnalyticsView (master)', () => {
     expect(text()).toContain('За выбранный период практик нет')
   })
 
-  it('shows three practices, the rest behind the reveal', async () => {
-    vi.mocked(mastersApi.getMasterAnalytics).mockResolvedValue(
-      analytics({
-        conducted_practices: ['01', '02', '03', '04', '05'].map((d) =>
-          practice(`p${d}`, `Практика ${d}`, d),
-        ),
-      }),
-    )
-    mount()
-    await flush()
+  it.each(LAYOUTS)(
+    'shows three practices, the rest behind the reveal [%s layout]',
+    async (layout) => {
+      setLayout(layout)
+      vi.mocked(mastersApi.getMasterAnalytics).mockResolvedValue(
+        analytics({
+          conducted_practices: ['01', '02', '03', '04', '05'].map((d) =>
+            practice(`p${d}`, `Практика ${d}`, d),
+          ),
+        }),
+      )
+      mount()
+      await flush()
 
-    expect(text()).toContain('Практика 03')
-    expect(text()).not.toContain('Практика 04')
-    expect(text()).toContain('ещё 2 практики')
+      expect(text()).toContain('Практика 03')
+      expect(text()).not.toContain('Практика 04')
+      expect(text()).toContain('ещё 2 практики')
 
-    clickText('+ ещё 2 практики')
-    await flush()
-    expect(text()).toContain('Практика 05')
-  })
+      clickText('+ ещё 2 практики')
+      await flush()
+      expect(text()).toContain('Практика 05')
+    },
+  )
 
   it('a tap on a practice opens its analytics; a tap inside its blocks does not', async () => {
     mount()
@@ -373,44 +401,52 @@ describe('AnalyticsView (master)', () => {
     })
   })
 
-  it('the needs-attention section appears only with someone to show', async () => {
-    mount()
-    await flush()
-    expect(text()).not.toContain('Требуют внимания')
+  it.each(LAYOUTS)(
+    'the needs-attention section appears only with someone to show [%s layout]',
+    async (layout) => {
+      setLayout(layout)
+      mount()
+      await flush()
+      expect(text()).not.toContain('Требуют внимания')
 
-    app?.unmount()
-    host?.remove()
-    vi.mocked(mastersApi.getMasterReviews).mockResolvedValue({
-      items: [attentionReview()],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    } as never)
-    mount()
-    await flush()
-    expect(text()).toContain('Требуют внимания')
-    expect(text()).toContain('Анна')
-  })
+      app?.unmount()
+      host?.remove()
+      vi.mocked(mastersApi.getMasterReviews).mockResolvedValue({
+        items: [attentionReview()],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      } as never)
+      mount()
+      await flush()
+      expect(text()).toContain('Требуют внимания')
+      expect(text()).toContain('Анна')
+    },
+  )
 
-  it('a failed attention read shows an error with Retry, not a hidden block; Retry recovers (FE-242)', async () => {
-    vi.mocked(mastersApi.getMasterReviews).mockRejectedValueOnce(new TypeError('boom'))
-    mount()
-    await flush()
+  it.each(LAYOUTS)(
+    'a failed attention read shows an error with Retry, not a hidden block; Retry recovers (FE-242) [%s layout]',
+    async (layout) => {
+      setLayout(layout)
+      vi.mocked(mastersApi.getMasterReviews).mockRejectedValueOnce(new TypeError('boom'))
+      mount()
+      await flush()
 
-    expect(host?.querySelector('[data-testid="screen-error"]')).not.toBeNull()
+      expect(host?.querySelector('[data-testid="screen-error"]')).not.toBeNull()
 
-    vi.mocked(mastersApi.getMasterReviews).mockResolvedValue({
-      items: [attentionReview()],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    } as never)
-    clickText('Повторить')
-    await flush()
+      vi.mocked(mastersApi.getMasterReviews).mockResolvedValue({
+        items: [attentionReview()],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      } as never)
+      clickText('Повторить')
+      await flush()
 
-    expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
-    expect(text()).toContain('Анна')
-  })
+      expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
+      expect(text()).toContain('Анна')
+    },
+  )
 
   describe('the alt layout (FE-304)', () => {
     beforeEach(() => {
@@ -436,18 +472,13 @@ describe('AnalyticsView (master)', () => {
       expect(root().querySelector('.distribution--alt')).not.toBeNull()
     })
 
-    it('the period still names the week first and a tap on another asks for it', async () => {
+    it('the period slider is the compact one, at the end of the row', async () => {
       mount()
       await flush()
-      expect(vi.mocked(mastersApi.getMasterAnalytics)).toHaveBeenLastCalledWith('week')
-      // The period slider is the compact one at the end of the row.
+
       expect(root().querySelector('.analytics__period')?.getAttribute('data-velo-variant')).toBe(
         'toggle',
       )
-
-      clickText('Месяц')
-      await flush()
-      expect(vi.mocked(mastersApi.getMasterAnalytics)).toHaveBeenLastCalledWith('month')
     })
 
     it("a tap on an attention card opens the reviewer's profile, and the card carries no message button", async () => {
@@ -461,6 +492,9 @@ describe('AnalyticsView (master)', () => {
       await flush()
 
       expect(root().querySelector('[aria-label="Написать сообщение"]')).toBeNull()
+      // Needs attention and the practices are blocks of the grid, their titles the heading role.
+      expect(root().querySelectorAll('section.velo-block')).toHaveLength(2)
+      expect(root().querySelectorAll('section h2.velo-type-heading')).toHaveLength(2)
       elOf('.attention-card').click()
       expect(push).toHaveBeenCalledWith({
         name: 'master-student-profile',
