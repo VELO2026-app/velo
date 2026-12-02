@@ -542,7 +542,9 @@
      golden skin sets its own (Medium 500, Bold 700 -- FE-278). */
   --velo-fw-medium: 600; /* headings, buttons, titles */
   --velo-fw-heading: var(--velo-fw-medium); /* headings, buttons: medium or bold here */
+  --velo-fw-label: 400; /* badge and label weight (core 400, Goodo 600) */
   --velo-fw-bold: 700; /* strong accents */
+  --velo-lh-tight: 1.3; /* headings, text roles (core 1.3, Goodo 1.111) */
   /* Component-size ramp — values reused across >=2 distinct components (avatars,
      icon circles, round + field controls). Value-named because each is cross-ROLE
      (e.g. 46 = avatar AND icon AND control), so a semantic name would mislead. */
@@ -769,6 +771,10 @@
    *                    (FE-278): the emphasis steps (core 600/700) and the one
    *                    weight of headings and buttons (heading, = medium); a
    *                    skin maps them to the real faces it ships.
+   *                    weight of badges and labels --velo-fw-label <-> velo.fw.label
+   *                    and the line height of headings and the text roles
+   *                    --velo-lh-tight <-> velo.lh.tight (FE-298, contract 2.5):
+   *                    the core keeps today's look (400 / 1.3), a skin sets its own.
    *   radius           --velo-radius-* <-> velo.radius.*
    *   depth            --velo-shadow-glow(-sm)/glass/toast/switch/field-*,
    *                    --velo-write-shadow-*, --velo-effect-focus-glass

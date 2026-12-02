@@ -315,6 +315,48 @@ describe('weight tokens (contract 2.4, FE-278)', () => {
   })
 })
 
+describe('badge weight and text line height (contract 2.5, FE-298)', () => {
+  const withTokens = (contract: string): string =>
+    problemsOf(
+      writeSkinPackage({
+        manifest: `schema: 1\ncontract: "${contract}"\n`,
+        tokens: { velo: { fw: { label: { $value: 600 } }, lh: { tight: { $value: 1.111 } } } },
+        brand: {
+          displayName: 'X',
+          shortName: 'X',
+          themeColor: '#334d6e',
+          backgroundColor: '#ffffff',
+        },
+      }),
+    )
+
+  it('a 2.5 package sets velo.fw.label and velo.lh.tight', () => {
+    expect(withTokens('2.5')).toBe('')
+  })
+
+  it('a 2.4 package may not: a 2.4 reader refuses both as unknown, so the package must say 2.5', () => {
+    const problems = withTokens('2.4')
+    expect(problems).toContain('tokens: velo.fw.label needs contract "2.5" or later, got "2.4"')
+    expect(problems).toContain('tokens: velo.lh.tight needs contract "2.5" or later, got "2.4"')
+  })
+
+  it('a 2.4 package keeps velo.fw.medium: the label rule does not widen the weight rule', () => {
+    const weights = problemsOf(
+      writeSkinPackage({
+        manifest: 'schema: 1\ncontract: "2.4"\n',
+        tokens: { velo: { fw: { medium: { $value: 500 } } } },
+        brand: {
+          displayName: 'X',
+          shortName: 'X',
+          themeColor: '#334d6e',
+          backgroundColor: '#ffffff',
+        },
+      }),
+    )
+    expect(weights).toBe('')
+  })
+})
+
 describe('the weight of headings and buttons (FE-278)', () => {
   const headingWeightOf = (weights: Record<string, unknown>): number | null =>
     loadSkinPackage(
@@ -546,7 +588,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.4"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.5"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 

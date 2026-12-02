@@ -47,6 +47,8 @@ withDefaults(
   gap: var(--space-1);
   padding: var(--space-1) var(--velo-gap-11);
   font-size: var(--velo-fs-14);
+  /* The badge role's weight (FE-298): 400 in the core, a skin may raise it. */
+  font-weight: var(--velo-fw-label);
   border-radius: var(--velo-radius-badge);
   white-space: nowrap;
 }
