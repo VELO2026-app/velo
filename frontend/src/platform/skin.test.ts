@@ -58,8 +58,16 @@ describe('readSkin (tz-whitelabel §3)', () => {
       supportEmail: null,
       supportMark: 'logo',
       moodIcons: null,
+      layouts: {},
       headingWeight: 600,
     })
+  })
+
+  it("a brand record's layouts are read; absent means every family draws classic (contract 2.6)", () => {
+    const brand = { ...FIXTURE_BRAND, layouts: { diary: 'alt' } }
+    const dir = withPackage({ manifest: 'schema: 1\ncontract: "2.6"\n', brand })
+    expect(readSkin(dir)?.layouts).toEqual({ diary: 'alt' })
+    expect(readSkin(withPackage({}))?.layouts).toEqual({})
   })
 
   it("a brand record's supportMark is read; absent means the logo set (contract 2.2)", () => {

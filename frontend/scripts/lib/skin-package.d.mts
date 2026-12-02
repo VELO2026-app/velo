@@ -23,9 +23,17 @@ export interface SkinBrand {
   /** Contract 2.2: what the support conversation's mark shows; null = the
    *  record has none (the reader's default is the logo set). */
   supportMark: SupportMark | null
+  /** Contract 2.6: the layout mode of each family of screens the record names;
+   *  null = the record has none (every family reads as `classic`). */
+  layouts: Partial<Record<LayoutFamily, LayoutMode>> | null
 }
 
 export type SupportMark = 'logo' | 'icon'
+
+/** Families of screens whose layout a skin may choose (contract 2.6, FE-303). */
+export type LayoutFamily = 'diary' | 'analytics' | 'checkin'
+/** The built-in layout modes: `classic` is the layout before the field existed. */
+export type LayoutMode = 'classic' | 'alt'
 
 export interface SkinContrastException {
   /** Token path of the text, e.g. `velo.text.secondary`. */
@@ -70,6 +78,8 @@ export const CORE_THEME_COLOR: string
 export const MANIFEST: string
 export const BRAND_EXTENSION: string
 export const SUPPORT_MARKS: SupportMark[]
+export const LAYOUT_FAMILIES: LayoutFamily[]
+export const LAYOUT_MODES: LayoutMode[]
 export const MANDATORY_ASSETS: string[]
 export const LOGO_ASSETS: string[]
 export const SKIN_ASSETS: string[]

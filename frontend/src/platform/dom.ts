@@ -87,6 +87,11 @@ export function setRootLang(lang: string): void {
   document.documentElement.lang = lang
 }
 
+/** document.documentElement.setAttribute (a `data-*` flag CSS can select on). */
+export function setRootAttribute(name: string, value: string): void {
+  document.documentElement.setAttribute(name, value)
+}
+
 /** document.documentElement.classList.add. */
 export function addRootClass(cls: string): void {
   document.documentElement.classList.add(cls)

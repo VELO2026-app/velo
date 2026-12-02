@@ -16,8 +16,9 @@ import { CORE_SKIN, materializedSkinTokens, type SkinPackage } from './skin'
 export const SKIN_TOKENS_ID = 'virtual:skin-tokens.css'
 /** Import id of the skin's brand facts: `SKIN_BRAND` (the text, see
  *  locales/index.ts), `SKIN_HAS_LOGO` (components/ui/VeloLogo.vue),
- *  `SKIN_SUPPORT_MARK` (VeloLogo.vue) and `SKIN_SUPPORT_EMAIL`
- *  (components/shared/SupportEmailLink.vue). */
+ *  `SKIN_SUPPORT_MARK` (VeloLogo.vue), `SKIN_SUPPORT_EMAIL`
+ *  (components/shared/SupportEmailLink.vue) and `SKIN_LAYOUTS`
+ *  (composables/useLayoutMode.ts). */
 export const SKIN_BRAND_ID = 'virtual:skin-brand'
 /** Import id of the skin's mood icon set (FE-273): `SKIN_MOOD_ICONS`, read by
  *  utils/ratingIcons.ts. Its own module, not a line of `virtual:skin-brand`:
@@ -35,7 +36,9 @@ const RESOLVED_PREFIX = '\0'
  * package's; false = the package left it out (FE-230) -- the brand's
  * support address, null for the core or a package without one (FE-251) --
  * and what the support conversation's mark shows: 'logo' (the default) or
- * 'icon' (FE-261).
+ * 'icon' (FE-261) -- and the layout mode of each family of screens the brand
+ * record names: `{}` for the core and a package without the field, so every
+ * family draws `classic` (FE-303).
  *
  * @param skin - The skin package, or null for the core build.
  */
@@ -44,7 +47,8 @@ export function skinBrandSource(skin: SkinPackage | null): string {
     `export const SKIN_BRAND = ${JSON.stringify((skin ?? CORE_SKIN).displayName)}\n` +
     `export const SKIN_HAS_LOGO = ${JSON.stringify(skin?.hasLogo ?? true)}\n` +
     `export const SKIN_SUPPORT_EMAIL = ${JSON.stringify(skin?.supportEmail ?? null)}\n` +
-    `export const SKIN_SUPPORT_MARK = ${JSON.stringify(skin?.supportMark ?? 'logo')}\n`
+    `export const SKIN_SUPPORT_MARK = ${JSON.stringify(skin?.supportMark ?? 'logo')}\n` +
+    `export const SKIN_LAYOUTS = ${JSON.stringify(skin?.layouts ?? {})}\n`
   )
 }
 
