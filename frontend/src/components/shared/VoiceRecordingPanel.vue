@@ -15,6 +15,15 @@
   `compact` mirrors the composer's capsule mode (single-line field): 36px
   discs instead of 44px, same 44px tappable skirt (FE-26 contract).
 
+  `plate` (FE-305, design "Check-in / Comment Field", state Recording): the same
+  row for a comment field whose plate stays visible above it. Cancel is an
+  outlined 40px circle, the dot and the stopwatch wear the text colour, the
+  stopwatch is the Body role, and the stop disc shows the mic glyph (the design's
+  recording row keeps the microphone where the idle one had it). Dot -> stopwatch
+  is --velo-gap-10, cancel -> dot --space-4, both the grid's own steps. Every
+  value is a token, so each skin keeps its own palette; the default row (composer,
+  diary) is untouched.
+
   Clicks STOP at this panel's root on purpose: the panel replaces the
   textarea inside the composer's clickable field, and a bubbling ✕/⏹ tap
   would reach the field's focus handler and raise the keyboard mid-take (the
@@ -24,7 +33,7 @@
 <template>
   <div
     class="voice-panel"
-    :class="{ 'voice-panel--compact': compact }"
+    :class="{ 'voice-panel--compact': compact, 'voice-panel--plate': plate }"
     data-testid="voice-panel"
     @click.stop
   >
@@ -41,12 +50,18 @@
 
     <div v-if="recording" class="voice-panel__indicators">
       <span class="voice-panel__dot" aria-hidden="true" />
-      <span class="voice-panel__time" data-testid="voice-elapsed">
+      <span
+        class="voice-panel__time"
+        :class="{ 'velo-type-body': plate }"
+        data-testid="voice-elapsed"
+      >
         {{ formattedTime }}
       </span>
     </div>
     <div v-else class="voice-panel__indicators" data-testid="voice-busy">
-      <span class="voice-panel__busy">{{ t('voice.transcribing') }}</span>
+      <span class="voice-panel__busy" :class="{ 'velo-type-body': plate }">{{
+        t('voice.transcribing')
+      }}</span>
       <VLoader size="sm" />
     </div>
 
@@ -58,7 +73,8 @@
       data-testid="voice-stop"
       @click="emit('stop')"
     >
-      <IconStop :size="compact ? 16 : 18" />
+      <IconMic v-if="plate" :size="20" />
+      <IconStop v-else :size="compact ? 16 : 18" />
     </button>
   </div>
 </template>
@@ -66,7 +82,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed } from 'vue'
-import { IconClose, IconStop } from '@/components/icons'
+import { IconClose, IconMic, IconStop } from '@/components/icons'
 import { VLoader } from '@/components/ui'
 import { formatStopwatch } from '@/utils/audio'
 
@@ -77,8 +93,10 @@ const props = withDefaults(
     elapsedSec: number
     /** Composer's capsule mode -- 36px discs on the slim single-line band. */
     compact?: boolean
+    /** A comment field's plate (the `alt` Check-in): 40px discs, outlined cancel, mic glyph on the stop disc. */
+    plate?: boolean
   }>(),
-  { compact: false },
+  { compact: false, plate: false },
 )
 
 const emit = defineEmits<{
@@ -185,8 +203,6 @@ const formattedTime = computed(() => formatStopwatch(props.elapsedSec))
 
 .voice-panel__time {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
-  letter-spacing: 0.32px;
   color: var(--velo-text-primary);
   /* The stopwatch must not breathe with digit changes. */
   font-variant-numeric: tabular-nums;
@@ -194,11 +210,53 @@ const formattedTime = computed(() => formatStopwatch(props.elapsedSec))
 
 .voice-panel__busy {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
-  letter-spacing: 0.32px;
   color: var(--velo-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The row's own text size; the plate row takes the Body role instead (the
+   `velo-type-body` class on the element), so these two stay off it. */
+.voice-panel:not(.voice-panel--plate) .voice-panel__time,
+.voice-panel:not(.voice-panel--plate) .voice-panel__busy {
+  font-size: var(--velo-fs-16);
+  letter-spacing: 0.32px;
+}
+
+/* === plate (FE-305): design "Check-in / Comment Field", state Recording === */
+.voice-panel--plate {
+  /* cancel -> indicator group */
+  gap: var(--space-4);
+}
+
+.voice-panel--plate .voice-panel__indicators {
+  /* dot -> stopwatch */
+  gap: var(--velo-gap-10);
+}
+
+.voice-panel--plate .voice-panel__ghost,
+.voice-panel--plate .voice-panel__disc {
+  width: var(--velo-size-40);
+  height: var(--velo-size-40);
+  /* [FE-26 kept] pure hit area: the 40px disc stays a 44px tap target. */
+  position: relative;
+}
+
+.voice-panel--plate .voice-panel__ghost::after,
+.voice-panel--plate .voice-panel__disc::after {
+  content: '';
+  position: absolute;
+  inset: calc(-2 * var(--space-hairline));
+}
+
+/* Cancel: an outlined circle in the text colour (the design's 1px stroke). */
+.voice-panel--plate .voice-panel__ghost {
+  border: var(--space-hairline) solid var(--velo-text-primary);
+  color: var(--velo-text-primary);
+}
+
+.voice-panel--plate .voice-panel__dot {
+  background: var(--velo-text-primary);
 }
 </style>

@@ -30,6 +30,7 @@
     submitting          — loading state for submit button
     submitDisabled      — disable submit button
     submitLabel         — submit button text
+    voiceInput          — voice dictation in the comment field (FE-305; off = the plain field)
     showSkip            — show the skip ghost button (i18n:common.skip)
     submitted           — show success screen instead of form
     successIcon         — emoji shown on success screen
@@ -115,12 +116,23 @@
         </div>
 
         <!-- Comment textarea. @focus scrolls it above the soft keyboard once the
-           keyboard settles (batch I — shared useKeyboardFieldScroll). -->
+           keyboard settles (batch I — shared useKeyboardFieldScroll). With
+           `voiceInput` the plate carries the mic (FE-305); the caller decides (the
+           skin's layout and the `llm` option), off keeps the plain field. -->
+        <VoiceCommentField
+          v-if="voiceInput"
+          :model-value="comment"
+          :placeholder="t('shared.form.commentPlaceholder')"
+          :maxlength="COMMENT_MAX_LENGTH"
+          @focus="onFieldFocus"
+          @update:model-value="emit('update:comment', $event)"
+        />
         <VTextarea
+          v-else
           :model-value="comment"
           :placeholder="t('shared.form.commentPlaceholder')"
           :rows="3"
-          maxlength="1000"
+          :maxlength="COMMENT_MAX_LENGTH"
           @focus="onFieldFocus"
           @update:model-value="emit('update:comment', $event)"
         />
@@ -158,9 +170,13 @@ import { VHeader } from '@/components/layout'
 // tz-i18n 2.2a: load-failed state, host line and skip via shared.form.*/common.*.
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import ResultScreen from '@/components/shared/ResultScreen.vue'
+import VoiceCommentField from '@/components/shared/VoiceCommentField.vue'
 import { cleanPracticeTitle } from '@/utils/format'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import type { PracticeResponse } from '@/api/types'
+
+/** The comment cap: the textarea's maxlength, and where a voice transcript stops appending. */
+const COMMENT_MAX_LENGTH = 1000
 
 // Lift the focused textarea above the soft keyboard after it settles (M5 shared
 // composable). Bound to the textarea's @focus below.
@@ -185,6 +201,11 @@ const props = defineProps<{
   disabledHint?: string
   submitLabel: string
   showSkip?: boolean
+  /** Opt-in voice dictation in the comment field (FE-305): the mic disc sits in the plate,
+   *  a take shows cancel, the recording dot with the stopwatch and the stop disc in one row.
+   *  The caller gates it (CheckinView: the `alt` layout of the screen and the `llm` option);
+   *  omitted = the plain field. */
+  voiceInput?: boolean
   submitted: boolean
   /** Optional: emoji string for the success screen. Prefer the #success-icon
    *  slot with a DS icon component (F-9). */
