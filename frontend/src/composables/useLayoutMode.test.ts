@@ -19,7 +19,7 @@ describe('useLayoutMode', () => {
   })
 
   it("is the mode the skin's layouts names for the family", () => {
-    skin.layouts = { diary: 'goodo' }
-    expect(useLayoutMode('diary')).toBe('goodo')
+    skin.layouts = { diary: 'alt' }
+    expect(useLayoutMode('diary')).toBe('alt')
   })
 })

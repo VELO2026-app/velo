@@ -64,8 +64,8 @@ describe('skinVirtualModules', () => {
     const skin = readSkin(dir)
     if (skin === null) throw new Error('the fixture skin did not load')
     expect(serve(skinVirtualModules(dir, skin), SKIN_BRAND_ID)).toContain('SKIN_LAYOUTS = {}')
-    const plugin = skinVirtualModules(dir, { ...skin, layouts: { diary: 'goodo' } })
-    expect(serve(plugin, SKIN_BRAND_ID)).toContain('SKIN_LAYOUTS = {"diary":"goodo"}')
+    const plugin = skinVirtualModules(dir, { ...skin, layouts: { diary: 'alt' } })
+    expect(serve(plugin, SKIN_BRAND_ID)).toContain('SKIN_LAYOUTS = {"diary":"alt"}')
   })
 
   it('skin build: the skin tokens, its display name and support address', () => {

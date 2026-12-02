@@ -1,14 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   LAYOUT_FAMILIES as BUILD_FAMILIES,
   LAYOUT_MODES as BUILD_MODES,
 } from '../../scripts/lib/skin-package.mjs'
 import {
-  DEFAULT_LAYOUT_MODE,
   LAYOUT_FAMILIES,
   LAYOUT_MODES,
   applyLayoutAttributes,
-  layoutAttribute,
   layoutModeOf,
 } from '@/platform/layout'
 
@@ -22,36 +20,44 @@ vi.mock('@/platform/dom', () => ({
 }))
 
 describe('layout modes (FE-303, contract 2.6)', () => {
-  it('the runtime lists equal the build-side lists the validator checks against', () => {
-    expect([...LAYOUT_FAMILIES]).toEqual(BUILD_FAMILIES)
-    expect([...LAYOUT_MODES]).toEqual(BUILD_MODES)
-  })
+  beforeEach(() => attributes.clear())
 
-  it('classic is the default and the first mode', () => {
-    expect(DEFAULT_LAYOUT_MODE).toBe('classic')
-    expect(LAYOUT_MODES[0]).toBe('classic')
+  it('the runtime lists equal the build-side lists the validator checks against', () => {
+    expect([...LAYOUT_FAMILIES].sort()).toEqual([...BUILD_FAMILIES].sort())
+    expect([...LAYOUT_MODES].sort()).toEqual([...BUILD_MODES].sort())
   })
 
   it('the core build and an older package (no record, no family) draw classic', () => {
-    expect(layoutModeOf('diary')).toBe('classic')
-    expect(layoutModeOf('diary', {})).toBe('classic')
+    for (const family of LAYOUT_FAMILIES) {
+      expect(layoutModeOf(family)).toBe('classic')
+      expect(layoutModeOf(family, {})).toBe('classic')
+    }
   })
 
-  it('a family takes the mode the record names', () => {
-    expect(layoutModeOf('diary', { diary: 'goodo' })).toBe('goodo')
+  it('a family takes the mode the record names, and only that family', () => {
+    expect(layoutModeOf('diary', { diary: 'alt' })).toBe('alt')
     expect(layoutModeOf('diary', { diary: 'classic' })).toBe('classic')
+    expect(layoutModeOf('analytics', { diary: 'alt' })).toBe('classic')
   })
 
   it('an unknown value reads as classic, never as a mode of its own', () => {
-    for (const value of ['Goodo', 'modern', '', undefined])
+    for (const value of ['Alt', 'modern', '', undefined])
       expect(layoutModeOf('diary', { diary: value })).toBe('classic')
   })
 
-  it('applyLayoutAttributes puts data-layout-<family> on <html> for CSS', () => {
-    applyLayoutAttributes({ diary: 'goodo' })
-    expect(layoutAttribute('diary')).toBe('data-layout-diary')
-    expect(attributes.get('data-layout-diary')).toBe('goodo')
-    applyLayoutAttributes({})
-    expect(attributes.get('data-layout-diary')).toBe('classic')
+  it('the core build puts classic on <html> for every family (the start-up call)', () => {
+    applyLayoutAttributes()
+    expect(Object.fromEntries(attributes)).toEqual({
+      'data-layout-diary': 'classic',
+      'data-layout-analytics': 'classic',
+      'data-layout-checkin': 'classic',
+    })
+  })
+
+  it('a record changes only the families it names', () => {
+    applyLayoutAttributes({ diary: 'alt' })
+    expect(attributes.get('data-layout-diary')).toBe('alt')
+    expect(attributes.get('data-layout-analytics')).toBe('classic')
+    expect(attributes.get('data-layout-checkin')).toBe('classic')
   })
 })

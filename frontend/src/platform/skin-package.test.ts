@@ -299,31 +299,31 @@ describe("the brand record's layouts (contract 2.6, FE-303)", () => {
     )
 
   it('a family may take either built-in mode from contract 2.6 on', () => {
-    expect(withLayouts({ diary: 'goodo' })).toBe('')
+    expect(withLayouts({ diary: 'alt' })).toBe('')
     expect(withLayouts({ diary: 'classic' })).toBe('')
     expect(withLayouts({})).toBe('')
   })
 
   it('a 2.5 or older reader refuses the field as unknown, so the package must say 2.6', () => {
-    expect(withLayouts({ diary: 'goodo' }, '2.5')).toContain(
+    expect(withLayouts({ diary: 'alt' }, '2.5')).toContain(
       'layouts needs contract "2.6" or later, got "2.5"',
     )
-    expect(withLayouts({ diary: 'goodo' }, '2.2')).toContain(
+    expect(withLayouts({ diary: 'alt' }, '2.2')).toContain(
       'layouts needs contract "2.6" or later, got "2.2"',
     )
   })
 
   it('an unknown family or mode is refused with the known ones named', () => {
-    expect(withLayouts({ sessions: 'goodo' })).toContain(
-      '$extensions["velo-skin"].layouts.sessions: unknown screen family (known: diary)',
+    expect(withLayouts({ sessions: 'alt' })).toContain(
+      '$extensions["velo-skin"].layouts.sessions: unknown screen family (known: diary, analytics, checkin)',
     )
     expect(withLayouts({ diary: 'modern' })).toContain(
-      '$extensions["velo-skin"].layouts.diary: "classic" or "goodo"',
+      '$extensions["velo-skin"].layouts.diary: "classic" or "alt"',
     )
   })
 
   it('a value that is no object is refused', () => {
-    for (const value of ['goodo', ['diary'], 7])
+    for (const value of ['alt', ['diary'], 7])
       expect(withLayouts(value)).toContain(
         '$extensions["velo-skin"].layouts: must be an object { <screen family>: <layout mode> }',
       )
@@ -332,9 +332,9 @@ describe("the brand record's layouts (contract 2.6, FE-303)", () => {
   it('only the valid entries come back; absent is null and fine on every minor', () => {
     const dir = writeSkinPackage({
       manifest: 'schema: 1\ncontract: "2.6"\n',
-      brand: { ...FIXTURE_BRAND, layouts: { diary: 'goodo', sessions: 'goodo' } },
+      brand: { ...FIXTURE_BRAND, layouts: { diary: 'alt', sessions: 'alt' } },
     })
-    expect(loadSkinPackage(dir, GOLDEN).brand?.layouts).toEqual({ diary: 'goodo' })
+    expect(loadSkinPackage(dir, GOLDEN).brand?.layouts).toEqual({ diary: 'alt' })
     for (const minor of ['2.0', '2.5', '2.6']) {
       const old = loadSkinPackage(
         writeSkinPackage({ manifest: `schema: 1\ncontract: "${minor}"\n` }),

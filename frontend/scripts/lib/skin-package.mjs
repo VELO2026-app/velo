@@ -37,7 +37,7 @@
 //                                (the logo set, or the brand's favicon.svg)
 //                                -- and, since contract "2.6" (FE-303),
 //                                layouts?: { <screen family>: "classic" |
-//                                "goodo" } -- which of the built-in layout
+//                                "alt" } -- which of the built-in layout
 //                                modes a family of screens draws (absent =
 //                                "classic" everywhere; see LAYOUT_FAMILIES)
 //   assets/<name>.svg|png        the fixed generation-1 asset names: the
@@ -176,11 +176,12 @@ export const SUPPORT_MARKS = ['logo', 'icon']
  * A mode is a built-in layout of the core: a skin cannot change markup, it
  * only picks one of two layouts that both ship in the core. `classic` is the
  * layout every screen had before the field existed (the core and the gold
- * skin); an absent field or family reads as `classic`. A new family is added
+ * skin); an absent field or family reads as `classic`. The mode `alt` is the
+ * alternative layout under a NEUTRAL name: no brand name lives in the core. A new family is added
  * here and in src/platform/layout.ts (a test pins the two lists together).
  */
-export const LAYOUT_FAMILIES = ['diary']
-export const LAYOUT_MODES = ['classic', 'goodo']
+export const LAYOUT_FAMILIES = ['diary', 'analytics', 'checkin']
+export const LAYOUT_MODES = ['classic', 'alt']
 /** A support address: a plain local part, a domain with a dot. A closed
  *  alphabet: it lands in a mailto: href, so no `?` or `%` (a query or an
  *  escape), no spaces, quotes or markup. 254 is the SMTP path limit. */
