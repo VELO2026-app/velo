@@ -5,12 +5,25 @@
 
   Tabs (VSegment):
     - upcoming (i18n:masterScreens.masterPractices.tab.upcoming) --
-      draft + scheduled + live  (asc by scheduled_at)
+      draft + scheduled + live  (asc by scheduled_at), shown one DAY at a
+      time: the day strip below the tabs picks the day (FE-302, below)
     - past (i18n:masterScreens.masterPractices.tab.past) --
       completed ONLY            (desc by scheduled_at)
     Cancelled practices appear in NEITHER tab — a cancelled practice did not
     happen, so it is hidden from the list (server-side data is untouched;
     operator 2026-06-25).
+
+  Day strip (FE-302, upcoming tab only): the shared WeekStrip -- five day
+  pills plus the stationary month chip, dragged sideways, a dot under a day
+  that holds a practice. The selected day (default: today) filters the list.
+  `GET /masters/me/practices` has no date filter, so the day is filtered HERE,
+  on the pages already loaded; the next pages load on their own until the
+  loaded ones reach past the selected day and the five visible pills, so a day
+  never reads empty only because its practices are on a page not yet asked
+  for. A practice sits under its day in ITS OWN timezone -- the date its card
+  shows -- and a draft dated before today sits under today: it stays listed
+  until the master publishes or deletes it. The selected day rides the URL
+  (?day=, like ?tab=) so a back-navigation restores it.
 
   Card (operator SVG 2026-06-11):
     - direction icon + title + "date, time • N min"
@@ -54,6 +67,19 @@
       <VSegmentTrack v-model="activeTab" :options="tabOptions" variant="tabs" />
     </div>
 
+    <!-- Day strip (FE-302): upcoming only -- a past practice has no day ahead. -->
+    <WeekStrip
+      v-if="activeTab === 'upcoming'"
+      class="master-practices__strip"
+      :days="strip.days.value"
+      :selected-date="strip.selectedDate.value"
+      :days-with-practices="daysWithPractices"
+      :local-date-key="localDateKey"
+      :max-back-days="strip.maxBackDays.value"
+      @select-day="strip.selectDay"
+      @shift-days="strip.shiftDays"
+    />
+
     <!-- Loading -->
     <div v-if="currentLoading" class="master-practices__loader">
       <VLoader size="lg" />
@@ -78,9 +104,9 @@
     <div v-else class="master-practices__content">
       <!-- ===================== Upcoming ===================== -->
       <template v-if="activeTab === 'upcoming'">
-        <template v-if="upcomingPractices.length > 0">
+        <template v-if="dayPractices.length > 0">
           <article
-            v-for="p in upcomingPractices"
+            v-for="p in dayPractices"
             :key="p.id"
             class="mp-card mp-card--clickable"
             role="button"
@@ -126,6 +152,20 @@
             </div>
           </article>
         </template>
+        <!-- The day's practices are on a page not loaded yet: not "empty". -->
+        <div v-else-if="coverPending" class="master-practices__loader">
+          <VLoader size="lg" />
+        </div>
+        <VEmptyState
+          v-else-if="upcomingPractices.length > 0"
+          icon="calendar"
+          :title="t('masterScreens.masterPractices.upcoming.emptyDay.title')"
+          :description="t('masterScreens.masterPractices.upcoming.emptyDay.text')"
+        >
+          <VButton size="sm" variant="outline" @click="goNew">{{
+            t('masterScreens.masterPractices.createCta')
+          }}</VButton>
+        </VEmptyState>
         <VEmptyState
           v-else
           icon="calendar"
@@ -178,9 +218,10 @@
         />
       </template>
 
-      <!-- Load more -->
-      <div v-if="currentHasMore" class="master-practices__load-more">
-        <VButton variant="ghost" block :loading="currentFetching" @click="onLoadMore">
+      <!-- Load more: the past tab only -- the upcoming one loads its own pages
+           as the day strip reaches for them. -->
+      <div v-if="pastHasMore" class="master-practices__load-more">
+        <VButton variant="ghost" block :loading="pastFetching" @click="onLoadMore">
           {{ t('common.showMore') }}
         </VButton>
       </div>
@@ -191,9 +232,12 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { ref, computed, onMounted, watch } from 'vue'
+import { DateTime } from 'luxon'
 import { useNow } from '@/composables/useNow'
+import { useDayStrip } from '@/composables/useDayStrip'
 import { useRoute, useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
+import WeekStrip from '@/components/shared/WeekStrip.vue'
 import { VButton, VLoader, VEmptyState, VSegmentTrack, VRatingBadges } from '@/components/ui'
 import {
   IconPlus,
@@ -210,7 +254,8 @@ import { useToast } from '@/composables/useToast'
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { zonePercents, zoneTotal, type MoodScaleKey } from '@/utils/moodScale'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
-import { relativeDayCode, formatShortDate, formatTime } from '@/utils/format'
+import { relativeDayCode, formatShortDate, formatTime, dayKeyOf } from '@/utils/format'
+import { localDateKey } from '@/stores/calendar'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import type { PracticeResponse } from '@/api/types'
 
@@ -247,6 +292,10 @@ const activeTab = ref<'upcoming' | 'past'>(route.query.tab === 'past' ? 'past' :
 // finalizes away.
 const now = useNow(60_000)
 
+// The day strip (FE-302). Opens on the day the URL names (?day=, a back-
+// navigation from a practice), else on today.
+const strip = useDayStrip(now, typeof route.query.day === 'string' ? route.query.day : null)
+
 // Each tab's list loads when the tab is shown (T22-3/T22-5): the past one is
 // never asked for until the master opens it.
 const upcoming = useMyPractices('upcoming', { enabled: () => activeTab.value === 'upcoming' })
@@ -257,6 +306,33 @@ const upcomingPractices = computed(() =>
     (p) => !((p.status === 'scheduled' || p.status === 'live') && practiceHasEnded(p, now.value)),
   ),
 )
+
+// -- Upcoming, by day (FE-302) ---------------------------------------------------
+
+/**
+ * The strip day a practice sits under: its calendar day in ITS OWN timezone --
+ * the date its card shows -- and never before today. A draft keeps its date
+ * after it has passed (see upcomingPractices); under its own day it would hang
+ * on a day the strip cannot select, out of the master's reach.
+ */
+function dayKeyFor(p: PracticeResponse): string {
+  const key = dayKeyOf(p.scheduled_at, p.timezone)
+  return key < strip.todayKey.value ? strip.todayKey.value : key
+}
+
+// Server order (nearest first) is kept inside each day.
+const practicesByDay = computed(() => {
+  const byDay = new Map<string, PracticeResponse[]>()
+  for (const p of upcomingPractices.value) {
+    const key = dayKeyFor(p)
+    const day = byDay.get(key)
+    if (day) day.push(p)
+    else byDay.set(key, [p])
+  }
+  return byDay
+})
+const daysWithPractices = computed(() => new Set(practicesByDay.value.keys()))
+const dayPractices = computed(() => practicesByDay.value.get(strip.selectedDate.value) ?? [])
 
 // -- Past: completed ONLY, most-recent first -- server-side now (T22-5). --
 const pastPractices = computed(() => past.practices.value)
@@ -271,8 +347,9 @@ const currentError = computed(() =>
     ? extractApiError(current.value.error.value, t('common.checkConnection'))
     : null,
 )
-const currentFetching = computed(() => current.value.fetching.value)
-const currentHasMore = computed(() => current.value.hasMore.value)
+// The past tab's own "show more" (the upcoming tab loads its pages by itself).
+const pastFetching = computed(() => past.fetching.value)
+const pastHasMore = computed(() => activeTab.value === 'past' && past.hasMore.value)
 
 /** The error state's retry: ask the current tab's list again. */
 function retryCurrent(): void {
@@ -351,7 +428,7 @@ function goDetail(id: string): void {
 
 async function onLoadMore(): Promise<void> {
   try {
-    await current.value.loadMore()
+    await past.loadMore()
   } catch (e) {
     // A failed page-N keeps the list but would be SILENT without this. Toast
     // it, as the six admin lists do.
@@ -359,6 +436,75 @@ async function onLoadMore(): Promise<void> {
   }
   // The new page's rating badges: the pastPractices watch below.
 }
+
+// -- Pages the strip reaches for (FE-302) ------------------------------------------
+//
+// The day filter works on the pages already loaded, and the server sorts by
+// scheduled_at (UTC) while a practice's day is read in its own timezone, so a
+// loaded page proves a day complete only when it reaches this far past it.
+const TZ_SLACK_DAYS = 2
+
+/** Day keys sort as dates: the later of the selected day and the last visible pill. */
+const wantedThrough = computed(() =>
+  strip.selectedDate.value > strip.visibleEndKey.value
+    ? strip.selectedDate.value
+    : strip.visibleEndKey.value,
+)
+
+/** True while the loaded pages do not yet reach past the days on screen. */
+function needsMorePages(): boolean {
+  const last = upcoming.practices.value.at(-1)
+  if (!upcoming.hasMore.value || !last) return false
+  const wanted = DateTime.fromISO(wantedThrough.value).plus({ days: TZ_SLACK_DAYS })
+  return dayKeyFor(last) <= wanted.toFormat('yyyy-MM-dd')
+}
+
+// A page being fetched for the strip: an empty day waits for it instead of
+// reading "no practices".
+const coverPending = ref(false)
+let covering = false
+
+async function loadPagesForStrip(): Promise<void> {
+  // A request in flight: asked now, loadMore would join it and add nothing.
+  // The watch below asks again when it settles.
+  if (covering || activeTab.value !== 'upcoming' || upcoming.fetching.value) return
+  covering = true
+  try {
+    while (needsMorePages()) {
+      const loaded = upcoming.practices.value.length
+      coverPending.value = true
+      await upcoming.loadMore()
+      // A page that adds nothing would ask again for ever.
+      if (upcoming.practices.value.length === loaded) break
+    }
+  } catch (e) {
+    // The list on screen stays; the next day the master picks asks again.
+    toast.error(extractApiError(e, t('masterScreens.masterPractices.loadFailed')))
+  } finally {
+    covering = false
+    coverPending.value = false
+  }
+}
+
+watch(
+  [
+    wantedThrough,
+    strip.selectedDate,
+    activeTab,
+    () => upcoming.practices.value.length,
+    () => upcoming.hasMore.value,
+    () => upcoming.fetching.value,
+  ],
+  () => void loadPagesForStrip(),
+)
+
+// The selected day rides the URL like the tab; today is the default and stays out of it.
+watch(strip.selectedDate, (day) => {
+  const query = { ...route.query }
+  if (day === strip.todayKey.value) delete query.day
+  else query.day = day
+  void router.replace({ query })
+})
 
 watch(activeTab, async (tab) => {
   // Persist the tab in the URL so a back-navigation from detail restores it.
@@ -371,7 +517,10 @@ watch(activeTab, async (tab) => {
 // The rating badges follow the past list: its first page, a next page, a refetch.
 watch(pastPractices, () => void loadTabData())
 
-onMounted(() => void loadTabData())
+onMounted(() => {
+  void loadTabData()
+  void loadPagesForStrip()
+})
 </script>
 
 <style scoped>
@@ -408,6 +557,13 @@ onMounted(() => void loadTabData())
      first card. */
   padding: 0 0 var(--space-3);
   background: transparent;
+}
+
+/* -- Day strip (FE-302): 25 px (--velo-gap-25) above and below it. The 14 px under
+   the tabs and over the list are already there (their padding), so the strip's own
+   margin is the rest: the layout around it stays as it was. -- */
+.master-practices__strip {
+  margin: calc(var(--velo-gap-25) - var(--space-3)) 0;
 }
 
 /* -- Content -- */

@@ -31,6 +31,13 @@ function keyOf(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
+/** A day of the stable week; a missing index fails the test instead of passing `undefined` on. */
+function dayAt(i: number): Date {
+  const d = DAYS[i]
+  if (!d) throw new Error(`no day ${i} in the stable week`)
+  return d
+}
+
 let host: HTMLElement | null = null
 let app: App | null = null
 let shiftDays: ReturnType<typeof vi.fn>
@@ -43,8 +50,8 @@ function mount(maxBackDays = 7, days: Date[] = DAYS): void {
   document.body.appendChild(host)
   app = createApp(WeekStrip, {
     days,
-    selectedDate: keyOf(DAYS[3]!),
-    daysWithPractices: new Set([keyOf(DAYS[2]!)]),
+    selectedDate: keyOf(dayAt(3)),
+    daysWithPractices: new Set([keyOf(dayAt(2))]),
     localDateKey: keyOf,
     maxBackDays,
     onShiftDays: shiftDays,
@@ -57,6 +64,12 @@ function unmount(): void {
   app?.unmount()
   host?.remove()
   host = null
+}
+
+/** The mounted host; reading it before `mount()` fails the test. */
+function root(): HTMLElement {
+  if (!host) throw new Error('mount() first')
+  return host
 }
 
 function viewport(): HTMLElement {
@@ -119,7 +132,7 @@ describe('WeekStrip -- day ribbon', () => {
     mount(0)
     // The backward headroom is ZERO at the today limit: nothing renders
     // before day 0 (indices 0..RIBBON_AFTER only = 28 pills, not 42).
-    expect(host!.querySelectorAll('.week-strip__day').length).toBe(28)
+    expect(root().querySelectorAll('.week-strip__day').length).toBe(28)
     ptr('pointerdown', 100)
     ptr('pointermove', 300) // +200px raw -> ~70px after the 0.35 band
     ptr('pointerup', 300)
@@ -149,29 +162,58 @@ describe('WeekStrip -- day ribbon', () => {
     unmount()
   })
 
+  it('the pointer is captured when a horizontal drag starts, not on the press: a mouse click still reaches its pill', () => {
+    // Chromium sends the click of a CAPTURED mouse pointer to the capturing
+    // element, so a capture at pointerdown made every mouse tap a no-op.
+    mount()
+    const capture = vi.fn()
+    viewport().setPointerCapture = capture
+
+    ptr('pointerdown', 200)
+    ptr('pointermove', 197) // jitter, below the axis lock
+    ptr('pointerup', 197)
+    expect(capture).not.toHaveBeenCalled()
+
+    ptr('pointerdown', 200)
+    ptr('pointermove', 180) // 20 px sideways: the drag begins
+    expect(capture).toHaveBeenCalledTimes(1)
+    ptr('pointerup', 180)
+    unmount()
+  })
+
   it('a clean day tap still selects (the drag guard did not eat it)', async () => {
     mount()
     // The ribbon renders -beforeDays..+27 around the window (beforeDays =
     // min(14, maxBackDays) = 7 here); the VISIBLE first pill (day 0) is at
     // array index beforeDays, so DAYS[2] is at index 9.
-    const day = host!.querySelectorAll('.week-strip__day')[9]! as HTMLElement
-    day.click()
+    const day = root().querySelectorAll<HTMLElement>('.week-strip__day')[9]
+    day?.click()
     await nextTick()
-    expect(selectDay).toHaveBeenCalledWith(keyOf(DAYS[2]!))
+    expect(selectDay).toHaveBeenCalledWith(keyOf(dayAt(2)))
+    unmount()
+  })
+
+  it('the selected day pill says so to a screen reader; the others do not', () => {
+    // maxBackDays 7 -> beforeDays 7: DAYS[3] (the selected date) is pill 10.
+    mount(7)
+    const pills = Array.from(root().querySelectorAll<HTMLElement>('.week-strip__day'))
+    expect(pills[10]?.getAttribute('aria-pressed')).toBe('true')
+    expect(pills.filter((p) => p.getAttribute('aria-pressed') === 'true')).toHaveLength(1)
+    expect(pills[9]?.getAttribute('aria-pressed')).toBe('false')
     unmount()
   })
 
   it('[baseline] the resting transform pins day 0 at column 0: -beforeDays strides', () => {
     // At today (beforeDays 0): identity.
     mount(0)
-    const t0 = host!.querySelector<HTMLElement>('.week-strip__days')!.style.transform
+    const t0 = root().querySelector<HTMLElement>('.week-strip__days')?.style.transform
     expect(t0).toBe('translateX(0px)')
     unmount()
 
     // A week past today (beforeDays 7, fallback stride 50): -350px. THE
     // SIGN is the assertion -- a + here is the ribbon-flys-away bug.
     mount(7)
-    const t7 = host!.querySelector<HTMLElement>('.week-strip__days')!.style.transform
+    const t7 = root().querySelector<HTMLElement>('.week-strip__days')?.style.transform
     expect(t7).toBe('translateX(-350px)')
     unmount()
   })
@@ -180,7 +222,7 @@ describe('WeekStrip -- day ribbon', () => {
     mount()
     // Visible five: 24..28 Aug.
     const lines = () =>
-      Array.from(host!.querySelectorAll('.week-strip__month-chip-months span')).map((s) =>
+      Array.from(root().querySelectorAll('.week-strip__month-chip-months span')).map((s) =>
         s.textContent?.trim(),
       )
     expect(lines()).toEqual(['Авг'])

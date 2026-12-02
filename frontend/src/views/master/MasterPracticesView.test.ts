@@ -385,6 +385,28 @@ function loader(): HTMLElement | null | undefined {
   return host?.querySelector('.master-practices__loader')
 }
 
+// The day strip (FE-302). It renders a ribbon of day pills; before any drag the
+// ribbon starts at today, so pill N is N days from today (20 July = pill 0).
+function pills(): HTMLButtonElement[] {
+  return Array.from(host?.querySelectorAll<HTMLButtonElement>('.week-strip__day') ?? [])
+}
+/** Tap the pill `offset` days from today. A missing pill fails the test, not silently. */
+async function pickDay(offset: number): Promise<void> {
+  const pill = pills()[offset]
+  if (!pill) throw new Error(`no day pill ${offset} days from today`)
+  pill.click()
+  await flush()
+}
+function activePill(): number {
+  return pills().findIndex((p) => p.classList.contains('week-strip__day--active'))
+}
+/** The pills (days from today) that carry a dot: a practice sits on that day. */
+function dottedPills(): number[] {
+  return pills()
+    .map((p, i) => (p.querySelector('.week-strip__dot--visible') ? i : -1))
+    .filter((i) => i >= 0)
+}
+
 // -----------------------------------------------------------------------------
 
 beforeEach(() => {
@@ -491,7 +513,7 @@ describe('MasterPracticesView', () => {
       await flush()
 
       expect(text()).not.toContain('Не удалось загрузить практики')
-      expect(cardTitles()).toEqual(['Сегодняшняя', 'Завтрашняя', 'Черновик'])
+      expect(cardTitles()).toEqual(['Сегодняшняя'])
     })
 
     it('empty: a master with no practices is invited to create the first one', async () => {
@@ -540,7 +562,7 @@ describe('MasterPracticesView', () => {
       await flush()
 
       expect(activeTabLabel()).toBe('Предстоящие')
-      expect(cardTitles()).toEqual(['Сегодняшняя', 'Завтрашняя', 'Черновик'])
+      expect(cardTitles()).toEqual(['Сегодняшняя'])
     })
 
     it('opens straight on «Прошедшие» when the URL carries ?tab=past', async () => {
@@ -576,7 +598,7 @@ describe('MasterPracticesView', () => {
       await flush()
 
       expect(activeTabLabel()).toBe('Предстоящие')
-      expect(cardTitles()).toEqual(['Сегодняшняя', 'Завтрашняя', 'Черновик'])
+      expect(cardTitles()).toEqual(['Сегодняшняя'])
     })
 
     it('switching swaps the LIST, not just the highlight', async () => {
@@ -588,7 +610,7 @@ describe('MasterPracticesView', () => {
 
       expect(activeTabLabel()).toBe('Прошедшие')
       expect(cardTitles()).toEqual(['Недавняя', 'Давняя'])
-      expect(cardTitles()).not.toContain('Завтрашняя')
+      expect(cardTitles()).not.toContain('Сегодняшняя')
     })
 
     it('switching back returns the upcoming list', async () => {
@@ -597,7 +619,7 @@ describe('MasterPracticesView', () => {
       tab('Предстоящие')?.click()
       await flush()
 
-      expect(cardTitles()).toEqual(['Сегодняшняя', 'Завтрашняя', 'Черновик'])
+      expect(cardTitles()).toEqual(['Сегодняшняя'])
     })
 
     it('mirrors the tab into the URL, PRESERVING the rest of the query', async () => {
@@ -654,8 +676,14 @@ describe('MasterPracticesView', () => {
       mount()
       await flush()
 
-      expect(cardTitles()).toEqual(['Сегодняшняя', 'Завтрашняя', 'Черновик'])
+      // One day at a time (FE-302): today holds the live one and the ended one.
+      expect(cardTitles()).toEqual(['Сегодняшняя'])
       expect(cardTitles()).not.toContain('Только что закончилась')
+      // All three statuses the tab claims are reachable on their own days.
+      await pickDay(1)
+      expect(cardTitles()).toEqual(['Завтрашняя'])
+      await pickDay(5)
+      expect(cardTitles()).toEqual(['Черновик'])
     })
 
     it('A4 V5: a DRAFT past its scheduled_at is NOT swept by the time filter -- only scheduled/live are', async () => {
@@ -714,15 +742,16 @@ describe('MasterPracticesView', () => {
       // ordering). This test proves the negative: two practices whose absolute
       // (UTC) order and local-wall-clock order DISAGREE are rendered in
       // whatever order the fake server returned them, unchanged.
-      //   AUCKLAND  20:00Z, tz +12 -> local wall-clock 08:00 on 23 July
+      //   AUCKLAND  11:00Z, tz +12 -> local wall-clock 23:00 on 22 July
       //   LONDON    22:00Z, tz UTC -> local wall-clock 22:00 on 22 July
-      // By local wall-clock, LONDON would sort first (22 July before 23 July)
+      // Both sit under ONE day of the strip (22 July, each in its own zone).
+      // By local wall-clock, LONDON would sort first (22:00 before 23:00)
       // -- the old CR-1 assertion. The server returns them ascending by the
-      // absolute instant instead (AUCKLAND 20:00Z < LONDON 22:00Z), and the
-      // view must preserve exactly that order.
+      // absolute instant instead (AUCKLAND 11:00Z < LONDON 22:00Z), and the
+      // view must preserve exactly that order within the day.
       const AUCKLAND = practice('tz-akl', {
         title: 'Окленд',
-        scheduled_at: '2026-07-22T20:00:00Z',
+        scheduled_at: '2026-07-22T11:00:00Z',
         timezone: 'Pacific/Auckland',
       })
       const LONDON = practice('tz-lon', {
@@ -731,19 +760,26 @@ describe('MasterPracticesView', () => {
         timezone: 'UTC',
       })
       vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([AUCKLAND, LONDON]))
+      routeQuery = { day: '2026-07-22' }
       mount()
       await flush()
 
       expect(cardTitles()).toEqual(['Окленд', 'Лондон'])
       // Proof the premise holds -- the rendered times really are the ones the
       // local-wall-clock ordering (now retired) would have disagreed on.
-      expect(subOf(cardTitled('Окленд'))).toContain('08:00')
+      expect(subOf(cardTitled('Окленд'))).toContain('23:00')
       expect(subOf(cardTitled('Лондон'))).toContain('22:00')
     })
   })
 
   // ===========================================================================
   describe('the upcoming card', () => {
+    // The cards are on the strip's days: most fixtures are dated tomorrow, the
+    // screen opens on it (?day=, FE-302); the two that are not override it.
+    beforeEach(() => {
+      routeQuery = { day: '2026-07-21' }
+    })
+
     it('reads «Завтра, 09:00 • 60 мин» -- relative day, own timezone, duration', async () => {
       mount()
       await flush()
@@ -752,6 +788,7 @@ describe('MasterPracticesView', () => {
     })
 
     it('reads «Сегодня» for a practice later today', async () => {
+      routeQuery = {}
       mount()
       await flush()
 
@@ -762,6 +799,7 @@ describe('MasterPracticesView', () => {
       // whenLabel (.vue:227-230): only the today/tomorrow labels are relative;
       // everything
       // else goes through formatShortDate's VELO month table.
+      routeQuery = { day: '2026-07-25' }
       mount()
       await flush()
 
@@ -1037,7 +1075,7 @@ describe('MasterPracticesView', () => {
       mount()
       await flush()
 
-      expect(cards()).toHaveLength(3)
+      expect(cards()).toHaveLength(1)
       expect(diaryApi.getPracticeInsights).not.toHaveBeenCalled()
     })
 
@@ -1064,37 +1102,66 @@ describe('MasterPracticesView', () => {
 
   // ===========================================================================
   describe('«Показать ещё»', () => {
+    // The button belongs to the PAST tab (FE-302): the upcoming tab loads its
+    // own pages as the day strip reaches for them (the day strip block below).
+    // This stub serves `first` as page 1 of a past list of `total` rows.
+    function mockPastFirstPage(first: PracticeResponse[], total: number): void {
+      vi.mocked(mastersApi.getMyPractices).mockImplementation(
+        async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) =>
+          bucket === 'past' ? page(first, total, offset) : page([]),
+      )
+    }
+
     it('is absent when the first page is everything', async () => {
-      // hasMore is `offset + items < total` (queries/master.ts); 7 of 7 -> no button.
+      // hasMore is `offset + items < total` (queries/master.ts); 2 of 2 -> no button.
+      await mountOnPast()
+
+      expect(buttonWith('Показать ещё')).toBeUndefined()
+    })
+
+    it('is absent on the upcoming tab even while more pages exist', async () => {
+      // 1 of 2 loaded: the past tab would offer the button; the upcoming tab
+      // fetches the rest by itself and never shows one.
+      vi.mocked(mastersApi.getMyPractices).mockImplementation(
+        async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) =>
+          bucket === 'upcoming' ? page([U_LIVE], 2, offset) : page([]),
+      )
       mount()
       await flush()
 
       expect(buttonWith('Показать ещё')).toBeUndefined()
     })
 
-    it('pages from the offset and APPENDS, rather than replacing', async () => {
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([U_SCHED], 2, 0))
-      mount()
-      await flush()
+    it('does not follow the master from the past tab onto the upcoming one', async () => {
+      mockPastFirstPage([P_RECENT], 2)
+      await mountOnPast()
       expect(buttonWith('Показать ещё')).toBeDefined()
 
-      const NEXT = practice('u-next', {
-        title: 'Догруженная',
-        scheduled_at: '2026-07-26T10:00:00Z',
-      })
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([NEXT], 2, 1))
+      tab('Предстоящие')?.click()
+      await flush()
+
+      expect(activeTabLabel()).toBe('Предстоящие')
+      expect(buttonWith('Показать ещё')).toBeUndefined()
+    })
+
+    it('pages from the offset and APPENDS, rather than replacing', async () => {
+      mockPastFirstPage([P_RECENT], 2)
+      await mountOnPast()
+      expect(buttonWith('Показать ещё')).toBeDefined()
+
+      mockPastFirstPage([P_OLD], 2)
       buttonWith('Показать ещё')?.click()
       await flush()
 
-      expect(mastersApi.getMyPractices).toHaveBeenLastCalledWith('upcoming', 20, 1)
-      expect(cardTitles()).toEqual(['Завтрашняя', 'Догруженная'])
+      expect(mastersApi.getMyPractices).toHaveBeenLastCalledWith('past', 20, 1)
+      expect(cardTitles()).toEqual(['Недавняя', 'Давняя'])
       expect(buttonWith('Показать ещё')).toBeUndefined()
     })
 
     it('loads the insights of the newly paged-in past practices', async () => {
       // onLoadMore re-runs loadTabData (.vue:295-298), or the new cards sit
       // there badge-less until something else re-triggers it.
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([P_RECENT], 2, 0))
+      mockPastFirstPage([P_RECENT], 2)
       await mountOnPast()
 
       const NEXT = practice('p-next', {
@@ -1103,7 +1170,7 @@ describe('MasterPracticesView', () => {
         scheduled_at: '2026-07-05T10:00:00Z',
       })
       INSIGHTS['p-next'] = insights('p-next', 4, { bad: 0, low: 0, neutral: 0, good: 2, fire: 2 })
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([NEXT], 2, 1))
+      mockPastFirstPage([NEXT], 2)
 
       buttonWith('Показать ещё')?.click()
       await flush()
@@ -1123,16 +1190,15 @@ describe('MasterPracticesView', () => {
       // The loading rung is guarded on `practices.length === 0` (.vue:50), so a
       // load-more must NOT blank the screen into a full-page loader -- the
       // button carries its own spinner instead (.vue:161).
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([U_SCHED], 2, 0))
-      mount()
-      await flush()
+      mockPastFirstPage([P_RECENT], 2)
+      await mountOnPast()
 
       vi.mocked(mastersApi.getMyPractices).mockReturnValue(new Promise(() => {}))
       buttonWith('Показать ещё')?.click()
       await flush()
 
       expect(loader()).toBeNull()
-      expect(cardTitles()).toEqual(['Завтрашняя'])
+      expect(cardTitles()).toEqual(['Недавняя'])
       expect(host?.querySelector('.v-btn--loading')).not.toBeNull()
     })
 
@@ -1149,10 +1215,9 @@ describe('MasterPracticesView', () => {
       // actually does). So this follows the admin lists instead:
       // keep the list AND toast. Both halves are
       // asserted below; drop either and this test fails.
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([U_SCHED], 2, 0))
-      mount()
-      await flush()
-      expect(cardTitles()).toEqual(['Завтрашняя'])
+      mockPastFirstPage([P_RECENT], 2)
+      await mountOnPast()
+      expect(cardTitles()).toEqual(['Недавняя'])
 
       vi.mocked(mastersApi.getMyPractices).mockRejectedValue(
         new ApiResponseError(503, 'Сеть недоступна', 'net_down'),
@@ -1161,7 +1226,7 @@ describe('MasterPracticesView', () => {
       await flush()
 
       // The list SURVIVES -- no full-screen error swap.
-      expect(cardTitles()).toEqual(['Завтрашняя'])
+      expect(cardTitles()).toEqual(['Недавняя'])
       expect(text()).not.toContain('Не удалось загрузить практики')
 
       // ...and the master is TOLD, not silently (an unmapped code: the
@@ -1172,7 +1237,7 @@ describe('MasterPracticesView', () => {
     it('the error rung is initial-load-only: a failed refetch over a POPULATED list never hides it', async () => {
       // The list holds data and a later request fails (a practice change
       // refetches it): the cards stay, no full-screen error.
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([U_SCHED], 2, 0))
+      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([U_LIVE], 1, 0))
       mount()
       await flush()
 
@@ -1183,14 +1248,13 @@ describe('MasterPracticesView', () => {
       await flush()
 
       expect(mastersApi.getMyPractices).toHaveBeenLastCalledWith('upcoming', 20, 0)
-      expect(cardTitles()).toEqual(['Завтрашняя'])
+      expect(cardTitles()).toEqual(['Сегодняшняя'])
       expect(text()).not.toContain('Не удалось загрузить практики')
     })
 
     it('a failed load-more toasts once; the next attempt appends and does not re-toast', async () => {
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([U_SCHED], 2, 0))
-      mount()
-      await flush()
+      mockPastFirstPage([P_RECENT], 2)
+      await mountOnPast()
 
       vi.mocked(mastersApi.getMyPractices).mockRejectedValue(
         new ApiResponseError(503, 'Сеть недоступна', 'net_down'),
@@ -1200,15 +1264,313 @@ describe('MasterPracticesView', () => {
       expect(toastError).toHaveBeenCalledTimes(1)
       expect(text()).not.toContain('Не удалось загрузить практики')
 
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-        page([practice('p-ok', { title: 'Догруженная', status: 'scheduled' })], 2, 1),
-      )
+      mockPastFirstPage([P_OLD], 2)
       buttonWith('Показать ещё')?.click()
       await flush()
 
-      expect(mastersApi.getMyPractices).toHaveBeenLastCalledWith('upcoming', 20, 1)
-      expect(cardTitles()).toEqual(['Завтрашняя', 'Догруженная'])
+      expect(mastersApi.getMyPractices).toHaveBeenLastCalledWith('past', 20, 1)
+      expect(cardTitles()).toEqual(['Недавняя', 'Давняя'])
       expect(toastError).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  // ===========================================================================
+  describe('the day strip (FE-302)', () => {
+    // NOW is Mon 20 July 2026 (see the frozen instant). The fixtures sit on
+    // pill 0 (today: u-live), pill 1 (tomorrow: u-sched), pill 5 (25 July: u-draft).
+    const DAY = (offset: number): string => `2026-07-${String(20 + offset).padStart(2, '0')}`
+
+    it('opens on today: its pill is selected and only today is listed', async () => {
+      mount()
+      await flush()
+
+      expect(pills().length).toBeGreaterThan(0)
+      expect(activePill()).toBe(0)
+      expect(cardTitles()).toEqual(['Сегодняшняя'])
+    })
+
+    it('a tapped day lists that day only', async () => {
+      mount()
+      await flush()
+
+      await pickDay(1)
+      expect(activePill()).toBe(1)
+      expect(cardTitles()).toEqual(['Завтрашняя'])
+
+      await pickDay(5)
+      expect(cardTitles()).toEqual(['Черновик'])
+    })
+
+    it('a dot marks the days that hold a practice, and only those', async () => {
+      mount()
+      await flush()
+
+      expect(dottedPills()).toEqual([0, 1, 5])
+    })
+
+    it('a day without practices says so and offers «Создать»', async () => {
+      mount()
+      await flush()
+
+      await pickDay(2)
+
+      expect(cards()).toHaveLength(0)
+      expect(text()).toContain('На этот день практик нет')
+      expect(text()).not.toContain('Нет предстоящих практик')
+      buttonWith('Создать')?.click()
+      await flush()
+      expect(push).toHaveBeenCalledWith({ name: 'master-practice-new' })
+    })
+
+    it('a master with no upcoming practice at all keeps the original empty copy under the strip', async () => {
+      mockBucketedPractices([])
+      mount()
+      await flush()
+
+      expect(pills().length).toBeGreaterThan(0)
+      expect(text()).toContain('Нет предстоящих практик')
+      expect(text()).not.toContain('На этот день практик нет')
+    })
+
+    it('the strip is for the upcoming tab: it leaves on «Прошедшие» and the pick waits', async () => {
+      mount()
+      await flush()
+      await pickDay(1)
+
+      tab('Прошедшие')?.click()
+      await flush()
+      expect(pills()).toHaveLength(0)
+
+      tab('Предстоящие')?.click()
+      await flush()
+      expect(activePill()).toBe(1)
+      expect(cardTitles()).toEqual(['Завтрашняя'])
+    })
+
+    it('a draft whose date has passed sits under today: it stays reachable', async () => {
+      // The strip cannot select a past day, so a stale draft under its own
+      // date would hang out of the master's reach -- and the list keeps it
+      // until it is published or deleted (see the clock filter above).
+      const stale = practice('u-stale', {
+        title: 'Старый черновик',
+        status: 'draft',
+        scheduled_at: '2026-07-01T09:00:00Z',
+      })
+      mockBucketedPractices([stale])
+      mount()
+      await flush()
+
+      expect(cardTitles()).toEqual(['Старый черновик'])
+      expect(dottedPills()).toEqual([0])
+    })
+
+    it('a practice sits under its day in ITS OWN timezone: the date its card shows', async () => {
+      // 20:00Z on the 20th is 05:00 on the 21st in Tokyo (+9): pill 1, not today.
+      const TOKYO = practice('tz-tyo2', {
+        title: 'Токио',
+        scheduled_at: '2026-07-20T20:00:00Z',
+        timezone: 'Asia/Tokyo',
+      })
+      mockBucketedPractices([TOKYO])
+      mount()
+      await flush()
+
+      expect(dottedPills()).toEqual([1])
+      expect(cards()).toHaveLength(0)
+
+      await pickDay(1)
+      expect(cardTitles()).toEqual(['Токио'])
+      expect(subOf(cardTitled('Токио'))).toBe('Завтра, 05:00 • 60 мин')
+    })
+
+    describe('the URL', () => {
+      it('opens on the day the URL names, without rewriting it', async () => {
+        routeQuery = { day: DAY(1) }
+        mount()
+        await flush()
+
+        expect(activePill()).toBe(1)
+        expect(cardTitles()).toEqual(['Завтрашняя'])
+        expect(replace).not.toHaveBeenCalled()
+      })
+
+      it.each(['2026-07-19', 'завтра', '2026-13-45', '2026-7-21', ''])(
+        'ignores ?day=%s: a past or malformed day opens on today',
+        async (day) => {
+          routeQuery = { day }
+          mount()
+          await flush()
+
+          expect(activePill()).toBe(0)
+          expect(cardTitles()).toEqual(['Сегодняшняя'])
+        },
+      )
+
+      it('mirrors a picked day, PRESERVING the rest of the query', async () => {
+        routeQuery = { from: 'dashboard' }
+        mount()
+        await flush()
+
+        await pickDay(1)
+
+        expect(replace).toHaveBeenCalledWith({ query: { from: 'dashboard', day: DAY(1) } })
+      })
+
+      it('takes ?day= out again when today is picked back, and keeps the rest', async () => {
+        routeQuery = { from: 'dashboard', day: DAY(1) }
+        mount()
+        await flush()
+
+        await pickDay(0)
+
+        expect(replace).toHaveBeenCalledWith({ query: { from: 'dashboard' } })
+      })
+    })
+
+    describe('pages the strip reaches for', () => {
+      // A server that hands out ONE practice per page (the view asks for 20; the
+      // stub decides) -- so every extra page is one visible request.
+      function servePages(items: PracticeResponse[]): void {
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) =>
+            bucket === 'upcoming'
+              ? page(items.slice(offset, offset + 1), items.length, offset)
+              : page([]),
+        )
+      }
+      const on = (id: string, iso: string): PracticeResponse =>
+        practice(id, { title: id, scheduled_at: iso })
+      const upcomingOffsets = (): number[] =>
+        vi
+          .mocked(mastersApi.getMyPractices)
+          .mock.calls.filter(([bucket]) => bucket === 'upcoming')
+          .map(([, , offset]) => offset ?? 0)
+
+      it('loads the next pages by itself until they pass the days on screen', async () => {
+        // On screen: today .. 24 July. Pages stop once the last one is past
+        // 26 July (two days of slack for practices in other zones).
+        servePages([
+          on('a', '2026-07-20T15:00:00Z'),
+          on('b', '2026-07-22T10:00:00Z'),
+          on('c', '2026-07-28T10:00:00Z'),
+          on('d', '2026-07-30T10:00:00Z'),
+        ])
+        mount()
+        // Three pages in a row: each is a request, then a render, then the next.
+        for (let i = 0; i < 3; i++) await flush()
+
+        expect(upcomingOffsets()).toEqual([0, 1, 2])
+        expect(dottedPills()).toEqual([0, 2, 8])
+      })
+
+      it('keeps two days of slack past the last visible pill: the server sorts by UTC, a day reads in its own zone', async () => {
+        // The last visible pill is 24 July. A page that ends on the 26th may
+        // still be followed by a practice that reads as the 25th in an earlier
+        // zone, so the screen asks once more; a page ending on the 27th is safe.
+        servePages([
+          on('a', '2026-07-20T15:00:00Z'),
+          on('b', '2026-07-26T10:00:00Z'),
+          on('c', '2026-07-27T10:00:00Z'),
+          on('d', '2026-07-30T10:00:00Z'),
+        ])
+        mount()
+        for (let i = 0; i < 3; i++) await flush()
+
+        expect(upcomingOffsets()).toEqual([0, 1, 2])
+      })
+
+      it('asks for nothing more while the loaded pages already pass the days on screen', async () => {
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) =>
+            bucket === 'upcoming'
+              ? page([on('a', '2026-07-20T15:00:00Z'), on('b', '2026-07-28T10:00:00Z')], 3, offset)
+              : page([]),
+        )
+        mount()
+        await flush()
+
+        expect(upcomingOffsets()).toEqual([0])
+      })
+
+      it('a picked day beyond the loaded pages waits behind a loader, not behind «no practices»', async () => {
+        const all = [
+          on('a', '2026-07-20T15:00:00Z'),
+          on('b', '2026-07-30T10:00:00Z'),
+          on('c', '2026-08-03T10:00:00Z'),
+          on('d', '2026-08-10T10:00:00Z'),
+        ]
+        // Page 1 holds two practices (20 and 30 July); the rest one by one.
+        const gate: { release: () => void } = { release: () => {} }
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            if (offset === 0) return page(all.slice(0, 2), all.length, 0)
+            if (offset === 2) await new Promise<void>((r) => (gate.release = r))
+            return page(all.slice(offset, offset + 1), all.length, offset)
+          },
+        )
+        mount()
+        await flush()
+        expect(upcomingOffsets()).toEqual([0]) // 30 July is past the days on screen
+
+        await pickDay(14) // 3 August: not loaded yet
+        expect(loader()).not.toBeNull()
+        expect(text()).not.toContain('На этот день практик нет')
+        expect(cards()).toHaveLength(0)
+
+        gate.release()
+        await flush()
+        expect(cardTitles()).toEqual(['c'])
+      })
+
+      it('a page that adds nothing is not asked for again', async () => {
+        let calls = 0
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            // Without the guard the screen would ask for ever; the stub gives up.
+            if (++calls > 8) throw new Error('asked for ever')
+            return offset === 0
+              ? page([on('a', '2026-07-20T15:00:00Z')], 5, 0)
+              : page([], 5, offset)
+          },
+        )
+        mount()
+        await flush()
+
+        expect(calls).toBe(2)
+        expect(toastError).not.toHaveBeenCalled()
+      })
+
+      it('a failed page keeps the list and tells the master once; the next pick asks again', async () => {
+        const all = [on('a', '2026-07-20T15:00:00Z'), on('b', '2026-07-22T10:00:00Z')]
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            if (offset === 1) throw new ApiResponseError(503, 'Сеть недоступна', 'net_down')
+            return page(all.slice(offset, offset + 1), all.length, offset)
+          },
+        )
+        mount()
+        await flush()
+
+        expect(cardTitles()).toEqual(['a'])
+        expect(text()).not.toContain('Не удалось загрузить практики')
+        expect(toastError).toHaveBeenCalledTimes(1)
+        expect(toastError).toHaveBeenCalledWith('Не удалось загрузить практики')
+
+        // The network is back; the master taps a day.
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) =>
+            bucket === 'upcoming'
+              ? page(all.slice(offset, offset + 1), all.length, offset)
+              : page([]),
+        )
+        await pickDay(2)
+
+        expect(cardTitles()).toEqual(['b'])
+        expect(toastError).toHaveBeenCalledTimes(1)
+      })
     })
   })
 
@@ -1228,6 +1590,7 @@ describe('MasterPracticesView', () => {
         audience_unavailable: true,
       })
       vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([DARK]))
+      routeQuery = { day: '2026-07-21' }
       mount()
       await flush()
 
@@ -1285,6 +1648,7 @@ describe('MasterPracticesView', () => {
       // is not the one at the API's index -- the draft card
       // (i18n:practice.status.draft) is third on screen and
       // FIRST in the response.
+      routeQuery = { day: '2026-07-25' }
       mount()
       await flush()
 
@@ -1315,6 +1679,7 @@ describe('MasterPracticesView', () => {
       // role="button" + tabindex=0 on an <article> (.vue:76-79): a div that
       // claims to be a button but cannot be activated by keyboard is a11y
       // theatre. Asserting the WIRING here, not Vue's key modifier.
+      routeQuery = { day: '2026-07-21' }
       mount()
       await flush()
 

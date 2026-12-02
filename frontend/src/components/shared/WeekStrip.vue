@@ -64,6 +64,7 @@
           type="button"
           class="week-strip__day velo-tap-target"
           :class="{ 'week-strip__day--active': cell.key === selectedDate }"
+          :aria-pressed="cell.key === selectedDate"
           @click="onDayClick(cell.key)"
         >
           <span class="week-strip__weekday">{{ cell.weekday }}</span>
@@ -304,8 +305,9 @@ function onPointerDown(e: PointerEvent): void {
   lastMoveDx = 0
   startX = e.clientX
   startY = e.clientY
-  // Capture keeps up/cancel flowing to us even when the pointer leaves.
-  viewportEl.value?.setPointerCapture?.(e.pointerId)
+  // No capture yet: a captured mouse pointer sends its click to the viewport, not to
+  // the pill under it, and a plain tap would select nothing (it is taken at the
+  // horizontal axis lock, in onPointerMove).
 }
 
 function onPointerMove(e: PointerEvent): void {
@@ -316,6 +318,8 @@ function onPointerMove(e: PointerEvent): void {
   if (axis === null) {
     if (Math.abs(dx) >= AXIS_LOCK_PX && Math.abs(dx) > Math.abs(dy)) {
       axis = 'x'
+      // Capture keeps move/up/cancel flowing to us even when the pointer leaves.
+      viewportEl.value?.setPointerCapture?.(e.pointerId)
     } else if (Math.abs(dy) >= AXIS_LOCK_PX) {
       // Vertical intent: hand the gesture to the page (touch-action: pan-y
       // already did on touch; this covers mouse drags alike).
