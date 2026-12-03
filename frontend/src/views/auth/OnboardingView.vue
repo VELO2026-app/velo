@@ -54,8 +54,8 @@
     <!-- Top row: back arrow on the FE-101 form steps (left), Skip
          (i18n:common.skip) on
          every step but the last (right). The intro slides keep the row at
-         skip-height via the left spacer; the form steps' 44px back button
-         sizes it. No step hides BOTH controls anymore (the last step keeps
+         skip-height via the left spacer; the form steps' back pill (in its
+         44px band) sizes it. No step hides BOTH controls anymore (the last step keeps
          its back arrow), so the old collapse-to-zero on the final step is
          gone with the jump it existed to prevent. -->
     <div class="onboarding__top">

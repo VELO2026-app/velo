@@ -16,7 +16,7 @@
   is a forward-link with a text label, a different canon.
 
   [2026-09-07, diary header] variant prop: 'solid' (default -- the opaque
-  white circle every other screen uses, unchanged) | 'glass' -- the
+  white pill every other screen uses) | 'glass' -- the
   composer's Liquid Glass frost (blur(18) saturate(180%) + a white rim, and
   a white 20% fill -- bumped from the composer's 12% by the owner the same
   day, to read slightly less transparent), for the diary's floating header
@@ -84,9 +84,9 @@ defineEmits<{ click: [] }>()
   width: 64px;
   height: var(--velo-size-36);
   /* The pill sits in the 44px band the round button used to fill (the design
-     centres it in a 44px header row: 4px above, 4px below), so a row that
-     holds it keeps its height and nothing below it shifts. */
-  margin-block: var(--space-1);
+     centres it in a 44px header row), so a row that holds it keeps its height
+     and nothing below it shifts. The band follows the height token. */
+  margin-block: calc((var(--velo-size-44) - var(--velo-size-36)) / 2);
   flex-shrink: 0;
   border: none;
   border-radius: var(--radius-full);
@@ -97,14 +97,15 @@ defineEmits<{ click: [] }>()
   position: relative;
 }
 
-/* [FE-26] 44px touch-target bar, [FE-300] sized for the 36px pill: the pill
-   stays 64x36 visually; only the tappable zone grows, 4px above and below
-   (36 + 4 + 4 = 44) via an invisible overlay. Width is already >= 44. Same
-   hit-area-overlay pattern as VModal close / VSwitch / VCheckbox. */
+/* [FE-26] 44px touch-target bar, [FE-300] sized for the 36px pill: the pill stays
+   64x36 visually; only the tappable zone grows to the 44px floor via an invisible
+   overlay (VSegment's formula: it follows the box, so the height token is the one
+   number to change). Width is already >= 44. Same hit-area-overlay pattern as
+   VModal close / VSwitch / VCheckbox. */
 .v-back::after {
   content: '';
   position: absolute;
-  inset: calc(-1 * var(--space-1)) 0;
+  inset: min(0px, calc((100% - var(--velo-size-44)) / 2)) 0;
 }
 
 .v-back:hover,

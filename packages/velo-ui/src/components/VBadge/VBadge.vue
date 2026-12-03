@@ -80,14 +80,9 @@ withDefaults(
 }
 
 /* Muted -- low-key blue-grey for non-alarming "didn't happen" (no_show).
-   Reuses existing DS tokens (no pure-grey in the palette).
-   [FE-300] Geometry of the design's VBadge Tone=muted ("Missed" on a booking
-   card): 27 high, 6px at the sides (the other tones keep 4x11 until the team
-   settles which badge goes where). */
+   Reuses existing DS tokens (no pure-grey in the palette). */
 .v-badge--muted {
   background: var(--velo-glass-blue-15);
   color: var(--velo-text-secondary);
-  min-height: 27px;
-  padding-inline: var(--velo-gap-6);
 }
 </style>
