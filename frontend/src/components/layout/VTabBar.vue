@@ -250,8 +250,21 @@ onBeforeUnmount(() => {
   border-radius: var(--velo-radius-pill);
   box-shadow: var(--velo-shadow-glass);
   z-index: var(--z-sticky);
-  /* Own View Transition layer (styles/motion.css): stays put between tab
-     screens, slides away when a detail screen hides the dock. */
+}
+
+/* Own View Transition layer (styles/motion.css): stays put between a screen and
+   the one pushed over it, slides away when a detail screen hides the dock.
+   [FE-327] The name is on ONLY while a depth View Transition runs (the router
+   puts vt-forward / vt-back on <html> for exactly that time, router/
+   viewTransition.ts). A named element is rendered as its own captured layer and
+   becomes the root of its backdrop, so with the name always on, the frost's
+   backdrop-filter below sampled nothing of the page: the text under the dock
+   stayed sharp. At rest the dock now blurs what scrolls under it; for the
+   ~300 ms of a push or pop on Blink it paints as the captured layer, unblurred,
+   as before. WebKit never starts those transitions (the router), so there the
+   dock is never named. */
+html.vt-forward .v-tabbar,
+html.vt-back .v-tabbar {
   view-transition-name: velo-tabbar;
 }
 
@@ -264,8 +277,13 @@ onBeforeUnmount(() => {
    blur" 30). Figma's blur radius is twice the CSS blur value, so the match is
    15px, up from 12px. A literal 30px costs more per scrolled frame on a 60Hz
    WebKit budget where 18px with 180% saturate already did not fit; the
-   saturate stays at the 150% that fit. Chromium shows no blur here at all
-   (view-transition-name roots the backdrop), so only iOS can judge the look. */
+   saturate stays at the 150% that fit.
+   [FE-327] Two rules used to stop the blur from reaching the page: the
+   always-on view-transition-name on the dock (above) and the soft-light blend
+   on ::after (below). Measured in Chromium: the text under the dock stays sharp
+   unless BOTH are gone. Both are gone now; iOS WebKit could not be measured
+   here (its headless build does not draw backdrop-filter), so the device is
+   the judge there. */
 .v-tabbar::before {
   content: '';
   position: absolute;
@@ -277,8 +295,11 @@ onBeforeUnmount(() => {
   z-index: -1;
 }
 
-/* The refraction sheen: a diagonal light gradient blended soft-light over
-   the surface -- the highlight that reads as bent glass. */
+/* The refraction sheen: a diagonal light gradient over the surface -- the
+   highlight that reads as bent glass. [FE-327] Plain alpha, not mix-blend-mode:
+   a blend mode on a child isolates the dock's stacking context, and the frost
+   sibling above then blurs only what is inside the dock (nothing), not the
+   page behind it. */
 .v-tabbar::after {
   content: '';
   position: absolute;
@@ -291,7 +312,6 @@ onBeforeUnmount(() => {
     var(--velo-glass-white-05) 45%,
     var(--velo-glass-white-18)
   );
-  mix-blend-mode: soft-light;
 }
 
 .v-tabbar__item {

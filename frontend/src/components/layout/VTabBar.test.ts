@@ -15,6 +15,8 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createApp, h, nextTick, ref, type App } from 'vue'
 import VTabBar from '@/components/layout/VTabBar.vue'
 import type { TabItem } from '@/router/tabs'
@@ -203,4 +205,51 @@ describe('VTabBar', () => {
   // is gone with the diary gate -- the bar has no pending state anymore. The
   // unconditional dock paints complete on the first render.
   // =========================================================================
+})
+
+// -- The glass of the dock (FE-327) ---------------------------------------------
+// Text scrolling under the dock stayed sharp: two rules kept the frost's
+// backdrop-filter from reaching the page. happy-dom paints no glass, so these
+// checks read the rules of VTabBar.vue (the raw-source reading of
+// Composer.capsule.test.ts); the blur itself was measured in a real browser.
+
+const tabBarCss = (
+  readFileSync(resolve(process.cwd(), 'src/components/layout/VTabBar.vue'), 'utf8').match(
+    /<style[^>]*>([\s\S]*)<\/style>/,
+  )?.[1] ?? ''
+).replace(/\/\*[\s\S]*?\*\//g, '')
+
+interface CssRule {
+  selectors: string[]
+  body: string
+}
+
+/** The flat rules of the dock's style block (it has no nesting or at-rules). */
+const tabBarRules: CssRule[] = Array.from(tabBarCss.matchAll(/([^{}]+)\{([^}]*)\}/g)).map((m) => ({
+  selectors: (m[1] ?? '').split(',').map((sel) => sel.trim().replace(/\s+/g, ' ')),
+  body: m[2] ?? '',
+}))
+
+function rulesWith(property: string): CssRule[] {
+  return tabBarRules.filter((rule) => new RegExp(`(?:^|[\\s;])${property}\\s*:`).test(rule.body))
+}
+
+describe('VTabBar glass (FE-327: the dock blurs the text that scrolls under it)', () => {
+  it('the dock is named for the View Transition only while a depth transition runs', () => {
+    const named = rulesWith('view-transition-name')
+    expect(named).toHaveLength(1)
+    expect(named[0]?.selectors).toEqual(['html.vt-forward .v-tabbar', 'html.vt-back .v-tabbar'])
+    expect(named[0]?.body).toMatch(/view-transition-name:\s*velo-tabbar;/)
+  })
+
+  it('the sheen carries no blend mode: a blend mode isolates the frost from the page', () => {
+    const blended = rulesWith('mix-blend-mode')
+    expect(blended).toEqual([])
+    expect(tabBarRules.some((rule) => rule.selectors.includes('.v-tabbar::after'))).toBe(true)
+  })
+
+  it('the frost layer still blurs its backdrop', () => {
+    const frost = tabBarRules.find((rule) => rule.selectors.includes('.v-tabbar::before'))
+    expect(frost?.body).toMatch(/backdrop-filter:\s*blur\(/)
+  })
 })

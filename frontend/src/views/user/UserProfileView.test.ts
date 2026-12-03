@@ -385,6 +385,20 @@ describe('UserProfileView', () => {
       }
     })
 
+    it('FE-327: no «my schools» row, with the schools option on (the dock tab owns the entry)', async () => {
+      applyInstanceConfig({ options: { schools: 'true' } })
+      try {
+        mount()
+        await flush()
+        expect(menuRowByLabel('Мои школы')).toBeUndefined()
+        // The rows around it are still there: the list was not emptied by accident.
+        expect(menuRowByLabel('Сообщения')).toBeDefined()
+        expect(menuRowByLabel('Уведомления')).toBeDefined()
+      } finally {
+        applyInstanceConfig({})
+      }
+    })
+
     it('"Мои бронирования" pushes { name: \'user-bookings\' } (inline handler, not a named fn)', async () => {
       mount()
       await flush()
