@@ -24,7 +24,12 @@
 // behave like any field: a blank tap dismisses, tapping the field keeps focus.
 // =============================================================================
 
-import { onDocumentEvent, offDocumentEvent, activeHTMLElement } from '@/platform/dom'
+import {
+  onDocumentEvent,
+  offDocumentEvent,
+  activeHTMLElement,
+  isTextEntryElement,
+} from '@/platform/dom'
 import { onBeforeUnmount, onMounted } from 'vue'
 
 /** Elements a tap may land on without dismissing the keyboard (the field, other
@@ -37,11 +42,9 @@ const INTERACTIVE_SELECTOR =
 export function useKeyboardDismiss(): void {
   function onDocumentClick(e: MouseEvent): void {
     const active = activeHTMLElement()
-    if (!active) return
 
     // Only a keyboard-bearing focus is dismissible.
-    const tag = active.tagName
-    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !active.isContentEditable) return
+    if (!isTextEntryElement(active)) return
 
     const target = e.target as HTMLElement | null
     if (!target) return

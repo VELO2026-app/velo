@@ -3,6 +3,7 @@ import {
   activeHTMLElement,
   addRootClass,
   elementFromPoint,
+  isTextEntryElement,
   removeRootClass,
   setRootStyleProperty,
   toggleRootClass,
@@ -493,8 +494,13 @@ export function useViewportGeometry(): void {
     // then suppress re-assertion while it animates shut so the next screen
     // never inherits keyboard-open geometry. Subscribes through
     // router/routeEvents.ts, not the router instance (see its header).
+    // [FE-307] Only a field that holds the soft keyboard is blurred (the same
+    // predicate as useKeyboardDismiss). A focused button or link keeps its
+    // focus: a keyboard user who tabbed to one before the first navigation
+    // ended would otherwise lose it, and the next Enter would go to <body>.
     stopAfterEach = onRouteChange(() => {
-      activeHTMLElement()?.blur?.()
+      const active = activeHTMLElement()
+      if (isTextEntryElement(active)) active.blur()
       resetState()
       suppressUntil = Date.now() + NAV_SUPPRESS_MS
       host.setTimeout(schedule, NAV_SUPPRESS_MS)
