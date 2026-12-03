@@ -75,6 +75,19 @@ vi.mock('@/platform', () => ({
   },
 }))
 
+// FE-326: the real flag ships OFF (the transcription service is not connected), so no mic is
+// drawn. This file is about the mic itself: a test turns the flag on through this state.
+const gate = vi.hoisted(() => ({ voice: true }))
+vi.mock('@/utils/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/constants')>()
+  return {
+    ...actual,
+    get TEXTAREA_VOICE_INPUT() {
+      return gate.voice
+    },
+  }
+})
+
 // -- Screen seams (same as EntryView.test.ts) ---------------------------------
 
 import * as diaryApi from '@/api/diary'
@@ -191,6 +204,7 @@ function audibleTake(): void {
 }
 
 beforeEach(() => {
+  gate.voice = true
   routeParams.id = 'e1'
   authState.user = { timezone: 'UTC' }
   pinia = createPinia()
@@ -232,13 +246,21 @@ afterEach(() => {
 })
 
 describe('EntryView -- voice dictation on the entry body', () => {
+  it('the flag off (FE-326: no transcription service yet): no disc even in edit mode', async () => {
+    gate.voice = false
+    await mount()
+    await startEditing()
+    expect(contentArea()).not.toBeNull()
+    expect(mic()).toBeNull()
+  })
+
   it('the mic lives in the EDITOR only: view mode has none, edit mode has the disc', async () => {
     await mount()
     expect(mic()).toBeNull()
 
     await startEditing()
     expect(mic()).not.toBeNull()
-    expect(mic()!.getAttribute('aria-label')).toBe('Голосовой ввод')
+    expect(mic()?.getAttribute('aria-label')).toBe('Голосовой ввод')
   })
 
   it('a take owns the field: panel stands in, textarea hides, mic unmounts', async () => {
