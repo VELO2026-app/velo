@@ -152,7 +152,13 @@
           <p v-if="submitDisabled && disabledHint" class="form-shell__disabled-hint">
             {{ disabledHint }}
           </p>
-          <VButton v-if="showSkip" variant="ghost" block @click="emit('skip')">
+          <VButton
+            v-if="showSkip"
+            variant="ghost"
+            block
+            class="form-shell__skip"
+            @click="emit('skip')"
+          >
             {{ t('common.skip') }}
           </VButton>
         </div>
@@ -246,9 +252,14 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   flex-direction: column;
   /* Horizontal screen padding is now distributed by MobileLayout
    * (--velo-screen-padding). Only the vertical padding is added here, so the
-   * sides never get a double inset. */
-  padding: var(--space-5) 0;
-  gap: var(--space-5);
+   * sides never get a double inset.
+   * [FE-300] The design's grid: 25 between the blocks of the form, and 25 from
+   * the back button to the first block. Between the pill and this box lie its
+   * 4px band, the header's 8px bottom padding and the 8px clearance MobileLayout
+   * adds under the header island; the first block takes the remaining 5. */
+  padding: calc(var(--velo-gap-25) - var(--space-1) - var(--space-2) - var(--space-2)) 0
+    var(--space-5);
+  gap: var(--velo-gap-25);
 }
 
 /* Meta-cell for the #practice-meta slot (content from CheckinView / FeedbackView).
@@ -301,12 +312,24 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   justify-content: center;
 }
 
-/* Actions */
+/* Actions (FE-300: 10 between the buttons, the design's item gap) */
 .form-shell__actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--velo-gap-10);
   margin-top: auto;
+}
+
+/* [FE-300] Check-in of the alt layout draws no outline round the comment field and
+   the skip button (the design's plates are plain white). Only at rest: the focus
+   ring is the field's own and stays (WCAG 1.4.11). The classic layout, and any
+   skin that does not name `alt`, keeps both outlines. */
+.form-shell--plain :deep(.v-textarea__field:not(:focus)) {
+  border-color: transparent;
+}
+
+.form-shell--plain .form-shell__skip {
+  border-color: transparent;
 }
 
 .form-shell__disabled-hint {

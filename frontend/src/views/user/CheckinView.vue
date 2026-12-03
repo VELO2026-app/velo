@@ -11,6 +11,7 @@
 <template>
   <FormShell
     v-model:comment="comment"
+    :class="{ 'form-shell--plain': altLayout }"
     back-label="Check-in"
     :practice="practice"
     :practice-loading="practiceLoading"
@@ -116,7 +117,8 @@ const practiceId = routeParam(route, 'practiceId')
 // the skin's `layouts.checkin` picks (contract 2.6, platform/layout.ts). Both gates must
 // hold: the layout, and the instance's `llm` option (TEXTAREA_VOICE_INPUT): the mic needs
 // POST /api/v1/ai/transcribe.
-const voiceInput = TEXTAREA_VOICE_INPUT && useLayoutMode('checkin') === 'alt'
+const altLayout = useLayoutMode('checkin') === 'alt'
+const voiceInput = TEXTAREA_VOICE_INPUT && altLayout
 const viewerTz = useViewerTimezone()
 
 const practice = computed(() => practicesStore.selected)

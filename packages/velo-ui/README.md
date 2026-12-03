@@ -188,6 +188,8 @@
                            # literal fallback 1, so a consumer without the scale
                            # layer renders unscaled
 --velo-fs-48               # VEmptyState full-variant icon size
+--velo-gap-10              # VEmptyState gaps icon / title / text (FE-300)
+--velo-lh-tight            # VEmptyState title and text line height (FE-300)
 --velo-radius-9            # VSkeleton bubbles/row radii
 --velo-required-done       # VSelect required-done glyph color
 --velo-size-46             # VSkeletonRow/VSkeletonPracticeCard row height

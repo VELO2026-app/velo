@@ -1167,6 +1167,33 @@ describe('CheckinView', () => {
     })
   })
 
+  describe('plain plates on the alt layout (FE-300)', () => {
+    // The outlines are CSS (happy-dom has none): what the screen decides is the
+    // modifier the rules hang on, and that the skip button carries its own class.
+    it('alt layout: the shell carries the plain modifier, the skip button its hook', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain')).toBe(true)
+      expect(host?.querySelector('.form-shell__skip')).not.toBeNull()
+    })
+
+    it.each([
+      ['the classic layout (no field)', {}],
+      ['another family on alt', { diary: 'alt' }],
+      ['an unknown mode', { checkin: 'fancy' }],
+    ])('%s: the outlines stay, no modifier', async (_name, layouts) => {
+      voiceGate.layouts = layouts
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain')).toBe(
+        false,
+      )
+    })
+  })
+
   describe('navigation', () => {
     it('back goes to the DASHBOARD, never router.back()', async () => {
       // .vue:177-182: router.back() here bounced the user into the detail card,

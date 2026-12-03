@@ -582,7 +582,9 @@ onActivated(() => {
   align-self: stretch;
   display: flex;
   align-items: center;
-  padding: 0 var(--space-3) 0 var(--space-5);
+  /* [FE-300] The label starts at the rail, as in the design (33 on Goodo; the core's 24 is
+     what it always was). */
+  padding: 0 var(--space-3) 0 var(--velo-rail-pad-x);
   background: transparent;
   border: 0;
   border-radius: var(--radius-full);
@@ -590,9 +592,12 @@ onActivated(() => {
   text-align: left;
 }
 
+/* [FE-300] The Heading role of the design: Bold 18 (SemiBold on Goodo). */
 .calendar__select-label {
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
   color: var(--velo-picker-fg);
 }
 

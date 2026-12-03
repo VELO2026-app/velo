@@ -293,18 +293,23 @@ async function onPurchase(): Promise<void> {
 </script>
 
 <style scoped>
+/* [FE-300] The design's rhythm: 25 from the title to the details, 15 between the
+   details and the total (and between the rows), 35 from the total to the buttons. */
 .popup__title {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-32);
-  font-weight: 400;
+  font-size: var(--velo-fs-28);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
   color: var(--velo-text-primary);
-  letter-spacing: 0.02em;
-  margin: 0 0 var(--space-5);
+  margin: 0 0 var(--velo-gap-25);
 }
 
 /* Summary rows */
 .popup__summary {
-  margin-bottom: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--velo-gap-15);
+  margin-bottom: var(--velo-gap-15);
 }
 
 .popup__row {
@@ -320,13 +325,13 @@ async function onPurchase(): Promise<void> {
 
 .popup__label {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
+  font-size: var(--velo-fs-14);
   color: var(--velo-text-muted);
 }
 
 .popup__value {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
+  font-size: var(--velo-fs-14);
   color: var(--velo-text-primary);
   text-align: right;
   max-width: 60%;
@@ -389,20 +394,22 @@ async function onPurchase(): Promise<void> {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--space-4) 0;
-  margin-bottom: var(--space-4);
+  padding: var(--space-2) 0;
+  margin-bottom: calc(var(--velo-gap-25) + var(--velo-gap-10));
   border-top: 1px solid var(--velo-border-light);
 }
 
 .popup__total-label {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-18);
+  font-size: var(--velo-fs-14);
   color: var(--velo-text-primary);
 }
 
 .popup__total-value {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-32);
+  font-size: var(--velo-fs-18);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
   color: var(--velo-primary);
 }
 
@@ -422,6 +429,6 @@ async function onPurchase(): Promise<void> {
 .popup__actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--velo-gap-10);
 }
 </style>
