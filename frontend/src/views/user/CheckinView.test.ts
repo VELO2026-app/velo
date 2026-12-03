@@ -1151,26 +1151,28 @@ describe('CheckinView', () => {
     })
   })
 
-  describe('plain plates on the alt layout (FE-300)', () => {
-    // The outlines are CSS (happy-dom has none): what the screen decides is the `plain`
+  describe('plain skip button on the alt layout (FE-300)', () => {
+    // The outlines are CSS (happy-dom has none): what the screen decides is the `plainSkip`
     // flag of the shell, and that the class its rule hangs on sits on the skip button.
-    it('alt layout: the shell is plain and the skip button carries the hook', async () => {
+    it('alt layout: the shell is plain-skip and the skip button carries the hook', async () => {
       voiceGate.layouts = { checkin: 'alt' }
       mount()
       await flush()
 
-      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain')).toBe(true)
+      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain-skip')).toBe(
+        true,
+      )
       const skip = host?.querySelector('.form-shell__skip')
       expect(skip?.tagName).toBe('BUTTON')
       expect(skip?.textContent?.trim()).toBe('Пропустить')
     })
 
     // The mode itself (another family, an unknown value) is read and tested in platform/layout.test.ts.
-    it('classic layout: the shell is not plain, both outlines stay', async () => {
+    it('classic layout: the shell is not plain-skip, the outline stays', async () => {
       mount()
       await flush()
 
-      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain')).toBe(
+      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain-skip')).toBe(
         false,
       )
     })

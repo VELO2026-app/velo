@@ -33,7 +33,7 @@
     voiceInput          — voice dictation in the comment field (FE-305; off = the plain field);
                           the submit button is held while a take runs (FE-309)
     showSkip            — show the skip ghost button (i18n:common.skip)
-    plain               — no outline at rest round the comment field and the skip button (FE-300)
+    plainSkip           — no outline at rest on the skip button (FE-300)
     submitted           — show success screen instead of form
     successIcon         — emoji shown on success screen
     successTitle        — title on success screen
@@ -57,7 +57,7 @@
 
   <!-- ===== FORM SCREEN ===== -->
   <!-- Tap-to-dismiss keyboard is now app-global (useKeyboardDismiss, B1). -->
-  <div v-else class="form-shell" :class="{ 'form-shell--plain': plain }">
+  <div v-else class="form-shell" :class="{ 'form-shell--plain-skip': plainSkip }">
     <!-- Header -->
     <VHeader show-back :back-label="backLabel" @back="emit('back')" />
 
@@ -215,10 +215,11 @@ const props = defineProps<{
    *  The caller gates it (CheckinView: the `alt` layout of the screen and the `llm` option);
    *  omitted = the plain field. */
   voiceInput?: boolean
-  /** FE-300: draw no outline at rest round the comment field and the skip button (the
-   *  plain white plates of the design). The focus ring stays. The caller gates it
-   *  (CheckinView: the `alt` layout of the screen); omitted = both outlines as ever. */
-  plain?: boolean
+  /** FE-300: draw no outline at rest on the skip button (the design's plain ghost button). The
+   *  comment field keeps its rim: the white field has no other edge (WCAG 1.4.11, FE-249).
+   *  The caller gates it (CheckinView: the `alt` layout of the screen); omitted = the outline
+   *  as ever. */
+  plainSkip?: boolean
   submitted: boolean
   /** Optional: emoji string for the success screen. Prefer the #success-icon
    *  slot with a DS icon component (F-9). */
@@ -335,15 +336,10 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   margin-top: auto;
 }
 
-/* [FE-300] Check-in of the alt layout draws no outline round the comment field and
-   the skip button (the design's plates are plain white). Only at rest: the focus
-   ring is the field's own and stays (WCAG 1.4.11). The classic layout, and any
-   skin that does not name `alt`, keeps both outlines. */
-.form-shell--plain :deep(.v-textarea__field:not(:focus)) {
-  border-color: transparent;
-}
-
-.form-shell--plain .form-shell__skip {
+/* [FE-300] Check-in of the alt layout draws the skip button without an outline (the
+   design's plain ghost button). The comment field keeps its rim: the owner's ruling
+   (3.12), the white field has no other edge (WCAG 1.4.11, FE-249). */
+.form-shell--plain-skip .form-shell__skip {
   border-color: transparent;
 }
 
