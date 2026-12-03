@@ -29,6 +29,19 @@ test('the mirror pages the modes library pins are the ones the front library inv
   )
 })
 
+test('the front library inventories the mirror pages and the Goodo app page, which stays out of the gold-pinned set', () => {
+  const inventory = literal(FRONT, 'FRONT_INVENTORY_PAGES')
+  const mirror = literal(FRONT, 'FRONT_MIRROR_PAGES')
+  for (const n of ['Kit и токены', 'Скины', 'Gold · Приложение', 'Goodo · Приложение']) {
+    assert.ok(inventory.test(n), `inventory: ${n}`)
+  }
+  for (const n of ['Kit и токены', 'Скины', 'Gold · Приложение']) assert.ok(mirror.test(n), n)
+  // modes-lib pins every page of the mirror set to gold: the Goodo page would lose its mode
+  assert.equal(mirror.test('Goodo · Приложение'), false)
+  for (const n of ['Goodo · Библиотека', 'Админка · Gold', 'Icons', 'User App', 'Архив'])
+    assert.equal(inventory.test(n), false, n)
+})
+
 test('the two concept pages are written by both agents, by explicit name', () => {
   const front = literal(FRONT, 'FRONT_OWN_PAGES')
   const designer = literal(DESIGNER, 'OWN')
