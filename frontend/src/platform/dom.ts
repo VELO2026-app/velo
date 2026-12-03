@@ -72,6 +72,19 @@ export function activeHTMLElement(): HTMLElement | null {
   return document.activeElement as HTMLElement | null
 }
 
+/**
+ * True when the element holds a soft-keyboard focus: an INPUT, a TEXTAREA or a
+ * contenteditable host. A button, a link or a native select is NOT one: a
+ * focus on those must survive every keyboard dismissal (a keyboard user who
+ * tabbed to a button keeps it). The ONE predicate behind both dismissals
+ * (the blank tap in useKeyboardDismiss, the route change in
+ * useViewportGeometry): they cannot drift apart.
+ */
+export function isTextEntryElement(el: HTMLElement | null): el is HTMLElement {
+  if (!el) return false
+  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
+}
+
 /** document.body.style.overflow = value (locking/unlocking the scroll). */
 export function setBodyOverflow(value: string): void {
   document.body.style.overflow = value
