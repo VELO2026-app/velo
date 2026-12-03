@@ -8,6 +8,14 @@
 //     cancel, the recording dot with the stopwatch, the stop disc -- the
 //     plate row of VoiceRecordingPanel. Cancel returns the idle plate.
 //   - The transcript APPENDS, clamped to the caller's maxlength.
+//   - The plate is the field's ROW and the textarea only its text region, so a
+//     long comment scrolls above the controls band, never under the disc
+//     (FE-309). That geometry is CSS (happy-dom has none): the rules are read
+//     below and the pixels are the browser check of the PR.
+//   - A take is reported upward (`voice-active`) from the first tap to the
+//     transcript, so the caller can hold its submit (FE-309). The microphone's
+//     refusal branches (denied, unavailable) are VoiceTextarea.test.ts's: the
+//     same useVoiceFieldInput pipeline, not repeated here.
 //
 // The recorder composable and the transcription client are mocked at their
 // module seams, the same way VoiceTextarea.test.ts does it; this component and
@@ -18,6 +26,8 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createApp, nextTick, ref, type App } from 'vue'
 import type { useVoiceRecorder, VoiceTake } from '@/composables/useVoiceRecorder'
 
@@ -66,6 +76,7 @@ vi.mock('@/composables/useToast', () => ({
 let app: App | null = null
 let host: HTMLElement | null = null
 let updates: string[] = []
+let activity: boolean[] = []
 
 function mic(): HTMLButtonElement | null {
   return host?.querySelector<HTMLButtonElement>('[data-testid="voice-mic"]') ?? null
@@ -105,9 +116,11 @@ async function mount(props: Record<string, unknown> = {}): Promise<void> {
   host = document.createElement('div')
   document.body.appendChild(host)
   updates = []
+  activity = []
   app = createApp(VoiceCommentField, {
     placeholder: 'Додайте коментар...',
     'onUpdate:modelValue': (v: string) => updates.push(v),
+    'onUpdate:voiceActive': (v: boolean) => activity.push(v),
     ...props,
   }).use(createTestI18n())
   app.mount(host)
@@ -264,30 +277,6 @@ describe('VoiceCommentField -- Idle -> Recording -> cancel', () => {
     expect(mic()).not.toBeNull()
     expect(textareaEl().readOnly).toBe(false)
   })
-
-  it('a denied microphone says so and leaves the idle plate', async () => {
-    start.mockImplementation(async () => {
-      voiceError.value = 'permission'
-    })
-    await mount()
-    mic()?.click()
-    await flush()
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('микрофон'))
-    expect(panel()).toBeNull()
-    expect(mic()).not.toBeNull()
-  })
-
-  it('an unavailable microphone (a WebView without getUserMedia) gets its own message', async () => {
-    start.mockImplementation(async () => {
-      voiceError.value = 'unsupported'
-    })
-    await mount()
-    mic()?.click()
-    await flush()
-    expect(toast.error).toHaveBeenCalledTimes(1)
-    expect(panel()).toBeNull()
-    expect(mic()).not.toBeNull()
-  })
 })
 
 describe('VoiceCommentField -- the transcript APPENDS', () => {
@@ -347,5 +336,112 @@ describe('VoiceCommentField -- the transcript APPENDS', () => {
     expect(toast.error).toHaveBeenCalledWith('Не получилось')
     expect(updates).toEqual([])
     expect(mic()).not.toBeNull()
+  })
+})
+
+describe('VoiceCommentField -- the take is reported upward (FE-309)', () => {
+  it('true from the first tap, false when the take is cancelled: the idle plate reports no take', async () => {
+    await mount()
+    expect(activity).toEqual([])
+
+    mic()?.click()
+    await flush()
+    expect(activity).toEqual([true])
+
+    panelBtn('voice-cancel').click()
+    await flush()
+    expect(activity).toEqual([true, false])
+  })
+
+  it('stays true through the transcription and drops once the transcript has landed', async () => {
+    let finish: (r: { ok: true; text: string }) => void = () => {}
+    transcribeAudio.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    stop.mockImplementation(async () => {
+      voiceState.value = 'idle'
+      return { wav: new Blob(['wav-bytes']), peak: 0.5 }
+    })
+    await mount()
+    mic()?.click()
+    await flush()
+    voiceElapsed.value = 5
+
+    panelBtn('voice-stop').click()
+    await flush()
+    // The recorder is back at idle, the request is still out: the take still owns the field.
+    expect(voiceState.value).toBe('idle')
+    expect(activity).toEqual([true])
+
+    finish({ ok: true, text: 'надиктовано' })
+    await flush()
+    expect(updates.at(-1)).toBe('надиктовано')
+    expect(activity).toEqual([true, false])
+  })
+
+  it('a field that goes away mid-take drops the hold with it', async () => {
+    await mount()
+    mic()?.click()
+    await flush()
+    expect(activity).toEqual([true])
+
+    app?.unmount()
+    app = null
+    expect(activity).toEqual([true, false])
+  })
+})
+
+describe('VoiceCommentField -- the plate under the text region (FE-309)', () => {
+  function band(): HTMLElement {
+    const el = host?.querySelector<HTMLElement>('.voice-comment__band')
+    if (!el) throw new Error('the band did not render')
+    return el
+  }
+
+  it('a tap on the bare band under the text region focuses the field', async () => {
+    await mount()
+    expect(document.activeElement).not.toBe(textareaEl())
+
+    band().click()
+    expect(document.activeElement).toBe(textareaEl())
+  })
+
+  it('a take keeps the keyboard down: the band tap does nothing while it runs', async () => {
+    await mount()
+    mic()?.click()
+    await flush()
+    expect(textareaEl().readOnly).toBe(true)
+
+    band().click()
+    expect(document.activeElement).not.toBe(textareaEl())
+  })
+
+  // The rules of this file's <style>, comments stripped so prose cannot satisfy a check.
+  const css = (
+    readFileSync(
+      resolve(process.cwd(), 'src/components/shared/VoiceCommentField.vue'),
+      'utf8',
+    ).match(/<style[^>]*>([\s\S]*)<\/style>/)?.[1] ?? ''
+  ).replace(/\/\*[\s\S]*?\*\//g, '')
+
+  function declaration(selector: string, property: string): string {
+    const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const rule = css.match(new RegExp(`(?:^|\\})\\s*${escape(selector)}\\s*\\{([^}]*)\\}`))
+    const value = rule?.[1]?.match(new RegExp(`(?:^|[\\s;])${property}:\\s*([^;]+);`))?.[1]
+    if (value === undefined) throw new Error(`no ${property} in the rule of ${selector}`)
+    return value.replace(/\s+/g, ' ').trim()
+  }
+
+  it('the controls band is the row padding and the textarea has none: its text cannot scroll under the disc', () => {
+    expect(
+      declaration('.voice-comment :deep(.v-textarea .v-textarea__field)', 'padding-bottom'),
+    ).toBe('0')
+    // The band holds the disc: 40px and its gaps (the --velo-size-40 token).
+    expect(declaration('.voice-comment :deep(.v-textarea__row)', 'padding-bottom')).toContain(
+      '--velo-size-40',
+    )
   })
 })
