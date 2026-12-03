@@ -130,14 +130,15 @@ function setBrowserViewport(innerHeight: number, height: number, offsetTop = 0):
     mockVv.offsetTop = offsetTop
     return
   }
-  mockVv = { height, offsetTop }
+  const created = { height, offsetTop }
+  mockVv = created
   Object.defineProperty(window, 'visualViewport', {
     value: {
       get height() {
-        return mockVv!.height
+        return created.height
       },
       get offsetTop() {
-        return mockVv!.offsetTop
+        return created.offsetTop
       },
       addEventListener: (evt: string, fn: () => void) => {
         vvListeners[evt] = fn
@@ -413,5 +414,66 @@ describe('useViewportGeometry() integration', () => {
     expect(keyboardOpen.value).toBe(false)
     expect(document.documentElement.classList.contains('is-keyboard-open')).toBe(false)
     field.remove()
+  })
+
+  // [FE-307] Only a soft-keyboard focus is released on navigation. A button or a
+  // link keeps its focus (a keyboard user's next Enter must not go to <body>);
+  // the keyboard state is still reset for every navigation.
+  describe('a finished navigation and the focused element [FE-307]', () => {
+    function makeElement(kind: string): HTMLElement {
+      if (kind === 'contenteditable') {
+        const el = document.createElement('div')
+        el.setAttribute('contenteditable', 'true')
+        el.tabIndex = 0
+        return el
+      }
+      const el = document.createElement(kind)
+      if (kind === 'a') el.setAttribute('href', '/somewhere')
+      return el
+    }
+
+    async function navigateWithFocus(kind: string): Promise<HTMLElement> {
+      const Blank = defineComponent({ render: () => h('div') })
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/a', component: Blank },
+          { path: '/b', component: Blank },
+        ],
+      })
+      installRouteEvents(router)
+      await router.push('/a')
+
+      setBrowserViewport(828, 500, 0)
+      mount()
+      await flush()
+      const el = makeElement(kind)
+      document.body.append(el)
+      el.focus()
+      expect(document.activeElement).toBe(el)
+
+      await router.push('/b')
+      return el
+    }
+
+    it.each(['button', 'a'])('a focused %s keeps its focus', async (kind) => {
+      const el = await navigateWithFocus(kind)
+
+      expect(document.activeElement).toBe(el)
+      // The keyboard state is reset all the same: the focus is not the keyboard.
+      expect(keyboardOpen.value).toBe(false)
+      expect(document.documentElement.classList.contains('is-keyboard-open')).toBe(false)
+      el.remove()
+    })
+
+    it.each(['input', 'textarea', 'contenteditable'])(
+      'a focused %s loses its focus',
+      async (kind) => {
+        const el = await navigateWithFocus(kind)
+
+        expect(document.activeElement).not.toBe(el)
+        el.remove()
+      },
+    )
   })
 })

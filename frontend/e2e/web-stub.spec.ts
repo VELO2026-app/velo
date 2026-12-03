@@ -49,10 +49,10 @@ test('the keyboard copies the @name and the screen says so', async ({ page }) =>
 
   // FE-306: the stub is on screen before the router's first navigation ends
   // (`/` goes to /user/dashboard once that screen's chunk has loaded). When the
-  // navigation ends, the app blurs the focused element (useViewportGeometry:
-  // the keyboard closes on every navigation). A button focused before that
-  // loses focus, Enter goes to the page body, and the status stays empty.
-  // Wait for the navigation, then focus.
+  // navigation ends, the app blurs a focused text field (useViewportGeometry:
+  // the keyboard closes on every navigation); since FE-307 a button keeps its
+  // focus. The wait stays: it makes the test independent of the first
+  // navigation's timing.
   await expect(page).toHaveURL(/\/user\/dashboard$/)
   const copy = page.getByRole('button', { name: 'Copy the bot name' })
   await expect(copy).toBeVisible()
