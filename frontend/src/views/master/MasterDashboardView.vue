@@ -952,9 +952,8 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--velo-gap-10);
-  /* Side inset so the buttons land at the design width (~145px) instead of
-     full-bleed to the rail (design «1 Dashboard»). */
-  padding: 0 var(--space-4);
+  /* [FE-300] The buttons span the rail, 163 each with the 10 between them (the
+     design's final dashboard); the side inset of the old design is gone. */
 }
 
 .master-dashboard__zoom-note {
@@ -964,10 +963,13 @@ onMounted(() => {
   text-align: center;
 }
 
-/* Card action buttons: 20px label (design); secondary action is a light glass
-   fill (blue-200 @ .15) — far more transparent than the default secondary. */
+/* Card action buttons: the Button role of the design (14, bold step; it was 20);
+   secondary action is a light glass fill (blue-200 @ .15) — far more transparent
+   than the default secondary. The Zoom fill stays as it is (FE-300). */
 .master-dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-20);
+  font-size: var(--velo-fs-14);
+  /* The design's dashboard button is 53 high (the kit's md is 50). */
+  min-height: var(--velo-size-53);
 }
 
 .master-dashboard__practice-actions :deep(.v-btn--secondary) {

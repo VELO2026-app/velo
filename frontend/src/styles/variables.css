@@ -552,6 +552,7 @@
   --velo-size-44: 44px; /* round icon buttons (bell, chat send, roster action) */
   --velo-size-46: 46px; /* list/participant avatars + card icon circles */
   --velo-size-50: 50px; /* search / chat input field height */
+  --velo-size-53: 53px; /* dashboard card action button height (the Goodo design, FE-300) */
   --velo-size-56: 56px; /* floating-label field height (VInput floatingLabel, batch J) */
   /* Off-scale row inset (between --space-4=16 / --space-5=24): section/row h-padding */
   --velo-inset-row: 18px;

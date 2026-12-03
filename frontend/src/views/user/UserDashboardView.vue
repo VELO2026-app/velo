@@ -785,9 +785,9 @@ onUnmounted(pause)
 .dashboard__practice-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  /* Figma: 15 — close to --space-3 (14), but exactly 15 to match the design. */
-  gap: var(--velo-gap-15);
-  margin-top: var(--velo-gap-15);
+  /* [FE-300] The design's item gap: 10 between the buttons and from the card. */
+  gap: var(--velo-gap-10);
+  margin-top: var(--velo-gap-10);
 }
 
 /* [FE-47] Check-in unmounts while the session is live or already checked
@@ -815,10 +815,12 @@ onUnmounted(pause)
   text-align: center;
 }
 
-/* Zoom / Check-in buttons use a larger 20px label (Figma 2266:527, 2266:530)
-   without changing the base VButton size variants. */
+/* Zoom / Check-in buttons: the Button role of the design (14, bold step; the label was 20)
+   without changing the base VButton size variants. The Zoom fill stays (FE-300). */
 .dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-20);
+  font-size: var(--velo-fs-14);
+  /* The design's dashboard button is 53 high (the kit's md is 50). */
+  min-height: var(--velo-size-53);
 }
 
 /* ===== Loader / empty ===== */

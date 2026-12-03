@@ -204,8 +204,8 @@ function openMessage(id: string, name: string): void {
   padding: var(--space-2) 0 var(--space-4);
   display: flex;
   flex-direction: column;
-  /* Inter-card spacing tightened to the design (~10px → nearest token). */
-  gap: var(--space-2);
+  /* [FE-300] The design's item gap: 10 between the student cards. */
+  gap: var(--velo-gap-10);
 }
 
 .students__state {
@@ -222,9 +222,10 @@ function openMessage(id: string, name: string): void {
 .students__search {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  /* Gap to the first student card (design ~25px = space-2 row gap + this). */
-  margin-bottom: var(--space-4);
+  /* [FE-300] 10 from the field to the magnifier, the design's item gap. */
+  gap: var(--velo-gap-10);
+  /* Gap to the first student card: the design's 25 = the 10 row gap + this. */
+  margin-bottom: var(--velo-gap-15);
 }
 
 .students__search-field {
