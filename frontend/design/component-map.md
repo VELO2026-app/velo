@@ -3,8 +3,13 @@
 > History: the `front` page named below no longer exists (deleted 26.11, DSGN-41). The mirror lives on the pages `Kit и токены`, `Скины` and `Gold · Приложение`; see `docs/figma-protocol.md` §2.
 
 > Generated from the barrels and component headers on 2026-09-18 (Phase 3c, spec items 11.2/11.6.1).
-> The source of each component's purpose is the header of the file itself (`src/components/ui/*.vue`); this is the short form.
+> The source of each component's purpose is the header of the file itself (`packages/velo-ui/src/components/<Name>/<Name>.vue`); this is the short form.
 > The Figma column is filled from the Figma exports / component list (Level 0, item 11.5) — the values are nodes of the mirror on the `front` page (file "VELΘ App Актуальное").
+>
+> Synced with the code on 2026-12-03 (FE-317): the kit has 40 components (`packages/velo-ui/src/components`) plus `VMenuItem`
+> inside `VMenu`; the app adds `VeloLogo` and `VRatingBadges`. The code wins where this file and the code disagree.
+> Recount from the repo root: kit `ls packages/velo-ui/src/components | grep -c '^V'`; icon names `grep -c '^export {' frontend/src/components/icons/index.ts`;
+> `Illo*` `grep -c '^export' frontend/src/components/icons/illustrations/index.ts`; console `find frontend/src/components/console -name '*.vue' | wc -l`.
 >
 > **Rule:** a screen takes its components only from this map, through the barrels
 > `@/components/ui` and `@/components/icons`. A new component = map + barrel + owner approval.
@@ -29,6 +34,7 @@
 | `VInput`                     | input with a label, borderless at rest, focus ring   | `modelValue`, `label`, `placeholder`, `type`, `error`, `disabled`    | [`3976:2955`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3976-2955)                                                                                       |
 | `VTextarea`                  | multi-line input                                     | `modelValue`, `label`, `placeholder`, `rows`, `error`, `disabled`    | [`3976:2970`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3976-2970)                                                                                       |
 | `VSelect`                    | native select on a white plate                       | `modelValue`, `label`, `placeholder`, `options`, `error`, `disabled` | [`3918:380`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3918-380)                                                                                         |
+| `VFieldError`                | the one error line of a form field: 0 px closed, opens with a grid-track transition | `message`, `id`, `size` (md/lg)                       | [`3913:2794`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3913-2794)                                                                                       |
 | `VCheckbox`                  | square checkbox + caption                            | `modelValue`, `label`, `disabled`, `size`                            | [`3918:374`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3918-374)                                                                                         |
 | `VSwitch`                    | boolean toggle (pill + knob)                         | `modelValue`, `disabled`, `ariaLabel`                                | [`3905:1459`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3905-1459)                                                                                       |
 | `VRadioGroup`                | single-choice radio list                             | `modelValue`, `options`                                              | [`3913:2769`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3913-2769)                                                                                       |
@@ -46,6 +52,11 @@
 | `VToast`         | bottom toasts, auto-dismiss (mounted once in `App.vue`)       | —                                          | [`3918:376`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3918-376)   |
 | `VLoader`        | CSS spinner                                                   | `size`                                     | [`3905:1591`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3905-1591) |
 | `VEmptyState`    | empty state                                                   | `icon`, `title`, `description`, `variant`  | [`3918:386`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3918-386)   |
+| `VLoadingSwap`   | the one way a block goes from loading to content: skeleton slot (delay 300 ms, hold 450 ms), crossfade, height glide | `pending`, `label`, `animateHeight`, `memoryKey`, `revision` | none: behaviour only, see [GAPS.md](./GAPS.md) |
+| `VSkeleton`      | one loading placeholder shape with a slow "breath"            | `shape` (line/circle/rect/pill), `width`, `height`, `size` | sheet `Component / States & skeletons` (`3997:19187`) |
+| `VSkeletonBubbles` | placeholder for a message thread: four alternating bubbles  | —                                          | same sheet |
+| `VSkeletonPracticeCard` | placeholder with the exact box of `PracticeListCard`   | —                                          | same sheet |
+| `VSkeletonRow`   | placeholder for a list row: lead circle + two lines           | `lead`, `bare`                             | same sheet |
 
 ## Data display
 
@@ -65,10 +76,13 @@
 | `VPaginationDots` | the canonical step-switching dots                     | `total`, `active`                               | [`3905:1614`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3905-1614) |
 | `VeloLogo`        | the VELΘ mandala logo                                 | `size`, `variant`, `spin`                       | [`3913:3012`](https://www.figma.com/design/IV92js0q2cBHmHmDxB0zxM/?node-id=3913-3012) |
 
-## Icons — 85 total (`@/components/icons`)
+## Icons — 97 exported names (`@/components/icons`)
+
+85 exported icons live in `frontend/src/components/icons` (86 files: `IconDateLeaf.vue` is not exported), 12 more come from the kit (`@velo/ui`, re-exported by the same barrel). Count on 2026-12-03 (FE-317).
 
 - all are drawn in `currentColor` and take `size` (24 by default);
-- exceptions, illustrations with their own gradients: `IconMoodLow/Mid/High`, `VeloLogo`;
+- exceptions, drawn in fixed colours instead of `currentColor`: the five mood-scale faces `IconMoodScaleBad/Low/Neutral/Good/Fire` (default size 40; fills from `--velo-mood-fill-*`, gradients only in `Good` and `Low`), `VeloLogo` (an image from the skin);
+- 12 single-tone illustrations `Illo*` (default size 120) sit in `icons/illustrations/` behind their own barrel, not in the icon barrel;
 - **do not pull in new icon packages** — a new icon = a new SVG component in the barrel (as in `Design_prototype/assets/icons/`).
 - schools (`tz-curator.md` §1.2/§1.4): `IconSchool` — the "Schools" tab (academic cap); `IconUsers` — students, `IconMeditation` — masters in the school row and hero.
 - `IconLock` — "Block" in the student profile menu (master zone); the owner's artwork (2026-09-30), monochrome `currentColor`.
@@ -94,6 +108,14 @@ Registered new ones (registry `tz-curator.md` §7.2):
 | `SchoolInviteField`     | wide, narrow CTA "Copy invite link" under the hero (§1.6, for the curator): liquid glass (blue glass tokens + blur, height `--velo-size-44`), tap — link to the clipboard; next to it a circle "Refresh link" of the same diameter (confirm → revoke+create), without a link — "Retry" | feature composite in `shared/`; it mints on mount (idempotent get-or-mint), 503 `bot_url_not_configured` — the CTA is disabled, the URL is never fabricated; replaced the removed school invitation sheet                                                                                    |
 | `utils/schoolBranding/` | port of the approved generator (prototype 2026-09-19, deleted after approval): hash/palettes/params/geometry/noise/mandala/logo/banner + a barrel with a params cache                                                                                                                  | §5.3; the same hash → the same SVG (golden tests), edited per module                                                                                                                                                                                                                         |
 
+## Web console (`components/console/`)
+
+The web admin (`/admin`; before FE-272 `/console`) has its own 49 components in `frontend/src/components/console`: nine shell parts (`ConsolePage`, `ConsoleSidebar`, `ConsoleTable`, `ConsoleCard`, `ConsoleBadge`, `ConsoleSplit`, `ConsolePager`, `ConsoleLoading`, `ConsoleDeviceStub`) and the module folders `overview`, `people`, `content`, `requests`, `finance`, `mail`. They are not part of the DS and not in the map: they are assembled from the kit and its tokens. Count on 2026-12-03 (FE-317).
+
+- The console has no tab bar. The menu is `ConsoleSidebar`; inside Telegram, or in a browser window below 744 × 560 px (`utils/console/access.ts`), `ConsoleDeviceStub` shows instead. The mobile admin and its tab bar left the code in FE-272.
+- Figma has no masters for these components (found on 2026-12-03, FE-311: one, `SupportMessageBubble`). The pages `Админка · Gold` and `Админка · Goodo` draw the screens on "Код" sheets and the console's own pieces on the sheet "Локальные компоненты · не в ките".
+- The frames there are 1440 px wide. The code has no 1440 constant: the console fills the window from 744 × 560 px up. The e2e sweep of the console opens it in the three windows of `e2e/support/console-sizes.ts` (1440 × 900, 1280 × 800, 768 × 1024).
+
 ## Mirror of the feature composites (`front` page, sheets as of FE-154, 2026-11-09)
 
 Feature composites are not in the DS map, but they are mirrored as COMPONENT / COMPONENT_SET (Auto Layout, bindings to `velo.*`):
@@ -114,4 +136,4 @@ Every COMPONENT / COMPONENT_SET on `front` carries a `description`: `Code:` path
 
 ## How to update the map
 
-A new component: a file in `ui/` (or an icon in `icons/`) → export in the barrel → a row in this map → owner approval. A component's purpose lives in the file header; the map is the short form and the only list.
+A new component: a folder in `packages/velo-ui/src/components/` (an app-only one in `frontend/src/components/ui/`; an icon in `icons/`) → export in the barrel → a row in this map → owner approval. A component's purpose lives in the file header; the map is the short form and the only list.

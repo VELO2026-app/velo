@@ -1,7 +1,7 @@
 # design.rules.md — правила превращения дизайна в код
 
 > Для кого: агент (или человек), который берёт макет/дизайн (Figma Dev Mode MCP, PNG-экспорт, словесное описание) и реализует его в этом репо.
-> Основание: ТЗ фабрики п. 11.2. Карта компонентов — [component-map.md](./component-map.md). Токены — `src/styles/variables.css` (156 `--velo-*`, сгруппированы).
+> Основание: ТЗ фабрики п. 11.2. Карта компонентов — [component-map.md](./component-map.md). Токены — `frontend/tokens.json` (DTCG); из него генерируется `frontend/src/styles/variables.css`. На 03.12.2026 в `tokens.json` 253 токена: 223 с префиксом `--velo-*` и 30 без него (`--space-*`, `--size-*`, `--radius-*`, `--font-*`, `--transition-*`, `--z-*`). Число даёт `collectLeaves` из `scripts/lib/figma-token-sync.mjs`; значения скина добавляют пакеты брендов.
 
 ## 1. Дизайн — это представление, а не код
 
