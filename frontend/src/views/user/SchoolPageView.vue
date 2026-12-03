@@ -668,7 +668,7 @@ function onTransferDeclined(): void {
 }
 
 /* §1.6/§1.10: the action cluster (edit row + the four nav rows) and the
-   nav-row treatment -- no left icons, bold label, one enlarged dark chevron. */
+   nav-row treatment -- no left icons, bold label, one dark chevron. */
 .cgp__actions {
   display: grid;
   gap: var(--space-2);
@@ -682,10 +682,10 @@ function onTransferDeclined(): void {
   font-weight: var(--velo-fw-medium);
 }
 
+/* [FE-300] The chevron is the design's 24px glyph now: the 1.35 scale that grew the old 16px
+   one would make it 32. */
 .cgp__nav-row :deep(.v-menu-row__arrow) {
   color: var(--velo-text-primary);
-  transform: scale(1.35);
-  transform-origin: center;
 }
 
 .cgp__section {

@@ -22,7 +22,11 @@
     @click="$emit('click')"
   >
     <template #badge>
-      <VBadge v-if="badge" :variant="vbadgeVariant">
+      <VBadge
+        v-if="badge"
+        :variant="vbadgeVariant"
+        :class="{ 'booking-card__badge--missed': badge.variant === 'no_show' }"
+      >
         <span v-if="badge.variant === 'live'" class="booking-card__live-dot" />
         <component :is="badgeIcon" v-else-if="badgeIcon" :size="12" />
         {{ badge.label }}
@@ -101,6 +105,16 @@ const durationText = computed(() => formatDuration(props.booking.practice.durati
 </script>
 
 <style scoped>
+/* [FE-300] The "missed" badge of the design (VBadge Tone=muted, i18n:user.screens.myBookings.status.noShow): 27 high with no
+   vertical padding, 6px at the sides. Only this state: the other badges wait for the team's
+   answer on which badge goes where, and "calculating" shares the tone but not the state.
+   The selector doubles the class to beat the kit's own padding whatever the CSS order. */
+.booking-card__badge--missed.v-badge {
+  min-height: 27px;
+  padding-block: 0;
+  padding-inline: var(--velo-gap-6);
+}
+
 /* Only the "live" pulse dot is bespoke — the badge shell itself is the DS VBadge
    (success/warning/error). The dot lives inside the badge slot. */
 .booking-card__live-dot {
