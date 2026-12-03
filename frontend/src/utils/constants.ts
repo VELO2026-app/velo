@@ -73,17 +73,19 @@ export const TEXTAREA_VOICE_INPUT = isOptionEnabled('llm')
 
 // ---------------------------------------------------------------------------
 // Diary: the dream book tab of the alt layout (FE-325) -- kill-switch
-// Used by: DiaryFeedView (the header switch of the `alt` layout)
+// Used by: DiaryFeedView (the header switch of the `alt` layout and, through it, the
+// Dreams chip of DiaryFilterModal)
 // ---------------------------------------------------------------------------
 
 /**
- * The header switch between the diary and the dream book
- * (i18n:diary.categories.entries / i18n:diary.categories.dreams), drawn by the
- * `alt` layout of the diary (FE-303), i.e. on Goodo only; the classic layout
- * never had it, so gold is not touched. FALSE (PM, 2026-12-03: the dream book is
- * not ready for Goodo yet): the switch is not drawn and the diary is the whole feed.
- * TRUE brings back the two-tab switch, code and tests as they were. The `dreams`
- * category of the filter (DiaryFilterModal) is a separate door and stays.
+ * The dream book of the `alt` layout of the diary (FE-303), i.e. of Goodo: the header
+ * switch between the diary and the dream book (i18n:diary.categories.entries /
+ * i18n:diary.categories.dreams) and the Dreams chip of the filter (DiaryFilterModal).
+ * The classic layout (gold, the core) never had the switch and keeps the chip, so
+ * this flag does not touch it. FALSE (PM, 2026-12-03: the dream book is not ready
+ * for Goodo yet, in the filter too): neither is drawn, the diary is the whole feed
+ * and the composer can only write a note (diaryWriteTarget gets `dreams` from
+ * nowhere). TRUE brings both back, code and tests as they were.
  */
 export const DIARY_DREAMS_SWITCH: boolean = false
 

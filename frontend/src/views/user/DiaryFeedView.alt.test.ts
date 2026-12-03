@@ -128,6 +128,21 @@ function lastCategories(): string[] | undefined {
   return calls.at(-1)?.[0]?.categories
 }
 
+/** Live overlay only: a closed modal parks at .v-modal-leave-active (see DiaryFeedView.test.ts, SC-13c). */
+function liveModal(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>('.v-modal__overlay:not(.v-modal-leave-active)')
+}
+
+/** Opens the category filter from the kebab and returns the labels of its chips, in order. */
+async function filterChips(): Promise<string[]> {
+  q<HTMLButtonElement>('.v-menu__trigger')?.click()
+  await flush()
+  q<HTMLButtonElement>('button[aria-label="Фильтр"]')?.click()
+  await flush()
+  const chips = liveModal()?.querySelectorAll('.diary-filter__chips button') ?? []
+  return Array.from(chips).map((chip) => chip.textContent?.trim() ?? '')
+}
+
 beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.stubGlobal('IntersectionObserver', InertIO)
@@ -144,6 +159,7 @@ beforeEach(() => {
 afterEach(() => {
   app?.unmount()
   host?.remove()
+  document.body.querySelectorAll('.v-modal__overlay').forEach((el) => el.remove())
   app = null
   host = null
   vi.unstubAllGlobals()
@@ -166,6 +182,19 @@ describe('DiaryFeedView -- the classic layout (no layouts field)', () => {
     mount()
     await flush()
     expect(tabs()).toEqual([])
+  })
+
+  it('keeps the Dreams chip in the filter: the kill-switch belongs to the alt layout alone', async () => {
+    mount()
+    await flush()
+    expect(await filterChips()).toEqual([
+      'Все',
+      'Дневник',
+      'Сонник',
+      'Feedbacks',
+      'Check-ins',
+      'Практики',
+    ])
   })
 
   it('a layouts record that names no diary family is classic too', async () => {
@@ -196,12 +225,19 @@ describe('DiaryFeedView -- the alt layout (layouts.diary = alt), the dream book 
     expect(q<HTMLTextAreaElement>('.composer__input')?.placeholder).toBe('Начните писать...')
   })
 
-  it('the dream book is still one filter away: the category stays a valid feed', async () => {
-    useDiaryStore().setFeedFilters({ categories: ['dreams'] })
+  it('the filter has no Dreams chip either (PM, FE-325): every other category stays', async () => {
     mount()
     await flush()
-    expect(lastCategories()).toEqual(['dreams'])
-    expect(q('.diary-feed__switch')).toBeNull()
+    expect(await filterChips()).toEqual(['Все', 'Дневник', 'Feedbacks', 'Check-ins', 'Практики'])
+  })
+
+  it('and nothing else leads to the dream book: the composer writes a note', async () => {
+    mount()
+    await flush()
+    expect(await filterChips()).not.toContain('Сонник')
+    // Dreams come from the header switch or the chip, both gone; the filter state starts empty.
+    expect(useDiaryStore().feedFilters.categories).toEqual([])
+    expect(q<HTMLTextAreaElement>('.composer__input')?.placeholder).toBe('Начните писать...')
   })
 
   it('the composer nests the mic in the pill', async () => {
@@ -231,6 +267,19 @@ describe('DiaryFeedView -- the alt layout with the dream book switch on', () => 
     expect(tabs().map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false'])
     // The alt kebab is the kit's own horizontal dots: no rotating vertical glyph.
     expect(q('.diary-feed__dots')).toBeNull()
+  })
+
+  it('the filter has the Dreams chip back', async () => {
+    mount()
+    await flush()
+    expect(await filterChips()).toEqual([
+      'Все',
+      'Дневник',
+      'Сонник',
+      'Feedbacks',
+      'Check-ins',
+      'Практики',
+    ])
   })
 
   it('the dream book asks the feed for the dreams category alone, and the composer writes a dream', async () => {

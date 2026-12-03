@@ -390,6 +390,7 @@
       :date-from="feedFilters.date_from"
       :date-to="feedFilters.date_to"
       :timezone="timezone"
+      :hide-dreams="dreamsHidden"
       @apply="onApplyFilter"
       @close="showFilter = false"
     />
@@ -655,8 +656,11 @@ const activeCategories = computed<DiaryFeedCategory[]>(() => feedFilters.value.c
 // FE-303: the skin's layout mode of the diary (brand record `layouts`, contract 2.6).
 const alt = useLayoutMode('diary') === 'alt'
 
-// FE-325: the switch below is part of the alt layout, behind its own kill-switch.
+// FE-325: the dream book of the alt layout sits behind its own kill-switch: the header
+// switch below AND the Dreams chip of the filter. With the switch off, `dreams` is
+// reachable from nowhere, so the composer (diaryWriteTarget) can only write a note.
 const dreamsSwitch = alt && DIARY_DREAMS_SWITCH
+const dreamsHidden = alt && !DIARY_DREAMS_SWITCH
 
 // The alt layout's header switch is the `dreams` category: the dream book is that
 // category alone, everything else (no category, or another filter) is the diary.
