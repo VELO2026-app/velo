@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, type App } from 'vue'
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router'
 import MobileLayout from '@/components/layout/MobileLayout.vue'
+import VHeader from '@/components/layout/VHeader.vue'
 import type { TabItem } from '@/router/tabs'
 import { IconHome, IconCalendar } from '@/components/icons'
 
@@ -135,5 +136,90 @@ describe('MobileLayout', () => {
 
     expect(navigate).toHaveBeenCalledWith('/user/calendar')
     expect(router.currentRoute.value.path).toBe('/user/calendar')
+  })
+})
+
+// FE-327: the fade mask under the floating header follows the header, not the
+// shells' route lists. happy-dom has no layout, so the island's height is
+// stubbed: its content (a teleported header) makes it 82px tall, as on a phone.
+describe('MobileLayout fade mask (FE-327)', () => {
+  const FOG = 'mobile-layout__main--fog'
+
+  async function mountScreen(opts: {
+    header: boolean
+    fog?: boolean
+    fill?: boolean
+  }): Promise<void> {
+    const Screen = defineComponent({
+      render: () =>
+        h('div', { class: 'screen' }, [
+          opts.header ? h(VHeader, { title: 'Notifications', showBack: true }) : null,
+        ]),
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/user/profile/notifications', component: Screen }],
+    })
+    await router.push('/user/profile/notifications')
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({
+      render: () =>
+        h(
+          MobileLayout,
+          {
+            tabs: TABS,
+            activeTab: '/user/profile',
+            fog: opts.fog === true,
+            fill: opts.fill === true,
+          },
+          { default: () => h(RouterView) },
+        ),
+    })
+      .use(router)
+      .use(createTestI18n())
+    app.mount(host)
+    // The teleported header lands after mount; the island observer reports it a tick later.
+    for (let i = 0; i < 4; i++) {
+      await flush()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+
+  function stubIslandHeight(): void {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('mobile-layout__island') && this.childElementCount > 0 ? 82 : 0
+    })
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('a screen with a header is masked although no route list names it', async () => {
+    stubIslandHeight()
+    await mountScreen({ header: true })
+    expect(host?.querySelector('.mobile-layout__island .v-header')).not.toBeNull()
+    expect(main().classList.contains(FOG)).toBe(true)
+  })
+
+  it('a headerless screen is not masked (nothing floats over its text)', async () => {
+    stubIslandHeight()
+    await mountScreen({ header: false })
+    expect(main().classList.contains(FOG)).toBe(false)
+  })
+
+  it('the fog prop still masks a screen without a header', async () => {
+    stubIslandHeight()
+    await mountScreen({ header: false, fog: true })
+    expect(main().classList.contains(FOG)).toBe(true)
+  })
+
+  it('fill mode owns its own fog: never masked here, header or not', async () => {
+    stubIslandHeight()
+    await mountScreen({ header: true, fill: true })
+    expect(main().classList.contains(FOG)).toBe(false)
   })
 })

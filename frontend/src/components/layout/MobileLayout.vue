@@ -28,7 +28,7 @@
       class="mobile-layout__main"
       :class="{
         'mobile-layout__main--fill': fill,
-        'mobile-layout__main--fog': fog && !fill,
+        'mobile-layout__main--fog': fogged,
         // Keyboard-cap marker (root-static): fill-mode screens own their
         // keyboard handling directly and must NOT be capped by the shared rule.
         'velo-kbd-scroll': !fill,
@@ -75,6 +75,18 @@ provideFloatingHeader()
 // insertion reliably, and we also measure once on nextTick after mount.
 const islandEl = ref<HTMLElement | null>(null)
 const islandH = ref(0)
+
+// FE-327: whether the feed dissolves under the floating header. The header is
+// click-through and has no plate of its own (the design has none, and the page
+// behind it is a photo or a gradient no fill could match), so on a screen that
+// scrolls under it the only protection is the top fog mask: it cuts the text
+// away where the header sits and lets the page's own background show. The mask
+// used to be opt-in per route (the shells' FOG_ROUTES), and every screen
+// missing from those lists showed its text through the header (user-notifications,
+// user-security, ...). The cause is common, so the rule is too: a header in the
+// island means the mask. The shells' lists still decide the tuning and the
+// bottom clearance of the screens they name; fill mode owns its own fog.
+const fogged = computed(() => !props.fill && (props.fog === true || islandH.value > 0))
 
 // The scrollable feed. __main persists across child-route changes (the shell
 // stays mounted), so without an explicit reset a new screen opens at the previous
@@ -177,11 +189,13 @@ const props = defineProps<{
   /** Hide the bottom tab bar (e.g. the diary is an immersive full-screen mode
    *  that has its own exit in the "..." menu instead of tab navigation). */
   hideTabBar?: boolean
-  /** Edge-to-edge fog mask: content dissolves at the top/bottom edges. ONLY for
-   *  long scrolling lists/feeds (dashboard, calendar, bookings, ...). Detail
-   *  screens, forms and the profile opt OUT — their footers/actions must stay
-   *  crisp, not fade into the mask. Clearance (top island + bottom tab bar) is
-   *  applied regardless of fog; this flag only toggles the fade mask. */
+  /** Edge-to-edge fog mask: content dissolves at the top edge. A screen with a
+   *  floating header gets the TOP mask whether it asks or not (see `fogged`,
+   *  FE-327), so a header never lies on raw text; this flag adds the screen to
+   *  the shell's tuned fog list (the hideTabBar bottom clearance and the
+   *  per-screen zones follow it). Headerless screens (the profile hub) and fill
+   *  mode stay unmasked. Clearance (top island + bottom tab bar) is applied
+   *  regardless of fog; this flag and the island only toggle the fade mask. */
   fog?: boolean
   /** Per-screen fog tuning. All optional — omitting any falls back to the token
    *  defaults (--velo-fog-z1..z4, read below), so every existing fog screen is

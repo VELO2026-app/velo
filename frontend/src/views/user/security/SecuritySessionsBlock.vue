@@ -92,7 +92,7 @@
           <VButton
             v-if="!session.current"
             size="sm"
-            variant="ghost"
+            variant="outline"
             data-testid="session-close"
             :aria-label="
               t('user.screens.security.sessions.closeAria', {
@@ -112,7 +112,7 @@
       <div v-if="hasOthers" class="security-sessions__actions">
         <VButton
           class="security-sessions__wide"
-          variant="ghost"
+          variant="outline"
           block
           data-testid="sessions-close-others"
           :disabled="busy"
