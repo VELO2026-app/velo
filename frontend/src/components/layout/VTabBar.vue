@@ -255,20 +255,25 @@ onBeforeUnmount(() => {
   view-transition-name: velo-tabbar;
 }
 
-/* The frost layer: white 12% surface over blur(12) saturate(150), on its own
-   child layer (z -1). The nav's absolute position + z-index already form the
+/* The frost layer: the skin's frost surface over blur(15) saturate(150), on its
+   own child layer (z -1). The nav's absolute position + z-index already form the
    stacking context that keeps it contained -- the composer's translateZ(0)
    anchor trick is not needed here. The dock floats over a scrolling feed, so
-   this blur is re-sampled on every scrolled frame: 12px reads as the same
-   frost at a 60Hz WebKit budget, 18px + 180% saturate did not fit it. */
+   this blur is re-sampled on every scrolled frame.
+   [FE-300] The design's tab bar blurs its background by 30 (Figma "Background
+   blur" 30). Figma's blur radius is twice the CSS blur value, so the match is
+   15px, up from 12px. A literal 30px costs more per scrolled frame on a 60Hz
+   WebKit budget where 18px with 180% saturate already did not fit; the
+   saturate stays at the 150% that fit. Chromium shows no blur here at all
+   (view-transition-name roots the backdrop), so only iOS can judge the look. */
 .v-tabbar::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--velo-frost-bg);
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(15px) saturate(150%);
+  -webkit-backdrop-filter: blur(15px) saturate(150%);
   z-index: -1;
 }
 
