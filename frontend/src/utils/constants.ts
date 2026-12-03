@@ -72,6 +72,22 @@ export const COMPOSER_VOICE_INPUT = isOptionEnabled('llm')
 export const TEXTAREA_VOICE_INPUT = isOptionEnabled('llm')
 
 // ---------------------------------------------------------------------------
+// Diary: the dream book tab of the alt layout (FE-325) -- kill-switch
+// Used by: DiaryFeedView (the header switch of the `alt` layout)
+// ---------------------------------------------------------------------------
+
+/**
+ * The header switch between the diary and the dream book
+ * (i18n:diary.categories.entries / i18n:diary.categories.dreams), drawn by the
+ * `alt` layout of the diary (FE-303), i.e. on Goodo only; the classic layout
+ * never had it, so gold is not touched. FALSE (PM, 2026-12-03: the dream book is
+ * not ready for Goodo yet): the switch is not drawn and the diary is the whole feed.
+ * TRUE brings back the two-tab switch, code and tests as they were. The `dreams`
+ * category of the filter (DiaryFilterModal) is a separate door and stays.
+ */
+export const DIARY_DREAMS_SWITCH: boolean = false
+
+// ---------------------------------------------------------------------------
 // Master onboarding (WS-1, item 2)
 // Used by: MasterApplyView (set), master store $reset (clear), masterPendingGuard (read)
 // ---------------------------------------------------------------------------
