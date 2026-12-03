@@ -10,6 +10,7 @@ import {
   formatShortDate,
   formatTime,
   formatDayMonth,
+  formatCardDateTime,
   formatParticipants,
   isFull,
   dayLabelOf,
@@ -338,6 +339,21 @@ describe('formatDayMonth', () => {
     // 22:00 UTC on the 14th is 01:00 on the 15th in Moscow (UTC+3).
     expect(formatDayMonth('2026-02-14T22:00:00Z', 'Europe/Moscow', 'uk')).toBe('15.02')
     expect(formatDayMonth('2026-02-14T22:00:00Z', 'UTC', 'uk')).toBe('14.02')
+  })
+})
+
+// -----------------------------------------------------------------------
+// formatCardDateTime (FE-300: the date line of a session card)
+// -----------------------------------------------------------------------
+describe('formatCardDateTime', () => {
+  it('is "DD.MM • HH:MM" in the uk locale', () => {
+    expect(formatCardDateTime('2026-11-27T19:00:00Z', 'UTC', 'uk')).toBe('27.11 • 19:00')
+  })
+
+  it('reads the day and the time in the given timezone, rolling over midnight', () => {
+    // 22:30 UTC on the 14th is 01:30 on the 15th in Moscow (UTC+3).
+    expect(formatCardDateTime('2026-02-14T22:30:00Z', 'Europe/Moscow', 'uk')).toBe('15.02 • 01:30')
+    expect(formatCardDateTime('2026-02-14T22:30:00Z', 'UTC', 'uk')).toBe('14.02 • 22:30')
   })
 })
 
