@@ -826,15 +826,21 @@ defineExpose({ focus: focusField, discardDraft })
   position: relative;
 }
 
+/* FE-324: 16 px, not the design's 14 px Body role. iOS zooms into a focused field whose
+   computed font size is below 16 px; in the Telegram webview that zoom pans the page (the
+   header scrolls away, the pill runs past the right edge, the screen jumps while it settles).
+   Same floor as EntryView's fields (VV-PAN). The collapsed preview keeps the size, so a draft
+   does not change size on blur. */
 .composer--inline-mic .composer__input,
 .composer--inline-mic .composer__preview {
-  font-size: var(--velo-fs-14);
+  font-size: var(--velo-fs-16);
   letter-spacing: 0;
 }
 
 .composer--inline-mic .composer__input {
-  /* One 14 px line (18 px) centred in the 40 px band: 11 px above and below. Two lines
-     measure 58 px, far over the 51 px that turns the capsule into the card. */
+  /* One 16 px line is 20.8 px; with 11 px above and below the text is 42.8 px tall, under
+     the pill's 50 px floor. Two lines measure 63.6 px, over the 51 px that turns the capsule
+     into the card. */
   padding-block: var(--velo-gap-11);
   /* the mic disc (40) and its gap to the send disc (8) */
   padding-right: calc(var(--velo-size-40) + var(--space-2));
@@ -853,14 +859,15 @@ defineExpose({ focus: focusField, discardDraft })
 
 /* FE-310: the textarea is a tap target (FE-249), so it fills the whole 50 px inside of the
    pill, over the field's 5 px paddings (the negative margin keeps the pill at its height).
-   The text stays centred: 16 px above it, the rest below. The paddings keep the 22 px sum
-   of the base rule above, so autogrow() reads the same text height: one line measures the
-   50 px floor (under its 51 px cut), two lines 58. */
+   The text stays centred: 14 px above its 20.8 px line, the rest below (FE-324: the line of
+   a 16 px text; it was 16 px above an 18 px one; now 0.6 px off the centre). The paddings
+   keep the 22 px sum of the base rule above, so autogrow() reads the same text height: one
+   line measures the 50 px floor (under its 51 px cut), two lines 63.6. */
 .composer--inline-mic.composer--single .composer__input {
   min-height: var(--velo-size-50);
   margin-block: calc(-1 * var(--velo-gap-5));
-  padding-block: calc(var(--velo-gap-11) + var(--velo-gap-5))
-    calc(var(--velo-gap-11) - var(--velo-gap-5));
+  padding-block: calc(var(--velo-gap-11) + var(--velo-gap-5) - var(--velo-gap-2))
+    calc(var(--velo-gap-11) - var(--velo-gap-5) + var(--velo-gap-2));
   align-self: center;
 }
 
