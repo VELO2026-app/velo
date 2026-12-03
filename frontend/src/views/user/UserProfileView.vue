@@ -100,16 +100,9 @@
           >
             <template #icon><IconMessages :size="20" /></template>
           </VMenuRow>
-          <!-- FE-19 (GT P3): the schools I belong to. The master's student
-               groups are a master-zone concept a plain user never meets.
-               FE-151: the row follows the «schools» instance option. -->
-          <VMenuRow
-            v-if="schoolsEnabled"
-            :label="t('user.screens.userProfile.menu.mySchools')"
-            @click="router.push({ name: 'user-my-schools' })"
-          >
-            <template #icon><IconGroup :size="20" /></template>
-          </VMenuRow>
+          <!-- FE-327: no «my schools» row here. Schools have their own tab in
+               the dock (USER_TABS, `requires: 'schools'`): UserShell shows it once
+               the account belongs to a school, so the profile stays free of it. -->
         </div>
       </div>
 
@@ -213,7 +206,6 @@ import {
   IconSupport,
   IconShare,
   IconLogout,
-  IconGroup,
   IconBrain,
   IconLock,
 } from '@/components/icons'
@@ -296,8 +288,6 @@ function onAiConnections(): void {
 // tz-whitelabel §4: the «ai» edition module owns the AI connections row;
 // FE-151: the «mcp» instance option turns it on for the instance.
 const aiConnectionsEnabled = featureEnabled('ai') && isOptionEnabled('mcp')
-// FE-151: the «schools» instance option owns the my-schools row.
-const schoolsEnabled = isOptionEnabled('schools')
 // FE-281: the «login_email» instance option owns the sign-in and security row.
 const loginEmailEnabled = isOptionEnabled('login_email')
 
