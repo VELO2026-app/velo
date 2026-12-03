@@ -113,6 +113,7 @@
 --velo-fs-32
 --velo-fw-heading          # VButton label weight (FE-278)
 --velo-fw-label            # VBadge weight (FE-298)
+--velo-lh-tight            # VMenuRow label line height (FE-300)
 --velo-gap-11
 --velo-gap-2
 --velo-gap-21
@@ -195,6 +196,7 @@
 --velo-size-46             # VSkeletonRow/VSkeletonPracticeCard row height
 --velo-size-56             # VInput affix-icon size (P8 batch 2)
 --velo-size-12             # VSelect chevron (FE-230)
+--velo-size-36             # VBackButton pill height (FE-300)
 --velo-shadow-toast         # VToast elevation (P8 batch 6)
 --velo-success              # VToast success fill (P8 batch 6)
 --velo-text-placeholder    # VInput placeholder tint (P8 batch 2)

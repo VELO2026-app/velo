@@ -30,7 +30,8 @@
     submitting          — loading state for submit button
     submitDisabled      — disable submit button
     submitLabel         — submit button text
-    voiceInput          — voice dictation in the comment field (FE-305; off = the plain field)
+    voiceInput          — voice dictation in the comment field (FE-305; off = the plain field);
+                          the submit button is held while a take runs (FE-309)
     showSkip            — show the skip ghost button (i18n:common.skip)
     submitted           — show success screen instead of form
     successIcon         — emoji shown on success screen
@@ -121,6 +122,7 @@
            skin's layout and the `llm` option), off keeps the plain field. -->
         <VoiceCommentField
           v-if="voiceInput"
+          v-model:voice-active="voiceBusy"
           :model-value="comment"
           :placeholder="t('shared.form.commentPlaceholder')"
           :maxlength="COMMENT_MAX_LENGTH"
@@ -143,7 +145,7 @@
             variant="primary"
             size="lg"
             block
-            :disabled="submitDisabled"
+            :disabled="submitDisabled || voiceBusy"
             :loading="submitting"
             @click="emit('submit')"
           >
@@ -169,7 +171,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { VButton, VLoader, VTextarea, VEmptyState } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 
@@ -227,6 +229,10 @@ const emit = defineEmits<{
   retry: []
   'update:comment': [value: string]
 }>()
+
+// A voice take owns the comment field from the permission prompt to the transcript: sending the
+// form then would drop the take (or send the comment without it), so the submit waits (FE-309).
+const voiceBusy = ref(false)
 
 // Title stripped of the live-broadcast suffix via the shared helper
 // (cleanPracticeTitle): a live practice is already marked by the live badge

@@ -39,7 +39,7 @@
          arrow. -->
     <span v-if="dot" class="v-menu-row__dot" aria-hidden="true" />
     <span v-if="badge != null && badge !== ''" class="v-menu-row__badge">{{ badge }}</span>
-    <span v-if="showArrow" class="v-menu-row__arrow"><IconArrowRight :size="16" /></span>
+    <span v-if="showArrow" class="v-menu-row__arrow"><IconArrowRight :size="24" /></span>
   </button>
 </template>
 
@@ -80,6 +80,9 @@ defineEmits<{
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
+  /* [FE-300] The design's row is 57 high with the 24px arrow and the 20px icon
+     centred in it (it grew from the 18px label before). */
+  min-height: 57px;
   background: var(--velo-bg-card-solid);
   border: 1px solid var(--velo-border-card);
   border-radius: var(--radius-md);
@@ -99,16 +102,21 @@ defineEmits<{
   flex-shrink: 0;
 }
 
+/* [FE-300] The label is the Body role of the design (14, line height of the
+   skin), no longer the 18px of the old plate. */
 .v-menu-row__text {
   flex: 1;
   font-family: var(--font-body);
-  font-size: var(--velo-fs-18);
+  font-size: var(--velo-fs-14);
+  line-height: var(--velo-lh-tight);
   color: var(--velo-text-primary);
 }
 
+/* [FE-300] The trailing arrow is a 24x24 glyph in the design (it was 16). */
 .v-menu-row__arrow {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   color: var(--velo-text-muted);
 }
 

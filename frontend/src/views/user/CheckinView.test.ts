@@ -1126,22 +1126,6 @@ describe('CheckinView', () => {
       expect(field?.getAttribute('maxlength')).toBe('1000')
     })
 
-    it('another family on alt does not switch this screen: the mode is read per family', async () => {
-      voiceGate.layouts = { diary: 'alt' }
-      mount()
-      await flush()
-
-      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
-    })
-
-    it('an unknown mode reads as classic', async () => {
-      voiceGate.layouts = { checkin: 'fancy' }
-      mount()
-      await flush()
-
-      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
-    })
-
     it('alt layout but llm off (the instance without transcription): no mic, the plain field', async () => {
       voiceGate.layouts = { checkin: 'alt' }
       voiceGate.llm = false

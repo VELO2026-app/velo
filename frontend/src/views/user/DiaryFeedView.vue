@@ -39,8 +39,8 @@
     <header class="diary-feed__header" :class="{ 'diary-feed__header--replaced': searchMode }">
       <!-- Contextual back (operator 2026-06-04): with a filter/search active
            the arrow RESETS the filter (return to the full feed), otherwise it
-           exits the diary. The separate "x" is gone. [FE-42] the back button
-           is round EVERYWHERE (owner amendment) -- VBackButton's base look;
+           exits the diary. The separate "x" is gone. [FE-300] the back button
+           is the 64x36 pill of the design everywhere -- VBackButton's base look;
            white glass here. -->
       <VBackButton
         class="diary-feed__back"
@@ -1264,9 +1264,9 @@ html.is-keyboard-closing .diary-feed {
   right: var(--diary-overlay-rail);
   z-index: var(--z-sticky);
   display: flex;
-  /* One HORIZONTAL axis through both CENTRES (the buttons differ in size,
-     44 vs 40): flex-start would sit the narrower "..." 2px off the back
-     button's centre line. */
+  /* One HORIZONTAL axis through both CENTRES (the back pill is 36 high in its
+     44px band, the kebab 44): flex-start would sit them off each other's centre
+     line. */
   align-items: center;
   justify-content: space-between;
   /* The row spans the full width now, but only the two buttons are surface:
@@ -1347,9 +1347,10 @@ html.is-keyboard-closing .diary-feed {
   text-transform: lowercase;
 }
 
-/* On a narrow screen (320 px leaves 254 px for back, switch and kebab) the items give up
-   their fixed width and part of their padding, so the kebab stays on the screen. */
-@media (max-width: 359px) {
+/* On a narrow screen the items give up their fixed width and part of their padding, so the
+   64px back pill, the switch and the 44px kebab fit the row: the fixed widths (116 and 89) need
+   a row of 323 px, which a screen under 400 px (header 334) cannot spare. */
+@media (max-width: 399px) {
   .diary-feed__switch :deep(.v-segment__item:first-child),
   .diary-feed__switch :deep(.v-segment__item:last-child) {
     min-width: 0;
@@ -1357,6 +1358,15 @@ html.is-keyboard-closing .diary-feed {
 
   .diary-feed__switch :deep(.v-segment__item) {
     padding-inline: var(--velo-gap-6);
+  }
+}
+
+/* 320 px leaves 254 px for the three: the label gives up two points and the padding more, so the
+   kebab stays on the screen with air on both sides of the switch. */
+@media (max-width: 359px) {
+  .diary-feed__switch :deep(.v-segment__item) {
+    padding-inline: var(--space-1);
+    font-size: var(--velo-fs-12);
   }
 }
 
