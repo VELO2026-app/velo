@@ -826,6 +826,8 @@ onUnmounted(pause)
    without changing the base VButton size variants. The Zoom fill stays (FE-300). */
 .dashboard__practice-actions :deep(.v-btn) {
   font-size: var(--velo-fs-14);
+  /* The design's dashboard button is 53 high (the kit's md is 50). */
+  min-height: 53px;
 }
 
 /* ===== Loader / empty ===== */

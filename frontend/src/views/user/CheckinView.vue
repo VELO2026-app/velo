@@ -11,7 +11,7 @@
 <template>
   <FormShell
     v-model:comment="comment"
-    :class="{ 'form-shell--plain': altLayout }"
+    :plain="altLayout"
     back-label="Check-in"
     :practice="practice"
     :practice-loading="practiceLoading"

@@ -222,7 +222,8 @@ function openMessage(id: string, name: string): void {
 .students__search {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  /* [FE-300] 10 from the field to the magnifier, the design's item gap. */
+  gap: var(--velo-gap-10);
   /* Gap to the first student card: the design's 25 = the 10 row gap + this. */
   margin-bottom: var(--velo-gap-15);
 }

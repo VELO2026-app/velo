@@ -33,6 +33,7 @@
     voiceInput          — voice dictation in the comment field (FE-305; off = the plain field);
                           the submit button is held while a take runs (FE-309)
     showSkip            — show the skip ghost button (i18n:common.skip)
+    plain               — no outline at rest round the comment field and the skip button (FE-300)
     submitted           — show success screen instead of form
     successIcon         — emoji shown on success screen
     successTitle        — title on success screen
@@ -56,7 +57,7 @@
 
   <!-- ===== FORM SCREEN ===== -->
   <!-- Tap-to-dismiss keyboard is now app-global (useKeyboardDismiss, B1). -->
-  <div v-else class="form-shell">
+  <div v-else class="form-shell" :class="{ 'form-shell--plain': plain }">
     <!-- Header -->
     <VHeader show-back :back-label="backLabel" @back="emit('back')" />
 
@@ -214,6 +215,10 @@ const props = defineProps<{
    *  The caller gates it (CheckinView: the `alt` layout of the screen and the `llm` option);
    *  omitted = the plain field. */
   voiceInput?: boolean
+  /** FE-300: draw no outline at rest round the comment field and the skip button (the
+   *  plain white plates of the design). The focus ring stays. The caller gates it
+   *  (CheckinView: the `alt` layout of the screen); omitted = both outlines as ever. */
+  plain?: boolean
   submitted: boolean
   /** Optional: emoji string for the success screen. Prefer the #success-icon
    *  slot with a DS icon component (F-9). */
@@ -260,9 +265,13 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
    * (--velo-screen-padding). Only the vertical padding is added here, so the
    * sides never get a double inset.
    * [FE-300] The design's grid: 25 between the blocks of the form, and 25 from
-   * the back button to the first block. Between the pill and this box lie its
-   * 4px band, the header's 8px bottom padding and the 8px clearance MobileLayout
-   * adds under the header island; the first block takes the remaining 5. */
+   * the back button to the first block. Between the pill and this box lie three
+   * things this file does not own: the pill's 44px band (VBackButton: 4 under the
+   * 36px pill), the header's 8px bottom padding (VHeader) and the 8px clearance
+   * MobileLayout adds under the header island; the first block takes the remaining
+   * 5. If any of the three changes, this number must follow: the gap from the pill to
+   * the card is measured in the browser (the PR that set it lists the 320, 390 and
+   * 402 measures), no unit test sees it. */
   padding: calc(var(--velo-gap-25) - var(--space-1) - var(--space-2) - var(--space-2)) 0
     var(--space-5);
   gap: var(--velo-gap-25);

@@ -86,7 +86,9 @@
       <!-- Collapsed: pill + funnel -->
       <div v-if="!expanded" class="calendar__select-pill">
         <button type="button" class="calendar__select-expand" @click="expanded = true">
-          <span class="calendar__select-label">{{ t('user.screens.calendar.pickPractices') }}</span>
+          <span class="calendar__select-label velo-type-heading">{{
+            t('user.screens.calendar.pickPractices')
+          }}</span>
         </button>
         <button
           type="button"
@@ -171,6 +173,7 @@
            refresh keeps the day's practices on screen) -->
       <VEmptyState
         v-if="weekError && dayPractices.length === 0"
+        class="calendar__empty"
         icon="warning"
         :title="t('common.loadFailed')"
         :description="weekError"
@@ -181,6 +184,7 @@
       <!-- Empty: no practices on the selected day -->
       <VEmptyState
         v-else-if="dayPractices.length === 0"
+        class="calendar__empty"
         :title="
           masterMode || schoolMode
             ? t('user.screens.calendar.emptyMode')
@@ -582,8 +586,8 @@ onActivated(() => {
   align-self: stretch;
   display: flex;
   align-items: center;
-  /* [FE-300] The label starts at the rail, as in the design (33 on Goodo; the core's 24 is
-     what it always was). */
+  /* [FE-300] The label is indented by the skin's rail padding, as the design draws it (the
+     core's rail is 24px, so there it is what it always was). */
   padding: 0 var(--space-3) 0 var(--velo-rail-pad-x);
   background: transparent;
   border: 0;
@@ -592,12 +596,9 @@ onActivated(() => {
   text-align: left;
 }
 
-/* [FE-300] The Heading role of the design: Bold 18 (SemiBold on Goodo). */
+/* [FE-300] The size, weight and line height come from the Heading role (.velo-type-heading). */
 .calendar__select-label {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-18);
-  font-weight: var(--velo-fw-heading);
-  line-height: var(--velo-lh-tight);
   color: var(--velo-picker-fg);
 }
 
@@ -674,6 +675,14 @@ onActivated(() => {
   background: transparent;
   color: var(--velo-text-secondary);
   cursor: pointer;
+}
+
+/* [FE-300] The empty (and error) state sits 25 under the pill, as in the design: the kit's own
+   top padding is dropped and the 16 of the column gap is topped up to 25. The doubled class
+   beats the kit's padding whatever the CSS order. */
+.calendar__empty.v-empty {
+  padding-top: 0;
+  margin-top: calc(var(--velo-gap-25) - var(--space-4));
 }
 
 /* -- Day list -- */

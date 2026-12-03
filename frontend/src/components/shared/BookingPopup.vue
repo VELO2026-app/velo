@@ -25,7 +25,7 @@
 
 <template>
   <VModal :open="open" @close="onClose">
-    <h2 class="popup__title">{{ t('booking.title') }}</h2>
+    <h2 class="popup__title velo-type-title">{{ t('booking.title') }}</h2>
 
     <!-- Summary -->
     <div class="popup__summary">
@@ -74,7 +74,7 @@
     <!-- Total -->
     <div class="popup__total">
       <span class="popup__total-label">{{ t('booking.labels.total') }}</span>
-      <span class="popup__total-value">{{ formattedTotal }}</span>
+      <span class="popup__total-value velo-type-heading">{{ formattedTotal }}</span>
     </div>
 
     <!-- Insufficient balance warning -->
@@ -294,12 +294,10 @@ async function onPurchase(): Promise<void> {
 
 <style scoped>
 /* [FE-300] The design's rhythm: 25 from the title to the details, 15 between the
-   details and the total (and between the rows), 35 from the total to the buttons. */
+   details and the total (and between the rows), 35 from the total to the buttons.
+   The title and the total are the Title and Heading roles (.velo-type-*). */
 .popup__title {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-28);
-  font-weight: var(--velo-fw-heading);
-  line-height: var(--velo-lh-tight);
   color: var(--velo-text-primary);
   margin: 0 0 var(--velo-gap-25);
 }
@@ -407,9 +405,6 @@ async function onPurchase(): Promise<void> {
 
 .popup__total-value {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-18);
-  font-weight: var(--velo-fw-heading);
-  line-height: var(--velo-lh-tight);
   color: var(--velo-primary);
 }
 
