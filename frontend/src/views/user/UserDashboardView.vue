@@ -145,7 +145,6 @@
               :practice="b.practice"
               :title="practiceTitle(b)"
               :when="practiceDate(b)"
-              :when-time="practiceTime(b)"
               :duration="practiceDuration(b)"
               @click="openBooking(b)"
             >
@@ -310,7 +309,7 @@ import { useRememberedCount } from '@/composables/useRememberedCount'
 import { IconClock, IconCheck, IconBellPlain, IconMeditation } from '@/components/icons'
 import PracticeListCard from '@/components/shared/PracticeListCard.vue'
 import Banner from '@/components/shared/Banner.vue'
-import { formatDateShort, formatTime, formatDuration } from '@/utils/format'
+import { formatCardDateTime, formatDuration } from '@/utils/format'
 import { isInCheckinWindow } from '@/composables/usePracticeWindows'
 import { isLiveNow, isFree } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
@@ -546,23 +545,17 @@ function openBooking(b: BookingWithPracticeResponse): void {
 }
 
 /**
- * Short day-plus-time rendering (ru examples: "tomorrow, 07:00" / "5 Jan,
- * 10:00" — see formatDateShort).
+ * The card date line (see formatCardDateTime).
  * F5: rendered in the VIEWER'S own profile timezone (the profile decides),
  * not the practice's timezone. format helpers apply their own neutral
  * default if the profile timezone is somehow absent.
  */
 const viewerTz = useViewerTimezone()
 
-// Dashboard t('user.screens.userDashboard.sections.nearestCard'): show BOTH the day (relative day label,
-// i18n:common.today / i18n:common.tomorrow, or the short month-day date) AND the
-// time, stacked as two lines in the card — so the
-// time is never lost on a future-day card (operator 2026-06-09).
+// Dashboard t('user.screens.userDashboard.sections.nearestCard'): the date and the time on one line,
+// `DD.MM • HH:MM` (FE-300), so the time is never lost on a future-day card.
 function practiceDate(b: BookingWithPracticeResponse): string {
-  return formatDateShort(b.practice.scheduled_at, viewerTz.value)
-}
-function practiceTime(b: BookingWithPracticeResponse): string {
-  return formatTime(b.practice.scheduled_at, viewerTz.value)
+  return formatCardDateTime(b.practice.scheduled_at, viewerTz.value)
 }
 function practiceDuration(b: BookingWithPracticeResponse): string {
   return formatDuration(b.practice.duration_minutes)

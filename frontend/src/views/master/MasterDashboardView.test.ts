@@ -640,11 +640,10 @@ describe('MasterDashboardView', () => {
       await flush()
 
       expect(titles()).toEqual(['Утренняя практика', 'Вечерняя практика'])
-      // formatDateShort resolves the tomorrow label (i18n:common.tomorrow)
-      // against the FROZEN instant, in the
-      // practice's zone -- this line is the whole reason time is pinned.
-      expect(subOf(blockAt(0))).toBe('Завтра, 07:00 • 45 мин')
-      expect(subOf(blockAt(1))).toBe('25 июля, 10:00 • 1 ч 30 м')
+      // FE-300: `DD.MM • HH:MM • duration`, the day and the time read in the
+      // practice's zone.
+      expect(subOf(blockAt(0))).toBe('21.07 • 07:00 • 45 мин')
+      expect(subOf(blockAt(1))).toBe('25.07 • 10:00 • 1 ч 30 м')
       expect(host?.querySelector('.master-dashboard__loading-row')).toBeNull()
       expect(nearestEmptyCard()).toBeUndefined()
     })

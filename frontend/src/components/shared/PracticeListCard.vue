@@ -23,7 +23,8 @@
   Props:
     practice     -- icon/title/master source.
     title?       -- override title (e.g. cleaned of the live-broadcast suffix).
-    when         -- pre-formatted date OR time string shown under the icon.
+    when         -- pre-formatted date and time (`DD.MM • HH:MM`, formatCardDateTime) OR
+                    a time alone, shown under the icon.
     duration?    -- pre-formatted duration string (e.g. a formatted minutes
                     value); omitted = no duration cell.
     clickable    -- whole card is a button emitting @click (default true).
@@ -64,11 +65,9 @@
 
     <div class="practice-list-card__meta">
       <span class="practice-list-card__when">{{ when }}</span>
-      <span v-if="whenTime || duration" class="practice-list-card__dur">
-        <span v-if="whenTime">{{ whenTime }}</span>
-        <span v-if="whenTime && duration" class="practice-list-card__dur-sep">·</span>
-        <IconClock v-if="duration" :size="14" />
-        <span v-if="duration">{{ duration }}</span>
+      <span v-if="duration" class="practice-list-card__dur">
+        <IconClock :size="14" />
+        <span>{{ duration }}</span>
       </span>
       <span class="practice-list-card__badge">
         <slot name="badge" />
@@ -109,9 +108,6 @@ const props = withDefaults(
     when?: string
     /** Pre-formatted duration string (a formatted minutes value); omitted = no duration cell. */
     duration?: string
-    /** Optional second line shown UNDER `when` (e.g. the time on the dashboard
-     *  nearest-practice card, so date + time are both visible). Omit = single line. */
-    whenTime?: string
     /** When true (default), the whole card is a button and emits `@click`. */
     clickable?: boolean
     /**
@@ -175,6 +171,9 @@ const masterInitial = computed(() => {
 /* Top: icon column + content (title/master) */
 .practice-list-card__top {
   display: flex;
+  /* [FE-300] The icon is centred on the title block (the design), so a title that
+     wraps to two lines keeps the icon in the middle of the text, not at its top. */
+  align-items: center;
   gap: var(--space-3);
 }
 
@@ -200,9 +199,14 @@ const masterInitial = computed(() => {
   font-weight: 400;
   letter-spacing: var(--velo-card-letter-spacing-title);
   line-height: 1.05;
-  white-space: nowrap;
+  /* [FE-300] A long title wraps to two lines (the design) and is cut with an
+     ellipsis after the second; it never runs under the badge column. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .practice-list-card__master {
@@ -259,11 +263,6 @@ const masterInitial = computed(() => {
   font-size: var(--velo-fs-14);
   color: var(--velo-text-secondary);
   letter-spacing: var(--velo-card-letter-spacing-meta);
-}
-
-/* Separator between the optional time and the duration ("06:00 · 1h"-style pair). */
-.practice-list-card__dur-sep {
-  color: var(--velo-text-muted);
 }
 
 .practice-list-card__dur {

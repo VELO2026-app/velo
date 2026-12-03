@@ -41,12 +41,12 @@ function practice(overrides: Partial<PracticeResponse> = {}): PracticeResponse {
 let app: App | null = null
 let host: HTMLElement | null = null
 
-async function mountCard(p: PracticeResponse): Promise<string> {
+async function mountCard(p: PracticeResponse, showDate = true): Promise<string> {
   host = document.createElement('div')
   document.body.appendChild(host)
   const Wrapper = defineComponent({
     setup() {
-      return () => h(CalendarPracticeCard, { practice: p, showDate: true })
+      return () => h(CalendarPracticeCard, { practice: p, showDate })
     },
   })
   app = createApp(Wrapper).use(createTestI18n())
@@ -78,5 +78,23 @@ describe('CalendarPracticeCard -- payments option off (FE-163, PM-22 p.2)', () =
     onTestFinished(() => applyInstanceConfig(null))
     const text = await mountCard(practice({ is_free: true }))
     expect(text).toContain('Бесплатно')
+  })
+})
+
+describe('CalendarPracticeCard -- the date line (FE-300)', () => {
+  const cell = (selector: string): string =>
+    (host?.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim()
+
+  it('showDate: `DD.MM • HH:MM` in the viewer zone, the duration cell holds the duration alone', async () => {
+    // 18:00Z is 21:00 in Moscow (the mocked viewer zone).
+    await mountCard(practice())
+    expect(cell('.practice-list-card__when')).toBe('10.09 • 21:00')
+    expect(cell('.practice-list-card__dur')).toBe('1 час')
+  })
+
+  it('the calendar day list (no showDate): the time alone, the date is the day heading', async () => {
+    await mountCard(practice(), false)
+    expect(cell('.practice-list-card__when')).toBe('21:00')
+    expect(cell('.practice-list-card__dur')).toBe('1 час')
   })
 })

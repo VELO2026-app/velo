@@ -367,7 +367,7 @@ import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { isMasterOnboardingCompleted, shouldShowMasterOnboarding } from '@/utils/masterOnboarding'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
-import { formatDateShort, formatTime, formatDuration, formatParticipants } from '@/utils/format'
+import { formatCardDateTime, formatDuration, formatParticipants } from '@/utils/format'
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { practiceHasEnded } from '@/utils/practiceStatus'
@@ -572,9 +572,7 @@ const pastUnsettled = computed(
 // t('masterScreens.masterDashboard.nextSession.example') — rendered in the practice's own timezone (the master
 // set it), matching MasterPracticesView.
 function practiceWhen(p: PracticeResponse): string {
-  const day = formatDateShort(p.scheduled_at, p.timezone)
-  const time = formatTime(p.scheduled_at, p.timezone)
-  return `${day}, ${time} • ${formatDuration(p.duration_minutes)}`
+  return `${formatCardDateTime(p.scheduled_at, p.timezone)} • ${formatDuration(p.duration_minutes)}`
 }
 
 // T-26 (PROMPT №704): the bell is no longer a stub -- it opens the real feed.
