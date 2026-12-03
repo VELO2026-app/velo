@@ -56,9 +56,10 @@
            book. It is the feed's `dreams` category in a header control: the diary
            (i18n:diary.categories.entries) = no category filter, the dream book
            (i18n:diary.categories.dreams) = only dreams (and the composer then
-           writes a dream, see diaryWriteTarget). -->
+           writes a dream, see diaryWriteTarget). FE-325: off for now, see
+           DIARY_DREAMS_SWITCH. -->
       <VSegment
-        v-if="alt"
+        v-if="dreamsSwitch"
         class="diary-feed__switch"
         compact
         :model-value="feedMode"
@@ -389,6 +390,7 @@
       :date-from="feedFilters.date_from"
       :date-to="feedFilters.date_to"
       :timezone="timezone"
+      :hide-dreams="dreamsHidden"
       @apply="onApplyFilter"
       @close="showFilter = false"
     />
@@ -444,6 +446,7 @@ import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiaryFeed, useDiaryJump } from '@/composables/queries/diary'
 import { diaryWriteTarget } from '@/utils/diaryComposeTarget'
+import { DIARY_DREAMS_SWITCH } from '@/utils/constants'
 import { useLayoutMode } from '@/composables/useLayoutMode'
 import type { DiaryFeedItem, DiaryFeedCategory } from '@/api/types'
 
@@ -652,6 +655,12 @@ const activeCategories = computed<DiaryFeedCategory[]>(() => feedFilters.value.c
 
 // FE-303: the skin's layout mode of the diary (brand record `layouts`, contract 2.6).
 const alt = useLayoutMode('diary') === 'alt'
+
+// FE-325: the dream book of the alt layout sits behind its own kill-switch: the header
+// switch below AND the Dreams chip of the filter. With the switch off, `dreams` is
+// reachable from nowhere, so the composer (diaryWriteTarget) can only write a note.
+const dreamsSwitch = alt && DIARY_DREAMS_SWITCH
+const dreamsHidden = alt && !DIARY_DREAMS_SWITCH
 
 // The alt layout's header switch is the `dreams` category: the dream book is that
 // category alone, everything else (no category, or another filter) is the diary.
@@ -1692,7 +1701,9 @@ html.is-keyboard-closing .diary-feed {
 
 /* The switch fills the middle of the header row (the classic date node clears the
    corner buttons beside it), so the thread starts below the row: the row's top, its
-   44 px, and 28 px of air (the design's gap between the header and the first date). */
+   44 px, and 28 px of air (the design's gap between the header and the first date).
+   FE-325: with the switch off the row still holds the buttons and the half-moon dates
+   stay below it, so the offset is the same. */
 .diary-feed--alt:not(.diary-feed--searching) .diary-feed__body {
   padding-top: calc(var(--velo-fog-headerless-top) + var(--velo-size-44) + var(--space-6));
 }

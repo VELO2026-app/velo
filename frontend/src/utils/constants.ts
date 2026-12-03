@@ -96,6 +96,24 @@ export const COMPOSER_VOICE_INPUT = voiceInputAvailable(isOptionEnabled('llm'))
 export const TEXTAREA_VOICE_INPUT = voiceInputAvailable(isOptionEnabled('llm'))
 
 // ---------------------------------------------------------------------------
+// Diary: the dream book tab of the alt layout (FE-325) -- kill-switch
+// Used by: DiaryFeedView (the header switch of the `alt` layout and, through it, the
+// Dreams chip of DiaryFilterModal)
+// ---------------------------------------------------------------------------
+
+/**
+ * The dream book of the `alt` layout of the diary (FE-303), i.e. of Goodo: the header
+ * switch between the diary and the dream book (i18n:diary.categories.entries /
+ * i18n:diary.categories.dreams) and the Dreams chip of the filter (DiaryFilterModal).
+ * The classic layout (gold, the core) never had the switch and keeps the chip, so
+ * this flag does not touch it. FALSE (PM, 2026-12-03: the dream book is not ready
+ * for Goodo yet, in the filter too): neither is drawn, the diary is the whole feed
+ * and the composer can only write a note (diaryWriteTarget gets `dreams` from
+ * nowhere). TRUE brings both back, code and tests as they were.
+ */
+export const DIARY_DREAMS_SWITCH: boolean = false
+
+// ---------------------------------------------------------------------------
 // Master onboarding (WS-1, item 2)
 // Used by: MasterApplyView (set), master store $reset (clear), masterPendingGuard (read)
 // ---------------------------------------------------------------------------
