@@ -17,10 +17,10 @@
     2  analytics (i18n:masterScreens.masterOnboarding.analytics.title)
        -> master-analytics.svg
 
-  Navigation:
-    - "Next" (i18n:masterScreens.masterOnboarding.next) advances; on the
-      last step the CTA is "Enter the cabinet"
-      (i18n:masterScreens.masterOnboarding.enterCabinet).
+  Navigation (FE-300):
+    - A slide turns by a swipe, and by a tap or the arrow keys on the dots (one slider
+      control); there is no "Next" button. The last slide shows the CTA "Enter the
+      cabinet" (i18n:masterScreens.masterOnboarding.enterCabinet).
     - "Skip" (i18n:common.skip) dismisses the whole carousel.
     Both finish paths emit a single `done` event; the parent persists the flag
     and hides the overlay (no navigation).
@@ -38,7 +38,12 @@
       </button>
     </div>
 
-    <div class="master-onboarding__body">
+    <div
+      class="master-onboarding__body"
+      @pointerdown="swipe.onPointerdown"
+      @pointerup="swipe.onPointerup"
+      @pointercancel="swipe.onPointercancel"
+    >
       <img
         :src="currentSlide.image"
         :alt="currentSlide.title"
@@ -49,15 +54,27 @@
     </div>
 
     <div class="master-onboarding__footer">
-      <VPaginationDots :total="TOTAL_STEPS" :active="step" />
+      <!-- [FE-300] The slides have no «Next»: they turn by a swipe and by a tap (or the
+           arrow keys) on the dots; the last slide keeps the button that finishes. -->
+      <VPaginationDots
+        :total="TOTAL_STEPS"
+        :active="step"
+        interactive
+        :label="t('auth.onboarding.dotsLabel')"
+        @select="onDotsSelect"
+      />
 
-      <button type="button" class="master-onboarding__button" @click="onPrimaryAction">
-        {{
-          isLastStep
-            ? t('masterScreens.masterOnboarding.enterCabinet')
-            : t('masterScreens.masterOnboarding.next')
-        }}
+      <button
+        v-if="isLastStep"
+        type="button"
+        class="master-onboarding__button"
+        @click="onPrimaryAction"
+      >
+        {{ t('masterScreens.masterOnboarding.enterCabinet') }}
       </button>
+      <!-- Holds the button's place on the other slides (the design keeps the footer's
+           height), so the dots do not jump on the last slide. -->
+      <span v-else class="master-onboarding__button-room" aria-hidden="true" />
     </div>
   </div>
 </template>
@@ -66,6 +83,7 @@
 import { t } from '@/locales'
 import { ref, computed } from 'vue'
 import { VPaginationDots } from '@/components/ui'
+import { useHorizontalSwipe, type SwipeDirection } from '@/composables/useHorizontalSwipe'
 import { SKIN_IMAGE } from '@/utils/skinAssets'
 
 const emit = defineEmits<{
@@ -121,6 +139,23 @@ function onPrimaryAction(): void {
 function skip(): void {
   finish()
 }
+
+// -- FE-300: a slide turns by a swipe or by a tap on the dots ------------------------
+
+function goTo(index: number): void {
+  step.value = Math.min(Math.max(index, 0), TOTAL_STEPS - 1)
+}
+
+/** A swipe turns one slide; past the last one it does nothing: the button finishes. */
+function onSwipe(direction: SwipeDirection): void {
+  goTo(step.value + (direction === 'next' ? 1 : -1))
+}
+
+function onDotsSelect(index: number): void {
+  goTo(index)
+}
+
+const swipe = useHorizontalSwipe({ onSwipe })
 </script>
 
 <style scoped>
@@ -151,6 +186,8 @@ function skip(): void {
 }
 
 .master-onboarding__body {
+  /* [FE-300] Vertical scroll stays with the browser; a sideways move reaches the swipe handlers. */
+  touch-action: pan-y;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -190,6 +227,12 @@ function skip(): void {
   align-items: center;
   gap: var(--space-5);
   padding-top: var(--space-4);
+}
+
+.master-onboarding__button-room {
+  display: block;
+  width: 100%;
+  height: var(--velo-size-50);
 }
 
 .master-onboarding__button {

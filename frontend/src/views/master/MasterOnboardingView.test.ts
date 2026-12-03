@@ -59,6 +59,37 @@ function skipButton(): HTMLButtonElement {
   return b
 }
 
+/** The dots as the one slider control (FE-300) the slides are turned with. */
+function slider(): HTMLElement {
+  const el = host?.querySelector<HTMLElement>('[role="slider"]')
+  if (!el) throw new Error('the dots are not an interactive slider')
+  return el
+}
+
+async function pressOnDots(key: 'ArrowRight' | 'ArrowLeft'): Promise<void> {
+  slider().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  await flush()
+}
+
+/** A sideways drag on the slide, as the pointer events of one finger. */
+async function swipe(fromX: number, toX: number): Promise<void> {
+  const target = host?.querySelector('.master-onboarding__body')
+  if (!target) throw new Error('the slide did not render')
+  const at = (type: string, x: number): void => {
+    target.dispatchEvent(
+      Object.assign(new Event(type, { bubbles: true }), {
+        clientX: x,
+        clientY: 100,
+        pointerId: 1,
+        isPrimary: true,
+      }),
+    )
+  }
+  at('pointerdown', fromX)
+  at('pointerup', toX)
+  await flush()
+}
+
 function activeDotIndex(): number {
   const dots = Array.from(host?.querySelectorAll('.v-pagination-dots__dot') ?? [])
   return dots.findIndex((d) => d.classList.contains('v-pagination-dots__dot--active'))
@@ -73,29 +104,56 @@ afterEach(() => {
 })
 
 describe('MasterOnboardingView', () => {
-  it('starts on slide 0 with «Далее», dot 0 active', async () => {
+  it('starts on slide 0 without a Next button (FE-300), dot 0 active, the dots as a slider', async () => {
     mount()
     await flush()
 
     expect(text()).toContain('Добро пожаловать')
-    expect(primaryButton().textContent?.trim()).toBe('Далее')
+    expect(host?.querySelector('.master-onboarding__button')).toBeNull()
+    expect(slider().getAttribute('aria-valuenow')).toBe('1')
     expect(activeDotIndex()).toBe(0)
   })
 
-  it('«Далее» advances one slide per click and relabels the CTA on the last one', async () => {
+  it('the arrow keys on the dots and swipes turn one slide at a time; the ends hold', async () => {
     mount()
     await flush()
 
-    primaryButton().click()
-    await flush()
+    await pressOnDots('ArrowRight')
     expect(text()).toContain('Ваше пространство')
     expect(activeDotIndex()).toBe(1)
-    expect(primaryButton().textContent?.trim()).toBe('Далее')
 
-    primaryButton().click()
-    await flush()
+    await swipe(300, 150)
     expect(text()).toContain('AI-аналитика о состоянии группы')
     expect(activeDotIndex()).toBe(2)
+
+    await swipe(300, 150) // past the last slide: nothing, the button finishes
+    expect(activeDotIndex()).toBe(2)
+
+    await swipe(100, 260)
+    expect(text()).toContain('Ваше пространство')
+
+    await swipe(150, 170) // 20px: a tap, not a swipe
+    expect(text()).toContain('Ваше пространство')
+  })
+
+  it('a swipe to the right on slide 0 stays on slide 0', async () => {
+    mount()
+    await flush()
+
+    await swipe(100, 260)
+
+    expect(text()).toContain('Добро пожаловать')
+    expect(activeDotIndex()).toBe(0)
+  })
+
+  it('only the last slide shows the CTA «Войти в кабинет»', async () => {
+    mount()
+    await flush()
+    await pressOnDots('ArrowRight')
+    expect(host?.querySelector('.master-onboarding__button')).toBeNull()
+
+    await pressOnDots('ArrowRight')
+
     expect(primaryButton().textContent?.trim()).toBe('Войти в кабинет')
   })
 
@@ -103,10 +161,8 @@ describe('MasterOnboardingView', () => {
     const onDone = vi.fn()
     mount(onDone)
     await flush()
-    primaryButton().click()
-    await flush()
-    primaryButton().click()
-    await flush()
+    await pressOnDots('ArrowRight')
+    await pressOnDots('ArrowRight')
     expect(text()).toContain('AI-аналитика о состоянии группы')
 
     primaryButton().click()
@@ -133,10 +189,8 @@ describe('MasterOnboardingView', () => {
     const onDone = vi.fn()
     mount(onDone)
     await flush()
-    primaryButton().click()
-    await flush()
-    primaryButton().click()
-    await flush()
+    await pressOnDots('ArrowRight')
+    await pressOnDots('ArrowRight')
     expect(primaryButton().textContent?.trim()).toBe('Войти в кабинет')
 
     const btn = primaryButton()

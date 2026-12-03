@@ -25,8 +25,10 @@
   after onboarding: Profile -> Timezone (TimezoneSettingsView).
 
   Navigation:
-    - Next (i18n:auth.onboarding.next) advances; on the last step it turns
-      into Done (i18n:auth.onboarding.done).
+    - The intro slides (0-2) turn by a swipe and by a tap or the arrow keys on the
+      dots (FE-300: no Next button there); a swipe on the last slide leads to the
+      date step. The form steps keep Next (i18n:auth.onboarding.next), which on the
+      last step turns into Done (i18n:auth.onboarding.done).
     - Skip (i18n:common.skip) finishes onboarding outright (same persistence
       as Done); visible on every step but the last, exactly as before FE-101.
     - The round back arrow (steps 3-4, per the operator mockup) steps back
@@ -68,7 +70,13 @@
     </div>
 
     <!-- ================= INTRO STEPS (0-2) ================= -->
-    <div v-if="step <= LAST_INTRO_STEP" class="onboarding__body velo-kbd-scroll">
+    <div
+      v-if="step <= LAST_INTRO_STEP"
+      class="onboarding__body onboarding__body--swipe velo-kbd-scroll"
+      @pointerdown="swipe.onPointerdown"
+      @pointerup="swipe.onPointerup"
+      @pointercancel="swipe.onPointercancel"
+    >
       <img
         :src="currentSlide.image"
         :alt="currentSlide.title"
@@ -91,9 +99,18 @@
 
     <!-- ================= FOOTER: dots + action ================= -->
     <div class="onboarding__footer">
-      <VPaginationDots :total="TOTAL_STEPS" :active="step" />
+      <!-- [FE-300] The intro slides have no «Next»: they turn by a swipe and by a tap
+           (or the arrow keys) on the dots. The form steps keep their button. -->
+      <VPaginationDots
+        :total="TOTAL_STEPS"
+        :active="step"
+        :interactive="onIntro"
+        :label="t('auth.onboarding.dotsLabel')"
+        @select="onDotsSelect"
+      />
 
       <button
+        v-if="!onIntro"
         type="button"
         class="onboarding__button"
         :disabled="submitting"
@@ -101,6 +118,9 @@
       >
         {{ isFinalStep ? t('auth.onboarding.done') : t('auth.onboarding.next') }}
       </button>
+      <!-- Holds the button's place on the intro slides (the design keeps the footer's
+           height), so the dots do not jump when the form steps begin. -->
+      <span v-else class="onboarding__button-room" aria-hidden="true" />
     </div>
   </div>
 </template>
@@ -109,6 +129,7 @@
 import { t } from '@/locales'
 import { ref, computed } from 'vue'
 import { VBackButton, VPaginationDots } from '@/components/ui'
+import { useHorizontalSwipe, type SwipeDirection } from '@/composables/useHorizontalSwipe'
 import OnboardingDateStep from '@/components/onboarding/OnboardingDateStep.vue'
 import OnboardingGoalStep from '@/components/onboarding/OnboardingGoalStep.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -154,6 +175,8 @@ const advancing = ref(false)
 const finishArmed = ref(false)
 
 const isFinalStep = computed(() => step.value === FINAL_STEP_INDEX)
+// The intro slides (0-2) turn by a swipe and by the dots; the form steps (3-4) keep their button.
+const onIntro = computed(() => step.value <= LAST_INTRO_STEP)
 
 // -- Intro slides (0-2). Illustrations: /onboarding/ (the skin's, or the core's neutral ones). --
 const SLIDES = [
@@ -226,6 +249,23 @@ function goBack(): void {
   if (advancing.value) return
   step.value = Math.max(step.value - 1, 0)
 }
+
+// -- FE-300: an intro slide turns by a swipe or by a tap on the dots --------------
+
+/** A swipe on an intro slide: one slide back or on; from the last slide on, the first form step. */
+function onSwipe(direction: SwipeDirection): void {
+  if (!onIntro.value) return
+  step.value =
+    direction === 'prev' ? Math.max(step.value - 1, 0) : Math.min(step.value + 1, FIRST_FORM_STEP)
+}
+
+/** A tap (or an arrow key) on the dots while on an intro slide; the form steps are reached one at a time. */
+function onDotsSelect(index: number): void {
+  if (!onIntro.value) return
+  step.value = Math.min(Math.max(index, 0), FIRST_FORM_STEP)
+}
+
+const swipe = useHorizontalSwipe({ onSwipe, enabled: () => onIntro.value })
 
 /** t('common.skip') -- finish onboarding outright with the device timezone. */
 function onSkip(): void {
@@ -347,6 +387,11 @@ async function finish(): Promise<void> {
   gap: var(--space-4);
 }
 
+/* [FE-300] Vertical scroll stays with the browser; a sideways move reaches the swipe handlers. */
+.onboarding__body--swipe {
+  touch-action: pan-y;
+}
+
 .onboarding__illustration {
   width: 180px;
   height: 180px;
@@ -377,6 +422,12 @@ async function finish(): Promise<void> {
   align-items: center;
   gap: var(--space-3);
   padding-top: var(--space-3);
+}
+
+.onboarding__button-room {
+  display: block;
+  width: 100%;
+  height: var(--velo-size-50);
 }
 
 .onboarding__button {

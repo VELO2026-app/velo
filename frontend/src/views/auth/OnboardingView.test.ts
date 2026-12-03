@@ -148,15 +148,43 @@ function activeDotIndex(): number {
   return dots().findIndex((d) => d.classList.contains('v-pagination-dots__dot--active'))
 }
 
-/** Advances to the date step: three awaited Next (i18n:auth.onboarding.next) clicks. */
-async function gotoDateStep(): Promise<void> {
-  for (let i = 0; i < 3; i++) {
-    primaryButton().click()
-    await flush()
-  }
+/** The dots as the one slider control (FE-300) the intro slides are turned with. */
+function slider(): HTMLElement {
+  const el = host?.querySelector<HTMLElement>('[role="slider"]')
+  if (!el) throw new Error('the dots are not an interactive slider')
+  return el
 }
 
-/** Advances to the last (finish) step: four awaited Next (i18n:auth.onboarding.next) clicks. */
+/** An Arrow key on the dots. */
+async function pressOnDots(key: 'ArrowRight' | 'ArrowLeft'): Promise<void> {
+  slider().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  await flush()
+}
+
+/** A sideways drag on the element, as the pointer events of one finger. */
+async function swipe(target: Element | null, fromX: number, toX: number): Promise<void> {
+  if (!target) throw new Error('nothing to swipe on')
+  const at = (type: string, x: number): void => {
+    target.dispatchEvent(
+      Object.assign(new Event(type, { bubbles: true }), {
+        clientX: x,
+        clientY: 100,
+        pointerId: 1,
+        isPrimary: true,
+      }),
+    )
+  }
+  at('pointerdown', fromX)
+  at('pointerup', toX)
+  await flush()
+}
+
+/** Advances to the date step: three Arrow-right presses on the dots (slides 0, 1, 2, then the step). */
+async function gotoDateStep(): Promise<void> {
+  for (let i = 0; i < 3; i++) await pressOnDots('ArrowRight')
+}
+
+/** Advances to the last (finish) step: the date step, then one Next (i18n:auth.onboarding.next) click. */
 async function gotoFinalStep(): Promise<void> {
   await gotoDateStep()
   primaryButton().click()
@@ -226,13 +254,14 @@ afterEach(() => {
 
 describe('OnboardingView', () => {
   describe('the intro carousel (steps 0-2)', () => {
-    it('starts on slide 0 with «Далее», dot 0 active of FIVE (FE-101), Skip visible', async () => {
+    it('starts on slide 0: no Next button (FE-300), the dots as a slider, dot 0 active of FIVE, Skip visible', async () => {
       mount()
       await flush()
 
       expect(text()).toContain('Найдите свою практику')
-      expect(primaryButton().textContent?.trim()).toBe('Далее')
-      expect(primaryButton().disabled).toBe(false)
+      expect(host?.querySelector('.onboarding__button')).toBeNull()
+      expect(slider().getAttribute('aria-valuenow')).toBe('1')
+      expect(slider().getAttribute('aria-valuemax')).toBe('5')
       expect(activeDotIndex()).toBe(0)
       // FE-101: the reloaded indicator counts every step of the flow.
       expect(dots()).toHaveLength(5)
@@ -240,38 +269,75 @@ describe('OnboardingView', () => {
       expect(backButton()).toBeNull() // the intro slides have no back arrow
     })
 
-    it('«Далее» advances one slide per (awaited) click', async () => {
+    it('the arrow keys on the dots turn one slide per press, back and forth', async () => {
       mount()
       await flush()
 
-      primaryButton().click()
-      await flush()
+      await pressOnDots('ArrowRight')
       expect(text()).toContain('Ведите дневник')
       expect(activeDotIndex()).toBe(1)
 
-      primaryButton().click()
-      await flush()
+      await pressOnDots('ArrowRight')
       expect(text()).toContain('Карта себя')
       expect(activeDotIndex()).toBe(2)
+
+      await pressOnDots('ArrowLeft')
+      expect(text()).toContain('Ведите дневник')
+      expect(activeDotIndex()).toBe(1)
     })
 
-    it('the 3rd «Далее» (from slide 2) reaches the date step -- «Далее» stays, Skip stays, the back arrow appears', async () => {
+    it('a swipe to the left turns the slide on, a swipe to the right turns it back; a short drag does nothing', async () => {
+      mount()
+      await flush()
+      const body = (): Element | null => host?.querySelector('.onboarding__body') ?? null
+
+      await swipe(body(), 300, 150)
+      expect(text()).toContain('Ведите дневник')
+
+      await swipe(body(), 150, 170) // 20px: a tap, not a swipe
+      expect(text()).toContain('Ведите дневник')
+
+      await swipe(body(), 100, 260)
+      expect(text()).toContain('Найдите свою практику')
+    })
+
+    it('a swipe to the right on slide 0 stays on slide 0', async () => {
       mount()
       await flush()
 
-      primaryButton().click()
+      await swipe(host?.querySelector('.onboarding__body') ?? null, 100, 260)
+
+      expect(text()).toContain('Найдите свою практику')
+      expect(activeDotIndex()).toBe(0)
+    })
+
+    it('from slide 2 a swipe (or the next dot) reaches the date step -- the button appears, Skip stays, the back arrow appears', async () => {
+      mount()
       await flush()
-      primaryButton().click()
-      await flush()
+      await pressOnDots('ArrowRight')
+      await pressOnDots('ArrowRight')
       expect(text()).toContain('Карта себя') // sanity: really on slide 2
 
-      primaryButton().click()
-      await flush()
+      await swipe(host?.querySelector('.onboarding__body') ?? null, 300, 150)
 
       expect(text()).toContain('Дата рождения')
       expect(primaryButton().textContent?.trim()).toBe('Далее')
       expect(skipButton()).not.toBeNull() // the date step is skippable
       expect(backButton()).not.toBeNull()
+      // The form steps are not a carousel: the dots are decoration again.
+      expect(host?.querySelector('[role="slider"]')).toBeNull()
+    })
+
+    it('on a form step a swipe does nothing: the date wheel owns the gesture', async () => {
+      mount()
+      await flush()
+      await gotoDateStep()
+
+      await swipe(host?.querySelector('.onboarding__body') ?? null, 300, 150)
+      await swipe(host?.querySelector('.onboarding__body') ?? null, 100, 260)
+
+      expect(text()).toContain('Дата рождения')
+      expect(activeDotIndex()).toBe(3)
     })
 
     it('a same-tick second click that races the transition onto the last step is swallowed by finishArmed, not treated as Готово', async () => {
