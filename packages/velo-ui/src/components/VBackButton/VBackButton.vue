@@ -1,29 +1,22 @@
 <!--
   VELO Frontend -- VBackButton (unified design-system back button)
 
-  ONE back button for every screen: a white 44x44 CIRCLE with a single
-  mirrored arrow glyph (icon-only, no text), dead-centred. Navigation stays
-  in the caller -- this component only emits `click`; wire it to
-  router.back() or a custom handler at the call site.
+  ONE back button for every screen: a 64x36 PILL (fully rounded) with a single
+  long arrow glyph (icon-only, no text), dead-centred. Navigation stays in
+  the caller -- this component only emits `click`; wire it to router.back()
+  or a custom handler at the call site.
 
-  [FE-42] Owner amendment: round EVERYWHERE, not just the diary -- the former
-  63x40 pill is retired DS-wide. One step taller than the pill's 40 (the
-  --velo-size-48 token); the tappable zone is the button itself (48 >= the
-  44px touch floor). VMoreLink keeps its own 63x40 pill on purpose -- that is
-  a forward-link with a text label, a different canon, not the back button.
-
-  [FE-42, round 2] Owner: the corner radius is slightly LESS than a circle --
-  the same radius the RIGHT button (the composer's 44px send disc) has: 22px,
-  i.e. half of --velo-size-44. On the 48 box that reads as a soft squircle,
-  2px shy of the full circle.
-
-  [FE-42, round 3] Owner's final geometry, supersedes the 48px (round 1) and
-  the 22px-squircle (round 2): a 44px CIRCLE -- the exact geometry of the
-  composer's send disc (--velo-size-44 + --radius-full). Same size, same
-  rounding as the right button; taller than the retired pill's 40.
+  [FE-300] Geometry of the DSGN-32 design ("VBackButton", 64x36, radius 200,
+  arrow frame 26x18, arrow 23x12 at stroke 1.7): supersedes the 44px circle of
+  FE-42 for every skin. The drawn pill is 36 high, under the 44px touch floor,
+  so the tappable zone grows to 44 through an invisible overlay (the same
+  hit-area pattern as VModal close / VSwitch / VCheckbox). The arrow is its
+  own glyph, drawn left-pointing: the shared IconArrowRight has a 14px shaft,
+  the design's back arrow a 23px one. VMoreLink keeps its own 63x40 pill: it
+  is a forward-link with a text label, a different canon.
 
   [2026-09-07, diary header] variant prop: 'solid' (default -- the opaque
-  white circle every other screen uses, unchanged) | 'glass' -- the
+  white pill every other screen uses) | 'glass' -- the
   composer's Liquid Glass frost (blur(18) saturate(180%) + a white rim, and
   a white 20% fill -- bumped from the composer's 12% by the owner the same
   day, to read slightly less transparent), for the diary's floating header
@@ -42,13 +35,28 @@
     :aria-label="ariaLabel ?? t('ui.back')"
     @click="$emit('click')"
   >
-    <IconArrowRight :size="18" class="v-back__arrow" />
+    <svg
+      class="v-back__arrow"
+      xmlns="http://www.w3.org/2000/svg"
+      width="26"
+      height="18"
+      viewBox="0 0 26 18"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M25 9H2" />
+      <path d="M8 3L2 9L8 15" />
+    </svg>
   </button>
 </template>
 
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { IconArrowRight } from '../../icons'
 
 // tz-i18n 1.3: aria fallback resolves at render time (?? t() in template).
 
@@ -70,12 +78,15 @@ defineEmits<{ click: [] }>()
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* [FE-42, round 3] A 44px CIRCLE -- the exact geometry of the composer's
-     send disc: --velo-size-44 box + --radius-full. Arrow centring is the
-     flex pair above; the tappable zone is the button itself (44 = the touch
-     floor). */
-  width: var(--velo-size-44);
-  height: var(--velo-size-44);
+  /* [FE-300] The design's 64x36 pill (radius 200 = fully rounded). Arrow
+     centring is the flex pair above; the tappable zone is grown to the 44px
+     touch floor by ::after below. */
+  width: 64px;
+  height: var(--velo-size-36);
+  /* The pill sits in the 44px band the round button used to fill (the design
+     centres it in a 44px header row), so a row that holds it keeps its height
+     and nothing below it shifts. The band follows the height token. */
+  margin-block: calc((var(--velo-size-44) - var(--velo-size-36)) / 2);
   flex-shrink: 0;
   border: none;
   border-radius: var(--radius-full);
@@ -86,15 +97,15 @@ defineEmits<{ click: [] }>()
   position: relative;
 }
 
-/* [FE-26] 44px touch-target bar: the pill STAYS 63x40 visually (it floats in
-   the MobileLayout island -- growing it would shift the island's measured
-   geometry, which three FE-3 rounds tuned); only the tappable zone grows,
-   +2px above/below via an invisible overlay. Width is already >= 44. Same
-   hit-area-overlay pattern as VModal close / VSwitch / VCheckbox. */
+/* [FE-26] 44px touch-target bar, [FE-300] sized for the 36px pill: the pill stays
+   64x36 visually; only the tappable zone grows to the 44px floor via an invisible
+   overlay (VSegment's formula: it follows the box, so the height token is the one
+   number to change). Width is already >= 44. Same hit-area-overlay pattern as
+   VModal close / VSwitch / VCheckbox. */
 .v-back::after {
   content: '';
   position: absolute;
-  inset: calc(-1 * var(--velo-gap-2)) 0;
+  inset: min(0px, calc((100% - var(--velo-size-44)) / 2)) 0;
 }
 
 .v-back:hover,
@@ -115,8 +126,9 @@ defineEmits<{ click: [] }>()
   -webkit-backdrop-filter: blur(18px) saturate(180%);
 }
 
-/* The only arrow glyph is a right arrow -- mirror it to point back. */
+/* The glyph is drawn pointing back (left) already: no mirroring. */
 .v-back__arrow {
-  transform: scaleX(-1);
+  display: block;
+  flex-shrink: 0;
 }
 </style>
