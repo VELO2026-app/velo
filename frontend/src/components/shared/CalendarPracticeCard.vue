@@ -34,7 +34,7 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { isOptionEnabled } from '@/platform/instance'
-import { formatShortDate, formatTime, formatDuration, formatMoney } from '@/utils/format'
+import { formatCardDateTime, formatTime, formatDuration, formatMoney } from '@/utils/format'
 import { IconCheck } from '@/components/icons'
 import { VBadge } from '@/components/ui'
 import PracticeListCard from '@/components/shared/PracticeListCard.vue'
@@ -59,25 +59,17 @@ defineEmits<{
 // F5: render the time in the viewer's own profile timezone (the profile decides).
 const viewerTz = useViewerTimezone()
 
-// Under the icon (the `when` slot): a short date (showDate, the master's
-// page — practices span different days) or time only (the calendar —
-// already grouped by day).
+// The `when` cell: `DD.MM • HH:MM` (showDate, the master's page -- practices
+// span different days) or the time only (the calendar -- already grouped by day).
 const time = computed(() =>
   props.showDate
-    ? formatShortDate(props.practice.scheduled_at, viewerTz.value)
+    ? formatCardDateTime(props.practice.scheduled_at, viewerTz.value)
     : formatTime(props.practice.scheduled_at, viewerTz.value),
 )
 
-// The duration meta cell. On the master's page (showDate) the DATE sits
-// under the icon, so the time of day is folded in here:
-// `09:00 · <duration>` — otherwise same-day practices at different times
-// would be indistinguishable. In the calendar the time is already under
-// the icon, so only the duration remains.
-const duration = computed(() => {
-  const dur = formatDuration(props.practice.duration_minutes)
-  if (!props.showDate) return dur
-  return `${formatTime(props.practice.scheduled_at, viewerTz.value)} · ${dur}`
-})
+// The duration meta cell: the duration alone (FE-300: the time of day moved into
+// the `when` cell with the date).
+const duration = computed(() => formatDuration(props.practice.duration_minutes))
 
 // Badge: paid (VBadge success/teal) > free / price (VBadge blue). Rendered via
 // the DS VBadge component — no hand-rolled badge styling (DS source of truth).

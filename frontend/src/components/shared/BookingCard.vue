@@ -17,7 +17,7 @@
   <PracticeListCard
     :practice="booking.practice"
     :when="formattedDate"
-    :duration="timeAndDuration"
+    :duration="durationText"
     :clickable="clickable"
     @click="$emit('click')"
   >
@@ -33,7 +33,7 @@
 
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
-import { formatShortDate, formatTime, formatDuration } from '@/utils/format'
+import { formatCardDateTime, formatDuration } from '@/utils/format'
 import { IconCheck, IconClock, IconClose } from '@/components/icons'
 import { VBadge } from '@/components/ui'
 import PracticeListCard from '@/components/shared/PracticeListCard.vue'
@@ -92,19 +92,12 @@ const vbadgeVariant = computed<BadgeTone>(() =>
 // F5: render the date in the viewer's own profile timezone (the profile decides).
 const viewerTz = useViewerTimezone()
 
+// [FE-300] The date line is the design's `DD.MM • HH:MM`; the duration cell keeps only the duration.
 const formattedDate = computed(() =>
-  formatShortDate(props.booking.practice.scheduled_at, viewerTz.value),
+  formatCardDateTime(props.booking.practice.scheduled_at, viewerTz.value),
 )
 
-// The date under the icon is short (the list spans different days), so the
-// time of day is folded into the meta cell next to the duration
-// (`13:00 · <duration>`, the same trick as on the master's page). Otherwise
-// the booking card would show no time at all.
-const timeAndDuration = computed(() => {
-  const time = formatTime(props.booking.practice.scheduled_at, viewerTz.value)
-  const dur = formatDuration(props.booking.practice.duration_minutes)
-  return `${time} · ${dur}`
-})
+const durationText = computed(() => formatDuration(props.booking.practice.duration_minutes))
 </script>
 
 <style scoped>

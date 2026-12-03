@@ -471,6 +471,19 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+/** `list[index]`, or a loud failure: the tests read the element, never a non-null assertion. */
+function at<T>(list: readonly T[], index: number): T {
+  const item = list[index]
+  if (item === undefined) throw new Error(`no element at index ${index}`)
+  return item
+}
+
+/** The value, or a loud failure naming what is missing. */
+function must<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`${what} is missing`)
+  return value
+}
+
 describe('UserDashboardView', () => {
   // ===========================================================================
   describe('nearest-practices ladder', () => {
@@ -514,7 +527,7 @@ describe('UserDashboardView', () => {
       const retry = Array.from(host?.querySelectorAll('button') ?? []).find((b) =>
         b.textContent?.includes('Повторить'),
       )
-      retry!.click()
+      must(retry, 'the retry button').click()
       await flush()
 
       expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
@@ -537,16 +550,15 @@ describe('UserDashboardView', () => {
       const blocks = nearestBlocks()
       expect(blocks).toHaveLength(2)
       // selectNearestBookings pins the active session first regardless of input order.
-      expect(titleOf(blocks[0]!)).toBe('Утренняя практика') // live-marker suffix stripped
-      expect(badgeOf(blocks[0]!)).toBe('В эфире')
-      expect(whenOf(blocks[0]!)).toBe('Сегодня')
-      expect(durOf(blocks[0]!)).toContain('14:50')
-      expect(durOf(blocks[0]!)).toContain('1 час')
+      expect(titleOf(at(blocks, 0))).toBe('Утренняя практика') // live-marker suffix stripped
+      expect(badgeOf(at(blocks, 0))).toBe('В эфире')
+      // FE-300: the date line is `DD.MM • HH:MM` in the viewer's zone; the duration cell holds the duration alone.
+      expect(whenOf(at(blocks, 0))).toBe('20.07 • 14:50')
+      expect(durOf(at(blocks, 0))).toBe('1 час')
 
-      expect(titleOf(blocks[1]!)).toBe('Завтрашняя практика')
-      expect(badgeOf(blocks[1]!)).toBe('Бесплатно')
-      expect(whenOf(blocks[1]!)).toBe('Завтра')
-      expect(durOf(blocks[1]!)).toContain('08:00')
+      expect(titleOf(at(blocks, 1))).toBe('Завтрашняя практика')
+      expect(badgeOf(at(blocks, 1))).toBe('Бесплатно')
+      expect(whenOf(at(blocks, 1))).toBe('21.07 • 08:00')
     })
   })
 
@@ -571,7 +583,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      actionIn(nearestBlocks()[0]!, 'Zoom')?.click()
+      actionIn(at(nearestBlocks(), 0), 'Zoom')?.click()
       await flush()
 
       expect(push).toHaveBeenCalledWith({
@@ -586,7 +598,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      const zoomBtn = actionIn(nearestBlocks()[0]!, 'Zoom')
+      const zoomBtn = actionIn(at(nearestBlocks(), 0), 'Zoom')
       expect(zoomBtn?.disabled).toBe(true)
       // A disabled <button> does not dispatch click to its handler (native DOM
       // behaviour, not a test convention) -- proven, not asserted from the
@@ -613,7 +625,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(actionIn(nearestBlocks()[0]!, 'Zoom')?.disabled).toBe(false)
+      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(false)
     })
 
     it('T-35: no personal entry -- the button is DISABLED, and no "не засчитается" fallback is offered', async () => {
@@ -627,7 +639,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(actionIn(nearestBlocks()[0]!, 'Zoom')?.disabled).toBe(true)
+      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(true)
       expect(host?.textContent).not.toContain('посещение не засчитается')
     })
 
@@ -665,7 +677,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(actionIn(nearestBlocks()[0]!, 'Zoom')?.disabled).toBe(true)
+      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(true)
       expect(host?.textContent).toContain('Не удалось создать встречу')
     })
 
@@ -683,7 +695,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(actionIn(nearestBlocks()[0]!, 'Zoom')?.disabled).toBe(true)
+      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(true)
       expect(host?.textContent).not.toContain('Не удалось создать встречу')
     })
 
@@ -715,7 +727,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      const block = nearestBlocks()[0]!
+      const block = at(nearestBlocks(), 0)
       expect(actionIn(block, 'Zoom')?.disabled).toBe(true)
       expect(host?.textContent).toContain('Zoom недоступен')
       // Not the failed-meeting wording (the meeting was created)...
@@ -743,7 +755,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      const block = nearestBlocks()[0]!
+      const block = at(nearestBlocks(), 0)
       expect(actionIn(block, 'Zoom')?.disabled).toBe(true)
       // No note badge under the actions row at all.
       expect(block.querySelector('.dashboard__zoom-note')).toBeNull()
@@ -759,17 +771,20 @@ describe('UserDashboardView', () => {
       // blocks[0] is UP_LIVE (pinned live-first): session in progress
       // (live badge, i18n:user.screens.userDashboard.liveBadge) -> NO
       // Check-in button at all -- hidden, not disabled.
-      expect(actionIn(blocks[0]!, 'Check-in')).toBeUndefined()
+      expect(actionIn(at(blocks, 0), 'Check-in')).toBeUndefined()
       // blocks[1] is UP_SOON: has_checkin true -> NO Check-in either.
-      expect(actionIn(blocks[1]!, 'Check-in')).toBeUndefined()
+      expect(actionIn(at(blocks, 1), 'Check-in')).toBeUndefined()
 
       // Grid rebuild: Zoom is now each row's ONLY child -> one button, no
       // empty twin column (the :only-child rule spans it; DOM-wise the row
       // must hold exactly one action).
-      const liveActions = blocks[0]!.querySelector('.dashboard__practice-actions')!
+      const liveActions = must(
+        at(blocks, 0).querySelector('.dashboard__practice-actions'),
+        'the actions row',
+      )
       expect(liveActions.children.length).toBe(1)
-      expect(liveActions.children[0]!.textContent?.trim()).toBe('Zoom')
-      expect(actionIn(blocks[0]!, 'Zoom')).toBeDefined()
+      expect(liveActions.children[0]?.textContent?.trim()).toBe('Zoom')
+      expect(actionIn(at(blocks, 0), 'Zoom')).toBeDefined()
     })
 
     it('[FE-47] Check-in: rendered, enabled and routes while upcoming and not yet checked in (Zoom keeps its column)', async () => {
@@ -788,14 +803,17 @@ describe('UserDashboardView', () => {
       await flush()
 
       // Both actions present -- the two-column row is intact.
-      const actions = nearestBlocks()[0]!.querySelector('.dashboard__practice-actions')!
+      const actions = must(
+        at(nearestBlocks(), 0).querySelector('.dashboard__practice-actions'),
+        'the actions row',
+      )
       expect(actions.children.length).toBe(2)
 
-      const checkin = actionIn(nearestBlocks()[0]!, 'Check-in')
+      const checkin = actionIn(at(nearestBlocks(), 0), 'Check-in')
       expect(checkin).toBeDefined()
-      expect(checkin!.disabled).toBe(false)
+      expect(must(checkin, 'the check-in button').disabled).toBe(false)
 
-      checkin!.click()
+      must(checkin, 'the check-in button').click()
       await flush()
       expect(push).toHaveBeenCalledWith({
         name: 'user-checkin',
@@ -818,7 +836,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      cardOf(nearestBlocks()[0]!).click()
+      cardOf(at(nearestBlocks(), 0)).click()
       await flush()
 
       expect(push).toHaveBeenCalledWith({
@@ -834,8 +852,8 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(badgeOf(nearestBlocks()[0]!)).toBe('В эфире')
-      cardOf(nearestBlocks()[0]!).click()
+      expect(badgeOf(at(nearestBlocks(), 0))).toBe('В эфире')
+      cardOf(at(nearestBlocks(), 0)).click()
       await flush()
 
       expect(push).toHaveBeenCalledWith({ name: 'practice-detail', params: { id: 'pr_up_live' } })
@@ -856,7 +874,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(badgeOf(nearestBlocks()[0]!)).toBe('Оплачено')
+      expect(badgeOf(at(nearestBlocks(), 0))).toBe('Оплачено')
     })
 
     it('empty state CTA routes to the calendar', async () => {
@@ -880,9 +898,9 @@ describe('UserDashboardView', () => {
 
       const b = bannerTitled('Пора на check-in!')
       expect(b).toBeDefined()
-      expect(bannerBody(b!)).toBe('Вечерняя практика • через 2 ч')
+      expect(bannerBody(must(b, 'the banner'))).toBe('Вечерняя практика • через 2 ч')
 
-      b!.click()
+      must(b, 'the banner').click()
       await flush()
       expect(push).toHaveBeenCalledWith({
         name: 'user-checkin',
@@ -911,10 +929,10 @@ describe('UserDashboardView', () => {
 
       const b = bannerTitled('Пора на check-in!')
       expect(b).toBeDefined()
-      expect(bannerBody(b!)).toBe('Вечерняя практика • через 2 ч')
+      expect(bannerBody(must(b, 'the banner'))).toBe('Вечерняя практика • через 2 ч')
       expect(text()).not.toContain('Поздняя практика')
 
-      b!.click()
+      must(b, 'the banner').click()
       await flush()
       expect(push).toHaveBeenCalledWith({
         name: 'user-checkin',
@@ -946,9 +964,9 @@ describe('UserDashboardView', () => {
 
       const b = bannerTitled('Пора на check-in!')
       expect(b).toBeDefined()
-      expect(bannerBody(b!)).toBe('Третья практика • через 5 ч')
+      expect(bannerBody(must(b, 'the banner'))).toBe('Третья практика • через 5 ч')
 
-      b!.click()
+      must(b, 'the banner').click()
       await flush()
       expect(push).toHaveBeenCalledWith({
         name: 'user-checkin',
@@ -1058,8 +1076,8 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(durOf(nearestBlocks()[0]!)).toContain('14:50')
-      expect(durOf(nearestBlocks()[0]!)).not.toContain('11:50')
+      expect(whenOf(at(nearestBlocks(), 0))).toContain('14:50')
+      expect(whenOf(at(nearestBlocks(), 0))).not.toContain('11:50')
     })
   })
 
@@ -1354,7 +1372,12 @@ describe('UserDashboardView -- paints once', () => {
     const mo = new MutationObserver((records) => {
       n += records.length
     })
-    mo.observe(host!, { childList: true, subtree: true, characterData: true, attributes: true })
+    mo.observe(must(host, 'the host'), {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    })
     return {
       count: () => {
         n += mo.takeRecords().length
@@ -1409,6 +1432,6 @@ describe('UserDashboardView -- paints once', () => {
     ])
     await cache().invalidateQueries({ key: keys.bookings.upcoming() })
     await flush()
-    expect(titleOf(nearestBlocks()[0]!)).toBe('Новое название')
+    expect(titleOf(at(nearestBlocks(), 0))).toBe('Новое название')
   })
 })
