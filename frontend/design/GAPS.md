@@ -12,7 +12,7 @@
 | Что | Где в коде | Почему не переносится |
 |---|---|---|
 | **Вес текста как токен скина** | `VButton.vue` (label), `VHeader.vue` (title), заголовки `h1`–`h6` и роли `.velo-type-*` читают `--velo-fw-heading`; бейджи и подписи — `--velo-fw-label` | Вес — токен, и скин задаёт его значение. У gold три настоящих начертания VELO Marmelad: Regular 400, Medium 500, Bold 700 (`velo-brand`, FE-278); заголовки и кнопки на Bold (`velo.fw.heading` = bold). У Goodo переменный Manrope: заголовки, подписи и бейджи 600. У ядра системный шрифт, заголовки 600. В Figma те же начертания есть как стили `VELO Marmelad Regular/Medium/Bold` и `Manrope …`, но стиль хранит число, а не привязку к `--velo-fw-*`: смена токена до стилей не дойдёт (FE-311, F-4). |
-| **Волосяная обводка текста** | `.velo-text-strong` (`global.css`), токен `--velo-text-stroke-strong` (0,3 px у ядра и gold, 0 у Goodo); найти — `grep -rl text-stroke-strong frontend/src` | Остаток приёма «жирнее на одном начертании», который был до начертаний Medium и Bold. Сейчас ею набраны элементы веб-консоли и несколько компонентов (`SchoolInviteCard`, `AddToGroupSheet`). Это CSS-приём: в Figma его повторяет только штрих на текстовом узле, и толщину калибруют по рендеру. |
+| **Волосяная обводка текста** | `.velo-text-strong` (`global.css`), токен `--velo-text-stroke-strong` (0,3 px у ядра и gold, 0 у Goodo); найти — `git grep -l text-stroke-strong -- frontend/src packages/velo-ui/src ':!*.test.ts'` | Остаток приёма «жирнее на одном начертании», который был до начертаний Medium и Bold. На 03.12.2026 токен читают 37 файлов: 21 компонент консоли, 2 файла `shared` (`SchoolInviteCard`, `AddToGroupSheet`), 12 экранов (консоль, master, user), 2 компонента кита (`VBottomSheet`, `VConfirmDialog`); ещё два файла (`variables.css`, `global.css`) его определяют. Это CSS-приём: в Figma его повторяет только штрих на текстовом узле, и толщину калибруют по рендеру. |
 | Focus order, `:focus-visible`, ARIA | все компоненты; `useKeyboardFieldScroll` | Поведение, не статика. |
 | Поведение клавиатуры TMA | `platform/dom`, `.velo-kbd-scroll`, `--velo-vvh` | Скролл-контейнеры/заморозка высоты — рантайм. |
 | `env(safe-area-inset-bottom)` | `VTabBar.vue` | Figma не знает платформенные инсеты. |
@@ -47,7 +47,7 @@
 - `VRatingDistribution` (`3917:373`): в коде нет.
 - `IconMoodLow`, `IconMoodMid`, `IconMoodHigh` (`3917:346`, `3917:341`, `3917:336`): в коде вместо них пять `IconMoodScaleBad/Low/Neutral/Good/Fire`.
 - `ModerationFilterModal`, `SupportTicketsFilterModal` (`3976:5042`, `3976:5084`): компонентов с такими именами нет.
-- `CancelBookingPopup` (`3976:4611`): по смыслу в коде `CancelPracticeDialog`; сопоставление по имени, не проверено.
+- `CancelBookingPopup` (`3976:4611`): компонента с таким именем в коде нет (`figma-front-sheets.json` называет файл `shared/CancelBookingPopup.vue`, его нет в `frontend/src`).
 
 Удалить эти мастера или оставить с пометкой «Figma-only» — решение владельца (FE-311); до него они остаются в ките.
 

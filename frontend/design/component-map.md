@@ -8,6 +8,8 @@
 >
 > Synced with the code on 2026-12-03 (FE-317): the kit has 40 components (`packages/velo-ui/src/components`) plus `VMenuItem`
 > inside `VMenu`; the app adds `VeloLogo` and `VRatingBadges`. The code wins where this file and the code disagree.
+> Recount from the repo root: kit `ls packages/velo-ui/src/components | grep -c '^V'`; icon names `grep -c '^export {' frontend/src/components/icons/index.ts`;
+> `Illo*` `grep -c '^export' frontend/src/components/icons/illustrations/index.ts`; console `find frontend/src/components/console -name '*.vue' | wc -l`.
 >
 > **Rule:** a screen takes its components only from this map, through the barrels
 > `@/components/ui` and `@/components/icons`. A new component = map + barrel + owner approval.
@@ -76,10 +78,10 @@
 
 ## Icons — 97 exported names (`@/components/icons`)
 
-85 icons live in `frontend/src/components/icons`, 12 more come from the kit (`@velo/ui`, re-exported by the same barrel). Count on 2026-12-03 (FE-317).
+85 exported icons live in `frontend/src/components/icons` (86 files: `IconDateLeaf.vue` is not exported), 12 more come from the kit (`@velo/ui`, re-exported by the same barrel). Count on 2026-12-03 (FE-317).
 
 - all are drawn in `currentColor` and take `size` (24 by default);
-- exceptions, illustrations with their own gradients: the five mood-scale faces `IconMoodScaleBad/Low/Neutral/Good/Fire` (default size 40), `VeloLogo`;
+- exceptions, drawn in fixed colours instead of `currentColor`: the five mood-scale faces `IconMoodScaleBad/Low/Neutral/Good/Fire` (default size 40; fills from `--velo-mood-fill-*`, gradients only in `Good` and `Low`), `VeloLogo` (an image from the skin);
 - 12 single-tone illustrations `Illo*` (default size 120) sit in `icons/illustrations/` behind their own barrel, not in the icon barrel;
 - **do not pull in new icon packages** — a new icon = a new SVG component in the barrel (as in `Design_prototype/assets/icons/`).
 - schools (`tz-curator.md` §1.2/§1.4): `IconSchool` — the "Schools" tab (academic cap); `IconUsers` — students, `IconMeditation` — masters in the school row and hero.
