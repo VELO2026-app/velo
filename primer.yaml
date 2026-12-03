@@ -100,6 +100,10 @@ stacks:
                                   reset:      python scripts/seed.py --reset --profile FE-54,
                                   reset_only: python scripts/seed.py --reset-only --profile FE-54,
                                   when: command, roles: [test, preview] }
+      goodo-demo:               { run:        python scripts/seed.py --profile goodo-demo,
+                                  reset:      python scripts/seed.py --reset --profile goodo-demo,
+                                  reset_only: python scripts/seed.py --reset-only --profile goodo-demo,
+                                  when: command, roles: [test, preview] }
     # `pridem seed velo --reset-all --confirm <server>`: the data of every
     # profile back, nothing seeded again. The machine allows it on the roles
     # every profile allows (test, preview); seed.py takes back every file of
