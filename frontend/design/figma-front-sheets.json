@@ -1,7 +1,7 @@
 {
   "about": "Mirror sheets of the Figma \"Front\" pages (docs/figma-protocol.md §8). Generated from c2fInventory() in Figma; commits and seals stay in Figma. Read by frontend/scripts/front-sheets.mjs.",
   "file": "IV92js0q2cBHmHmDxB0zxM",
-  "generated": "2026-11-26",
+  "generated": "2026-12-03",
   "sheets": [
     {
       "key": "registry:legacy",
@@ -281,6 +281,341 @@
       "page": "Скины",
       "name": "Skin / goodo",
       "sources": []
+    },
+    {
+      "key": "sheet:user-dashboard",
+      "id": "4346:87022",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-dashboard / Главная",
+      "sources": ["frontend/src/views/user/UserDashboardView.vue"]
+    },
+    {
+      "key": "sheet:user-calendar",
+      "id": "4349:87320",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-calendar / Календарь",
+      "sources": ["frontend/src/views/user/CalendarView.vue"]
+    },
+    {
+      "key": "sheet:user-profile",
+      "id": "4349:87462",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-profile / Профиль",
+      "sources": ["frontend/src/views/user/UserProfileView.vue"]
+    },
+    {
+      "key": "sheet:user-master-public",
+      "id": "4349:87585",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-master-public / Мастер",
+      "sources": ["frontend/src/views/user/MasterPublicView.vue"]
+    },
+    {
+      "key": "sheet:user-bookings",
+      "id": "4349:87751",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-bookings / Мои бронирования",
+      "sources": ["frontend/src/views/user/MyBookingsView.vue"]
+    },
+    {
+      "key": "sheet:user-diary",
+      "id": "4349:87822",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-diary / Дневник",
+      "sources": ["frontend/src/views/user/diary/DiaryFeedView.vue"]
+    },
+    {
+      "key": "sheet:user-messages",
+      "id": "4349:87929",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-messages / Сообщения",
+      "sources": ["frontend/src/views/user/UserMessagesView.vue"]
+    },
+    {
+      "key": "sheet:user-inbox",
+      "id": "4349:87981",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-inbox / Уведомления",
+      "sources": ["frontend/src/views/user/UserInboxView.vue"]
+    },
+    {
+      "key": "sheet:practice-detail",
+      "id": "4349:88014",
+      "page": "Gold · Приложение",
+      "name": "Screen / practice-detail / Моя практика",
+      "sources": ["frontend/src/views/user/PracticeDetailView.vue"]
+    },
+    {
+      "key": "sheet:practice-detail:запись (окно)",
+      "id": "4349:88110",
+      "page": "Gold · Приложение",
+      "name": "Screen / practice-detail / Практика · запись (окно)",
+      "sources": [
+        "frontend/src/views/user/PracticeDetailView.vue",
+        "frontend/src/components/shared/BookingPopup.vue"
+      ]
+    },
+    {
+      "key": "sheet:user-checkin",
+      "id": "4349:88125",
+      "page": "Gold · Приложение",
+      "name": "Screen / user-checkin / Чекин",
+      "sources": ["frontend/src/views/user/CheckinView.vue"]
+    },
+    {
+      "key": "sheet:root:браузер",
+      "id": "4349:88216",
+      "page": "Gold · Приложение",
+      "name": "Screen / root / Старт · браузер",
+      "sources": ["frontend/src/views/auth/TelegramLoginView.vue"]
+    },
+    {
+      "key": "sheet:root:Telegram",
+      "id": "4349:88233",
+      "page": "Gold · Приложение",
+      "name": "Screen / root / Старт · Telegram",
+      "sources": ["frontend/src/views/auth/WelcomeView.vue"]
+    },
+    {
+      "key": "sheet:onboarding",
+      "id": "4349:88255",
+      "page": "Gold · Приложение",
+      "name": "Screen / onboarding / Онбординг",
+      "sources": ["frontend/src/views/auth/OnboardingView.vue"]
+    },
+    {
+      "key": "sheet:master-dashboard:онбординг",
+      "id": "4349:88297",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-dashboard / Онбординг мастера · онбординг",
+      "sources": ["frontend/src/views/master/MasterOnboardingView.vue"]
+    },
+    {
+      "key": "sheet:master-dashboard",
+      "id": "4349:88362",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-dashboard / Главная мастера",
+      "sources": ["frontend/src/views/master/MasterDashboardView.vue"]
+    },
+    {
+      "key": "sheet:master-practices",
+      "id": "4349:88497",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-practices / Практики",
+      "sources": ["frontend/src/views/master/MasterPracticesView.vue"]
+    },
+    {
+      "key": "sheet:master-profile",
+      "id": "4349:88604",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-profile / Профиль мастера",
+      "sources": ["frontend/src/views/master/MasterProfileView.vue"]
+    },
+    {
+      "key": "sheet:master-practice-detail",
+      "id": "4349:88715",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-practice-detail / Практика (мастер)",
+      "sources": ["frontend/src/views/master/MasterPracticeDetailView.vue"]
+    },
+    {
+      "key": "sheet:master-analytics",
+      "id": "4349:88797",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-analytics / Аналитика",
+      "sources": ["frontend/src/views/master/AnalyticsView.vue"]
+    },
+    {
+      "key": "sheet:master-messages",
+      "id": "4349:88863",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-messages / Сообщения (мастер)",
+      "sources": ["frontend/src/views/master/MasterMessagesView.vue"]
+    },
+    {
+      "key": "sheet:master-practice-new",
+      "id": "4349:88897",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-practice-new / Новая практика",
+      "sources": ["frontend/src/views/master/CreatePracticeView.vue"]
+    },
+    {
+      "key": "sheet:master-students",
+      "id": "4349:89012",
+      "page": "Gold · Приложение",
+      "name": "Screen / master-students / Мои ученики",
+      "sources": ["frontend/src/views/master/MasterStudentsView.vue"]
+    },
+    {
+      "key": "readme:gold-app",
+      "id": "4349:91416",
+      "page": "Gold · Приложение",
+      "name": "README · Gold · Приложение",
+      "sources": []
+    },
+    {
+      "key": "sheet:user-dashboard",
+      "id": "4346:28796",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-dashboard / Головна",
+      "sources": ["frontend/src/views/user/UserDashboardView.vue"]
+    },
+    {
+      "key": "sheet:user-calendar",
+      "id": "4346:29033",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-calendar / Календар",
+      "sources": ["frontend/src/views/user/CalendarView.vue"]
+    },
+    {
+      "key": "sheet:user-profile",
+      "id": "4346:29216",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-profile / Профіль",
+      "sources": ["frontend/src/views/user/UserProfileView.vue"]
+    },
+    {
+      "key": "sheet:user-master-public",
+      "id": "4346:29376",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-master-public / Спеціаліст",
+      "sources": ["frontend/src/views/user/MasterPublicView.vue"]
+    },
+    {
+      "key": "sheet:user-bookings",
+      "id": "4346:30614",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-bookings / Мої бронювання",
+      "sources": ["frontend/src/views/user/MyBookingsView.vue"]
+    },
+    {
+      "key": "sheet:user-diary",
+      "id": "4346:30765",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-diary / Щоденник",
+      "sources": ["frontend/src/views/user/diary/DiaryFeedView.vue"]
+    },
+    {
+      "key": "sheet:user-messages",
+      "id": "4346:30877",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-messages / Повідомлення",
+      "sources": ["frontend/src/views/user/UserMessagesView.vue"]
+    },
+    {
+      "key": "sheet:user-inbox",
+      "id": "4346:30947",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-inbox / Сповіщення",
+      "sources": ["frontend/src/views/user/UserInboxView.vue"]
+    },
+    {
+      "key": "sheet:practice-detail",
+      "id": "4346:46464",
+      "page": "Goodo · Приложение",
+      "name": "Screen / practice-detail / Моя сесія",
+      "sources": ["frontend/src/views/user/PracticeDetailView.vue"]
+    },
+    {
+      "key": "sheet:practice-detail:Запис (вікно)",
+      "id": "4346:46576",
+      "page": "Goodo · Приложение",
+      "name": "Screen / practice-detail / Сесія · Запис (вікно)",
+      "sources": [
+        "frontend/src/views/user/PracticeDetailView.vue",
+        "frontend/src/components/shared/BookingPopup.vue"
+      ]
+    },
+    {
+      "key": "sheet:user-checkin",
+      "id": "4346:46863",
+      "page": "Goodo · Приложение",
+      "name": "Screen / user-checkin / Check-in",
+      "sources": ["frontend/src/views/user/CheckinView.vue"]
+    },
+    {
+      "key": "sheet:root:браузер",
+      "id": "4346:47196",
+      "page": "Goodo · Приложение",
+      "name": "Screen / root / Старт · браузер",
+      "sources": ["frontend/src/views/auth/TelegramLoginView.vue"]
+    },
+    {
+      "key": "sheet:root:Telegram",
+      "id": "4346:47459",
+      "page": "Goodo · Приложение",
+      "name": "Screen / root / Старт · Telegram",
+      "sources": ["frontend/src/views/auth/WelcomeView.vue"]
+    },
+    {
+      "key": "sheet:onboarding",
+      "id": "4346:47496",
+      "page": "Goodo · Приложение",
+      "name": "Screen / onboarding / Онбординг",
+      "sources": ["frontend/src/views/auth/OnboardingView.vue"]
+    },
+    {
+      "key": "sheet:master-dashboard:онбординг",
+      "id": "4346:49731",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-dashboard / Онбординг майстра · онбординг",
+      "sources": ["frontend/src/views/master/MasterOnboardingView.vue"]
+    },
+    {
+      "key": "sheet:master-dashboard",
+      "id": "4346:49892",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-dashboard / Головна майстра",
+      "sources": ["frontend/src/views/master/MasterDashboardView.vue"]
+    },
+    {
+      "key": "sheet:master-practices",
+      "id": "4346:50030",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-practices / Сесії",
+      "sources": ["frontend/src/views/master/MasterPracticesView.vue"]
+    },
+    {
+      "key": "sheet:master-profile",
+      "id": "4346:50157",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-profile / Профіль майстра",
+      "sources": ["frontend/src/views/master/MasterProfileView.vue"]
+    },
+    {
+      "key": "sheet:master-practice-detail",
+      "id": "4346:50293",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-practice-detail / Сесія (майстер)",
+      "sources": ["frontend/src/views/master/MasterPracticeDetailView.vue"]
+    },
+    {
+      "key": "sheet:master-analytics",
+      "id": "4346:50385",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-analytics / Аналітика",
+      "sources": ["frontend/src/views/master/AnalyticsView.vue"]
+    },
+    {
+      "key": "sheet:master-messages",
+      "id": "4346:50554",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-messages / Повідомлення (майстер)",
+      "sources": ["frontend/src/views/master/MasterMessagesView.vue"]
+    },
+    {
+      "key": "sheet:master-practice-new",
+      "id": "4346:50589",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-practice-new / Нова сесія",
+      "sources": ["frontend/src/views/master/CreatePracticeView.vue"]
+    },
+    {
+      "key": "sheet:master-students",
+      "id": "4346:50701",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-students / Мої учні",
+      "sources": ["frontend/src/views/master/MasterStudentsView.vue"]
     }
   ]
 }

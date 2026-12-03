@@ -33,7 +33,7 @@
  * Restoring a saved version rolls back the WHOLE file, the designer's pages included.
  */
 /** Numeric versions (yyyymmddnn): compared as numbers, never as strings. */
-const FRONT_LIB_VERSION = 2026112602;
+const FRONT_LIB_VERSION = 2026120301;
 /** The oldest fss-lib.figma.js (FSS_LIB_VERSION) a write accepts. */
 const FSS_LIB_MIN = 2026112101;
 /**
@@ -46,8 +46,13 @@ const FSS_LIB_MIN = 2026112101;
  * and the archive are not here.
  */
 const FRONT_OWN_PAGES = /^(Обложка|Kit и токены|Скины|Веб-версия · концепт|Админка · цель \(ждёт бэкенд\)|[A-Z][A-Za-z0-9-]* · (Приложение|Библиотека)|Админка · [A-Z][A-Za-z0-9-]*)$/;
-/** Pages whose top-level sheets carry `c2f:key` (the mirror of the code, read by c2fInventory). */
+/**
+ * Pages whose top-level sheets carry `c2f:key` and are pinned to the `gold` mode (modes-lib MODES_FRONT_PAGE
+ * must stay equal to this). `Goodo · Приложение` is not here: its sheets show the `goodo` mode.
+ */
 const FRONT_MIRROR_PAGES = /^(Kit и токены|Скины|Gold · Приложение)$/;
+/** Pages c2fInventory reads: the kit, the skins and every `<Instance> · Приложение` page (its sheets mirror code too; FE-316). */
+const FRONT_INVENTORY_PAGES = /^(Kit и токены|Скины|[A-Z][A-Za-z0-9-]* · Приложение)$/;
 /** Prefix of the current c2fSeal; a stored seal with another prefix cannot be compared. */
 const C2F_SEAL_V = 'v2:';
 const C2F_FILE = 'IV92js0q2cBHmHmDxB0zxM';
@@ -259,7 +264,8 @@ function makeFront(o) {
 /**
  * c2fInventory() — READ-ONLY list of the mirror sheets for `frontend/scripts/front-sheets.mjs`
  * (manifest `--write-manifest`, weekly check `--stale`). Top-level sections with `c2f:key` on the
- * mirror pages (FRONT_MIRROR_PAGES). `sources` = what the sheet mirrors: a screen's view (`c2f:source`), the icon
+ * inventory pages (FRONT_INVENTORY_PAGES). `sources` = what the sheet mirrors: a screen's view (`c2f:source`; keys
+ * `screen:<route>` and `sheet:<route>`, the same `sheet:` key stands on the Gold and the Goodo page), the icon
  * folders, or the `Code:` paths of the kit masters (`name:<Component>` when a master has none);
  * registry, skin and asset sheets are mapped by key in the script.
  */
@@ -267,13 +273,13 @@ async function c2fInventory() {
   await figma.loadAllPagesAsync();
   const sheets = [];
   const codeRe = /(?:Code|Код):\s*((?:frontend|packages)\/[\w./@-]*[\w@-])/g;
-  for (const p of figma.root.children.filter((x) => FRONT_MIRROR_PAGES.test(x.name))) {
+  for (const p of figma.root.children.filter((x) => FRONT_INVENTORY_PAGES.test(x.name))) {
     await p.loadAsync();
     for (const s of p.children) {
       const key = s.getPluginData('c2f:key');
       if (!key) continue;
       let sources = [];
-      if (key.startsWith('screen:')) sources = [s.getPluginData('c2f:source')].filter(Boolean);
+      if (key.startsWith('screen:') || key.startsWith('sheet:')) sources = [s.getPluginData('c2f:source')].filter(Boolean);
       if (key === 'component:Icons') sources = ['frontend/src/components/icons', 'packages/velo-ui/src/icons'];
       else if (key.startsWith('component:')) {
         const set = new Set();

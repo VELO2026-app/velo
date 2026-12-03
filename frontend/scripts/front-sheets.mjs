@@ -43,6 +43,7 @@ import {
   staleSheets,
   toManifest,
   GRAPH_ROOTS,
+  isTextFile,
 } from './lib/front-sheets.mjs'
 
 const MANIFEST_PATH = 'frontend/design/figma-front-sheets.json'
@@ -86,7 +87,7 @@ function gitRepo(repo, ref) {
   const wanted = [...files].filter(
     (f) =>
       (GRAPH_ROOTS.some((r) => f.startsWith(r)) && /\.(vue|[cm]?[jt]s|css|scss)$/.test(f)) ||
-      /^frontend\/src\/locales\/ru\/.+\.json$/.test(f), // key namespaces of the texts
+      isTextFile(f), // key namespaces of the texts (ru and uk catalogs)
   )
   const buf = execFileSync('git', ['-C', repo, 'cat-file', '--batch'], {
     input: wanted.map((f) => `${ref}:${f}`).join('\n') + '\n',
