@@ -493,10 +493,11 @@ export function affectedSheets(changedFiles, manifest, repo, graph = createGraph
     if (reasons.length)
       sheets.push({ key: sheet.key, id: sheet.id, page: sheet.page, name: sheet.name, reasons })
   }
+  // the views a screen sheet shows, at their current paths (a moved source still covers its view)
   const covered = new Set(
     (manifest.sheets || [])
       .filter((s) => isScreenKey(s.key || ''))
-      .flatMap((s) => screenSources(s.sources)),
+      .flatMap((s) => resolveSources(screenSources(s.sources), repo).files),
   )
   const screensWithoutSheet = visual.filter(
     (f) => /^frontend\/src\/views\/.+\.vue$/.test(f) && !covered.has(f),
