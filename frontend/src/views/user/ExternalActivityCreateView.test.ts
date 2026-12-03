@@ -41,6 +41,19 @@ import { ApiResponseError } from '@/api/client'
 
 vi.mock('@/api/diary')
 
+// FE-326: the voice flag of the "Thoughts" field. The real one ships OFF (no transcription
+// service yet); the second test turns it on to prove the field still honours it.
+const voiceGate = vi.hoisted(() => ({ on: false }))
+vi.mock('@/utils/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/constants')>()
+  return {
+    ...actual,
+    get TEXTAREA_VOICE_INPUT() {
+      return voiceGate.on
+    },
+  }
+})
+
 // UserShell's Schools tab probe (i18n:tabs.schools, FE-88) reads /schools/mine for every
 // account that mounts the shell; this fixture's visitor belongs to no school
 // and must settle without touching the network.
@@ -292,6 +305,7 @@ beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
 
+  voiceGate.on = false
   authState.user = { timezone: 'America/New_York' }
   vi.mocked(diaryApi.createExternalActivity).mockReset().mockResolvedValue({
     id: 'ea_1',
@@ -353,6 +367,20 @@ describe('ExternalActivityCreateView', () => {
         'Напишите, что это было и что с вами произошло. Вы можете вернуться к рефлексии позже',
       )
       expect(saveBtn().textContent?.trim()).toBe('Сохранить')
+    })
+
+    it('the Thoughts field has no mic while the voice flag is off (FE-326)', () => {
+      mount()
+
+      expect(thoughtTextarea()).not.toBeNull()
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+    })
+
+    it('the Thoughts field draws the mic when the voice flag is on', () => {
+      voiceGate.on = true
+      mount()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).not.toBeNull()
     })
 
     it('the save pill is the floating glass surface, not an in-flow footer', () => {
