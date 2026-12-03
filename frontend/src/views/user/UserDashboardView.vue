@@ -827,7 +827,7 @@ onUnmounted(pause)
 .dashboard__practice-actions :deep(.v-btn) {
   font-size: var(--velo-fs-14);
   /* The design's dashboard button is 53 high (the kit's md is 50). */
-  min-height: 53px;
+  min-height: var(--velo-size-53);
 }
 
 /* ===== Loader / empty ===== */
