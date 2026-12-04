@@ -345,6 +345,14 @@ export const SWEEP: Record<string, SweepRow> = {
 }
 
 /**
+ * The keys of the rows the sweep opens: every row that is not a `skip` row.
+ * The axe allowlist names its routes from this list (e2e/a11y/allowlist.ts).
+ */
+export const VISITED_ROUTES: string[] = Object.entries(SWEEP)
+  .filter(([, row]) => !('skip' in row))
+  .map(([name]) => name)
+
+/**
  * The path of a visit with its parameters filled from `params`. A parameter
  * source starting with `=` is a literal value. Null when a value is missing.
  */

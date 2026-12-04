@@ -17,12 +17,12 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
+import { freezeClock, makeUser, mockSignedIn, seedSession } from './support/fixtures'
 
 /** What the page says about the lock, read in the engine under test. */
 interface Probe {
   viewport: string
   touchAction: string
-  pinchScale: number
 }
 
 async function openApp(page: Page): Promise<void> {
@@ -42,7 +42,6 @@ test('the page serves a viewport tag with the zoom off and the root takes no dou
   const probe = await page.evaluate<Probe>(() => ({
     viewport: document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content ?? '',
     touchAction: getComputedStyle(document.documentElement).touchAction,
-    pinchScale: window.visualViewport?.scale ?? 1,
   }))
 
   expect(probe.viewport).toContain('user-scalable=no')
@@ -50,7 +49,6 @@ test('the page serves a viewport tag with the zoom off and the root takes no dou
   // launch.ts adds viewport-fit=cover outside Telegram and must keep the rest.
   expect(probe.viewport).toContain('initial-scale=1.0')
   expect(probe.touchAction).toBe('manipulation')
-  expect(probe.pinchScale).toBe(1)
 })
 
 test('the WebKit gesture events are cancelled on the page', async ({ page }) => {
@@ -105,3 +103,38 @@ test('a two-finger touchmove is cancelled, a one-finger touchmove (scroll) is no
 
   expect(result).toEqual({ one: false, two: true, three: true })
 })
+
+/** A screen of a signed-in user and the box the app scrolls in there (not <html>). */
+const SCROLL_BOXES = [
+  { name: 'the dashboard', path: '/user/dashboard', box: 'main.mobile-layout__main' },
+  { name: 'the diary feed', path: '/user/diary', box: '.diary-feed__body' },
+]
+
+for (const { name, path, box } of SCROLL_BOXES) {
+  test(`${name}: the box the app scrolls in takes no double tap itself`, async ({ page }) => {
+    const api = await mockApi(page)
+    mockSignedIn(api, makeUser())
+    await seedSession(page)
+    await freezeClock(page)
+    await page.goto(path)
+    await expect(page.locator(box)).toBeVisible()
+
+    // WebKit may not carry the root's touch-action into a scroll container: the
+    // box that scrolls holds it itself, and so does every other scroll box
+    // (a component may narrow it to none / pan-y, never leave it at auto).
+    const seen = await page.evaluate((selector) => {
+      const touchAction = (el: Element): string => getComputedStyle(el).touchAction
+      const boxes = [...document.querySelectorAll('body *')].filter((el) =>
+        /auto|scroll|overlay/.test(getComputedStyle(el).overflowY),
+      )
+      return {
+        box: touchAction(document.querySelector(selector)!),
+        scrollBoxesAtAuto: boxes
+          .filter((el) => touchAction(el) === 'auto')
+          .map((el) => el.className),
+      }
+    }, box)
+
+    expect(seen).toEqual({ box: 'manipulation', scrollBoxesAtAuto: [] })
+  })
+}

@@ -28,6 +28,8 @@
 //           three sizes (e2e/support/console-sizes.ts), judged by the layout
 //           detector with the web window's rules (FE-275, docs/agents/e2e.md).
 //   sweep-webkit -- the same on WebKit (Telegram on iOS); nightly, or on demand.
+//   smoke-webkit -- e2e/zoom-lock.spec.ts alone on WebKit with an iPhone profile
+//           (FE-343); on demand, no backend (the smoke build, API mocked).
 //
 // Every test of every project runs under the crash detector (e2e/support/test.ts).
 // No retries anywhere: a retry would turn a flaky scenario green, and a crash

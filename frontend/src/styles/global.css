@@ -18,6 +18,21 @@
   padding: 0;
 }
 
+/* === No double-tap zoom (FE-343, owner decision 04.12.2026) ===
+   `manipulation` keeps pan and pinch with the browser and drops only the double
+   tap; the second tap of a fast pair still reaches its button as a click. The
+   pinch itself is cancelled by platform/zoom-lock.ts.
+   On EVERY element, not on <html> alone: the document does not scroll (see
+   ROOT-LOCK below), the app scrolls in `.mobile-layout__main`, the
+   `.velo-kbd-scroll` containers, the diary feed and the sheets, and WebKit may
+   not carry the root's touch-action into a scroll container -- a double tap on
+   text inside the feed would then zoom the page. `*` has no specificity, so a
+   component that sets its own value (`none` on the mood stage and the sheet
+   grab zones, `pan-y` on the week strip and the wheel) keeps it. */
+* {
+  touch-action: manipulation;
+}
+
 /* === Base === */
 /* ROOT-LOCK (batch root-static, 2026-07-12) + BG-FREEZE (batch bg-freeze,
    2026-07-13): html/body are physically non-scrollable so the document can
@@ -50,13 +65,6 @@ html {
      belt-and-braces half (same fix Composer.vue applies locally, which is
      why the diary field was the one place the caret was visible). */
   color-scheme: light;
-  /* [FE-343] No double-tap zoom (owner decision 04.12.2026). `manipulation`
-     keeps pan and pinch with the browser and drops only the double tap, and
-     the second tap of a fast pair still reaches its button as a click. A
-     descendant that sets its own touch-action (`none`, `pan-y`) intersects with
-     this and keeps its narrower value. The pinch itself is cancelled by
-     platform/zoom-lock.ts. */
-  touch-action: manipulation;
   height: 100vh; /* pre-JS-paint fallback for engines without lvh */
   height: 100lvh; /* pre-JS-paint fallback, overridden by the var below once JS runs */
   height: var(--velo-frozen-vh, 100lvh);

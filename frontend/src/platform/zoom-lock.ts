@@ -14,9 +14,10 @@
 //   1. index.html: `maximum-scale=1.0, user-scalable=no`. Chromium and Android
 //      WebViews honour it. iOS has ignored `user-scalable=no` since iOS 10
 //      (a deliberate accessibility choice of WebKit), so it is not enough.
-//   2. styles/global.css: `touch-action: manipulation` on <html> -- pan and
-//      pinch stay with the browser, the double-tap zoom goes. Declarative, so
-//      a fast second tap on a button still produces its `click` (a JS
+//   2. styles/global.css: `touch-action: manipulation` on every element, the
+//      scroll containers included (the document itself does not scroll) -- pan
+//      and pinch stay with the browser, the double-tap zoom goes. Declarative,
+//      so a fast second tap on a button still produces its `click` (a JS
 //      `touchend` preventDefault would swallow that click).
 //   3. THIS FILE, the WebKit pinch the meta does not stop:
 //        - `gesturestart` / `gesturechange` / `gestureend` (WebKit-only events,
@@ -72,10 +73,7 @@ export function installZoomLock(target: EventTarget): () => void {
  * emulated iPhone gives, and a touch laptop). A Mac or a PC without a touch
  * screen has neither.
  */
-export function hasTouchScreen(
-  nav: Pick<Navigator, 'maxTouchPoints'>,
-  win: object = host,
-): boolean {
+export function hasTouchScreen(nav: Pick<Navigator, 'maxTouchPoints'>, win: object): boolean {
   return nav.maxTouchPoints > 0 || 'ontouchstart' in win
 }
 

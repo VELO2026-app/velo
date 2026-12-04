@@ -13,13 +13,8 @@
  * nothing "fixes" it; it goes when the owner turns zoom back on. The record
  * is docs/agents/e2e.md, the section on the zoom lock.
  */
-import { SWEEP } from '../sweep/routes'
+import { VISITED_ROUTES } from '../sweep/routes'
 import type { A11yAllowance } from './findings'
-
-/** Every screen the sweep opens: they all carry the one viewport tag of index.html. */
-const ALL_SCREENS = Object.entries(SWEEP)
-  .filter(([, row]) => !('skip' in row))
-  .map(([name]) => name)
 
 const REASON = {
   MUTED_TEXT:
@@ -35,7 +30,8 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
     // axe `meta-viewport` (WCAG 1.4.4): `user-scalable=no` disables zooming.
     // Pinned to the viewport tag alone: any other finding stays open.
     rule: 'meta-viewport',
-    routes: ALL_SCREENS,
+    // Every screen the sweep opens: they all carry the one viewport tag of index.html.
+    routes: VISITED_ROUTES,
     target: 'meta[name="viewport"]',
     reason:
       'Zoom by gesture is off on purpose: owner decision 04.12.2026 (the page once sat zoomed on an iPhone, FE-339).',
