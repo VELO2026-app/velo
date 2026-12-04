@@ -107,6 +107,23 @@ export function moodScoreFromIndex(index: number): number {
   return Math.min(MOOD_SCALE_KEYS.length - 1, Math.max(0, Math.round(index))) * 2 + 2
 }
 
+/**
+ * `score -> thumb position 0..100` with the neutral pair on the middle of the track (FE-332).
+ * The linear position of 5 is 44.4% and of 6 is 55.6%: neither is the middle, so the thumb
+ * sat off the centre of the neutral card. Here the scores below the neutral pair share the
+ * left half (1 at 0%, 5 at 50%) and the scores above it the right half (6 at 50%, 10 at
+ * 100%): the neutral pair, 5 and 6, both rest on the centre, and the end scores stay on the
+ * track ends. A pure function of the score, so a trip to an end and back lands on the centre.
+ */
+export function moodThumbPercentCentered(score: number): number {
+  const clamped = clampMoodScore(score)
+  const neutralHigh = moodScoreFromIndex(2) // 6: the top of the neutral pair
+  const neutralLow = neutralHigh - 1 // 5
+  if (clamped <= neutralLow)
+    return ((clamped - MOOD_SCALE_MIN) / (neutralLow - MOOD_SCALE_MIN)) * 50
+  return 50 + ((clamped - neutralHigh) / (MOOD_SCALE_MAX - neutralHigh)) * 50
+}
+
 /** `score -> semantic key` ('bad' | 'low' | 'neutral' | 'good' | 'fire'). */
 export function moodKeyFromScore(score: number): MoodScaleKey {
   return MOOD_SCALE_KEYS[moodIndexFromScore(score)]

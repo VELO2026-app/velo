@@ -215,10 +215,12 @@ const props = defineProps<{
    *  The caller gates it (CheckinView: the `alt` layout of the screen and the `llm` option);
    *  omitted = the plain field. */
   voiceInput?: boolean
-  /** FE-300: draw no outline at rest on the skip button (the design's plain ghost button). The
-   *  comment field keeps its rim: the white field has no other edge (WCAG 1.4.11, FE-249).
-   *  The caller gates it (CheckinView: the `alt` layout of the screen); omitted = the outline
-   *  as ever. */
+  /** FE-300: draw no outline at rest on the skip button (the design's plain ghost button); the
+   *  keyboard focus ring stays (FE-332). The comment field is not touched here: its rim at rest
+   *  is the skin's field rim token (--velo-border-input-rest), so a skin that clears it leaves
+   *  the field with its fill alone and the 2px ring on focus (FE-332, WCAG 1.4.11). The caller
+   *  gates this one (CheckinView: the `alt` layout of the screen); omitted = the outline as
+   *  ever. */
   plainSkip?: boolean
   submitted: boolean
   /** Optional: emoji string for the success screen. Prefer the #success-icon
@@ -336,9 +338,10 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   margin-top: auto;
 }
 
-/* [FE-300] Check-in of the alt layout draws the skip button without an outline (the
-   design's plain ghost button). The comment field keeps its rim: the owner's ruling
-   (3.12), the white field has no other edge (WCAG 1.4.11, FE-249). */
+/* [FE-300] Check-in of the alt layout draws the skip button without an outline at rest (the
+   design's plain ghost button); the focus ring of the button stays (FE-332). The comment
+   field's rim follows the skin's field rim token (FE-332 replaced the owner's ruling of 3.12
+   that kept it: DSGN-44), so it is not drawn here. */
 .form-shell--plain-skip .form-shell__skip {
   border-color: transparent;
 }
