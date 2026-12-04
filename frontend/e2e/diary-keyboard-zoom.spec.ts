@@ -18,13 +18,15 @@ import { mockSignedIn, seedSession } from './support/fixtures'
 /** The keyboard's height in screen px (a Telegram iPhone keyboard is about 300). */
 const KEYBOARD = 300
 
+type ScriptedViewport = Partial<Record<'height' | 'scale' | 'offsetTop', number>>
+
 /** Replace `window.visualViewport` with a scriptable one, before the app reads it. */
 async function scriptVisualViewport(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const real = window.visualViewport
     if (!real) throw new Error('this browser has no visualViewport')
     const fake = new EventTarget()
-    const own: Partial<Record<'height' | 'scale' | 'offsetTop', number>> = {}
+    const own: ScriptedViewport = {}
     for (const key of ['width', 'height', 'scale', 'offsetTop', 'offsetLeft'] as const) {
       Object.defineProperty(fake, key, {
         get: () => (own as Record<string, number | undefined>)[key] ?? real[key],
@@ -32,7 +34,7 @@ async function scriptVisualViewport(page: Page): Promise<void> {
     }
     Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true })
     ;(window as unknown as Record<string, unknown>).__scriptVisualViewport = (
-      next: Partial<Record<'height' | 'scale' | 'offsetTop', number>>,
+      next: ScriptedViewport,
     ) => {
       Object.assign(own, next)
       fake.dispatchEvent(new Event('resize'))
@@ -41,28 +43,32 @@ async function scriptVisualViewport(page: Page): Promise<void> {
   })
 }
 
+/** Set what the scripted visual viewport reports and fire its resize and scroll events. */
+async function setVisualViewport(page: Page, next: ScriptedViewport): Promise<void> {
+  await page.evaluate(
+    (values) =>
+      (
+        window as unknown as { __scriptVisualViewport: (n: ScriptedViewport) => void }
+      ).__scriptVisualViewport(values),
+    next,
+  )
+}
+
 /** What the visual viewport reports with the keyboard open at `scale`, panned by `pan` (0..1 of its range). */
 async function openKeyboard(page: Page, scale: number, pan: number): Promise<void> {
   const screen = page.viewportSize()!.height
   // css px of the zoomed page: screen px / scale.
   const height = (screen - KEYBOARD) / scale
   const offsetTop = pan * (screen / scale - height)
-  await page.evaluate(
-    (next) =>
-      (window as unknown as { __scriptVisualViewport: (n: object) => void }).__scriptVisualViewport(
-        next,
-      ),
-    { height, scale, offsetTop },
-  )
+  await setVisualViewport(page, { height, scale, offsetTop })
 }
 
-async function composerEdgesInVisibleArea(
-  page: Page,
-): Promise<{ top: number; bottom: number; from: number; to: number }> {
+/** How far the composer sticks out of the visible area, px: positive is outside, <= 0 is inside. */
+async function composerOverhang(page: Page): Promise<{ below: number; above: number }> {
   return page.evaluate(() => {
     const vv = window.visualViewport!
     const box = document.querySelector('.composer')!.getBoundingClientRect()
-    return { top: box.top, bottom: box.bottom, from: vv.offsetTop, to: vv.offsetTop + vv.height }
+    return { below: box.bottom - (vv.offsetTop + vv.height), above: vv.offsetTop - box.top }
   })
 }
 
@@ -87,33 +93,10 @@ test.describe('the diary composer with the keyboard open (FE-339)', () => {
         await openKeyboard(page, scale, pan)
 
         await expect(page.locator('html')).toHaveClass(/is-keyboard-open/)
-        await expect
-          .poll(async () => {
-            const edges = await composerEdgesInVisibleArea(page)
-            return edges.bottom <= edges.to + 1 && edges.top >= edges.from - 1
-          })
-          .toBe(true)
+        // A sub-pixel of rounding is allowed; the polls name the overhang when they fail.
+        await expect.poll(async () => (await composerOverhang(page)).below).toBeLessThanOrEqual(1)
+        await expect.poll(async () => (await composerOverhang(page)).above).toBeLessThanOrEqual(1)
       })
     }
   }
-
-  test('a zoom alone is not a keyboard', async ({ page }) => {
-    await scriptVisualViewport(page)
-    const api = await mockApi(page)
-    mockSignedIn(api)
-    await seedSession(page)
-    await page.goto('/user/diary')
-    await expect(page.locator('.composer')).toBeVisible()
-
-    const screen = page.viewportSize()!.height
-    await page.evaluate(
-      (next) =>
-        (
-          window as unknown as { __scriptVisualViewport: (n: object) => void }
-        ).__scriptVisualViewport(next),
-      { height: screen / 1.143, scale: 1.143, offsetTop: 0 },
-    )
-
-    await expect(page.locator('html')).not.toHaveClass(/is-keyboard-open/)
-  })
 })

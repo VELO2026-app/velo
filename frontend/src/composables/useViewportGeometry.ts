@@ -53,12 +53,17 @@ import { resetKeyboardViewportState } from '@/utils/keyboardViewportState'
  * while the keyboard is open -- compensating the iOS visual-viewport pan that
  * scrollTo(0,0) no longer undoes on current WKWebView (WebKit 311821: the pan
  * leaves scrollY === 0, so keepRootUnpanned is a no-op exactly where it was
- * needed). The keyboard decision reads heights in screen px (height x scale,
- * FE-339), so a pinch or auto-zoom is not mistaken for a keyboard and a
- * keyboard on a zoomed page is still seen, and a double-rAF re-read heals WebKit 237851's
- * "offsetTop arrives as 0 first". Every VV-PAN addition is marked -- the
- * unit reverts by deleting the marked blocks here plus the [VV-PAN] block in
- * global.css; nothing else reads --velo-vv-offset.
+ * needed). A double-rAF re-read heals WebKit 237851's "offsetTop arrives as 0
+ * first". Every VV-PAN addition is marked -- the unit reverts by deleting the
+ * marked blocks here plus the [VV-PAN] block in global.css; nothing else reads
+ * --velo-vv-offset.
+ *
+ * [FE-339] is NOT part of that revert. The keyboard decision, the rest baseline,
+ * the pan bound and the "height is rising" close check all read heights in
+ * SCREEN px (`vv.height * scale`, `scaleOf`), so a pinch or an iOS auto-zoom is
+ * not mistaken for a keyboard and a keyboard on a zoomed page is still seen.
+ * Reverting VV-PAN must leave `scaleOf` and every screen-px line in place; they
+ * stay correct at scale 1 and without any pan compensation.
  *
  * PROMPT №663: `keyboardOpen`'s decision input changed from
  * `nativeKeyboardDelta()` (Telegram's stableHeight vs height) to
@@ -143,8 +148,9 @@ export function restBaselineDelta(restHeight: number, currentHeight: number): nu
 
 /**
  * True if the on-screen keyboard should be treated as open. Pure, exported
- * for unit tests -- the delta logic itself is unchanged from the retired
- * utils/keyboardDetection.ts.
+ * for unit tests -- the threshold test (`delta > threshold`) is the retired
+ * utils/keyboardDetection.ts one; the browser fallback delta is measured in
+ * screen px since FE-339 (below).
  *
  * FE-339: `visualHeight` is the visual viewport's own height, in css px OF THE
  * ZOOMED PAGE, so a zoomed viewport shrinks it by the zoom factor exactly as
@@ -170,6 +176,9 @@ export function isKeyboardOpenFrom(
 }
 
 const _visibleHeight = ref(0)
+/** FE-339: the last published visible height in SCREEN px (`vv.height * scale`);
+ *  what the "height is rising" close check compares against. */
+let _visibleScreenHeight = 0
 const _offsetTop = ref(0)
 const _keyboardOpen = ref(false)
 const _signal = ref<'baseline' | 'native' | 'browser'>('browser')
@@ -186,6 +195,19 @@ export const keyboardSignal = readonly(_signal)
 /** The self-captured "rest" baseline restBaselineDelta measures against -- for diagnostics (PROMPT №663). */
 export const keyboardRestHeight = readonly(_restHeight)
 
+/**
+ * FE-339: the visual viewport's pinch zoom. Unit-test mocks (and any engine
+ * exposing a vv object without `scale`) read as 1, so the screen-px math never
+ * turns into NaN.
+ */
+function scaleOf(vv: VisualViewport): number {
+  return typeof vv.scale === 'number' ? vv.scale : 1
+}
+
+// FE-339: `vv.height * scale` of the same screen height differs by ~1e-13 between two
+// zoom levels (floating point), which is no rise. Far below any real height change.
+const SCREEN_PX_EPSILON = 0.01
+
 /** A taller reading raises the baseline (covers a slow-finishing native
  *  expand()); it never lowers it here -- a genuine rest-state change
  *  (rotation) is handled by resetting it to 0 on orientationchange, below. */
@@ -196,9 +218,7 @@ function updateRestHeight(h: number): void {
 function publish(vv: VisualViewport): void {
   _visibleHeight.value = vv.height
   _offsetTop.value = vv.offsetTop
-  // [VV-PAN] Defensive: the unit-test mocks (and any engine exposing a vv
-  // object without scale) must read as 1, never NaN the screen-px math below.
-  const scale = typeof vv.scale === 'number' ? vv.scale : 1
+  const scale = scaleOf(vv)
 
   // PROMPT №663: restBaselineDelta first -- computed against the baseline AS
   // OF BEFORE this call updates it, so the very first-ever reading (baseline
@@ -211,6 +231,7 @@ function publish(vv: VisualViewport): void {
   // moves neither the baseline nor the delta; only the keyboard does. At
   // scale 1 every number below is the one it was before.
   const visibleScreen = vv.height * scale
+  _visibleScreenHeight = visibleScreen
   const baselineDelta = restBaselineDelta(_restHeight.value, visibleScreen)
   updateRestHeight(visibleScreen)
 
@@ -227,7 +248,8 @@ function publish(vv: VisualViewport): void {
 
   // [VV-PAN] Clamp the pan to the physically-possible range while the
   // keyboard is open: the visual viewport can slide at most by the height
-  // the keyboard covers (rest - visible). A STALE pan surviving from a
+  // the keyboard covers (rest - visible; FE-339: in css px of the zoomed page,
+  // `_restHeight / scale - vv.height`, see `panBound`). A STALE pan surviving from a
   // previous keyboard session (device-observed: the pan can outlive the
   // close) would otherwise translate #app down further than the view is
   // really offset -- and the page's white canvas would show as a band above
@@ -311,7 +333,9 @@ export function useViewportGeometry(): void {
     // full height is simply progressively revealed -- nothing to track.
     // So: drop the cap on the FIRST rising frame and hold at-rest geometry
     // through the animation, exactly like the K3f navigation window above.
-    if (_keyboardOpen.value && vv.height > _visibleHeight.value) {
+    // FE-339: "rising" is judged in SCREEN px. A pinch or an auto-zoom changes
+    // `vv.height` in css px while the keyboard stays where it is, and that is no close.
+    if (_keyboardOpen.value && vv.height * scaleOf(vv) > _visibleScreenHeight + SCREEN_PX_EPSILON) {
       beginCloseHold()
       return
     }

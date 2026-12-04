@@ -75,7 +75,7 @@ describe('isKeyboardOpenFrom', () => {
     expect(isKeyboardOpenFrom(null, 800, (800 - 100) / 1.25, 150, 1.25)).toBe(false)
   })
 
-  it('scale within 1% leaves the height decision unchanged (and the default stays 1)', () => {
+  it('the scale argument defaults to 1: a taller-than-threshold cover is open with and without it', () => {
     expect(isKeyboardOpenFrom(null, 800, 500, 150, 1.005)).toBe(true)
     expect(isKeyboardOpenFrom(null, 800, 500, 150)).toBe(true)
   })
@@ -332,6 +332,90 @@ describe('useViewportGeometry() integration', () => {
       await flush()
 
       expect(viewportOffsetTop.value).toBe(240)
+    })
+
+    // The keyboard stays where it is while the page zooms OUT (a pinch back from the cropped
+    // pill): the visible height grows in css px, the screen px do not. That is no close.
+    it('a pinch back out with the keyboard open does not close the keyboard', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, 500, 0, 1)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      // Zoom to 1.5 and back to 1.2, the 300 screen-px keyboard untouched throughout.
+      setBrowserViewport(800, 500 / 1.5, 0, 1.5)
+      vvListeners.resize?.()
+      await flush()
+      setBrowserViewport(800, 500 / 1.2, 0, 1.2)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+      const root = document.documentElement
+      expect(root.classList.contains('is-keyboard-closing')).toBe(false)
+      expect(root.classList.contains('is-keyboard-open')).toBe(true)
+    })
+
+    it('a zoom out below 1 with the keyboard open does not close the keyboard', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, 500, 0, 1)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      // Scale 0.8: the same 500 screen px are 625 css px, which is MORE than the 500 css px before.
+      setBrowserViewport(800, 500 / 0.8, 0, 0.8)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+      expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(false)
+    })
+
+    it('a zoom that changes height x scale by float noise only is not a rise', async () => {
+      // 395.12307519680525 / 1.531535079587652 * 1.531535079587652 === 395.12307519680525 but
+      // 395.12307519680525 / 1.1610080644910874 * 1.1610080644910874 is 5.7e-14 px more.
+      const screen = 395.12307519680525
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, screen, 0, 1)
+      vvListeners.resize?.()
+      await flush()
+      setBrowserViewport(800, screen / 1.531535079587652, 0, 1.531535079587652)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      setBrowserViewport(800, screen / 1.1610080644910874, 0, 1.1610080644910874)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+      expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(false)
+    })
+
+    it('the keyboard closing on a zoomed page (the SCREEN height rises) still closes it', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, (800 - 300) / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      // The keyboard folds by 200 screen px: 500 -> 700 on screen, 400 -> 560 css px.
+      setBrowserViewport(800, (800 - 100) / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(false)
+      expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(true)
     })
   })
 
