@@ -18,7 +18,7 @@ import {
   type ResolvedPair,
   type RouteReport,
 } from '../../e2e/a11y/findings'
-import { SWEEP } from '../../e2e/sweep/routes'
+import { VISITED_ROUTES } from '../../e2e/sweep/routes'
 
 // =============================================================================
 // VELO Frontend -- the accessibility gate's rules (FE-241)
@@ -209,11 +209,7 @@ describe('normalizeTarget', () => {
 })
 
 describe('the allowlist', () => {
-  const visited = new Set(
-    Object.entries(SWEEP)
-      .filter(([, row]) => !('skip' in row))
-      .map(([name]) => name),
-  )
+  const visited = new Set(VISITED_ROUTES)
 
   it.each(A11Y_ALLOWLIST.map((a, i) => [i, a] as const))(
     'entry %i is whole and pinned',
@@ -236,6 +232,26 @@ describe('the allowlist', () => {
       'no routes',
     ])
   })
+})
+
+describe('the zoom-lock entry (FE-343)', () => {
+  const zoomOff = finding({
+    rule: 'meta-viewport',
+    impact: 'moderate',
+    target: 'meta[name="viewport"]',
+    message: 'Zooming and scaling must not be disabled',
+  })
+
+  it.each(['gold', 'goodo'] as const)(
+    'covers the viewport tag on every screen of the sweep, on %s',
+    (skin) => {
+      const open = VISITED_ROUTES.filter(
+        (name) => judge([zoomOff], A11Y_ALLOWLIST, name, skin).open.length,
+      )
+
+      expect(open).toEqual([])
+    },
+  )
 })
 
 describe('telling the build by the package', () => {
