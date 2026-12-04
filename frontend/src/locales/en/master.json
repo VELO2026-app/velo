@@ -521,6 +521,10 @@
       },
       "title": "My groups",
       "newAria": "New group",
+      "systemNames": {
+        "students": "Students",
+        "deleted": "Removed"
+      },
       "membersCount": "Members: {n}"
     },
     "masterInbox": {

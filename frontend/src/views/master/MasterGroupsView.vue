@@ -33,6 +33,7 @@
     <VHeader
       :title="t('masterScreens.masterGroups.title')"
       show-back
+      wrap-title
       @back="router.push({ name: 'master-dashboard' })"
     >
       <!-- G3 (PROMPT №609): top-right, same row as the title (measured
@@ -86,7 +87,7 @@
             @keydown.enter.space.prevent="openDetail(group)"
           >
             <VListRow
-              :title="group.name"
+              :title="groupDisplayName(group)"
               :subtitle="t('masterScreens.masterGroups.membersCount', { n: group.members_count })"
             />
           </div>
@@ -166,7 +167,7 @@
           @keydown.enter.space.prevent="openDetail(group)"
         >
           <VListRow
-            :title="group.name"
+            :title="groupDisplayName(group)"
             :subtitle="t('masterScreens.masterGroups.membersCount', { n: group.members_count })"
           />
         </div>
@@ -201,6 +202,7 @@ import { getGroups, searchGroupMemberships } from '@/api/groups'
 import { extractApiError } from '@/composables/useApiError'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
+import { groupDisplayName } from '@/utils/groupNames'
 import type { GroupListItem, GroupSearchMemberItem } from '@/api/groups'
 
 const router = useRouter()
@@ -289,7 +291,7 @@ function openDetail(group: GroupListItem): void {
   void router.push({
     name: 'master-group-detail',
     params: { id: group.id },
-    query: { name: group.name, description: group.description ?? undefined },
+    query: { name: groupDisplayName(group), description: group.description ?? undefined },
   })
 }
 
@@ -300,11 +302,12 @@ function onCreate(): void {
 // G1 (PROMPT №609): group-NAME matches -- instant, client-side over the
 // already-loaded `groups` (no fetch, unlike the people search below).
 // Includes the two virtuals same as the plain list does (no special
-// exclusion asked for or implied).
+// exclusion asked for or implied). The match runs over the name the row
+// shows (FE-330: a system group's catalog name, not the backend's Russian one).
 const matchingGroups = computed((): GroupListItem[] => {
   const q = search.value.trim().toLowerCase()
   if (!q) return []
-  return groups.value.filter((g) => g.name.toLowerCase().includes(q))
+  return groups.value.filter((g) => groupDisplayName(g).toLowerCase().includes(q))
 })
 </script>
 
