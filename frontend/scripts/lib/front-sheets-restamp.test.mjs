@@ -114,6 +114,27 @@ test('visualVerdict: a green verdict with skipped comparisons compared nothing',
   assert.deepEqual(oneSkin.cells, { 'velo-brand': 'success', 'goodo-brand': 'failure' })
 })
 
+test('visualVerdict: the skipped matrix job keeps its unevaluated template as the name (as GitHub reports it)', () => {
+  // seen on a PR that touches no visual path: the name of a skipped matrix job is never expanded
+  const literal =
+    "visual — base vs head (${{ matrix.skin }})${{ (((needs.visual-scope.outputs.run != 'true') && ' (not run)') || '') }}"
+  const skipped = visualVerdict(
+    pr(9, { statusCheckRollup: [run(literal, 'SKIPPED'), run('visual — verdict')] }),
+  )
+  assert.deepEqual(skipped.cells, { 'velo-brand': 'not-run', 'goodo-brand': 'not-run' })
+  // the newest run wins: an earlier green comparison does not outlive a later skipped run
+  const later = visualVerdict(
+    pr(10, {
+      statusCheckRollup: [
+        run('visual — base vs head (goodo-brand)', 'SUCCESS', '2026-12-04T08:00:00Z'),
+        run(literal, 'SKIPPED', '2026-12-04T09:00:00Z'),
+        run('visual — verdict', 'SUCCESS', '2026-12-04T09:01:00Z'),
+      ],
+    }),
+  )
+  assert.equal(later.cells['goodo-brand'], 'not-run')
+})
+
 // --- what Visual shoots ------------------------------------------------------------------
 const SCREENS_TS = `
 export interface VisualScreen { name: string; role: SweepRole }
