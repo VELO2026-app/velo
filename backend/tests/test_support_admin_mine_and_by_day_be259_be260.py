@@ -2,7 +2,8 @@
 # VELO -- support: the admin console's "mine" filter and statistics by day
 # (BE-259, BE-260)
 # =============================================================================
-# Band 71400-71439.
+# Band 71500-71539 (moved from 71400-71439: test_be228_reviews_period.py
+# holds 71400-71449).
 #
 # What is under test, and why each one exists:
 #
@@ -39,7 +40,7 @@ from app.modules.support.models import TOPICS, SupportThread, SupportTicket
 from app.modules.users.models import User, UserRole
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 
-BAND_MIN, BAND_MAX = 71400, 71439
+BAND_MIN, BAND_MAX = 71500, 71539
 
 TICKETS_URL = "/api/v1/support/tickets"
 STATS_URL = "/api/v1/support/stats"
