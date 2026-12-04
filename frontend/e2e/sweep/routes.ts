@@ -27,6 +27,7 @@ export const PARAM_KEYS = [
   'studentUserId',
   'practiceUpcomingId',
   'practicePastId',
+  'practicePaidId',
   'schoolId',
   'schoolInviteToken',
   'checkinId',

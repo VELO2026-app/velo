@@ -18,13 +18,16 @@
 //   - the Visual comparison of THE SKIN of the sheet's page ran and passed
 //     (a skipped comparison compared nothing);
 //   - Visual shoots the sheet's screen (e2e/visual/screens.ts): its default
-//     state, by route. A screen Visual does not shoot has no verdict at all,
-//     whatever the check says; a modal or other state of a screen is not shot;
+//     state, by route, or the state the sheet shows (a `state` row of
+//     screens.ts, VISUAL_STATES below). A screen Visual does not shoot has no
+//     verdict at all, whatever the check says; a window or other state that no
+//     row names is not shot;
 //   - the change touches no language Visual does not render: Visual shoots
 //     with the en-US browser locale (playwright.config.ts) and the HAR is en,
 //     so a change to a ru or uk catalog never showed in the comparison;
 //   - the change touches no file that reads the instance options
-//     (`isOptionEnabled`): Visual shoots one options set, the golden build with
+//     (`isOptionEnabled`, or a constant of utils/constants.ts that wraps it,
+//     OPTION_WRAPPERS): Visual shoots one options set, the golden build with
 //     every option on, and a sheet shows the options of its own instance.
 // The sheet must also be intact (its seal matches): a stamp seals the sheet as
 // it is, so a sheet edited by hand would be blessed. Anything else stays on the
@@ -59,23 +62,61 @@ export function sheetRoute(key) {
 }
 
 /**
- * The screens Visual shoots: names of the `SCREENS` rows of frontend/e2e/visual/screens.ts. A row
- * with an `instance` is a variant of a screen (no sheet shows it), left out.
+ * The state sheets Visual shoots (FE-338): route -> the state of the sheet key (`sheet:<route>:<state>`,
+ * the label the sheet carries on its Figma page) -> the `state` of the row of screens.ts that shoots it.
+ * Gold and Goodo name the same state in their own language, so one row serves both pages. A state
+ * sheet that is not here, or whose row is not in screens.ts, is not shot.
+ */
+export const VISUAL_STATES = {
+  'practice-detail': { 'запись (окно)': 'booking-window', 'Запис (вікно)': 'booking-window' },
+  'master-dashboard': { онбординг: 'master-onboarding' },
+}
+
+/**
+ * The screens Visual shoots, from the text of frontend/e2e/visual/screens.ts: `<route>` for a row
+ * of the default state, `<route>:<state>` for a `state` row (a state row does not shoot the
+ * default look of its route). A row with an `instance` is a variant of a screen (no sheet shows
+ * it), left out.
+ * @returns {Set<string>}
  */
 export function visualScreens(source) {
   const names = new Set()
-  for (const m of String(source || '').matchAll(/\{\s*name:\s*'([^']+)'([^}]*)\}/g))
-    if (!/\binstance\s*:/.test(m[2])) names.add(m[1])
+  for (const m of String(source || '').matchAll(/\{\s*name:\s*'([^']+)'([^}]*)\}/g)) {
+    if (/\binstance\s*:/.test(m[2])) continue
+    const state = /\bstate\s*:\s*'([^']+)'/.exec(m[2])?.[1]
+    names.add(state ? `${m[1]}:${state}` : m[1])
+  }
   return names
 }
 
-/** Why Visual does not cover a sheet, or null when it shoots the sheet's screen. */
+/** Why Visual does not cover a sheet, or null when it shoots the sheet's screen (or its state). */
 export function notShot(sheet, screens) {
   const r = isScreenKey(sheet.key || '') ? sheetRoute(sheet.key) : null
   if (!r) return `${sheet.key} is not a screen: Visual compares screens only`
-  if (r.state) return `Visual shoots the default state of ${r.route}, not "${r.state}"`
+  if (r.state) {
+    const id = VISUAL_STATES[r.route]?.[r.state]
+    if (!id) return `Visual shoots the default state of ${r.route}, not "${r.state}"`
+    if (!screens.has(`${r.route}:${id}`)) return `Visual does not shoot "${r.state}" of ${r.route}`
+    return null
+  }
   if (!screens.has(r.route)) return `Visual does not shoot ${r.route}`
   return null
+}
+
+/**
+ * The constants of frontend/src/utils/constants.ts that wrap `isOptionEnabled('llm')` (the voice
+ * mics, FE-326): a file that reads one branches on the option without calling it. A test reads
+ * constants.ts and fails when a wrapper is missing here.
+ */
+export const OPTION_WRAPPERS = ['COMPOSER_VOICE_INPUT', 'TEXTAREA_VOICE_INPUT']
+
+const OPTION_READ_RE = new RegExp(
+  `\\bisOptionEnabled\\s*\\(|\\b(?:${OPTION_WRAPPERS.join('|')})\\b`,
+)
+
+/** Whether a source file reads the instance options: calls `isOptionEnabled(` or uses a wrapper constant. */
+export function readsInstanceOptions(source) {
+  return OPTION_READ_RE.test(String(source || ''))
 }
 
 /**

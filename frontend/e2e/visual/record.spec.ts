@@ -20,7 +20,8 @@ import { settle, trackApi } from '../support/settle'
 import { test } from '../support/test'
 import { fillPath, type SweepRole } from '../sweep/routes'
 import { HAR_DIR, META_FILE, harOf, type HarMeta } from './har'
-import { ROLES, SCREENS, rowOf, viewportOf, VIEWPORT } from './screens'
+import { ROLES, SCREENS, pathKeyOf, rowOf, viewportOf, VIEWPORT } from './screens'
+import { STATES } from './states'
 
 const recordedAt = new Date().toISOString()
 const params = readParams()
@@ -57,13 +58,23 @@ for (const role of recorded) {
       for (const screen of SCREENS.filter((s) => s.role === role && !s.instance)) {
         // Screens that are a signal by design (the 404 screen) say so in the sweep table.
         for (const allowance of rowOf(screen).allow?.(role) ?? []) crashes.allow(allowance)
-        const path = fillPath(rowOf(screen), params)
-        if (!path) throw new Error(`visual: no params for ${screen.name}`)
-        paths[screen.name] = path
+        // A state may open another record of the route (FE-338: a practice not booked yet).
+        const state = screen.state ? STATES[screen.state] : undefined
+        const row = rowOf(screen)
+        const path = fillPath(
+          state?.params ? { ...row, params: { ...row.params, ...state.params } } : row,
+          params,
+        )
+        if (!path) throw new Error(`visual: no params for ${pathKeyOf(screen)}`)
+        paths[pathKeyOf(screen)] = path
         // The window of the replay: a web screen asks for other data in a laptop window.
         await page.setViewportSize(viewportOf(screen))
         await page.goto(path)
         await settle(page, tracker)
+        if (state) {
+          await state.enter(page, 'record')
+          await settle(page, tracker)
+        }
       }
     })
   })
@@ -90,14 +101,13 @@ test('scrub the HARs, save the recording time', () => {
 function partialMeta(old: HarMeta): HarMeta {
   const merged: Record<string, string> = { ...old.paths, ...paths }
   for (const screen of SCREENS) {
-    if (screen.instance || merged[screen.name]) continue
+    const key = pathKeyOf(screen)
+    if (screen.instance || merged[key]) continue
     const row = rowOf(screen)
     if (/:\w+/.test(row.path)) {
-      throw new Error(
-        `${screen.name} is not in meta.json and has a parameter: record ${screen.role}`,
-      )
+      throw new Error(`${key} is not in meta.json and has a parameter: record ${screen.role}`)
     }
-    merged[screen.name] = row.path
+    merged[key] = row.path
   }
   const roles: HarMeta['roles'] = { ...old.roles }
   for (const role of recorded) roles[role] = recordedAt

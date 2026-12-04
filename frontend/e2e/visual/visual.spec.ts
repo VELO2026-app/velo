@@ -15,7 +15,8 @@ import { GOODO_INSTANCE_CONFIG, serveInstanceConfig } from '../support/instance'
 import { settle, trackApi } from '../support/settle'
 import { test, expect } from '../support/test'
 import { harOf, META_FILE, type HarMeta } from './har'
-import { SCREENS, rowOf, shotOf, viewportOf, VIEWPORT } from './screens'
+import { SCREENS, pathKeyOf, rowOf, shotOf, viewportOf, VIEWPORT } from './screens'
+import { STATES } from './states'
 import { readFileSync } from 'node:fs'
 
 const OUT = resolve(process.env.VISUAL_OUT ?? 'visual-out/head')
@@ -27,12 +28,15 @@ mkdirSync(OUT, { recursive: true })
 for (const screen of SCREENS) {
   test(`[${screen.role}] ${shotOf(screen)}`, async ({ page, crashes }) => {
     for (const allowance of rowOf(screen).allow?.(screen.role) ?? []) crashes.allow(allowance)
-    const path = meta.paths[screen.name]
-    expect(path, `${screen.name} is not in har/meta.json -- re-record`).toBeTruthy()
+    const path = meta.paths[pathKeyOf(screen)]
+    expect(path, `${pathKeyOf(screen)} is not in har/meta.json -- re-record`).toBeTruthy()
+    const state = screen.state ? STATES[screen.state] : undefined
     // Before the load: the app reads the window size at start.
     await page.setViewportSize(viewportOf(screen))
     await page.routeFromHAR(harOf(screen.role), { url: /\/api\//, notFound: 'abort' })
     if (screen.instance === 'goodo') await serveInstanceConfig(page, GOODO_INSTANCE_CONFIG)
+    // After the HAR route: the later route answers first.
+    await state?.prepare?.(page, screen)
     await page.clock.setFixedTime(meta.roles?.[screen.role] ?? meta.recordedAt)
     // Any token: the HAR answers /users/me. (The real one is not needed, and
     // not stored.)
@@ -40,6 +44,10 @@ for (const screen of SCREENS) {
     const tracker = trackApi(page)
     await page.goto(path!)
     await settle(page, tracker)
+    if (state) {
+      await state.enter(page, 'replay')
+      await settle(page, tracker)
+    }
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({
       path: resolve(OUT, `${shotOf(screen)}.png`),
