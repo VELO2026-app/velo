@@ -14,6 +14,7 @@
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
+import { setLocale } from '@/locales'
 import MasterGroupsView from '@/views/master/MasterGroupsView.vue'
 import * as groupsApi from '@/api/groups'
 import type { GroupListItem, GroupSearchMemberItem } from '@/api/groups'
@@ -163,6 +164,113 @@ describe('MasterGroupsView', () => {
     })
   })
 
+  // FE-330: the backend names its two system groups in Russian whatever the interface language
+  // is; the screen names them from the catalog by the contract's `kind`.
+  describe('FE-330: system group names come from the catalog, by kind', () => {
+    const SYSTEM_NAMES = {
+      ru: { students: 'Ученики', deleted: 'Удалённые' },
+      uk: { students: 'Учні', deleted: 'Видалені' },
+      en: { students: 'Students', deleted: 'Removed' },
+    } as const
+
+    /** The three rows a master with a blocked student sees; the names are the backend's. */
+    function backendGroups(): GroupListItem[] {
+      return [
+        group('students', { kind: 'students', name: 'Ученики', members_count: 7 }),
+        group('g1', { kind: 'custom', name: 'Утренняя группа', members_count: 3 }),
+        group('deleted', { kind: 'deleted', name: 'Удалённые', members_count: 1 }),
+      ]
+    }
+
+    function rowTitles(): string[] {
+      return rows().map((row) => row.querySelector('.v-list-row__title')?.textContent?.trim() ?? '')
+    }
+
+    afterEach(async () => {
+      await setLocale('ru')
+    })
+
+    it.each(['ru', 'uk', 'en'] as const)(
+      '%s: the two system rows read from the catalog, the custom row keeps the master’s own name',
+      async (lang) => {
+        await setLocale(lang)
+        vi.mocked(groupsApi.getGroups).mockResolvedValue({ items: backendGroups() })
+        mount()
+        await flush()
+
+        expect(rowTitles()).toEqual([
+          SYSTEM_NAMES[lang].students,
+          'Утренняя группа',
+          SYSTEM_NAMES[lang].deleted,
+        ])
+      },
+    )
+
+    it('a system row ignores the name the backend sent (the kind decides, not the text)', async () => {
+      await setLocale('en')
+      vi.mocked(groupsApi.getGroups).mockResolvedValue({
+        items: [group('students', { kind: 'students', name: 'whatever the backend says' })],
+      })
+      mount()
+      await flush()
+
+      expect(rowTitles()).toEqual(['Students'])
+    })
+
+    it('a custom group named like a system group is still shown as the master named it', async () => {
+      await setLocale('uk')
+      vi.mocked(groupsApi.getGroups).mockResolvedValue({
+        items: [group('g1', { kind: 'custom', name: 'Ученики' })],
+      })
+      mount()
+      await flush()
+
+      expect(rowTitles()).toEqual(['Ученики'])
+    })
+
+    it('tapping a system row carries its catalog name to the detail screen', async () => {
+      await setLocale('uk')
+      vi.mocked(groupsApi.getGroups).mockResolvedValue({ items: backendGroups() })
+      mount()
+      await flush()
+
+      rows()[0]?.click()
+      await flush()
+
+      expect(push).toHaveBeenCalledWith({
+        name: 'master-group-detail',
+        params: { id: 'students' },
+        query: { name: 'Учні' },
+      })
+    })
+
+    describe('group-name search matches the name the row shows', () => {
+      async function searchFor(value: string): Promise<void> {
+        const input = host?.querySelector<HTMLInputElement>('input')
+        if (!input) throw new Error('search input not rendered')
+        input.value = value
+        input.dispatchEvent(new Event('input'))
+        await nextTick()
+        vi.advanceTimersByTime(300)
+        await flush()
+      }
+
+      it('finds a system group by its catalog name, not by the backend’s Russian one', async () => {
+        await setLocale('en')
+        vi.useFakeTimers()
+        vi.mocked(groupsApi.getGroups).mockResolvedValue({ items: backendGroups() })
+        mount()
+        await flush()
+
+        await searchFor('stud')
+        expect(rowTitles()).toEqual(['Students'])
+
+        await searchFor('ученик')
+        expect(rowTitles()).toEqual([])
+      })
+    })
+  })
+
   describe('preview cap + expander', () => {
     it('shows only the first 5 and hides the rest behind "+ ещё N групп"', async () => {
       vi.mocked(groupsApi.getGroups).mockResolvedValue({
@@ -304,8 +412,9 @@ describe('MasterGroupsView', () => {
       mount()
       await flush()
       const input = host?.querySelector<HTMLInputElement>('input')
-      input!.value = 'Ст'
-      input!.dispatchEvent(new Event('input'))
+      if (!input) throw new Error('search input not rendered')
+      input.value = 'Ст'
+      input.dispatchEvent(new Event('input'))
       await nextTick()
 
       app?.unmount()
