@@ -521,6 +521,10 @@
       },
       "title": "Мої групи",
       "newAria": "Нова група",
+      "systemNames": {
+        "students": "Учні",
+        "deleted": "Видалені"
+      },
       "membersCount": "Учасників: {n}"
     },
     "masterInbox": {
