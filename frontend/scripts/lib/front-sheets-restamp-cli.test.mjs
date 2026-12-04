@@ -31,8 +31,10 @@ const FILES = {
   'frontend/src/locales/uk/master.json': '{"master":{"title":"x"}}',
   'frontend/src/views/user/InboxView.vue':
     "<script setup>\nimport VHeader from '@/components/layout/VHeader.vue'\n</script>",
+  'frontend/src/views/user/PracticeView.vue':
+    "<script setup>\nimport VHeader from '@/components/layout/VHeader.vue'\n</script>",
   'frontend/e2e/visual/screens.ts':
-    "export const SCREENS = [\n  { name: 'user-home', role: S },\n]\n",
+    "export const SCREENS = [\n  { name: 'user-home', role: S },\n  { name: 'practice-detail', role: S, state: 'booking-window' },\n]\n",
 }
 
 let dir
@@ -149,6 +151,9 @@ beforeAll(() => {
   mergeOnto('uk', 11, { [UK]: '{"master":{"title":"y"}}' })
   optsHead = mergeOnto('opts', 12, header("<i>{{ isOptionEnabled('payments') }}</i>"))
   mergeOnto('optsoff', 13, header('off'), optsHead)
+  // the llm option read through a constant of utils/constants.ts, no call of isOptionEnabled (FE-338)
+  mergeOnto('wrap', 14, header('<i v-if="COMPOSER_VOICE_INPUT">mic</i>'))
+  mergeOnto('wraparea', 15, header('<i v-if="TEXTAREA_VOICE_INPUT">mic</i>'))
   squash = commitOnto('squash', first, 'Header text (#9)', header('9'))
   commitOnto('direct', squash, 'tweak header', header('direct'))
   side = commitOnto('side', first, 'unrelated', { [UK]: '{"master":{"title":"side"}}' })
@@ -335,6 +340,44 @@ test('--restamp: a change that stops reading instance options counts too, the op
   const r = restampAt('optsoff', inv)
   assert.equal(r.stamp.length, 0)
   assert.match(r.resnap[0].notes.join('\n'), /VHeader\.vue reads instance options/)
+})
+
+test('--restamp and --stale: a file that reads the llm option through COMPOSER_VOICE_INPUT is a resnap', () => {
+  stub(14)
+  const r = restampAt('wrap', homeInventory())
+  assert.equal(r.stamp.length, 0)
+  assert.equal(r.resnap[0].kind, 'unproven')
+  assert.match(r.resnap[0].notes.join('\n'), /VHeader\.vue reads instance options/)
+  assert.equal(staleAt('wrap', homeInventory())[0].why.kind, 'unproven')
+})
+
+test('--restamp and --stale: a file that reads the llm option through TEXTAREA_VOICE_INPUT is a resnap', () => {
+  stub(15)
+  const r = restampAt('wraparea', homeInventory())
+  assert.equal(r.stamp.length, 0)
+  assert.match(r.resnap[0].notes.join('\n'), /VHeader\.vue reads instance options/)
+  assert.equal(staleAt('wraparea', homeInventory())[0].why.kind, 'unproven')
+})
+
+test('--restamp: a state sheet is stamped when a row of screens.ts shoots its state, and stays for a resnap when no row does', () => {
+  stub(7)
+  stub(8)
+  const inv = inventoryOf(
+    'states',
+    sheet('sheet:practice-detail:Запис (вікно)', '1:3', 'PracticeView.vue'),
+    sheet('sheet:practice-detail:Інший стан', '1:4', 'PracticeView.vue'),
+  )
+  const r = restamp('--inventory', inv)
+  assert.deepEqual(
+    r.stamp.map((s) => s.id),
+    ['1:3'],
+  )
+  assert.match(r.stamp[0].evidence, /screen practice-detail\)$/)
+  assert.deepEqual(
+    r.resnap.map((s) => s.id),
+    ['1:4'],
+  )
+  assert.match(r.resnap[0].notes.join('\n'), /default state of practice-detail, not "Інший стан"/)
 })
 
 // --- gh that cannot answer is a failure, not "no verdict" --------------------------------------
