@@ -10,7 +10,8 @@
   Approve: when a proposed method is not in the taxonomy (a custom one) the
   approval first asks whether to add it to the catalog for every master or to
   keep it with this master only (FE-89: every unmatched label separately).
-  Reject: asks for a reason in a dialog. After either, the request leaves the
+  Reject: asks for a reason in a dialog; leaving it with a typed reason asks
+  "Discard changes?" first (FE-333). After either, the request leaves the
   list and the moderation badge at once; then the queue, the badge, the
   master and the catalog read again.
 
@@ -98,7 +99,12 @@
     </template>
 
     <!-- Reject reason -->
-    <VModal :open="!!rejectTarget" @close="closeReject">
+    <VModal
+      :open="!!rejectTarget"
+      :dismissible="rejectGuard.dismissible.value"
+      @dismiss-attempt="rejectGuard.ask"
+      @close="closeReject"
+    >
       <div class="methods__dialog">
         <h2 class="methods__dialog-title">
           {{ t('adminScreens.adminMethodRequests.rejectionReason') }}
@@ -112,13 +118,19 @@
           :error="rejectError"
         />
         <div class="methods__dialog-actions">
-          <VButton variant="ghost" @click="closeReject">{{ t('ui.cancel') }}</VButton>
-          <VButton :loading="!!rejectTarget && busyId === rejectTarget.user_id" @click="onReject">
+          <VButton variant="ghost" @click="rejectGuard.leave">{{ t('ui.cancel') }}</VButton>
+          <VButton :loading="rejecting" @click="onReject">
             {{ t('adminScreens.adminMethodRequests.rejectCta') }}
           </VButton>
         </div>
       </div>
     </VModal>
+
+    <DiscardChangesDialog
+      :open="rejectGuard.confirming.value"
+      @discard="rejectGuard.discard"
+      @keep-editing="rejectGuard.keepEditing"
+    />
 
     <!-- A custom method that is not in the catalog -->
     <VConfirmDialog
@@ -149,6 +161,7 @@ import {
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import RequestChip from '@/components/console/requests/RequestChip.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
+import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import { approveMethodChange, rejectMethodChange, type AdminMethodChangeItem } from '@/api/admin'
 import {
   adminMethodRequestsQuery,
@@ -158,6 +171,7 @@ import {
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
+import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
 import { formatRelative, masterDisplayName } from '@/utils/adminHelpers'
 import { methodDisplayLabel, parseMethods } from '@/utils/methodTaxonomy'
@@ -302,6 +316,19 @@ function closeReject(): void {
   rejectTarget.value = null
 }
 
+/** The refusal in the open dialog is on its way to the server. */
+const rejecting = computed(
+  () => rejectTarget.value !== null && busyId.value === rejectTarget.value.user_id,
+)
+
+// A typed reason is unsaved work: leaving asks first (FE-333, after FE-233).
+// While the refusal is being sent the dialog closes as it always did.
+const rejectGuard = useDiscardGuard({
+  dirty: () => rejectReason.value.trim() !== '' && !rejecting.value,
+  onDiscard: closeReject,
+  open: () => rejectTarget.value !== null,
+})
+
 async function onReject(): Promise<void> {
   const target = rejectTarget.value
   if (!target || busyId.value) return
@@ -314,7 +341,9 @@ async function onReject(): Promise<void> {
   try {
     await reject.mutateAsync({ userId: target.user_id, reason: rejectReason.value.trim() })
     toast.success(t('adminScreens.adminMethodRequests.toast.requestRejected'))
-    rejectTarget.value = null
+    // Close the window only if it is still this request's: Escape may have closed it while
+    // the refusal ran, and the window open now can be another card's, with its reason typed.
+    if (rejectTarget.value?.user_id === target.user_id) rejectTarget.value = null
   } catch (e) {
     toast.error(extractApiError(e, t('adminScreens.adminMethodRequests.toast.rejectFailed')))
   } finally {
