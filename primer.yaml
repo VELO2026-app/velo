@@ -183,9 +183,17 @@ provides:
 
 packages:
   skin:
-    # The generation the frontend reads (frontend/scripts/lib/skin-package.mjs,
-    # SKIN_CONTRACT_MAJOR); tests/test_primer_env.py holds them equal.
-    contract: ">=2,<3"
+    # What the frontend builds (frontend/scripts/lib/skin-package.mjs): its
+    # generation, SKIN_CONTRACT_MAJOR, up to its own minor, SKIN_CONTRACT --
+    # any older minor of the generation builds (each newer field and token
+    # needs a newer minor, so an older package carries none of them), a
+    # newer one would not (its fields and tokens are unknown to this
+    # frontend). The machine refuses a package outside the range before the
+    # build (fetch_packages, package_contract) -- BE-286: ">=2,<3" let
+    # goodo-brand v0.7.0 (2.6) reach a velo v1.0.0 that built 2.4, and the
+    # build on the box refused it. The upper bound moves with SKIN_CONTRACT;
+    # tests/test_primer_env.py holds the two equal.
+    contract: ">=2,<2.7"
     apply: build
     # A passport with no skin builds the frontend as this repository has it,
     # the neutral core with no brand (FE-230, FE-231: the name "App", grey
