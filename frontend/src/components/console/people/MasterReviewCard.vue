@@ -12,6 +12,10 @@
   keeping it for this master only, and dismissing the dialog all still verify
   -- the dialog never blocks, and a dismiss falls to "this master only".
 
+  The refusal dialog guards a typed reason (FE-333): leaving it with text in
+  the field asks "Discard changes?" first; an empty field, or a refusal on its
+  way, behaves as before.
+
   After a verdict the card emits `decided`; the screen leaves for the list,
   which the verdict has invalidated.
 -->
@@ -32,7 +36,12 @@
       }}</VButton>
     </div>
 
-    <VModal :open="showReject" @close="closeReject">
+    <VModal
+      :open="showReject"
+      :dismissible="rejectGuard.dismissible.value"
+      @dismiss-attempt="rejectGuard.ask"
+      @close="closeReject"
+    >
       <div class="review-card__dialog" data-testid="master-reject-dialog">
         <h2 class="review-card__dialog-title">
           {{ t('adminScreens.adminMasterReview.rejectionReason') }}
@@ -44,7 +53,7 @@
           :error="rejectError"
         />
         <div class="review-card__actions">
-          <VButton variant="ghost" :disabled="rejecting" @click="closeReject">{{
+          <VButton variant="ghost" :disabled="rejecting" @click="rejectGuard.leave">{{
             t('ui.cancel')
           }}</VButton>
           <VButton variant="danger" :loading="rejecting" @click="onReject">{{
@@ -53,6 +62,12 @@
         </div>
       </div>
     </VModal>
+
+    <DiscardChangesDialog
+      :open="rejectGuard.confirming.value"
+      @discard="rejectGuard.discard"
+      @keep-editing="rejectGuard.keepEditing"
+    />
 
     <VConfirmDialog
       :open="showPromote"
@@ -71,10 +86,12 @@ import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { VButton, VCheckbox, VConfirmDialog, VModal, VTextarea } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import { rejectMaster, verifyMaster } from '@/api/admin'
 import type { AdminMasterDetail } from '@/api/admin'
 import { useAdminMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
+import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
 import { parseMethods } from '@/utils/methodTaxonomy'
 
@@ -121,6 +138,14 @@ function closeReject(): void {
   if (rejecting.value) return
   showReject.value = false
 }
+
+// A typed reason is unsaved work: leaving asks first (FE-333, after FE-233).
+// While the refusal is being sent the dialog behaves as it always did.
+const rejectGuard = useDiscardGuard({
+  dirty: () => rejectReason.value.trim() !== '' && !rejecting.value,
+  onDiscard: closeReject,
+  open: () => showReject.value,
+})
 
 async function onReject(): Promise<void> {
   if (busy.value) return
