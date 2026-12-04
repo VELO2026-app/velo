@@ -46,15 +46,17 @@ export const WITHDRAWAL_FEE_EUROS = 2
 // ---------------------------------------------------------------------------
 
 /**
- * Whether the transcription service behind the mics is connected (FE-326). FALSE
- * (PM, 2026-12-03): the service is not connected, a tap on a mic ends in "The
- * transcription service is unavailable", so no mic is drawn anywhere until it is.
- * The instance's `llm` option cannot say this: it also switches the support
- * translation (backend: voice transcription and the translation retry share it),
- * so it cannot be turned off for the mics alone.
- * TRUE hands the decision back to `llm` (voiceInputAvailable); nothing else changes.
+ * Whether the transcription service behind the mics is connected (FE-326, FE-342).
+ * TRUE (owner, 2026-12-04): the service is connected, a tap on a mic transcribes, so
+ * the mics are back and the instance's `llm` option decides again
+ * (voiceInputAvailable). It was FALSE from 2026-12-03 (FE-326): a tap on a mic ended
+ * in "The transcription service is unavailable", so no mic was drawn anywhere.
+ * `llm` alone cannot stand in for this flag: on the backend it also switches the
+ * support translation (voice transcription and the translation retry share it), so
+ * it cannot be turned off for the mics alone. If the service goes away again, FALSE
+ * hides every mic in one place; nothing else changes.
  */
-export const VOICE_TRANSCRIPTION_CONNECTED: boolean = false
+export const VOICE_TRANSCRIPTION_CONNECTED: boolean = true
 
 /**
  * The one condition of every voice mic: the transcription service is connected AND
@@ -62,7 +64,7 @@ export const VOICE_TRANSCRIPTION_CONNECTED: boolean = false
  *
  * @param llmOn - the instance's `llm` option (isOptionEnabled('llm'))
  * @param connected - whether the transcription service is connected; the build's
- *  VOICE_TRANSCRIPTION_CONNECTED unless a test passes its own
+ *  VOICE_TRANSCRIPTION_CONNECTED (true since FE-342) unless a test passes its own
  * @returns true when the mics may be drawn
  */
 export function voiceInputAvailable(

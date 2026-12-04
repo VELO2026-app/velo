@@ -41,9 +41,10 @@ import { ApiResponseError } from '@/api/client'
 
 vi.mock('@/api/diary')
 
-// FE-326: the voice flag of the "Thoughts" field. The real one ships OFF (no transcription
-// service yet); the second test turns it on to prove the field still honours it.
-const voiceGate = vi.hoisted(() => ({ on: false }))
+// The voice flag of the "Thoughts" field (TEXTAREA_VOICE_INPUT: the service is connected AND the
+// instance turns `llm` on, FE-326/FE-342), mocked through this state. It defaults to on, as the
+// build ships; one test turns it off to prove the field honours it.
+const voiceGate = vi.hoisted(() => ({ on: true }))
 vi.mock('@/utils/constants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/constants')>()
   return {
@@ -305,7 +306,7 @@ beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
 
-  voiceGate.on = false
+  voiceGate.on = true
   authState.user = { timezone: 'America/New_York' }
   vi.mocked(diaryApi.createExternalActivity).mockReset().mockResolvedValue({
     id: 'ea_1',
@@ -370,14 +371,14 @@ describe('ExternalActivityCreateView', () => {
     })
 
     it('the Thoughts field has no mic while the voice flag is off (FE-326)', () => {
+      voiceGate.on = false
       mount()
 
       expect(thoughtTextarea()).not.toBeNull()
       expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
     })
 
-    it('the Thoughts field draws the mic when the voice flag is on', () => {
-      voiceGate.on = true
+    it('the Thoughts field draws the mic when the voice flag is on (FE-342)', () => {
       mount()
 
       expect(host?.querySelector('[data-testid="voice-mic"]')).not.toBeNull()
