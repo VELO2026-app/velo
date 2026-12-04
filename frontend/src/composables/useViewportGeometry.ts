@@ -53,8 +53,9 @@ import { resetKeyboardViewportState } from '@/utils/keyboardViewportState'
  * while the keyboard is open -- compensating the iOS visual-viewport pan that
  * scrollTo(0,0) no longer undoes on current WKWebView (WebKit 311821: the pan
  * leaves scrollY === 0, so keepRootUnpanned is a no-op exactly where it was
- * needed). A scale guard (isKeyboardOpenFrom) keeps pinch/auto-zoom out of
- * the keyboard decision, and a double-rAF re-read heals WebKit 237851's
+ * needed). The keyboard decision reads heights in screen px (height x scale,
+ * FE-339), so a pinch or auto-zoom is not mistaken for a keyboard and a
+ * keyboard on a zoomed page is still seen, and a double-rAF re-read heals WebKit 237851's
  * "offsetTop arrives as 0 first". Every VV-PAN addition is marked -- the
  * unit reverts by deleting the marked blocks here plus the [VV-PAN] block in
  * global.css; nothing else reads --velo-vv-offset.
@@ -145,14 +146,17 @@ export function restBaselineDelta(restHeight: number, currentHeight: number): nu
  * for unit tests -- the delta logic itself is unchanged from the retired
  * utils/keyboardDetection.ts.
  *
- * [VV-PAN 2026-09-07]: a zoomed viewport is the reason `scale` exists.
+ * FE-339: `visualHeight` is the visual viewport's own height, in css px OF THE
+ * ZOOMED PAGE, so a zoomed viewport shrinks it by the zoom factor exactly as
+ * the keyboard shrinks it by its own height. The two are told apart in screen
+ * px: `visualHeight * scale` is what the screen really shows, and only the
+ * keyboard takes it below the layout height. The detector used to answer
+ * "no keyboard" for any scale off 1 instead (the [VV-PAN] guard), so on a
+ * zoomed page (iOS auto-zoom on focus, a pinch, a double tap) the keyboard
+ * was never seen: `html.is-keyboard-open` stayed off, the app column kept
+ * its full height, and the composer sat under the keyboard.
  *
- * @param scale - Optional, default 1. A zoomed visual viewport shrinks
- *   vv.height exactly like a keyboard does (iOS auto-zoom on focus of a
- *   `<16px` input, or a plain pinch), so a height-only detector asserts
- *   "keyboard" over a zoom -- and a zoomed pan/resize then drives the
- *   keyboard-cap CSS. While the scale is off 1 by more than 1%, no keyboard
- *   assertion is made at all.
+ * @param scale - Optional, default 1: the visual viewport's pinch zoom.
  */
 export function isKeyboardOpenFrom(
   nativeDelta: number | null,
@@ -161,8 +165,7 @@ export function isKeyboardOpenFrom(
   threshold: number,
   scale = 1,
 ): boolean {
-  if (Math.abs(scale - 1) > 0.01) return false
-  const delta = nativeDelta ?? layoutHeight - visualHeight
+  const delta = nativeDelta ?? layoutHeight - visualHeight * scale
   return delta > threshold
 }
 
@@ -194,7 +197,7 @@ function publish(vv: VisualViewport): void {
   _visibleHeight.value = vv.height
   _offsetTop.value = vv.offsetTop
   // [VV-PAN] Defensive: the unit-test mocks (and any engine exposing a vv
-  // object without scale) must read as 1, never NaN the guard below.
+  // object without scale) must read as 1, never NaN the screen-px math below.
   const scale = typeof vv.scale === 'number' ? vv.scale : 1
 
   // PROMPT №663: restBaselineDelta first -- computed against the baseline AS
@@ -203,8 +206,13 @@ function publish(vv: VisualViewport): void {
   // of judging itself against itself. nativeKeyboardDelta() stays as a
   // diagnostic cross-check (the debug panel still shows it) but is no longer
   // the decision input -- see restBaselineDelta's own docstring for why.
-  const baselineDelta = restBaselineDelta(_restHeight.value, vv.height)
-  updateRestHeight(vv.height)
+  //
+  // FE-339: the baseline lives in SCREEN px (`vv.height * scale`), so a zoom
+  // moves neither the baseline nor the delta; only the keyboard does. At
+  // scale 1 every number below is the one it was before.
+  const visibleScreen = vv.height * scale
+  const baselineDelta = restBaselineDelta(_restHeight.value, visibleScreen)
+  updateRestHeight(visibleScreen)
 
   const nativeDelta = nativeKeyboardDelta()
   const decidingDelta = baselineDelta ?? nativeDelta
@@ -228,7 +236,8 @@ function publish(vv: VisualViewport): void {
   // very first reading already being keyboard-open -- no rest baseline to
   // reason with) and while closed (no consumer then).
   const rawOffset = vv.offsetTop
-  const panBound = Math.max(0, _restHeight.value - vv.height)
+  // FE-339: the pan is in css px of the (possibly zoomed) page, the baseline in screen px.
+  const panBound = Math.max(0, _restHeight.value / scale - vv.height)
   const offset = _keyboardOpen.value && panBound > 0 ? Math.min(rawOffset, panBound) : rawOffset
   _offsetTop.value = offset
 
