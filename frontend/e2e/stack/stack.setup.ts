@@ -98,6 +98,8 @@ setup('sessions and route parameters', async () => {
   }
   p.practiceUpcomingId = practice('Tomorrow yoga')
   p.practicePastId = practice('Past breathwork')
+  // A paid practice nobody has booked (Visual shoots its booking window, FE-338).
+  p.practicePaidId = practice('Paid meditation')
   const fullId = practice('Full free yoga')
 
   const schools = (

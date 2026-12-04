@@ -66,6 +66,7 @@ import {
   explainChanges,
   restampPlan,
   stampScript,
+  readsInstanceOptions,
   visualScreens,
   visualVerdict,
 } from './lib/front-sheets-restamp.mjs'
@@ -239,16 +240,15 @@ function verdictsOf(repo) {
 }
 
 /**
- * Whether a file reads the instance options (`isOptionEnabled`, platform/instance.ts) in a change or
- * before it; cached. Visual shoots every option on, a sheet shows the options of its instance.
+ * Whether a file reads the instance options (`isOptionEnabled`, platform/instance.ts, or a constant
+ * that wraps it, OPTION_WRAPPERS) in a change or before it; cached. Visual shoots every option on, a sheet shows the options of its instance.
  */
 function optionReadersOf(repo) {
   const cache = new Map()
   return (sha, file) => {
     const key = `${sha}:${file}`
     if (!cache.has(key)) {
-      const reads = (rev) =>
-        /\bisOptionEnabled\s*\(/.test(tryGit(repo, ['show', `${rev}:${file}`]) ?? '')
+      const reads = (rev) => readsInstanceOptions(tryGit(repo, ['show', `${rev}:${file}`]) ?? '')
       cache.set(key, reads(sha) || reads(`${sha}^1`))
     }
     return cache.get(key)

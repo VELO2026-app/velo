@@ -1,22 +1,24 @@
 {
   "recordedAt": "2026-11-19T04:46:39.613Z",
   "roles": {
-    "admin": "2026-11-25T06:09:04.789Z"
+    "admin": "2026-11-25T06:09:04.789Z",
+    "student": "2026-12-04T12:44:12.600Z",
+    "master": "2026-12-04T12:44:12.600Z"
   },
   "paths": {
     "user-dashboard": "/user/dashboard",
     "user-calendar": "/user/calendar",
-    "practice-detail": "/user/practices/0704fec1-0bc8-4208-bbaa-9913aea0a411",
+    "practice-detail": "/user/practices/e4742413-244f-4ae6-b0d7-94a88a6db588",
     "user-bookings": "/user/bookings",
     "user-diary": "/user/diary",
     "user-profile": "/user/profile",
-    "user-school": "/user/schools/af6aa3f5-f35f-4f2b-a042-94fe1d0218e1",
+    "user-school": "/user/schools/36348f22-8072-4eae-9e75-d4b8f6c6f00e",
     "user-topup": "/user/topup",
     "not-found": "/404",
     "master-dashboard": "/master/dashboard",
     "master-practices": "/master/practices",
     "master-practice-new": "/master/practices/new",
-    "master-practice-detail": "/master/practices/9e11bb2e-6a13-42f1-983a-e464232e3695/detail",
+    "master-practice-detail": "/master/practices/c472a540-4d58-4e0d-917a-65c784cea34a/detail",
     "master-analytics": "/master/analytics",
     "master-students": "/master/students",
     "master-profile": "/master/profile",
@@ -34,6 +36,13 @@
     "console-analytics": "/admin/analytics",
     "console-mail": "/admin/mail",
     "console-settings": "/admin/settings",
-    "section-unavailable": "/unavailable"
+    "section-unavailable": "/unavailable",
+    "user-master-public": "/user/masters/f231ea06-b5b9-488e-b3ee-77b7f9462c8c",
+    "user-messages": "/user/profile/messages",
+    "user-inbox": "/user/notifications",
+    "user-checkin": "/user/checkin/e4742413-244f-4ae6-b0d7-94a88a6db588",
+    "master-messages": "/master/messages",
+    "practice-detail--booking-window": "/user/practices/f765f645-6661-437c-834b-27fd3fb7df6e",
+    "master-dashboard--master-onboarding": "/master/dashboard"
   }
 }

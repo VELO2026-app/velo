@@ -5,10 +5,14 @@
 // =============================================================================
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import {
+  OPTION_WRAPPERS,
+  VISUAL_STATES,
   explainChanges,
   notShot,
+  readsInstanceOptions,
   restampPlan,
   sheetRoute,
   skinOfPage,
@@ -167,12 +171,71 @@ test('sheetRoute and skinOfPage: the route and state of a key, the skin of a pag
   assert.equal(skinOfPage('Next · Приложение'), null)
 })
 
-test('notShot: only the default state of a screen Visual shoots is covered', () => {
+/** screens.ts with the two state rows (FE-338): a state row shoots its state, not the default look. */
+const STATE_ROWS_TS = `
+export const SCREENS: VisualScreen[] = [
+  { name: 'practice-detail', role: S, state: 'booking-window' },
+  { name: 'master-dashboard', role: M },
+  { name: 'master-dashboard', role: M, state: 'master-onboarding' },
+  { name: 'practice-detail', role: S, state: 'booking-window', instance: 'goodo' },
+]
+`
+const STATES_SHOT = visualScreens(STATE_ROWS_TS)
+
+test('visualScreens: a state row is <route>:<state> and does not shoot the default look of its route', () => {
+  assert.deepEqual([...STATES_SHOT].sort(), [
+    'master-dashboard',
+    'master-dashboard:master-onboarding',
+    'practice-detail:booking-window',
+  ])
+  assert.equal(STATES_SHOT.has('practice-detail'), false)
+})
+
+test('notShot: a state sheet is covered by the row of its state, on the Gold and on the Goodo label', () => {
+  assert.equal(notShot({ key: 'sheet:practice-detail:запись (окно)' }, STATES_SHOT), null)
+  assert.equal(notShot({ key: 'sheet:practice-detail:Запис (вікно)' }, STATES_SHOT), null)
+  assert.equal(notShot({ key: 'sheet:master-dashboard:онбординг' }, STATES_SHOT), null)
+})
+
+test('notShot: a state sheet is not covered without its row, by the row of the default look, or without a mapping', () => {
+  // the row of the state is missing: the screen alone says nothing about the window
+  assert.match(
+    String(notShot({ key: 'sheet:practice-detail:Запис (вікно)' }, new Set(['practice-detail']))),
+    /does not shoot "Запис \(вікно\)" of practice-detail/,
+  )
+  // the state of another route's row does not count
+  assert.match(
+    String(
+      notShot(
+        { key: 'sheet:master-dashboard:онбординг' },
+        new Set(['practice-detail:booking-window']),
+      ),
+    ),
+    /does not shoot "онбординг" of master-dashboard/,
+  )
+  // a state no row maps (VISUAL_STATES)
+  assert.match(
+    String(notShot({ key: 'sheet:practice-detail:Інший стан' }, STATES_SHOT)),
+    /default state of practice-detail, not "Інший стан"/,
+  )
+})
+
+test('VISUAL_STATES and the real screens.ts agree: every mapped state has its row, every state row is mapped', () => {
+  const real = visualScreens(readFileSync('e2e/visual/screens.ts', 'utf8'))
+  const mapped = Object.entries(VISUAL_STATES).flatMap(([route, states]) =>
+    [...new Set(Object.values(states))].map((id) => `${route}:${id}`),
+  )
+  for (const entry of mapped) assert.ok(real.has(entry), `screens.ts has no row for ${entry}`)
+  const rows = [...real].filter((name) => name.includes(':'))
+  assert.deepEqual(rows.sort(), mapped.sort())
+})
+
+test('notShot: a screen Visual shoots is covered in its default state, a state no row names is not', () => {
   assert.equal(notShot({ key: 'sheet:user-home' }, SHOT), null)
   assert.match(String(notShot({ key: 'sheet:user-inbox' }, SHOT)), /does not shoot user-inbox/)
   assert.match(
     String(notShot({ key: 'sheet:practice-detail:Запис (вікно)' }, SHOT)),
-    /default state/,
+    /does not shoot "Запис \(вікно\)" of practice-detail/,
   )
   assert.match(String(notShot({ key: 'component:Actions' }, SHOT)), /not a screen/)
 })
@@ -193,6 +256,7 @@ const change = (prNumber, sha = 'a'.repeat(40), files = ['x']) => ({
 const explain = (sheet, touching, verdictOf, screens = screensAt, reads = noReader) =>
   explainChanges(sheet, touching, verdictOf, screens, reads)
 const homeSheet = { page: GOODO, key: 'sheet:user-home' }
+const windowSheet = { page: GOODO, key: 'sheet:practice-detail:Запис (вікно)' }
 
 test('explainChanges: every change in a PR with a clean verdict that covers the sheet is files-only', () => {
   const r = explain(
@@ -618,4 +682,44 @@ test('stampScript: the lock is released when the write stops', async () => {
   const { out, calls } = await runScript(planned(), {}, { writeThrows: true })
   assert.match(out.error, /СТРАНИЦА ЗАНЯТА/)
   assert.equal(calls.release, 1)
+})
+
+// --- states shot by Visual (FE-338) ------------------------------------------------------
+test('explainChanges: a state sheet is files-only when a clean verdict covers its state, unproven when no row shoots it', () => {
+  const verdictOf = verdicts({ 1: clean(1) })
+  const shot = explain(windowSheet, [change(1)], verdictOf, () => STATES_SHOT)
+  assert.equal(shot.kind, 'files-only')
+  const unshot = explain(windowSheet, [change(1)], verdictOf, () => new Set(['practice-detail']))
+  assert.equal(unshot.kind, 'unproven')
+  assert.match(unshot.notes.join('\n'), /does not shoot "Запис \(вікно\)" of practice-detail/)
+})
+
+// --- files that read the instance options (rule 8) -----------------------------------------
+test('readsInstanceOptions: a call of isOptionEnabled reads the options', () => {
+  assert.equal(readsInstanceOptions("const on = isOptionEnabled('payments')"), true)
+  assert.equal(readsInstanceOptions('v-if="isOptionEnabled (\'zoom\')"'), true)
+  assert.equal(readsInstanceOptions('const title = t("master.title")'), false)
+  assert.equal(readsInstanceOptions(''), false)
+  assert.equal(readsInstanceOptions(null), false)
+})
+
+for (const wrapper of ['COMPOSER_VOICE_INPUT', 'TEXTAREA_VOICE_INPUT']) {
+  test(`readsInstanceOptions: the wrapper ${wrapper} of the llm option reads the options without calling isOptionEnabled`, () => {
+    assert.equal(readsInstanceOptions(`<VoiceTextarea v-if="${wrapper}" />`), true)
+    assert.equal(readsInstanceOptions(`import { ${wrapper} } from '@/utils/constants'`), true)
+    // a longer name is another constant
+    assert.equal(readsInstanceOptions(`const x = ${wrapper}_OTHER`), false)
+  })
+}
+
+test('OPTION_WRAPPERS is every exported constant of utils/constants.ts that is built from isOptionEnabled', () => {
+  const source = readFileSync('src/utils/constants.ts', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '')
+  const wrapped = source
+    .split(/^export /m)
+    .slice(1)
+    .filter((declaration) => /\bisOptionEnabled\s*\(/.test(declaration))
+    .map((declaration) => /^(?:const|let|function)\s+(\w+)/.exec(declaration)?.[1])
+  assert.deepEqual([...OPTION_WRAPPERS].sort(), wrapped.sort())
 })
