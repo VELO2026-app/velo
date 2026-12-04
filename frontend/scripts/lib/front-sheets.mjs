@@ -478,6 +478,20 @@ const depends = (d, path, repo) =>
   (isTextFile(path) && dependsOnText(d, path, repo))
 
 /**
+ * The dependency test of ONE sheet, built once: `(files) => the visual files among them that the
+ * sheet shows` (sorted). The same rule as `affectedSheets` and `staleSheets`, for callers that ask
+ * it many times for one sheet (the restamp walks every change since a capture; FE-336).
+ */
+export function dependencyFilter(sheet, repo, graph = createGraph(repo)) {
+  const d = sheetDeps(sheet, repo, graph)
+  return (files) =>
+    [...new Set(files)]
+      .filter(isVisualChange)
+      .filter((f) => depends(d, f, repo))
+      .sort()
+}
+
+/**
  * Sheets to resnap for a list of changed files.
  * @returns {{ sheets: {key,id,page,name,reasons: string[]}[], tokens: boolean, texts: boolean,
  *             screensWithoutSheet: string[], notes: string[] }}
