@@ -23,7 +23,7 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import MethodRequestsPanel from '@/components/console/requests/MethodRequestsPanel.vue'
 import * as adminApi from '@/api/admin'
-import type { AdminMethodChangeItem } from '@/api/admin'
+import type { AdminMethodChangeItem, MethodChangeActionResponse } from '@/api/admin'
 
 vi.mock('@/api/admin')
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
@@ -122,6 +122,32 @@ function type(text: string): void {
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+/**
+ * The refusal window itself: the newest window that holds the reason field. A closed
+ * window may still sit in the DOM (see dialog()), so a lookup by `textarea` alone can
+ * meet a stale one.
+ */
+function rejectWindow(): HTMLElement {
+  const found = Array.from(document.body.querySelectorAll<HTMLElement>('[role="dialog"]'))
+    .filter((el) => el.querySelector('textarea'))
+    .pop()
+  if (!found) throw new Error('no refusal window')
+  return found
+}
+function windowField(): HTMLTextAreaElement {
+  const field = rejectWindow().querySelector('textarea')
+  if (!field) throw new Error('no reason field')
+  return field
+}
+function typeInWindow(text: string): void {
+  const field = windowField()
+  field.value = text
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+}
+function windowReason(): string {
+  return windowField().value
+}
+
 /** Open the refusal window of the `index`-th card. */
 async function openReject(index = 0): Promise<void> {
   button('Отклонить с причиной', card(index)).click()
@@ -137,8 +163,6 @@ function deferred<T>() {
   })
   return { promise, resolve, reject }
 }
-
-type Verdict = Awaited<ReturnType<typeof adminApi.rejectMethodChange>>
 
 beforeEach(() => {
   toastError.mockReset()
@@ -217,7 +241,7 @@ describe('MethodRequestsPanel: leaving the refusal window (FE-333)', () => {
   })
 
   it('a refusal in flight closes the window on Escape as it always did, and asks nothing', async () => {
-    const inFlight = deferred<Verdict>()
+    const inFlight = deferred<MethodChangeActionResponse>()
     vi.mocked(adminApi.rejectMethodChange).mockImplementation(() => inFlight.promise)
     await mount()
     await openReject(1)
@@ -232,12 +256,12 @@ describe('MethodRequestsPanel: leaving the refusal window (FE-333)', () => {
     expect(asking()).toBe(false)
     expect(isDialogOpen()).toBe(false)
 
-    inFlight.resolve({ status: 'ok' } as unknown as Verdict)
+    inFlight.resolve({ user_id: 'm_boris', status: 'rejected' })
     await flush()
   })
 
   it('another card approving in flight does not unguard the typed reason', async () => {
-    const approving = deferred<Awaited<ReturnType<typeof adminApi.approveMethodChange>>>()
+    const approving = deferred<MethodChangeActionResponse>()
     vi.mocked(adminApi.approveMethodChange).mockImplementation(() => approving.promise)
     await mount()
     button('Одобрить', card(0)).click()
@@ -253,9 +277,56 @@ describe('MethodRequestsPanel: leaving the refusal window (FE-333)', () => {
     expect(asking()).toBe(true)
     expect(isDialogOpen()).toBe(true)
 
-    approving.resolve({ status: 'ok' } as unknown as Awaited<
-      ReturnType<typeof adminApi.approveMethodChange>
-    >)
+    approving.resolve({ user_id: 'm_anna', status: 'approved' })
     await flush()
+  })
+
+  it("a refusal that finishes after its window was closed leaves another card's open window and its reason", async () => {
+    const inFlight = deferred<MethodChangeActionResponse>()
+    vi.mocked(adminApi.rejectMethodChange).mockImplementation(() => inFlight.promise)
+    await mount()
+    await openReject(0)
+    typeInWindow('Нет сертификата Анны')
+    await flush()
+    button('Отклонить заявку', dialog()).click()
+    await flush()
+    // Escape closes Anna's window while her refusal runs; her buttons are off, Boris's are not.
+    pressEscape()
+    await flush()
+    expect(isDialogOpen()).toBe(false)
+    await openReject(1)
+    typeInWindow('Нет сертификата Бориса')
+    await flush()
+
+    inFlight.resolve({ user_id: 'm_anna', status: 'rejected' })
+    await flush()
+
+    // Anna's refusal went through and closed nothing of Boris's.
+    expect(toastSuccess).toHaveBeenCalledWith('Заявка отклонена')
+    expect(isDialogOpen()).toBe(true)
+    expect(windowReason()).toBe('Нет сертификата Бориса')
+  })
+
+  it('a question open when its window closes goes away with it', async () => {
+    const inFlight = deferred<MethodChangeActionResponse>()
+    vi.mocked(adminApi.rejectMethodChange).mockImplementation(() => inFlight.promise)
+    await mount()
+    await openReject(1)
+    typeInWindow('Нет сертификата')
+    await flush()
+    pressEscape()
+    await flush()
+    expect(asking()).toBe(true)
+
+    // Not a path a person walks: the send button is behind the question. A click on
+    // it stands in for any way the window ends while the question is open (the guard's
+    // `open` contract: a window closed by its parent takes the question along).
+    button('Отклонить заявку', rejectWindow()).click()
+    await flush()
+    expect(adminApi.rejectMethodChange).toHaveBeenCalledWith('m_boris', 'Нет сертификата')
+    inFlight.resolve({ user_id: 'm_boris', status: 'rejected' })
+    await flush()
+
+    expect(isDialogOpen()).toBe(false)
   })
 })

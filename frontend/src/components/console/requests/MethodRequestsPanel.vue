@@ -341,7 +341,9 @@ async function onReject(): Promise<void> {
   try {
     await reject.mutateAsync({ userId: target.user_id, reason: rejectReason.value.trim() })
     toast.success(t('adminScreens.adminMethodRequests.toast.requestRejected'))
-    rejectTarget.value = null
+    // Close the window only if it is still this request's: Escape may have closed it while
+    // the refusal ran, and the window open now can be another card's, with its reason typed.
+    if (rejectTarget.value?.user_id === target.user_id) rejectTarget.value = null
   } catch (e) {
     toast.error(extractApiError(e, t('adminScreens.adminMethodRequests.toast.rejectFailed')))
   } finally {
