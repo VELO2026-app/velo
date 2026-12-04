@@ -1657,11 +1657,16 @@ describe('MasterDashboardView', () => {
 
       const primary = (): HTMLButtonElement | null =>
         onboardingOverlay()?.querySelector<HTMLButtonElement>('.master-onboarding__button') ?? null
-      expect(primary()?.textContent?.trim()).toBe('Далее')
-      primary()?.click()
-      await flush()
-      primary()?.click()
-      await flush()
+      // FE-300: no «Next» button; the slides turn by the dots (Arrow keys here).
+      expect(primary()).toBeNull()
+      for (let i = 0; i < 2; i++) {
+        onboardingOverlay()
+          ?.querySelector<HTMLElement>('[role="slider"]')
+          ?.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+          )
+        await flush()
+      }
       expect(primary()?.textContent?.trim()).toBe('Войти в кабинет')
 
       primary()?.click()
