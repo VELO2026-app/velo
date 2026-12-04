@@ -75,8 +75,9 @@ vi.mock('@/platform', () => ({
   },
 }))
 
-// FE-326: the real flag ships OFF (the transcription service is not connected), so no mic is
-// drawn. This file is about the mic itself: a test turns the flag on through this state.
+// The field's voice flag (TEXTAREA_VOICE_INPUT: the service is connected AND the instance turns
+// `llm` on, FE-326/FE-342) is mocked through this state: the file is about the mic itself, so it
+// defaults to on, and one test turns the flag off to prove the field honours it.
 const gate = vi.hoisted(() => ({ voice: true }))
 vi.mock('@/utils/constants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/constants')>()
@@ -246,7 +247,7 @@ afterEach(() => {
 })
 
 describe('EntryView -- voice dictation on the entry body', () => {
-  it('the flag off (FE-326: no transcription service yet): no disc even in edit mode', async () => {
+  it('the flag off (FE-326: no llm on the instance, or no service): no disc even in edit mode', async () => {
     gate.voice = false
     await mount()
     await startEditing()
