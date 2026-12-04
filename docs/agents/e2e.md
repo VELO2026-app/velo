@@ -65,6 +65,8 @@ pnpm -C frontend build && pnpm -C frontend e2e:sweep
 
 WebKit: `pnpm -C frontend exec playwright test --project=sweep-webkit`.
 
+Спека `e2e/zoom-lock.spec.ts` (FE-343) идёт в `smoke` на Chromium (Pixel 7) и по требованию на WebKit с профилем iPhone 15: `pnpm -C frontend exec playwright test --project=smoke-webkit` (нужна сборка, как для `smoke`; CI ставит только Chromium).
+
 ## Как читать отчёт
 
 В конце прогона — по строке на упавший тест:
@@ -213,3 +215,21 @@ A11Y_SKIN=gold A11Y_SKIN_DIR=<каталог>/velo-brand/skin VISUAL_DIST=dist-g
 ```
 
 Спека сверяет **каждый** цветовой токен пакета (hex и rgba) с тем, что рисует страница: сборка не того скина (или устаревшая) падает с `the build is not the <skin> package`, а не проходит за чужой скин. Без `A11Y_SKIN` проект падает одним тестом, а не пропускается.
+
+### Масштаб жестами выключен (решение владельца 04.12.2026, FE-343)
+
+Интерфейс не приближается и не отдаляется жестами: ни щипком, ни двойным касанием. Повод: на iPhone страница сидела в масштабе ≈1,14, пилюля композера была обрезана, клавиатура закрывала поле (FE-339); причину зума не нашли, и закрыли сам класс проблем. Из-за этого правило axe `meta-viewport` (WCAG 1.4.4) краснит тег `viewport`: `user-scalable=no` отключает масштаб. Правило **не выключено**: исключение узкое и записано.
+
+Что устроено (слои, потому что iOS игнорирует `user-scalable=no` с iOS 10):
+
+- `frontend/index.html`: `maximum-scale=1.0, user-scalable=no`. Chromium и Android WebView слушаются.
+- `frontend/src/styles/global.css`: `touch-action: manipulation` на `<html>`. Двойное касание не приближает, второе касание быстрой пары всё равно даёт `click`. Потомок со своим `touch-action` (`none` у `MoodSlider`, `pan-y` у `WeekStrip`) пересекается с корнем и остаётся при своём.
+- `frontend/src/platform/zoom-lock.ts` (ставится из `main.ts`, с первого кадра): `preventDefault` на `gesturestart` / `gesturechange` / `gestureend` и на `touchmove` с двумя и более касаниями (слушатель не пассивный). Касание одним пальцем не трогается: прокрутка, свайп шитов, выделение, долгое нажатие и ввод работают как раньше. Событие, которое браузер уже не даёт отменить (`cancelable: false` в середине прокрутки), не трогается.
+- Только на устройстве с сенсорным экраном (`maxTouchPoints > 0` или `ontouchstart` в окне). На Mac без касаний `gesture*` приходит от щипка по трекпаду, а веб-консоль (FE-262) — экран компьютера, где этот щипок служит экранной лупой пользователя; его не гасим. Колёсико с Ctrl и браузерный масштаб (Cmd/Ctrl +/−) не затронуты нигде.
+- Поля ввода остаются 16 px (FE-324): iOS не приближает страницу на фокусе.
+
+Исключение axe: строка с `rule: 'meta-viewport'` в начале `frontend/e2e/a11y/allowlist.ts`, `task: 'FE-343'`. Держится на элементе `meta[name="viewport"]` (на каждом экране sweep: тег один, из `index.html`); любая другая находка того же правила или другое правило на этом теге остаются нарушением. Как у любой строки allowlist, отчёт показывает, сколько находок она покрыла (по задаче), а прогон с `A11Y_STRICT=1` падает, если строка не покрыла ничего: вернули масштаб — строку надо убрать в том же PR. Это решение, а не долг: задача в строке — задача решения, чинить тут нечего.
+
+Как вернуть масштаб (если владелец передумает): вернуть `maximum-scale`/`user-scalable` в `index.html`, убрать `touch-action` из корня `global.css`, убрать вызов `installHostZoomLock()` из `main.ts` и `platform/zoom-lock.ts`, убрать строку из allowlist; обновить закреплённые значения тега в `src/pwa/manifest.test.ts` и `src/platform/launch.test.ts`.
+
+Тесты: `src/platform/zoom-lock.test.ts` (логика, каждая ветка держится мутацией), `src/pwa/manifest.test.ts` и `src/platform/launch.test.ts` (значение тега), `src/router/a11y-allowlist.test.ts` (строка исключения), `e2e/zoom-lock.spec.ts` (готовая сборка в настоящем движке: тег, `touch-action`, отмена `gesture*` и двухпальцевого `touchmove`, одно касание не отменяется). Настоящий щипок и двойное касание в Playwright не воспроизвести (он умеет только касание), поэтому события отправляются сами; живая проверка жестов — на iPhone.

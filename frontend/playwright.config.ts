@@ -82,6 +82,15 @@ export default defineConfig({
       use: { baseURL: PREVIEW_URL },
     },
     {
+      // FE-343: the zoom lock on WebKit with an iPhone profile -- the engine
+      // that ignores `user-scalable=no`. On demand (CI installs Chromium
+      // only; its `smoke` run covers the same spec on a Pixel):
+      //   pnpm exec playwright test --project=smoke-webkit
+      name: 'smoke-webkit',
+      testMatch: 'zoom-lock.spec.ts',
+      use: { ...devices['iPhone 15'], baseURL: PREVIEW_URL },
+    },
+    {
       name: 'sweep-setup',
       testMatch: 'stack/stack.setup.ts',
     },

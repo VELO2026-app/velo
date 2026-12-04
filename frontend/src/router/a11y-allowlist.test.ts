@@ -238,6 +238,38 @@ describe('the allowlist', () => {
   })
 })
 
+describe('the zoom-lock entry (FE-343)', () => {
+  const zoomOff = finding({
+    rule: 'meta-viewport',
+    impact: 'moderate',
+    target: 'meta[name="viewport"]',
+    message: 'Zooming and scaling must not be disabled',
+  })
+  const screens = Object.entries(SWEEP)
+    .filter(([, row]) => !('skip' in row))
+    .map(([name]) => name)
+
+  it.each(['gold', 'goodo'] as const)(
+    'covers the viewport tag on every screen of the sweep, on %s',
+    (skin) => {
+      const open = screens.filter(
+        (name) => judge([zoomOff], A11Y_ALLOWLIST, name, skin).open.length,
+      )
+
+      expect(open).toEqual([])
+    },
+  )
+
+  it('covers nothing else: another element of the rule, or another rule on the tag, stays open', () => {
+    const otherElement = finding({ ...zoomOff, target: 'body > meta' })
+    const otherRule = finding({ ...zoomOff, rule: 'heading-order' })
+
+    const { open } = judge([otherElement, otherRule], A11Y_ALLOWLIST, 'root', 'gold')
+
+    expect(open).toEqual([otherElement, otherRule])
+  })
+})
+
 describe('telling the build by the package', () => {
   it('blends a translucent text color over the surface the way axe does', () => {
     expect(pairFromCss('rgba(76, 101, 137, 0.7)', 'rgb(255, 255, 255)')).toEqual({

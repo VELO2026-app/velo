@@ -29,6 +29,7 @@ const DOM_TESTS = [
   'src/platform/sw-caches.test.ts',
   'src/platform/telegram-sdk.test.ts',
   'src/platform/telegram.test.ts',
+  'src/platform/zoom-lock.test.ts',
   'src/platform/zoom-sdk.test.ts',
   'src/utils/audio.test.ts',
   'src/utils/constants.test.ts',

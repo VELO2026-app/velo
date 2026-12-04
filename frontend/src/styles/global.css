@@ -50,6 +50,13 @@ html {
      belt-and-braces half (same fix Composer.vue applies locally, which is
      why the diary field was the one place the caret was visible). */
   color-scheme: light;
+  /* [FE-343] No double-tap zoom (owner decision 04.12.2026). `manipulation`
+     keeps pan and pinch with the browser and drops only the double tap, and
+     the second tap of a fast pair still reaches its button as a click. A
+     descendant that sets its own touch-action (`none`, `pan-y`) intersects with
+     this and keeps its narrower value. The pinch itself is cancelled by
+     platform/zoom-lock.ts. */
+  touch-action: manipulation;
   height: 100vh; /* pre-JS-paint fallback for engines without lvh */
   height: 100lvh; /* pre-JS-paint fallback, overridden by the var below once JS runs */
   height: var(--velo-frozen-vh, 100lvh);
