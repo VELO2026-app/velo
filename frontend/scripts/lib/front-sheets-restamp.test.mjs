@@ -181,11 +181,21 @@ test('notShot: only the default state of a screen Visual shoots is covered', () 
 const clean = (n) => visualVerdict(pr(n))
 const verdicts = (map) => (n) => map[n] ?? null
 const screensAt = () => SHOT
-const change = (prNumber, sha = 'a'.repeat(40)) => ({ sha, pr: prNumber, files: ['x'] })
+/** @type {(sha: string, file: string) => boolean} */
+const noReader = () => false
+const change = (prNumber, sha = 'a'.repeat(40), files = ['x']) => ({
+  sha,
+  pr: prNumber,
+  files,
+  reasons: files,
+})
+/** explainChanges with the screens of today and no file that reads instance options */
+const explain = (sheet, touching, verdictOf, screens = screensAt, reads = noReader) =>
+  explainChanges(sheet, touching, verdictOf, screens, reads)
 const homeSheet = { page: GOODO, key: 'sheet:user-home' }
 
 test('explainChanges: every change in a PR with a clean verdict that covers the sheet is files-only', () => {
-  const r = explainChanges(
+  const r = explain(
     homeSheet,
     [change(1), change(2)],
     verdicts({ 1: clean(1), 2: clean(2) }),
@@ -198,7 +208,7 @@ test('explainChanges: every change in a PR with a clean verdict that covers the 
 
 test('explainChanges: a PR with visual-change makes it pixels, whatever the others say', () => {
   const labelled = visualVerdict(pr(2, { labels: [{ name: 'visual-change' }] }))
-  const r = explainChanges(
+  const r = explain(
     homeSheet,
     [change(1), change(2)],
     verdicts({ 1: clean(1), 2: labelled }),
@@ -209,31 +219,28 @@ test('explainChanges: a PR with visual-change makes it pixels, whatever the othe
 })
 
 test('explainChanges: a missing verdict, a red one, a direct commit, no change at all are unproven', () => {
-  assert.equal(explainChanges(homeSheet, [change(1)], verdicts({}), screensAt).kind, 'unproven')
+  assert.equal(explain(homeSheet, [change(1)], verdicts({}), screensAt).kind, 'unproven')
   const red = visualVerdict(
     pr(3, { statusCheckRollup: [...CELLS.slice(0, 2), run('visual — verdict', 'FAILURE')] }),
   )
-  assert.equal(
-    explainChanges(homeSheet, [change(3)], verdicts({ 3: red }), screensAt).kind,
-    'unproven',
-  )
-  const direct = explainChanges(homeSheet, [change(null)], verdicts({}), screensAt)
+  assert.equal(explain(homeSheet, [change(3)], verdicts({ 3: red }), screensAt).kind, 'unproven')
+  const direct = explain(homeSheet, [change(null)], verdicts({}), screensAt)
   assert.equal(direct.kind, 'unproven')
   assert.match(direct.notes[0], /no PR/)
-  assert.equal(explainChanges(homeSheet, [], verdicts({}), screensAt).kind, 'unproven')
+  assert.equal(explain(homeSheet, [], verdicts({}), screensAt).kind, 'unproven')
   // one clean PR does not cover a direct commit next to it
   assert.equal(
-    explainChanges(homeSheet, [change(1), change(null)], verdicts({ 1: clean(1) }), screensAt).kind,
+    explain(homeSheet, [change(1), change(null)], verdicts({ 1: clean(1) }), screensAt).kind,
     'unproven',
   )
 })
 
 test('explainChanges: a clean verdict says nothing about a screen Visual does not shoot, or a comparison that did not run', () => {
   const inbox = { page: GOODO, key: 'sheet:user-inbox' }
-  const r = explainChanges(inbox, [change(1)], verdicts({ 1: clean(1) }), screensAt)
+  const r = explain(inbox, [change(1)], verdicts({ 1: clean(1) }), screensAt)
   assert.equal(r.kind, 'unproven')
   assert.match(r.notes[0], /does not shoot user-inbox/)
-  const kit = explainChanges(
+  const kit = explain(
     { page: 'Kit и токены', key: 'component:Actions' },
     [change(1)],
     verdicts({ 1: clean(1) }),
@@ -249,7 +256,7 @@ test('explainChanges: a clean verdict says nothing about a screen Visual does no
       ],
     }),
   )
-  const skipped = explainChanges(homeSheet, [change(4)], verdicts({ 4: notRun }), screensAt)
+  const skipped = explain(homeSheet, [change(4)], verdicts({ 4: notRun }), screensAt)
   assert.equal(skipped.kind, 'unproven')
   assert.match(skipped.notes[0], /goodo-brand comparison is not-run/)
   // the skin of the sheet's own page counts: gold passed, goodo failed
@@ -263,7 +270,7 @@ test('explainChanges: a clean verdict says nothing about a screen Visual does no
     }),
   )
   assert.equal(
-    explainChanges(
+    explain(
       { page: GOLD, key: 'sheet:user-home' },
       [change(5)],
       verdicts({ 5: goodoRed }),
@@ -275,16 +282,86 @@ test('explainChanges: a clean verdict says nothing about a screen Visual does no
 
 test('explainChanges: the screens Visual shot at the change count, not the ones of today', () => {
   const early = (sha) => (sha === 'e'.repeat(40) ? new Set() : SHOT)
-  const r = explainChanges(homeSheet, [change(1, 'e'.repeat(40))], verdicts({ 1: clean(1) }), early)
+  const r = explain(homeSheet, [change(1, 'e'.repeat(40))], verdicts({ 1: clean(1) }), early)
   assert.equal(r.kind, 'unproven')
   assert.match(r.notes[0], /does not shoot user-home/)
+})
+
+const UK = 'frontend/src/locales/uk/master.json'
+const RU = 'frontend/src/locales/ru/user.json'
+const SEAM = 'packages/velo-ui/src/i18n.ts'
+const VUE = 'frontend/src/components/layout/VHeader.vue'
+
+test('explainChanges: Visual shoots en, so a clean verdict does not prove a change of uk or ru texts', () => {
+  for (const file of [UK, RU]) {
+    // the .vue next to the catalog is shot and clean, the new copy was not rendered in its language
+    const r = explain(homeSheet, [change(1, undefined, [VUE, file])], verdicts({ 1: clean(1) }))
+    assert.equal(r.kind, 'unproven', file)
+    assert.match(r.notes[0], new RegExp(`${file.replace(/\./g, '\\.')} changes (uk|ru) texts`))
+    assert.match(r.notes[0], /Visual shoots en/)
+  }
+  // the kit seam is a key registry, not a catalog of a language: it stays covered
+  const seam = explain(homeSheet, [change(1, undefined, [SEAM])], verdicts({ 1: clean(1) }))
+  assert.equal(seam.kind, 'files-only')
+  // an en catalog would be rendered; the rule names the shot language, not a list of banned ones
+  const en = explain(
+    homeSheet,
+    [change(1, undefined, ['frontend/src/locales/en/user.json'])],
+    verdicts({ 1: clean(1) }),
+  )
+  assert.equal(en.kind, 'files-only')
+})
+
+test('explainChanges: one change of texts among clean ones leaves the sheet unproven', () => {
+  const r = explain(
+    homeSheet,
+    [change(1, undefined, [VUE]), change(2, 'b'.repeat(40), [UK])],
+    verdicts({ 1: clean(1), 2: clean(2) }),
+  )
+  assert.equal(r.kind, 'unproven')
+  assert.deepEqual(r.prs, [1, 2])
+  assert.doesNotMatch(r.notes.join('\n'), /#1:/)
+  assert.match(r.notes.join('\n'), /#2: verdict clean, but/)
+})
+
+test('explainChanges: a file that reads instance options is unproven, Visual shoots every option on', () => {
+  /** @type {string[][]} */
+  const asked = []
+  const reads = (/** @type {string} */ sha, /** @type {string} */ file) => {
+    asked.push([sha, file])
+    return file === VUE
+  }
+  const r = explain(
+    homeSheet,
+    [change(1, undefined, [VUE, 'frontend/src/styles/global.css'])],
+    verdicts({ 1: clean(1) }),
+    screensAt,
+    reads,
+  )
+  assert.equal(r.kind, 'unproven')
+  assert.match(r.notes[0], /VHeader\.vue reads instance options/)
+  assert.match(r.notes[0], /every option on/)
+  assert.ok(asked.some(([sha, file]) => sha === 'a'.repeat(40) && file === VUE))
+  // a style file is never opened to look for options
+  assert.ok(!asked.some(([, file]) => file.endsWith('.css')))
+  // a file that does not read them leaves the change covered
+  const plain = explain(
+    homeSheet,
+    [change(1, undefined, [VUE])],
+    verdicts({ 1: clean(1) }),
+    screensAt,
+    () => false,
+  )
+  assert.equal(plain.kind, 'files-only')
 })
 
 // --- the plan --------------------------------------------------------------------------
 const SRC = {
   'frontend/src/components/layout/VHeader.vue': '<template><header /></template>',
   'frontend/src/views/user/HomeView.vue':
-    "<script setup>\nimport VHeader from '@/components/layout/VHeader.vue'\n</script>",
+    "<script setup>\nimport VHeader from '@/components/layout/VHeader.vue'\nconst title = t('user.title')\n</script>",
+  'frontend/src/locales/uk/user.json': '{"user":{"title":"x"}}',
+  'frontend/src/locales/ru/user.json': '{"user":{"title":"x"}}',
   'frontend/src/views/user/InboxView.vue':
     "<script setup>\nimport VHeader from '@/components/layout/VHeader.vue'\n</script>",
   'frontend/src/views/user/LonelyView.vue': '<template><p /></template>',
@@ -309,6 +386,7 @@ const HEADER = 'frontend/src/components/layout/VHeader.vue'
 const REF = 'f'.repeat(40)
 const plan = (sheets, over = {}) =>
   restampPlan({
+    readsOptions: noReader,
     inventory: { sheets },
     repo,
     ref: REF,
@@ -381,6 +459,44 @@ test('restampPlan: a sheet edited after the capture, or without a seal, is never
   ])
   assert.equal(unsealed.stamp.length, 0)
   assert.match(unsealed.resnap[0].notes[0], /no seal/)
+})
+
+test('restampPlan: a uk catalog change of the Goodo sheet is a resnap, a ru one of a Gold sheet too', () => {
+  const home = sheet('sheet:user-home', '1:1', 'HomeView.vue')
+  const goodo = plan([home], {
+    changedSince: () => [HEADER, 'frontend/src/locales/uk/user.json'],
+    history: () => [
+      { sha: 'b'.repeat(40), pr: 311, files: [HEADER, 'frontend/src/locales/uk/user.json'] },
+    ],
+  })
+  assert.equal(goodo.stamp.length, 0)
+  assert.equal(goodo.resnap[0].kind, 'unproven')
+  assert.match(goodo.resnap[0].notes[0], /locales\/uk\/user\.json changes uk texts/)
+  const gold = plan([{ ...home, page: GOLD }], {
+    changedSince: () => [HEADER, 'frontend/src/locales/ru/user.json'],
+    history: () => [
+      { sha: 'b'.repeat(40), pr: 311, files: [HEADER, 'frontend/src/locales/ru/user.json'] },
+    ],
+  })
+  assert.equal(gold.stamp.length, 0)
+  assert.match(gold.resnap[0].notes[0], /locales\/ru\/user\.json changes ru texts/)
+  // the other language is not a dependency of this sheet: it does not hold the stamp back
+  const other = plan([home], {
+    changedSince: () => [HEADER, 'frontend/src/locales/ru/user.json'],
+    history: () => [
+      { sha: 'b'.repeat(40), pr: 311, files: [HEADER, 'frontend/src/locales/ru/user.json'] },
+    ],
+  })
+  assert.equal(other.stamp.length, 1)
+})
+
+test('restampPlan: a change in a file that reads instance options is a resnap', () => {
+  const r = plan([sheet('sheet:user-home', '1:1', 'HomeView.vue')], {
+    readsOptions: (/** @type {string} */ _sha, /** @type {string} */ file) => file === HEADER,
+  })
+  assert.equal(r.stamp.length, 0)
+  assert.equal(r.resnap[0].kind, 'unproven')
+  assert.match(r.resnap[0].notes[0], /reads instance options/)
 })
 
 test('restampPlan: a sheet the changes do not reach is in neither list; an unknown commit is a resnap', () => {

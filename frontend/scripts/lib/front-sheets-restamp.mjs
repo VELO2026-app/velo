@@ -19,16 +19,27 @@
 //     (a skipped comparison compared nothing);
 //   - Visual shoots the sheet's screen (e2e/visual/screens.ts): its default
 //     state, by route. A screen Visual does not shoot has no verdict at all,
-//     whatever the check says; a modal or other state of a screen is not shot.
+//     whatever the check says; a modal or other state of a screen is not shot;
+//   - the change touches no language Visual does not render: Visual shoots
+//     with the en-US browser locale (playwright.config.ts) and the HAR is en,
+//     so a change to a ru or uk catalog never showed in the comparison;
+//   - the change touches no file that reads the instance options
+//     (`isOptionEnabled`): Visual shoots one options set, the golden build with
+//     every option on, and a sheet shows the options of its own instance.
 // The sheet must also be intact (its seal matches): a stamp seals the sheet as
 // it is, so a sheet edited by hand would be blessed. Anything else stays on the
 // list for a resnap, with the reason.
 // =============================================================================
 
-import { createGraph, dependencyFilter, isScreenKey } from './front-sheets.mjs'
+import { createGraph, dependencyFilter, isScreenKey, textLocale } from './front-sheets.mjs'
 
 export const VERDICT_CHECK = 'visual — verdict'
 export const VISUAL_LABEL = 'visual-change'
+/**
+ * The language of the interface Visual shoots: the browser locale of the Playwright config is en-US
+ * and the recorded API answers carry `Accept-Language: en-US` (frontend/playwright.config.ts).
+ */
+export const VISUAL_LOCALE = 'en'
 /** The matrix cells of the Visual workflow, by brand package. */
 export const SKINS = ['velo-brand', 'goodo-brand']
 const CELL_RE = /^visual — base vs head \(([\w-]+)\)(?: \(not run\))?$/
@@ -113,19 +124,22 @@ export function visualVerdict(pr) {
  * Why one stale sheet is stale: what the changes since its capture say about the pixels.
  *   files-only  every change came in a PR with a clean verdict that covers this sheet
  *   pixels      a PR changed the look on purpose (`visual-change`): a resnap
- *   unproven    anything else (no verdict, a screen Visual does not shoot, a direct commit)
+ *   unproven    anything else (no verdict, a screen Visual does not shoot, a direct commit, a
+ *               language or an instance option Visual does not render)
  * @param {{ page: string, key: string }} sheet
- * @param {{ sha: string, pr: number | null, files: string[] }[]} touching  the changes since the
- *        capture that reach the sheet (first parent, oldest first)
+ * @param {{ sha: string, pr: number | null, files: string[], reasons: string[] }[]} touching  the
+ *        changes since the capture that reach the sheet (first parent, oldest first); `reasons` =
+ *        the files of the change the sheet depends on
  * @param {(pr: number) => ReturnType<typeof visualVerdict> | null} verdictOf  null = not found
  * @param {(sha: string) => Set<string>} screensAt  the screens Visual shoots at a change (the head
  *        of a PR is what its verdict compared: a screen added to Visual later was not in it)
+ * @param {(sha: string, file: string) => boolean} readsOptions  whether a file reads the instance
+ *        options (`isOptionEnabled`) in the change or before it
  * @returns {{ kind: 'files-only' | 'pixels' | 'unproven', prs: number[], notes: string[] }}
  */
-export function explainChanges(sheet, touching, verdictOf, screensAt) {
+export function explainChanges(sheet, touching, verdictOf, screensAt, readsOptions) {
   const skin = skinOfPage(sheet.page)
   const notes = []
-  let gap
   let pixels = false
   let proven = touching.length > 0
   if (!touching.length) notes.push('no change found in the history since the capture')
@@ -145,15 +159,30 @@ export function explainChanges(sheet, touching, verdictOf, screensAt) {
     } else if (!v.clean) {
       proven = false
       notes.push(`#${e.pr}: ${v.why}`)
-    } else if ((gap = notShot(sheet, screensAt(e.sha)))) {
-      proven = false
-      notes.push(`#${e.pr}: verdict clean, but ${gap}`)
-    } else if (!skin) {
-      proven = false
-      notes.push(`#${e.pr}: verdict clean, but page "${sheet.page}" has no Visual skin`)
-    } else if (v.cells[skin] !== 'success') {
-      proven = false
-      notes.push(`#${e.pr}: verdict clean, but the ${skin} comparison is ${v.cells[skin]}`)
+    } else {
+      // a clean verdict is the evidence only for what Visual shot: say everything it did not
+      const gaps = []
+      const gap = notShot(sheet, screensAt(e.sha))
+      if (gap) gaps.push(gap)
+      if (!skin) gaps.push(`page "${sheet.page}" has no Visual skin`)
+      else if (v.cells[skin] !== 'success') gaps.push(`the ${skin} comparison is ${v.cells[skin]}`)
+      const text = e.reasons.find((f) => {
+        const lang = textLocale(f)
+        return lang !== null && lang !== VISUAL_LOCALE
+      })
+      if (text)
+        gaps.push(
+          `${text} changes ${textLocale(text)} texts, Visual shoots ${VISUAL_LOCALE}: the new copy was not rendered`,
+        )
+      const reader = e.reasons.find((f) => /\.(vue|[cm]?[jt]s)$/.test(f) && readsOptions(e.sha, f))
+      if (reader)
+        gaps.push(
+          `${reader} reads instance options, Visual shoots every option on: the options of this instance were not rendered`,
+        )
+      if (gaps.length) {
+        proven = false
+        notes.push(`#${e.pr}: verdict clean, but ${gaps.join('; ')}`)
+      }
     }
   }
   const prs = [...new Set(touching.map((e) => e.pr).filter((n) => n !== null))]
@@ -181,6 +210,7 @@ export function explainChanges(sheet, touching, verdictOf, screensAt) {
  *        first-parent changes from a commit (exclusive) to `ref`, oldest first; null = not an ancestor
  * @param {(pr: number) => ReturnType<typeof visualVerdict> | null} p.verdictOf
  * @param {(sha: string) => Set<string>} p.screensAt  see explainChanges
+ * @param {(sha: string, file: string) => boolean} p.readsOptions  see explainChanges
  * @param {(sheet: any) => boolean} [p.inScope]  limits the plan (the sheets one PR touched)
  * @param {ReturnType<typeof createGraph>} [p.graph]
  * @returns {{ ref: string, committedAt: string, stamp: StampEntry[], resnap: ResnapEntry[] }}
@@ -231,8 +261,10 @@ export function restampPlan(p) {
       continue
     }
     const filter = dependencyFilter(sheet, p.repo, graph)
-    const touching = entries.filter((e) => filter(e.files).length)
-    const why = explainChanges(sheet, touching, p.verdictOf, p.screensAt)
+    const touching = entries
+      .map((e) => ({ ...e, reasons: filter(e.files) }))
+      .filter((e) => e.reasons.length)
+    const why = explainChanges(sheet, touching, p.verdictOf, p.screensAt, p.readsOptions)
     if (why.kind !== 'files-only') {
       out.resnap.push({ ...base, kind: why.kind, prs: why.prs, notes: why.notes })
       continue

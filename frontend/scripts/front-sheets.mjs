@@ -193,25 +193,65 @@ function historyOf(repo, ref) {
   }
 }
 
-/** The Visual evidence of a PR through `gh`, cached; null when `gh` cannot read the PR. */
+/**
+ * What a failed `gh pr view` means: an Error that says what to do, or null when the PR simply is not
+ * there (then its verdict is "not found": the sheet stays for a resnap).
+ */
+function ghFailure(e, n) {
+  if (e.code === 'ENOENT')
+    return new Error(
+      'gh is not installed: the Visual verdicts are read through it (`--stale --no-why` needs git only)',
+    )
+  const said = String(e.stderr || '').trim()
+  if (/Could not resolve to a PullRequest|HTTP 404/i.test(said)) return null
+  if (e.status === 4 || /gh auth login|not logged in|HTTP 401|Bad credentials/i.test(said))
+    return new Error('gh is not signed in: run `gh auth login` (`--stale --no-why` needs git only)')
+  return new Error(
+    `gh pr view ${n} failed: ${said || e.message} (\`--stale --no-why\` needs git only)`,
+  )
+}
+
+/**
+ * The Visual evidence of a PR through `gh`, cached. null = the PR is not there. A missing or signed-out
+ * `gh` and any other failure stop the run with a message: a silent null would send every sheet to
+ * a resnap and look like a real answer.
+ */
 function verdictsOf(repo) {
   const cache = new Map()
   return (n) => {
     if (!cache.has(n)) {
-      let v
+      let v = null
       try {
         const raw = execFileSync(
           'gh',
           ['pr', 'view', String(n), '--json', 'number,labels,statusCheckRollup'],
-          { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+          { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
         )
         v = visualVerdict(JSON.parse(raw))
-      } catch {
-        v = null
+      } catch (e) {
+        const failure = ghFailure(e, n)
+        if (failure) throw failure
       }
       cache.set(n, v)
     }
     return cache.get(n)
+  }
+}
+
+/**
+ * Whether a file reads the instance options (`isOptionEnabled`, platform/instance.ts) in a change or
+ * before it; cached. Visual shoots every option on, a sheet shows the options of its instance.
+ */
+function optionReadersOf(repo) {
+  const cache = new Map()
+  return (sha, file) => {
+    const key = `${sha}:${file}`
+    if (!cache.has(key)) {
+      const reads = (rev) =>
+        /\bisOptionEnabled\s*\(/.test(tryGit(repo, ['show', `${rev}:${file}`]) ?? '')
+      cache.set(key, reads(sha) || reads(`${sha}^1`))
+    }
+    return cache.get(key)
   }
 }
 
@@ -233,6 +273,7 @@ function explainStale(repo, ref, code, graph, inventory, stale) {
   const history = historyOf(repo, ref)
   const verdictOf = verdictsOf(repo)
   const screensAt = screensOf(repo)
+  const readsOptions = optionReadersOf(repo)
   const byId = new Map((inventory.sheets || []).map((s) => [s.id, s]))
   for (const s of stale) {
     const entries = history(s.commit)
@@ -243,9 +284,10 @@ function explainStale(repo, ref, code, graph, inventory, stale) {
     const filter = dependencyFilter(byId.get(s.id) ?? s, code, graph)
     s.why = explainChanges(
       s,
-      entries.filter((e) => filter(e.files).length),
+      entries.map((e) => ({ ...e, reasons: filter(e.files) })).filter((e) => e.reasons.length),
       verdictOf,
       screensAt,
+      readsOptions,
     )
   }
 }
@@ -380,6 +422,7 @@ function restamp(repo, a) {
     history: historyOf(repo, sha),
     verdictOf: verdictsOf(repo),
     screensAt: screensOf(repo),
+    readsOptions: optionReadersOf(repo),
     inScope,
   })
   if (a['emit-js']) {
