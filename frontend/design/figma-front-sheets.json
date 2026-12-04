@@ -1,7 +1,7 @@
 {
   "about": "Mirror sheets of the Figma \"Front\" pages (docs/figma-protocol.md §8). Generated from c2fInventory() in Figma; commits and seals stay in Figma. Read by frontend/scripts/front-sheets.mjs.",
   "file": "IV92js0q2cBHmHmDxB0zxM",
-  "generated": "2026-12-03",
+  "generated": "2026-12-04",
   "sheets": [
     {
       "key": "registry:legacy",
@@ -616,6 +616,13 @@
       "page": "Goodo · Приложение",
       "name": "Screen / master-students / Мої учні",
       "sources": ["frontend/src/views/master/MasterStudentsView.vue"]
+    },
+    {
+      "key": "sheet:master-groups",
+      "id": "4696:15008",
+      "page": "Goodo · Приложение",
+      "name": "Screen / master-groups / Групи учнів",
+      "sources": ["frontend/src/views/master/MasterGroupsView.vue"]
     }
   ]
 }
