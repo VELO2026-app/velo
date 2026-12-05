@@ -1,8 +1,10 @@
 /**
  * The skin package on the page (FE-230). The smoke build carries the
  * synthetic package of scripts/make-test-skin.mjs; every project runs with
- * reducedMotion: 'reduce' (playwright.config.ts).
+ * reducedMotion: 'reduce' (playwright.config.ts). The `smoke-alt` project
+ * runs the build of the package made with --alt-layouts (FE-341).
  */
+import { LAYOUT_FAMILIES } from '../scripts/lib/skin-package.mjs'
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
 
@@ -28,4 +30,18 @@ test('reduced motion outranks a skin that sets motion tokens', async ({ page }) 
   ).toBe(777)
   // ... and its --velo-dur-fast (999ms) loses to the reduced-motion value.
   expect(await token('--velo-dur-fast')).toBe(120)
+})
+
+// The other specs of `smoke-alt` check what holds in either layout mode, so a
+// build that lost the mode would pass them all: this is what says the run drew
+// the layouts it is for.
+test("the build draws the run's layout mode on every family of screens", async ({
+  page,
+}, testInfo) => {
+  const mode = (testInfo.project.metadata as { layout?: string }).layout ?? 'classic'
+  await mockApi(page)
+  await page.goto('/')
+  for (const family of LAYOUT_FAMILIES) {
+    await expect(page.locator('html')).toHaveAttribute(`data-layout-${family}`, mode)
+  }
 })

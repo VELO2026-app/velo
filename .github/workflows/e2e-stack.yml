@@ -25,7 +25,9 @@
 # build is slower than the whole sweep), the comms stub, uvicorn on :8000, the
 # build under `vite preview` (its /api proxy goes to :8000) -- with the
 # synthetic skin package (make-test-skin.mjs) for the sweep, with the brand
-# package of the cell for the layout sweep.
+# package of the cell for the layout sweep. A `@synthetic-alt` cell (FE-341)
+# is the synthetic package with the `alt` layouts, and sweeps the diary routes
+# only.
 # Telegram: a fake bot token and the comms stub; Stripe: the stub of SERVER_ROLE=test;
 # Zoom: no stub since BE-192, so a meeting create at seed time fails against zoom.us
 # with the invented keys of ci.env (the practice is seeded without a link) -- the
@@ -60,7 +62,8 @@ jobs:
   # its own stack -- the wall time stays that of the longest one. A word of
   # `projects` is one cell: `sweep` / `sweep-webkit` on the synthetic skin
   # package, `<project>@<brand>` on a brand skin of .github/brand-skins.json
-  # (`sweep-layout-320@velo-brand`). The bare word `sweep-layout` is the
+  # (`sweep-layout-320@velo-brand`), `<project>@synthetic-alt` on the
+  # synthetic package with the `alt` layouts. The bare word `sweep-layout` is the
   # whole layout grid: every screen size (LAYOUT_SIZES of
   # frontend/e2e/support/layout-sizes.ts -- a width missing there fails its
   # job with "project not found") on every brand skin. PRs run a part of the
@@ -217,29 +220,34 @@ jobs:
 
       # FE-240: the brand packages at their pinned tags (as visual.yml).
       - name: Fetch the brand skin packages
-        if: matrix.skin != 'synthetic'
+        if: matrix.skin != 'synthetic' && matrix.skin != 'synthetic-alt'
         env:
           BRAND_REPO_TOKEN: ${{ secrets.BRAND_REPO_TOKEN }}
         run: node .github/scripts/fetch-brand-skins.mjs "$RUNNER_TEMP/brands" > /dev/null
 
       # FE-204: vite only -- this job needs the dist. vue-tsc runs in the
       # typecheck job and the skin validation in the build job. FE-230: the
-      # synthetic skin package, as the smoke job in ci.yml; FE-240: or the
-      # brand package of the cell.
+      # synthetic skin package, as the smoke job in ci.yml (FE-341: with the
+      # `alt` layouts for `synthetic-alt`); FE-240: or the brand package of
+      # the cell.
       - name: Build the app (${{ matrix.skin }} skin)
         env:
           SKIN: ${{ matrix.skin }}
         run: |
-          if [ "$SKIN" = synthetic ]; then
-            node frontend/scripts/make-test-skin.mjs frontend/public/skin
-          else
-            node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands/$SKIN/skin"
-          fi
+          case "$SKIN" in
+            synthetic) node frontend/scripts/make-test-skin.mjs frontend/public/skin ;;
+            synthetic-alt) node frontend/scripts/make-test-skin.mjs frontend/public/skin --alt-layouts ;;
+            *) node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands/$SKIN/skin" ;;
+          esac
           pnpm -C frontend exec vite build
 
+      # FE-341: the alt cell is the diary's alone (tags are route names); the
+      # setup project it depends on still runs.
       - name: Sweep
         working-directory: frontend
-        run: pnpm e2e:sweep:ci $(printf -- '--project=%s ' $PROJECTS)
+        env:
+          GREP: ${{ matrix.skin == 'synthetic-alt' && '@user-diary' || '' }}
+        run: pnpm e2e:sweep:ci $(printf -- '--project=%s ' $PROJECTS) ${GREP:+--grep "$GREP"}
 
       - uses: actions/upload-artifact@v7
         if: failure()

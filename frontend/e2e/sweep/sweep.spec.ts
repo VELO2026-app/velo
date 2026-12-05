@@ -18,7 +18,7 @@ import { readParams } from '../stack/state'
 import { settle, trackApi } from '../support/settle'
 import { expect, test } from '../support/test'
 import { signIn } from '../support/session'
-import { checkLayout } from '../support/layout'
+import { RUN_SKIN, checkLayout } from '../support/layout'
 import { isLayoutProject, launchInTelegram } from './layout-host'
 import { SWEEP, fillPath } from './routes'
 
@@ -70,7 +70,14 @@ for (const [name, entry] of Object.entries(SWEEP)) {
           ? entry.lands(role, layout ? 'telegram' : 'browser')
           : entry.lands
       await expect(page).toHaveURL(lands ?? new RegExp(`${escape(path!)}$`))
-      if (layout) await checkLayout(page, crashes, name)
+      if (layout) {
+        // FE-341: the `synthetic-alt` cell is the diary on the alt layouts; a build
+        // that lost them would sweep the classic screens and pass.
+        if (RUN_SKIN === 'synthetic-alt') {
+          await expect(page.locator('html')).toHaveAttribute('data-layout-diary', 'alt')
+        }
+        await checkLayout(page, crashes, name)
+      }
     })
   }
 }

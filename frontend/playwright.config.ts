@@ -11,6 +11,11 @@
 //             node scripts/make-test-skin.mjs public/skin && pnpm build
 //             pnpm e2e:smoke    (then: node scripts/apply-skin.mjs --remove)
 //
+//   smoke-alt -- the diary and long-word specs on a build in the `alt` layout
+//           mode (FE-341), CI runs it after `smoke`:
+//             node scripts/make-test-skin.mjs public/skin --alt-layouts && pnpm build
+//             pnpm e2e:smoke-alt
+//
 //   sweep   e2e/sweep/ -- every route of the router under every role that may
 //           open it, against a REAL backend with the `e2e` seed profile. The
 //           `sweep-setup` project logs in once per role and collects the ids
@@ -82,6 +87,15 @@ export default defineConfig({
       testMatch: '*.spec.ts',
       testIgnore: ['sweep/**', 'stack/**', 'visual/**', 'a11y/**'],
       use: { baseURL: PREVIEW_URL },
+    },
+    {
+      // FE-341: the specs whose screen the skin's `layouts` may draw another
+      // way, on a build where every family is `alt` (make-test-skin.mjs
+      // --alt-layouts). `smoke` never renders the *Alt components.
+      name: 'smoke-alt',
+      testMatch: ['diary-*.spec.ts', 'long-word-overflow.spec.ts', 'skin.spec.ts'],
+      use: { baseURL: PREVIEW_URL },
+      metadata: { layout: 'alt' },
     },
     {
       // FE-343: the zoom lock on WebKit with an iPhone profile -- the engine
