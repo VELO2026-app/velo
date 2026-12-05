@@ -9,8 +9,11 @@
 // free text; the master form gains the user complaint
 // (i18n:supportTopics.complaint_user,
 // `complaint_user`). Attachments stay CAPTURED-LOCALLY-ONLY (no
-// upload/storage backend exists) -- their tests below are unchanged, nothing
-// about them sends anywhere.
+// upload/storage backend exists) -- nothing about them sends anywhere.
+//
+// FE-350: the attach block is behind SUPPORT_ATTACHMENTS_CONNECTED, which
+// ships OFF. Every test mounts with the flag as shipped; the tests of the
+// block itself turn it on through `gate`.
 //
 // PATTERN: no store; createTicket mocked, createAttemptKeys REAL (its key
 // source, newIdempotencyKey in @/api/chats, is a counter), toast mocked at @/composables/useToast (error path only -- success
@@ -37,6 +40,17 @@ import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import MasterSupportView from '@/views/master/MasterSupportView.vue'
+
+const gate = vi.hoisted(() => ({ attachments: false }))
+vi.mock('@/utils/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/constants')>()
+  return {
+    ...actual,
+    get SUPPORT_ATTACHMENTS_CONNECTED() {
+      return gate.attachments
+    },
+  }
+})
 
 const back = vi.fn()
 const push = vi.fn()
@@ -152,6 +166,7 @@ function fileInputValue(): string {
 }
 
 beforeEach(() => {
+  gate.attachments = false
   listChats.mockReset().mockResolvedValue({
     threads: [
       {
@@ -239,7 +254,40 @@ describe('MasterSupportView', () => {
     })
   })
 
-  describe('attachments', () => {
+  describe('attachments hidden (FE-350: nothing sends the files yet)', () => {
+    it('the build ships the switch off', async () => {
+      const actual = await vi.importActual<typeof import('@/utils/constants')>('@/utils/constants')
+
+      expect(actual.SUPPORT_ATTACHMENTS_CONNECTED).toBe(false)
+    })
+
+    it('no attach block: no title, no add button, no file input', async () => {
+      mount()
+      await flush()
+
+      expect(text()).not.toContain('Прикрепить файл')
+      expect(text()).not.toContain('Добавить файл')
+      expect(host?.querySelector('input[type="file"]')).toBeNull()
+      // The form around the block is still there.
+      expect(textarea()).not.toBeNull()
+      expect(submitBtn()).not.toBeNull()
+    })
+  })
+
+  describe('attachments with the switch on (the block as it was before FE-350)', () => {
+    beforeEach(() => {
+      gate.attachments = true
+    })
+
+    it('draws the block: its title, the add button, the file input', async () => {
+      mount()
+      await flush()
+
+      expect(text()).toContain('Прикрепить файл')
+      expect(text()).toContain('Добавить файл')
+      expect(host?.querySelector('input[type="file"]')).not.toBeNull()
+    })
+
     it('adds picked files as thumbnails', async () => {
       mount()
       await flush()
@@ -340,6 +388,7 @@ describe('MasterSupportView', () => {
     })
 
     it('attachments are captured locally only -- nothing about them reaches the API call', async () => {
+      gate.attachments = true
       mount()
       await flush()
       setTextarea('Сообщение')
@@ -426,7 +475,7 @@ describe('MasterSupportView', () => {
 // NOT COVERED, deliberately
 // =============================================================================
 // - Attachment upload/storage: does not exist yet (no storage backend per the
-//   SFC's own banner) -- nothing to test beyond the local capture already
-//   covered above.
+//   SFC's own banner) -- nothing to test beyond the switch and the local
+//   capture already covered above.
 // - The support address line: SupportEmailLink.test.ts (FE-251).
 // =============================================================================

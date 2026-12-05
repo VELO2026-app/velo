@@ -21,9 +21,12 @@
   screen's: the reply now arrives in Messages
   (i18n:masterScreens.masterMessages.title; BE-163), and after the send
   the form opens that conversation itself. ⚠ Do not "improve" it -- wording is
-  the owner's call. Attachments stay
-  CAPTURED-LOCALLY-ONLY, unwired, out of that prompt's scope (no
-  upload/storage backend exists).
+  the owner's call.
+
+  ATTACHMENTS (FE-350, owner 2026-12-04): the attach block is HIDDEN while
+  nothing sends the files (@/utils/constants::SUPPORT_ATTACHMENTS_CONNECTED,
+  false). Its code stays: picked files are held on the device only, unwired
+  (no upload/storage backend exists). The send comes with BE-288 and FE-347.
 
   Roadmap beyond this prompt: file upload + storage; the add-direction topic
   (i18n:supportTopics.add_direction) may route to its own flow.
@@ -97,8 +100,9 @@
         />
       </section>
 
-      <!-- Attachments (UI built; files captured locally, NOT uploaded — stub) -->
-      <section class="support__section">
+      <!-- Attachments (UI built; files captured locally, NOT uploaded — stub).
+           Hidden until the files are really sent (FE-350). -->
+      <section v-if="SUPPORT_ATTACHMENTS_CONNECTED" class="support__section">
         <h2 class="support__title">{{ t('masterScreens.masterSupport.attachFile') }}</h2>
         <div class="support__upload">
           <button type="button" class="support__drop" @click="openFilePicker">
@@ -160,6 +164,7 @@ import { listChats } from '@/api/chats'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { supportTopicLabel } from '@/utils/supportTopics'
+import { SUPPORT_ATTACHMENTS_CONNECTED } from '@/utils/constants'
 
 const router = useRouter()
 const toast = useToast()
@@ -197,6 +202,8 @@ const message = ref('')
 const appealKeys = createAttemptKeys()
 
 // -- Attachments (captured locally only; no upload backend — see header) -----
+// Reachable only with SUPPORT_ATTACHMENTS_CONNECTED on: otherwise no control
+// draws, so `attachments` stays empty.
 const MAX_FILES = 5
 const attachments = ref<File[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
