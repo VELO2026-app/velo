@@ -9,6 +9,7 @@
 | Контур          | Что делает                                                                                                                         | Бэк                  | Команда                                                         |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------- |
 | `smoke`         | сценарии + самопроверки детектора; сборка с синтетическим пакетом скина (`make-test-skin.mjs`, FE-230)                             | моки API             | `pnpm -C frontend e2e:smoke`                                    |
+| `smoke-alt`     | спеки дневника, длинных слов и скина на сборке с раскладкой `alt` (FE-341, «Раскладка alt» ниже)                                   | моки API             | `pnpm -C frontend e2e:smoke-alt`                                |
 | `sweep`         | каждый роут роутера под каждой ролью из таблицы, только открывает                                                                  | настоящий, сид `e2e` | `pnpm -C frontend e2e:sweep`                                    |
 | `sweep-console` | каждый экран веб-консоли `/admin` в окне компьютера трёх размеров под детектором вёрстки, и консоль инстанса без платежей (FE-275) | настоящий, сид `e2e` | `pnpm -C frontend exec playwright test --project=sweep-console` |
 
@@ -67,6 +68,23 @@ WebKit: `pnpm -C frontend exec playwright test --project=sweep-webkit`.
 
 Спека `e2e/zoom-lock.spec.ts` (FE-343) идёт в `smoke` на Chromium (Pixel 7) и по требованию на WebKit с профилем iPhone 15: `pnpm -C frontend exec playwright test --project=smoke-webkit` (нужна сборка, как для `smoke`; CI ставит только Chromium).
 
+## Раскладка alt (FE-341)
+
+Поле `layouts` пакета выбирает, какую из двух раскладок ядра рисует семейство экранов (`tz-whitelabel.md` §3.5). Синтетический пакет без флага поле не называет, поэтому `smoke` и ячейка `sweep` видят только `classic`: компоненты `*Alt` в них не рендерятся. `make-test-skin.mjs --alt-layouts` ставит `alt` всем семействам. На такой сборке CI гоняет:
+
+- `smoke-alt` — вторая сборка джоба `e2e — Playwright smoke`, после `smoke`. Спеки: `diary-*.spec.ts` (в том числе новые), `long-word-overflow.spec.ts`, `skin.spec.ts`. Спек другого экрана, вид которого решает `layouts`, добавляют в `testMatch` проекта (`playwright.config.ts`).
+- Ячейку `sweep-layout-390@synthetic-alt` в `e2e-stack` — только роуты дневника (`--grep @user-diary`). Лента сида при этом короткая: sweep судит вёрстку экранов, а длинные слова и виды карточек проверяет `smoke-alt` на моках.
+
+Что прогон действительно идёт на `alt`, проверяют сами тесты по атрибутам `html[data-layout-*]`: `skin.spec.ts` в `smoke-alt` и `sweep/sweep.spec.ts` в ячейке `synthetic-alt`.
+
+Локально (из `frontend/`; пакет в `public/skin` потом убрать):
+
+```sh
+node scripts/make-test-skin.mjs public/skin --alt-layouts   # каталога public/skin быть не должно
+pnpm build && pnpm e2e:smoke-alt
+node scripts/apply-skin.mjs --remove
+```
+
 ## Как читать отчёт
 
 В конце прогона — по строке на упавший тест:
@@ -111,7 +129,7 @@ WebKit: `pnpm -C frontend exec playwright test --project=sweep-webkit`.
 
 Нижний отступ приложение берёт из `--velo-safe-bottom` (`src/styles/global.css`, сейчас это `env(safe-area-inset-bottom)`); детектор проверяет этот договор с ненулевым `env()`. Внутри настоящего Telegram на iOS `env()` может быть 0, а свой inset Telegram отдаёт в `--tg-viewport-safe-area-inset-bottom` — какой из них должен держать нижний отступ, решается замером на устройстве.
 
-**В CI** `e2e-stack` идёт параллельными джобами, у каждого свой стек: `sweep` (синтетический скин) и ячейки `sweep-layout-<ширина>@<бренд>` (бренды — `.github/brand-skins.json`: velo-brand = gold, goodo-brand). На PR (решение владельца 24.11): 390 на обоих скинах и 320 на gold — список в `ci.yml`, джоб `e2e-stack`. Ночью — вся сетка: три размера × два скина (слово `sweep-layout` во входе `projects`). Ячейки собирает джоб `plan` в `.github/workflows/e2e-stack.yml`.
+**В CI** `e2e-stack` идёт параллельными джобами, у каждого свой стек: `sweep` (синтетический скин) и ячейки `sweep-layout-<ширина>@<бренд>` (бренды — `.github/brand-skins.json`: velo-brand = gold, goodo-brand). На PR (решение владельца 24.11): 390 на обоих скинах и 320 на gold — список в `ci.yml`, джоб `e2e-stack`. Ночью — вся сетка: три размера × два скина (слово `sweep-layout` во входе `projects`). Ячейки собирает джоб `plan` в `.github/workflows/e2e-stack.yml`. Ещё одна ячейка PR — `sweep-layout-390@synthetic-alt` (FE-341, «Раскладка alt» выше).
 
 **Локально:** `pnpm -C frontend e2e:sweep` гоняет `sweep` и все `sweep-layout-*` на той сборке, что лежит в `dist`. Бренд-скин: `node .github/scripts/fetch-brand-skins.mjs <каталог>` (приватному репозиторию нужен `BRAND_REPO_TOKEN`), затем `node frontend/scripts/apply-skin.mjs <каталог>/<бренд>/skin` и сборка. Один экран на одном размере — `pnpm -C frontend exec playwright test --project=sweep-layout-320 -g "@user-dashboard"`.
 

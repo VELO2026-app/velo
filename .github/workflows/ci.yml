@@ -21,6 +21,8 @@
 #                  vue-tsc + vite build with the FE-153 build-log gate.
 #   e2e          — Playwright smoke scenarios on the build with the synthetic
 #                  skin package, served by `vite preview`, API mocked (frontend/e2e/); Chromium cached.
+#                  Then the layout-dependent specs on a build of the package
+#                  with the `alt` layouts (FE-341).
 #                  Every test runs under the crash detector (FE-161).
 #   e2e-stack    — FE-161: the sweep -- every route x role on a REAL backend
 #                  seeded with the `e2e` profile (.github/workflows/e2e-stack.yml,
@@ -607,6 +609,19 @@ jobs:
       - name: Smoke scenarios (+ crash-detector self-checks)
         run: pnpm -C frontend e2e:smoke
 
+      # FE-341: `smoke` never renders the *Alt components -- its package names
+      # no `layouts`. The same package once more with every family of screens in
+      # the `alt` mode, and the specs whose screen the mode draws (`smoke-alt`,
+      # frontend/playwright.config.ts).
+      - name: Build the app (synthetic skin, alt layouts)
+        run: |
+          rm -rf frontend/public/skin
+          node frontend/scripts/make-test-skin.mjs frontend/public/skin --alt-layouts
+          pnpm -C frontend exec vite build
+
+      - name: Smoke on the alt layouts
+        run: pnpm -C frontend e2e:smoke-alt
+
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -644,10 +659,13 @@ jobs:
       # of the grid (430, and 320 on goodo) runs nightly (e2e-stack.yml).
       # FE-275: the web console in desktop windows (1440, 1280, 768), on both
       # brand skins -- the phone projects only show its device stub.
+      # FE-341: the diary routes alone on the synthetic package with the `alt`
+      # layouts, whatever the brand packages choose (e2e-stack.yml).
       projects: >-
         sweep
         sweep-layout-390@velo-brand
         sweep-layout-390@goodo-brand
+        sweep-layout-390@synthetic-alt
         sweep-layout-320@velo-brand
         sweep-console@velo-brand
         sweep-console@goodo-brand
