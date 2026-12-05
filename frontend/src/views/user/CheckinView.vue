@@ -54,6 +54,7 @@
           v-model="moodScore"
           :aria-label="t('mood.ariaScale')"
           :disabled="diaryStore.checkinSubmitting"
+          :center-neutral="altLayout"
         />
       </div>
     </template>

@@ -59,6 +59,9 @@ defineEmits<{
   border: 1px solid var(--velo-border-card);
   border-radius: var(--radius-md);
   padding: var(--space-4);
+  /* A field on this white surface has no other edge: it keeps the card rim at rest, even when
+     a skin clears the rim of the fields that sit on the page (--velo-border-input-rest). */
+  --velo-border-input-rest: var(--velo-border-input-on-card);
 }
 
 .v-card--clickable {

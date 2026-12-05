@@ -45,6 +45,9 @@ withDefaults(
   border-radius: var(--velo-radius-22);
   background: var(--velo-bg-card-solid);
   box-shadow: var(--velo-shadow-glass);
+  /* A field on this white surface has no other edge: it keeps the card rim at rest, even when
+     a skin clears the rim of the fields that sit on the page (--velo-border-input-rest). */
+  --velo-border-input-rest: var(--velo-border-input-on-card);
 }
 
 .console-card--flush {

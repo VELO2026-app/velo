@@ -231,6 +231,9 @@ onUnmounted(() => {
   overflow: hidden;
   background: var(--velo-bg-card-solid);
   border: 1px solid var(--velo-border-card);
+  /* A field on this white surface has no other edge: it keeps the card rim at rest, even when
+     a skin clears the rim of the fields that sit on the page (--velo-border-input-rest). */
+  --velo-border-input-rest: var(--velo-border-input-on-card);
   /* A floating sheet (the overlay leaves a gap on all sides) -> round ALL
      corners. Radius from the DS token (--radius-md=15), not a raw 20px. */
   border-radius: var(--radius-md);

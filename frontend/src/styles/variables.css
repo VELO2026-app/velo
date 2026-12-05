@@ -444,8 +444,10 @@
   --velo-border-input-focus: var(--velo-border);
   /* Focus ring of text fields (VInput, VSelect, VTextarea): the skin's primary, 3:1 or more against the white plate, so a focused field is never paler than its rim at rest. */
   --velo-border-input-ring: var(--velo-primary);
-  /* Field rim at rest (VInput, VSelect, VTextarea): 3:1 against the white plate and the page (WCAG 1.4.11); a skin may set its own. */
-  --velo-border-input-rest: color-mix(
+  /* Field rim at rest (VInput, VSelect, VTextarea and the screens' own fields) for a field that sits on the page: the card rim by default (3:1 against the white plate and the page, WCAG 1.4.11). A skin may set its own, or `transparent` for a plate with no rim: then the fill tells the field from the page, and the ring below shows on focus. */
+  --velo-border-input-rest: var(--velo-border-input-on-card);
+  /* Field rim at rest for a field that sits on a white card, modal or sheet: 3:1 against the white plate, which has no other edge there. The card, the modal and the sheet hand it to their fields as --velo-border-input-rest, so a skin that clears the rest rim keeps this one. */
+  --velo-border-input-on-card: color-mix(
     in srgb,
     var(--velo-text-primary) 75%,
     var(--velo-bg-card-solid)

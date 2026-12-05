@@ -34,7 +34,11 @@ let app: App | null = null
 let host: HTMLElement | null = null
 
 /** Controlled mount: emits write back into `score`, like v-model on a view. */
-function mountSlider(initial = 5, disabled = false): { host: HTMLElement; changes: number[] } {
+function mountSlider(
+  initial = 5,
+  disabled = false,
+  centerNeutral = false,
+): { host: HTMLElement; changes: number[] } {
   const score = ref(initial)
   const changes: number[] = []
   host = document.createElement('div')
@@ -50,6 +54,7 @@ function mountSlider(initial = 5, disabled = false): { host: HTMLElement; change
           },
           ariaLabel: 'Оценка состояния от 1 до 10',
           disabled,
+          centerNeutral,
         })
     },
   })
@@ -331,5 +336,73 @@ describe('MoodSlider -- while the form submits everything is inert (tz §8)', ()
     expect(changes).toEqual([])
     expect(cards().every((c) => (c as HTMLButtonElement).disabled)).toBe(true)
     expect(r.disabled).toBe(true)
+  })
+})
+
+/** The thumb's `left` as the template writes it: a percent of the track. */
+function thumbLeft(): string {
+  return q('.mood-slider__thumb')?.style.left ?? ''
+}
+
+/** Move the native range the way a drag does: the exact score, one input event. */
+async function dragTo(score: number): Promise<void> {
+  const r = range()
+  r.value = String(score)
+  r.dispatchEvent(new Event('input'))
+  await nextTick()
+}
+
+/** Tap a card and let the controlled value come back. */
+async function tapCard(index: number): Promise<void> {
+  card(index).click()
+  await nextTick()
+}
+
+describe('MoodSlider -- the thumb on the neutral centre (FE-332)', () => {
+  // Layout is the browser's (happy-dom has none): this pins what the template hands the
+  // thumb, `left` in percent of a track whose middle is the middle of the neutral card.
+  it('without the flag the thumb stays on the linear scale: 5 is left of the centre', () => {
+    mountSlider(5)
+    expect(parseFloat(thumbLeft())).toBeCloseTo(44.44, 1)
+  })
+
+  it('with the flag the default 5 rests on the centre of the track', () => {
+    mountSlider(5, false, true)
+    expect(thumbLeft()).toBe('50%')
+    expect(activeCardIndex()).toBe(2)
+  })
+
+  it('the neutral card tap (score 6) rests on the centre too', async () => {
+    mountSlider(2, false, true)
+    expect(thumbLeft()).not.toBe('50%')
+
+    await tapCard(2)
+
+    expect(range().value).toBe('6')
+    expect(thumbLeft()).toBe('50%')
+  })
+
+  it('after a trip to an end and back by taps the thumb is on the centre again', async () => {
+    mountSlider(5, false, true)
+
+    await tapCard(4)
+    expect(thumbLeft()).toBe('100%')
+    await tapCard(0) // a card tap picks the pair's top score: 2
+    expect(thumbLeft()).toBe('12.5%')
+    await tapCard(2)
+
+    expect(thumbLeft()).toBe('50%')
+  })
+
+  it('after a drag to an end and back to 5 the thumb is on the centre again', async () => {
+    mountSlider(5, false, true)
+
+    await dragTo(10)
+    expect(thumbLeft()).toBe('100%')
+    await dragTo(1)
+    expect(thumbLeft()).toBe('0%')
+    await dragTo(5)
+
+    expect(thumbLeft()).toBe('50%')
   })
 })
