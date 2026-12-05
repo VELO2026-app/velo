@@ -1,5 +1,5 @@
 /**
- * FE-339: a long word in a diary banner must not pan the feed sideways.
+ * FE-339, FE-340: a long word in the diary must not pan the feed sideways.
  *
  * The feed's scroll box (`.diary-feed__body`) scrolls vertically, which makes
  * its horizontal axis scrollable too (a box with one `overflow` axis other than
@@ -7,8 +7,10 @@
  * spills past the card's own box therefore becomes a horizontal pan of the whole
  * feed on a phone. The cards with one-line text clip it with an ellipsis; the
  * booking banners wrap their text, and a word with no break (a link, a hashtag,
- * a long compound) cannot wrap. The layout detector does not see this: the
- * spilled text is not an element with a rectangle of its own.
+ * a long compound) cannot wrap. The same holds for the kit's empty state
+ * (`VEmptyState`), which quotes the search query back when nothing matched. The
+ * layout detector does not see this: the spilled text is not an element with a
+ * rectangle of its own.
  *
  * What a browser shows and happy-dom cannot: the width the feed can be panned
  * by. The build's skin picks the card (the classic card in the CI smoke build,
@@ -16,7 +18,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
-import { mockApi } from './support/api'
+import { mockApi, type MockHandler } from './support/api'
 import {
   IPHONE_HOST,
   NOW,
@@ -83,8 +85,11 @@ function bannerFeed({ kind, snapshot }: Case): Record<string, unknown> {
   }
 }
 
-/** Open the diary as a signed-in Telegram user, with `feed` as the feed answer. */
-async function openDiary(page: Page, width: number, feed: Record<string, unknown>): Promise<void> {
+/**
+ * Open the diary as a signed-in Telegram user. `feed` is the feed answer: a body,
+ * or a handler that reads the request.
+ */
+async function openDiary(page: Page, width: number, feed: unknown): Promise<void> {
   await page.setViewportSize({ width, height: 844 })
   const api = await mockApi(page)
   const user = makeUser()
@@ -108,21 +113,57 @@ async function openDiary(page: Page, width: number, feed: Record<string, unknown
   await expect(page.locator('.timeline__row').first()).toBeVisible()
 }
 
+/** How far the feed can be panned sideways, and the page itself. */
+async function sidewaysPan(page: Page): Promise<{ feed: number; page: number }> {
+  return page.evaluate(() => {
+    const feed = document.querySelector<HTMLElement>('.diary-feed__body')!
+    const root = document.scrollingElement!
+    return {
+      feed: feed.scrollWidth - feed.clientWidth,
+      page: root.scrollWidth - root.clientWidth,
+    }
+  })
+}
+
+/** Search the diary for `query`, which matches nothing: the feed shows the empty state. */
+async function searchForNothing(page: Page, width: number, query: string): Promise<void> {
+  const thread = bannerFeed({ name: '', kind: 'booking_confirmed', snapshot: {} })
+  const answer: MockHandler = (request) => ({
+    body: request.query.has('search') ? { items: [], next_cursor: null } : thread,
+  })
+  await openDiary(page, width, answer)
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('menuitem', { name: 'Search' }).click()
+  await page.getByLabel('Search the diary').fill(query)
+  await expect(page.getByText('Nothing found')).toBeVisible()
+}
+
 for (const width of [390, 430]) {
   for (const c of CASES) {
     test(`${c.name} does not pan the diary sideways at ${width} px`, async ({ page }) => {
       await openDiary(page, width, bannerFeed(c))
-
-      // How far the feed can be panned, and the page itself.
-      const pan = await page.evaluate(() => {
-        const feed = document.querySelector<HTMLElement>('.diary-feed__body')!
-        const page = document.scrollingElement!
-        return {
-          feed: feed.scrollWidth - feed.clientWidth,
-          page: page.scrollWidth - page.clientWidth,
-        }
-      })
-      expect(pan).toEqual({ feed: 0, page: 0 })
+      expect(await sidewaysPan(page)).toEqual({ feed: 0, page: 0 })
     })
   }
+
+  test(`a search for a link that matches nothing does not pan the diary at ${width} px`, async ({
+    page,
+  }) => {
+    await searchForNothing(page, width, UNBROKEN)
+    // The description quotes the query back.
+    await expect(page.locator('.v-empty__desc')).toContainText(UNBROKEN)
+    expect(await sidewaysPan(page)).toEqual({ feed: 0, page: 0 })
+  })
+
+  test(`a long word in an empty state title does not pan the diary at ${width} px`, async ({
+    page,
+  }) => {
+    await searchForNothing(page, width, 'yoga')
+    // The title is the caller's text too. No diary screen puts user text in it
+    // today, so the test writes the word into the node the kit renders.
+    await page.locator('.v-empty__title').evaluate((title, word) => {
+      title.textContent = word
+    }, UNBROKEN)
+    expect(await sidewaysPan(page)).toEqual({ feed: 0, page: 0 })
+  })
 }

@@ -155,6 +155,8 @@ async function onSend(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
+  /* A name with no break wraps inside the chip instead of panning the modal (FE-340). */
+  overflow-wrap: anywhere;
 }
 
 .send-msg__actions {
