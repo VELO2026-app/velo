@@ -107,6 +107,10 @@ const isError = computed(
 .v-empty {
   text-align: center;
   padding: var(--space-8) var(--space-4);
+  /* A word with no break in the title or the text (a link, a search query quoted back) wraps
+     inside the block. Spilled text would pan a scrolling parent sideways (FE-340, as FE-339).
+     `anywhere`, not `break-word`: only `anywhere` lets a flex item shrink below the word. */
+  overflow-wrap: anywhere;
 }
 
 .v-empty__icon {

@@ -184,6 +184,13 @@ defineEmits<{
 </script>
 
 <style scoped>
+/* The message quotes text the user typed (a group, a school or a person's name, an email). A
+   word with no break wraps inside the dialog instead of panning it sideways (FE-340). */
+.v-confirm__text,
+.v-confirm__panel-text {
+  overflow-wrap: anywhere;
+}
+
 /* Mirrors VBottomSheet's .v-sheet__title exactly -- same heading token
    recipe across the app's two confirm/sheet primitives. Stepped down to
    --text-lg (PROMPT №609, G6/G8) so a two-word title question fits one
