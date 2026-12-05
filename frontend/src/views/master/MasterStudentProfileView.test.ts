@@ -76,7 +76,7 @@ import * as groupsApi from '@/api/groups'
 import * as reportsApi from '@/api/reports'
 import * as chatsApi from '@/api/chats'
 import type { StudentDetailResponse } from '@/api/types'
-import type { StudentCheckinItem, StudentDetail, StudentFeedbackItem } from '@/api/types'
+import type { StudentCheckinItem, StudentFeedbackItem } from '@/api/types'
 
 vi.mock('@/api/masters')
 vi.mock('@/api/groups')
@@ -1258,27 +1258,21 @@ describe('MasterStudentProfileView', () => {
 
     // BE-185 (FE-126): a contact reached only through a chat cannot be added to a
     // group (the POST answers 404), and the server says so in the profile. The
-    // fixture without the field above is the older server: the item stays.
-    it.each([
-      { canAdd: false, labels: ['Добавить тег', 'Удалить из группы', 'Заблокировать'] },
-      {
-        canAdd: true,
-        labels: ['Добавить тег', 'Добавить в группу', 'Удалить из группы', 'Заблокировать'],
-      },
-    ])(
-      'BE-185: can_add_to_group=$canAdd decides whether «Добавить в группу» is in the menu',
-      async ({ canAdd, labels }) => {
-        const answer: StudentDetail = { ...detail(), can_add_to_group: canAdd }
-        vi.mocked(mastersApi.getStudent).mockResolvedValue(answer)
-        mount()
-        await flush()
+    // default fixture (can_add_to_group: true) keeps the item: the 4-item test above.
+    it('BE-185: can_add_to_group=false takes «Добавить в группу» out of the menu', async () => {
+      vi.mocked(mastersApi.getStudent).mockResolvedValue(detail({ can_add_to_group: false }))
+      mount()
+      await flush()
 
-        menuTrigger()?.click()
-        await flush()
+      menuTrigger()?.click()
+      await flush()
 
-        expect(menuItems().map((i) => i.getAttribute('aria-label'))).toEqual(labels)
-      },
-    )
+      expect(menuItems().map((i) => i.getAttribute('aria-label'))).toEqual([
+        'Добавить тег',
+        'Удалить из группы',
+        'Заблокировать',
+      ])
+    })
 
     it('T24-9: the trigger dots are horizontal at rest and rotate open', async () => {
       mount()
