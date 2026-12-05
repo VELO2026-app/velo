@@ -7,7 +7,13 @@
  * (src/router/a11y-allowlist.test.ts) checks that and that each route exists.
  * A run fails on an entry that covered nothing: fixed means removed, in the
  * same PR (e2e/a11y/report.ts).
+ *
+ * One entry is a decision, not a debt: the viewport tag that turns zoom off
+ * (FE-343, owner decision 04.12.2026). Its `task` is the decision's task and
+ * nothing "fixes" it; it goes when the owner turns zoom back on. The record
+ * is docs/agents/e2e.md, the section on the zoom lock.
  */
+import { VISITED_ROUTES } from '../sweep/routes'
 import type { A11yAllowance } from './findings'
 
 const REASON = {
@@ -20,6 +26,17 @@ const REASON = {
 } as const
 
 export const A11Y_ALLOWLIST: A11yAllowance[] = [
+  {
+    // axe `meta-viewport` (WCAG 1.4.4): `user-scalable=no` disables zooming.
+    // Pinned to the viewport tag alone: any other finding stays open.
+    rule: 'meta-viewport',
+    // Every screen the sweep opens: they all carry the one viewport tag of index.html.
+    routes: VISITED_ROUTES,
+    target: 'meta[name="viewport"]',
+    reason:
+      'Zoom by gesture is off on purpose: owner decision 04.12.2026 (the page once sat zoomed on an iPhone, FE-339).',
+    task: 'FE-343',
+  },
   {
     rule: 'color-contrast',
     routes: [
@@ -234,6 +251,14 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
   },
   {
     rule: 'color-contrast',
+    routes: ['master-security', 'user-security'],
+    detail: '#ffffff on #627a9c',
+    skins: ['gold'],
+    reason: REASON.GOLD_PRIMARY,
+    task: 'FE-252',
+  },
+  {
+    rule: 'color-contrast',
     routes: ['master-finance'],
     detail: '#eff2f5 on #627a9c',
     skins: ['gold'],
@@ -278,6 +303,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
       'master-student-profile',
       'master-timezone',
       'not-found',
+      'open-link',
       'practice-detail',
       'root',
       'school-join',

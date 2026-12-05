@@ -5,9 +5,12 @@
 //
 // A mirror sheet (one top-level section on a "Front" page) mirrors code:
 //   screen:<route>      the view in `sources` plus everything it renders
-//                       (the import closure, see below), the shell of its role
+//   sheet:<route>       (the import closure, see below), the shell of its role
 //                       (SCREEN_SHELLS, mounted by the router, not imported by
-//                       the view) and the app-wide styles and fonts;
+//                       the view) and the app-wide styles and fonts. `sheet:` is
+//                       the key the Figma screen sheets carry (FE-316); the same
+//                       key stands on `Gold · Приложение` and `Goodo · Приложение`,
+//                       so a sheet is told apart by page and key;
 //   component:<Family>  the kit masters' files in `sources` (paths, component
 //                       folders or `name:<Component>`), their closure and the
 //                       app-wide styles and fonts;
@@ -35,11 +38,18 @@
 
 export const TOKEN_FILES = ['frontend/tokens.json', 'frontend/src/styles/variables.css']
 export const SKIN_ASSET_DIRS = ['frontend/public/bg/', 'frontend/public/icons/']
-/** The Russian catalog (the sheets show ru) and the kit's own catalog seam. */
+/**
+ * The catalogs the sheets show: ru on the Gold pages, uk on the Goodo pages (FE-316),
+ * and the kit's own catalog seam (any page).
+ */
 export const TEXT_FILES = [
-  /^frontend\/src\/locales\/ru\/.+\.json$/,
+  /^frontend\/src\/locales\/(?:ru|uk)\/.+\.json$/,
   /^packages\/velo-ui\/src\/i18n\.ts$/,
 ]
+/** The locale of a catalog file: `ru`, `uk`, or null for the kit seam (shown by every sheet). */
+export const textLocale = (path) => /^frontend\/src\/locales\/(ru|uk)\//.exec(path)?.[1] ?? null
+/** The locale a sheet shows: the Goodo pages are uk, every other page ru. */
+export const sheetLocale = (sheet) => (/^Goodo · /.test(sheet.page || '') ? 'uk' : 'ru')
 /** App-wide files every screen and kit sheet depends on (imported by app.ts / index.html). */
 export const APP_GLOBALS = [
   'frontend/src/styles/global.css',
@@ -83,7 +93,7 @@ const KEY_NS_RES = [
 ]
 
 /**
- * Key namespaces a text file holds: the top-level keys of ru/<file>.json, `ui` for the kit's
+ * Key namespaces a text file holds: the top-level keys of <locale>/<file>.json, `ui` for the kit's
  * catalog seam; null when the file cannot be read (then every translating sheet counts).
  */
 export function textNamespaces(path, repo) {
@@ -376,6 +386,38 @@ export function resolveSources(sources, repo) {
   return { files: [...new Set(files)], moved, missing }
 }
 
+/** A screen sheet: `screen:<route>` (legacy) or `sheet:<route>` (the key on the Figma sheets). */
+export const isScreenKey = (key) => key.startsWith('screen:') || key.startsWith('sheet:')
+
+/**
+ * Sources of a screen sheet. `c2f:source` of a sheet is `<view>` or `<view> + <file> + …`, and a
+ * path may leave out `frontend/src/` (`components/shared/BookingPopup.vue`): one repo path each.
+ */
+export function screenSources(sources) {
+  const out = []
+  for (const raw of sources || [])
+    for (const part of String(raw).split(/\s+\+\s+/)) {
+      const p = part.trim()
+      if (!p) continue
+      out.push(
+        /^(?:frontend|packages)\//.test(p) || p.startsWith('name:') ? p : `frontend/src/${p}`,
+      )
+    }
+  return [...new Set(out)]
+}
+
+/**
+ * The role shell a screen sits in: from the folder of its view (`views/user`, `views/master`,
+ * `views/console` = the admin console), else from the key (`screen:user.home` -> user).
+ */
+function screenRole(key, files) {
+  for (const f of files) {
+    const m = /^frontend\/src\/views\/(user|master|console)\//.exec(f)
+    if (m) return m[1] === 'console' ? 'admin' : m[1]
+  }
+  return key.slice(key.indexOf(':') + 1).split('.')[0]
+}
+
 /** What one sheet depends on: exact files, folder prefixes, and whether it shows texts. */
 export function sheetDeps(sheet, repo, graph) {
   const key = sheet.key || ''
@@ -386,11 +428,14 @@ export function sheetDeps(sheet, repo, graph) {
   const textNs = new Set()
   let unmapped = false
   const addGlobal = (f) => (f.endsWith('/') ? prefixes.push(f) : files.add(f))
-  if (key.startsWith('screen:') || key.startsWith('component:')) {
-    const r = resolveSources(sheet.sources || [], repo)
+  if (isScreenKey(key) || key.startsWith('component:')) {
+    const r = resolveSources(
+      isScreenKey(key) ? screenSources(sheet.sources) : sheet.sources || [],
+      repo,
+    )
     const roots = [...r.files]
-    if (key.startsWith('screen:')) {
-      const role = key.slice('screen:'.length).split('.')[0]
+    if (isScreenKey(key)) {
+      const role = screenRole(key, r.files)
       roots.push(...SCREEN_SHELLS['*'], ...(SCREEN_SHELLS[role] || []))
     }
     for (const f of roots) for (const d of graph.closure(f)) files.add(d)
@@ -412,12 +457,17 @@ export function sheetDeps(sheet, repo, graph) {
   } else if (key === 'asset:app-background') {
     prefixes.push('frontend/public/bg/')
   }
-  return { files, prefixes, texts, textNs, unmapped, notes }
+  return { files, prefixes, texts, textNs, unmapped, notes, locale: sheetLocale(sheet) }
 }
 
-/** A text file reaches a sheet that renders a key of one of its namespaces (any translating sheet when unknown). */
+/**
+ * A text file reaches a sheet that renders a key of one of its namespaces (any translating sheet
+ * when unknown), when the sheet shows that locale (the kit seam: every locale).
+ */
 function dependsOnText(d, path, repo) {
   if (!d.texts) return false
+  const locale = textLocale(path)
+  if (locale && locale !== d.locale) return false
   const ns = textNamespaces(path, repo)
   return ns === null || ns.some((n) => d.textNs.has(n))
 }
@@ -426,6 +476,20 @@ const depends = (d, path, repo) =>
   d.files.has(path) ||
   d.prefixes.some((p) => path.startsWith(p)) ||
   (isTextFile(path) && dependsOnText(d, path, repo))
+
+/**
+ * The dependency test of ONE sheet, built once: `(files) => the visual files among them that the
+ * sheet shows` (sorted). The same rule as `affectedSheets` and `staleSheets`, for callers that ask
+ * it many times for one sheet (the restamp walks every change since a capture; FE-336).
+ */
+export function dependencyFilter(sheet, repo, graph = createGraph(repo)) {
+  const d = sheetDeps(sheet, repo, graph)
+  return (files) =>
+    [...new Set(files)]
+      .filter(isVisualChange)
+      .filter((f) => depends(d, f, repo))
+      .sort()
+}
 
 /**
  * Sheets to resnap for a list of changed files.
@@ -443,10 +507,11 @@ export function affectedSheets(changedFiles, manifest, repo, graph = createGraph
     if (reasons.length)
       sheets.push({ key: sheet.key, id: sheet.id, page: sheet.page, name: sheet.name, reasons })
   }
+  // the views a screen sheet shows, at their current paths (a moved source still covers its view)
   const covered = new Set(
     (manifest.sheets || [])
-      .filter((s) => (s.key || '').startsWith('screen:'))
-      .flatMap((s) => s.sources || []),
+      .filter((s) => isScreenKey(s.key || ''))
+      .flatMap((s) => resolveSources(screenSources(s.sources), repo).files),
   )
   const screensWithoutSheet = visual.filter(
     (f) => /^frontend\/src\/views\/.+\.vue$/.test(f) && !covered.has(f),
@@ -513,15 +578,18 @@ export function staleSheets(inventory, manifest, repo, changedSince, graph = cre
     else out.fresh.push({ ...ref, commit: sheet.commit })
   }
   if (manifest) {
-    const inFigma = new Map((inventory.sheets || []).map((s) => [s.key, s]))
-    const inRepo = new Map((manifest.sheets || []).map((s) => [s.key, s]))
+    // a sheet = page + key: the Gold and the Goodo page carry the same `sheet:<route>` keys
+    const ident = (s) => `${s.page}\u0000${s.key}`
+    const label = (s) => (s.key.startsWith('sheet:') ? `${s.key} (${s.page})` : s.key)
+    const inFigma = new Map((inventory.sheets || []).map((s) => [ident(s), s]))
+    const inRepo = new Map((manifest.sheets || []).map((s) => [ident(s), s]))
     for (const [k, s] of inFigma) {
-      if (!inRepo.has(k)) out.drift.push(`${k}: in Figma (${s.id}), not in the manifest`)
+      if (!inRepo.has(k)) out.drift.push(`${label(s)}: in Figma (${s.id}), not in the manifest`)
       else if (inRepo.get(k).id !== s.id)
-        out.drift.push(`${k}: node ${s.id} in Figma, ${inRepo.get(k).id} in the manifest`)
+        out.drift.push(`${label(s)}: node ${s.id} in Figma, ${inRepo.get(k).id} in the manifest`)
     }
-    for (const k of inRepo.keys())
-      if (!inFigma.has(k)) out.drift.push(`${k}: in the manifest, not in Figma`)
+    for (const [k, s] of inRepo)
+      if (!inFigma.has(k)) out.drift.push(`${label(s)}: in the manifest, not in Figma`)
   }
   return out
 }
@@ -539,7 +607,7 @@ export function toManifest(inventory, date) {
       id,
       page,
       name,
-      sources: sources || [],
+      sources: isScreenKey(key || '') ? screenSources(sources) : sources || [],
     })),
   }
 }

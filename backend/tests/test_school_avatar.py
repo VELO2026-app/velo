@@ -86,7 +86,8 @@ _TID_STUDENT = 65410
 _TID_OUTSIDER = 65430
 
 _BOT_URL = "https://t.me/velo_test_bot"
-_DEEPLINK = "?startapp=school__"
+# BE-267: the invite link is the /i/ page (core/app_links.py).
+_DEEPLINK = "/i/school__"
 
 _URL = "https://cdn.example.com/school.png"
 _URL_2 = "https://cdn.example.com/school-new.png"

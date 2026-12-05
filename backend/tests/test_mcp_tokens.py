@@ -893,7 +893,13 @@ async def test_account_reset_revokes_every_live_token_once(client: AsyncClient) 
     """DELETE /users/me revokes all live tokens through the manual path: one
     audit row per token; the token revoked before keeps its single row and
     its revoked_at. A second reset (repetition) adds nothing. Another
-    student's tokens are untouched; a student without tokens resets fine."""
+    student's tokens are untouched; a student without tokens resets fine.
+
+    Since BE-277 the reset also closes every session of the student, the
+    one it came with included: each step after a reset signs in again
+    (the account stays usable -- that is the MVP "delete") instead of
+    reusing the headers it was reset with, which this test did until then.
+    """
     _, headers = await _user(client, 89059)
     _, headers_other = await _user(client, 89060)
     minted = [await _mint(client, headers, name=f"t{i}") for i in range(3)]
@@ -905,6 +911,7 @@ async def test_account_reset_revokes_every_live_token_once(client: AsyncClient) 
     ).json()["revoked_at"]
 
     assert (await client.delete("/api/v1/users/me", headers=headers)).status_code == 204
+    _, headers = await _user(client, 89059)
 
     items = {
         t["id"]: t
@@ -920,6 +927,7 @@ async def test_account_reset_revokes_every_live_token_once(client: AsyncClient) 
 
     # Repeated reset: nothing more to revoke, no new rows.
     assert (await client.delete("/api/v1/users/me", headers=headers)).status_code == 204
+    _, headers = await _user(client, 89059)
     for body in minted:
         assert len(await _audit_rows(body["item"]["id"], "mcp_token_revoked")) == 1
 

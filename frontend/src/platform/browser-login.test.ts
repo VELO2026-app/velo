@@ -9,9 +9,12 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
+  BOT_HINT_KEY,
   LOGIN_MARK_KEY,
   RETURN_PATH,
+  carryBotHint,
   safeLoginDestination,
+  takeBotHint,
   newMark,
   rememberLoginMark,
   takeLoginMark,
@@ -74,12 +77,55 @@ describe('the mark', () => {
     expect(takeLoginMark()).toEqual({ state: 'S1', mark: 'M1' })
   })
 
+  it('FE-281: a link keeps its kind; a mark written without one is a sign-in; garbage is a sign-in', () => {
+    rememberLoginMark({ state: 'S1', mark: 'M1', kind: 'link' })
+    expect(takeLoginMark()).toMatchObject({ state: 'S1', mark: 'M1', kind: 'link' })
+
+    rememberLoginMark({ state: 'S2', mark: 'M2' })
+    expect(takeLoginMark()?.kind).toBeUndefined()
+
+    localStorage.setItem(
+      LOGIN_MARK_KEY,
+      JSON.stringify({ state: 'S3', mark: 'M3', kind: 'something else' }),
+    )
+    expect(takeLoginMark()?.kind).toBeUndefined()
+  })
+
   it('storage that throws: no mark (the return is then refused -- the safe side)', () => {
     const blocked = (): Storage => {
       throw new DOMException('blocked', 'SecurityError')
     }
     expect(() => rememberLoginMark({ state: 'S', mark: 'M' }, blocked)).not.toThrow()
     expect(takeLoginMark(blocked)).toBeNull()
+  })
+})
+
+describe('the bot hint flag', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it('is taken once: it serves one landing', () => {
+    carryBotHint(true)
+    expect(takeBotHint()).toBe(true)
+    expect(takeBotHint()).toBe(false)
+    expect(sessionStorage.getItem(BOT_HINT_KEY)).toBeNull()
+  })
+
+  it('carrying "no hint" clears a flag an earlier sign-in left', () => {
+    carryBotHint(true)
+    carryBotHint(false)
+    expect(takeBotHint()).toBe(false)
+  })
+
+  it('nothing carried reads as no hint', () => {
+    expect(takeBotHint()).toBe(false)
+  })
+
+  it('storage that throws reads as no hint and carries nothing, without throwing', () => {
+    const blocked = (): Storage => {
+      throw new Error('blocked')
+    }
+    expect(() => carryBotHint(true, blocked)).not.toThrow()
+    expect(takeBotHint(blocked)).toBe(false)
   })
 })
 

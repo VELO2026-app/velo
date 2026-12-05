@@ -131,43 +131,10 @@ _PARAMS = {"temperature": 0}
 # mistaken for a translation from another language.
 _LOCALE_TOKEN = re.compile(r"[a-z0-9]{1,8}")
 
-# support.translation_unavailable, in-app text (owner ruling: ru and en,
-# everyone else en -- the telegram sheets are ru and en too). Which one a
-# person gets: _emit_unavailable, from settings.language_of (BE-196).
-#
-# KNOWN CEILING -- the text follows the instance's languages only as far as
-# ru and en go.
-#   1. Mechanics: a person whose language on this instance is not ru gets
-#      the en text, whether or not the instance has en on. An instance
-#      without en (protocol 5.2.2 shows only languages turned on) shows
-#      its uk readers a language it does not offer; a uk reader on any
-#      instance gets en, as before BE-196.
-#   2. Status: acknowledged by design.
-#   3. Task: none -- the text set is the owner's ruling, and no card asks
-#      for a uk text yet.
-#   4. Unfreeze when: a passport turns en off (LANGUAGES without en), or
-#      the owner approves a uk text.
-#   5. Agreed fix: a uk entry here, with the choice keyed by the person's
-#      language from settings.language_of (en for en, ru for ru, uk for uk).
-#   6. Rejected: falling back to the instance's default_language instead of
-#      en -- the default may be uk, which has no text here, and a KeyError
-#      in the poller is worse than a text in en; inventing a uk text in a
-#      backend delivery -- person-facing words are the owner's.
-_UNAVAILABLE_TEXT = {
-    "ru": (
-        "Ответ поддержки не доставлен",
-        "Поддержка ответила вам, но перевести ответ на ваш язык не "
-        "получилось — сервис перевода сейчас недоступен. Сотрудник "
-        "поддержки увидит это и сможет отправить ответ ещё раз.",
-    ),
-    "en": (
-        "Support reply not delivered",
-        "Support has replied to you, but the reply could not be "
-        "translated into your language — the translation service is "
-        "unavailable right now. The support agent will see this and can "
-        "send the reply again.",
-    ),
-}
+# support.translation_unavailable: its words are the brands' templates, in
+# every language of the instance's texts package (BE-269 part 2) -- the
+# ru/en text that lived here, and its KNOWN CEILING (a uk reader got en),
+# went with them: comms renders the template of the person's language.
 
 
 # ---------------------------------------------------------------------------
@@ -595,20 +562,12 @@ async def _emit_unavailable(session: AsyncSession, row: SupportTranslationJob) -
     pointer = await session.get(SupportThread, row.support_thread_id)
     if pointer is None:
         return
-    user = await session.get(User, pointer.client_user_id)
-    # The person's language on this instance (BE-196); the text set is ru
-    # and en only (KNOWN CEILING at _UNAVAILABLE_TEXT).
-    shown = settings.language_of(user.language if user is not None else None)
-    lang = "ru" if shown == "ru" else "en"
-    title, body = _UNAVAILABLE_TEXT[lang]
     await emit_notification(
         session,
         idempotency_key=_unavailable_key(row.comms_message_id, row.locale),
         type=UNAVAILABLE_TYPE,
         target_type="user",
         target_value=str(pointer.client_user_id),
-        title=title,
-        body=body,
         # The conversation the reply sits in (BE-163), not the support form:
         # the thread is the place where the reply is and where it can be
         # answered.

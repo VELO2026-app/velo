@@ -1,17 +1,19 @@
 {
-  "_": "The brand skin packages CI builds and shoots (FE-234): one pin per brand, tag AND commit. Raising a pin is a PR that reads green on the matrix and on visual. Read by .github/scripts/fetch-brand-skins.mjs; docs/delivery.md has the rules.",
+  "_": "The brand skin packages CI builds and shoots (FE-234): one pin per brand, tag AND commit. Raising a pin is a PR that reads green on the matrix and on visual. Read by .github/scripts/fetch-brand-skins.mjs; docs/delivery.md has the rules. dir = the skin package inside the repo, texts = the texts package (slot texts: comms/ message templates) inside the same repo, at the same tag.",
   "brands": {
     "velo-brand": {
       "repo": "VELO2026-app/velo-brand",
-      "tag": "v0.2.0",
-      "sha": "deb5ca9ea1fb59602c927d72f0d9a6d773c5f432",
-      "dir": "skin"
+      "tag": "v0.4.1",
+      "sha": "b48863a8152fe10740ff6d85678dc6327793dbae",
+      "dir": "skin",
+      "texts": "texts"
     },
     "goodo-brand": {
       "repo": "VELO2026-app/goodo-brand",
-      "tag": "v0.4.0",
-      "sha": "879cdb6d1fde1aab21b8fba7e2960183606d4c22",
-      "dir": "skin"
+      "tag": "v0.7.4",
+      "sha": "2718eaad8e65b6568229a19cd655329c5f845e55",
+      "dir": "skin",
+      "texts": "texts"
     }
   }
 }

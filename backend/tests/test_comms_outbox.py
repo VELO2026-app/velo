@@ -759,6 +759,15 @@ class TestIdentitySync:
     async def test_profile_patch_emits_only_for_synced_fields(
         self, client, db_session
     ):
+        """The PATCH emits a snapshot only when it carries a synced field.
+
+        The address used to be one of them -- it was written by this PATCH
+        into credentials (E11) and this test sent it beside the language
+        and found it in the snapshot. Since BE-265 the PATCH ignores
+        `email` (it is the confirmed users.email column, no PATCH writes
+        it), so the snapshot carries none, and `email` alone is a
+        non-synced send like a rename: silence.
+        """
         login = await login_user(client, telegram_id=TID_PATCH)
         user_id = login["user"]["id"]
         token = login["session_token"]
@@ -783,14 +792,36 @@ class TestIdentitySync:
         events = await _events_for(db_session, user_id)
         assert len(events) == baseline + 1
         assert events[-1].payload["locale"] == "ru"
-        assert events[-1].payload["email"] == "sync@example.com"
+        assert events[-1].payload["email"] is None
 
-    async def test_snapshot_maps_empty_email_to_null(self, db_session):
+        # The address alone -> silence: not a field this PATCH writes.
+        resp = await client.patch(
+            "/api/v1/users/me",
+            headers=auth_headers(token),
+            json={"email": "alone@example.com"},
+        )
+        assert resp.status_code == 200
+        assert len(await _events_for(db_session, user_id)) == baseline + 1
+
+    @pytest.mark.parametrize(
+        ("stored", "sent"),
+        [("   ", None), (None, None), ("a@example.com", "a@example.com")],
+        ids=["blank", "none", "address"],
+    )
+    async def test_snapshot_maps_blank_email_to_null(
+        self, db_session, stored, sent,
+    ):
+        """comms refuses a blank string on the wire, so a blank address
+        goes as null. This used to be the empty string "" of the profile
+        edit's "cleared" convention, read off credentials; since BE-265 the
+        address is the users.email column, where "" is refused
+        (ck_users_email_not_blank) -- a whitespace-only one is still
+        storable, and that is the blank this mapping is for now."""
         class Duck:
             from uuid import uuid4
             id = uuid4()
             telegram_id = 89499
-            credentials = {"email": ""}
+            email = stored
             language = "en"
             timezone = "UTC"
             is_active = True
@@ -800,7 +831,7 @@ class TestIdentitySync:
             snapshot_version = 1
 
         snap = user_snapshot(Duck())
-        assert snap["email"] is None
+        assert snap["email"] == sent
         assert snap["version"] == 1
         assert snap["locale"] == "en"
 

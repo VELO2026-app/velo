@@ -30,7 +30,10 @@
     submitting          — loading state for submit button
     submitDisabled      — disable submit button
     submitLabel         — submit button text
+    voiceInput          — voice dictation in the comment field (FE-305; off = the plain field);
+                          the submit button is held while a take runs (FE-309)
     showSkip            — show the skip ghost button (i18n:common.skip)
+    plainSkip           — no outline at rest on the skip button (FE-300)
     submitted           — show success screen instead of form
     successIcon         — emoji shown on success screen
     successTitle        — title on success screen
@@ -54,7 +57,7 @@
 
   <!-- ===== FORM SCREEN ===== -->
   <!-- Tap-to-dismiss keyboard is now app-global (useKeyboardDismiss, B1). -->
-  <div v-else class="form-shell">
+  <div v-else class="form-shell" :class="{ 'form-shell--plain-skip': plainSkip }">
     <!-- Header -->
     <VHeader show-back :back-label="backLabel" @back="emit('back')" />
 
@@ -115,12 +118,24 @@
         </div>
 
         <!-- Comment textarea. @focus scrolls it above the soft keyboard once the
-           keyboard settles (batch I — shared useKeyboardFieldScroll). -->
+           keyboard settles (batch I — shared useKeyboardFieldScroll). With
+           `voiceInput` the plate carries the mic (FE-305); the caller decides (the
+           skin's layout and the `llm` option), off keeps the plain field. -->
+        <VoiceCommentField
+          v-if="voiceInput"
+          v-model:voice-active="voiceBusy"
+          :model-value="comment"
+          :placeholder="t('shared.form.commentPlaceholder')"
+          :maxlength="COMMENT_MAX_LENGTH"
+          @focus="onFieldFocus"
+          @update:model-value="emit('update:comment', $event)"
+        />
         <VTextarea
+          v-else
           :model-value="comment"
           :placeholder="t('shared.form.commentPlaceholder')"
           :rows="3"
-          maxlength="1000"
+          :maxlength="COMMENT_MAX_LENGTH"
           @focus="onFieldFocus"
           @update:model-value="emit('update:comment', $event)"
         />
@@ -131,7 +146,7 @@
             variant="primary"
             size="lg"
             block
-            :disabled="submitDisabled"
+            :disabled="submitDisabled || voiceBusy"
             :loading="submitting"
             @click="emit('submit')"
           >
@@ -140,7 +155,13 @@
           <p v-if="submitDisabled && disabledHint" class="form-shell__disabled-hint">
             {{ disabledHint }}
           </p>
-          <VButton v-if="showSkip" variant="ghost" block @click="emit('skip')">
+          <VButton
+            v-if="showSkip"
+            variant="ghost"
+            block
+            class="form-shell__skip"
+            @click="emit('skip')"
+          >
             {{ t('common.skip') }}
           </VButton>
         </div>
@@ -151,16 +172,20 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { VButton, VLoader, VTextarea, VEmptyState } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 
 // tz-i18n 2.2a: load-failed state, host line and skip via shared.form.*/common.*.
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import ResultScreen from '@/components/shared/ResultScreen.vue'
+import VoiceCommentField from '@/components/shared/VoiceCommentField.vue'
 import { cleanPracticeTitle } from '@/utils/format'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import type { PracticeResponse } from '@/api/types'
+
+/** The comment cap: the textarea's maxlength, and where a voice transcript stops appending. */
+const COMMENT_MAX_LENGTH = 1000
 
 // Lift the focused textarea above the soft keyboard after it settles (M5 shared
 // composable). Bound to the textarea's @focus below.
@@ -185,6 +210,18 @@ const props = defineProps<{
   disabledHint?: string
   submitLabel: string
   showSkip?: boolean
+  /** Opt-in voice dictation in the comment field (FE-305): the mic disc sits in the plate,
+   *  a take shows cancel, the recording dot with the stopwatch and the stop disc in one row.
+   *  The caller gates it (CheckinView: the `alt` layout of the screen and the `llm` option);
+   *  omitted = the plain field. */
+  voiceInput?: boolean
+  /** FE-300: draw no outline at rest on the skip button (the design's plain ghost button); the
+   *  keyboard focus ring stays (FE-332). The comment field is not touched here: its rim at rest
+   *  is the skin's field rim token (--velo-border-input-rest), so a skin that clears it leaves
+   *  the field with its fill alone and the 2px ring on focus (FE-332, WCAG 1.4.11). The caller
+   *  gates this one (CheckinView: the `alt` layout of the screen); omitted = the outline as
+   *  ever. */
+  plainSkip?: boolean
   submitted: boolean
   /** Optional: emoji string for the success screen. Prefer the #success-icon
    *  slot with a DS icon component (F-9). */
@@ -200,6 +237,10 @@ const emit = defineEmits<{
   retry: []
   'update:comment': [value: string]
 }>()
+
+// A voice take owns the comment field from the permission prompt to the transcript: sending the
+// form then would drop the take (or send the comment without it), so the submit waits (FE-309).
+const voiceBusy = ref(false)
 
 // Title stripped of the live-broadcast suffix via the shared helper
 // (cleanPracticeTitle): a live practice is already marked by the live badge
@@ -225,9 +266,18 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   flex-direction: column;
   /* Horizontal screen padding is now distributed by MobileLayout
    * (--velo-screen-padding). Only the vertical padding is added here, so the
-   * sides never get a double inset. */
-  padding: var(--space-5) 0;
-  gap: var(--space-5);
+   * sides never get a double inset.
+   * [FE-300] The design's grid: 25 between the blocks of the form, and 25 from
+   * the back button to the first block. Between the pill and this box lie three
+   * things this file does not own: the pill's 44px band (VBackButton: 4 under the
+   * 36px pill), the header's 8px bottom padding (VHeader) and the 8px clearance
+   * MobileLayout adds under the header island; the first block takes the remaining
+   * 5. If any of the three changes, this number must follow: the gap from the pill to
+   * the card is measured in the browser (the PR that set it lists the 320, 390 and
+   * 402 measures), no unit test sees it. */
+  padding: calc(var(--velo-gap-25) - var(--space-1) - var(--space-2) - var(--space-2)) 0
+    var(--space-5);
+  gap: var(--velo-gap-25);
 }
 
 /* Meta-cell for the #practice-meta slot (content from CheckinView / FeedbackView).
@@ -280,12 +330,20 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   justify-content: center;
 }
 
-/* Actions */
+/* Actions (FE-300: 10 between the buttons, the design's item gap) */
 .form-shell__actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--velo-gap-10);
   margin-top: auto;
+}
+
+/* [FE-300] Check-in of the alt layout draws the skip button without an outline at rest (the
+   design's plain ghost button); the focus ring of the button stays (FE-332). The comment
+   field's rim follows the skin's field rim token (FE-332 replaced the owner's ruling of 3.12
+   that kept it: DSGN-44), so it is not drawn here. */
+.form-shell--plain-skip .form-shell__skip {
+  border-color: transparent;
 }
 
 .form-shell__disabled-hint {

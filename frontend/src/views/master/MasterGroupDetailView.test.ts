@@ -20,6 +20,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { keys } from '@/composables/queries/keys'
 import { coladaOptions } from '@/composables/queries/setup'
+import { setLocale } from '@/locales'
 import MasterGroupDetailView from '@/views/master/MasterGroupDetailView.vue'
 import * as groupsApi from '@/api/groups'
 import { ApiResponseError } from '@/api/client'
@@ -318,6 +319,115 @@ describe('MasterGroupDetailView', () => {
 
       expect(text()).not.toContain('Группа не найдена')
       expect(groupsApi.getGroupMembers).toHaveBeenCalledWith('deleted', '')
+    })
+  })
+
+  // FE-330: the backend names its two system groups in Russian whatever the interface language
+  // is. The header names them from the catalog by the group's kind (taken from the id), so it is
+  // right in every language and never blank for a system group.
+  describe('FE-330: the header of a system group', () => {
+    const SYSTEM = {
+      ru: { students: 'Ученики', deleted: 'Удалённые', title: (n: string) => `Группа "${n}"` },
+      uk: { students: 'Учні', deleted: 'Видалені', title: (n: string) => `Група "${n}"` },
+      en: { students: 'Students', deleted: 'Removed', title: (n: string) => `Group "${n}"` },
+    } as const
+    const LANGS = ['ru', 'uk', 'en'] as const
+    const KINDS = ['students', 'deleted'] as const
+
+    /** What the backend lists for a system group: the slug as id, a Russian name. */
+    function systemRow(kind: (typeof KINDS)[number]): GroupListItem {
+      return {
+        id: kind,
+        kind,
+        name: kind === 'students' ? 'Ученики' : 'Удалённые',
+        members_count: 1,
+        description: null,
+      }
+    }
+
+    function headerTitle(): string {
+      return host?.querySelector('.v-header__title')?.textContent?.trim() ?? ''
+    }
+
+    afterEach(async () => {
+      await setLocale('ru')
+    })
+
+    describe.each(LANGS)('%s', (lang) => {
+      it.each(KINDS)(
+        '%s: the list has the group -- the catalog name, not the backend’s',
+        async (kind) => {
+          await setLocale(lang)
+          routeParams.id = kind
+          routeQuery.name = systemRow(kind).name
+          vi.mocked(groupsApi.getGroups).mockResolvedValue(customGroups([systemRow(kind)]))
+          mount()
+          await flush()
+
+          expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang][kind]))
+        },
+      )
+
+      it.each(KINDS)(
+        '%s: a reload with no route hint -- the name is there from the first paint',
+        async (kind) => {
+          await setLocale(lang)
+          routeParams.id = kind
+          routeQuery.name = ''
+          vi.mocked(groupsApi.getGroups).mockReturnValue(new Promise(() => {}))
+          mount()
+          await nextTick()
+
+          expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang][kind]))
+        },
+      )
+
+      it(`deleted: the list omits the empty group (reload on it) -- the header is not blank`, async () => {
+        await setLocale(lang)
+        routeParams.id = 'deleted'
+        routeQuery.name = ''
+        vi.mocked(groupsApi.getGroups).mockResolvedValue(customGroups([]))
+        mount()
+        await flush()
+
+        expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang].deleted))
+      })
+
+      it('a failed list: the system group keeps its name', async () => {
+        await setLocale(lang)
+        routeParams.id = 'students'
+        routeQuery.name = ''
+        vi.mocked(groupsApi.getGroups).mockRejectedValue(new Error('boom'))
+        mount()
+        await flush()
+
+        expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang].students))
+      })
+
+      it('a custom group keeps the name the master gave it', async () => {
+        await setLocale(lang)
+        routeParams.id = 'g1'
+        vi.mocked(groupsApi.getGroups).mockResolvedValue(
+          customGroups([
+            { id: 'g1', kind: 'custom', name: 'Ученики', members_count: 0, description: null },
+          ]),
+        )
+        mount()
+        await flush()
+
+        expect(headerTitle()).toBe(SYSTEM[lang].title('Ученики'))
+      })
+    })
+
+    it('a custom group with neither the list nor a route hint has no name yet (nothing invented)', async () => {
+      await setLocale('en')
+      routeParams.id = 'g1'
+      routeQuery.name = ''
+      vi.mocked(groupsApi.getGroups).mockReturnValue(new Promise(() => {}))
+      mount()
+      await nextTick()
+
+      expect(headerTitle()).toBe('Group ""')
     })
   })
 
@@ -697,6 +807,124 @@ describe('MasterGroupDetailView', () => {
 
       expect(groupsApi.renameGroup).toHaveBeenCalledTimes(2)
       expect(text()).toContain('Группа "Новое"')
+    })
+
+    describe('leaving the rename sheet with edits (FE-233)', () => {
+      async function openRenameSheet(): Promise<void> {
+        routeParams.id = 'g1'
+        vi.mocked(groupsApi.getGroupMembers).mockResolvedValue(page([]))
+        vi.mocked(groupsApi.getGroups).mockResolvedValue(
+          customGroups([
+            { id: 'g1', kind: 'custom', name: 'Старое', description: 'Было', members_count: 0 },
+          ]),
+        )
+        mount()
+        await flush()
+        headerMenuTrigger()?.click()
+        await flush()
+        Array.from(host?.querySelectorAll<HTMLElement>('.v-menu-item') ?? [])[1]?.click()
+        await flush()
+      }
+      function sheetIsOpen(): boolean {
+        const overlay = sheetOverlay()
+        return overlay !== null && !overlay.className.includes('leave')
+      }
+      function pressEscape(): void {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      }
+      function asking(): boolean {
+        return document.body.textContent?.includes('Сбросить изменения?') ?? false
+      }
+
+      it('untouched, the sheet closes at once', async () => {
+        await openRenameSheet()
+
+        pressEscape()
+        await flush()
+
+        expect(sheetIsOpen()).toBe(false)
+        expect(asking()).toBe(false)
+      })
+
+      it.each([
+        { edit: 'the name', field: 'input', value: 'Новое' },
+        { edit: 'the description', field: 'textarea', value: 'Стало' },
+      ])(
+        'an edited %s: Escape asks and the sheet stays; discarding closes it',
+        async ({ field, value }) => {
+          await openRenameSheet()
+          typeInto(sheetOverlay()?.querySelector<HTMLInputElement>(field), value)
+          await flush()
+
+          pressEscape()
+          await flush()
+          expect(asking()).toBe(true)
+          expect(sheetIsOpen()).toBe(true)
+
+          const discard = Array.from(document.body.querySelectorAll('button')).find(
+            (b) => b.textContent?.trim() === 'Сбросить',
+          )
+          discard?.click()
+          await flush()
+          expect(sheetIsOpen()).toBe(false)
+          expect(groupsApi.renameGroup).not.toHaveBeenCalled()
+        },
+      )
+
+      it('a save in flight closes the sheet without asking, and the request still carries the edit', async () => {
+        let resolveSave: (g: Awaited<ReturnType<typeof groupsApi.renameGroup>>) => void = () => {}
+        await openRenameSheet()
+        vi.mocked(groupsApi.renameGroup).mockReturnValue(
+          new Promise((resolve) => {
+            resolveSave = resolve
+          }),
+        )
+        typeInto(sheetOverlay()?.querySelector<HTMLInputElement>('input'), 'Новое')
+        await flush()
+        sheetOverlay()?.querySelector<HTMLElement>('.v-sheet__save')?.click()
+        await flush()
+
+        pressEscape()
+        await flush()
+
+        expect(asking()).toBe(false)
+        expect(sheetIsOpen()).toBe(false)
+        expect(groupsApi.renameGroup).toHaveBeenCalledWith('g1', 'Новое', 'Было')
+
+        resolveSave({ id: 'g1', name: 'Новое', members_count: 0, description: 'Было' })
+        await flush()
+        expect(groupsApi.renameGroup).toHaveBeenCalledTimes(1)
+      })
+
+      it('after a failed save the sheet guards the edit again', async () => {
+        await openRenameSheet()
+        vi.mocked(groupsApi.renameGroup).mockRejectedValue(new Error('Failed to fetch'))
+        typeInto(sheetOverlay()?.querySelector<HTMLInputElement>('input'), 'Новое')
+        await flush()
+        sheetOverlay()?.querySelector<HTMLElement>('.v-sheet__save')?.click()
+        await flush()
+        expect(toastError).toHaveBeenCalledWith('Не удалось переименовать группу')
+
+        pressEscape()
+        await flush()
+
+        expect(asking()).toBe(true)
+        expect(sheetIsOpen()).toBe(true)
+      })
+
+      it('typing the old text back makes the sheet untouched again', async () => {
+        await openRenameSheet()
+        const input = sheetOverlay()?.querySelector<HTMLInputElement>('input')
+        typeInto(input, 'Новое')
+        typeInto(input, 'Старое')
+        await flush()
+
+        pressEscape()
+        await flush()
+
+        expect(sheetIsOpen()).toBe(false)
+        expect(asking()).toBe(false)
+      })
     })
 
     it('«Удалить группу» confirms, calls deleteGroup, and navigates away (nothing left to reload)', async () => {

@@ -21,6 +21,7 @@ import {
   moodScoreFromIndex,
   moodKeyFromScore,
   moodLabelFromScore,
+  moodThumbPercentCentered,
   moodValueText,
   zonePercents,
 } from './moodScale'
@@ -133,5 +134,36 @@ describe('zonePercents', () => {
       good: 0,
       fire: 0,
     })
+  })
+})
+
+describe('moodThumbPercentCentered (FE-332)', () => {
+  it('puts both scores of the neutral pair on the middle of the track', () => {
+    // The linear thumb put 5 at 44.4% and 6 at 55.6%: off the centre of the neutral card.
+    expect(moodThumbPercentCentered(5)).toBe(50)
+    expect(moodThumbPercentCentered(6)).toBe(50)
+  })
+
+  it('keeps the two ends of the scale on the two ends of the track', () => {
+    expect(moodThumbPercentCentered(MOOD_SCALE_MIN)).toBe(0)
+    expect(moodThumbPercentCentered(MOOD_SCALE_MAX)).toBe(100)
+  })
+
+  it('never moves the thumb back while the score rises, and spaces each half evenly', () => {
+    const positions = Array.from({ length: MOOD_SCALE_MAX }, (_, i) =>
+      moodThumbPercentCentered(i + 1),
+    )
+    expect(positions).toEqual([0, 12.5, 25, 37.5, 50, 50, 62.5, 75, 87.5, 100])
+  })
+
+  it('is a function of the score alone: a trip to an end and back lands on the centre', () => {
+    const trip = [MOOD_SCALE_MAX, MOOD_SCALE_MIN, 6, MOOD_SCALE_DEFAULT_SCORE]
+    expect(trip.map(moodThumbPercentCentered)).toEqual([100, 0, 50, 50])
+  })
+
+  it('clamps a damaged score like the rest of the scale', () => {
+    expect(moodThumbPercentCentered(0)).toBe(0)
+    expect(moodThumbPercentCentered(11)).toBe(100)
+    expect(moodThumbPercentCentered(Number.NaN)).toBe(50)
   })
 })

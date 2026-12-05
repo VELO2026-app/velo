@@ -282,6 +282,38 @@ export function formatTime(
 }
 
 /**
+ * Format an ISO datetime string into the numeric day and month: "15.02" in
+ * the uk locale (the order and the separator follow the locale). The alt
+ * diary layout's activity card (FE-303) shows it next to the time.
+ */
+export function formatDayMonth(
+  isoString: string,
+  timezone = 'UTC',
+  locale: string = getLocale(),
+): string {
+  const date = new Date(isoString)
+  return dateTimeFormat(locale, {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone: timezone,
+  }).format(date)
+}
+
+/**
+ * Format an ISO datetime into the date line of a session card (FE-300):
+ * "15.02 • 07:30" in the uk locale (numeric day and month, a bullet, the
+ * time; the order, the separators and the clock follow the locale). The
+ * design's `DD.MM • HH:MM` on the booking, dashboard and master cards.
+ */
+export function formatCardDateTime(
+  isoString: string,
+  timezone = 'UTC',
+  locale: string = getLocale(),
+): string {
+  return `${formatDayMonth(isoString, timezone, locale)} • ${formatTime(isoString, timezone, locale)}`
+}
+
+/**
  * Format an ISO datetime into the diary feed card date line:
  *   "23 <month> • <Weekday> • 14:35"
  * (day + month, weekday, time -- separated by bullets, matching the design).

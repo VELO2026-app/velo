@@ -29,6 +29,10 @@ test('the mirror pages the modes library pins are the ones the front library inv
   )
 })
 
+test('the gold-pinned mirror set leaves out the Goodo app page: modes-lib would pin it to gold', () => {
+  assert.equal(literal(FRONT, 'FRONT_MIRROR_PAGES').test('Goodo · Приложение'), false)
+})
+
 test('the two concept pages are written by both agents, by explicit name', () => {
   const front = literal(FRONT, 'FRONT_OWN_PAGES')
   const designer = literal(DESIGNER, 'OWN')

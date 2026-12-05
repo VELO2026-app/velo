@@ -148,6 +148,29 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, info: toastInfo, success: vi.fn() }),
 }))
 
+// The two gates of the voice comment (FE-305): the `llm` option (the real constant is read once at
+// import and is on in a test run, no options block) and the skin's layout of this screen family
+// (`layouts.checkin`, contract 2.6). A test flips them through this state.
+const voiceGate = vi.hoisted(() => ({ llm: true, layouts: {} as Record<string, string> }))
+vi.mock('@/utils/constants', async () => {
+  const actual = await vi.importActual<typeof import('@/utils/constants')>('@/utils/constants')
+  return {
+    ...actual,
+    get TEXTAREA_VOICE_INPUT() {
+      return voiceGate.llm
+    },
+  }
+})
+vi.mock('virtual:skin-brand', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('virtual:skin-brand')>()
+  return {
+    ...actual,
+    get SKIN_LAYOUTS() {
+      return voiceGate.layouts
+    },
+  }
+})
+
 const upsertCheckinMock = vi.mocked(upsertCheckin)
 const listDiaryFeedMock = vi.mocked(listDiaryFeed)
 const getMyBookingsMock = vi.mocked(getMyBookings)
@@ -207,6 +230,7 @@ function user(overrides: Partial<UserResponse> = {}): UserResponse {
     phone: null,
     bio: null,
     email: null,
+    has_password: false,
     role_switch: null,
     birth_date: null,
     goals: [],
@@ -319,6 +343,8 @@ beforeEach(() => {
   setActivePinia(pinia)
   useAuthStore().user = user()
   routeParams.practiceId = 'p1'
+  voiceGate.llm = true
+  voiceGate.layouts = {}
 
   getPracticeMock.mockReset().mockResolvedValue(practice())
   getMyBookingsMock.mockReset().mockResolvedValue(bookingsPage([booking()]))
@@ -583,7 +609,7 @@ describe('CheckinView', () => {
         b.textContent?.includes('Повторить'),
       )
       expect(retry).toBeDefined()
-      retry!.click()
+      retry?.click()
       await flush()
 
       expect(getPracticeMock).toHaveBeenCalledWith('p1')
@@ -633,7 +659,7 @@ describe('CheckinView', () => {
       expect(submitBtn()).toBeUndefined()
 
       getMyBookingsMock.mockResolvedValue(bookingsPage([booking({ has_checkin: false })]))
-      button('Повторить')!.click()
+      button('Повторить')?.click()
       await flush()
 
       expect(submitBtn()).toBeDefined()
@@ -1073,6 +1099,104 @@ describe('CheckinView', () => {
       expect(skipCheckinMock).not.toHaveBeenCalled()
       expect(useBookingsStore().dismissedCheckins).toContain('p1')
       expect(push).toHaveBeenCalledWith({ name: 'user-dashboard' })
+    })
+  })
+
+  describe('voice dictation in the comment (FE-305)', () => {
+    it('alt layout and llm on: the comment plate carries the mic disc inside it', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      mount()
+      await flush()
+
+      const mic = host?.querySelector('[data-testid="voice-mic"]')
+      expect(mic).not.toBeNull()
+      // The disc sits in the field's own row: the plate, not a band beside the form.
+      expect(host?.querySelector('.v-textarea__row')?.contains(mic ?? null)).toBe(true)
+      expect(host?.querySelector('textarea')?.getAttribute('maxlength')).toBe('1000')
+    })
+
+    it('classic layout (the core, a package without the field): the plain field, no mic, llm on or not', async () => {
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+      const field = host?.querySelector('textarea')
+      expect(field).not.toBeNull()
+      expect(field?.getAttribute('rows')).toBe('3')
+      expect(field?.getAttribute('maxlength')).toBe('1000')
+    })
+
+    it('alt layout but llm off (the instance without transcription): no mic, the plain field', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      voiceGate.llm = false
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+      expect(host?.querySelector('textarea')?.getAttribute('rows')).toBe('3')
+    })
+
+    it('typing still reaches the submitted comment on the alt layout', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      mount()
+      await flush()
+
+      typeComment('  Спокойно  ')
+      await flush()
+      submitBtn()?.click()
+      await flush()
+
+      expect(upsertCheckinMock).toHaveBeenCalledTimes(1)
+      expect(upsertCheckinMock.mock.calls[0]?.[1]).toMatchObject({ comment: 'Спокойно' })
+    })
+  })
+
+  describe('plain skip button on the alt layout (FE-300)', () => {
+    // The outlines are CSS (happy-dom has none): what the screen decides is the `plainSkip`
+    // flag of the shell, and that the class its rule hangs on sits on the skip button.
+    it('alt layout: the shell is plain-skip and the skip button carries the hook', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain-skip')).toBe(
+        true,
+      )
+      const skip = host?.querySelector('.form-shell__skip')
+      expect(skip?.tagName).toBe('BUTTON')
+      expect(skip?.textContent?.trim()).toBe('Пропустить')
+    })
+
+    // The mode itself (another family, an unknown value) is read and tested in platform/layout.test.ts.
+    it('classic layout: the shell is not plain-skip, the outline stays', async () => {
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.form-shell')?.classList.contains('form-shell--plain-skip')).toBe(
+        false,
+      )
+    })
+  })
+
+  describe('mood thumb on the alt layout (FE-332)', () => {
+    // The geometry is the browser's; what the screen decides is whether the slider centres the
+    // neutral pair, and the thumb's percent shows it.
+    const thumbLeft = (): string =>
+      (host?.querySelector('.mood-slider__thumb') as HTMLElement | null)?.style.left ?? ''
+
+    it('alt layout: the default 5 rests on the middle of the track', async () => {
+      voiceGate.layouts = { checkin: 'alt' }
+      mount()
+      await flush()
+
+      expect(thumbLeft()).toBe('50%')
+    })
+
+    it('classic layout: the thumb stays on the linear scale', async () => {
+      mount()
+      await flush()
+
+      expect(parseFloat(thumbLeft())).toBeCloseTo(44.44, 1)
     })
   })
 

@@ -194,6 +194,45 @@ describe('ConsoleMastersView', () => {
     expect(rows()[0]?.textContent).not.toContain('Терапия')
   })
 
+  describe('who a row tells apart (FE-284)', () => {
+    /** The muted lines under the name of a row. */
+    const subLines = (row: HTMLElement | undefined): string[] =>
+      Array.from(row?.querySelectorAll('.person-cell__sub') ?? []).map(
+        (el) => el.textContent?.trim() ?? '',
+      )
+
+    function serveMasters(items: AdminMasterListItem[]): void {
+      vi.mocked(adminApi.getMastersList).mockImplementation(async (_status, limit) => ({
+        items: limit === 1 ? [] : items,
+        total: items.length,
+        limit: limit ?? 100,
+        offset: 0,
+      }))
+    }
+
+    it('shows the account address of a master without Telegram, and no empty Telegram line', async () => {
+      serveMasters([master({ telegram_id: null, account_email: 'anna@example.com' })])
+      await mount()
+
+      expect(subLines(rows()[0])).toEqual(['anna@example.com'])
+      expect(rows()[0]?.textContent).not.toContain('ID:')
+    })
+
+    it('shows both the address and the Telegram id when the account has both', async () => {
+      serveMasters([master({ telegram_id: 101, account_email: 'anna@example.com' })])
+      await mount()
+
+      expect(subLines(rows()[0])).toEqual(['anna@example.com', 'ID: 101'])
+    })
+
+    it('keeps the Telegram id of an account without an address', async () => {
+      serveMasters([master({ telegram_id: 101, account_email: null })])
+      await mount()
+
+      expect(subLines(rows()[0])).toEqual(['ID: 101'])
+    })
+  })
+
   it('shows the payout balance column, and drops it on an instance without payments', async () => {
     await mount()
     expect(root?.textContent).toContain('К выводу')

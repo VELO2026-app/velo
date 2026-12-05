@@ -196,6 +196,9 @@
         "searchNoHits": "No entries for the query \"{query}\"",
         "resetFilterAria": "Reset the filter",
         "exitAria": "Leave the diary",
+        "mode": {
+          "aria": "Diary mode"
+        },
         "showMapAria": "Show as a map",
         "showListAria": "Show as a list",
         "cancel": "Cancel",
@@ -242,7 +245,6 @@
           "user": "User"
         },
         "bioMax": "No more than 2000 characters",
-        "emailInvalid": "Enter a valid e-mail",
         "optionUnavailable": "The option is temporarily unavailable",
         "validationSummary": "Check the entered fields",
         "title": "Edit profile",
@@ -422,6 +424,16 @@
         "title": "Notifications",
         "muteHint": "Turn off to receive nothing",
         "whatToSend": "What to send",
+        "channels": {
+          "title": "Where to send",
+          "hint": "Choose where to get notifications. The bell in the app gets them even if every channel is off.",
+          "email": "Email",
+          "emailHint": "Emails to your address. Emails with a login code always arrive.",
+          "telegram": "Telegram",
+          "telegramHint": "Messages in the chat with the bot",
+          "allOff": "All channels are off. Notifications stay in the bell in the app only.",
+          "saveFailed": "Failed to save the setting"
+        },
         "toast": {
           "loadFailed": "Failed to load the notification settings",
           "saveFailed": "Failed to save the setting"
@@ -627,6 +639,97 @@
         },
         "title": "Schools"
       },
+      "security": {
+        "title": "Sign-in and security",
+        "email": {
+          "title": "Email",
+          "none": "No email added. With one you get letters when Telegram is unavailable, and can log in from a computer without Telegram.",
+          "add": "Add email",
+          "change": "Change email",
+          "remove": "Remove email",
+          "newAddress": "New email",
+          "added": "Email added and confirmed.",
+          "changed": "Email changed.",
+          "removed": "Email removed.",
+          "lastWay": "Your email is your only way to log in, so it cannot be removed. Link Telegram first.",
+          "removeTitle": "Remove the email?",
+          "removeMessage": "The email {email} will be removed. You will be able to log in with Telegram only.",
+          "removeMessageWithPassword": "The email {email} and the password will be removed. You will be able to log in with Telegram only."
+        },
+        "password": {
+          "title": "Password",
+          "needEmail": "You can set a password once your email is confirmed.",
+          "none": "No password set. With one you can log in with your email.",
+          "has": "A password is set.",
+          "set": "Set a password",
+          "change": "Change password",
+          "current": "Current password",
+          "setDone": "The password is set. You can now log in with your email and password.",
+          "changed": "The password is changed.",
+          "changedOthers": "The password is changed. You were logged out on your other devices."
+        },
+        "telegram": {
+          "title": "Telegram",
+          "linked": "Telegram is linked to the account.",
+          "none": "Telegram is not linked. Link it to log in to the app with Telegram.",
+          "inBrowser": "You can link Telegram in a browser: open the app in a browser and log in with your email and password.",
+          "link": "Link Telegram",
+          "opening": "Opening Telegram…",
+          "unlink": "Unlink Telegram",
+          "doneLinked": "Telegram is linked.",
+          "doneUnlinked": "Telegram is unlinked.",
+          "needEmailPassword": "You can unlink Telegram once you have an email and a password: otherwise there would be no way to log in.",
+          "unlinkTitle": "Unlink Telegram?",
+          "unlinkMessage": "Logging in with Telegram, the Mini App included, will no longer open this account. You will have to log in with your email and password.",
+          "result": {
+            "cancelled": "Linking cancelled.",
+            "foreign": "The linking was started in another window. Start it again — here.",
+            "expired": "The linking link has expired. Start again.",
+            "telegram_failed": "Telegram did not confirm the linking. Try again.",
+            "taken": "This Telegram is already linked to another account. It cannot be linked to this one.",
+            "already_linked": "The account already has a Telegram linked."
+          }
+        },
+        "sessions": {
+          "title": "Where you are logged in",
+          "hint": "The devices and ways of logging in to this account. If you see one you do not know, log out there.",
+          "empty": "No active logins.",
+          "loadFailed": "Could not load the list.",
+          "refreshFailed": "Could not refresh the list. It may be out of date.",
+          "current": "This device",
+          "deviceUnknown": "Device not recognized",
+          "method": {
+            "telegram_mini_app": "Logged in with Telegram in the app",
+            "telegram_browser": "Logged in with Telegram in a browser",
+            "password": "Logged in with email and password",
+            "registration": "Signed up by email"
+          },
+          "lastSeen": "Last active: {at}",
+          "signedIn": "Logged in: {at}",
+          "close": "Log out",
+          "closeAria": "Log out on {device}, last active {at}, logged in {since}",
+          "closeOthers": "Log out everywhere except this device",
+          "closeOthersTitle": "Log out on your other devices?",
+          "closeOthersMessage": "You will be logged out everywhere except this device. To log in there again, you will need Telegram or your email and password.",
+          "doneClosed": "You were logged out on that device.",
+          "doneOthers": "You were logged out on your other devices.",
+          "noOthers": "There are no other devices."
+        },
+        "refreshFailed": "Done. The data on screen will update later.",
+        "notice": {
+          "closed": "This is turned off right now.",
+          "email_taken": "This address is already linked to another account. Enter a different one.",
+          "current_password_wrong": "The current password is wrong.",
+          "password_set": "A password is already set. Tap “Change password”.",
+          "no_password": "No password is set yet. Tap “Set a password”.",
+          "email_required": "Add and confirm your email first.",
+          "no_email": "The account has no email any more.",
+          "last_sign_in_method": "This is the only way to log in, so it cannot be removed.",
+          "no_telegram": "The account has no Telegram linked any more.",
+          "telegram_set": "The account already has a Telegram linked.",
+          "session_not_found": "That login is already gone: you may have logged out there."
+        }
+      },
       "support": {
         "message": {
           "placeholder": "Describe your problem or question...",
@@ -780,7 +883,6 @@
           "editProfile": "Edit profile",
           "bookings": "My bookings",
           "messages": "Messages",
-          "mySchools": "My schools",
           "notifications": "Notifications",
           "timezone": "Language and time zone",
           "aiConnections": "AI connections",

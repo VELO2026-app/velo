@@ -50,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.app_links import GROUP_INVITE, invite_url
 from app.core.config import settings
 from app.core.exceptions import (
     BadRequestError,
@@ -1523,7 +1524,8 @@ async def get_or_create_group_invite(
     else:
         token = existing.token
 
-    return f"{settings.telegram_bot_url}?startapp=group_invite__{token}"
+    # BE-267: the /i/ page (core/app_links.py) -- Telegram or the browser.
+    return invite_url(GROUP_INVITE, token)
 
 
 async def join_group_by_token(

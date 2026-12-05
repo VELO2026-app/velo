@@ -404,3 +404,114 @@ def read_comms_counter(payload: Any, key: str, *, path: str) -> int:
         ),
     )
     raise _UNAVAILABLE
+
+
+# ---------------------------------------------------------------------------
+# The sign-in by code (comms v4.4 form; BE-271)
+# ---------------------------------------------------------------------------
+#
+# POST /api/v1/login/email/start and /complete refuse with classes of their
+# own (login_unknown, login_expired, login_replayed, code_wrong,
+# code_exhausted, rate_limited) that mean something to the person typing
+# the code -- unlike a resource call, where everything but validation /
+# not_found / conflict is our fault (_refusal). So these two calls do not
+# go through _refusal: comms_login_request hands the caller a
+# CommsLoginRefusalError carrying the class (and, for code_wrong, how many tries
+# are left; for rate_limited, Retry-After), and the caller turns it into
+# velo's own answer. comms' message never reaches the person.
+#
+# Everything else is the same as comms_request: the service token, the
+# request id, the timeout; comms down or a 5xx -> 502, a timeout -> 504; a
+# refusal velo cannot read -> 502.
+
+LOGIN_REFUSAL_STATUS: dict[str, int] = {
+    "validation": 422,
+    "login_unknown": 404,
+    "login_expired": 410,
+    "login_replayed": 409,
+    "code_wrong": 422,
+    "code_exhausted": 410,
+    "rate_limited": 429,
+}
+
+
+class CommsLoginRefusalError(Exception):
+    """A refusal of the sign-in by code, by its class (see above)."""
+
+    def __init__(
+        self,
+        error_class: str,
+        *,
+        attempts_left: int | None = None,
+        retry_after: str | None = None,
+    ) -> None:
+        self.error_class = error_class
+        self.attempts_left = attempts_left
+        self.retry_after = retry_after
+        super().__init__(error_class)
+
+
+async def comms_login_request(path: str, json: dict[str, Any]) -> Any:
+    """POST one sign-in-by-code call to comms; the parsed body on success.
+
+    Raises:
+        CommsLoginRefusalError: a refusal of LOGIN_REFUSAL_STATUS whose class
+            agrees with its status.
+        HTTPException: 502 (comms unreachable, a 5xx, any other refusal or
+            one velo cannot read), 504 (timeout).
+    """
+    base_url = settings.comms_api_url.rstrip("/")
+    if not base_url:
+        logger.warning("comms_api_url_not_configured", path=path)
+        raise _UNAVAILABLE
+    with request_id_scope() as request_id:
+        headers = {
+            "Authorization": f"Bearer {settings.comms_service_token}",
+            REQUEST_ID_HEADER: request_id,
+        }
+        timeout = httpx.Timeout(settings.comms_http_timeout_seconds)
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.post(
+                    f"{base_url}{path}", json=json, headers=headers,
+                )
+        except httpx.TimeoutException as exc:
+            logger.warning("comms_request_timeout", path=path, error=str(exc))
+            raise _TIMEOUT from exc
+        except httpx.HTTPError as exc:
+            logger.warning("comms_request_failed", path=path, error=str(exc))
+            raise _UNAVAILABLE from exc
+
+    status = response.status_code
+    if status >= 500:
+        logger.warning("comms_upstream_error", path=path, status=status)
+        raise _UNAVAILABLE
+    if status >= 400:
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        error = body.get("error") if isinstance(body, dict) else None
+        error_class = error.get("class") if isinstance(error, dict) else None
+        if (
+            not isinstance(error_class, str)
+            or LOGIN_REFUSAL_STATUS.get(error_class) != status
+        ):
+            logger.error(
+                "comms_login_refusal_unexpected",
+                path=path,
+                status=status,
+                error_class=error_class if isinstance(error_class, str) else None,
+            )
+            raise _UNAVAILABLE
+        attempts_left = error.get("attempts_left")
+        raise CommsLoginRefusalError(
+            error_class,
+            attempts_left=attempts_left if isinstance(attempts_left, int) else None,
+            retry_after=response.headers.get("Retry-After"),
+        )
+    try:
+        return response.json()
+    except ValueError as exc:
+        logger.warning("comms_response_not_json", path=path)
+        raise _UNAVAILABLE from exc

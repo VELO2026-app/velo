@@ -278,7 +278,10 @@ frontend/
 !isReady || isLoggingOut || stage === null -> LoadingView (splash)
 restoreUnreachable                         -> LoadingErrorView (вне Telegram: сервер не ответил, токен сохранён)
 !isAuthenticated, в Telegram               -> TelegramStubView
-!isAuthenticated, вне Telegram             -> TelegramLoginView («Войти через Telegram»)
+!isAuthenticated, вне Telegram             -> WebStubView (FE-293: путь к боту, QR от 744 px);
+                                              TelegramLoginView («Войти через Telegram»), если
+                                              вход ведёт в /admin или включена опция login_email
+                                              (views/auth/webStub.ts)
 иначе по stage:
   'welcome'    -> WelcomeView      (только новым: onboarding_completed === false)
   'onboarding' -> OnboardingView   (новым, после «Войти»)

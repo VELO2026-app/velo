@@ -115,21 +115,24 @@ const isError = computed(
   justify-content: center;
   font-size: var(--velo-fs-48);
   line-height: 1;
-  margin-bottom: var(--space-3);
+  /* [FE-300] The design's empty state: 10 between the icon, the title and the text. */
+  margin-bottom: var(--velo-gap-10);
   /* Vector DS icon (resolved from the semantic key) inherits this as currentColor. */
   color: var(--velo-text-muted);
 }
 
+/* [FE-300] Title and text are the 14px Body role of the design (they were 18 and 16). */
 .v-empty__title {
-  font-size: var(--velo-fs-18);
+  font-size: var(--velo-fs-14);
+  line-height: var(--velo-lh-tight);
   color: var(--velo-text-on-bg-secondary);
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--velo-gap-10);
 }
 
 .v-empty__desc {
-  font-size: var(--velo-fs-16);
+  font-size: var(--velo-fs-14);
   color: var(--velo-text-on-bg-muted);
-  line-height: 1.5;
+  line-height: var(--velo-lh-tight);
 }
 
 .v-empty__action {

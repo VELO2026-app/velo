@@ -1,0 +1,1742 @@
+{
+  "description": "Goodo demo: mental-wellbeing practices and the mood diary, in uk / ru / en. 5 masters, 12 students, 3 groups, 17 past and 15 upcoming practices, 2 drafts.",
+  "title_prefix": "[goodo]",
+  "_notes": [
+    "PURPOSE: demo data for Goodo (FE-323). The button 'Fill with examples' runs `pridem seed velo --profile goodo-demo`.",
+    "No profile of this file is shared with the older ones: its own title prefix and its own band of synthetic ids (6006xx).",
+    "TITLE PREFIX: reset_seed_data deletes every practice whose title STARTS WITH the prefix, so it is unique among the profiles. Never leave it empty.",
+    "ALL PEOPLE ARE SYNTHETIC (600601..600622): --reset deletes them, and no live account is touched. A tester signs in with their own Telegram account and sees the catalogue; group-only practices stay hidden until the tester is a member of the group.",
+    "ANY --reset DELETES THESE PEOPLE: reset_seed_data removes every synthetic account 600001..699999, whichever profile is reset, and their practices and groups go with them (cascade). The same is true of the older profiles.",
+    "KNOWN LIMIT OF --reset AND --reset-only: once a live person books a practice of this seed in the app, the booking writes a purchase and two ledger rows (even for a free practice), their foreign keys to bookings, practices and users are RESTRICT, and the reset stops with a ForeignKeyViolationError (nothing is deleted). seed.py does not clear those tables; this file cannot change that.",
+    "NO PAID PRACTICE: every practice is free (the default). Goodo runs with OPTION_PAYMENTS off, and a paid practice fails the seed there.",
+    "LANGUAGES: the schema has no language or translation field for people, groups or practices. Each master writes in one language: uk (Oksana, Taras), ru (Marina, Liza), en (Daniel). The interface language is the instance's, not the profile's.",
+    "TITLES ARE UNIQUE PER MASTER: ensure_practice matches (master, title) and returns the old row, so a repeated title would silently skip the second practice.",
+    "TITLES stay at 28 characters or fewer without the prefix, so they fit the practice card.",
+    "DATES ARE RELATIVE (day_offset from the day of the run). Past practices are state=completed, upcoming ones start at +1 day. hour is UTC; the timezone field is the practice's display zone.",
+    "MOOD AND RATING are 1..10 (ck_checkin_mood, ck_feedback_rating). A rating of 4 or less puts the student on the master's 'needs attention' list.",
+    "METHODS of each master cover every direction/style pair of that master's practices: create_practice refuses an unconfirmed pair.",
+    "GROUPS: the schools section. Goodo calls a school a group in its texts; the keys of the schema keep the word 'school'.",
+    "DRAFTS: two drafts and no Zoom meeting for them. Publishing one by hand mints a real meeting; every scheduled practice of this seed already did when it was published at seed time."
+  ],
+  "masters": [
+    {
+      "key": "oksana",
+      "telegram_id": 600601,
+      "display_name": "Оксана Мельник",
+      "can_create_schools": true,
+      "bio": "Веду ранкові медитації та дихальні практики. Допомагаю повільно входити в день і не губити себе в темпі. Куратор групи «Ранковий спокій».",
+      "methods": [
+        "meditation — presence",
+        "meditation — silence",
+        "breathwork",
+        "yoga — nidra"
+      ],
+      "experience_years": 9
+    },
+    {
+      "key": "taras",
+      "telegram_id": 600602,
+      "display_name": "Тарас Коваленко",
+      "bio": "Інь-йога, хатха та м'яка соматика. Працюю з тілом, яке втомилося від сидіння за екраном. Веду заняття в групі «Ранковий спокій».",
+      "methods": [
+        "yoga — yin",
+        "yoga — hatha",
+        "somatic",
+        "movement"
+      ],
+      "experience_years": 6,
+      "can_create_schools": false
+    },
+    {
+      "key": "marina",
+      "telegram_id": 600603,
+      "display_name": "Марина Левина",
+      "can_create_schools": true,
+      "bio": "Женские круги, йога-нидра и практики тишины. Помогаю выдохнуть после длинного дня. Куратор группы «Вечерний круг».",
+      "methods": [
+        "circles — sharing",
+        "circles — womens",
+        "yoga — nidra",
+        "meditation — silence"
+      ],
+      "experience_years": 7
+    },
+    {
+      "key": "liza",
+      "telegram_id": 600604,
+      "display_name": "Лиза Орлова",
+      "bio": "Арт-практики, письмо и свободное движение. Без оценок и «правильно/неправильно». Веду занятия в группе «Вечерний круг».",
+      "methods": [
+        "art",
+        "narrative",
+        "movement"
+      ],
+      "experience_years": 4,
+      "can_create_schools": false
+    },
+    {
+      "key": "daniel",
+      "telegram_id": 600605,
+      "display_name": "Daniel Brooks",
+      "can_create_schools": true,
+      "bio": "Sound baths, breathwork and quiet evening meditations. I help people switch off after work. Curator of the group «Calm Hour».",
+      "methods": [
+        "meditation — sound",
+        "sound_healing",
+        "breathwork",
+        "meditation — presence"
+      ],
+      "experience_years": 5
+    }
+  ],
+  "students": [
+    {
+      "key": "olena",
+      "telegram_id": 600611,
+      "first_name": "Олена"
+    },
+    {
+      "key": "andriy",
+      "telegram_id": 600612,
+      "first_name": "Андрій"
+    },
+    {
+      "key": "sofia",
+      "telegram_id": 600613,
+      "first_name": "Софія"
+    },
+    {
+      "key": "kateryna",
+      "telegram_id": 600614,
+      "first_name": "Катерина"
+    },
+    {
+      "key": "dmytro",
+      "telegram_id": 600615,
+      "first_name": "Дмитро"
+    },
+    {
+      "key": "iryna",
+      "telegram_id": 600616,
+      "first_name": "Ірина"
+    },
+    {
+      "key": "natalya",
+      "telegram_id": 600617,
+      "first_name": "Наталья"
+    },
+    {
+      "key": "oleg",
+      "telegram_id": 600618,
+      "first_name": "Олег"
+    },
+    {
+      "key": "alisa",
+      "telegram_id": 600619,
+      "first_name": "Алиса"
+    },
+    {
+      "key": "emma",
+      "telegram_id": 600620,
+      "first_name": "Emma"
+    },
+    {
+      "key": "james",
+      "telegram_id": 600621,
+      "first_name": "James"
+    },
+    {
+      "key": "maksym",
+      "telegram_id": 600622,
+      "first_name": "Максим"
+    }
+  ],
+  "practices": [
+    {
+      "title": "Ранкова медитація: тіло",
+      "master": "oksana",
+      "state": "completed",
+      "day_offset": -20,
+      "hour": 7,
+      "duration_minutes": 45,
+      "practice_type": "live",
+      "direction": "meditation",
+      "style": "presence",
+      "difficulty": "beginner",
+      "max_participants": 20,
+      "timezone": "Europe/Kyiv",
+      "description": "М'який вхід у день: дихання та сканування тіла.",
+      "what_to_prepare": "Зручне місце, плед, 45 хвилин без телефону.",
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4,
+              "comment": "Прокинулась втомленою, думки гудуть."
+            },
+            {
+              "type": "post",
+              "mood": 6,
+              "comment": "Стало тихіше."
+            }
+          ],
+          "feedback": {
+            "rating": 8,
+            "comment": "Дуже м'який темп, не тисне."
+          }
+        },
+        {
+          "student": "andriy",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "post",
+              "mood": 6,
+              "comment": "Нормально, під кінець затекла спина."
+            }
+          ],
+          "feedback": {
+            "rating": 7,
+            "comment": "Добре, хотілося б трохи довше."
+          }
+        },
+        {
+          "student": "sofia",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7,
+              "comment": "Тепло в грудях."
+            }
+          ],
+          "feedback": {
+            "rating": 9,
+            "comment": "Голос заспокоює."
+          }
+        },
+        {
+          "student": "dmytro",
+          "booking_status": "no_show"
+        }
+      ]
+    },
+    {
+      "title": "Інь-йога: відпустити день",
+      "master": "taras",
+      "state": "completed",
+      "day_offset": -18,
+      "hour": 17,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "yoga",
+      "style": "yin",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Повільні пози з довгим утриманням, щоб розслабити плечі, спину та голову після роботи.",
+      "what_to_prepare": "Килимок, подушка або бовстер, теплі шкарпетки.",
+      "attendees": [
+        {
+          "student": "kateryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 3,
+              "comment": "Важкий день на роботі."
+            },
+            {
+              "type": "post",
+              "mood": 7,
+              "comment": "Плечі відпустило."
+            }
+          ],
+          "feedback": {
+            "rating": 9,
+            "comment": "Те, що було потрібно."
+          }
+        },
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "iryna",
+          "booking_status": "cancelled"
+        }
+      ]
+    },
+    {
+      "title": "Круг: про усталость",
+      "master": "marina",
+      "state": "completed",
+      "day_offset": -17,
+      "hour": 17,
+      "duration_minutes": 90,
+      "practice_type": "live",
+      "direction": "circles",
+      "style": "sharing",
+      "difficulty": "beginner",
+      "max_participants": 12,
+      "timezone": "Europe/Kyiv",
+      "description": "Тихий круг, где можно рассказать, как вы на самом деле. Без советов и оценок.",
+      "audience": {
+        "school": "Вечерний круг"
+      },
+      "attendees": [
+        {
+          "student": "natalya",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 3,
+              "comment": "Давно не высыпаюсь."
+            },
+            {
+              "type": "post",
+              "mood": 6,
+              "comment": "Выговорилась, стало легче."
+            }
+          ],
+          "feedback": {
+            "rating": 9,
+            "comment": "Спасибо за безопасное место."
+          }
+        },
+        {
+          "student": "oleg",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 6
+            }
+          ],
+          "feedback": {
+            "rating": 7,
+            "comment": "Непривычно, но хорошо."
+          }
+        },
+        {
+          "student": "alisa",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4
+            },
+            {
+              "type": "post",
+              "mood": 5
+            }
+          ],
+          "feedback": {
+            "rating": 4,
+            "comment": "Слишком много говорили, мне не хватило тишины."
+          }
+        },
+        {
+          "student": "iryna",
+          "booking_status": "cancelled"
+        }
+      ]
+    },
+    {
+      "title": "Sound bath: wind down",
+      "master": "daniel",
+      "state": "completed",
+      "day_offset": -16,
+      "hour": 18,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "sound_healing",
+      "difficulty": "beginner",
+      "max_participants": 16,
+      "timezone": "Europe/London",
+      "description": "An hour of singing bowls and gongs. Lie down, close your eyes, let the sound do the work.",
+      "what_to_prepare": "A blanket and something to put under your head.",
+      "attendees": [
+        {
+          "student": "emma",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4,
+              "comment": "Long week, shoulders up to my ears."
+            },
+            {
+              "type": "post",
+              "mood": 8,
+              "comment": "Completely quiet inside."
+            }
+          ],
+          "feedback": {
+            "rating": 10,
+            "comment": "Best hour of my week."
+          }
+        },
+        {
+          "student": "james",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9,
+            "comment": "Fell asleep for ten minutes. No regrets."
+          }
+        },
+        {
+          "student": "dmytro",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "maksym",
+          "booking_status": "no_show"
+        }
+      ]
+    },
+    {
+      "title": "Дихання 4-7-8",
+      "master": "oksana",
+      "state": "completed",
+      "day_offset": -14,
+      "hour": 7,
+      "duration_minutes": 30,
+      "practice_type": "live",
+      "direction": "breathwork",
+      "difficulty": "beginner",
+      "max_participants": 15,
+      "timezone": "Europe/Kyiv",
+      "description": "Коротка практика для швидкого заспокоєння: рахунок, затримка, довгий видих.",
+      "contraindications": "Вагітність, гіпертонія, епілепсія, гострі стани: спершу порадьтеся з лікарем.",
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7,
+              "comment": "Руки перестали тремтіти."
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "sofia",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9,
+            "comment": "Користуюсь вже щодня."
+          }
+        },
+        {
+          "student": "andriy",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4,
+              "comment": "Тривога з самого ранку."
+            },
+            {
+              "type": "post",
+              "mood": 6
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "maksym",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 6
+            }
+          ],
+          "feedback": {
+            "rating": 7
+          }
+        }
+      ]
+    },
+    {
+      "title": "Письмо для себя",
+      "master": "liza",
+      "state": "completed",
+      "day_offset": -13,
+      "hour": 16,
+      "duration_minutes": 75,
+      "practice_type": "live",
+      "direction": "narrative",
+      "difficulty": "beginner",
+      "max_participants": 12,
+      "timezone": "Europe/Kyiv",
+      "description": "Три коротких упражнения на письмо о том, что с вами сейчас. Без цензора и без редактуры.",
+      "what_to_prepare": "Тетрадь и ручка. Ноутбук тоже подойдёт.",
+      "attendees": [
+        {
+          "student": "natalya",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4
+            },
+            {
+              "type": "post",
+              "mood": 7,
+              "comment": "Написала то, что откладывала три месяца."
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "alisa",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "oleg",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "post",
+              "mood": 6
+            }
+          ],
+          "feedback": {
+            "rating": 7
+          }
+        }
+      ]
+    },
+    {
+      "title": "Соматична розминка",
+      "master": "taras",
+      "state": "completed",
+      "day_offset": -11,
+      "hour": 9,
+      "duration_minutes": 50,
+      "practice_type": "live",
+      "direction": "somatic",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Повільні рухи та самомасаж, щоб помітити, де в тілі сидить напруга, і м'яко її відпустити.",
+      "attendees": [
+        {
+          "student": "kateryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4
+            },
+            {
+              "type": "post",
+              "mood": 6
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "dmytro",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 9,
+            "comment": "Нарешті відчула шию."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Йога-нідра: глибокий сон",
+      "master": "oksana",
+      "state": "completed",
+      "day_offset": -10,
+      "hour": 17,
+      "duration_minutes": 45,
+      "practice_type": "live",
+      "direction": "yoga",
+      "style": "nidra",
+      "difficulty": "beginner",
+      "max_participants": 20,
+      "timezone": "Europe/Kyiv",
+      "description": "Керована практика лежачи. Тіло спить, свідомість лишається в спокої.",
+      "what_to_prepare": "Ковдра, теплі шкарпетки, затемнена кімната.",
+      "attendees": [
+        {
+          "student": "kateryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 3,
+              "comment": "Не сплю третю ніч."
+            },
+            {
+              "type": "post",
+              "mood": 7,
+              "comment": "Заснула прямо на практиці."
+            }
+          ],
+          "feedback": {
+            "rating": 10,
+            "comment": "Дякую, це врятувало вечір."
+          }
+        },
+        {
+          "student": "iryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        }
+      ]
+    },
+    {
+      "title": "Йога-нидра перед сном",
+      "master": "marina",
+      "state": "completed",
+      "day_offset": -9,
+      "hour": 17,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "yoga",
+      "style": "nidra",
+      "difficulty": "beginner",
+      "max_participants": 15,
+      "timezone": "Europe/Kyiv",
+      "description": "Мягкая практика лёжа: расслабление тела по кругу и тишина в голове. Хорошо идёт вечером.",
+      "audience": {
+        "school": "Вечерний круг"
+      },
+      "attendees": [
+        {
+          "student": "natalya",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4
+            },
+            {
+              "type": "post",
+              "mood": 8,
+              "comment": "Спокойно и тяжело, как после тёплой ванны."
+            }
+          ],
+          "feedback": {
+            "rating": 10
+          }
+        },
+        {
+          "student": "oleg",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "alisa",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        }
+      ]
+    },
+    {
+      "title": "Breath and silence",
+      "master": "daniel",
+      "state": "completed",
+      "day_offset": -8,
+      "hour": 18,
+      "duration_minutes": 45,
+      "practice_type": "live",
+      "direction": "breathwork",
+      "difficulty": "medium",
+      "max_participants": 12,
+      "timezone": "Europe/London",
+      "description": "Slow breathing patterns followed by ten minutes of silence. A calm head for the evening.",
+      "contraindications": "Pregnancy, high blood pressure, epilepsy: check with your doctor first.",
+      "attendees": [
+        {
+          "student": "emma",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "james",
+          "booking_status": "no_show"
+        },
+        {
+          "student": "dmytro",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 2,
+              "comment": "Anxious day, could not stop scrolling."
+            },
+            {
+              "type": "post",
+              "mood": 6,
+              "comment": "Better. Not great, but better."
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        }
+      ]
+    },
+    {
+      "title": "Рисуем настроение",
+      "master": "liza",
+      "state": "completed",
+      "day_offset": -7,
+      "hour": 15,
+      "duration_minutes": 90,
+      "practice_type": "live",
+      "direction": "art",
+      "difficulty": "beginner",
+      "max_participants": 12,
+      "timezone": "Europe/Kyiv",
+      "description": "Рисуем своё состояние красками, без умения рисовать. Результат смотреть необязательно.",
+      "what_to_prepare": "Бумага, акварель или гуашь. Всё остальное дадим.",
+      "attendees": [
+        {
+          "student": "iryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 10,
+            "comment": "Не думала, что рисование так успокаивает."
+          }
+        },
+        {
+          "student": "natalya",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "maksym",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        }
+      ]
+    },
+    {
+      "title": "Рух без правил",
+      "master": "taras",
+      "state": "completed",
+      "day_offset": -6,
+      "hour": 7,
+      "duration_minutes": 40,
+      "practice_type": "live",
+      "direction": "movement",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Вільний рух під музику. Без хореографії, без дзеркал, без оцінок.",
+      "audience": {
+        "school": "Ранковий спокій"
+      },
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "andriy",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "sofia",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "kateryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 8,
+              "comment": "Вперше за тиждень посміхнулась."
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        }
+      ]
+    },
+    {
+      "title": "Медитація тиші",
+      "master": "oksana",
+      "state": "completed",
+      "day_offset": -5,
+      "hour": 7,
+      "duration_minutes": 45,
+      "practice_type": "live",
+      "direction": "meditation",
+      "style": "silence",
+      "difficulty": "medium",
+      "max_participants": 15,
+      "timezone": "Europe/Kyiv",
+      "description": "Сидимо в тиші без підказок. Для тих, хто вже пробував ведені медитації.",
+      "audience": {
+        "school": "Ранковий спокій"
+      },
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "andriy",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 4
+            },
+            {
+              "type": "post",
+              "mood": 6,
+              "comment": "Не вдалося зосередитись."
+            }
+          ],
+          "feedback": {
+            "rating": 4,
+            "comment": "Без підказок мені було складно, думки розбігались."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Круг для женщин: границы",
+      "master": "marina",
+      "state": "completed",
+      "day_offset": -4,
+      "hour": 17,
+      "duration_minutes": 90,
+      "practice_type": "live",
+      "direction": "circles",
+      "style": "womens",
+      "difficulty": "beginner",
+      "max_participants": 10,
+      "timezone": "Europe/Kyiv",
+      "description": "Разговор о том, где проходят наши границы и как об этом говорить вслух. Только для женщин.",
+      "audience": {
+        "school": "Вечерний круг"
+      },
+      "attendees": [
+        {
+          "student": "natalya",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 10,
+            "comment": "Услышала себя, а не других."
+          }
+        },
+        {
+          "student": "alisa",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "iryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        }
+      ]
+    },
+    {
+      "title": "Gong and bowls",
+      "master": "daniel",
+      "state": "completed",
+      "day_offset": -3,
+      "hour": 18,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "sound_healing",
+      "difficulty": "beginner",
+      "max_participants": 16,
+      "timezone": "Europe/London",
+      "description": "Deep sound immersion: gong, crystal bowls and chimes. Nothing to do but listen.",
+      "audience": {
+        "school": "Calm Hour"
+      },
+      "attendees": [
+        {
+          "student": "emma",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 9,
+              "comment": "Floating."
+            }
+          ],
+          "feedback": {
+            "rating": 10
+          }
+        },
+        {
+          "student": "james",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        }
+      ]
+    },
+    {
+      "title": "Хатха: спина і шия",
+      "master": "taras",
+      "state": "completed",
+      "day_offset": -2,
+      "hour": 17,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "yoga",
+      "style": "hatha",
+      "difficulty": "beginner",
+      "max_participants": 15,
+      "timezone": "Europe/Kyiv",
+      "description": "Спокійна хатха для тих, хто довго сидить: розкриття грудей, шия, поперек.",
+      "attendees": [
+        {
+          "student": "kateryna",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 5
+            },
+            {
+              "type": "post",
+              "mood": 7
+            }
+          ],
+          "feedback": {
+            "rating": 8
+          }
+        },
+        {
+          "student": "dmytro",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Дихання перед днем",
+      "master": "oksana",
+      "state": "completed",
+      "day_offset": -1,
+      "hour": 7,
+      "duration_minutes": 30,
+      "practice_type": "live",
+      "direction": "breathwork",
+      "difficulty": "beginner",
+      "max_participants": 15,
+      "timezone": "Europe/Kyiv",
+      "description": "Півгодини дихання, щоб зібратися перед робочим днем.",
+      "contraindications": "Вагітність, гіпертонія, епілепсія, гострі стани: спершу порадьтеся з лікарем.",
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 7
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ],
+          "feedback": {
+            "rating": 9
+          }
+        },
+        {
+          "student": "sofia",
+          "booking_status": "attended",
+          "checkins": [
+            {
+              "type": "pre",
+              "mood": 6
+            },
+            {
+              "type": "post",
+              "mood": 8
+            }
+          ]
+        },
+        {
+          "student": "andriy",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Медитація присутності",
+      "master": "oksana",
+      "state": "scheduled",
+      "day_offset": 1,
+      "hour": 7,
+      "duration_minutes": 45,
+      "practice_type": "live",
+      "direction": "meditation",
+      "style": "presence",
+      "difficulty": "beginner",
+      "max_participants": 20,
+      "timezone": "Europe/Kyiv",
+      "description": "Сидимо разом, повертаємо увагу на дихання та тіло. Підходить для першого разу.",
+      "what_to_prepare": "Зручне місце, плед.",
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "sofia",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "maksym",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Інь-йога: м'який вечір",
+      "master": "taras",
+      "state": "scheduled",
+      "day_offset": 1,
+      "hour": 17,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "yoga",
+      "style": "yin",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Повільна практика групи «Ранковий спокій» на вечір: розслабити плечі та поперек.",
+      "audience": {
+        "school": "Ранковий спокій"
+      },
+      "attendees": [
+        {
+          "student": "kateryna",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "andriy",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Круг: тревога и опора",
+      "master": "marina",
+      "state": "scheduled",
+      "day_offset": 2,
+      "hour": 17,
+      "duration_minutes": 90,
+      "practice_type": "live",
+      "direction": "circles",
+      "style": "sharing",
+      "difficulty": "beginner",
+      "max_participants": 12,
+      "timezone": "Europe/Kyiv",
+      "description": "Круг группы «Вечерний круг»: говорим о тревоге и о том, что нас держит.",
+      "audience": {
+        "school": "Вечерний круг"
+      },
+      "attendees": [
+        {
+          "student": "natalya",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "oleg",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Evening sound meditation",
+      "master": "daniel",
+      "state": "scheduled",
+      "day_offset": 2,
+      "hour": 18,
+      "duration_minutes": 45,
+      "practice_type": "live",
+      "direction": "meditation",
+      "style": "sound",
+      "difficulty": "beginner",
+      "max_participants": 20,
+      "timezone": "Europe/London",
+      "description": "A guided meditation with soft sound. Open to everyone, no experience needed.",
+      "attendees": [
+        {
+          "student": "emma",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "dmytro",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Письмо о состоянии",
+      "master": "liza",
+      "state": "scheduled",
+      "day_offset": 3,
+      "hour": 16,
+      "duration_minutes": 75,
+      "practice_type": "live",
+      "direction": "narrative",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Учимся замечать и записывать своё состояние: что чувствую, где в теле, что помогает.",
+      "what_to_prepare": "Тетрадь и ручка.",
+      "attendees": [
+        {
+          "student": "alisa",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "iryna",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Швидке заспокоєння",
+      "master": "oksana",
+      "state": "scheduled",
+      "day_offset": 3,
+      "hour": 7,
+      "duration_minutes": 30,
+      "practice_type": "live",
+      "direction": "breathwork",
+      "difficulty": "beginner",
+      "max_participants": 15,
+      "timezone": "Europe/Kyiv",
+      "description": "Три техніки дихання для моментів, коли накриває тривога. Запишіть їх і користуйтесь.",
+      "contraindications": "Вагітність, гіпертонія, епілепсія, гострі стани: спершу порадьтеся з лікарем.",
+      "attendees": [
+        {
+          "student": "andriy",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Соматика: тіло і стрес",
+      "master": "taras",
+      "state": "scheduled",
+      "day_offset": 4,
+      "hour": 9,
+      "duration_minutes": 50,
+      "practice_type": "live",
+      "direction": "somatic",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Як стрес живе в тілі та що з ним робити. Прості вправи, які можна повторювати вдома.",
+      "attendees": [
+        {
+          "student": "kateryna",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "dmytro",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Йога-нидра: перезагрузка",
+      "master": "marina",
+      "state": "scheduled",
+      "day_offset": 4,
+      "hour": 17,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "yoga",
+      "style": "nidra",
+      "difficulty": "beginner",
+      "max_participants": 20,
+      "timezone": "Europe/Kyiv",
+      "description": "Практика лёжа для тех, кто устал сильнее, чем может выспаться.",
+      "what_to_prepare": "Одеяло, тёплые носки.",
+      "attendees": [
+        {
+          "student": "natalya",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Sound bath: deep rest",
+      "master": "daniel",
+      "state": "scheduled",
+      "day_offset": 5,
+      "hour": 18,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "sound_healing",
+      "difficulty": "beginner",
+      "max_participants": 16,
+      "timezone": "Europe/London",
+      "description": "A long, slow sound bath for members of Calm Hour.",
+      "audience": {
+        "school": "Calm Hour"
+      },
+      "attendees": [
+        {
+          "student": "emma",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "james",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Арт-сессия: тревога в цвете",
+      "master": "liza",
+      "state": "scheduled",
+      "day_offset": 5,
+      "hour": 15,
+      "duration_minutes": 90,
+      "practice_type": "live",
+      "direction": "art",
+      "difficulty": "beginner",
+      "max_participants": 12,
+      "timezone": "Europe/Kyiv",
+      "description": "Переносим тревогу на бумагу цветом и формой. Рисовать уметь не нужно.",
+      "attendees": [
+        {
+          "student": "iryna",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "maksym",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Йога-нідра: відпочинок",
+      "master": "oksana",
+      "state": "scheduled",
+      "day_offset": 6,
+      "hour": 17,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "yoga",
+      "style": "nidra",
+      "difficulty": "beginner",
+      "max_participants": 20,
+      "timezone": "Europe/Kyiv",
+      "description": "Довга йога-нідра для групи «Ранковий спокій». Лягайте зручно.",
+      "audience": {
+        "school": "Ранковий спокій"
+      },
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "sofia",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Рух: струсити напругу",
+      "master": "taras",
+      "state": "scheduled",
+      "day_offset": 7,
+      "hour": 7,
+      "duration_minutes": 40,
+      "practice_type": "live",
+      "direction": "movement",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Струшування, повільні хвилі, вільний рух. Прокидаємо тіло без зусиль.",
+      "audience": {
+        "school": "Ранковий спокій"
+      },
+      "attendees": [
+        {
+          "student": "olena",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "andriy",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "kateryna",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Запис: медитація присутності",
+      "master": "oksana",
+      "state": "scheduled",
+      "day_offset": 7,
+      "hour": 17,
+      "duration_minutes": 45,
+      "practice_type": "replay",
+      "direction": "meditation",
+      "style": "presence",
+      "difficulty": "beginner",
+      "timezone": "Europe/Kyiv",
+      "description": "Запис ранкової медитації. Дивіться в зручний час."
+    },
+    {
+      "title": "One to one: breath session",
+      "master": "daniel",
+      "state": "scheduled",
+      "day_offset": 8,
+      "hour": 18,
+      "duration_minutes": 60,
+      "practice_type": "one_on_one",
+      "direction": "breathwork",
+      "difficulty": "medium",
+      "max_participants": 1,
+      "timezone": "Europe/London",
+      "description": "A private hour on breathing, tuned to your current state. One seat.",
+      "contraindications": "Pregnancy, high blood pressure, epilepsy: check with your doctor first."
+    },
+    {
+      "title": "Свободное движение",
+      "master": "liza",
+      "state": "scheduled",
+      "day_offset": 9,
+      "hour": 16,
+      "duration_minutes": 60,
+      "practice_type": "live",
+      "direction": "movement",
+      "difficulty": "beginner",
+      "max_participants": 14,
+      "timezone": "Europe/Kyiv",
+      "description": "Двигаемся, как хочется, под тихую музыку. Для группы «Вечерний круг».",
+      "audience": {
+        "school": "Вечерний круг"
+      },
+      "attendees": [
+        {
+          "student": "natalya",
+          "booking_status": "confirmed"
+        },
+        {
+          "student": "alisa",
+          "booking_status": "confirmed"
+        }
+      ]
+    },
+    {
+      "title": "Медитація: нова програма",
+      "master": "oksana",
+      "state": "draft",
+      "day_offset": 10,
+      "hour": 7,
+      "duration_minutes": 45,
+      "practice_type": "live",
+      "direction": "meditation",
+      "style": "presence",
+      "difficulty": "beginner",
+      "max_participants": 20,
+      "timezone": "Europe/Kyiv",
+      "description": "Чернетка. Опублікуйте з екрана мастера, щоб показати повний шлях від чернетки до запису.",
+      "audience": {
+        "school": "Ранковий спокій"
+      }
+    },
+    {
+      "title": "Круг: тема на выбор",
+      "master": "marina",
+      "state": "draft",
+      "day_offset": 10,
+      "hour": 17,
+      "duration_minutes": 90,
+      "practice_type": "live",
+      "direction": "circles",
+      "style": "sharing",
+      "difficulty": "beginner",
+      "max_participants": 12,
+      "timezone": "Europe/Kyiv",
+      "description": "Черновик. Опубликуйте с экрана мастера, чтобы показать путь от черновика до записи."
+    }
+  ],
+  "schools": [
+    {
+      "curator": "oksana",
+      "name": "Ранковий спокій",
+      "description": "Група м'яких ранкових практик: медитація, дихання, повільний рух.",
+      "masters": [
+        "taras"
+      ],
+      "students": [
+        "olena",
+        "andriy",
+        "sofia",
+        "kateryna"
+      ]
+    },
+    {
+      "curator": "marina",
+      "name": "Вечерний круг",
+      "description": "Группа вечерних практик: круги, письмо и расслабление после рабочего дня.",
+      "masters": [
+        "liza"
+      ],
+      "students": [
+        "natalya",
+        "oleg",
+        "alisa",
+        "iryna"
+      ]
+    },
+    {
+      "curator": "daniel",
+      "name": "Calm Hour",
+      "description": "A small group for sound and breath sessions after work.",
+      "masters": [],
+      "students": [
+        "emma",
+        "james"
+      ]
+    }
+  ]
+}

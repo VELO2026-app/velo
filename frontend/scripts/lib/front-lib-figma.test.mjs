@@ -445,6 +445,41 @@ test('check: a seal of another version is not «edited» but needs a restamp', a
   assert.match(c.note, /restamp/)
 })
 
+test('c2fInventory: reads the Goodo app page and `sheet:` keys (the same key on two pages); skips other pages', async () => {
+  const goodo = figma.root.appendChild(new Node('PAGE', 'Goodo · Приложение'))
+  const lib = figma.root.appendChild(new Node('PAGE', 'Goodo · Библиотека'))
+  for (const [page, name] of [
+    [t.pages[0], 'Screen / user-home / Головна'],
+    [goodo, 'Screen / user-home / Головна'],
+    [lib, 'Goodo / Library'],
+  ]) {
+    const s = page.appendChild(new Node('SECTION', name))
+    s.setPluginData('c2f:key', 'sheet:user-home')
+    s.setPluginData(
+      'c2f:source',
+      'frontend/src/views/user/HomeView.vue + components/shared/BookingPopup.vue',
+    )
+  }
+  const inv = await F.c2fInventory()
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        inv.sheets.filter((x) => x.key === 'sheet:user-home').map((x) => [x.page, x.sources]),
+      ),
+    ),
+    [
+      [
+        'Gold · Приложение',
+        ['frontend/src/views/user/HomeView.vue + components/shared/BookingPopup.vue'],
+      ],
+      [
+        'Goodo · Приложение',
+        ['frontend/src/views/user/HomeView.vue + components/shared/BookingPopup.vue'],
+      ],
+    ],
+  )
+})
+
 test('c2fInventory: lists keyed sheets of the mirror pages; a seal of another version reads as no seal', async () => {
   t.sheet.setPluginData('c2f:key', 'screen:user.home')
   t.sheet.setPluginData('c2f:source', 'frontend/src/views/user/HomeView.vue')

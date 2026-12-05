@@ -4,16 +4,22 @@
   Master dashboard, rebuilt to the approved design (operator SVG: zero / week /
   month / scroll). Rendered inside MasterShell (fog + tab bar from the shell).
 
-  Structure (DS-first — every value is a --velo-* token / DS component):
-    - Top row (owner ask 2026-09-08): period slider (week/month) left +
-      notification bell right, ONE line -- the Statistics heading is gone.
-      The bell is the USER dashboard's recipe reused verbatim -- 36px disc +
-      presence-only dot (FE-11 ruling: never a number; supersedes the T-26
-      count badge). Unread fetched alongside the stats row; tap ->
-      'master-inbox' (MasterInboxView.vue). No feed on the dashboard itself.
-    - Stats: period toggle (week / month / quarter) in the top row +
-      2 VStatCard with optional delta trend (E7: the toggle refetches
-      GET /masters/me/stats?period=...). The quarter option
+  Structure (DS-first — every value is a --velo-* token / DS component). The
+  screen is a .velo-stack of blocks (the Goodo grid, FE-301): 25 px between
+  blocks, 15 px from a block's title to its content, 10 px between its items.
+    - Header block (FE-301; owner decision 2.12: both skins): the screen title
+      (i18n:masterScreens.masterDashboard.title) on the left and the
+      notification bell on the right, ONE row; the period toggle (week /
+      month / quarter) 15 px under it, as wide as the working area. (From
+      2026-09-08 to FE-301 the toggle and the bell shared one row and the
+      screen had no title.) The bell is the USER dashboard's recipe reused
+      verbatim -- 44px disc + presence-only dot (FE-11 ruling: never a number;
+      supersedes the T-26 count badge). Unread fetched alongside the stats
+      row; tap -> 'master-inbox' (MasterInboxView.vue). No feed on the
+      dashboard itself.
+    - Figures block (FE-301): 2 VStatCard with optional delta trend (E7: the
+      period toggle refetches GET /masters/me/stats?period=...) and the
+      my-groups row under them, ONE block, 10 px apart. The quarter option
       (i18n:masterScreens.masterDashboard.period.quarter) went live with the
       backend's third calendar period (BE-28; FE-66).
     - The my-groups row (i18n:masterScreens.masterDashboard.myGroups,
@@ -41,7 +47,7 @@
 -->
 
 <template>
-  <div class="master-dashboard">
+  <div class="master-dashboard velo-stack">
     <!-- Loading skeleton -->
     <template v-if="profileLoading">
       <div class="master-dashboard__skeleton">
@@ -64,67 +70,76 @@
 
     <template v-else>
       <!-- ================================================================
-           TOP ROW (owner ask 2026-09-08): the period slider (week/month/quarter)
-           on the left, the notification bell on the right -- ONE line. The
-           Statistics heading is gone with it. The bell is the USER
-           dashboard's recipe, reused verbatim: 36px primary disc, 17px glyph
-           in a wrapper box, and the PRESENCE-ONLY coral dot -- the FE-11
-           "never a number" ruling now governs the master bell too,
-           replacing the T-26 count badge.
+           HEADER BLOCK (FE-301, the Goodo design): the screen title on the
+           left and the notification bell on the right -- ONE row; the period
+           toggle (week/month/quarter) under it, 15 px apart (.velo-block).
+           The bell is the USER dashboard's recipe, reused verbatim: 44px
+           primary disc, 17px glyph in a wrapper box, and the PRESENCE-ONLY
+           coral dot -- the FE-11 "never a number" ruling now governs the
+           master bell too, replacing the T-26 count badge.
            ================================================================ -->
-      <div class="master-dashboard__top-row">
-        <VSegmentTrack
-          v-model="period"
-          :options="PERIOD_OPTIONS"
-          variant="toggle"
-          :aria-label="t('analytics.statsPeriod')"
-        />
-        <button
-          class="master-dashboard__bell"
-          type="button"
-          :aria-label="t('masterScreens.masterDashboard.notifications')"
-          @click="onBell"
-        >
-          <span class="master-dashboard__bell-icon">
-            <IconBellPlain :size="17" />
-            <span v-if="unreadCount > 0" class="master-dashboard__bell-dot" aria-hidden="true" />
-          </span>
-        </button>
+      <div class="velo-block">
+        <div class="master-dashboard__top-row">
+          <h1 class="master-dashboard__title velo-type-heading">
+            {{ t('masterScreens.masterDashboard.title') }}
+          </h1>
+          <button
+            class="master-dashboard__bell"
+            type="button"
+            :aria-label="t('masterScreens.masterDashboard.notifications')"
+            @click="onBell"
+          >
+            <span class="master-dashboard__bell-icon">
+              <IconBellPlain :size="17" />
+              <span v-if="unreadCount > 0" class="master-dashboard__bell-dot" aria-hidden="true" />
+            </span>
+          </button>
+        </div>
+        <div class="master-dashboard__period">
+          <VSegmentTrack
+            v-model="period"
+            :options="PERIOD_OPTIONS"
+            variant="toggle"
+            :aria-label="t('analytics.statsPeriod')"
+          />
+        </div>
       </div>
 
       <!-- ================================================================
-           STATS (2 cards; the period toggle lives in the top row above)
+           FIGURES BLOCK (FE-301): the 2 stat cards and the my-groups row are
+           ONE block, 10 px apart (.velo-items). The cards narrow to equal
+           halves of the working area (.velo-items--fill).
            ================================================================ -->
-      <!-- Income card removed from the dashboard (operator tester-fix 2026-06-17). -->
-      <!-- A failed read must not pass for a stat row of dashes: "—" reads as "still
-           loading" (FE-257). -->
-      <LoadErrorState
-        v-if="statsFailed"
-        :title="t('common.loadFailed')"
-        :description="statsErrorText"
-        @retry="loadStats"
-      />
-      <div v-else class="master-dashboard__stats-grid">
-        <VStatCard
-          :value="practicesStat"
-          :label="t('masterScreens.masterDashboard.statPractices')"
-          :delta="practicesDelta"
-          :delta-tone="practicesDeltaTone"
+      <div class="velo-items velo-items--column">
+        <!-- Income card removed from the dashboard (operator tester-fix 2026-06-17). -->
+        <!-- A failed read must not pass for a stat row of dashes: "—" reads as "still
+             loading" (FE-257). -->
+        <LoadErrorState
+          v-if="statsFailed"
+          :title="t('common.loadFailed')"
+          :description="statsErrorText"
+          @retry="loadStats"
         />
-        <VStatCard
-          :value="participantsStat"
-          :label="t('masterScreens.masterDashboard.statMembers')"
-          :delta="participantsDelta"
-          :delta-tone="participantsDeltaTone"
-        />
-      </div>
+        <div v-else class="velo-items velo-items--fill">
+          <VStatCard
+            :value="practicesStat"
+            :label="t('masterScreens.masterDashboard.statPractices')"
+            :delta="practicesDelta"
+            :delta-tone="practicesDeltaTone"
+          />
+          <VStatCard
+            :value="participantsStat"
+            :label="t('masterScreens.masterDashboard.statMembers')"
+            :delta="participantsDelta"
+            :delta-tone="participantsDeltaTone"
+          />
+        </div>
 
-      <!-- ================================================================
-           MY GROUPS (P2, PROMPT №591 -- was the my-students row / master-students)
-           ================================================================ -->
-      <VMenuRow :label="t('masterScreens.masterDashboard.myGroups')" @click="onGroups">
-        <template #icon><IconGroup :size="24" /></template>
-      </VMenuRow>
+        <!-- MY GROUPS (P2, PROMPT №591 -- was the my-students row / master-students) -->
+        <VMenuRow :label="t('masterScreens.masterDashboard.myGroups')" @click="onGroups">
+          <template #icon><IconGroup :size="24" /></template>
+        </VMenuRow>
+      </div>
 
       <!-- ================================================================
            ZERO-STATE CTA
@@ -141,156 +156,161 @@
       </VButton>
 
       <!-- ================================================================
-           NEAREST PRACTICES (up to 2)
+           NEAREST PRACTICES BLOCK (FE-301): the title and what stands under it are
+           ONE block -- 15 px from the title to the content (.velo-block), the
+           practice cards 10 px apart (.velo-items). The title is hidden while the
+           zero-state card waits for the past list (pastUnsettled).
            ================================================================ -->
-      <h2 v-if="!pastUnsettled" class="velo-section-title">
-        {{
-          nearestPractices.length > 1
-            ? t('masterScreens.masterDashboard.nearest')
-            : t('masterScreens.masterDashboard.nearestOne')
-        }}
-      </h2>
+      <div class="velo-block">
+        <h2 v-if="!pastUnsettled" class="velo-section-title">
+          {{
+            nearestPractices.length > 1
+              ? t('masterScreens.masterDashboard.nearest')
+              : t('masterScreens.masterDashboard.nearestOne')
+          }}
+        </h2>
 
-      <template v-if="upcoming.loading.value">
-        <div class="master-dashboard__loading-row">
+        <template v-if="upcoming.loading.value">
+          <div class="master-dashboard__loading-row">
+            <VLoader size="sm" />
+          </div>
+        </template>
+
+        <!-- A failed list is not "no practices" (FE-200): offering "create" here
+             would invite a duplicate of what exists. -->
+        <VEmptyState
+          v-else-if="upcomingRetryable"
+          icon="warning"
+          :title="t('common.loadFailed')"
+          :description="upcomingErrorText"
+        >
+          <VButton size="sm" variant="outline" @click="retryUpcoming">
+            {{ t('common.retry') }}
+          </VButton>
+        </VEmptyState>
+
+        <div v-else-if="nearestPractices.length > 0" class="velo-items velo-items--column">
+          <div
+            v-for="practice in nearestPractices"
+            :key="practice.id"
+            class="master-dashboard__practice-block velo-items velo-items--column"
+          >
+            <article
+              class="master-dashboard__practice-card"
+              role="button"
+              tabindex="0"
+              @click="openPractice(practice)"
+              @keydown.enter.space.prevent="openPractice(practice)"
+            >
+              <div class="master-dashboard__practice-top">
+                <span class="master-dashboard__practice-icon">
+                  <component :is="practiceIconFor(practice)" :size="46" />
+                </span>
+                <div class="master-dashboard__practice-info">
+                  <div class="master-dashboard__practice-title">{{ practice.title }}</div>
+                  <div class="master-dashboard__practice-sub">{{ practiceWhen(practice) }}</div>
+                </div>
+              </div>
+              <!-- Meta rows span the full card width BELOW the head (parity with
+                   the practices screen's upcoming-tab reference card), so the
+                   weekday list has
+                   room and never wraps mid-word; icons match the list at :16 (DB-5). -->
+              <div class="master-dashboard__practice-meta">
+                <span class="master-dashboard__meta-item">
+                  <IconGroup :size="16" />
+                  {{ formatParticipants(practice.current_participants, practice.max_participants) }}
+                </span>
+                <span v-if="checkinLabel(practice)" class="master-dashboard__meta-item">
+                  <IconCheckin :size="16" /> {{ checkinLabel(practice) }}
+                </span>
+                <span v-if="recurrenceLabel(practice)" class="master-dashboard__meta-item">
+                  <IconRepeat :size="16" /> {{ recurrenceLabel(practice) }}
+                </span>
+              </div>
+              <div
+                v-if="remainingSessionsLabel(practice)"
+                class="master-dashboard__practice-meta master-dashboard__practice-meta--row2"
+              >
+                <span class="master-dashboard__meta-item">
+                  <IconHourglass :size="16" /> {{ remainingSessionsLabel(practice) }}
+                </span>
+              </div>
+            </article>
+            <!-- Like the user dashboard: left = Zoom, right = Check-ins.
+                 Edit/delete moved to the practice screen, reached by tapping
+                 the card (openPractice).
+                 PROMPT №565 (T23-1), owner decision: ONE «Zoom» button, and
+                 for the master's own practice it STARTS the meeting as host.
+                 Standalone F4: it does so inside VELO -- it opens the master's
+                 practice screen, which starts the Meeting SDK as host (a ZAK
+                 from the server, sdk-join). No Zoom link is opened anywhere. -->
+            <div class="master-dashboard__practice-actions">
+              <!-- A4 V2 (PROMPT №572): create_failed replaces "Zoom" with
+                   the retry label (i18n:common.retry) -- before this, a
+                   permanently-failed meeting
+                   showed the SAME disabled "Zoom" button as one still being
+                   created, with no way for the master to act on it. -->
+              <VButton
+                v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
+                variant="danger"
+                block
+                :loading="retryingId === practice.id"
+                :disabled="retryingId === practice.id"
+                @click="onRetryZoom(practice)"
+              >
+                {{ t('common.retry') }}
+              </VButton>
+              <VButton
+                v-else-if="zoomEnabled"
+                variant="secondary"
+                block
+                :disabled="zoomStateFor(practice) !== 'ready'"
+                @click="onZoom(practice)"
+              >
+                Zoom
+              </VButton>
+              <VButton
+                variant="primary"
+                block
+                @click="router.push({ name: 'master-attendance', params: { id: practice.id } })"
+              >
+                Check-ins
+              </VButton>
+            </div>
+            <VBadge
+              v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
+              variant="error"
+              class="master-dashboard__zoom-note"
+            >
+              {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
+            </VBadge>
+          </div>
+        </div>
+
+        <!-- "New master" says "no practice EVER", which only the past list can tell:
+             until it answers, or when it failed, that is not known (FE-257). -->
+        <div v-else-if="past.loading.value" class="master-dashboard__loading-row">
           <VLoader size="sm" />
         </div>
-      </template>
+        <LoadErrorState
+          v-else-if="pastRetryable"
+          :title="t('common.loadFailed')"
+          :description="pastErrorText"
+          @retry="retryPast"
+        />
 
-      <!-- A failed list is not "no practices" (FE-200): offering "create" here
-           would invite a duplicate of what exists. -->
-      <VEmptyState
-        v-else-if="upcomingRetryable"
-        icon="warning"
-        :title="t('common.loadFailed')"
-        :description="upcomingErrorText"
-      >
-        <VButton size="sm" variant="outline" @click="retryUpcoming">
-          {{ t('common.retry') }}
-        </VButton>
-      </VEmptyState>
-
-      <template v-else-if="nearestPractices.length > 0">
-        <div
-          v-for="practice in nearestPractices"
-          :key="practice.id"
-          class="master-dashboard__practice-block"
-        >
-          <article
-            class="master-dashboard__practice-card"
-            role="button"
-            tabindex="0"
-            @click="openPractice(practice)"
-            @keydown.enter.space.prevent="openPractice(practice)"
-          >
-            <div class="master-dashboard__practice-top">
-              <span class="master-dashboard__practice-icon">
-                <component :is="practiceIconFor(practice)" :size="46" />
-              </span>
-              <div class="master-dashboard__practice-info">
-                <div class="master-dashboard__practice-title">{{ practice.title }}</div>
-                <div class="master-dashboard__practice-sub">{{ practiceWhen(practice) }}</div>
-              </div>
-            </div>
-            <!-- Meta rows span the full card width BELOW the head (parity with
-                 the practices screen's upcoming-tab reference card), so the
-                 weekday list has
-                 room and never wraps mid-word; icons match the list at :16 (DB-5). -->
-            <div class="master-dashboard__practice-meta">
-              <span class="master-dashboard__meta-item">
-                <IconGroup :size="16" />
-                {{ formatParticipants(practice.current_participants, practice.max_participants) }}
-              </span>
-              <span v-if="checkinLabel(practice)" class="master-dashboard__meta-item">
-                <IconCheckin :size="16" /> {{ checkinLabel(practice) }}
-              </span>
-              <span v-if="recurrenceLabel(practice)" class="master-dashboard__meta-item">
-                <IconRepeat :size="16" /> {{ recurrenceLabel(practice) }}
-              </span>
-            </div>
-            <div
-              v-if="remainingSessionsLabel(practice)"
-              class="master-dashboard__practice-meta master-dashboard__practice-meta--row2"
-            >
-              <span class="master-dashboard__meta-item">
-                <IconHourglass :size="16" /> {{ remainingSessionsLabel(practice) }}
-              </span>
-            </div>
-          </article>
-          <!-- Like the user dashboard: left = Zoom, right = Check-ins.
-               Edit/delete moved to the practice screen, reached by tapping
-               the card (openPractice).
-               PROMPT №565 (T23-1), owner decision: ONE «Zoom» button, and
-               for the master's own practice it STARTS the meeting as host.
-               Standalone F4: it does so inside VELO -- it opens the master's
-               practice screen, which starts the Meeting SDK as host (a ZAK
-               from the server, sdk-join). No Zoom link is opened anywhere. -->
-          <div class="master-dashboard__practice-actions">
-            <!-- A4 V2 (PROMPT №572): create_failed replaces "Zoom" with
-                 the retry label (i18n:common.retry) -- before this, a
-                 permanently-failed meeting
-                 showed the SAME disabled "Zoom" button as one still being
-                 created, with no way for the master to act on it. -->
-            <VButton
-              v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
-              variant="danger"
-              block
-              :loading="retryingId === practice.id"
-              :disabled="retryingId === practice.id"
-              @click="onRetryZoom(practice)"
-            >
-              {{ t('common.retry') }}
-            </VButton>
-            <VButton
-              v-else-if="zoomEnabled"
-              variant="secondary"
-              block
-              :disabled="zoomStateFor(practice) !== 'ready'"
-              @click="onZoom(practice)"
-            >
-              Zoom
-            </VButton>
-            <VButton
-              variant="primary"
-              block
-              @click="router.push({ name: 'master-attendance', params: { id: practice.id } })"
-            >
-              Check-ins
-            </VButton>
-          </div>
-          <VBadge
-            v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
-            variant="error"
-            class="master-dashboard__zoom-note"
-          >
-            {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
-          </VBadge>
-        </div>
-      </template>
-
-      <!-- "New master" says "no practice EVER", which only the past list can tell:
-           until it answers, or when it failed, that is not known (FE-257). -->
-      <div v-else-if="past.loading.value" class="master-dashboard__loading-row">
-        <VLoader size="sm" />
+        <template v-else>
+          <VCard>
+            <p class="master-dashboard__empty-text">
+              {{
+                isNewMaster
+                  ? t('masterScreens.masterDashboard.emptyNewMaster')
+                  : t('masterScreens.masterDashboard.emptyUpcoming')
+              }}
+            </p>
+          </VCard>
+        </template>
       </div>
-      <LoadErrorState
-        v-else-if="pastRetryable"
-        :title="t('common.loadFailed')"
-        :description="pastErrorText"
-        @retry="retryPast"
-      />
-
-      <template v-else>
-        <VCard>
-          <p class="master-dashboard__empty-text">
-            {{
-              isNewMaster
-                ? t('masterScreens.masterDashboard.emptyNewMaster')
-                : t('masterScreens.masterDashboard.emptyUpcoming')
-            }}
-          </p>
-        </VCard>
-      </template>
     </template>
   </div>
 
@@ -347,7 +367,7 @@ import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { isMasterOnboardingCompleted, shouldShowMasterOnboarding } from '@/utils/masterOnboarding'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
-import { formatDateShort, formatTime, formatDuration, formatParticipants } from '@/utils/format'
+import { formatCardDateTime, formatDuration, formatParticipants } from '@/utils/format'
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { practiceHasEnded } from '@/utils/practiceStatus'
@@ -552,9 +572,7 @@ const pastUnsettled = computed(
 // t('masterScreens.masterDashboard.nextSession.example') — rendered in the practice's own timezone (the master
 // set it), matching MasterPracticesView.
 function practiceWhen(p: PracticeResponse): string {
-  const day = formatDateShort(p.scheduled_at, p.timezone)
-  const time = formatTime(p.scheduled_at, p.timezone)
-  return `${day}, ${time} • ${formatDuration(p.duration_minutes)}`
+  return `${formatCardDateTime(p.scheduled_at, p.timezone)} • ${formatDuration(p.duration_minutes)}`
 }
 
 // T-26 (PROMPT №704): the bell is no longer a stub -- it opens the real feed.
@@ -727,18 +745,14 @@ onMounted(() => {
 }
 
 .master-dashboard {
-  /* F-5 rail sync: horizontal padding removed — MobileLayout supplies the 24px
-     screen rail (--velo-rail-pad-x). Top padding removed too (greeting gone —
-     the lone bell rode too low under the shell's fog-top clearance; operator
-     2026-06-23, SVG «Dashboard»): the bell now sits right under the shared 60px
-     clearance, matching the SVG's tight top band. Bottom kept for breathing room. */
+  /* F-5 rail sync: horizontal padding removed — MobileLayout supplies the screen
+     rail (--velo-rail-pad-x). Top padding removed too (greeting gone — the lone
+     bell rode too low under the shell's fog-top clearance; operator 2026-06-23,
+     SVG «Dashboard»): the header sits right under the shared 60px clearance,
+     matching the SVG's tight top band. Bottom kept for breathing room.
+     The vertical rhythm is the Goodo grid (FE-301): .velo-stack on the root
+     (25 px between blocks), .velo-block and .velo-items inside it. */
   padding: 0 0 var(--space-4);
-  display: flex;
-  flex-direction: column;
-  /* Vertical rhythm tightened one step (16→14) after the greeting was removed —
-     the lone bell band left the top reading sparse (DB-3, operator 2026-07-01).
-     Device-tunable. */
-  gap: var(--space-3);
 }
 
 /* -- Skeleton -- */
@@ -748,15 +762,35 @@ onMounted(() => {
   padding: var(--space-10) 0;
 }
 
-/* -- Top row: period slider left, bell right (owner ask 2026-09-08; the
-      Statistics heading is gone). min-height keeps the operator-tuned 44px
-      top band the lone bell row used to reserve. -- */
+/* -- Top row: the screen title left, the bell right, ONE row (FE-301; before it,
+      from owner ask 2026-09-08, the period toggle sat here and the screen had no
+      title). min-height keeps the 44px band of the bell. -- */
 .master-dashboard__top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   min-height: var(--velo-size-44);
+}
+
+/* The size, weight and line height come from the role class (.velo-type-heading);
+   a long title wraps in its own column instead of running under the bell. */
+.master-dashboard__title {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The period toggle under the title (FE-301): as wide as the working area, the
+   three options in equal thirds (the Goodo design). The kit's "toggle" variant
+   is a compact auto-width pill; this fills its track from outside. */
+.master-dashboard__period :deep(.v-segment-track) {
+  width: 100%;
+}
+
+.master-dashboard__period :deep(.v-segment-track__btn) {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 /* The USER dashboard's bell recipe, reused verbatim (owner ask 2026-09-08):
@@ -809,13 +843,6 @@ onMounted(() => {
   background: var(--velo-pink-300);
 }
 
-/* -- Stats grid (2 cards — income removed) -- */
-.master-dashboard__stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-3);
-}
-
 /* -- Section title -- */
 
 /* -- Empty/placeholder card text -- */
@@ -833,13 +860,6 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   padding: var(--space-4) 0;
-}
-
-/* -- Practice block (card + actions row) -- */
-.master-dashboard__practice-block {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 
 .master-dashboard__practice-card {
@@ -926,26 +946,30 @@ onMounted(() => {
   white-space: nowrap;
 }
 
+/* Practice block (card + actions row + the failed-Zoom note): .velo-items
+   .velo-items--column in the template, 10 px between its items. */
 .master-dashboard__practice-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
-  /* Side inset so the buttons land at the design width (~145px) instead of
-     full-bleed to the rail (design «1 Dashboard»). */
-  padding: 0 var(--space-4);
+  gap: var(--velo-gap-10);
+  /* [FE-300] The buttons span the rail, 163 each with the 10 between them (the
+     design's final dashboard); the side inset of the old design is gone. */
 }
 
 .master-dashboard__zoom-note {
   display: block;
   width: fit-content;
-  margin: var(--space-2) auto 0;
+  align-self: center;
   text-align: center;
 }
 
-/* Card action buttons: 20px label (design); secondary action is a light glass
-   fill (blue-200 @ .15) — far more transparent than the default secondary. */
+/* Card action buttons: the Button role of the design (14, bold step; it was 20);
+   secondary action is a light glass fill (blue-200 @ .15) — far more transparent
+   than the default secondary. The Zoom fill stays as it is (FE-300). */
 .master-dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-20);
+  font-size: var(--velo-fs-14);
+  /* The design's dashboard button is 53 high (the kit's md is 50). */
+  min-height: var(--velo-size-53);
 }
 
 .master-dashboard__practice-actions :deep(.v-btn--secondary) {

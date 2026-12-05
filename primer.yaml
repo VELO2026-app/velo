@@ -8,8 +8,11 @@ kind: product
 dependencies:
   # comms v4 takes its profile as data of the machine (form D, protocol 4.5):
   # copied from this repository, checked by `comms validate --profile` before
-  # the rollout. The instance's default_language needs templates in it.
-  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4,<5", data: { profile: comms-profile } }
+  # the rollout. Since comms v4.4 (BE-268) the profile carries no templates:
+  # they are the comms/ directory of the instance's texts package (the texts
+  # slot's second mount below), and every language of the instance needs
+  # every type and channel there.
+  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.4,<5", data: { profile: comms-profile } }
 
 editions:
   # One edition, `ai` (owner ruling 5.11); its modules are the table
@@ -20,8 +23,12 @@ editions:
 # Instance options (protocol 5.2.3, BE-182): the passport turns on a subset;
 # each reaches the backend as the flag OPTION_<NAME> below. telegram is
 # required -- velo has no sign-in without it, and the machine refuses a
-# passport with it off.
-options: [payments, schools, mcp, zoom, telegram, llm]
+# passport with it off. email and email_open are comms' (v4.4, BE-268): the
+# mail channel, and the link "Open" in a letter (comms asks for its
+# EMAIL_OPEN_URL, the frontend's https address); the machine refuses an
+# option the product does not declare. login_email needs email: comms and
+# velo's Settings both refuse to start without it.
+options: [payments, schools, mcp, zoom, telegram, llm, login_email, email, email_open]
 options_required: [telegram]
 
 # The product's languages (protocol 5.2.2): every language velo can do --
@@ -93,6 +100,10 @@ stacks:
                                   reset:      python scripts/seed.py --reset --profile FE-54,
                                   reset_only: python scripts/seed.py --reset-only --profile FE-54,
                                   when: command, roles: [test, preview] }
+      goodo-demo:               { run:        python scripts/seed.py --profile goodo-demo,
+                                  reset:      python scripts/seed.py --reset --profile goodo-demo,
+                                  reset_only: python scripts/seed.py --reset-only --profile goodo-demo,
+                                  when: command, roles: [test, preview] }
     # `pridem seed velo --reset-all --confirm <server>`: the data of every
     # profile back, nothing seeded again. The machine allows it on the roles
     # every profile allows (test, preview); seed.py takes back every file of
@@ -134,6 +145,9 @@ env:
   OPTION_ZOOM:          { source: passport, key: options.zoom }
   OPTION_TELEGRAM:      { source: passport, key: options.telegram }
   OPTION_LLM:           { source: passport, key: options.llm }
+  OPTION_LOGIN_EMAIL:   { source: passport, key: options.login_email }
+  OPTION_EMAIL:         { source: passport, key: options.email }
+  OPTION_EMAIL_OPEN:    { source: passport, key: options.email_open }
   # languages: codes joined by commas, `en,ru,uk` (BE-196)
   LANGUAGES:            { source: passport, key: languages }
   DEFAULT_LANGUAGE:     { source: passport, key: default_language }
@@ -169,9 +183,17 @@ provides:
 
 packages:
   skin:
-    # The generation the frontend reads (frontend/scripts/lib/skin-package.mjs,
-    # SKIN_CONTRACT_MAJOR); tests/test_primer_env.py holds them equal.
-    contract: ">=2,<3"
+    # What the frontend builds (frontend/scripts/lib/skin-package.mjs): its
+    # generation, SKIN_CONTRACT_MAJOR, up to its own minor, SKIN_CONTRACT --
+    # any older minor of the generation builds (each newer field and token
+    # needs a newer minor, so an older package carries none of them), a
+    # newer one would not (its fields and tokens are unknown to this
+    # frontend). The machine refuses a package outside the range before the
+    # build (fetch_packages, package_contract) -- BE-286: ">=2,<3" let
+    # goodo-brand v0.7.0 (2.6) reach a velo v1.0.0 that built 2.4, and the
+    # build on the box refused it. The upper bound moves with SKIN_CONTRACT;
+    # tests/test_primer_env.py holds the two equal.
+    contract: ">=2,<2.7"
     apply: build
     # A passport with no skin builds the frontend as this repository has it,
     # the neutral core with no brand (FE-230, FE-231: the name "App", grey
@@ -186,14 +208,19 @@ packages:
   # Texts of the instance (BE-207, FE-133): overlays of the product's wording,
   # applied at the start of the container. The package is mounted whole, so
   # validate-texts gets its root (primer-package.yaml, ui/<lang>.json) and
-  # nginx serves /srv/texts/ui/ from it. The mount for comms comes with the
-  # lock on comms v4.0.0 -- the name of its variable is comms' to confirm.
+  # nginx serves /srv/texts/ui/ from it. Its comms/ directory goes to comms
+  # (BE-268, comms v4.4 part D): the templates of every message, checked by
+  # comms' own `validate --texts` before the rollout and read as
+  # TEMPLATES_TEXTS_DIR.
   texts:
     contract: ">=1,<2"
     validate: validate-texts <dir>
     apply: runtime
     mount:
       - { service: frontend, path: /srv/texts }
+      # comms' accepts.texts (its primer.yaml): env TEMPLATES_TEXTS_DIR -- the
+      # machine's rule 10 wants the env named on a dependency's mount.
+      - { dependency: comms, from: comms, env: TEMPLATES_TEXTS_DIR }
 
 # In transition (protocol 4.2, 11.2): each host leaves with its channel.
 # A host opens only while one of its options is on (protocol 4.2).
@@ -212,12 +239,17 @@ host:
 
 # Each arg reaches the command as one value, in the order listed (BE-195).
 verbs:
-  setrole:        { run: python scripts/set_role.py --yes, args: [telegram_id, role] }
+  setrole:        { run: python scripts/set_role.py --yes, args: [account, role] }
   backfill-comms: { run: python scripts/backfill_comms_sync.py }
   # The measurement BE-183 is decided on (BE-201): read only, on every role --
   # it is taken on prod. One verb per form: the machine has no optional args.
   signature-stats:       { run: python scripts/signature_stats.py }
   signature-stats-since: { run: python scripts/signature_stats.py --since, args: [since] }
+  # The census of the database for the move of prod (BE-264): read only,
+  # numbers only, the lines `<name>|<number>` of scripts/db_census.sql --
+  # the same file the old prod runs through psql, the same lines on the
+  # same database.
+  db-census:             { run: python scripts/db_census.py }
   # The storage init's read-only check, on demand (BE-193 part 1): the job of
   # velo-storage in a one-off container. Its words follow the job's
   # entrypoint, so `run` is the one argument the script takes, in $1.

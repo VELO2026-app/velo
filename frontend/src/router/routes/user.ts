@@ -161,6 +161,16 @@ export function userRoutes(modules: UserModuleRoutes): RouteRecordRaw[] {
           component: () => import('@/views/user/EditProfileView.vue'),
         },
         {
+          // FE-281: the ways into the account (email, password). The same
+          // screen serves the master zone (master-security). The option is
+          // the backend's own door: with login_email off the route is the
+          // 404 screen and the profile rows are not drawn.
+          path: 'profile/security',
+          name: 'user-security',
+          meta: { option: 'login_email' },
+          component: () => import('@/views/user/SecurityView.vue'),
+        },
+        {
           path: 'profile/notifications',
           name: 'user-notifications',
           component: () => import('@/views/user/NotificationsView.vue'),
@@ -226,8 +236,10 @@ export function userRoutes(modules: UserModuleRoutes): RouteRecordRaw[] {
           // FE-19 (GT P3): the user zone's my-schools screen
           // (i18n:user.screens.userMySchools.title) -- the schools I
           // belong to. The master's student groups are a master-zone
-          // concept a plain user never sees. Entry row: UserProfileView,
-          // account section (i18n:user.screens.userProfile.section.account).
+          // concept a plain user never sees. FE-327: the profile's entry row
+          // (i18n:user.screens.userProfile.section.account) is gone -- the dock's
+          // schools tab (user-schools below) is the way in; this route stays, as
+          // the back target of the school page (SchoolPageView, listRoute).
           path: 'my-schools',
           name: 'user-my-schools',
           meta: { option: 'schools', hideTabBar: true },

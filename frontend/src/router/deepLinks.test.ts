@@ -15,7 +15,8 @@
 
 import { describe, it, expect } from 'vitest'
 import router from '@/router'
-import { isSchoolInviteParam, parseStartParam, type DeepLinkTarget } from '@/router/deepLinks'
+import { isSchoolInviteParam, isSchoolInvitePath, parseStartParam } from '@/router/deepLinks'
+import { NOT_LINKS, START_PARAM_KINDS, START_PARAM_ROLES } from '@/router/startParams.test.fixture'
 import { applyInstanceConfig } from '@/platform/instance'
 
 describe('parseStartParam', () => {
@@ -69,6 +70,11 @@ describe('parseStartParam', () => {
         'master',
         { name: 'master-chat', params: { id }, query: { rate: '1' } },
       ],
+      // FE-286 / BE-276: the "unsubscribe" link of a mailing letter lands on the
+      // notification settings of the person's zone; an admin has the user zone's.
+      ['notification_settings', 'user', { name: 'user-notifications' }],
+      ['notification_settings', 'master', { name: 'master-notifications' }],
+      ['notification_settings', 'admin', { name: 'user-notifications' }],
     ] as const)('%s as %s', (param, role, route) => {
       expect(parseStartParam(param, role)).toEqual(route)
     })
@@ -116,6 +122,11 @@ describe('parseStartParam', () => {
         expect(parseStartParam(param, 'user')).toBeNull()
       },
     )
+
+    it(`notification_settings__${id} -> no route (the settings take no parameter)`, () => {
+      expect(parseStartParam(`notification_settings__${id}`, 'user')).toBeNull()
+      expect(parseStartParam(`notification_settings__${id}`, 'master')).toBeNull()
+    })
 
     it.each(['open_admin_support', `open_admin_support__${id}`])(
       '%s without the admin role -> no route',
@@ -300,47 +311,45 @@ describe('isSchoolInviteParam (FE-81 entry gate)', () => {
   })
 })
 
-describe('every deep link target resolves in the real route table', () => {
-  const id = '00000000-0000-4000-8000-0000000000c3'
-  const token = 'T'.repeat(43)
-  const practiceCode = 'ERERESIiMzNERFVVVVVVVQ'
-  const params = [
-    `open_practice__${id}`,
-    `zoom__${practiceCode}`,
-    `master_onboarding__${token}`,
-    `group_invite__${token}`,
-    `school__${token}`,
-    `open_feedback__${id}`,
-    'open_wallet',
-    `confirm_waitlist__${id}`,
-    `open_school__${id}`,
-    `open_master_offer__${id}`,
-    'open_master_application',
-    'open_master_zone',
-    'open_support',
-    'open_master_practices',
-    `open_thread__${id}`,
-    `open_support_rating__${id}`,
-    `open_admin_support__${id}`,
-  ]
+describe('isSchoolInvitePath (FE-289 entry gate)', () => {
+  const token = 'S'.repeat(43)
 
-  it.each(['user', 'master', 'admin'] as const)('as %s', (role) => {
-    const targets = params
-      .map((param) => parseStartParam(param, role))
-      .filter((target): target is DeepLinkTarget => target !== null)
-    // Every verb above but the admin-only one routes for a user and a master.
-    expect(targets.length).toBeGreaterThanOrEqual(params.length - 1)
-    for (const target of targets) {
-      const resolved = router.resolve(target)
-      expect(resolved.name, JSON.stringify(target)).toBe(target.name)
+  it('is the address of the route school-join, for the tokens the startapp accepts', () => {
+    for (const candidate of [token, 'tooshort', 'c'.repeat(16), 'c'.repeat(128), 'c'.repeat(129)]) {
+      const path = router.resolve({ name: 'school-join', params: { token: candidate } }).path
+      expect(isSchoolInvitePath(path), candidate).toBe(isSchoolInviteParam(`school__${candidate}`))
+    }
+  })
+
+  it('takes a trailing slash and nothing else', () => {
+    expect(isSchoolInvitePath(`/schools/join/${token}/`)).toBe(true)
+    expect(isSchoolInvitePath(`/schools/join/${token}/x`)).toBe(false)
+    expect(isSchoolInvitePath(`/x/schools/join/${token}`)).toBe(false)
+    expect(isSchoolInvitePath('')).toBe(false)
+  })
+})
+
+// FE-287: the list of value kinds is ONE (router/startParams.test.fixture.ts);
+// router/openLink.test.ts walks the same list through the Mini App's door and
+// the browser's. Here the parser reads it, and every screen it names is a real
+// route.
+describe('every deep link target resolves in the real route table', () => {
+  it.each(START_PARAM_ROLES)('as %s: the parser lands each value where the list says', (role) => {
+    for (const { value, lands } of START_PARAM_KINDS) {
+      const landing = lands[role]
+      const parsed = parseStartParam(value, role)
+      if (landing === 'home') {
+        expect(parsed, value).toBeNull()
+        continue
+      }
+      expect(parsed, value).toEqual(landing)
+      const resolved = router.resolve(landing)
+      expect(resolved.name, JSON.stringify(landing)).toBe(landing.name)
       expect(resolved.matched.at(-1)?.path).not.toBe('/:pathMatch(.*)*')
     }
   })
 
-  it('the zoom fixture decodes, so the practice-live row above is exercised', () => {
-    expect(parseStartParam(`zoom__${practiceCode}`)).toEqual({
-      name: 'practice-live',
-      params: { practiceId: '11111111-2222-3333-4444-555555555555' },
-    })
+  it.each(NOT_LINKS)('%s is no route', (value) => {
+    for (const role of START_PARAM_ROLES) expect(parseStartParam(value, role), role).toBeNull()
   })
 })

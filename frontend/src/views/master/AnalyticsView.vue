@@ -27,10 +27,19 @@
   ./analyticsFlags.ts). Its pane keeps its income and transactions loads;
   when the flag is switched on, the same period slider (above both panes)
   drives its income, and the tab slider appears above it.
+
+  Two layouts (FE-304, the skin's `layouts.analytics`, FE-303): `classic` is the screen as it has
+  always been, for every skin that does not ask for more; `alt` is the alternative design
+  -- the compact period switch at the end of the row, three numbers (check-in,
+  feedback, reviews count), the library's distribution card and the avatar cards of
+  "needs attention" (AttentionReviewCard), spaced by the grid classes (.velo-items,
+  .velo-stack, .velo-block) and the role classes (.velo-type-*). The Reviews pane is
+  one: its loading, failure, retry and reveal branches are shared; the layouts differ
+  in the classes, the third number and the cards of "needs attention".
 -->
 
 <template>
-  <div class="analytics">
+  <div class="analytics" :class="{ 'analytics--alt velo-items velo-items--column': alt }">
     <VHeader :title="t('masterScreens.analytics.title')" />
 
     <!-- Tab segment (track+thumb, DS primitive). Parked while payments are
@@ -38,6 +47,7 @@
     <VSegmentTrack
       v-if="PAYMENTS_TAB_ENABLED"
       v-model="activeTab"
+      :class="{ 'analytics__switch--alt': alt }"
       :options="TAB_OPTIONS"
       variant="tabs"
     />
@@ -48,15 +58,19 @@
     <VSegmentTrack
       v-model="period"
       class="analytics__period"
+      :class="{ 'analytics__switch--alt': alt }"
       :options="PERIOD_OPTIONS"
-      variant="tabs"
+      :variant="alt ? 'toggle' : 'tabs'"
       :aria-label="t('analytics.statsPeriod')"
     />
 
     <!-- ================================================================
          TAB: REVIEWS
          ================================================================ -->
-    <div v-show="activeTab === 'reviews'" class="analytics__body">
+    <div
+      v-show="activeTab === 'reviews'"
+      :class="alt ? 'analytics__body--alt velo-stack' : 'analytics__body'"
+    >
       <div v-if="loading" class="analytics__loader"><VLoader size="lg" /></div>
 
       <!-- Transient failure: honest retry, no stale numbers. -->
@@ -72,17 +86,29 @@
       </VEmptyState>
 
       <template v-else-if="data">
-        <div class="analytics__stats">
-          <VStatCard :value="`${data.checkin_rate_pct}%`" label="Check-in" />
-          <VStatCard :value="`${data.feedback_rate_pct}%`" label="Feedback" />
-        </div>
+        <!-- The numbers and the feedback share: in the alt layout neighbours without a
+             title of their own, one block of the grid. -->
+        <div :class="alt ? 'velo-items velo-items--column' : 'analytics__group'">
+          <div
+            :class="alt ? 'analytics__stats--alt velo-items velo-items--fill' : 'analytics__stats'"
+          >
+            <VStatCard :value="`${data.checkin_rate_pct}%`" label="Check-in" />
+            <VStatCard :value="`${data.feedback_rate_pct}%`" label="Feedback" />
+            <VStatCard
+              v-if="alt"
+              :value="data.feedbacks_count"
+              :label="t('masterScreens.analytics.reviewsLabel', data.feedbacks_count)"
+            />
+          </div>
 
-        <DistributionCard
-          :title="t('user.screens.schoolAnalytics.feedbackPercent')"
-          :count-label="feedbackCountLabel"
-          :bars="feedbackBars"
-          :empty-text="t('user.screens.schoolAnalytics.noFeedbacks')"
-        />
+          <DistributionCard
+            :title="t('user.screens.schoolAnalytics.feedbackPercent')"
+            :count-label="feedbackCountLabel"
+            :layout="alt ? 'alt' : 'classic'"
+            :bars="feedbackBars"
+            :empty-text="t('user.screens.schoolAnalytics.noFeedbacks')"
+          />
+        </div>
 
         <!-- Needs attention: the server already narrowed the reviews to the
              attention ones (attention=true: ratings 1-4, zones bad and low,
@@ -90,8 +116,8 @@
              (heading included) is NOT shown when there are none. Card tap goes to the student's profile; the message button
              is @click.stop -- it sends a message without navigating. -->
         <!-- A failed read must not pass for "nobody needs attention" (FE-242). -->
-        <section v-if="reviewsFailed" class="analytics__section">
-          <h2 class="velo-section-title">{{ t('masterScreens.analytics.sections.attention') }}</h2>
+        <section v-if="reviewsFailed" :class="sectionClass">
+          <h2 :class="sectionTitleClass">{{ t('masterScreens.analytics.sections.attention') }}</h2>
           <VEmptyState icon="warning" :title="t('common.loadError')">
             <VButton size="sm" variant="outline" @click="loadReviews">{{
               t('common.retry')
@@ -99,38 +125,54 @@
           </VEmptyState>
         </section>
 
-        <section v-else-if="attentionItems.length > 0" class="analytics__section">
-          <h2 class="velo-section-title">{{ t('masterScreens.analytics.sections.attention') }}</h2>
-          <div
-            v-for="(item, i) in attentionItems"
-            :key="i"
-            class="analytics__attention"
-            role="button"
-            tabindex="0"
-            @click="goStudent(item)"
-            @keydown.enter.space.prevent="goStudent(item)"
-          >
-            <span class="analytics__attention-ident">
-              <component :is="MOOD_SCALE_ICON[item.rating]" :size="36" />
-            </span>
-            <div class="analytics__attention-body">
-              <div class="analytics__attention-name">{{ item.reviewer_name }}</div>
-              <div class="analytics__attention-pr">{{ item.practice_title }}</div>
-              <div v-if="item.comment" class="analytics__attention-quote">«{{ item.comment }}»</div>
-            </div>
-            <button
-              class="analytics__attention-msg"
-              :aria-label="t('common.writeMessage')"
-              @click.stop="openMessage(item.user_id, item.reviewer_name)"
-            >
-              <IconMessages :size="22" />
-            </button>
+        <section v-else-if="attentionItems.length > 0" :class="sectionClass">
+          <h2 :class="sectionTitleClass">{{ t('masterScreens.analytics.sections.attention') }}</h2>
+          <div v-if="alt" class="velo-items velo-items--column">
+            <AttentionReviewCard
+              v-for="(item, i) in attentionItems"
+              :key="i"
+              :name="item.reviewer_name"
+              :avatar-url="item.avatar_url"
+              :rating="item.rating"
+              :practice-title="item.practice_title"
+              :comment="item.comment"
+              @open="goStudent(item)"
+            />
           </div>
+          <template v-else>
+            <div
+              v-for="(item, i) in attentionItems"
+              :key="i"
+              class="analytics__attention"
+              role="button"
+              tabindex="0"
+              @click="goStudent(item)"
+              @keydown.enter.space.prevent="goStudent(item)"
+            >
+              <span class="analytics__attention-ident">
+                <component :is="MOOD_SCALE_ICON[item.rating]" :size="36" />
+              </span>
+              <div class="analytics__attention-body">
+                <div class="analytics__attention-name">{{ item.reviewer_name }}</div>
+                <div class="analytics__attention-pr">{{ item.practice_title }}</div>
+                <div v-if="item.comment" class="analytics__attention-quote">
+                  «{{ item.comment }}»
+                </div>
+              </div>
+              <button
+                class="analytics__attention-msg"
+                :aria-label="t('common.writeMessage')"
+                @click.stop="openMessage(item.user_id, item.reviewer_name)"
+              >
+                <IconMessages :size="22" />
+              </button>
+            </div>
+          </template>
         </section>
 
         <!-- The period's conducted practices, newest first. -->
-        <section class="analytics__section">
-          <h2 class="velo-section-title">{{ periodSectionTitle }}</h2>
+        <section :class="sectionClass">
+          <h2 :class="sectionTitleClass">{{ periodSectionTitle }}</h2>
 
           <VEmptyState
             v-if="periodPractices.length === 0"
@@ -138,7 +180,7 @@
             :title="t('masterScreens.analytics.empty.noPractices')"
           />
 
-          <template v-else>
+          <div v-else :class="alt ? 'velo-items velo-items--column' : 'analytics__list'">
             <ConductedPracticeCard
               v-for="p in visiblePractices"
               :key="p.practice.practice_id"
@@ -156,7 +198,7 @@
               :label="t('masterScreens.analytics.morePractices', hiddenPracticesCount)"
               @click="practicesExpanded = true"
             />
-          </template>
+          </div>
         </section>
       </template>
     </div>
@@ -244,15 +286,24 @@ import { masterPracticeCard, moodStripBars } from '@/components/shared/conducted
 import DistributionCard from '@/components/shared/DistributionCard.vue'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import SendMessageModal from '@/components/shared/SendMessageModal.vue'
+import AttentionReviewCard from '@/components/shared/AttentionReviewCard.vue'
 import { IconMessages } from '@/components/icons'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
 import { formatMoney, formatShortDate } from '@/utils/format'
 import { getIncome, getTransactions, type MasterAnalyticsPeriod } from '@/api/masters'
 import { extractApiError } from '@/composables/useApiError'
 import { PAYMENTS_TAB_ENABLED } from '@/views/master/analyticsFlags'
+import { useLayoutMode } from '@/composables/useLayoutMode'
 import type { IncomeResponse, MasterTransactionItem, MasterReviewItem } from '@/api/types'
 
 const router = useRouter()
+
+// The skin's layout of the `analytics` family (FE-303, FE-304): `classic` unless the skin
+// asks for the alt one. Fixed for the build, so a plain value, not a ref.
+const alt = useLayoutMode('analytics') === 'alt'
+// What the alt layout changes in the titled sections: the grid block and the heading role.
+const sectionClass = alt ? 'velo-block' : 'analytics__section'
+const sectionTitleClass = alt ? 'velo-type-heading' : 'velo-section-title'
 
 // =========================================================================
 // Tabs (track+thumb segment) + period toggle (visual-only)
@@ -294,13 +345,20 @@ function retry(): void {
 }
 
 // The feedback block: reviews out of the period's bookings; the server owns the
-// percent and both numbers, the screen divides nothing.
+// percent and both numbers, the screen divides nothing. The alt layout's heading line
+// carries the pair only -- the percent is the Feedback card above it
+// (i18n:shared.components.moodOf).
 const feedbackCountLabel = computed((): string =>
-  t('user.screens.schoolAnalytics.conversion', {
-    pct: data.value?.feedback_rate_pct ?? 0,
-    reviews: data.value?.feedbacks_count ?? 0,
-    visits: data.value?.bookings_count ?? 0,
-  }),
+  alt
+    ? t('shared.components.moodOf', {
+        n: data.value?.feedbacks_count ?? 0,
+        total: data.value?.bookings_count ?? 0,
+      })
+    : t('user.screens.schoolAnalytics.conversion', {
+        pct: data.value?.feedback_rate_pct ?? 0,
+        reviews: data.value?.feedbacks_count ?? 0,
+        visits: data.value?.bookings_count ?? 0,
+      }),
 )
 const feedbackBars = computed(() => moodStripBars(data.value?.feedbacks))
 
@@ -689,5 +747,62 @@ onMounted(() => {
 
 .analytics__txn-amt--out {
   color: var(--velo-pink-300);
+}
+
+/* The classic layout draws these wrappers as nothing: the children stay items of the pane
+   (the alt layout makes them .velo-items blocks of the grid). */
+.analytics__group,
+.analytics__list {
+  display: contents;
+}
+
+/* ===== Alt layout (FE-304) =====
+   The root is a column of items (.velo-items--column: 10 px between the period switch
+   and the pane under it, one block of the grid); the pane is a stack of blocks
+   (.velo-stack, 25 px). Everything below is what only the alt layout draws. */
+.analytics--alt {
+  /* The room the last block keeps above the tab bar. */
+  padding-bottom: var(--space-4);
+}
+
+/* The design's compact switch: a 24 px pill in a 30 px track, the body role. The kit sizes
+   the track by its own variant; the screen only narrows the pill to the design (the kit's
+   tap target layer keeps it 44 px tall). */
+.analytics .analytics__switch--alt.v-segment-track {
+  padding: var(--velo-gap-2);
+}
+
+.analytics .analytics__switch--alt :deep(.v-segment-track__btn) {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--velo-fs-14);
+  line-height: var(--velo-lh-tight);
+}
+
+/* The period switch keeps its own width at the end of the row. */
+.analytics--alt .analytics__period {
+  width: auto;
+  align-self: flex-end;
+}
+
+/* Three equal cards of the design: 104 px tall, the number over its label (the body
+   role), 7 px between them. The kit card is the shared one; the screen sets what
+   this block needs. */
+.analytics__stats--alt :deep(.v-stat) {
+  min-height: var(--velo-card-height-list);
+  gap: var(--velo-gap-7);
+  padding-inline: 0;
+}
+
+.analytics__stats--alt :deep(.v-stat__label) {
+  font-size: var(--velo-fs-14);
+  line-height: var(--velo-lh-tight);
+  color: var(--velo-text-primary);
+}
+
+/* A narrow screen: three cards leave no room for a full-size "100%". */
+@media (max-width: 359px) {
+  .analytics__stats--alt :deep(.v-stat__value) {
+    font-size: var(--velo-fs-24);
+  }
 }
 </style>

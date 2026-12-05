@@ -26,7 +26,7 @@ import {
 import { EXTERNAL_ACTIVITY_MOOD_HIDDEN } from '@/utils/constants'
 import { MOOD_SCALE_DEFAULT_SCORE, moodKeyFromScore, moodLabelFromScore } from '@/utils/moodScale'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
-import { formatTime, formatDate, formatDuration } from '@/utils/format'
+import { formatTime, formatDate, formatDayMonth, formatDuration } from '@/utils/format'
 import type { DiaryFeedItem, DiaryEventKind, ExternalActivityType } from '@/api/types'
 
 const BANNER_KINDS: DiaryEventKind[] = [
@@ -35,6 +35,29 @@ const BANNER_KINDS: DiaryEventKind[] = [
   'practice_rescheduled',
   'practice_cancelled_by_master',
 ]
+
+/** The explicit visual forms of the thread cards (DiaryThreadCard and DiaryThreadCardAlt). */
+export type ThreadForm =
+  'banner' | 'checkin' | 'feedback' | 'practice' | 'entry' | 'activity' | 'fallback'
+
+// Explicit kind -> visual form. Anything unrecognized (incl. thread_started, which the backend
+// feed excludes server-side) lands on the inert fallback instead of masquerading as a known card.
+const FORM_BY_KIND: Record<DiaryEventKind, ThreadForm> = {
+  booking_confirmed: 'banner',
+  booking_cancelled_by_user: 'banner',
+  practice_rescheduled: 'banner',
+  practice_cancelled_by_master: 'banner',
+  checkin: 'checkin',
+  feedback: 'feedback',
+  practice_outcome: 'practice',
+  note: 'entry',
+  dream: 'entry',
+  external_activity: 'activity',
+  thread_started: 'fallback',
+}
+// The feed's kind is an open string at runtime (the union is a rendering-layer narrowing), so the
+// lookup is typed open: an unknown kind gives `undefined`.
+const formByKind: Readonly<Partial<Record<string, ThreadForm>>> = FORM_BY_KIND
 
 /** Presentational model of one diary feed card: form, titles, preview, icons, practice and banner fields. */
 export interface DiaryCardModel {
@@ -57,6 +80,8 @@ export interface DiaryCardModel {
   practiceTitle: ComputedRef<string>
   masterName: ComputedRef<string>
   masterAvatarUrl: ComputedRef<string | null>
+  /** The master's verified mark, frozen in the snapshot at the event (practice cards). */
+  masterVerified: ComputedRef<boolean>
   practiceTime: ComputedRef<string>
   practiceDuration: ComputedRef<string>
   outcomeStatus: ComputedRef<string>
@@ -65,8 +90,22 @@ export interface DiaryCardModel {
   ratingLabel: ComputedRef<string>
   /** Mood label alone (`score -> zone label`; the check-in bubble's no-comment fallback). */
   moodLabel: ComputedRef<string>
+  /** Day and month of the event ("15.02"), in the user's timezone. */
+  dayMonthLine: ComputedRef<string>
   /** note / dream are editable (open the entry screen). */
   editable: ComputedRef<boolean>
+  /** The thread card's visual form, resolved from the kind. */
+  threadForm: ComputedRef<ThreadForm>
+  /** First line of a booking banner: the confirmed-booking title, else the kind's own title. */
+  bannerLine1: ComputedRef<string>
+  /** Second line of a booking banner: the bracketed reference line, else the semantic subtitle. */
+  bannerLine2: ComputedRef<string | null>
+  /** Second line of a check-in or feedback bubble: the comment, else the mood or rating label. */
+  bubblePreview: ComputedRef<string>
+  /** The practice outcome is `attended` (the outcome tag carries a check). */
+  outcomeAttended: ComputedRef<boolean>
+  /** The payload of a card tap: the item and whether it opens the entry screen. */
+  tapPayload: ComputedRef<{ item: DiaryFeedItem; editable: boolean }>
 }
 
 /** Derive the shared presentational card model of one DiaryFeedItem for both card renderers (inputs are getters, to stay reactive). */
@@ -177,6 +216,9 @@ export function useDiaryCardModel(
   )
   const masterName = computed(() => snapStr('master_name') ?? '')
   const masterAvatarUrl = computed(() => snapStr('master_avatar_url'))
+  // `master_verified` is written by the backend's practice snapshot (projections.py);
+  // anything but a literal true reads as "not verified".
+  const masterVerified = computed(() => snap.value['master_verified'] === true)
   // Practice card shows time + duration (not the full date — the day is in the
   // timeline's day separator). Duration comes from the snapshot (backend).
   const practiceTime = computed(() => {
@@ -240,7 +282,42 @@ export function useDiaryCardModel(
   // separator, so the per-card line stays minimal (operator feedback, item 3).
   const dateLine = computed(() => formatTime(item.value.occurred_at, tz.value))
 
+  const dayMonthLine = computed(() => formatDayMonth(item.value.occurred_at, tz.value))
+
   const editable = computed(() => kind.value === 'note' || kind.value === 'dream')
+
+  const threadForm = computed<ThreadForm>(() => formByKind[kind.value] ?? 'fallback')
+
+  // The confirmed-booking reference copy: the title line (i18n:diary.bannerConfirmedTitle) plus the
+  // bracketed reference line (i18n:diary.bannerConfirmedRef); the master part drops out cleanly
+  // (i18n:diary.bannerConfirmedRefNoMaster) when the snapshot has no name. The other banner kinds
+  // keep their semantic title and subtitle. Two keys, because the design styles line 2 differently
+  // and other locales assemble the title and master pair their own way.
+  const bannerLine1 = computed(() =>
+    kind.value === 'booking_confirmed'
+      ? i18n.global.t('diary.bannerConfirmedTitle')
+      : baseTitle.value,
+  )
+  const bannerLine2 = computed(() => {
+    if (kind.value !== 'booking_confirmed') return bannerSubtitle.value
+    return masterName.value
+      ? i18n.global.t('diary.bannerConfirmedRef', {
+          title: practiceTitle.value,
+          master: masterName.value,
+        })
+      : i18n.global.t('diary.bannerConfirmedRefNoMaster', { title: practiceTitle.value })
+  })
+
+  // Line 2 of a bubble is the user's comment preview; the mood or rating LABEL is only the
+  // no-comment fallback, never a heading suffix.
+  const bubblePreview = computed(() => {
+    if (preview.value) return preview.value
+    return threadForm.value === 'checkin' ? moodLabel.value : ratingLabel.value
+  })
+
+  const outcomeAttended = computed(() => outcomeStatus.value === 'attended')
+
+  const tapPayload = computed(() => ({ item: item.value, editable: editable.value }))
 
   return {
     kind,
@@ -257,12 +334,20 @@ export function useDiaryCardModel(
     practiceTitle,
     masterName,
     masterAvatarUrl,
+    masterVerified,
     practiceTime,
     practiceDuration,
     outcomeStatus,
     outcomeLabel,
     ratingLabel,
     moodLabel,
+    dayMonthLine,
     editable,
+    threadForm,
+    bannerLine1,
+    bannerLine2,
+    bubblePreview,
+    outcomeAttended,
+    tapPayload,
   }
 }

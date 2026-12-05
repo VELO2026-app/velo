@@ -49,7 +49,7 @@
           <PersonCell
             :name="masterDisplayName(row.master)"
             :url="row.master.avatar_url"
-            :sub="telegramLine(row.master.telegram_id)"
+            :sub="accountLines(row.master.telegram_id, row.master.account_email)"
           />
         </template>
         <template #cell-methods="{ row }">
@@ -102,6 +102,7 @@ import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
 import {
   DASH,
+  accountLines,
   countText,
   masterStatusLabel,
   masterStatusTone,
@@ -207,10 +208,6 @@ const columns = computed<ConsoleTableColumn[]>(() =>
 )
 
 const emptyText = computed(() => t(`console.masters.empty.${tab.value}`))
-
-function telegramLine(id: number | null | undefined): string | undefined {
-  return id === null || id === undefined ? undefined : t('console.telegramId', { id })
-}
 
 function open(master: AdminMasterListItem): void {
   void router.push({ name: 'console-masters-detail', params: { id: master.id } })

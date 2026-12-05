@@ -24,6 +24,10 @@ class AdminParticipant(BaseModel):
     id: UUID
     name: str
     telegram_id: int | None = None
+    # BE-273: the account's CONFIRMED address (users.email, BE-265), next to
+    # telegram_id -- how an account without Telegram is told apart. None =
+    # no confirmed address.
+    email: str | None = None
     avatar_url: str | None = None
     practices_count: int
     created_at: datetime

@@ -373,20 +373,33 @@ class TestGuardVerdict:
     def test_a_full_job_is_clean(self) -> None:
         assert check(_booking_confirmed()) == []
 
-    def test_a_variable_not_sent_is_named_with_type_locale_and_field(self) -> None:
+    def test_a_variable_not_sent_is_named_with_its_type(self) -> None:
+        """BE-269: the verdict names the type and the variable the texts
+        contract owes. It used to name the locale and the field of each
+        sheet that read it (the sheets were the reference then); the
+        sheets leave this repository for the brands' packages, so the
+        contract is the reference and one line per variable says it."""
         payload = _booking_confirmed()
         del payload["action_data"]["paid_amount"]
-        assert check(payload) == [
-            "booking.confirmed: {paid_amount} is not sent (en/telegram/body)",
-            "booking.confirmed: {paid_amount} is not sent (ru/telegram/body)",
+        assert check(payload) == ["booking.confirmed: {paid_amount} is not sent"]
+
+    def test_a_variable_beyond_the_contract_is_named(self) -> None:
+        """BE-269: the job carries EXACTLY the contract's variables -- one
+        more means the contract is incomplete for the templates' authors."""
+        assert check(_booking_confirmed(extra="x")) == [
+            "booking.confirmed: {extra} is sent, not in contracts/comms-texts.yaml"
+        ]
+
+    def test_a_type_no_code_sends_is_named_when_sent(self) -> None:
+        assert check({"type": "prompt.leave_review", "action_data": {}}) == [
+            "prompt.leave_review: sent, but the contract says no code sends it"
         ]
 
     def test_none_is_a_violation_and_an_empty_string_is_not(self) -> None:
         """comms prints None as "None"; "" is a value (BE-172 sends a
         whole optional line as "" when there is none)."""
         assert check(_booking_confirmed(paid_amount=None)) == [
-            "booking.confirmed: {paid_amount} is None (en/telegram/body)",
-            "booking.confirmed: {paid_amount} is None (ru/telegram/body)",
+            "booking.confirmed: {paid_amount} is None"
         ]
         assert check(_booking_confirmed(paid_amount="")) == []
 
@@ -396,12 +409,26 @@ class TestGuardVerdict:
         ]
 
     def test_title_and_body_are_comms_own(self) -> None:
-        """system.announcement's sheets read {title} and {body}: comms
-        sets both from the job's own text, never from action_data."""
-        assert check({"type": "system.announcement", "action_data": {}}) == []
+        """system.announcement's templates read {title} and {body}: comms
+        sets both from the job's own text, never from action_data (its
+        contract record: words: request). Its one variable is the
+        unsubscribe link every mailing carries (BE-276; it had none
+        before, and this checked an empty action_data). BE-269 part 2: the
+        job must carry both words -- a person wrote them; without them it
+        is a violation (it used to pass bare: the guard did not look at
+        words)."""
+        announcement = {
+            "type": "system.announcement",
+            "action_data": {"unsubscribe_url": "https://app.example/open/x"},
+        }
+        assert check({**announcement, "title": "T", "body": "B"}) == []
+        assert check(announcement) == [
+            "system.announcement: a person's words, title and body, are not sent"
+        ]
 
     def test_a_type_without_sheets_reads_nothing(self) -> None:
-        """An llm type has no sheet (comms refuses one) -- nothing to fill."""
+        """An llm type has no sheet (comms refuses one) and is not in the
+        texts contract -- nothing to fill."""
         assert check({"type": "support.translate_for_support"}) == []
 
 
@@ -422,17 +449,12 @@ class TestGuardWiring:
             type="booking.confirmed",
             target_type="user",
             target_value="00000000-0000-4000-8000-000000000174",
-            title="T",
-            body="B",
             action_data=payload["action_data"],
         )
         seen = GUARD.violations[before:]
         del GUARD.violations[before:]
         await db_session.rollback()
-        assert seen == [
-            "booking.confirmed: {paid_amount} is not sent (en/telegram/body)",
-            "booking.confirmed: {paid_amount} is not sent (ru/telegram/body)",
-        ]
+        assert seen == ["booking.confirmed: {paid_amount} is not sent"]
 
     @pytest.mark.notification_by_hand
     async def test_the_by_hand_marker_silences_only_its_test(

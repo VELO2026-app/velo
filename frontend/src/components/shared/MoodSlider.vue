@@ -103,6 +103,7 @@ import {
   clampMoodScore,
   moodIndexFromScore,
   moodScoreFromIndex,
+  moodThumbPercentCentered,
   moodValueText,
 } from '@/utils/moodScale'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
@@ -119,8 +120,12 @@ const props = withDefaults(
     ariaLabel?: string
     /** While the form submits, the whole scale is inert and emits nothing (tz §8). */
     disabled?: boolean
+    /** FE-332: the neutral pair (5 and 6) sits on the middle of the track, under the
+     *  centre of the neutral card, instead of at its linear 44% / 56%. Check-in of the
+     *  `alt` layout passes it; omitted = the linear thumb as ever. */
+    centerNeutral?: boolean
   }>(),
-  { disabled: false },
+  { disabled: false, centerNeutral: false },
 )
 
 const emit = defineEmits<{
@@ -169,9 +174,12 @@ const clampedScore = computed(() => clampMoodScore(props.modelValue))
 const activeIndex = computed(() => moodIndexFromScore(clampedScore.value))
 const valueText = computed(() => moodValueText(clampedScore.value))
 const resolvedAriaLabel = computed(() => props.ariaLabel ?? t('mood.ariaScale'))
-// Thumb position across the track: score 1 -> 0%, score 10 -> 100%.
-const thumbPercent = computed(
-  () => ((clampedScore.value - MOOD_SCALE_MIN) / (MOOD_SCALE_MAX - MOOD_SCALE_MIN)) * 100,
+// Thumb position across the track: score 1 -> 0%, score 10 -> 100%; with `centerNeutral`
+// the neutral pair rests on 50% (moodThumbPercentCentered).
+const thumbPercent = computed(() =>
+  props.centerNeutral
+    ? moodThumbPercentCentered(clampedScore.value)
+    : ((clampedScore.value - MOOD_SCALE_MIN) / (MOOD_SCALE_MAX - MOOD_SCALE_MIN)) * 100,
 )
 
 // -- the range: exact values --------------------------------------------------------

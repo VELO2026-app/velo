@@ -35,6 +35,11 @@
 //                                supportMark?: "logo" (default) | "icon" --
 //                                what the support conversation's mark shows
 //                                (the logo set, or the brand's favicon.svg)
+//                                -- and, since contract "2.6" (FE-303),
+//                                layouts?: { <screen family>: "classic" |
+//                                "alt" } -- which of the built-in layout
+//                                modes a family of screens draws (absent =
+//                                "classic" everywhere; see LAYOUT_FAMILIES)
 //   assets/<name>.svg|png        the fixed generation-1 asset names: the
 //                                app icons always; the logo set (mandala
 //                                rings, wordmarks, logo-white) whole or not
@@ -87,8 +92,12 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.2 (FE-251): the brand record may carry supportEmail.
  *      2.2 (FE-261): ... and supportMark (one minor, two fields).
  *  2.3 (FE-273): the package may carry the mood icon set (assets/mood/).
- *  2.4 (FE-278): the package may set the weight tokens velo.fw.*. */
-export const SKIN_CONTRACT = '2.4'
+ *  2.4 (FE-278): the package may set the weight tokens velo.fw.*.
+ *  2.5 (FE-298, FE-299): the package may set velo.fw.label, velo.lh.tight
+ *      and velo.gap.10.
+ *  2.6 (FE-303): the brand record may carry `layouts` (a layout mode per family
+ *      of screens). */
+export const SKIN_CONTRACT = '2.6'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -96,15 +105,83 @@ const BRAND_FIELD_MINORS = [
   { field: 'contrastExceptions', minor: 1 }, // FE-230
   { field: 'supportEmail', minor: 2 }, // FE-251
   { field: 'supportMark', minor: 2 }, // FE-261
+  { field: 'layouts', minor: 6 }, // FE-303
 ]
 /** Token groups a package may set only from a given minor of contract 2: a
  *  reader of an older minor refuses the token as unknown ("not a token of
  *  the product"), so the package that sets one must declare that minor. */
 const TOKEN_MINORS = [
   { prefix: 'velo.fw.', minor: 4 }, // FE-278: weight tokens
+  { prefix: 'velo.fw.label', minor: 5 }, // FE-298: badge and label weight
+  { prefix: 'velo.lh.', minor: 5 }, // FE-298: line height of the text roles
+  { prefix: 'velo.gap.10', minor: 5 }, // FE-299: the item gap of the grid
 ]
+/** The custom property that holds the weight of headings, header titles and
+ *  buttons (FE-278): the one place to choose medium or bold. */
+const HEADING_WEIGHT_PROPERTY = '--velo-fw-heading'
+
+/** The number a custom property comes to: a literal, or `var(--other)` of
+ *  another property (the package's overrides over the golden values).
+ *  @param {Map<string, string>} values
+ *  @param {string} name
+ *  @param {number} [depth]
+ *  @returns {number | null} */
+function resolveNumber(values, name, depth = 0) {
+  if (depth > 8) return null
+  const raw = (values.get(name) ?? '').trim()
+  const ref = raw.match(/^var\(\s*(--[A-Za-z0-9-]+)\s*\)$/)
+  if (ref) return resolveNumber(values, ref[1], depth + 1)
+  return /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : null
+}
+
+/** The numeric `normal` face the browser picks for `weight`: the exact one,
+ *  else (CSS font matching, simplified) the nearest heavier face from 500 up,
+ *  the nearest lighter one below that, and the other side if there is none.
+ *  @param {Array<{ weight: number | string, style: string }>} fonts
+ *  @param {number} weight */
+function faceFor(fonts, weight) {
+  const faces = fonts
+    .filter((font) => font.style === 'normal' && typeof font.weight === 'number')
+    .sort((a, b) => Number(a.weight) - Number(b.weight))
+  const exact = faces.find((font) => font.weight === weight)
+  if (exact) return exact
+  const heavier = faces.find((font) => Number(font.weight) > weight)
+  const lighter = [...faces].reverse().find((font) => Number(font.weight) < weight)
+  return weight >= 500 ? (heavier ?? lighter) : (lighter ?? heavier)
+}
+
+/** The faces of a package the page preloads (FE-278): Regular (400) and the
+ *  face of headings and buttons (`headingWeight`, the one token to move them
+ *  between Medium and Bold). The other faces load on demand through their
+ *  @font-face rule, when text of that weight is drawn. A package without such
+ *  a face (a single variable font, "200 800") preloads its first file. The ONE
+ *  rule: the build's index.html (platform/passport-html.ts) and the matrix
+ *  check (scripts/build-matrix.mjs) both read it from here.
+ *  @param {Array<{ weight: number | string, style: string }>} fonts
+ *  @param {number | null} headingWeight */
+export function preloadedFonts(fonts, headingWeight) {
+  const found = [400, headingWeight].flatMap((weight) => {
+    const face = weight === null ? undefined : faceFor(fonts, weight)
+    return face ? [face] : []
+  })
+  const unique = found.filter((face, at) => found.indexOf(face) === at)
+  return unique.length > 0 ? unique : fonts.slice(0, 1)
+}
+
 /** supportMark values: the logo set (the default) or the brand's app icon. */
 export const SUPPORT_MARKS = ['logo', 'icon']
+/**
+ * The families of screens whose layout a skin may choose (brand record
+ * `layouts`, contract 2.6, FE-303), and the layout modes a family may take.
+ * A mode is a built-in layout of the core: a skin cannot change markup, it
+ * only picks one of two layouts that both ship in the core. `classic` is the
+ * layout every screen had before the field existed (the core and the gold
+ * skin); an absent field or family reads as `classic`. The mode `alt` is the
+ * alternative layout under a NEUTRAL name: no brand name lives in the core. A new family is added
+ * here and in src/platform/layout.ts (a test pins the two lists together).
+ */
+export const LAYOUT_FAMILIES = ['diary', 'analytics', 'checkin']
+export const LAYOUT_MODES = ['classic', 'alt']
 /** A support address: a plain local part, a domain with a dot. A closed
  *  alphabet: it lands in a mailto: href, so no `?` or `%` (a query or an
  *  escape), no spaces, quotes or markup. 254 is the SMTP path limit. */
@@ -749,6 +826,7 @@ function checkBrand(record, files, problems) {
     'contrastExceptions',
     'supportEmail',
     'supportMark',
+    'layouts',
   ])
   for (const key of Object.keys(record))
     if (!known.has(key)) problems.push(`${where}.${key}: unknown field`)
@@ -790,7 +868,30 @@ function checkBrand(record, files, problems) {
     // Absent = null (like supportEmail): BRAND_FIELD_MINORS reads a carried
     // field as `!== null`, so a 2.0/2.1 package without it must stay null.
     supportMark: SUPPORT_MARKS.includes(record.supportMark) ? record.supportMark : null,
+    layouts: checkLayouts(record.layouts, where, problems),
   }
+}
+
+/** layouts (contract 2.6): { <family>: <mode> }, or null when the record has
+ *  none -- every family then draws `classic`. Only the valid entries come
+ *  back; each refused one is a problem of its own. */
+function checkLayouts(value, where, problems) {
+  if (value === undefined) return null
+  if (!isObject(value)) {
+    problems.push(`${where}.layouts: must be an object { <screen family>: <layout mode> }`)
+    return null
+  }
+  const layouts = {}
+  for (const [family, mode] of Object.entries(value)) {
+    if (!LAYOUT_FAMILIES.includes(family))
+      problems.push(
+        `${where}.layouts.${family}: unknown screen family (known: ${LAYOUT_FAMILIES.join(', ')})`,
+      )
+    else if (!LAYOUT_MODES.includes(mode))
+      problems.push(`${where}.layouts.${family}: ${LAYOUT_MODES.map((m) => `"${m}"`).join(' or ')}`)
+    else layouts[family] = mode
+  }
+  return layouts
 }
 
 /** supportEmail (contract 2.2): the brand's support address, or null when
@@ -935,7 +1036,15 @@ function loadMoodIcons(dir, files, contract, problems) {
 export function loadSkinPackage(dir, tokensDoc) {
   dir = resolve(dir)
   const problems = []
-  const empty = { problems, contract: null, brand: null, decls: [], files: [], moodIcons: null }
+  const empty = {
+    problems,
+    contract: null,
+    brand: null,
+    decls: [],
+    files: [],
+    moodIcons: null,
+    headingWeight: null,
+  }
   if (!existsSync(dir) || !statSync(dir).isDirectory()) {
     problems.push(`${dir}: no package directory`)
     return empty
@@ -1010,10 +1119,16 @@ export function loadSkinPackage(dir, tokensDoc) {
   // A token newer than the declared minor (TOKEN_MINORS).
   if (contract !== null) {
     const declared = contractMinor(contract)
-    for (const path of tokens.keys())
-      for (const { prefix, minor } of TOKEN_MINORS)
-        if (path.startsWith(prefix) && declared < minor)
-          problems.push(`tokens: ${path} needs contract "2.${minor}" or later, got "${contract}"`)
+    for (const path of tokens.keys()) {
+      // Several prefixes may match one path (velo.fw. and velo.fw.label): the newest minor
+      // decides, so a package gets one refusal per token, with the minor it must declare.
+      const needed = Math.max(
+        0,
+        ...TOKEN_MINORS.filter(({ prefix }) => path.startsWith(prefix)).map(({ minor }) => minor),
+      )
+      if (declared < needed)
+        problems.push(`tokens: ${path} needs contract "2.${needed}" or later, got "${contract}"`)
+    }
   }
 
   // A reference cycle (velo.primary -> {velo.primary}, or through a golden
@@ -1105,6 +1220,8 @@ export function loadSkinPackage(dir, tokensDoc) {
     decls: decls.map((d) => [d.name, d.value]),
     files,
     moodIcons,
+    // The weight headings and buttons are drawn in (the preload follows it).
+    headingWeight: resolveNumber(values, HEADING_WEIGHT_PROPERTY),
   }
 }
 

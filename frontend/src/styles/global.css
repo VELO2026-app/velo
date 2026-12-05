@@ -18,6 +18,21 @@
   padding: 0;
 }
 
+/* === No double-tap zoom (FE-343, owner decision 04.12.2026) ===
+   `manipulation` keeps pan and pinch with the browser and drops only the double
+   tap; the second tap of a fast pair still reaches its button as a click. The
+   pinch itself is cancelled by platform/zoom-lock.ts.
+   On EVERY element, not on <html> alone: the document does not scroll (see
+   ROOT-LOCK below), the app scrolls in `.mobile-layout__main`, the
+   `.velo-kbd-scroll` containers, the diary feed and the sheets, and WebKit may
+   not carry the root's touch-action into a scroll container -- a double tap on
+   text inside the feed would then zoom the page. `*` has no specificity, so a
+   component that sets its own value (`none` on the mood stage and the sheet
+   grab zones, `pan-y` on the week strip and the wheel) keeps it. */
+* {
+  touch-action: manipulation;
+}
+
 /* === Base === */
 /* ROOT-LOCK (batch root-static, 2026-07-12) + BG-FREEZE (batch bg-freeze,
    2026-07-13): html/body are physically non-scrollable so the document can
@@ -237,12 +252,16 @@ h4,
 h5,
 h6 {
   font-family: var(--font-body);
-  /* Headings a touch heavier (operator 2026-06-17): the skin's medium step.
-     --velo-fw-medium is 600 in the core (system stack) and for Goodo
-     (variable Manrope); the golden skin maps it to its Medium face, 500
-     (FE-278). */
-  font-weight: var(--velo-fw-medium);
-  line-height: 1.3;
+  /* Headings a touch heavier (operator 2026-06-17): the heading step.
+     --velo-fw-heading is --velo-fw-medium, which is 600 in the core (system
+     stack) and for Goodo (variable Manrope), and the Medium face (500) of
+     the golden skin (FE-278). One place to move headings, header titles and
+     buttons together to bold: that token. */
+  font-weight: var(--velo-fw-heading);
+  /* The heading line height is a skin token (FE-298): 1.3 in the core and on the
+     golden skin, 1.111 on Goodo (the Figma text styles). Headings that set their
+     own line height are untouched. */
+  line-height: var(--velo-lh-tight);
   color: var(--velo-text-primary);
 }
 
@@ -598,6 +617,142 @@ html.is-keyboard-open .mobile-layout__main--fog {
   font-size: var(--velo-fs-18);
   letter-spacing: 0.02em;
   margin: 0;
+}
+
+/* === Text roles (DS canon, FE-298) ===
+   The ten text roles of the Goodo design (Figma "Typography", DSGN-32), one class
+   each. A screen sets a role with the class instead of hand-writing size, weight
+   and line height. Every value is an existing token; the three that carry the
+   difference between skins are:
+     --velo-fw-heading   the "Bold" roles (SemiBold on Goodo, Bold on the golden skin)
+     --velo-fw-label     the badge and label roles (core 400, Goodo 600)
+     --velo-lh-tight     the line height of every role (core 1.3, Goodo 1.111)
+   Two roles sit between steps of the size ramp and take the nearest step (owner,
+   30.11 and 2.12): card title 17 -> 18, button 15 -> 14. Body and caption are drawn
+   Medium in the design; the ramp has no 500 weight, so they stay regular (400).
+   Letter spacing is not part of a role (0 in the design).
+   Role         Figma (Manrope)   Here
+   title        Bold 28           fs-28, heading weight
+   heading      Bold 18           fs-18, heading weight
+   card-title   Bold 17           fs-18, heading weight
+   button-submit Bold 16          fs-16, heading weight
+   button       Bold 15           fs-14, heading weight
+   action-small Bold 14           fs-14, heading weight
+   badge        Bold 14           fs-14, label weight
+   label        Bold 12           fs-12, label weight
+   body         Medium 14         fs-14, 400
+   caption      Medium 12         fs-12, 400
+   Locked by styles/type-roles.test.ts. */
+.velo-type-title {
+  font-size: var(--velo-fs-28);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-heading {
+  font-size: var(--velo-fs-18);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-card-title {
+  font-size: var(--velo-fs-18);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-button-submit {
+  font-size: var(--velo-fs-16);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-button {
+  font-size: var(--velo-fs-14);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-action-small {
+  font-size: var(--velo-fs-14);
+  font-weight: var(--velo-fw-heading);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-badge {
+  font-size: var(--velo-fs-14);
+  font-weight: var(--velo-fw-label);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-label {
+  font-size: var(--velo-fs-12);
+  font-weight: var(--velo-fw-label);
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-body {
+  font-size: var(--velo-fs-14);
+  font-weight: 400;
+  line-height: var(--velo-lh-tight);
+}
+
+.velo-type-caption {
+  font-size: var(--velo-fs-12);
+  font-weight: 400;
+  line-height: var(--velo-lh-tight);
+}
+
+/* === Grid of the Goodo design (DS canon, FE-299) ===
+   Figma frame "Goodo, spacing and working area". Three gaps, all tokens, five classes:
+     blocks of a screen       25 px   --velo-gap-25   .velo-stack
+     block title -> content   15 px   --velo-gap-15   .velo-block
+     items of a block         10 px   --velo-gap-10   .velo-items
+                                                      .velo-items--fill, .velo-items--column
+   The working area is 336 px on a 402 px screen: the content rail of the screen frame,
+   --velo-rail-pad-x on each side (MobileLayout; the core's rail is 24 px, Goodo's package
+   sets 33 px; e2e/visual/work-area.spec.ts measures it on the Goodo build). The gaps go
+   inside it, never padding on the blocks themselves.
+   Neighbouring items without a title are one block (.velo-items); a lone button
+   is a block of its own, so it is a direct child of .velo-stack. When the row
+   runs out of room it wraps (.velo-items) or the items narrow and the row never
+   wraps (.velo-items--fill). Locked by styles/layout-grid.test.ts.
+     <div class="velo-stack">
+       <section class="velo-block">
+         <h2 class="velo-type-heading">Title</h2>
+         <div class="velo-items velo-items--fill"> item  item </div>
+       </section>
+       <button>Alone, a block of its own</button>
+     </div> */
+.velo-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--velo-gap-25);
+}
+
+.velo-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--velo-gap-15);
+}
+
+.velo-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--velo-gap-10);
+}
+
+/* Items of equal width that narrow instead of wrapping: the row never wraps (the two
+   163 px items of the design example). */
+.velo-items--fill > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Items one under another (a list of rows, a column of buttons). */
+.velo-items--column {
+  flex-direction: column;
+  flex-wrap: nowrap;
 }
 
 /* === Faux-bold (DS canon) ===

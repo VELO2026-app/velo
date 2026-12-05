@@ -13,6 +13,7 @@
         "noPractices": "No practices in the selected period"
       },
       "morePractices": "{count} more practice | {count} more practices",
+      "reviewsLabel": "Review | Reviews",
       "sections": {
         "attention": "Needs attention",
         "revenue": "Revenue for the period",
@@ -369,6 +370,7 @@
       "masterOnlyNote": "Only a master granted this right by the administrator can create schools."
     },
     "masterDashboard": {
+      "title": "Master home",
       "notifications": "Notifications",
       "statPractices": "Practices",
       "statMembers": "Participants",
@@ -519,6 +521,10 @@
       },
       "title": "My groups",
       "newAria": "New group",
+      "systemNames": {
+        "students": "Students",
+        "deleted": "Removed"
+      },
       "membersCount": "Members: {n}"
     },
     "masterInbox": {
@@ -691,6 +697,13 @@
         "empty": {
           "title": "No upcoming practices",
           "text": "Create your first practice"
+        },
+        "emptyDay": {
+          "title": "No practices on this day",
+          "text": "Pick another day or create a practice"
+        },
+        "dayFailed": {
+          "title": "Couldn't load this day's practices"
         }
       },
       "past": {
@@ -750,7 +763,8 @@
       "loadFailed": "Failed to load the promo codes",
       "discount": "Discount: {n}%",
       "used": "Used: {label}",
-      "usedOf": "{used} of {max}"
+      "usedOf": "{used} of {max}",
+      "checkedOf": "Promo codes checked: {shown} of {total}"
     },
     "masterStudentProfile": {
       "addToGroup": "Add to a group",
@@ -812,7 +826,8 @@
       "needsAttention": "Needs attention",
       "needsAttentionSingular": "Needs attention",
       "summaryAfterConnect": "The summary will appear once the analytics is connected",
-      "title": "Weekly summary"
+      "title": "Weekly summary",
+      "checkedOf": "Students checked: {shown} of {total}"
     },
     "masterSupport": {
       "message": {
@@ -839,7 +854,8 @@
       "loadMoreFailed": "Failed to load more"
     },
     "masterCommon": {
-      "practicesCount": "Practices: {n}"
+      "practicesCount": "Practices: {n}",
+      "shownOf": "Showing {shown} of {total}"
     }
   }
 }

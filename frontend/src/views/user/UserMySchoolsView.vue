@@ -2,9 +2,10 @@
   VELO Frontend -- UserMySchoolsView (schools FE-19 / GT P3)
 
   The my-schools screen (i18n:user.screens.userMySchools.title) for the
-  user zone (route /user/schools, entry row in
-  UserProfileView's account section,
-  i18n:user.screens.userProfile.section.account). A FLAT list of GET /schools/mine
+  user zone (route /user/my-schools). FE-327: the profile's entry row
+  (i18n:user.screens.userProfile.section.account) is gone -- schools have their
+  own tab in the dock (SchoolsView, route /user/schools); this screen is the back
+  target of the school page (SchoolPageView, listRoute). A FLAT list of GET /schools/mine
   -- the schools I PARTICIPATE in, by join time. FE-93: /mine's curated rows
   are the master list's curator tab (i18n:masterScreens.masterSchools.tab.curator)
   and every management surface

@@ -11,10 +11,13 @@
 # did not open; nobody noticed because nothing measured it. These tests
 # close the CLASS, not the instance:
 #
-#   1. LINKS: every `?startapp=` the app builds is found in the source and
-#      must be known to KINDS below with the length of what follows the
-#      kind; a new kind not listed here is a red test, so its length gets
-#      measured the day it is added.
+#   1. LINKS: since BE-267 a startapp value is made in ONE place,
+#      core/app_links.py start_param(), which refuses a value Telegram would
+#      not open; `?startapp=` is written once in app/ (telegram_url), so no
+#      link goes around it. Every kind app_links declares must be known to
+#      KINDS below with the length of what follows the kind; a new kind not
+#      listed here is a red test, so its length gets measured the day it is
+#      added.
 #   2. ACTIONS: every notification action the app emits is found in the
 #      source (the same written forms the Links gate enumerated) and must be
 #      known to ACTIONS below; each `<action>__<uuid>` must fit.
@@ -30,7 +33,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.modules.schools.service import _INVITE_DEEPLINK_KIND
+from app.core import app_links
+from app.core.app_links import SCHOOL_INVITE, start_param
 from app.modules.zoom.service import encode_practice_code
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -39,9 +43,9 @@ CHARSET = re.compile(r"^[A-Za-z0-9_-]+$")
 UUID_LEN = len(str(uuid4()))  # 36
 TOKEN_LEN = len(secrets.token_urlsafe(32))  # 43
 
-# kind (as written in the source) -> length of the value after it.
+# kind -> length of the value after it.
 KINDS: dict[str, int] = {
-    "{_INVITE_DEEPLINK_KIND}": TOKEN_LEN,  # school invite (schools)
+    "school__": TOKEN_LEN,  # school invite (schools)
     "group_invite__": TOKEN_LEN,  # master's group invite (masters)
     "master_onboarding__": TOKEN_LEN,  # admin master invite (admin/masters)
     "zoom__": len(encode_practice_code(uuid4())),  # public practice page
@@ -73,18 +77,13 @@ def _source() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in _SOURCES)
 
 
-def _startapp_kinds(text: str) -> set[str]:
-    """What follows `?startapp=` up to the variable part, as written."""
-    kinds: set[str] = set()
-    for m in re.finditer(r"\?startapp=([^\"'\s]*)", text):
-        value = m.group(1)
-        if value in {"x"}:  # the doctest example in core/telegram_links.py
-            continue
-        if value.startswith("{_INVITE_DEEPLINK_KIND}"):
-            kinds.add("{_INVITE_DEEPLINK_KIND}")
-            continue
-        kinds.add(value.split("{", 1)[0])
-    return kinds
+def _startapp_sites(text: str) -> list[str]:
+    """Every `?startapp=` written in app/, as written up to its quote."""
+    return [
+        m.group(1)
+        for m in re.finditer(r"\?startapp=([^\"'\s]*)", text)
+        if m.group(1) != "x"  # the doctest example in core/telegram_links.py
+    ]
 
 
 def _actions(text: str) -> set[str]:
@@ -95,17 +94,32 @@ def _actions(text: str) -> set[str]:
     return found
 
 
+def test_every_startapp_is_made_by_the_one_builder() -> None:
+    """`?startapp=` is written once in app/: telegram_url() of app_links,
+    over a value only start_param() makes. A second site would be a link
+    built around the limits."""
+    assert _startapp_sites(_source()) == ["{param}"]
+
+
 def test_every_startapp_kind_is_known_and_fits() -> None:
-    kinds = _startapp_kinds(_source())
-    assert kinds == set(KINDS), (
-        "a ?startapp= kind is built in app/ that this test does not know -- "
-        "add it to KINDS with the length of its value"
+    assert set(app_links.KINDS) == set(KINDS), (
+        "core/app_links.py declares a startapp kind this test does not know "
+        "-- add it to KINDS with the length of its value"
     )
     for kind, value_len in KINDS.items():
-        prefix = _INVITE_DEEPLINK_KIND if kind == "{_INVITE_DEEPLINK_KIND}" else kind
-        value = prefix + "a" * value_len
+        value = start_param(kind, "a" * value_len)
         assert len(value) <= LIMIT, (kind, len(value))
         assert CHARSET.match(value), kind
+
+
+def test_the_builder_refuses_what_telegram_would_not_open() -> None:
+    for kind in KINDS:
+        start_param(kind, "a" * (LIMIT - len(kind)))  # exactly 64: opens
+        for value in ("a" * (LIMIT - len(kind) + 1), "", "a b", "a+b", "a/b"):
+            with pytest.raises(ValueError):
+                start_param(kind, value)
+    with pytest.raises(ValueError):
+        start_param("unknown__", "a")
 
 
 def test_the_real_generators_have_the_lengths_assumed_above() -> None:
@@ -118,8 +132,8 @@ def test_the_real_generators_have_the_lengths_assumed_above() -> None:
 
 def test_the_school_link_is_the_short_kind() -> None:
     """Pinned: the owner's prefix (3 October), 51 characters with a token."""
-    assert _INVITE_DEEPLINK_KIND == "school__"
-    assert len(_INVITE_DEEPLINK_KIND) + TOKEN_LEN == 51
+    assert SCHOOL_INVITE == "school__"
+    assert len(SCHOOL_INVITE) + TOKEN_LEN == 51
 
 
 def test_every_emitted_action_is_known() -> None:

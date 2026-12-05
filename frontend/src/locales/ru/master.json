@@ -13,6 +13,7 @@
         "noPractices": "За выбранный период практик нет"
       },
       "morePractices": "ещё {count} практика | ещё {count} практики | ещё {count} практик",
+      "reviewsLabel": "Отзыв | Отзыва | Отзывов",
       "sections": {
         "attention": "Требуют внимания",
         "revenue": "Доход за период",
@@ -369,6 +370,7 @@
       "masterOnlyNote": "Создавать школы может мастер, которому администратор выдал это право."
     },
     "masterDashboard": {
+      "title": "Главная мастера",
       "notifications": "Уведомления",
       "statPractices": "Практик",
       "statMembers": "Участников",
@@ -519,6 +521,10 @@
       },
       "title": "Мои группы",
       "newAria": "Новая группа",
+      "systemNames": {
+        "students": "Ученики",
+        "deleted": "Удалённые"
+      },
       "membersCount": "Участников: {n}"
     },
     "masterInbox": {
@@ -691,6 +697,13 @@
         "empty": {
           "title": "Нет предстоящих практик",
           "text": "Создайте первую практику"
+        },
+        "emptyDay": {
+          "title": "На этот день практик нет",
+          "text": "Выберите другой день или создайте практику"
+        },
+        "dayFailed": {
+          "title": "Не удалось загрузить практики этого дня"
         }
       },
       "past": {
@@ -750,7 +763,8 @@
       "loadFailed": "Не удалось загрузить промокоды",
       "discount": "Скидка: {n}%",
       "used": "Использовано: {label}",
-      "usedOf": "{used} из {max}"
+      "usedOf": "{used} из {max}",
+      "checkedOf": "Проверено промокодов: {shown} из {total}"
     },
     "masterStudentProfile": {
       "addToGroup": "Добавить в группу",
@@ -812,7 +826,8 @@
       "needsAttention": "Требуют внимания",
       "needsAttentionSingular": "Требует внимания",
       "summaryAfterConnect": "Сводка появится, когда подключится аналитика",
-      "title": "Саммари недели"
+      "title": "Саммари недели",
+      "checkedOf": "Проверено учеников: {shown} из {total}"
     },
     "masterSupport": {
       "message": {
@@ -839,7 +854,8 @@
       "loadMoreFailed": "Не удалось загрузить ещё"
     },
     "masterCommon": {
-      "practicesCount": "Практик: {n}"
+      "practicesCount": "Практик: {n}",
+      "shownOf": "Показаны {shown} из {total}"
     }
   }
 }

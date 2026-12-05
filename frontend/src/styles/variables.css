@@ -444,8 +444,10 @@
   --velo-border-input-focus: var(--velo-border);
   /* Focus ring of text fields (VInput, VSelect, VTextarea): the skin's primary, 3:1 or more against the white plate, so a focused field is never paler than its rim at rest. */
   --velo-border-input-ring: var(--velo-primary);
-  /* Field rim at rest (VInput, VSelect, VTextarea): 3:1 against the white plate and the page (WCAG 1.4.11); a skin may set its own. */
-  --velo-border-input-rest: color-mix(
+  /* Field rim at rest (VInput, VSelect, VTextarea and the screens' own fields) for a field that sits on the page: the card rim by default (3:1 against the white plate and the page, WCAG 1.4.11). A skin may set its own, or `transparent` for a plate with no rim: then the fill tells the field from the page, and the ring below shows on focus. */
+  --velo-border-input-rest: var(--velo-border-input-on-card);
+  /* Field rim at rest for a field that sits on a white card, modal or sheet: 3:1 against the white plate, which has no other edge there. The card, the modal and the sheet hand it to their fields as --velo-border-input-rest, so a skin that clears the rest rim keeps this one. */
+  --velo-border-input-on-card: color-mix(
     in srgb,
     var(--velo-text-primary) 75%,
     var(--velo-bg-card-solid)
@@ -541,7 +543,10 @@
   /* Weights of the emphasis steps: the core and Goodo (variable Manrope) keep 600 / 700; the
      golden skin sets its own (Medium 500, Bold 700 -- FE-278). */
   --velo-fw-medium: 600; /* headings, buttons, titles */
+  --velo-fw-heading: var(--velo-fw-medium); /* headings, buttons: medium or bold here */
+  --velo-fw-label: 400; /* badge and label weight (core 400, Goodo 600) */
   --velo-fw-bold: 700; /* strong accents */
+  --velo-lh-tight: 1.3; /* headings, text roles (core 1.3, Goodo 1.111) */
   /* Component-size ramp — values reused across >=2 distinct components (avatars,
      icon circles, round + field controls). Value-named because each is cross-ROLE
      (e.g. 46 = avatar AND icon AND control), so a semantic name would mislead. */
@@ -549,6 +554,7 @@
   --velo-size-44: 44px; /* round icon buttons (bell, chat send, roster action) */
   --velo-size-46: 46px; /* list/participant avatars + card icon circles */
   --velo-size-50: 50px; /* search / chat input field height */
+  --velo-size-53: 53px; /* dashboard card action button height (the Goodo design, FE-300) */
   --velo-size-56: 56px; /* floating-label field height (VInput floatingLabel, batch J) */
   /* Off-scale row inset (between --space-4=16 / --space-5=24): section/row h-padding */
   --velo-inset-row: 18px;
@@ -567,10 +573,11 @@
   --velo-gap-5: 5px; /* day-pill row gap (week strip), legend row label-to-bar gap */
   --velo-gap-6: 6px;
   --velo-gap-7: 7px; /* day cell and metric card content gap */
+  --velo-gap-10: 10px; /* gap between the items of a block (the Goodo grid, FE-299) */
   --velo-gap-11: 11px; /* master-review photo/text row gap */
   --velo-gap-15: 15px; /* cross-component flex gap (dashboard / master-review / withdrawal) */
   --velo-gap-21: 21px; /* master-review history accordion header gap */
-  --velo-gap-25: 25px; /* gap between large calendar / analytics blocks */
+  --velo-gap-25: 25px; /* gap between blocks (the Goodo grid, FE-299) */
   --velo-inset-12: 12px; /* admin filter / list row horizontal inset */
 
   /* =========================================================================
@@ -764,9 +771,16 @@
    *                    names are aliases of --velo-fs-*, so a skin
    *                    overriding velo.font.size.* rethemes them too (step
    *                    4b removes the bare names).
-   *                    weights --velo-fw-medium/bold <-> velo.fw.medium/bold
-   *                    (FE-278): the emphasis steps (core 600/700); a skin
-   *                    maps them to the real faces it ships.
+   *                    weights --velo-fw-medium/bold/heading <-> velo.fw.*
+   *                    (FE-278): the emphasis steps (core 600/700) and the one
+   *                    weight of headings and buttons (heading, = medium); a
+   *                    skin maps them to the real faces it ships.
+   *                    weight of badges and labels --velo-fw-label <-> velo.fw.label
+   *                    and the line height of headings and the text roles
+   *                    --velo-lh-tight <-> velo.lh.tight (FE-298, contract 2.5):
+   *                    the core keeps today's look (400 / 1.3), a skin sets its own.
+   *                    the grid gaps --velo-gap-10/15/25 <-> velo.gap.* (FE-299; the
+   *                    10 is new in contract 2.5): item, title-to-content, block.
    *   radius           --velo-radius-* <-> velo.radius.*
    *   depth            --velo-shadow-glow(-sm)/glass/toast/switch/field-*,
    *                    --velo-write-shadow-*, --velo-effect-focus-glass

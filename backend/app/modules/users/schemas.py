@@ -44,7 +44,6 @@ import re
 from datetime import date, datetime
 from uuid import UUID
 
-from email_validator import EmailNotValidError, validate_email
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.core.config import settings
@@ -195,6 +194,11 @@ class UserResponse(BaseModel):
 
     id: UUID
     telegram_id: int | None
+    # The account's CONFIRMED address (BE-265), read off the users.email
+    # column; null = the account has no address. The schema keeps no
+    # unconfirmed one (User.email), so this is never an address awaiting
+    # confirmation. No longer written by PATCH /users/me (UserUpdate).
+    email: str | None
     role: UserRole
     first_name: str | None
     last_name: str | None
@@ -220,6 +224,28 @@ class UserResponse(BaseModel):
         validation_alias="credentials",
         exclude=True,
     )
+
+    # BE-270: whether the account has a password -- the screens ask "set"
+    # or "change" by it. Filled from the ORM's password_hash and turned into
+    # a bool AT ONCE (the validator below), so the hash never sits in a
+    # response model, not even excluded. Excluded from output; has_password
+    # below is what is sent.
+    password_set_in: bool = Field(
+        default=False,
+        validation_alias="password_hash",
+        exclude=True,
+    )
+
+    @field_validator("password_set_in", mode="before")
+    @classmethod
+    def _password_set(cls, value: object) -> bool:
+        return value is not None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def has_password(self) -> bool:
+        """Whether the account has a password (BE-270)."""
+        return self.password_set_in
 
     # Input-only carrier for "this account has a VERIFIED MasterProfile". NOT
     # read from the ORM (no validation_alias) -- the GET /users/me router sets
@@ -293,18 +319,6 @@ class UserResponse(BaseModel):
         allowed cleared value.
         """
         value = self.credentials_in.get("bio")
-        return value if isinstance(value, str) else None
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def email(self) -> str | None:
-        """User's contact email, stored in the credentials JSONB (E11).
-
-        Telegram provides no email, so it is captured via the profile edit
-        form. Schema-on-read (key "email"), same pattern as phone/bio. Missing
-        key -> None. Empty string is an allowed cleared value.
-        """
-        value = self.credentials_in.get("email")
         return value if isinstance(value, str) else None
 
     @computed_field  # type: ignore[prop-decorator]
@@ -413,9 +427,6 @@ class UserUpdate(BaseModel):
     # Empty string allowed (clear). Cap only; soft format check below.
     phone: str | None = Field(default=None, max_length=20)
     bio: str | None = Field(default=None, max_length=2000)
-    # Email (E11). Same "" clears / null untouched semantics as phone/bio;
-    # soft-validated below. Stored in credentials JSONB (no column).
-    email: str | None = Field(default=None, max_length=254)
     # Birth date (FE-101 onboarding). ISO "YYYY-MM-DD" stored in the
     # credentials JSONB. Same "" clears / null untouched semantics as
     # phone/bio; hard-validated below (a date is either right or garbage).
@@ -427,6 +438,13 @@ class UserUpdate(BaseModel):
     # Free text behind the "custom" goal slug. Same "" clears / null
     # untouched semantics as phone/bio.
     goals_custom: str | None = Field(default=None, max_length=200)
+    # NOTE: `email` is deliberately ABSENT from this model (BE-265). The
+    # account's address is a confirmed one in its own column (User.email),
+    # never a free profile field; no PATCH writes it. Like the notification
+    # stores below, a client that still sends the key is SILENTLY IGNORED
+    # (no extra="forbid"): a cached Mini App bundle whose edit screen still
+    # carries the old E-mail field saves the rest of the form, and the
+    # address goes nowhere.
     # NOTE: BOTH notification stores are deliberately ABSENT from this model.
     # `notifications` (the four-key user store) went with T-26 set 1;
     # `master_notifications` (nine toggles + schedule) with set 2 -- the master
@@ -466,23 +484,6 @@ class UserUpdate(BaseModel):
         digit_count = sum(ch.isdigit() for ch in v)
         if digit_count < 5:
             raise ValueError("Phone must contain at least 5 digits")
-        return v
-
-    @field_validator("email")
-    @classmethod
-    def validate_email_field(cls, v: str | None) -> str | None:
-        """Soft email validation (E11).
-
-        An empty string clears the field; None leaves it untouched. A
-        non-empty value must parse as an email (deliverability not checked --
-        we do not do network MX lookups on a profile save).
-        """
-        if v is None or v == "":
-            return v
-        try:
-            validate_email(v, check_deliverability=False)
-        except EmailNotValidError as e:
-            raise ValueError("Invalid email address") from e
         return v
 
     @field_validator("birth_date")

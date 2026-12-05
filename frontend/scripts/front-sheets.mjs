@@ -19,7 +19,22 @@
 //   --stale <inventory.json> weekly check: every sheet's c2f:commit vs --ref.
 //                            The inventory is what `c2fInventory()` of the repo's
 //                            docs/figma/front/front-lib.figma.js returns in Figma.
+//                            Each stale sheet gets a reason (§8.5): `files-only` (Visual was
+//                            clean for every change), `pixels` (a PR carried visual-change),
+//                            `unproven` (no verdict, a screen Visual does not shoot, a direct
+//                            commit). Asks `gh` per PR; --no-why skips that. It opens no task.
 //   --write-manifest <inventory.json>  regenerate the manifest from Figma.
+//   --restamp --inventory <inventory.json> [--pr <n>]   FE-336, docs/figma-protocol.md §8.5:
+//                            the stale sheets whose pixels did not change get a stamp, not a
+//                            resnap. Per stale sheet: every change since its capture came in a
+//                            PR with a clean Visual verdict (`gh`) that shoots the sheet's
+//                            screen. Prints the stamp list, the resnap list with the reason, and
+//                            (--emit-js <file>) the figma_execute body that writes the stamp
+//                            (the Desktop Bridge is a websocket the plugin dials into: writing
+//                            to Figma needs a plugin session, a plain script cannot).
+//                            --pr <n>: only the sheets that merged PR touched, stamped at its
+//                            merge commit; without it, all stale sheets, stamped at --ref.
+//                            Options: --thread <id> --task <KEY> (lock and version names).
 //
 // OPTIONS
 //   --ref <git ref>          code version to read (default origin/deploy-machine)
@@ -27,6 +42,7 @@
 //                            --manifest-ref, origin/deploy-machine)
 //   --repo <dir>             repository root (default: git top level of cwd)
 //   --json                   machine output
+//   --no-why                 --stale without the Visual reasons (git only)
 //   --notes                  list the manifest notes (moved / missing sources)
 //
 // Exit codes: 0 done (an empty list is a result) · 1 error.
@@ -39,11 +55,21 @@ import { join } from 'node:path'
 import {
   affectedSheets,
   createGraph,
+  dependencyFilter,
   parseCatFileBatch,
   staleSheets,
   toManifest,
   GRAPH_ROOTS,
+  isTextFile,
 } from './lib/front-sheets.mjs'
+import {
+  explainChanges,
+  restampPlan,
+  stampScript,
+  readsInstanceOptions,
+  visualScreens,
+  visualVerdict,
+} from './lib/front-sheets-restamp.mjs'
 
 const MANIFEST_PATH = 'frontend/design/figma-front-sheets.json'
 const DEFAULT_REF = 'origin/deploy-machine'
@@ -54,6 +80,8 @@ function parseArgs(argv) {
     const k = argv[i]
     if (k === '--json') a.json = true
     else if (k === '--notes') a.notes = true
+    else if (k === '--restamp') a.restamp = true
+    else if (k === '--no-why') a.noWhy = true
     else if (k.startsWith('--')) a[k.slice(2)] = argv[++i]
     else throw new Error(`unexpected argument: ${k}`)
   }
@@ -86,7 +114,7 @@ function gitRepo(repo, ref) {
   const wanted = [...files].filter(
     (f) =>
       (GRAPH_ROOTS.some((r) => f.startsWith(r)) && /\.(vue|[cm]?[jt]s|css|scss)$/.test(f)) ||
-      /^frontend\/src\/locales\/ru\/.+\.json$/.test(f), // key namespaces of the texts
+      isTextFile(f), // key namespaces of the texts (ru and uk catalogs)
   )
   const buf = execFileSync('git', ['-C', repo, 'cat-file', '--batch'], {
     input: wanted.map((f) => `${ref}:${f}`).join('\n') + '\n',
@@ -131,6 +159,158 @@ function prInfo(repo, n) {
   return { files, ref: null, label }
 }
 
+/**
+ * First-parent changes from a commit (exclusive) to `ref`, oldest first: the PR merges (and direct
+ * commits) of the branch with their files. `null` = the commit is not an ancestor of `ref`.
+ * A PR number comes from `Merge pull request #N` or a squash subject `(#N)`.
+ */
+function historyOf(repo, ref) {
+  const filesOf = new Map()
+  return (commit) => {
+    if (tryGit(repo, ['merge-base', '--is-ancestor', commit, ref]) === null) return null
+    const log = git(repo, [
+      'log',
+      '--first-parent',
+      '--reverse',
+      '--format=%H%x09%P%x09%s',
+      `${commit}..${ref}`,
+    ])
+    return log
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const [sha, parents, subject] = line.split('\t')
+        const merge = parents.split(' ').filter(Boolean).length >= 2
+        const pr =
+          /^Merge pull request #(\d+)\b/.exec(subject)?.[1] ?? /\(#(\d+)\)\s*$/.exec(subject)?.[1]
+        if (!filesOf.has(sha)) {
+          const out = merge
+            ? git(repo, ['diff', '--name-only', `${sha}^1`, sha])
+            : git(repo, ['diff-tree', '--no-commit-id', '--name-only', '-r', sha])
+          filesOf.set(sha, out.split('\n').filter(Boolean))
+        }
+        return { sha, pr: pr === undefined ? null : Number(pr), files: filesOf.get(sha) }
+      })
+  }
+}
+
+/**
+ * What a failed `gh pr view` means: an Error that says what to do, or null when the PR simply is not
+ * there (then its verdict is "not found": the sheet stays for a resnap).
+ */
+function ghFailure(e, n) {
+  if (e.code === 'ENOENT')
+    return new Error(
+      'gh is not installed: the Visual verdicts are read through it (`--stale --no-why` needs git only)',
+    )
+  const said = String(e.stderr || '').trim()
+  if (/Could not resolve to a PullRequest|HTTP 404/i.test(said)) return null
+  if (e.status === 4 || /gh auth login|not logged in|HTTP 401|Bad credentials/i.test(said))
+    return new Error('gh is not signed in: run `gh auth login` (`--stale --no-why` needs git only)')
+  return new Error(
+    `gh pr view ${n} failed: ${said || e.message} (\`--stale --no-why\` needs git only)`,
+  )
+}
+
+/**
+ * The Visual evidence of a PR through `gh`, cached. null = the PR is not there. A missing or signed-out
+ * `gh` and any other failure stop the run with a message: a silent null would send every sheet to
+ * a resnap and look like a real answer.
+ */
+function verdictsOf(repo) {
+  const cache = new Map()
+  return (n) => {
+    if (!cache.has(n)) {
+      let v = null
+      try {
+        const raw = execFileSync(
+          'gh',
+          ['pr', 'view', String(n), '--json', 'number,labels,statusCheckRollup'],
+          { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+        )
+        v = visualVerdict(JSON.parse(raw))
+      } catch (e) {
+        const failure = ghFailure(e, n)
+        if (failure) throw failure
+      }
+      cache.set(n, v)
+    }
+    return cache.get(n)
+  }
+}
+
+/**
+ * Whether a file reads the instance options (`isOptionEnabled`, platform/instance.ts, or a constant
+ * that wraps it, OPTION_WRAPPERS) in a change or before it; cached. Visual shoots every option on, a sheet shows the options of its instance.
+ */
+function optionReadersOf(repo) {
+  const cache = new Map()
+  return (sha, file) => {
+    const key = `${sha}:${file}`
+    if (!cache.has(key)) {
+      const reads = (rev) => readsInstanceOptions(tryGit(repo, ['show', `${rev}:${file}`]) ?? '')
+      cache.set(key, reads(sha) || reads(`${sha}^1`))
+    }
+    return cache.get(key)
+  }
+}
+
+/** The screens Visual shoots at a commit (frontend/e2e/visual/screens.ts), cached; empty when unreadable. */
+function screensOf(repo) {
+  const cache = new Map()
+  return (sha) => {
+    if (!cache.has(sha))
+      cache.set(
+        sha,
+        visualScreens(tryGit(repo, ['show', `${sha}:frontend/e2e/visual/screens.ts`]) ?? ''),
+      )
+    return cache.get(sha)
+  }
+}
+
+/** Reasons of the stale sheets (§8.5): what the changes since the capture say about the pixels. */
+function explainStale(repo, ref, code, graph, inventory, stale) {
+  const history = historyOf(repo, ref)
+  const verdictOf = verdictsOf(repo)
+  const screensAt = screensOf(repo)
+  const readsOptions = optionReadersOf(repo)
+  const byId = new Map((inventory.sheets || []).map((s) => [s.id, s]))
+  for (const s of stale) {
+    const entries = history(s.commit)
+    if (entries === null) {
+      s.why = { kind: 'unproven', prs: [], notes: [`${s.commit} is not an ancestor of ${ref}`] }
+      continue
+    }
+    const filter = dependencyFilter(byId.get(s.id) ?? s, code, graph)
+    s.why = explainChanges(
+      s,
+      entries.map((e) => ({ ...e, reasons: filter(e.files) })).filter((e) => e.reasons.length),
+      verdictOf,
+      screensAt,
+      readsOptions,
+    )
+  }
+}
+
+const KIND_LABEL = {
+  'files-only': 'files only: Visual was clean',
+  pixels: 'pixels changed on purpose',
+  unproven: 'unproven',
+}
+
+function printRestamp(plan, label) {
+  const lines = [label, `stamp commit: ${plan.ref} (${plan.committedAt})`]
+  lines.push(`stamp, no pixel change: ${plan.stamp.length}`)
+  for (const s of plan.stamp)
+    lines.push(`- ${s.page} / ${s.name} [${s.key}] node ${s.id} was ${s.was}: ${s.evidence}`)
+  lines.push(`resnap: ${plan.resnap.length}`)
+  for (const s of plan.resnap) {
+    lines.push(`- ${s.page} / ${s.name} [${s.key}] node ${s.id} (${KIND_LABEL[s.kind] ?? s.kind})`)
+    for (const n of s.notes) lines.push(`    ${n}`)
+  }
+  console.log(lines.join('\n'))
+}
+
 function printAffected(r, label, ref, verbose) {
   const lines = [`${label}`, `code: ${ref}`]
   if (!r.sheets.length) lines.push('No mirror sheets to update.')
@@ -172,8 +352,18 @@ function printStale(r, ref) {
     'stale (code changed after the capture)',
     r.stale,
     (s) =>
-      `${s.page} / ${s.name} [${s.key}] node ${s.id} since ${s.commit}: ${s.reasons.join(', ')}`,
+      `${s.page} / ${s.name} [${s.key}] node ${s.id} since ${s.commit}: ${s.reasons.join(', ')}` +
+      (s.why
+        ? `\n    ${KIND_LABEL[s.why.kind]}${s.why.prs.length ? ` (${s.why.prs.map((n) => `#${n}`).join(', ')})` : ''}` +
+          s.why.notes.map((n) => `\n    ${n}`).join('')
+        : ''),
   )
+  if (r.stale.some((s) => s.why)) {
+    const count = (k) => r.stale.filter((s) => s.why?.kind === k).length
+    lines.push(
+      `stale by reason: files only ${count('files-only')}, pixels changed ${count('pixels')}, unproven ${count('unproven')} (files only = a stamp without a shoot: --restamp)`,
+    )
+  }
   list(
     'unsealed (commit without a seal: cannot prove it is unedited)',
     r.unsealed,
@@ -194,6 +384,61 @@ function printStale(r, ref) {
   console.log(lines.join('\n'))
 }
 
+/** `--restamp`: the stale sheets whose pixels did not change get a stamp (docs/figma-protocol.md §8.5). */
+function restamp(repo, a) {
+  if (!a.inventory)
+    throw new Error('--restamp needs --inventory <inventory.json> (c2fInventory() output)')
+  const inventory = JSON.parse(readFileSync(a.inventory, 'utf8'))
+  let ref = a.ref
+  let label = 'all stale sheets'
+  let inScope
+  if (a.pr) {
+    const pr = prInfo(repo, a.pr)
+    if (!pr.ref)
+      throw new Error(`PR #${a.pr} is not merged: stamp at its merge commit, after the merge`)
+    ref = ref || pr.ref
+    label = pr.label
+    const code = gitRepo(repo, ref)
+    const graph = createGraph(code)
+    const touched = new Set(
+      affectedSheets(pr.files, inventory, code, graph).sheets.map((s) => s.id),
+    )
+    inScope = (sheet) => touched.has(sheet.id)
+  }
+  ref = ref || DEFAULT_REF
+  const sha = git(repo, ['rev-parse', `${ref}^{commit}`]).trim()
+  const committedAt = git(repo, ['show', '-s', '--format=%cI', sha]).trim()
+  const code = gitRepo(repo, sha)
+  const plan = restampPlan({
+    inventory,
+    repo: code,
+    graph: createGraph(code),
+    ref: sha,
+    committedAt,
+    changedSince: (commit) =>
+      tryGit(repo, ['cat-file', '-e', `${commit}^{commit}`]) === null
+        ? null
+        : git(repo, ['diff', '--name-only', commit, sha]).split('\n').filter(Boolean),
+    history: historyOf(repo, sha),
+    verdictOf: verdictsOf(repo),
+    screensAt: screensOf(repo),
+    readsOptions: optionReadersOf(repo),
+    inScope,
+  })
+  if (a['emit-js']) {
+    writeFileSync(
+      a['emit-js'],
+      stampScript(plan, {
+        thread: a.thread || process.env.BB_THREAD_ID || 'unknown-thread',
+        task: a.task || 'FE-NNN',
+        label: a.pr ? `restamp #${a.pr}, no pixel change` : 'restamp, no pixel change',
+      }),
+    )
+  }
+  if (a.json) console.log(JSON.stringify({ label, ...plan }, null, 2))
+  else printRestamp(plan, label)
+}
+
 function main() {
   const a = parseArgs(process.argv.slice(2))
   const repo = a.repo || git(process.cwd(), ['rev-parse', '--show-toplevel']).trim()
@@ -203,6 +448,11 @@ function main() {
     const m = toManifest(inv, new Date().toISOString().slice(0, 10))
     writeFileSync(join(repo, MANIFEST_PATH), JSON.stringify(m, null, 2) + '\n')
     console.log(`wrote ${MANIFEST_PATH}: ${m.sheets.length} sheets`)
+    return
+  }
+
+  if (a.restamp) {
+    restamp(repo, a)
     return
   }
 
@@ -219,8 +469,11 @@ function main() {
       if (tryGit(repo, ['cat-file', '-e', `${commit}^{commit}`]) === null) return null
       return git(repo, ['diff', '--name-only', commit, ref]).split('\n').filter(Boolean)
     }
-    const r = staleSheets(inv, manifest, gitRepo(repo, ref), changedSince)
+    const code = gitRepo(repo, ref)
+    const graph = createGraph(code)
+    const r = staleSheets(inv, manifest, code, changedSince, graph)
     if (!manifest) r.drift.push('manifest not found: drift not checked')
+    if (!a.noWhy) explainStale(repo, ref, code, graph, inv, r.stale)
     if (a.json) console.log(JSON.stringify({ ref, ...r }, null, 2))
     else printStale(r, ref)
     return

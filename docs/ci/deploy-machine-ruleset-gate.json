@@ -33,7 +33,10 @@
         "required_status_checks": [
           { "context": "CI — gate", "integration_id": 15368 },
           { "context": "bundle budget guard", "integration_id": 15368 },
-          { "context": "visual — verdict", "integration_id": 15368 }
+          { "context": "visual — verdict", "integration_id": 15368 },
+          { "context": "commit subjects", "integration_id": 15368 },
+          { "context": "pridem check -- the repository as the deploy machine reads it", "integration_id": 15368 },
+          { "context": "backend -- pytest (full suite, backend image)", "integration_id": 15368 }
         ]
       }
     }

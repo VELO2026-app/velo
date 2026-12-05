@@ -29,6 +29,18 @@ from app.core.redis import get_redis
 from app.modules.users.models import User
 from tests.helpers import BOT_TOKEN, build_init_data, full_cleanup_range, login_user
 
+
+@pytest.fixture(autouse=True)
+def _doors_create_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """BE-272: this file pins what a Telegram door does with a Telegram it
+    has not seen -- it creates the account. That is the door while the
+    instance option login_email is OFF (instances without email); with it
+    on, the door holds the Telegram and the person chooses
+    (test_be272_unknown_telegram.py). ci.env turns every option on, so the
+    file turns this one off: its claims were made for, and still hold in,
+    the configuration where the door creates."""
+    monkeypatch.setattr(settings, "option_login_email", False)
+
 _TID_MIN = 74150
 _TID_MAX = 74169
 

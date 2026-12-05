@@ -250,30 +250,56 @@ onBeforeUnmount(() => {
   border-radius: var(--velo-radius-pill);
   box-shadow: var(--velo-shadow-glass);
   z-index: var(--z-sticky);
-  /* Own View Transition layer (styles/motion.css): stays put between tab
-     screens, slides away when a detail screen hides the dock. */
+}
+
+/* Own View Transition layer (styles/motion.css): stays put between a screen and
+   the one pushed over it, slides away when a detail screen hides the dock.
+   [FE-327] The name is on ONLY while a depth View Transition runs (the router
+   puts vt-forward / vt-back on <html> for exactly that time, router/
+   viewTransition.ts). A named element is rendered as its own captured layer and
+   becomes the root of its backdrop, so with the name always on, the frost's
+   backdrop-filter below sampled nothing of the page: the text under the dock
+   stayed sharp. At rest the dock now blurs what scrolls under it; for the
+   ~300 ms of a push or pop on Blink it paints as the captured layer, unblurred,
+   as before. WebKit never starts those transitions (the router), so there the
+   dock is never named. */
+html.vt-forward .v-tabbar,
+html.vt-back .v-tabbar {
   view-transition-name: velo-tabbar;
 }
 
-/* The frost layer: white 12% surface over blur(12) saturate(150), on its own
-   child layer (z -1). The nav's absolute position + z-index already form the
+/* The frost layer: the skin's frost surface over blur(15) saturate(150), on its
+   own child layer (z -1). The nav's absolute position + z-index already form the
    stacking context that keeps it contained -- the composer's translateZ(0)
    anchor trick is not needed here. The dock floats over a scrolling feed, so
-   this blur is re-sampled on every scrolled frame: 12px reads as the same
-   frost at a 60Hz WebKit budget, 18px + 180% saturate did not fit it. */
+   this blur is re-sampled on every scrolled frame.
+   [FE-300] The design's tab bar blurs its background by 30 (Figma "Background
+   blur" 30). Figma's blur radius is twice the CSS blur value, so the match is
+   15px, up from 12px. A literal 30px costs more per scrolled frame on a 60Hz
+   WebKit budget where 18px with 180% saturate already did not fit; the
+   saturate stays at the 150% that fit.
+   [FE-327] Two rules used to stop the blur from reaching the page: the
+   always-on view-transition-name on the dock (above) and the soft-light blend
+   on ::after (below). Measured in Chromium: the text under the dock stays sharp
+   unless BOTH are gone. Both are gone now; iOS WebKit could not be measured
+   here (its headless build does not draw backdrop-filter), so the device is
+   the judge there. */
 .v-tabbar::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--velo-frost-bg);
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(15px) saturate(150%);
+  -webkit-backdrop-filter: blur(15px) saturate(150%);
   z-index: -1;
 }
 
-/* The refraction sheen: a diagonal light gradient blended soft-light over
-   the surface -- the highlight that reads as bent glass. */
+/* The refraction sheen: a diagonal light gradient over the surface -- the
+   highlight that reads as bent glass. [FE-327] Plain alpha, not mix-blend-mode:
+   a blend mode on a child isolates the dock's stacking context, and the frost
+   sibling above then blurs only what is inside the dock (nothing), not the
+   page behind it. */
 .v-tabbar::after {
   content: '';
   position: absolute;
@@ -286,7 +312,6 @@ onBeforeUnmount(() => {
     var(--velo-glass-white-05) 45%,
     var(--velo-glass-white-18)
   );
-  mix-blend-mode: soft-light;
 }
 
 .v-tabbar__item {

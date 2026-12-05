@@ -75,6 +75,12 @@ export { IconDots } from '@velo/ui'
 export { default as IconMic } from './IconMic.vue'
 export { default as IconSend } from './IconSend.vue'
 export { default as IconStop } from './IconStop.vue'
+// FE-303: the alt layout of the diary (useLayoutMode): half-moon dates, the curled link, card artwork, the verified mark.
+export { default as IconDiaryMoon } from './IconDiaryMoon.vue'
+export { default as IconDiarySquiggle } from './IconDiarySquiggle.vue'
+export { default as IconDiaryJournal } from './IconDiaryJournal.vue'
+export { default as IconDiaryActivity } from './IconDiaryActivity.vue'
+export { default as IconVerified } from './IconVerified.vue'
 // IconDateOrnament / IconAxisConnector / IconAxisDot removed 2026-06-08:
 // superseded by IconDecor (part) / IconDecor2 (part) in DiaryTimeline.
 

@@ -373,7 +373,7 @@ async def test_setrole_u_on_a_profileless_user_mode_holder_is_nothing_to_do() ->
     tid = BAND_MIN + 5
     uid = await _make_user(tid, role=UserRole.USER.value, credentials=_MARKER)
     async with get_session_factory()() as s:
-        user = await set_role._find_user(s, tid)
+        user = await set_role._find_user(s, ("telegram_id", tid))
         assert await set_role.to_user(s, user, True) is False
         await s.rollback()
     assert await _holders() == {uid}
@@ -458,7 +458,7 @@ async def test_two_drops_of_the_last_two_admins_let_one_through(
         await admin_users_service.make_master(a, actor, s)
 
     async def rival(s: AsyncSession) -> None:
-        user = await set_role._find_user(s, b_tid)
+        user = await set_role._find_user(s, ("telegram_id", b_tid))
         await set_role.to_user(s, user, True)
 
     result = await race(
@@ -493,7 +493,7 @@ async def test_cli_and_route_on_one_admin_meet_without_a_deadlock(
     b = await _make_user(BAND_MIN + 13, role=UserRole.ADMIN.value)
 
     async def holder(s: AsyncSession) -> None:
-        user = await set_role._find_user(s, a_tid)
+        user = await set_role._find_user(s, ("telegram_id", a_tid))
         assert await set_role.to_user(s, user, True)
 
     async def rival(s: AsyncSession) -> None:

@@ -147,12 +147,10 @@
 </template>
 
 <script setup lang="ts">
-import { t } from '@/locales'
-import { computed } from 'vue'
 import { useDiaryCardModel } from '@/composables/useDiaryCardModel'
 import DiaryBubbleShape from '@/components/shared/DiaryBubbleShape.vue'
 import { IconCheck, IconCalendar, IconClock } from '@/components/icons'
-import type { DiaryEventKind, DiaryFeedItem } from '@/api/types'
+import type { DiaryFeedItem } from '@/api/types'
 
 const props = defineProps<{
   item: DiaryFeedItem
@@ -165,14 +163,12 @@ const emit = defineEmits<{
 
 // Shared card model (same source as DiaryFeedCard).
 const {
-  kind,
   baseTitle,
   title,
   preview,
   standardIcon,
   directionIcon,
   bannerTone,
-  bannerSubtitle,
   practiceTitle,
   masterName,
   masterAvatarUrl,
@@ -180,82 +176,22 @@ const {
   practiceDuration,
   outcomeStatus,
   outcomeLabel,
-  ratingLabel,
-  moodLabel,
-  editable,
+  threadForm: form,
+  bannerLine1,
+  bannerLine2,
+  bubblePreview,
+  outcomeAttended,
+  tapPayload,
 } = useDiaryCardModel(
   () => props.item,
   () => props.timezone,
 )
 
-// -- form resolution -----------------------------------------------------------
-// Explicit kind -> visual form. Anything unrecognized (incl. thread_started,
-// which the backend feed excludes server-side) lands on the inert fallback
-// instead of masquerading as a known card.
-type ThreadForm = 'banner' | 'checkin' | 'feedback' | 'practice' | 'entry' | 'activity' | 'fallback'
-
-const FORM_BY_KIND: Record<DiaryEventKind, ThreadForm> = {
-  booking_confirmed: 'banner',
-  booking_cancelled_by_user: 'banner',
-  practice_rescheduled: 'banner',
-  practice_cancelled_by_master: 'banner',
-  checkin: 'checkin',
-  feedback: 'feedback',
-  practice_outcome: 'practice',
-  note: 'entry',
-  dream: 'entry',
-  external_activity: 'activity',
-  thread_started: 'fallback',
-}
-// The feed's kind is an open string at runtime (the union is a rendering-layer
-// narrowing), so the lookup is typed open: an unknown kind gives `undefined`.
-const formByKind: Readonly<Partial<Record<string, ThreadForm>>> = FORM_BY_KIND
-const form = computed<ThreadForm>(() => formByKind[kind.value] ?? 'fallback')
-
-// -- banner copy ---------------------------------------------------------------
-// The confirmed-booking reference copy: the title line
-// (i18n:diary.bannerConfirmedTitle) plus the bracketed reference line
-// (i18n:diary.bannerConfirmedRef) -- the master part drops out cleanly
-// (i18n:diary.bannerConfirmedRefNoMaster) when the snapshot has no
-// name. The other banner kinds keep their existing semantic title+subtitle.
-// tz-i18n 2.2b: TWO keys (the design styles line 2 differently): a plain
-// title line and a bracketed reference line; non-locales assemble the
-// title+master pair differently ("... for X with Y").
-const bannerConfirmedTitle = computed(() => t('diary.bannerConfirmedTitle'))
-const bannerConfirmedRef = computed(() =>
-  masterName.value
-    ? t('diary.bannerConfirmedRef', {
-        title: practiceTitle.value,
-        master: masterName.value,
-      })
-    : t('diary.bannerConfirmedRefNoMaster', { title: practiceTitle.value }),
-)
-
-const bannerLine1 = computed(() =>
-  kind.value === 'booking_confirmed' ? bannerConfirmedTitle.value : baseTitle.value,
-)
-
-const bannerLine2 = computed(() =>
-  kind.value === 'booking_confirmed' ? bannerConfirmedRef.value : bannerSubtitle.value,
-)
-
 // Button forms carry no aria-label: the accessible name is the visible title and
 // preview themselves, so the name always contains the visible text (WCAG 2.5.3).
 
-// -- bubble copy (check-in / feedback) -----------------------------------------
-// Line 2 is the user's comment preview; the mood/rating LABEL is only the
-// no-comment fallback (and picks the icon) -- never a heading suffix here.
-const bubblePreview = computed(() => {
-  if (preview.value) return preview.value
-  return form.value === 'checkin' ? moodLabel.value : ratingLabel.value
-})
-
-// -- practice outcome ----------------------------------------------------------
-const outcomeAttended = computed(() => outcomeStatus.value === 'attended')
-
-// -- note / dream ---------------------------------------------------------------
 function onTap(): void {
-  emit('tap', { item: props.item, editable: editable.value })
+  emit('tap', tapPayload.value)
 }
 </script>
 
@@ -286,6 +222,10 @@ function onTap(): void {
   border: 1.5px solid;
   text-align: center;
   max-width: min(calc(240px * var(--velo-de-k, 1)), 100%);
+  /* A word with no break (a link in a title) wraps inside the line instead of spilling past
+     the box: the feed's scroll box would pan sideways by the spill (FE-339). `anywhere`, not
+     `break-word`: only `anywhere` lets the box shrink below the word's width. */
+  overflow-wrap: anywhere;
   cursor: default;
 }
 .tcard--banner-teal {
@@ -571,6 +511,7 @@ function onTap(): void {
   color: var(--velo-text-secondary);
   text-align: center;
   font-size: var(--velo-fs-12);
+  overflow-wrap: anywhere;
   cursor: default;
 }
 </style>

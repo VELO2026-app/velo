@@ -61,7 +61,10 @@ _STRIPE_STUB_ROLES = frozenset({"test", "preview"})
 
 # The instance options velo declares (BE-182, protocol 5.2.3): primer.yaml
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
-OPTIONS = ("payments", "schools", "mcp", "zoom", "telegram", "llm")
+OPTIONS = (
+    "payments", "schools", "mcp", "zoom", "telegram", "llm", "login_email",
+    "email", "email_open",
+)
 
 # The variables that exist only with an option (`when: <option>` in
 # primer.yaml). With the option off the machine passes the literal it
@@ -181,6 +184,13 @@ class Settings(BaseSettings):
     option_zoom: OptionFlag
     option_telegram: OptionFlag
     option_llm: OptionFlag
+    option_login_email: OptionFlag
+    # BE-268: comms' mail channel and its link "Open" (comms v4.4, parts B
+    # and H). velo sends no mail itself; it reads `email` for one rule only --
+    # login_email needs it (the refusal below, as comms' own) -- and
+    # `email_open` reaches it as every option of primer.yaml does.
+    option_email: OptionFlag
+    option_email_open: OptionFlag
 
     # -- Languages (BE-196, protocol 5.2.2) --
     # The passport's languages: the subset of the product's languages
@@ -898,6 +908,13 @@ class Settings(BaseSettings):
         ]
         if empty:
             raise ValueError(f"empty: {', '.join(empty)}")
+
+        # BE-268: the sign-in by e-mail is comms' code by mail -- without the
+        # mail channel comms refuses its own start (INTEGRATION.md 16a); velo
+        # refuses too, naming both, rather than start with a door that
+        # cannot send a code.
+        if self.option_login_email and not self.option_email:
+            raise ValueError("options: login_email needs email")
 
         # BE-182: no payments on prod. Owner ruling: velo's payments leave for
         # the external Payments module, which is not ready; until it is,

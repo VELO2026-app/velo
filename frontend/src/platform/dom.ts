@@ -72,6 +72,19 @@ export function activeHTMLElement(): HTMLElement | null {
   return document.activeElement as HTMLElement | null
 }
 
+/**
+ * True when the element holds a soft-keyboard focus: an INPUT, a TEXTAREA or a
+ * contenteditable host. A button, a link or a native select is NOT one: a
+ * focus on those must survive every keyboard dismissal (a keyboard user who
+ * tabbed to a button keeps it). The ONE predicate behind both dismissals
+ * (the blank tap in useKeyboardDismiss, the route change in
+ * useViewportGeometry): they cannot drift apart.
+ */
+export function isTextEntryElement(el: HTMLElement | null): el is HTMLElement {
+  if (!el) return false
+  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
+}
+
 /** document.body.style.overflow = value (locking/unlocking the scroll). */
 export function setBodyOverflow(value: string): void {
   document.body.style.overflow = value
@@ -85,6 +98,11 @@ export function setRootStyleProperty(prop: string, value: string): void {
 /** document.documentElement.lang = value (the UI language, tz-i18n 0.3). */
 export function setRootLang(lang: string): void {
   document.documentElement.lang = lang
+}
+
+/** document.documentElement.setAttribute (a `data-*` flag CSS can select on). */
+export function setRootAttribute(name: string, value: string): void {
+  document.documentElement.setAttribute(name, value)
 }
 
 /** document.documentElement.classList.add. */
@@ -245,4 +263,17 @@ export function isConstrainedNetwork(): boolean {
   if (!connection) return false
   if (connection.saveData === true) return true
   return connection.effectiveType === 'slow-2g' || connection.effectiveType === '2g'
+}
+
+/**
+ * Select the whole text of an element, as a triple-click would: the manual
+ * copy when the clipboard refuses (FE-293, the web stub's bot name).
+ */
+export function selectElementText(element: Element): void {
+  const selection = document.getSelection()
+  if (!selection) return
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  selection.removeAllRanges()
+  selection.addRange(range)
 }

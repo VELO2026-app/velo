@@ -155,6 +155,11 @@ const isMasterCuratorRoute = computed(
 const DETAIL_ROUTES = ['user-calendar-school', 'practice-detail']
 const isDetailRoute = computed(() => DETAIL_ROUTES.includes(route.name as string))
 
+// FE-327: a screen with a floating header gets the default TOP mask from
+// MobileLayout whether it is listed here or not (a header in the island means the
+// mask), so a missing entry no longer shows text through the header. The list
+// still carries what the default does not: the bottom clearance of hideTabBar
+// feeds and the per-screen tuning.
 // Edge-to-edge fog mask: the long scrolling lists/feeds + the practice-detail
 // screen (operator 2026-06-09: dissolve its hero under the header and its CTA
 // over the tabbar instead of a hard collision). The profile hub still opts out;

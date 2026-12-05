@@ -36,6 +36,19 @@ import type { UserResponse } from '@/api/types'
 
 vi.mock('@/api/chats')
 
+// FE-342: the chat composer takes its mic from COMPOSER_VOICE_INPUT (the transcription service is
+// connected AND the instance turns `llm` on). A getter over this holder lets a test flip it.
+const voiceFlag = vi.hoisted(() => ({ enabled: true }))
+vi.mock('@/utils/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/constants')>()
+  return {
+    ...actual,
+    get COMPOSER_VOICE_INPUT() {
+      return voiceFlag.enabled
+    },
+  }
+})
+
 // FE-261: the support mark follows the skin's `supportMark` setting; the test
 // build ships the core skin ('logo'), so a test flips it here.
 const skin = vi.hoisted(() => ({ supportMark: 'logo' as 'logo' | 'icon' }))
@@ -151,6 +164,7 @@ async function type(text: string): Promise<void> {
 }
 
 beforeEach(() => {
+  voiceFlag.enabled = true
   skin.supportMark = 'logo'
   pinia = createPinia()
   setActivePinia(pinia)
@@ -179,6 +193,20 @@ afterEach(() => {
 // -----------------------------------------------------------------------------
 
 describe('ChatThreadScreen', () => {
+  it('FE-342: the composer draws the mic when the voice flag is on, none when it is off', async () => {
+    mount()
+    await flush()
+    expect(host?.querySelector('.chat-thread__composer [data-testid="voice-mic"]')).not.toBeNull()
+
+    app?.unmount()
+    host?.remove()
+    voiceFlag.enabled = false
+    mount()
+    await flush()
+    expect(composerTextarea()).not.toBeNull()
+    expect(host?.querySelector('[data-testid="voice-mic"]')).toBeNull()
+  })
+
   it('renders the NEWEST-first comms feed in top-down reading order, aligned by sender', async () => {
     vi.mocked(chatsApi.listChatMessages).mockResolvedValue(
       feed([
@@ -769,20 +797,21 @@ describe('ChatThreadScreen', () => {
     await type('первый раз')
     sendBtn().click()
     await flush()
-    const [, , failedKey] = vi.mocked(chatsApi.sendChatMessage).mock.calls[0]!
+    const sendCalls = vi.mocked(chatsApi.sendChatMessage).mock.calls
+    const failedKey = sendCalls[0]?.[2]
     expect(failedKey).toEqual(expect.any(String))
 
     // Same draft again -> the SAME key goes out (the backend dedups on it).
     sendBtn().click()
     await flush()
-    expect(vi.mocked(chatsApi.sendChatMessage).mock.calls[1]![2]).toBe(failedKey)
+    expect(sendCalls[1]?.[2]).toBe(failedKey)
 
     // A NEW draft -> a fresh key (a different logical message).
     await type('второй текст')
     sendBtn().click()
     await flush()
-    expect(vi.mocked(chatsApi.sendChatMessage).mock.calls[2]![2]).toEqual(expect.any(String))
-    expect(vi.mocked(chatsApi.sendChatMessage).mock.calls[2]![2]).not.toBe(failedKey)
+    expect(sendCalls[2]?.[2]).toEqual(expect.any(String))
+    expect(sendCalls[2]?.[2]).not.toBe(failedKey)
   })
 
   it('BE-166: the 3s leash gives up after 2 minutes of translating and falls back to the 12s cadence', async () => {

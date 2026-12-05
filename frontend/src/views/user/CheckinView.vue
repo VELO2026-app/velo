@@ -11,6 +11,7 @@
 <template>
   <FormShell
     v-model:comment="comment"
+    :plain-skip="altLayout"
     back-label="Check-in"
     :practice="practice"
     :practice-loading="practiceLoading"
@@ -22,6 +23,7 @@
     :disabled-hint="practice && windowClosed ? t('user.screens.checkin.windowClosedHint') : ''"
     :submit-label="t('common.submitSend')"
     :show-skip="true"
+    :voice-input="voiceInput"
     :submitted="submitted"
     :success-title="t('user.screens.checkin.toast.sent')"
     :success-text="t('user.screens.checkin.toast.recorded')"
@@ -52,6 +54,7 @@
           v-model="moodScore"
           :aria-label="t('mood.ariaScale')"
           :disabled="diaryStore.checkinSubmitting"
+          :center-neutral="altLayout"
         />
       </div>
     </template>
@@ -90,6 +93,8 @@ import MoodSlider from '@/components/shared/MoodSlider.vue'
 import { IconCalendar, IconCheck } from '@/components/icons'
 import { formatDate } from '@/utils/format'
 import { MOOD_SCALE_DEFAULT_SCORE } from '@/utils/moodScale'
+import { TEXTAREA_VOICE_INPUT } from '@/utils/constants'
+import { useLayoutMode } from '@/composables/useLayoutMode'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
 const route = useRoute()
@@ -107,6 +112,14 @@ const diaryStore = useDiaryStore()
 const toast = useToast()
 
 const practiceId = routeParam(route, 'practiceId')
+
+// Voice dictation in the comment (FE-305). The `alt` layout of this screen draws the mic
+// inside the comment plate; the classic one (the neutral core, and any skin that names none) keeps the plain field --
+// the skin's `layouts.checkin` picks (contract 2.6, platform/layout.ts). Both gates must
+// hold: the layout, and the instance's `llm` option (TEXTAREA_VOICE_INPUT): the mic needs
+// POST /api/v1/ai/transcribe.
+const altLayout = useLayoutMode('checkin') === 'alt'
+const voiceInput = TEXTAREA_VOICE_INPUT && altLayout
 const viewerTz = useViewerTimezone()
 
 const practice = computed(() => practicesStore.selected)

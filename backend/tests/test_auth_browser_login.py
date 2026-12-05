@@ -33,6 +33,18 @@ from app.modules.users.models import User
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 from tests.test_mcp_oauth import _DROP, TG_CLIENT_ID, TG_SECRET, FakeTelegram
 
+
+@pytest.fixture(autouse=True)
+def _doors_create_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """BE-272: this file pins what a Telegram door does with a Telegram it
+    has not seen -- it creates the account. That is the door while the
+    instance option login_email is OFF (instances without email); with it
+    on, the door holds the Telegram and the person chooses
+    (test_be272_unknown_telegram.py). ci.env turns every option on, so the
+    file turns this one off: its claims were made for, and still hold in,
+    the configuration where the door creates."""
+    monkeypatch.setattr(settings, "option_login_email", False)
+
 _TID_MIN = 74100
 _TID_MAX = 74149
 
@@ -493,3 +505,23 @@ async def test_redis_down_on_complete_is_503_and_telegram_is_not_asked(
     assert resp.status_code == 503
     assert resp.json()["error"] == "service_unavailable"
     assert telegram.requests == []
+
+
+async def test_the_session_is_named_a_browser_sign_in(
+    client: AsyncClient, telegram: FakeTelegram
+) -> None:
+    """BE-275: the person's list of sessions tells a browser sign-in from a
+    Mini App one."""
+    from app.modules.auth.service import SESSION_METHOD_TELEGRAM_BROWSER
+
+    started = await _start(client)
+    resp = await _complete(client, started["state"], 74148)
+    assert resp.status_code == 200, resp.text
+    token = resp.json()["session_token"]
+
+    items = (
+        await client.get("/api/v1/auth/sessions", headers=auth_headers(token))
+    ).json()
+    (item,) = items
+    assert item["method"] == SESSION_METHOD_TELEGRAM_BROWSER
+    assert item["current"] is True

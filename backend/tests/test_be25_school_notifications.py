@@ -82,12 +82,12 @@ LEAVE_URL = "/api/v1/schools/{school_id}/membership"
 ACCEPT_URL = "/api/v1/schools/{school_id}/transfer/accept"
 DECLINE_URL = "/api/v1/schools/{school_id}/transfer/decline"
 
-# Read out of the service, not guessed: _INVITE_DEEPLINK_KIND at
-# schools/service.py:1473. The bot url is patched the same way
+# The school kind of core/app_links.py (SCHOOL_INVITE); the link is its /i/
+# page on the public API host (BE-267). The bot url is patched the same way
 # test_school_invites.py patches it -- the real settings value is not
 # guaranteed on a test stand, and the token is what we are after.
 _BOT_URL = "https://t.me/velo_test_bot"
-_DEEPLINK = "?startapp=school__"
+_DEEPLINK = "/i/school__"
 
 _TID_MIN = 67400
 _TID_MAX = 67599
@@ -204,7 +204,7 @@ async def _invite_token(
         )
     assert resp.status_code == 200, resp.text
     url = resp.json()["invite_url"]
-    assert url.startswith(f"{_BOT_URL}{_DEEPLINK}"), url
+    assert url.startswith(f"{settings.api_origin}{_DEEPLINK}"), url
     return url.split(_DEEPLINK, 1)[1]
 
 
@@ -380,7 +380,8 @@ async def test_the_offer_names_the_school_and_points_at_it(
     assert action["action"] == "open_school"
     assert action["params"]["school_id"] == school["id"]
     assert action["school_name"] == "Тихое утро"
-    assert "Тихое утро" in note["body"]
+    # BE-269 part 2: no words -- the brands' templates write them
+    assert "body" not in note
 
 
 @pytest.mark.asyncio
@@ -505,7 +506,9 @@ async def test_accept_notification_survives_the_ownership_change(
         if p.get("type") == "school.transfer_accepted"
     )
     assert note["action_data"]["params"]["school_id"] == school["id"]
-    assert "Северный ветер" in note["body"]
+    # BE-269 part 2: the name travels as a variable; no words in the job.
+    assert note["action_data"]["school_name"] == "Северный ветер"
+    assert "body" not in note
 
 
 # ===========================================================================

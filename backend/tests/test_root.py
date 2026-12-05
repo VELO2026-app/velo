@@ -16,10 +16,15 @@ from httpx import AsyncClient
 
 
 async def test_root_returns_api_info(client: AsyncClient) -> None:
-    """Root endpoint should return API name and version."""
+    """Root endpoint returns the API's name, and nothing else.
+
+    The test used to hold `version == "0.1.0"`: GET / then carried a copy
+    of the product's version, one of five. BE-239 keeps the version in the
+    root package.json alone and names the release of a running app in
+    GET /health (PRIMER_RELEASE), so the copy is gone -- and the body is
+    held whole, so neither a returned version nor a lost name passes.
+    """
     response = await client.get("/")
 
     assert response.status_code == 200
-    data = response.json()
-    assert data["name"] == "VELO API"
-    assert data["version"] == "0.1.0"
+    assert response.json() == {"name": "VELO API"}

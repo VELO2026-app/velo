@@ -646,6 +646,9 @@ async function onSubmit(): Promise<void> {
   font-size: var(--velo-fs-18);
   letter-spacing: 0.36px;
   color: var(--velo-text-primary);
+  /* Clipped by overflow: hidden: keeps a line box taller than its glyphs (see .v-header__title),
+     not the heading token. */
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1050,7 +1053,7 @@ html.is-keyboard-open .ea__save-wrap {
   box-shadow: var(--velo-shadow-glass);
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
-  font-weight: var(--velo-fw-medium);
+  font-weight: var(--velo-fw-heading);
   color: var(--velo-text-primary);
   cursor: pointer;
   transition: opacity var(--transition-fast);

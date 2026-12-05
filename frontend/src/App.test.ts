@@ -27,12 +27,15 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { ref } from 'vue'
+import { defineComponent, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import App from '@/App.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useEscapeLayer } from '@/components/ui'
 import { clearLocaleHint, getLocale, readLocaleHint, setLocale } from '@/locales'
+import { loginDestination, loginNotice } from '@/composables/useAuth'
+import { applyInstanceConfig } from '@/platform/instance'
 import type { UserResponse } from '@/api/types'
 
 // FE-157 s2: the boot must not warm the other locales (App.vue used to load
@@ -64,10 +67,13 @@ const restoreUnreachable = ref(false)
 const botAccessHint = ref(false)
 const initAuth = vi.fn()
 // FE-81: whether the gate sees a school invite startapp. A plain let, not a
-// ref: isSchoolInviteStartParam is a plain function, and the mock closure
+// ref: opensOnSchoolInvite is a plain function, and the mock closure
 // dereferences it at call time, like mockRole in the join-screen tests.
 let schoolInviteStartParam = false
 let platformName: 'telegram' | 'standalone' = 'standalone'
+
+// FE-233: the native Back button the app root drives while an overlay is open.
+const backButton = vi.hoisted(() => ({ show: vi.fn(), hide: vi.fn() }))
 
 vi.mock('@/platform', () => ({
   get platform() {
@@ -75,6 +81,8 @@ vi.mock('@/platform', () => ({
       name: platformName,
       readSessionToken: () => null,
       writeSessionToken: () => {},
+      showBackButton: backButton.show,
+      hideBackButton: backButton.hide,
     }
   },
 }))
@@ -92,10 +100,12 @@ vi.mock('@/composables/useAuth', async () => {
       isAuthenticated: computed(() => useAuthStore().isAuthenticated),
       initAuth,
     }),
-    isSchoolInviteStartParam: () => schoolInviteStartParam,
+    opensOnSchoolInvite: () => schoolInviteStartParam,
     // TelegramLoginView's own imports.
     loginNotice: vueRef(null),
     loginNoticeFor: () => 'telegram_failed',
+    // TelegramPendingView's own import (FE-283).
+    loginDestination: vueRef(null),
   }
 })
 
@@ -194,6 +204,9 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  loginDestination.value = null
+  loginNotice.value = null
+  applyInstanceConfig(null)
 })
 
 describe('App entry gate (FE-39)', () => {
@@ -258,7 +271,9 @@ describe('App entry gate (FE-39)', () => {
 
   // Standalone phase 3 replaced "no session -> the standalone stub" (right
   // while no sign-in existed outside Telegram) with a split by platform: the
-  // stub stays for Telegram, the browser gets the login screen.
+  // stub stays for Telegram, the browser gets the login screen. FE-293: the
+  // login screen while login_email is on (here: no options block, every
+  // option on); the web stub otherwise, below.
   it('no session outside Telegram: the login screen -- «Войти через Telegram» -- never the app', async () => {
     const store = useAuthStore()
     store.token = null
@@ -283,6 +298,146 @@ describe('App entry gate (FE-39)', () => {
     expect(w.find('.stub').exists()).toBe(true)
     expect(w.find('.login').exists()).toBe(false)
     expect(w.find('.route-stub').exists()).toBe(false)
+  })
+
+  // FE-293: with login_email off, a browser visitor with no session gets the
+  // web stub on `/` and on user addresses; the console's sign-in (a
+  // destination under /admin) keeps the login screen; Telegram keeps its own
+  // stub (the Mini App path, initData).
+  describe('FE-293: the web stub (login_email off)', () => {
+    beforeEach(() => {
+      applyInstanceConfig({ options: { login_email: 'false' } })
+      useAuthStore().token = null
+    })
+
+    it('a browser on a user address: the web stub over the whole window, not the login screen', async () => {
+      loginDestination.value = '/user/diary'
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(true)
+      expect(w.find('.app-frame--wide').exists()).toBe(true)
+      expect(w.find('.login').exists()).toBe(false)
+      expect(w.find('.route-stub').exists()).toBe(false)
+    })
+
+    // FE-297: the address the visitor opened rides on to the bot. loginDestination
+    // (declared in composables/useAuth.ts) is the one source of both the choice
+    // of the stub and its link; App.vue hands it to WebStubView.
+    it.each([
+      ['/open/open_wallet', 'https://t.me/velo_app_bot?startapp=open_wallet'],
+      ['/user/diary', 'https://t.me/velo_app_bot'],
+    ])('the address %s: the stub leads to %s', async (destination, link) => {
+      applyInstanceConfig({
+        options: { login_email: 'false' },
+        telegramBotUrl: 'https://t.me/velo_app_bot',
+      })
+      loginDestination.value = destination
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(true)
+      expect(w.findAll('.web-stub a').map((a) => a.attributes('href'))).toEqual([link, link])
+    })
+
+    it('the console sign-in (/admin): the login screen, in the phone column', async () => {
+      loginDestination.value = '/admin/users'
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.login').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    // A return from Telegram this browser holds no mark for: no destination
+    // comes back, and the notice must reach the person (review of #274).
+    it('a refused return from Telegram: the sign-in screen with its notice, not the stub', async () => {
+      loginNotice.value = 'foreign'
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.login').exists()).toBe(true)
+      expect(w.find('[role="alert"]').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+    })
+
+    it('inside Telegram: the Telegram stub, never the web stub', async () => {
+      platformName = 'telegram'
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.stub').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    it.each([
+      [
+        'a held Telegram (the choice)',
+        () => (useAuthStore().heldTelegram = { token: 't', firstName: null, username: null }),
+      ],
+      ['the "try again" screen', () => (restoreUnreachable.value = true)],
+      ['a logout in progress (the splash)', () => (loggingOut.value = true)],
+    ])('%s: not the web stub, not the wide frame', async (_name, arrange) => {
+      arrange()
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    it('the splash is not the web stub: the frame widens only once auth is in', async () => {
+      initAuth.mockImplementation(() => new Promise<void>(() => {}))
+      const w = await mountGate()
+
+      expect(w.find('.loading').exists()).toBe(true)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+
+    it('a signed-in browser: the app, never the web stub', async () => {
+      setAuthUser({ onboarding_completed: true })
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.route-stub').exists()).toBe(true)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+      expect(w.find('.app-frame--wide').exists()).toBe(false)
+    })
+  })
+
+  // FE-283: a Telegram the instance does not know (the door's 409, login_email
+  // on) is a question for the person, in the Mini App and in the browser --
+  // neither the stub of a failed Telegram sign-in nor the login screen.
+  it.each(['telegram', 'standalone'] as const)(
+    'a Telegram the instance does not know (%s): the choice, never the stub or the login screen',
+    async (name) => {
+      platformName = name
+      useAuthStore().heldTelegram = { token: 'tok_pending', firstName: 'Anna', username: null }
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="telegram-pending"]').exists()).toBe(true)
+      expect(w.find('.stub').exists()).toBe(false)
+      expect(w.find('.login').exists()).toBe(false)
+      expect(w.find('.route-stub').exists()).toBe(false)
+    },
+  )
+
+  it('a held Telegram does not stand between a signed-in person and the app', async () => {
+    useAuthStore().heldTelegram = { token: 'tok_pending', firstName: null, username: null }
+    setAuthUser({ onboarding_completed: true })
+    const w = await mountGate()
+    await vi.dynamicImportSettled()
+    await flushPromises()
+
+    expect(w.find('[data-testid="telegram-pending"]').exists()).toBe(false)
+    expect(w.find('.route-stub').exists()).toBe(true)
   })
 
   it('saved session unreachable: the "try again" screen, not the login screen', async () => {
@@ -371,5 +526,37 @@ describe('App sign-out -- the signed-out language (FE-261)', () => {
 
     await vi.waitFor(() => expect(getLocale()).toBe('uk'))
     expect(readLocaleHint()).toBeNull()
+  })
+})
+
+describe('App root -- the native Back button while an overlay is open (FE-233)', () => {
+  it('shows Back for an open overlay and takes it down when the overlay closes', async () => {
+    backButton.show.mockReset()
+    backButton.hide.mockReset()
+    setAuthUser({ onboarding_completed: true })
+    await mountGate()
+    await flushPromises()
+    expect(backButton.show).not.toHaveBeenCalled()
+
+    // Any open kit overlay joins the layer stack; a bare layer stands in for one.
+    const open = ref(true)
+    const layer = mount(
+      defineComponent({
+        setup() {
+          useEscapeLayer(
+            () => open.value,
+            () => {},
+          )
+          return () => null
+        },
+      }),
+    )
+    await flushPromises()
+    expect(backButton.show).toHaveBeenCalledTimes(1)
+
+    open.value = false
+    await flushPromises()
+    expect(backButton.hide).toHaveBeenCalledTimes(1)
+    layer.unmount()
   })
 })

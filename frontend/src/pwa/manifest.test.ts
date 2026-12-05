@@ -159,11 +159,13 @@ describe('index.html head -- what the build is made from', () => {
     expect(indexHtml).not.toMatch(/%VITE_[A-Z0-9_]+%/)
   })
 
-  it('viewport tag is the one Telegram has always had: NO viewport-fit here', () => {
+  it('viewport tag locks the zoom (FE-343) and carries NO viewport-fit here', () => {
     // viewport-fit=cover is appended at runtime OUTSIDE Telegram only
     // (platform/launch.ts); inside Telegram this tag must stay byte-identical.
+    // The zoom lock is the owner's decision of 04.12.2026: iOS ignores
+    // user-scalable=no, so platform/zoom-lock.ts cancels the pinch as well.
     expect(attr(/<meta name="viewport"[^>]*>/, 'content')).toBe(
-      'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes, interactive-widget=resizes-visual',
+      'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-visual',
     )
   })
 })

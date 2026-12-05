@@ -15,7 +15,8 @@
 #   POST /api/v1/notifications/read-all         -> {"unread": 0}
 #   POST /api/v1/notifications/{delivery_id}/read -> {"unread": N}
 #   GET  /api/v1/notifications/prefs            -> E8 facade, schedule
-#                                                  converted (below)
+#                                                  converted (below),
+#                                                  channels filtered
 #   PUT  /api/v1/notifications/prefs            -> partial write, same
 #                                                  response as GET
 #
@@ -37,12 +38,19 @@
 # (comms -> screen), under "Screen <-> comms schedule translation" below.
 # Read those bodies; this line describes nothing they do. Categories and
 # timezone pass through untouched.
+# CHANNELS (BE-276, comms v4.4 section 6): the person's switches of the
+# OUTSIDE channels. comms lists both of its outside channels for everyone;
+# this facade shows only those the person has an address on
+# (_available_channels) -- a switch for a channel one cannot be reached
+# through is a switch that does nothing -- and refuses to write one of the
+# others, either way (422 channel_unavailable). The bell is no outside
+# channel and has no switch.
 #
 # FAILURE MODEL: comms down -> 502/504 from core/comms.py; velo keeps
 # running (the bell degrades, domains do not).
 # =============================================================================
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import structlog
@@ -50,7 +58,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.comms import comms_request, read_comms_counter, read_comms_page
-from app.core.exceptions import BadRequestError
+from app.core.config import settings
+from app.core.exceptions import BadRequestError, VeloError
 from app.modules.auth.dependencies import get_current_user
 from app.modules.users.models import User
 
@@ -190,6 +199,9 @@ class PrefsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     categories: dict[str, bool] | None = None
+    # BE-276: the outside channels, PARTIAL like categories. A name that is
+    # no outside channel (in_app included) is refused by the key type, 422.
+    channels: dict[Literal["telegram", "email"], bool] | None = None
     # Tri-state: omitted = untouched, null = clear window, object =
     # full replace (all three fields required, as in comms); the
     # distinction is read via pydantic's model_fields_set.
@@ -403,6 +415,33 @@ def _periods_to_delivery(payload: Any) -> Any:
     }
 
 
+def _available_channels(user: User) -> set[str]:
+    """The outside channels the person has an address on: Telegram with a
+    telegram_id; email with a confirmed address, which exists only while
+    the instance option login_email is on (BE-271)."""
+    available: set[str] = set()
+    if user.telegram_id is not None:
+        available.add("telegram")
+    if settings.option_login_email and user.email is not None:
+        available.add("email")
+    return available
+
+
+def _with_available_channels(payload: Any, user: User) -> Any:
+    """comms' answer with `channels` cut to the person's channels."""
+    if isinstance(payload, dict) and isinstance(payload.get("channels"), dict):
+        available = _available_channels(user)
+        payload = {
+            **payload,
+            "channels": {
+                name: on
+                for name, on in payload["channels"].items()
+                if name in available
+            },
+        }
+    return payload
+
+
 @router.get("/prefs")
 async def get_prefs(
     request: Request,
@@ -412,7 +451,7 @@ async def get_prefs(
     timezone. 404 (forwarded) = recipient not yet synced into comms."""
     _reject_recipient_override(request)
     payload = await comms_request("GET", _prefs_path(user))
-    return _periods_to_delivery(payload)
+    return _with_available_channels(_periods_to_delivery(payload), user)
 
 
 @router.put("/prefs")
@@ -425,6 +464,17 @@ async def put_prefs(
     patch: dict[str, Any] = {}
     if body.categories is not None:
         patch["categories"] = body.categories
+    if body.channels is not None:
+        foreign = sorted(set(body.channels) - _available_channels(user))
+        if foreign:
+            raise VeloError(
+                "There is no address of yours on this channel.",
+                code="channel_unavailable",
+                status_code=422,
+                extra={"channels": foreign},
+            )
+        if body.channels:
+            patch["channels"] = dict(body.channels)
     if "schedule" in body.model_fields_set:
         periods = (
             None
@@ -440,4 +490,4 @@ async def put_prefs(
     payload = await comms_request(
         "PATCH", _prefs_path(user), json=patch,
     )
-    return _periods_to_delivery(payload)
+    return _with_available_channels(_periods_to_delivery(payload), user)

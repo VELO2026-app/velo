@@ -84,7 +84,8 @@ REVOKE_URL = "/api/v1/admin/masters/{user_id}/revoke"
 MAKE_MASTER_URL = "/api/v1/admin/users/{user_id}/make-master"
 
 _BOT_URL = "https://t.me/velo_test_bot"
-_DEEPLINK = "?startapp=school__"
+# BE-267: the invite link is the /i/ page (core/app_links.py).
+_DEEPLINK = "/i/school__"
 
 _TID_MIN = 66400
 _TID_MAX = 66599
@@ -192,7 +193,7 @@ async def _invite(client: AsyncClient, curator: dict, school_id: str) -> str:
         )
     assert resp.status_code == 200, resp.text
     url = resp.json()["invite_url"]
-    assert url.startswith(f"{_BOT_URL}{_DEEPLINK}")
+    assert url.startswith(f"{settings.api_origin}{_DEEPLINK}")
     return url.split(_DEEPLINK, 1)[1]
 
 
@@ -341,9 +342,9 @@ async def test_invite_url_carries_the_deeplink(
     assert resp.status_code == 200, resp.text
     assert "kind" not in resp.json()
     for url in (resp.json()["invite_url"],):
-        assert url.startswith(f"{_BOT_URL}{_DEEPLINK}")
+        assert url.startswith(f"{settings.api_origin}{_DEEPLINK}")
         prefix, token = url.split(_DEEPLINK, 1)
-        assert prefix == _BOT_URL
+        assert prefix == settings.api_origin
         assert "master" not in token and "student" not in token
 
 

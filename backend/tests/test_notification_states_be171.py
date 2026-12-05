@@ -54,6 +54,7 @@ from app.modules.schools.models import School
 from app.modules.users.models import User, UserRole
 from app.modules.waitlist.models import Waitlist
 from app.modules.waitlist.service import process_waitlist
+from scripts.check_comms_texts import load_contract
 from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
 
 BAND_MIN, BAND_MAX = 55080, 55119
@@ -451,15 +452,11 @@ async def test_a_school_block_revokes_the_booking_state(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("locale,literal", [("ru", "30 минут"), ("en", "30 minutes")])
-def test_the_waitlist_sheet_names_the_deadline_by_a_variable(
-    locale: str,
-    literal: str,
-) -> None:
-    """The window is _CONFIRM_WINDOW in code; a literal in the sheet would
-    turn false the day it changes. The sheet reads expires_at -- already in
-    every spot_available's action_data, in the reader's zone."""
-    sheets = yaml.safe_load((_PROFILE / "templates" / f"{locale}.yaml").read_text())
-    body = sheets["waitlist.spot_available"]["telegram"]["body"]
-    assert "{expires_at}" in body
-    assert literal not in body
+def test_the_waitlist_spot_sends_the_deadline_as_a_variable() -> None:
+    """The window is _CONFIRM_WINDOW in code; a literal in a template would
+    turn false the day it changes. velo sends expires_at -- in every
+    spot_available's action_data, in the reader's zone -- and the texts
+    contract the brands write to lists it. Until BE-268 this read the
+    profile's own ru/en sheets for {expires_at} and for no literal "30
+    minutes"; the sheets are the brands' now (comms v4.4, part D)."""
+    assert "expires_at" in load_contract()["waitlist.spot_available"]["variables"]

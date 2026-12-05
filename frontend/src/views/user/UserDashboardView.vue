@@ -145,7 +145,6 @@
               :practice="b.practice"
               :title="practiceTitle(b)"
               :when="practiceDate(b)"
-              :when-time="practiceTime(b)"
               :duration="practiceDuration(b)"
               @click="openBooking(b)"
             >
@@ -310,7 +309,7 @@ import { useRememberedCount } from '@/composables/useRememberedCount'
 import { IconClock, IconCheck, IconBellPlain, IconMeditation } from '@/components/icons'
 import PracticeListCard from '@/components/shared/PracticeListCard.vue'
 import Banner from '@/components/shared/Banner.vue'
-import { formatDateShort, formatTime, formatDuration } from '@/utils/format'
+import { formatCardDateTime, formatDuration } from '@/utils/format'
 import { isInCheckinWindow } from '@/composables/usePracticeWindows'
 import { isLiveNow, isFree } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
@@ -546,23 +545,17 @@ function openBooking(b: BookingWithPracticeResponse): void {
 }
 
 /**
- * Short day-plus-time rendering (ru examples: "tomorrow, 07:00" / "5 Jan,
- * 10:00" — see formatDateShort).
+ * The card date line (see formatCardDateTime).
  * F5: rendered in the VIEWER'S own profile timezone (the profile decides),
  * not the practice's timezone. format helpers apply their own neutral
  * default if the profile timezone is somehow absent.
  */
 const viewerTz = useViewerTimezone()
 
-// Dashboard t('user.screens.userDashboard.sections.nearestCard'): show BOTH the day (relative day label,
-// i18n:common.today / i18n:common.tomorrow, or the short month-day date) AND the
-// time, stacked as two lines in the card — so the
-// time is never lost on a future-day card (operator 2026-06-09).
+// Dashboard t('user.screens.userDashboard.sections.nearestCard'): the date and the time on one line,
+// `DD.MM • HH:MM` (FE-300), so the time is never lost on a future-day card.
 function practiceDate(b: BookingWithPracticeResponse): string {
-  return formatDateShort(b.practice.scheduled_at, viewerTz.value)
-}
-function practiceTime(b: BookingWithPracticeResponse): string {
-  return formatTime(b.practice.scheduled_at, viewerTz.value)
+  return formatCardDateTime(b.practice.scheduled_at, viewerTz.value)
 }
 function practiceDuration(b: BookingWithPracticeResponse): string {
   return formatDuration(b.practice.duration_minutes)
@@ -792,9 +785,9 @@ onUnmounted(pause)
 .dashboard__practice-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  /* Figma: 15 — close to --space-3 (14), but exactly 15 to match the design. */
-  gap: var(--velo-gap-15);
-  margin-top: var(--velo-gap-15);
+  /* [FE-300] The design's item gap: 10 between the buttons and from the card. */
+  gap: var(--velo-gap-10);
+  margin-top: var(--velo-gap-10);
 }
 
 /* [FE-47] Check-in unmounts while the session is live or already checked
@@ -822,10 +815,12 @@ onUnmounted(pause)
   text-align: center;
 }
 
-/* Zoom / Check-in buttons use a larger 20px label (Figma 2266:527, 2266:530)
-   without changing the base VButton size variants. */
+/* Zoom / Check-in buttons: the Button role of the design (14, bold step; the label was 20)
+   without changing the base VButton size variants. The Zoom fill stays (FE-300). */
 .dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-20);
+  font-size: var(--velo-fs-14);
+  /* The design's dashboard button is 53 high (the kit's md is 50). */
+  min-height: var(--velo-size-53);
 }
 
 /* ===== Loader / empty ===== */

@@ -16,6 +16,11 @@
     <VHeader title="My practice" show-back @back="..." />     -- mode 1: arrow-only
     <VHeader show-back back-label="Check-in" @back="..." />   -- mode 2: arrow + text
 
+  Long titles (`wrapTitle`, FE-330): a title is one line, clipped with an ellipsis. A screen whose
+  title can outgrow a narrow window (<= 345 px) in some language opts in with `wrap-title`: the
+  title then wraps to at most two lines, so no word is lost. Opt-in on purpose: the other screens
+  keep the one-line header they were shot with.
+
   Support mark (`brandMark`, FE-103): the `brandMark` prop draws the support
   conversation's mark (VeloLogo `support-mark`, 28px) before the title, where a
   peer avatar would sit in a person-to-person chat. What it shows follows the
@@ -40,7 +45,9 @@
              sit in a person-to-person chat. FE-261: the skin's `supportMark`
              setting picks the logo set or the brand icon. -->
         <VeloLogo v-if="brandMark" support-mark :size="28" class="v-header__brand-mark" />
-        <h1 v-if="title" class="v-header__title">{{ title }}</h1>
+        <h1 v-if="title" class="v-header__title" :class="{ 'v-header__title--wrap': wrapTitle }">
+          {{ title }}
+        </h1>
         <span v-if="badge" class="v-header__badge">{{ badge }}</span>
       </div>
       <div v-if="$slots.action" class="v-header__right">
@@ -77,11 +84,17 @@ withDefaults(
      * logo set or the brand icon, by the skin's `supportMark` setting; FE-261).
      */
     brandMark?: boolean
+    /**
+     * FE-330: let a long title wrap to two lines instead of ending in an ellipsis. Off by
+     * default; the screens whose title can overflow a narrow window turn it on.
+     */
+    wrapTitle?: boolean
   }>(),
   {
     title: '',
     showBack: false,
     brandMark: false,
+    wrapTitle: false,
   },
 )
 
@@ -142,12 +155,28 @@ defineEmits<{
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
   /* Slightly heavier to match the section-heading reset (operator 2026-06-17);
-     the weight is the skin's medium step (--velo-fw-medium). */
-  font-weight: var(--velo-fw-medium);
+     the weight is the heading step (--velo-fw-heading). */
+  font-weight: var(--velo-fw-heading);
   color: var(--velo-primary);
+  /* A one-line title clipped by overflow: hidden needs a line box taller than its glyphs: the
+     heading token (--velo-lh-tight, 1.111 on Goodo) would cut the descenders of g and y. The
+     value is the heading line height the core always had. */
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* FE-330 (opt-in `wrapTitle`): at most two lines, then the clip. The line height stays the
+   heading value above, so two lines do not cut their descenders; `overflow-wrap` breaks a word
+   longer than the title box instead of hiding it. */
+.v-header__title--wrap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .v-header__badge {

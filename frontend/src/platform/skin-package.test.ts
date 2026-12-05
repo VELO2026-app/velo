@@ -289,20 +289,84 @@ describe("the brand record's supportMark (contract 2.2, FE-261)", () => {
   })
 })
 
-describe('weight tokens (contract 2.4, FE-278)', () => {
-  const withWeights = (contract: string): string =>
+describe("the brand record's layouts (contract 2.6, FE-303)", () => {
+  const withLayouts = (layouts: unknown, contract = '2.6'): string =>
     problemsOf(
       writeSkinPackage({
         manifest: `schema: 1\ncontract: "${contract}"\n`,
-        tokens: { velo: { fw: { medium: { $value: 500 }, bold: { $value: 700 } } } },
-        brand: {
-          displayName: 'X',
-          shortName: 'X',
-          themeColor: '#334d6e',
-          backgroundColor: '#ffffff',
-        },
+        brand: { ...FIXTURE_BRAND, layouts },
       }),
     )
+
+  it('a family may take either built-in mode from contract 2.6 on', () => {
+    expect(withLayouts({ diary: 'alt' })).toBe('')
+    expect(withLayouts({ diary: 'classic' })).toBe('')
+    expect(withLayouts({})).toBe('')
+  })
+
+  it('a 2.5 or older reader refuses the field as unknown, so the package must say 2.6', () => {
+    expect(withLayouts({ diary: 'alt' }, '2.5')).toContain(
+      'layouts needs contract "2.6" or later, got "2.5"',
+    )
+    expect(withLayouts({ diary: 'alt' }, '2.2')).toContain(
+      'layouts needs contract "2.6" or later, got "2.2"',
+    )
+  })
+
+  it('an unknown family or mode is refused with the known ones named', () => {
+    expect(withLayouts({ sessions: 'alt' })).toContain(
+      '$extensions["velo-skin"].layouts.sessions: unknown screen family (known: diary, analytics, checkin)',
+    )
+    expect(withLayouts({ diary: 'modern' })).toContain(
+      '$extensions["velo-skin"].layouts.diary: "classic" or "alt"',
+    )
+  })
+
+  it('a value that is no object is refused', () => {
+    for (const value of ['alt', ['diary'], 7])
+      expect(withLayouts(value)).toContain(
+        '$extensions["velo-skin"].layouts: must be an object { <screen family>: <layout mode> }',
+      )
+  })
+
+  it('only the valid entries come back; absent is null and fine on every minor', () => {
+    const dir = writeSkinPackage({
+      manifest: 'schema: 1\ncontract: "2.6"\n',
+      brand: { ...FIXTURE_BRAND, layouts: { diary: 'alt', sessions: 'alt' } },
+    })
+    expect(loadSkinPackage(dir, GOLDEN).brand?.layouts).toEqual({ diary: 'alt' })
+    for (const minor of ['2.0', '2.5', '2.6']) {
+      const old = loadSkinPackage(
+        writeSkinPackage({ manifest: `schema: 1\ncontract: "${minor}"\n` }),
+        GOLDEN,
+      )
+      expect(old.problems).toEqual([])
+      expect(old.brand?.layouts).toBeNull()
+    }
+  })
+})
+
+/** The problems of a package that declares `contract` and sets `tokens`: the contract-minor
+ *  suites below (weights 2.4, then the 2.5 tokens) share it. */
+const problemsWithTokens = (contract: string, tokens: Record<string, unknown>): string =>
+  problemsOf(
+    writeSkinPackage({
+      manifest: `schema: 1\ncontract: "${contract}"\n`,
+      tokens,
+      brand: {
+        displayName: 'X',
+        shortName: 'X',
+        themeColor: '#334d6e',
+        backgroundColor: '#ffffff',
+      },
+    }),
+  )
+
+describe('weight tokens (contract 2.4, FE-278)', () => {
+  const withWeights = (contract: string): string =>
+    problemsWithTokens(contract, {
+      velo: { fw: { medium: { $value: 500 }, bold: { $value: 700 } } },
+    })
 
   it('a 2.4 package sets velo.fw.medium and velo.fw.bold', () => {
     expect(withWeights('2.4')).toBe('')
@@ -312,6 +376,74 @@ describe('weight tokens (contract 2.4, FE-278)', () => {
     expect(withWeights('2.3')).toContain(
       'tokens: velo.fw.medium needs contract "2.4" or later, got "2.3"',
     )
+  })
+})
+
+describe('badge weight, text line height and item gap (contract 2.5, FE-298, FE-299)', () => {
+  const withTokens = (contract: string): string =>
+    problemsWithTokens(contract, {
+      velo: {
+        fw: { label: { $value: 600 } },
+        lh: { tight: { $value: 1.111 } },
+        gap: { '10': { $value: '10px' } },
+      },
+    })
+
+  it('a 2.5 package sets velo.fw.label, velo.lh.tight and velo.gap.10', () => {
+    expect(withTokens('2.5')).toBe('')
+  })
+
+  it('a 2.4 package may not: a 2.4 reader refuses all three as unknown, so the package must say 2.5', () => {
+    expect(withTokens('2.4').split('\n')).toEqual([
+      'tokens: velo.fw.label needs contract "2.5" or later, got "2.4"',
+      'tokens: velo.lh.tight needs contract "2.5" or later, got "2.4"',
+      'tokens: velo.gap.10 needs contract "2.5" or later, got "2.4"',
+    ])
+  })
+
+  it('a 2.3 package gets one refusal per token, with the newest minor: velo.fw.label matches velo.fw. (2.4) and velo.fw.label (2.5)', () => {
+    expect(withTokens('2.3').split('\n')).toEqual([
+      'tokens: velo.fw.label needs contract "2.5" or later, got "2.3"',
+      'tokens: velo.lh.tight needs contract "2.5" or later, got "2.3"',
+      'tokens: velo.gap.10 needs contract "2.5" or later, got "2.3"',
+    ])
+  })
+
+  it('a 2.4 package keeps the older gap tokens: the velo.gap.10 rule matches that path only', () => {
+    // velo-brand v0.4.1 declares contract 2.4 and sets velo.gap.2, 3, 6, 11, 15 and 21.
+    const gaps = Object.fromEntries(
+      ['2', '3', '6', '11', '15', '21'].map((step) => [step, { $value: `${step}px` }]),
+    )
+    expect(problemsWithTokens('2.4', { velo: { gap: gaps } })).toBe('')
+  })
+})
+
+describe('the weight of headings and buttons (FE-278)', () => {
+  const headingWeightOf = (weights: Record<string, unknown>): number | null =>
+    loadSkinPackage(
+      writeSkinPackage({
+        manifest: `schema: 1\ncontract: "${SKIN_CONTRACT}"\n`,
+        tokens: { velo: { fw: weights } },
+        brand: {
+          displayName: 'X',
+          shortName: 'X',
+          themeColor: '#334d6e',
+          backgroundColor: '#ffffff',
+        },
+      }),
+      GOLDEN,
+    ).headingWeight
+
+  it('follows the token chain: the core default, the medium override, then its own override', () => {
+    expect(headingWeightOf({})).toBe(600)
+    expect(headingWeightOf({ medium: { $value: 500 } })).toBe(500)
+    expect(headingWeightOf({ bold: { $value: 700 }, heading: { $value: '{velo.fw.bold}' } })).toBe(
+      700,
+    )
+  })
+
+  it('a value that is no number gives null', () => {
+    expect(headingWeightOf({ heading: { $value: 'bolder' } })).toBeNull()
   })
 })
 
@@ -517,7 +649,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.4"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.6"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 

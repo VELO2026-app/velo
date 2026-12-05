@@ -10,6 +10,7 @@ import {
   isVisualChange,
   parseCatFileBatch,
   parseModule,
+  screenSources,
   staleSheets,
   toManifest,
 } from './front-sheets.mjs'
@@ -68,6 +69,9 @@ const SRC = {
   // texts: PracticeCard renders t('card.title'); nothing renders the `other` namespace
   'frontend/src/locales/ru/user.json': '{ "card": { "title": "Практика" } }',
   'frontend/src/locales/ru/other.json': '{ "other": { "x": "y" } }',
+  'frontend/src/locales/uk/user.json': '{ "card": { "title": "Практика" } }',
+  // a popup the sheets of the next block list next to the view (not imported by it)
+  'frontend/src/components/shared/BookingPopup.vue': '<template><dialog /></template>',
   'frontend/src/styles/global.css': 'body {}',
   'frontend/tokens.json': '{}',
 }
@@ -208,13 +212,14 @@ test('closure: follows dynamic and CSS imports, utils and public assets, but not
 })
 
 // --- which changes count -----------------------------------------------------------
-test('isVisualChange: markup, styles, fonts, tokens, ru texts, the tab table and skin assets count; logic, other locales, tests and docs do not', () => {
+test('isVisualChange: markup, styles, fonts, tokens, ru and uk texts, the tab table and skin assets count; logic, other locales, tests and docs do not', () => {
   for (const f of [
     'frontend/src/a/B.vue',
     'frontend/src/styles/x.css',
     'frontend/public/fonts/marmelad-subset.woff2',
     'frontend/tokens.json',
     'frontend/src/locales/ru/user.json',
+    'frontend/src/locales/uk/user.json',
     'packages/velo-ui/src/i18n.ts',
     'frontend/src/router/tabs.ts',
     'frontend/public/bg/bg.webp',
@@ -367,4 +372,150 @@ test('toManifest: keeps the sheet identity and sources, drops the per-capture fi
   )
   assert.deepEqual(m.sheets, [SHEETS[0]])
   assert.equal(m.generated, '2026-11-21')
+})
+
+// --- screen sheets keyed `sheet:<route>` (FE-316) ------------------------------------
+// Figma carries the same key on `Gold · Приложение` and `Goodo · Приложение`; c2f:source is
+// `<view> + <file>` and may leave out `frontend/src/`.
+const GOLD = 'Gold · Приложение'
+const GOODO = 'Goodo · Приложение'
+const POPUP_SOURCE = 'frontend/src/views/user/HomeView.vue + components/shared/BookingPopup.vue'
+const sheetManifest = {
+  sheets: [
+    sheet('sheet:user-home', '2:1', [POPUP_SOURCE], GOLD),
+    sheet('sheet:user-home', '2:2', [POPUP_SOURCE], GOODO),
+    sheet('readme:gold-app', '2:3', [], GOLD),
+  ],
+}
+const pagesFor = (files, m = sheetManifest) =>
+  affectedSheets(files, m, repo).sheets.map((x) => `${x.page}#${x.id}`)
+
+test('screenSources: splits `<view> + <file>` and gives a repo path to a relative one', () => {
+  assert.deepEqual(screenSources([POPUP_SOURCE]), [
+    'frontend/src/views/user/HomeView.vue',
+    'frontend/src/components/shared/BookingPopup.vue',
+  ])
+  assert.deepEqual(screenSources(['frontend/src/views/user/HomeView.vue']), [
+    'frontend/src/views/user/HomeView.vue',
+  ])
+  assert.deepEqual(screenSources(undefined), [])
+})
+
+test('affectedSheets: a `sheet:` key maps like `screen:`: the view, its extra file, its role shell; one entry per page', () => {
+  const both = [`${GOLD}#2:1`, `${GOODO}#2:2`]
+  assert.deepEqual(pagesFor(['frontend/src/views/user/HomeView.vue']), both)
+  assert.deepEqual(pagesFor(['frontend/src/components/shared/BookingPopup.vue']), both)
+  assert.deepEqual(pagesFor(['frontend/src/views/shells/UserShell.vue']), both)
+  assert.deepEqual(pagesFor(['frontend/src/views/shells/MasterShell.vue']), [])
+  assert.deepEqual(pagesFor(['frontend/tokens.json']), both)
+})
+
+test('affectedSheets: the ru catalog reaches the Gold sheet, the uk catalog the Goodo sheet', () => {
+  assert.deepEqual(pagesFor(['frontend/src/locales/ru/user.json']), [`${GOLD}#2:1`])
+  assert.deepEqual(pagesFor(['frontend/src/locales/uk/user.json']), [`${GOODO}#2:2`])
+  assert.deepEqual(pagesFor(['frontend/src/locales/ru/other.json']), [])
+})
+
+test('affectedSheets: a view listed in a `sheet:` source is not «without a sheet»', () => {
+  const r = affectedSheets(
+    ['frontend/src/views/user/HomeView.vue', 'frontend/src/views/user/OtherView.vue'],
+    sheetManifest,
+    repo,
+  )
+  assert.deepEqual(r.screensWithoutSheet, ['frontend/src/views/user/OtherView.vue'])
+})
+
+test('staleSheets: two pages with the same `sheet:` key are two sheets; drift names the page', () => {
+  const inv = (...ids) => ({
+    sheets: sheetManifest.sheets
+      .filter((x) => ids.includes(x.id))
+      .map((x) => ({ ...x, commit: 'aaa1111', seal: 'v2:1:0', intact: true })),
+  })
+  const changes = { aaa1111: ['frontend/src/locales/uk/user.json'] }
+  const r = staleSheets(inv('2:1', '2:2', '2:3'), sheetManifest, repo, (c) => changes[c] ?? null)
+  assert.deepEqual(r.drift, [])
+  assert.deepEqual(
+    r.stale.map((x) => [x.page, x.reasons]),
+    [[GOODO, ['frontend/src/locales/uk/user.json']]],
+  )
+  assert.deepEqual(
+    r.fresh.map((x) => x.page),
+    [GOLD],
+  )
+  assert.deepEqual(
+    r.notMirroring.map((x) => x.key),
+    ['readme:gold-app'],
+  )
+  const missing = staleSheets(inv('2:1', '2:3'), sheetManifest, repo, (c) => changes[c] ?? null)
+  assert.deepEqual(missing.drift, [`sheet:user-home (${GOODO}): in the manifest, not in Figma`])
+  const moved = staleSheets(
+    { sheets: [{ ...inv('2:2').sheets[0], id: '9:9' }] },
+    sheetManifest,
+    repo,
+    () => [],
+  )
+  assert.ok(
+    moved.drift.includes(`sheet:user-home (${GOODO}): node 9:9 in Figma, 2:2 in the manifest`),
+  )
+})
+
+test('toManifest: a screen sheet keeps one repo path per source', () => {
+  const m = toManifest(
+    { file: 'F', sheets: [{ ...sheetManifest.sheets[0], sources: [POPUP_SOURCE] }] },
+    '2026-12-03',
+  )
+  assert.deepEqual(m.sheets[0].sources, [
+    'frontend/src/views/user/HomeView.vue',
+    'frontend/src/components/shared/BookingPopup.vue',
+  ])
+})
+
+// --- branches of the screen sheet mapping (FE-316 review) ----------------------------
+// One extra miniature repo: a console view, a view outside the role folders, a screen that
+// renders a kit text, and a source that moved.
+const SRC2 = {
+  ...SRC,
+  'frontend/src/views/console/ConsoleHomeView.vue': '<template><main /></template>',
+  'frontend/src/views/shells/ConsoleShell.vue': '<template><aside /></template>',
+  'frontend/src/views/auth/LoginView.vue': '<template><form /></template>',
+  'frontend/src/views/user/UiView.vue': "<script setup>\nconst label = t('ui.close')\n</script>",
+  'packages/velo-ui/src/i18n.ts': 'export const ui = {}',
+}
+const repo2 = {
+  files: new Set([...Object.keys(SRC2), 'frontend/src/views/user/HomeView.test.ts']),
+  read: (p) => (p in SRC2 ? SRC2[p] : null),
+}
+const manifest2 = {
+  sheets: [
+    sheet('sheet:console-home', '3:1', ['frontend/src/views/console/ConsoleHomeView.vue'], GOLD),
+    // no folder role: the role comes from the key (`screen:<role>.<screen>`)
+    sheet('screen:user.login', '3:2', ['frontend/src/views/auth/LoginView.vue'], GOLD),
+    sheet('sheet:ui', '3:3', ['frontend/src/views/user/UiView.vue'], GOLD),
+    sheet('sheet:ui', '3:4', ['frontend/src/views/user/UiView.vue'], GOODO),
+    // a moved source keeps its view: the file name finds it again
+    sheet('sheet:moved', '3:5', ['frontend/src/views/user/old/OtherView.vue'], GOLD),
+  ],
+}
+const ids2 = (files) => affectedSheets(files, manifest2, repo2).sheets.map((x) => x.id)
+
+test('affectedSheets: the console view sits in the admin shell, a view outside the role folders takes its role from the key', () => {
+  assert.deepEqual(ids2(['frontend/src/views/shells/ConsoleShell.vue']), ['3:1'])
+  assert.deepEqual(ids2(['frontend/src/views/shells/UserShell.vue']), ['3:2', '3:3', '3:4', '3:5'])
+  assert.deepEqual(ids2(['frontend/src/views/shells/MasterShell.vue']), [])
+})
+
+test('affectedSheets: the kit text seam reaches a translating sheet on every page, whatever its locale', () => {
+  assert.deepEqual(ids2(['packages/velo-ui/src/i18n.ts']), ['3:3', '3:4'])
+})
+
+test('screenSources: a `name:` source and a package path stay as they are', () => {
+  assert.deepEqual(screenSources(['name:VButton', 'packages/velo-ui/src/x/X.vue']), [
+    'name:VButton',
+    'packages/velo-ui/src/x/X.vue',
+  ])
+})
+
+test('affectedSheets: a view whose sheet source moved is not «without a sheet»', () => {
+  const r = affectedSheets(['frontend/src/views/user/OtherView.vue'], manifest2, repo2)
+  assert.deepEqual(r.screensWithoutSheet, [])
 })

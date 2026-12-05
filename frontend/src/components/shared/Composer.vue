@@ -52,7 +52,11 @@
 <template>
   <div
     class="composer"
-    :class="{ 'composer--composing': composing, 'composer--single': singleLine }"
+    :class="{
+      'composer--composing': composing,
+      'composer--single': singleLine,
+      'composer--inline-mic': inlineMic,
+    }"
   >
     <div class="composer__field" @click="focusField">
       <!-- [voice input MVP] While a take owns the field, the panel stands in
@@ -172,12 +176,17 @@ const props = withDefaults(
      *  unmounts it. False keeps the disc unmounted and every piece of voice
      *  machinery unreachable; consumers need no other change. */
     voiceInput?: boolean
+    /** FE-303 (the diary's alt layout): the mic disc nests INSIDE the pill, left
+     *  of the send disc, and the pill takes the design's 50 px band with 40 px
+     *  discs. Off (the default): the mic sits outside, as everywhere else. */
+    inlineMic?: boolean
   }>(),
   {
     maxLength: 4000,
     draftKey: null,
     showDraftPreview: false,
     voiceInput: false,
+    inlineMic: false,
   },
 )
 
@@ -332,7 +341,9 @@ function autogrow(): void {
   // ~29px: 16px @1.3 line-height + 8px padding), two lines ~58px. The 51px
   // cut sits between them with margin on both sides -- no font-metric
   // fragility, and it can never disagree with the height the same function
-  // just set. Empty field: stays true (never flipped off).
+  // just set. The alt pill's textarea floor is 50px (FE-310): still under the
+  // cut, and Composer.capsule.test.ts keeps it there. Empty field: stays true
+  // (never flipped off).
   singleLine.value = el.scrollHeight < 51
   if (el.selectionStart === el.value.length) {
     el.scrollTop = el.scrollHeight
@@ -804,5 +815,70 @@ defineExpose({ focus: focusField, discardDraft })
 
 .composer__btn:not(:disabled):hover {
   opacity: 0.85;
+}
+
+/* -- FE-303, the alt layout of the diary: the mic nests in the pill (Figma
+   "Diary / Composer": a 50 px band, 40 px discs 8 px apart, 6 px from
+   the right edge, the text in the Body role). The mic stays a sibling of the
+   field; it is laid over the field's right end, and the textarea keeps clear
+   of it. Only the diary asks for it (the `inlineMic` prop). -- */
+.composer--inline-mic {
+  position: relative;
+}
+
+/* FE-324: 16 px, not the design's 14 px Body role. iOS zooms into a focused field whose
+   computed font size is below 16 px; in the Telegram webview that zoom pans the page (the
+   header scrolls away, the pill runs past the right edge, the screen jumps while it settles).
+   Same floor as EntryView's fields (VV-PAN). The collapsed preview keeps the size, so a draft
+   does not change size on blur. */
+.composer--inline-mic .composer__input,
+.composer--inline-mic .composer__preview {
+  font-size: var(--velo-fs-16);
+  letter-spacing: 0;
+}
+
+.composer--inline-mic .composer__input {
+  /* One 16 px line is 20.8 px; with 11 px above and below the text is 42.8 px tall, under
+     the pill's 50 px floor. Two lines measure 63.6 px, over the 51 px that turns the capsule
+     into the card. */
+  padding-block: var(--velo-gap-11);
+  /* the mic disc (40) and its gap to the send disc (8) */
+  padding-right: calc(var(--velo-size-40) + var(--space-2));
+}
+
+.composer--inline-mic.composer--single .composer__field {
+  min-height: var(--velo-size-50);
+  padding: var(--velo-gap-5) var(--velo-gap-6) var(--velo-gap-5) var(--space-5);
+}
+
+.composer--inline-mic.composer--single .composer__slot,
+.composer--inline-mic.composer--single .composer__btn {
+  width: var(--velo-size-40);
+  height: var(--velo-size-40);
+}
+
+/* FE-310: the textarea is a tap target (FE-249), so it fills the whole 50 px inside of the
+   pill, over the field's 5 px paddings (the negative margin keeps the pill at its height).
+   The text stays centred: 14 px above its 20.8 px line, the rest below (FE-324: the line of
+   a 16 px text; it was 16 px above an 18 px one; now 0.6 px off the centre). The paddings
+   keep the 22 px sum of the base rule above, so autogrow() reads the same text height: one
+   line measures the 50 px floor (under its 51 px cut), two lines 63.6. */
+.composer--inline-mic.composer--single .composer__input {
+  min-height: var(--velo-size-50);
+  margin-block: calc(-1 * var(--velo-gap-5));
+  padding-block: calc(var(--velo-gap-11) + var(--velo-gap-5) - var(--velo-gap-2))
+    calc(var(--velo-gap-11) - var(--velo-gap-5) + var(--velo-gap-2));
+  align-self: center;
+}
+
+.composer--inline-mic.composer--single .composer__btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.composer--inline-mic .composer__btn--side {
+  position: absolute;
+  right: calc(var(--velo-gap-6) + var(--velo-size-40) + var(--space-2));
+  bottom: var(--velo-gap-5);
 }
 </style>

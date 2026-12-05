@@ -22,7 +22,8 @@
 #   Deleting those key prefixes before each test prevents the cascade.
 #
 # BE-174: notification_guard checks every notification the suite writes
-#   into the outbox against the comms profile (tests/notification_guard.py)
+#   into the outbox against the comms profile and, since BE-269, the texts
+#   contract (tests/notification_guard.py)
 #   and fails the test that wrote a broken one, at its teardown. Every run
 #   ends with the list of declared types no test emitted -- the guard's
 #   blind spots.
@@ -243,11 +244,12 @@ def notification_guard(request: pytest.FixtureRequest):
 
 
 def pytest_terminal_summary(terminalreporter) -> None:
-    """The guard's blind spots: declared types this run never emitted."""
+    """The guard's blind spots: types of the texts contract this run never
+    emitted (BE-269: the contract, not the sheets, is what it holds)."""
     missing = GUARD.never_emitted()
-    terminalreporter.section("notification guard (BE-174)")
+    terminalreporter.section("notification guard (BE-174, BE-269)")
     terminalreporter.write_line(
-        f"declared types with variables that no test emitted: {len(missing)}"
+        f"types of contracts/comms-texts.yaml that no test emitted: {len(missing)}"
     )
     for type_key in missing:
         terminalreporter.write_line(f"  {type_key}")

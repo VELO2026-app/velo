@@ -27,6 +27,7 @@ export const PARAM_KEYS = [
   'studentUserId',
   'practiceUpcomingId',
   'practicePastId',
+  'practicePaidId',
   'schoolId',
   'schoolInviteToken',
   'checkinId',
@@ -130,6 +131,11 @@ export const SWEEP: Record<string, SweepRow> = {
   // Where a navigation into a switched-off instance option lands (FE-163).
   'section-unavailable': { path: '/unavailable', roles: S },
 
+  // The "Open" button of a notification e-mail (FE-287). The sweep opens it
+  // with a value that is no link: the one thing the route shows. A value that
+  // is a link goes on to its screen -- src/router/openLink.test.ts walks them.
+  'open-link': { path: '/open/:value', roles: S, params: { value: '=no_such_link' } },
+
   // --- user zone (ada) ---------------------------------------------------------
   'user-dashboard': { path: '/user/dashboard', roles: S },
   'user-calendar': { path: '/user/calendar', roles: S },
@@ -154,6 +160,7 @@ export const SWEEP: Record<string, SweepRow> = {
   'user-profile': { path: '/user/profile', roles: S },
   'user-timezone': { path: '/user/profile/timezone', roles: S },
   'user-edit-profile': { path: '/user/profile/edit', roles: S },
+  'user-security': { path: '/user/profile/security', roles: S },
   'user-notifications': { path: '/user/profile/notifications', roles: S },
   'user-messages': { path: '/user/profile/messages', roles: S },
   'user-chat': { path: '/user/profile/messages/:id', roles: S, params: { id: 'chatThreadId' } },
@@ -239,6 +246,7 @@ export const SWEEP: Record<string, SweepRow> = {
   },
   'master-profile': { path: '/master/profile', roles: M },
   'master-edit-profile': { path: '/master/profile/edit', roles: M },
+  'master-security': { path: '/master/profile/security', roles: M },
   'master-notifications': { path: '/master/profile/notifications', roles: M },
   'master-timezone': { path: '/master/profile/timezone', roles: M },
   'master-support': { path: '/master/support', roles: M },
@@ -335,6 +343,14 @@ export const SWEEP: Record<string, SweepRow> = {
   'console-mail': { path: '/admin/mail', roles: A, webViewport: CONSOLE_VIEWPORT },
   'console-settings': { path: '/admin/settings', roles: A, webViewport: CONSOLE_VIEWPORT },
 }
+
+/**
+ * The keys of the rows the sweep opens: every row that is not a `skip` row.
+ * The axe allowlist names its routes from this list (e2e/a11y/allowlist.ts).
+ */
+export const VISITED_ROUTES: string[] = Object.entries(SWEEP)
+  .filter(([, row]) => !('skip' in row))
+  .map(([name]) => name)
 
 /**
  * The path of a visit with its parameters filled from `params`. A parameter

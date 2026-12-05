@@ -70,6 +70,7 @@ export interface AdminMasterActionResponse {
 export interface AdminMasterDetail {
   id: string
   telegram_id?: number | null
+  account_email?: string | null
   first_name?: string | null
   last_name?: string | null
   avatar_url?: string | null
@@ -95,6 +96,7 @@ export interface AdminMasterDetail {
 export interface AdminMasterListItem {
   id: string
   telegram_id?: number | null
+  account_email?: string | null
   first_name?: string | null
   last_name?: string | null
   avatar_url?: string | null
@@ -148,6 +150,7 @@ export interface AdminParticipant {
   id: string
   name: string
   telegram_id?: number | null
+  email?: string | null
   avatar_url?: string | null
   practices_count: number
   created_at: string
@@ -706,6 +709,50 @@ export interface DistinctTagsResponse {
 /** PATCH /admin/masters/{user_id}/methods -- new flat method set (T3). Admin-authored direct edit of a master's methods during review. Mirrors the apply-side rule (min 1, max 20). Distinct from the master's own method-change request (M3). */
 export interface EditMasterMethodsRequest {
   methods: string[]
+}
+
+/** POST /api/v1/users/me/email/start -- the address to confirm. */
+export interface EmailAddressRequest {
+  address: string
+}
+
+/** POST /api/v1/auth/email/register/complete. */
+export interface EmailCodeRequest {
+  attempt: string
+  code: string
+}
+
+/** POST /api/v1/auth/email/login. */
+export interface EmailLoginRequest {
+  address: string
+  password: string
+}
+
+/** POST /api/v1/auth/email/register/start. */
+export interface EmailRegisterStartRequest {
+  address: string
+  password: string
+  first_name: string
+  language?: string | null
+  timezone?: string | null
+}
+
+/** POST /api/v1/auth/email/reset/complete: the code and the new password. */
+export interface EmailResetCompleteRequest {
+  attempt: string
+  code: string
+  password: string
+}
+
+/** POST /api/v1/auth/email/reset/start. No language: the letter goes in the account's own (email_login.reset_start). */
+export interface EmailResetStartRequest {
+  address: string
+}
+
+/** 202 of every start: the same for any address (email_login.py). */
+export interface EmailStartResponse {
+  attempt: string
+  expires_at: string
 }
 
 /** Returned when user tries to create a duplicate report. Contains the existing report + a message suggesting to edit it. */
@@ -1301,6 +1348,22 @@ export interface PaginatedWithdrawalsResponse {
   offset: number
 }
 
+/** POST /api/v1/users/me/password/change. */
+export interface PasswordChangeRequest {
+  current: string
+  new: string
+}
+
+/** How many other sessions the change closed. */
+export interface PasswordChangedResponse {
+  closed: number
+}
+
+/** PUT /api/v1/users/me/password -- the first password. */
+export interface PasswordSetRequest {
+  password: string
+}
+
 /** Payout details stored in MasterProfile.data.payout. CR-01: renamed from PayoutDetailsResponse -- this is an embedded object, not a top-level response. Name now matches frontend usage. */
 export interface PayoutDetails {
   method: string
@@ -1440,6 +1503,7 @@ export interface PracticeSummary {
 /** Partial update: only supplied parts change (mirrors comms PATCH). Unknown keys are rejected -- silently swallowing a field the client believed it set is how settings screens lie (frozen 3b wording). */
 export interface PrefsUpdate {
   categories?: Record<string, unknown> | null
+  channels?: Record<string, unknown> | null
   schedule?: ScheduleIn | null
 }
 
@@ -1942,6 +2006,21 @@ export interface SeriesPoint {
   value: number
 }
 
+/** GET /api/v1/auth/sessions -- one of the person's live sessions (BE-275). `id` names it for DELETE /auth/sessions/{id}; the token is never shown. `method` and `client` are null for a session opened before BE-275 (auth/service.py, SESSION FORMAT IN REDIS). */
+export interface SessionItem {
+  id: string
+  method: string | null
+  client: string | null
+  created_at: string
+  last_seen_at: string
+  current: boolean
+}
+
+/** POST /api/v1/auth/sessions/close-others -- how many were closed. */
+export interface SessionsClosedResponse {
+  closed: number
+}
+
 /** PATCH /admin/masters/{user_id}/can-create-schools -- request body. GT-15. ONE toggle rather than a grant endpoint and a revoke endpoint: the thing being set is a single boolean, and a pair of verbs would make "grant twice" and "revoke what was never granted" two separate questions to answer instead of one idempotent write. Not routed through a second verification: verify_master goes through _load_pending_profile, which answers 409 on anything that is not pending -- so an already-verified master could never be reached that way, which is precisely the master this endpoint exists for. */
 export interface SetMasterSchoolRightRequest {
   can_create_schools: boolean
@@ -1968,7 +2047,7 @@ export interface StudentCheckinItem {
   created_at: string
 }
 
-/** GET /api/v1/masters/me/students/{id} -- per-student aggregate. name / avatar_url -- the student's identity, same source as StudentListItem (so a direct/refreshed deep-link renders the real name, not a fallback). practices_count -- number of this master's practices the student attended. hours -- attended duration_minutes summed, in hours (1 decimal). satisfaction_pct-- round(avg(rating) * 10) over the student's feedbacks on this master's practices; null when they left no feedback. recent_checkins -- newest-first, capped. feedbacks -- newest-first, capped. blocked -- T24-20 (PROMPT №638): True iff MasterStudent.blocked_at is set for THIS master. Lets the frontend swap the bottom action ("Заблокировать" / "Разблокировать") instead of guessing from the fact the request merely succeeded. Only this dossier can return blocked=True: its gate (has_master_link, INTERNAL -- BE-46 FIX) admits this master's lawful block, while the derived "Ученики" list excludes blocked students. */
+/** GET /api/v1/masters/me/students/{id} -- per-student aggregate. name / avatar_url -- the student's identity, same source as StudentListItem (so a direct/refreshed deep-link renders the real name, not a fallback). practices_count -- number of this master's practices the student attended. hours -- attended duration_minutes summed, in hours (1 decimal). satisfaction_pct-- round(avg(rating) * 10) over the student's feedbacks on this master's practices; null when they left no feedback. recent_checkins -- newest-first, capped. feedbacks -- newest-first, capped. blocked -- T24-20 (PROMPT №638): True iff MasterStudent.blocked_at is set for THIS master. Lets the frontend swap the bottom action ("Заблокировать" / "Разблокировать") instead of guessing from the fact the request merely succeeded. Only this dossier can return blocked=True: its gate (has_master_link, INTERNAL -- BE-46 FIX) admits this master's lawful block, while the derived "Ученики" list excludes blocked students. can_add_to_group-- BE-185: True iff POST /masters/me/groups/{id}/members would accept this student, i.e. has_master_link (GRANT_ACCESS) -- the strict link: a booking at any status, a waitlist entry, or membership of one of this master's groups. The dossier opens on the wider INTERNAL link (a chat, a lawful block), so a contact reached only that way gets False here and the same 404 from the POST. Informational: the POST re-checks the link itself and stays the only gate. */
 export interface StudentDetailResponse {
   name: string
   avatar_url: string | null
@@ -1978,6 +2057,7 @@ export interface StudentDetailResponse {
   recent_checkins: StudentCheckinItem[]
   feedbacks: StudentFeedbackItem[]
   blocked: boolean
+  can_add_to_group: boolean
 }
 
 /** One feedback left by the student (on this master's practices). */
@@ -2043,6 +2123,24 @@ export interface TaxonomyStyleResponse {
 /** POST /api/v1/auth/telegram — request body. */
 export interface TelegramAuthRequest {
   init_data: string
+}
+
+/** POST /api/v1/users/me/telegram/complete -- what Telegram put on the return address, and the browser's mark (browser_login.py). */
+export interface TelegramLinkCompleteRequest {
+  code: string
+  state: string
+  mark: string
+}
+
+/** POST /api/v1/auth/telegram/pending/link/start. */
+export interface TelegramPendingLinkStartRequest {
+  pending: string
+  address: string
+}
+
+/** POST /api/v1/auth/telegram/pending/new -- the token of the held Telegram, from the door's 409 telegram_unknown. */
+export interface TelegramPendingRequest {
+  pending: string
 }
 
 export interface TicketIn {
@@ -2153,6 +2251,7 @@ export interface UpdateTaxonomyItemRequest {
 export interface UserResponse {
   id: string
   telegram_id: number | null
+  email: string | null
   role: UserRole
   first_name: string | null
   last_name: string | null
@@ -2164,11 +2263,11 @@ export interface UserResponse {
   created_at: string
   last_login_at: string | null
   master_application?: MasterApplicationInfo | null
+  has_password: boolean
   onboarding_completed: boolean
   master_onboarding_completed: boolean
   phone: string | null
   bio: string | null
-  email: string | null
   birth_date: string | null
   goals: string[]
   goals_custom: string | null
@@ -2192,7 +2291,6 @@ export interface UserUpdate {
   master_onboarding_completed?: boolean | null
   phone?: string | null
   bio?: string | null
-  email?: string | null
   birth_date?: string | null
   goals?: string[] | null
   goals_custom?: string | null

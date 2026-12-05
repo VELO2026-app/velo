@@ -46,6 +46,7 @@ import UserProfileView from '@/views/user/UserProfileView.vue'
 import * as bookingsApi from '@/api/bookings'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
+import { applyInstanceConfig } from '@/platform/instance'
 import type { UserResponse, UserStatsResponse } from '@/api/types'
 
 vi.mock('@/api/bookings')
@@ -86,6 +87,7 @@ function user(overrides: Partial<UserResponse> = {}): UserResponse {
     phone: null,
     bio: null,
     email: null,
+    has_password: false,
     role_switch: null,
     birth_date: null,
     goals: [],
@@ -353,6 +355,7 @@ describe('UserProfileView', () => {
   describe('menu navigation', () => {
     const CASES: Array<[string, string]> = [
       ['Редактировать профиль', 'user-edit-profile'],
+      ['Вход и безопасность', 'user-security'],
       ['Сообщения', 'user-messages'],
       ['Уведомления', 'user-notifications'],
       ['Язык и часовой пояс', 'user-timezone'],
@@ -370,6 +373,31 @@ describe('UserProfileView', () => {
         expect(push).toHaveBeenCalledWith({ name: routeName })
       })
     }
+
+    it('FE-281: with the login_email option off there is no sign-in and security row', async () => {
+      applyInstanceConfig({ options: { login_email: 'false' } })
+      try {
+        mount()
+        await flush()
+        expect(menuRowByLabel('Вход и безопасность')).toBeUndefined()
+      } finally {
+        applyInstanceConfig({})
+      }
+    })
+
+    it('FE-327: no «my schools» row, with the schools option on (the dock tab owns the entry)', async () => {
+      applyInstanceConfig({ options: { schools: 'true' } })
+      try {
+        mount()
+        await flush()
+        expect(menuRowByLabel('Мои школы')).toBeUndefined()
+        // The rows around it are still there: the list was not emptied by accident.
+        expect(menuRowByLabel('Сообщения')).toBeDefined()
+        expect(menuRowByLabel('Уведомления')).toBeDefined()
+      } finally {
+        applyInstanceConfig({})
+      }
+    })
 
     it('"Мои бронирования" pushes { name: \'user-bookings\' } (inline handler, not a named fn)', async () => {
       mount()

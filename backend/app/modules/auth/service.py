@@ -16,8 +16,23 @@
 #
 # SESSION FORMAT IN REDIS:
 #   Key:   session:{token}
-#   Value: JSON {"user_id": "uuid", "telegram_id": 123, "created_at": "iso"}
+#   Value: JSON {"user_id": "uuid", "telegram_id": 123, "created_at": "iso",
+#                "method": "...", "client": "..." | null,
+#                "last_seen_at": "iso"}
 #   TTL:   30 days (configurable via SESSION_TTL_DAYS)
+#
+#   method / client / last_seen_at (BE-275) are what the person's list of
+#   sessions shows: how the session was opened (SESSION_METHODS), the
+#   User-Agent it was opened from (cut to CLIENT_MAX_CHARS), and when it was
+#   last used. A session opened before BE-275 has none of the three: Redis
+#   keeps it until its own TTL, nothing rewrites it, and the list shows
+#   method and client as null and last_seen_at as its creation until it is
+#   next used (touch_session writes last_seen_at then).
+#
+# SESSION ID (BE-275): the token is never shown back, not even to its own
+#   holder in a list -- a list entry is named by session_id(token), the
+#   first 32 hex digits of the token's sha256. Closing one session takes
+#   that id and finds the token among the person's own index.
 #
 # SESSION INDEX (W-06, FIX 2.3):
 #   Key:   user_sessions:{user_id}
@@ -44,6 +59,7 @@ from urllib.parse import parse_qs
 from uuid import UUID
 
 import structlog
+from redis.exceptions import RedisError
 from sqlalchemy import func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,6 +79,33 @@ _SESSION_PREFIX = "session:"
 
 # Reverse index prefix: ZSET of tokens per user (W-06, FIX 2.3).
 _USER_SESSIONS_PREFIX = "user_sessions:"
+
+# BE-275: how a session was opened -- the values of the session's "method".
+SESSION_METHOD_TELEGRAM_MINI_APP = "telegram_mini_app"
+SESSION_METHOD_TELEGRAM_BROWSER = "telegram_browser"
+# BE-271: a sign-in by address and password, and the session a sign-up by
+# email opens once the code proved the mailbox.
+SESSION_METHOD_PASSWORD = "password"
+SESSION_METHOD_REGISTRATION = "registration"
+SESSION_METHODS = frozenset(
+    {
+        SESSION_METHOD_TELEGRAM_MINI_APP,
+        SESSION_METHOD_TELEGRAM_BROWSER,
+        SESSION_METHOD_PASSWORD,
+        SESSION_METHOD_REGISTRATION,
+    }
+)
+
+# BE-275: the User-Agent a session keeps, cut to this many characters.
+CLIENT_MAX_CHARS = 200
+
+# BE-275: last_seen_at is rewritten at most once per this many seconds per
+# session -- every authenticated request reads the session, and a write per
+# request would be a Redis write per request for a field shown in a list.
+LAST_SEEN_STEP_SECONDS = 5 * 60
+
+# BE-275: the length of a session's public id (hex digits of sha256).
+_SESSION_ID_HEX = 32
 
 # HIGH-1: Maximum clock skew tolerance for auth_date (seconds).
 # Sourced from settings.auth_clock_skew_seconds -- no hardcoded magic number.
@@ -452,8 +495,8 @@ async def upsert_user_on_login(
     # exist before any addressing), and re-emitting the snapshot on
     # returning users self-heals any projection drift for the cost of
     # one outbox row per login. A returning login changes no snapshot
-    # field (the fresh credentials carry no email, `language` is not in
-    # set_), so the snapshot_version trigger leaves the version alone and
+    # field (the upsert does not touch the email column, `language` is
+    # not in set_), so the snapshot_version trigger leaves the version alone and
     # comms reads the re-emit as a replay. Same transaction (ID-2).
     await emit_user_upserted(session, user)
 
@@ -470,8 +513,29 @@ async def upsert_user_on_login(
 # ---------------------------------------------------------------------------
 
 
-async def create_session(user: User) -> str:
+def session_id(token: str) -> str:
+    """The public name of a session (module header, SESSION ID)."""
+    return hashlib.sha256(token.encode()).hexdigest()[:_SESSION_ID_HEX]
+
+
+def _client(user_agent: str | None) -> str | None:
+    """The User-Agent as the session keeps it: cut, blank -> None."""
+    if user_agent is None:
+        return None
+    value = user_agent.strip()[:CLIENT_MAX_CHARS]
+    return value or None
+
+
+async def create_session(
+    user: User, *, method: str, user_agent: str | None
+) -> str:
     """Create a new session in Redis and return the token.
+
+    BE-275: `method` is how the session is opened (SESSION_METHODS) and
+    `user_agent` the request's User-Agent -- both shown in the person's list
+    of sessions. Keyword-only and without defaults: a sign-in path that
+    forgot to say what it is fails at once instead of opening a session the
+    list cannot name.
 
     Token is a cryptographically random 64-char string.
     Also registers the token in the user's session index (W-06)
@@ -487,6 +551,8 @@ async def create_session(user: User) -> str:
     Without this, a crash between SET and ZADD could create an
     orphan session not tracked by the index.
     """
+    if method not in SESSION_METHODS:
+        raise ValueError(f"unknown session method {method!r}")
     token = secrets.token_urlsafe(48)
     redis = get_redis()
     ttl = _get_session_ttl()
@@ -498,6 +564,9 @@ async def create_session(user: User) -> str:
             "user_id": str(user.id),
             "telegram_id": user.telegram_id,
             "created_at": now.isoformat(),
+            "method": method,
+            "client": _client(user_agent),
+            "last_seen_at": now.isoformat(),
         }
     )
 
@@ -541,6 +610,125 @@ async def get_session(token: str) -> dict | None:
     if data is None:
         return None
     return json.loads(data)
+
+
+async def touch_session(token: str, data: dict) -> None:
+    """Move the session's last_seen_at to now, at most once per
+    LAST_SEEN_STEP_SECONDS (BE-275). `data` is what get_session returned.
+
+    SET XX KEEPTTL: XX writes only over a key that still exists. Without
+    it, a session closed between the read and this write (logout, close
+    another, a password change) would be written back -- and KEEPTTL on a
+    key that is not there sets none, so it would come back for good.
+
+    A Redis failure here is logged and swallowed: the request was already
+    authenticated by the read, and last_seen_at is what a list shows, not
+    what lets anyone in. Failing the request for it would turn a cosmetic
+    write into an outage of every authenticated endpoint.
+    """
+    now = datetime.now(UTC)
+    seen = data.get("last_seen_at") or data.get("created_at")
+    try:
+        if seen is not None and (
+            now - datetime.fromisoformat(seen)
+        ).total_seconds() < LAST_SEEN_STEP_SECONDS:
+            return
+    except (TypeError, ValueError):
+        pass  # an unreadable stamp is rewritten below
+    try:
+        await get_redis().set(
+            f"{_SESSION_PREFIX}{token}",
+            json.dumps({**data, "last_seen_at": now.isoformat()}),
+            xx=True,
+            keepttl=True,
+        )
+    except RedisError:
+        logger.warning("session_touch_failed")
+
+
+async def list_sessions(user_id: UUID) -> list[tuple[str, dict]]:
+    """The person's live sessions as (token, data), newest use first.
+
+    Read off the index (user_sessions:{user_id}); a token whose session
+    key is gone (expired by TTL, the index not yet collected) is skipped.
+    """
+    redis = get_redis()
+    tokens = await redis.zrange(f"{_USER_SESSIONS_PREFIX}{user_id}", 0, -1)
+    if not tokens:
+        return []
+    raw = await redis.mget([f"{_SESSION_PREFIX}{t}" for t in tokens])
+    out: list[tuple[str, dict]] = []
+    for token, value in zip(tokens, raw, strict=True):
+        if value is None:
+            continue
+        out.append((token, json.loads(value)))
+    out.sort(
+        key=lambda item: item[1].get("last_seen_at") or item[1]["created_at"],
+        reverse=True,
+    )
+    return out
+
+
+async def delete_session_by_id(user_id: UUID, public_id: str) -> bool:
+    """Close the person's session named `public_id` (session_id).
+
+    Looked up among the person's OWN index only, so an id of somebody
+    else's session finds nothing -- the same answer as an id that never
+    existed. Returns whether a session was closed.
+    """
+    redis = get_redis()
+    tokens = await redis.zrange(f"{_USER_SESSIONS_PREFIX}{user_id}", 0, -1)
+    for token in tokens:
+        if session_id(token) == public_id:
+            existed = await redis.exists(f"{_SESSION_PREFIX}{token}")
+            await delete_session(token, user_id=user_id)
+            return bool(existed)
+    return False
+
+
+async def delete_sessions_except(user_id: UUID, keep_token: str | None) -> int:
+    """Close every session of the person except `keep_token` (BE-275).
+
+    keep_token=None closes all of them (a password reset: there is no
+    current session to keep). The index is read and the sessions deleted in
+    one Lua script, for the reason delete_all_sessions gives (QW-1): a
+    session created between a read and a delete outside the script would be
+    lost from the index. The kept token stays in the index.
+
+    Returns:
+        The number of sessions closed.
+    """
+    redis = get_redis()
+    lua_script = """
+local index_key = KEYS[1]
+local session_prefix = ARGV[1]
+local keep = ARGV[2]
+local tokens = redis.call('ZRANGE', index_key, 0, -1)
+local closed = 0
+for _, token in ipairs(tokens) do
+    if token ~= keep then
+        redis.call('DEL', session_prefix .. token)
+        redis.call('ZREM', index_key, token)
+        closed = closed + 1
+    end
+end
+return closed
+"""
+    count = await redis.eval(
+        lua_script,
+        1,
+        f"{_USER_SESSIONS_PREFIX}{user_id}",
+        _SESSION_PREFIX,
+        keep_token or "",
+    )
+    if count:
+        logger.info(
+            "sessions_closed_except_current",
+            user_id=str(user_id),
+            count=count,
+            kept=keep_token is not None,
+        )
+    return int(count)
 
 
 async def delete_session(token: str, user_id: UUID | None = None) -> None:

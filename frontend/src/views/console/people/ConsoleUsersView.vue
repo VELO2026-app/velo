@@ -51,7 +51,7 @@
           <PersonCell
             :name="nameOf(row.user)"
             :url="row.user.avatar_url"
-            :sub="telegramLine(row.user.telegram_id)"
+            :sub="accountLines(row.user.telegram_id, row.user.email)"
           />
         </template>
         <template #cell-role="{ row }">
@@ -109,6 +109,7 @@ import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
 import {
   DASH,
+  accountLines,
   formatDay,
   roleTone,
   tabOptions as tabOptionsOf,
@@ -191,10 +192,6 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 function nameOf(u: UserResponse): string {
   const name = [u.first_name, u.last_name].filter(Boolean).join(' ').trim()
   return name || t('adminScreens.adminUsers.noName')
-}
-
-function telegramLine(id: number | null): string | undefined {
-  return id === null ? undefined : t('console.telegramId', { id })
 }
 
 function roleLabel(role: string): string {

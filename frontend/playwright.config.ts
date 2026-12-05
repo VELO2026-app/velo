@@ -28,6 +28,8 @@
 //           three sizes (e2e/support/console-sizes.ts), judged by the layout
 //           detector with the web window's rules (FE-275, docs/agents/e2e.md).
 //   sweep-webkit -- the same on WebKit (Telegram on iOS); nightly, or on demand.
+//   smoke-webkit -- e2e/zoom-lock.spec.ts alone on WebKit with an iPhone profile
+//           (FE-343); on demand, no backend (the smoke build, API mocked).
 //
 // Every test of every project runs under the crash detector (e2e/support/test.ts).
 // No retries anywhere: a retry would turn a flaky scenario green, and a crash
@@ -82,6 +84,15 @@ export default defineConfig({
       use: { baseURL: PREVIEW_URL },
     },
     {
+      // FE-343: the zoom lock on WebKit with an iPhone profile -- the engine
+      // that ignores `user-scalable=no`. On demand (CI installs Chromium
+      // only; its `smoke` run covers the same spec on a Pixel):
+      //   pnpm exec playwright test --project=smoke-webkit
+      name: 'smoke-webkit',
+      testMatch: 'zoom-lock.spec.ts',
+      use: { ...devices['iPhone 15'], baseURL: PREVIEW_URL },
+    },
+    {
       name: 'sweep-setup',
       testMatch: 'stack/stack.setup.ts',
     },
@@ -120,7 +131,8 @@ export default defineConfig({
       // FE-162: the key screens from recorded API answers, no backend. Run
       // twice by e2e/visual/run.sh (base build, head build).
       name: 'visual',
-      testMatch: 'visual/visual.spec.ts',
+      // visual.spec.ts shoots the screens; work-area.spec.ts measures the Goodo content area.
+      testMatch: ['visual/visual.spec.ts', 'visual/work-area.spec.ts'],
     },
     {
       // FE-162: re-record the HARs against a running seeded stack.

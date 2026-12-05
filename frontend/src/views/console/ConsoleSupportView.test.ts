@@ -491,6 +491,27 @@ describe('ConsoleSupportView: moving a ticket on', () => {
     expect(byId('ticket-taker')?.textContent).toBe('Взял: Olga')
   })
 
+  it('names an admin without a name by the confirmed address, then by the role word (FE-284)', async () => {
+    getUsersList.mockResolvedValue({
+      items: [
+        { id: 'admin_me', first_name: 'Me' },
+        { id: 'mail', first_name: null, last_name: null, email: 'admin@example.com' },
+        { id: 'nobody', first_name: null, last_name: null, email: null },
+      ],
+      total: 3,
+      limit: 100,
+      offset: 0,
+    })
+    await mount('/admin/support?tab=mine&ticket=t_mine_0002')
+
+    await click(button('Назначить'))
+
+    const offered = Array.from(document.body.querySelectorAll('.v-menu-row')).map((r) =>
+      r.textContent?.trim(),
+    )
+    expect(offered).toEqual(['admin@example.com', 'Администратор'])
+  })
+
   it('offers every admin for a hand-over, past one page of them (FE-260)', async () => {
     const admins = Array.from({ length: 130 }, (_, i) => ({
       id: `a_${i}`,

@@ -12,6 +12,17 @@
 //      field must not look weaker than an idle one);
 //   3. every rule that draws a field's rim reads the rim token, and every focus
 //      rule reads the ring tokens, each rule checked on its own.
+//
+// FE-344 / FE-332: a skin may clear the rim of the fields that sit on the page (the
+// rim token set to `transparent`: the white plate's fill tells the field from the page,
+// the ring shows on focus). A field on a white card, modal or sheet has no other edge
+// there, so those surfaces hand their fields the card rim (--velo-border-input-on-card)
+// under the rest token's name:
+//
+//   4. the card rim clears 3:1 against the plate, and is the rest rim by default (a skin
+//      that clears nothing draws the rim it always drew);
+//   5. each white surface of the kit and of the console hands it over, and the screens'
+//      own fields read the rest token, so one skin token clears them all together.
 // =============================================================================
 
 import { describe, expect, it } from 'vitest'
@@ -28,6 +39,9 @@ const kit = (name: string): string =>
     'utf8',
   )
 
+/** A source file of the app, by path from frontend/src. */
+const screen = (path: string): string => readFileSync(resolve(process.cwd(), 'src', path), 'utf8')
+
 // -- CSS reading helpers --------------------------------------------------------
 
 /** Drop /*…*\/ CSS comments so a value cited in prose cannot satisfy a check. */
@@ -41,10 +55,13 @@ function tokenValue(name: string): string {
   return match?.[1]?.trim() ?? ''
 }
 
-/** Body of the rule that STARTS with `selector` ("" when there is none). */
+/** Body of the rule that STARTS with `selector` ("" when there is none): the first rule of a
+ *  style block counts too, so the opening `<style>` tag is a start like a closing brace. */
 function cssRule(src: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const match = stripCssComments(src).match(new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))
+  const match = stripCssComments(src).match(
+    new RegExp(`(?:^|\\}|<style[^>]*>)\\s*${escaped}\\s*\\{([^}]*)\\}`),
+  )
   return match?.[1] ?? ''
 }
 
@@ -91,6 +108,7 @@ function contrast(a: Rgb, b: Rgb): number {
 
 const plate = color(tokenValue('--velo-bg-card-solid'))
 const rim = color(tokenValue('--velo-border-input-rest'))
+const cardRim = color(tokenValue('--velo-border-input-on-card'))
 const ring = color(tokenValue('--velo-border-input-ring'))
 
 describe('field rim and focus ring on the core palette (FE-249)', () => {
@@ -130,5 +148,37 @@ describe('the rules of the field components read the tokens (FE-249)', () => {
     expect(tokenValue('--velo-shadow-field-focus')).toBe(
       'inset 0 0 0 var(--velo-border-width) var(--velo-border-input-ring)',
     )
+  })
+})
+
+describe('the rim of a field on a white surface (FE-344)', () => {
+  it('the card rim clears 3:1 against the white plate', () => {
+    expect(contrast(cardRim, plate)).toBeGreaterThanOrEqual(3)
+  })
+
+  it('the rest rim is the card rim until a skin sets its own', () => {
+    expect(tokenValue('--velo-border-input-rest')).toBe('var(--velo-border-input-on-card)')
+    expect(rim).toEqual(cardRim)
+  })
+
+  it.each([
+    ['VCard', kit('VCard'), '.v-card'],
+    ['VModal', kit('VModal'), '.v-modal__container'],
+    ['VBottomSheet', kit('VBottomSheet'), '.v-sheet__panel'],
+    ['ConsoleCard', screen('components/console/ConsoleCard.vue'), '.console-card'],
+  ])('%s hands its fields the card rim under the rest token', (_name, source, selector) => {
+    expect(cssRule(source, selector)).toMatch(
+      /--velo-border-input-rest:\s*var\(--velo-border-input-on-card\)/,
+    )
+  })
+
+  it.each([
+    ['components/shared/PracticeSchedulePicker.vue', '.practice-schedule-picker__trigger'],
+    ['components/shared/VoiceCommentField.vue', '.voice-comment :deep(.v-textarea__row)'],
+    ['views/user/ExternalActivityCreateView.vue', '.ea__picker'],
+    ['views/master/MasterNewPromocodeView.vue', '.new-promo__picker'],
+    ['views/master/MasterNotificationsView.vue', '.mn-sched__field'],
+  ])('%s: the field rule %s draws its rim at rest with the rim token', (path, selector) => {
+    expect(cssRule(screen(path), selector)).toMatch(/border:[^;]*var\(--velo-border-input-rest\)/)
   })
 })

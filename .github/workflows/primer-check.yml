@@ -47,19 +47,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # The machine for velo-test: release v0.1.8 (Primer's letter 23.11:
-      # every reset of the seeds is a command of primer.yaml), pinned by its
-      # README's recipe -- the tag, the sha256 of its wheel and of
-      # requirements.lock at the tag.
-      PRIDEM_TAG: v0.1.8
-      PRIDEM_WHEEL_SHA256: "53724dd71efcf21f67368d2a4029ee7afe3115ab25252757c19f04436a35e24d"
-      PRIDEM_LOCK_SHA256: "8c3a137cab01cdff7044b3caa1af3ad0d82b45e7df2917993a2d4338f243b85e"
+      # The machine velo-dev runs: release v0.1.13 (tag at 7429a3f9), pinned
+      # by its README's recipe -- the tag, the sha256 of its wheel and of
+      # requirements.lock at the tag. v0.1.12 and v0.1.13 added refusals an
+      # older pin does not know: test.services against compose, every name
+      # and port primer.yaml gives compose, nginx:route-target-unknown -- a
+      # pin behind the box lets CI pass a commit the box refuses.
+      # RULE: this pin is raised by a delivery on every machine release that
+      # velo-dev gets (velo-dev updates by its Panel's button, not by this
+      # file), so a green CI keeps meaning "the box takes this commit".
+      PRIDEM_TAG: v0.1.13
+      PRIDEM_WHEEL_SHA256: "3205db5a365c075a9e6d31d1b8ed21912d368f1620dd29e2ed285284401fc760"
+      PRIDEM_LOCK_SHA256: "a58fcf190835bda62bd2bd8c2bf875a824137de2bb105c8bfefbe8bea024d7b8"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: velo
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
