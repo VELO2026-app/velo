@@ -116,6 +116,22 @@ export const TEXTAREA_VOICE_INPUT = voiceInputAvailable(isOptionEnabled('llm'))
 export const DIARY_DREAMS_SWITCH: boolean = false
 
 // ---------------------------------------------------------------------------
+// Support: files attached to a ticket (FE-350) -- kill-switch
+// Used by: MasterSupportView (the attach block, i18n:masterScreens.masterSupport.attachFile)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether files picked in the support form reach support (FE-350). FALSE (owner,
+ * 2026-12-04): nothing sends them yet, and a master who picked a screenshot believed
+ * support had it. So the form draws no attach block at all: no title, no button
+ * (i18n:masterScreens.masterSupport.addFile), no file input; a ticket is sent as
+ * before. TRUE brings the block back, code and tests as they were. Turn it on only
+ * together with the send itself (backend BE-288, frontend FE-347): the flag alone
+ * restores a block that keeps the files on the device.
+ */
+export const SUPPORT_ATTACHMENTS_CONNECTED: boolean = false
+
+// ---------------------------------------------------------------------------
 // Master onboarding (WS-1, item 2)
 // Used by: MasterApplyView (set), master store $reset (clear), masterPendingGuard (read)
 // ---------------------------------------------------------------------------
