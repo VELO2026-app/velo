@@ -915,6 +915,9 @@ onMounted(load)
   min-width: 0;
   font-size: var(--velo-fs-16);
   color: var(--velo-text-primary);
+  /* A name with no break wraps inside the row instead of panning the screen
+     (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 /* ===== Review card (PAST) ===== */
@@ -926,6 +929,8 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--velo-gap-6);
+  /* A reviewer's name or comment with no break wraps inside the card (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .practice-detail__review-top {

@@ -80,6 +80,41 @@ async function openStudents(page: Page, width: number): Promise<void> {
   await page.goto('/master/students')
 }
 
+/** Practice `p1` of the signed-in master, with one participant and their check-in. */
+async function masterPractice(
+  page: Page,
+  width: number,
+  status: 'scheduled' | 'completed',
+  name: string,
+  comment?: string,
+): Promise<MockApi> {
+  const api = await signedIn(page, width, 'master')
+  api.on('GET', '/api/v1/practices/p1', makePractice({ id: 'p1', status }))
+  api.on('GET', '/api/v1/practices/p1/attendance', {
+    practice_id: 'p1',
+    total: 1,
+    attended: 1,
+    no_show: 0,
+    pending: 0,
+    items: [
+      {
+        booking_id: 'b1',
+        user_id: 's1',
+        status: 'attended',
+        joined_at: null,
+        left_at: null,
+        user_display_name: name,
+        user_avatar_url: null,
+        checkin: comment === undefined ? null : { mood: 3, comment },
+      },
+    ],
+  })
+  return api
+}
+
+/** A score distribution with one low answer. */
+const ZONES = { bad: 0, low: 1, neutral: 0, good: 0, fire: 0 }
+
 /** The scroll box of a screen in the app shell: what pans under the thumb. */
 const SCREEN = '.mobile-layout__main'
 
@@ -184,28 +219,40 @@ for (const width of [390, 430]) {
   test(`the attendance list with a long student name does not pan at ${width} px`, async ({
     page,
   }) => {
-    const api = await signedIn(page, width, 'master')
-    api.on('GET', '/api/v1/practices/p1', makePractice({ id: 'p1', status: 'completed' }))
-    api.on('GET', '/api/v1/practices/p1/attendance', {
-      practice_id: 'p1',
-      total: 1,
-      attended: 1,
-      no_show: 0,
-      pending: 0,
-      items: [
-        {
-          booking_id: 'b1',
-          user_id: 's1',
-          status: 'attended',
-          joined_at: null,
-          left_at: null,
-          user_display_name: WORD,
-          user_avatar_url: null,
-          checkin: null,
-        },
-      ],
-    })
+    await masterPractice(page, width, 'completed', WORD)
     await page.goto('/master/practices/p1/roster')
+    expect(await spill(page.locator(SCREEN))).toBe(0)
+  })
+
+  test(`the check-ins of a practice by a long student name do not pan at ${width} px`, async ({
+    page,
+  }) => {
+    await masterPractice(page, width, 'completed', WORD, WORD)
+    await page.goto('/master/practices/p1/attendance')
+    expect(await spill(page.locator(SCREEN))).toBe(0)
+  })
+
+  test(`a practice's booked list with a long student name does not pan at ${width} px`, async ({
+    page,
+  }) => {
+    await masterPractice(page, width, 'scheduled', WORD)
+    await page.goto('/master/practices/p1/detail')
+    expect(await spill(page.locator(SCREEN))).toBe(0)
+  })
+
+  test(`a past practice's review by a long student name does not pan at ${width} px`, async ({
+    page,
+  }) => {
+    const api = await masterPractice(page, width, 'completed', 'Anna Petrova')
+    api.on('GET', '/api/v1/practices/p1/insights', {
+      practice_id: 'p1',
+      participants: 1,
+      checkins: ZONES,
+      feedbacks: ZONES,
+      comments_count: 1,
+    })
+    api.on('GET', '/api/v1/practices/p1/reviews', paged([REVIEW]))
+    await page.goto('/master/practices/p1/detail')
     expect(await spill(page.locator(SCREEN))).toBe(0)
   })
 
@@ -213,7 +260,6 @@ for (const width of [390, 430]) {
     page,
   }) => {
     const api = await signedIn(page, width, 'master')
-    const zones = { bad: 0, low: 1, neutral: 0, good: 0, fire: 0 }
     api.on('GET', '/api/v1/masters/me/analytics', {
       practices_count: 1,
       practices_delta_pct: null,
@@ -227,8 +273,8 @@ for (const width of [390, 430]) {
       checkin_rate_delta_pp: null,
       feedback_rate_pct: 100,
       feedback_rate_delta_pp: null,
-      checkins: zones,
-      feedbacks: zones,
+      checkins: ZONES,
+      feedbacks: ZONES,
       conducted_practices: [],
     })
     api.on('GET', '/api/v1/masters/me/reviews', paged([REVIEW]))
@@ -240,7 +286,6 @@ for (const width of [390, 430]) {
     page,
   }) => {
     const api = await signedIn(page, width, 'master')
-    const zones = { bad: 0, low: 1, neutral: 0, good: 0, fire: 0 }
     api.on('GET', '/api/v1/practices/p1/analytics', {
       practice_id: 'p1',
       title: 'Breathwork',
@@ -248,8 +293,8 @@ for (const width of [390, 430]) {
       scheduled_at: '2026-11-01T10:00:00Z',
       timezone: 'UTC',
       attended: 1,
-      before: zones,
-      after: zones,
+      before: ZONES,
+      after: ZONES,
       pairs_total: 0,
       reviews_total: 1,
       viewer_role: 'leader',
