@@ -302,5 +302,7 @@ onMounted(load)
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
   letter-spacing: 0.02em;
+  /* A name with no break wraps inside the row instead of panning the screen (FE-352). */
+  overflow-wrap: anywhere;
 }
 </style>

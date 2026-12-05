@@ -316,6 +316,8 @@ function openMessage(id: string, name: string): void {
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
+  /* A name with no break wraps inside the row instead of panning the screen (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .students__partial {

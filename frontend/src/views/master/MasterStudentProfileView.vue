@@ -639,6 +639,10 @@ async function onUnblockConfirm(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
+  /* A name with no break wraps inside the hero instead of panning the screen (FE-352).
+     `anywhere`, not `break-word`: this is a centred flex item, sized by its
+     content, and only `anywhere` lets the longest word count as breakable. */
+  overflow-wrap: anywhere;
 }
 
 /* -- Group chips (P3, PROMPT №592) -- */
@@ -678,6 +682,8 @@ async function onUnblockConfirm(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-16);
   color: var(--velo-text-primary);
+  /* The student's own text: a link wraps inside the card (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .profile__ci-date {
@@ -735,6 +741,8 @@ async function onUnblockConfirm(): Promise<void> {
   font-size: var(--velo-fs-14);
   color: var(--velo-text-secondary);
   margin-top: var(--velo-gap-3);
+  /* The student's own text: a link wraps inside the card (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .profile__cta {

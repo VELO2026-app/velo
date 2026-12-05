@@ -84,6 +84,8 @@ const emit = defineEmits<{
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  /* A name with no break wraps inside the card instead of panning the screen (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .attention-card__meta {
