@@ -14,45 +14,14 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
 import { mockSignedIn, seedSession } from './support/fixtures'
+import {
+  KEYBOARD_RESIZE_OBSERVER_LOOP,
+  scriptVisualViewport,
+  setVisualViewport,
+} from './support/scripted-viewport'
 
 /** The keyboard's height in screen px (a Telegram iPhone keyboard is about 300). */
 const KEYBOARD = 300
-
-type ScriptedViewport = Partial<Record<'height' | 'scale' | 'offsetTop', number>>
-
-/** Replace `window.visualViewport` with a scriptable one, before the app reads it. */
-async function scriptVisualViewport(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const real = window.visualViewport
-    if (!real) throw new Error('this browser has no visualViewport')
-    const fake = new EventTarget()
-    const own: ScriptedViewport = {}
-    for (const key of ['width', 'height', 'scale', 'offsetTop', 'offsetLeft'] as const) {
-      Object.defineProperty(fake, key, {
-        get: () => (own as Record<string, number | undefined>)[key] ?? real[key],
-      })
-    }
-    Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true })
-    ;(window as unknown as Record<string, unknown>).__scriptVisualViewport = (
-      next: ScriptedViewport,
-    ) => {
-      Object.assign(own, next)
-      fake.dispatchEvent(new Event('resize'))
-      fake.dispatchEvent(new Event('scroll'))
-    }
-  })
-}
-
-/** Set what the scripted visual viewport reports and fire its resize and scroll events. */
-async function setVisualViewport(page: Page, next: ScriptedViewport): Promise<void> {
-  await page.evaluate(
-    (values) =>
-      (
-        window as unknown as { __scriptVisualViewport: (n: ScriptedViewport) => void }
-      ).__scriptVisualViewport(values),
-    next,
-  )
-}
 
 /** What the visual viewport reports with the keyboard open at `scale`, panned by `pan` (0..1 of its range). */
 async function openKeyboard(page: Page, scale: number, pan: number): Promise<void> {
@@ -73,6 +42,8 @@ async function composerOverhang(page: Page): Promise<{ below: number; above: num
 }
 
 test.describe('the diary composer with the keyboard open (FE-339)', () => {
+  test.beforeEach(({ crashes }) => crashes.allow(KEYBOARD_RESIZE_OBSERVER_LOOP))
+
   // The mobile build drops the keyboard state on a route change (K3f): open the diary directly.
   for (const [scale, label] of [
     [1, 'at scale 1'],

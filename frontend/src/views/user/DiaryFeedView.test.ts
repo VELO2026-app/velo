@@ -91,7 +91,7 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createApp, nextTick, reactive, type App } from 'vue'
+import { createApp, nextTick, reactive, ref, type App, type Ref } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
@@ -139,6 +139,14 @@ const toastError = vi.fn()
 const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: vi.fn(), info: toastInfo }),
+}))
+
+// FE-351: the keyboard signal is a plain writable ref here. The real one is
+// useViewportGeometry's module singleton, fed by visualViewport events that happy-dom
+// does not have; the rule under test is only "the composer offset follows this ref".
+const keyboardOpenRef: Ref<boolean> = ref(false)
+vi.mock('@/composables/useKeyboardOpen', () => ({
+  useKeyboardOpen: () => ({ keyboardOpen: keyboardOpenRef }),
 }))
 
 // Mocked wholesale behind a getter (velo-idiom §5): the REAL auth store imports
@@ -196,13 +204,19 @@ class CapturingIO implements StubObserver {
   }
 }
 
+/** `value`, or a thrown error naming `what`: a missing element fails here, not as a TypeError further on. */
+function present<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`${what} is missing`)
+  return value
+}
+
 /** The observer the LIVE app owns. Throws rather than let a test no-op quietly. */
 function liveObserver(): StubObserver {
   const live = observers.filter((o) => !o.disconnected)
   if (live.length !== 1) {
     throw new Error(`expected exactly 1 live IntersectionObserver, found ${live.length}`)
   }
-  return live[0]!
+  return present(live[0], 'the live IntersectionObserver')
 }
 
 /** Drive the top sentinel into view -- the only way page-N is ever requested. */
@@ -325,6 +339,7 @@ beforeEach(() => {
   observers = []
   localStorage.clear()
   authState.user = { timezone: 'UTC' }
+  keyboardOpenRef.value = false
   for (const k of Object.keys(routeQuery)) delete (routeQuery as Record<string, unknown>)[k]
   pinia = createPinia()
   setActivePinia(pinia)
@@ -665,11 +680,10 @@ describe('DiaryFeedView', () => {
       host?.querySelector<HTMLButtonElement>('button[aria-label="Фильтр"]')?.click()
       await flush()
 
-      const modal = liveModal()
-      expect(modal).not.toBeNull()
-      buttonIn(modal!, 'Сонник')?.click()
+      const modal = present(liveModal(), 'the filter modal')
+      buttonIn(modal, 'Сонник')?.click()
       await flush()
-      buttonIn(modal!, 'Применить')?.click()
+      buttonIn(modal, 'Применить')?.click()
       await flush()
 
       // The chip must reach the API as a real category param -- this is the whole
@@ -720,18 +734,16 @@ describe('DiaryFeedView', () => {
       // Inline bar (owner 2026-09-07): no modal any more -- the field unfolds
       // in the header row's slot. NO scrim/dim (owner 2026-09-09): the
       // screen behind stays fully visible and crisp.
-      const bar = host?.querySelector('.diary-feed__search--up')
-      expect(bar).not.toBeNull()
+      const bar = present(host?.querySelector('.diary-feed__search--up'), 'the search bar')
       expect(host?.querySelector('.diary-feed__search-scrim')).toBeNull()
-      const input = bar!.querySelector('input')
-      expect(input).not.toBeNull()
-      input!.value = 'сон'
-      input!.dispatchEvent(new Event('input'))
+      const input = present(bar.querySelector('input'), 'the search input')
+      input.value = 'сон'
+      input.dispatchEvent(new Event('input'))
       await flush()
       // Enter: remember the query, drop the keyboard -- and FLUSH the
       // pending live pass (a query typed and committed inside the debounce
       // window must not depend on the timer).
-      input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
       await flush()
 
       expect(vi.mocked(diaryApi.listDiaryFeed).mock.calls.at(-1)?.[0]).toMatchObject({
@@ -765,12 +777,15 @@ describe('DiaryFeedView', () => {
       // test): setSystemTime is released and re-pinned inside the config.
       vi.useRealTimers()
       vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-      const input = host?.querySelector<HTMLInputElement>('.diary-search__input')
-      expect(input?.value).toBe('сон')
+      const input = present(
+        host?.querySelector<HTMLInputElement>('.diary-search__input'),
+        'the search input',
+      )
+      expect(input.value).toBe('сон')
 
       // Backspace the query away...
-      input!.value = ''
-      input!.dispatchEvent(new Event('input'))
+      input.value = ''
+      input.dispatchEvent(new Event('input'))
       await vi.advanceTimersByTimeAsync(300)
       await flush()
 
@@ -849,9 +864,12 @@ describe('DiaryFeedView', () => {
       // fixtures are literal against keeps holding.
       vi.useRealTimers()
       vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-      const input = host?.querySelector<HTMLInputElement>('.diary-search__input')
-      input!.value = 'сон'
-      input!.dispatchEvent(new Event('input'))
+      const input = present(
+        host?.querySelector<HTMLInputElement>('.diary-search__input'),
+        'the search input',
+      )
+      input.value = 'сон'
+      input.dispatchEvent(new Event('input'))
       await vi.advanceTimersByTimeAsync(300)
       await flush()
 
@@ -939,9 +957,8 @@ describe('DiaryFeedView', () => {
       useDiaryStore().runFeedSearch('запись')
       await flush()
 
-      const row = host?.querySelector<HTMLElement>('.dsr-row')
-      expect(row).not.toBeNull()
-      row!.click()
+      const row = present(host?.querySelector<HTMLElement>('.dsr-row'), 'a search result row')
+      row.click()
       await flush()
 
       // Two window GETs bounded by the target's occurred_at (inclusive on
@@ -1247,7 +1264,7 @@ describe('DiaryFeedView', () => {
       mount()
       await flush()
 
-      buttonIn(host!, 'Отменить')?.click()
+      buttonIn(present(host, 'the mounted screen'), 'Отменить')?.click()
       await flush()
 
       expect(diaryApi.restoreDiaryEntry).toHaveBeenCalledWith('entry_7')
@@ -1265,7 +1282,7 @@ describe('DiaryFeedView', () => {
       })
       vi.mocked(diaryApi.listDiaryFeed).mockResolvedValue(page([RESTORED, NOTE]))
 
-      buttonIn(host!, 'Отменить')?.click()
+      buttonIn(present(host, 'the mounted screen'), 'Отменить')?.click()
       await flush()
 
       expect(unfilteredReads()).toBe(2)
@@ -1286,7 +1303,7 @@ describe('DiaryFeedView', () => {
       mount()
       await flush()
 
-      buttonIn(host!, 'Отменить')?.click()
+      buttonIn(present(host, 'the mounted screen'), 'Отменить')?.click()
       await flush()
 
       expect(toastError).toHaveBeenCalledWith(
@@ -1304,10 +1321,12 @@ describe('DiaryFeedView', () => {
       mount()
       await flush()
 
-      const undo = buttonIn(host!, 'Отменить')
-      expect(undo).toBeDefined()
-      undo!.click()
-      undo!.click()
+      const undo = present(
+        buttonIn(present(host, 'the mounted screen'), 'Отменить'),
+        'the undo button',
+      )
+      undo.click()
+      undo.click()
       await flush()
 
       expect(diaryApi.restoreDiaryEntry).toHaveBeenCalledTimes(1)
@@ -1355,6 +1374,74 @@ describe('DiaryFeedView', () => {
 
       expect(host?.querySelector('textarea')).toBeNull()
       expect(replace).toHaveBeenCalledWith({ query: {} })
+    })
+  })
+
+  // FE-351: the composer drops ~20px (class `diary-feed--keyboard`, CSS in the view)
+  // only while the on-screen keyboard is up. The class is the whole rule here; what
+  // the pixels do in a real browser is e2e/diary-composer-keyboard.spec.ts.
+  describe('composer offset follows the keyboard, not the focus (FE-351)', () => {
+    const KEYBOARD_CLASS = 'diary-feed--keyboard'
+
+    function screenRoot(): HTMLElement {
+      const el = host?.querySelector<HTMLElement>('.diary-feed')
+      if (!el) throw new Error('.diary-feed did not render')
+      return el
+    }
+
+    function field(): HTMLTextAreaElement {
+      const el = host?.querySelector('textarea')
+      if (!el) throw new Error('the composer textarea did not render')
+      return el
+    }
+
+    it('at rest: no keyboard class', async () => {
+      mount()
+      await flush()
+
+      expect(screenRoot().classList.contains(KEYBOARD_CLASS)).toBe(false)
+    })
+
+    it('focus without a keyboard (desktop, hardware keyboard) leaves the composer where it was', async () => {
+      mount()
+      await flush()
+
+      field().dispatchEvent(new Event('focus'))
+      await flush()
+
+      // Focus took: the pill is in its writing look...
+      expect(host?.querySelector('.composer')?.classList.contains('composer--composing')).toBe(true)
+      // ...and the offset did not move.
+      expect(screenRoot().classList.contains(KEYBOARD_CLASS)).toBe(false)
+    })
+
+    it('the keyboard opening drops the composer, with or without focus', async () => {
+      mount()
+      await flush()
+
+      keyboardOpenRef.value = true
+      await nextTick()
+      expect(screenRoot().classList.contains(KEYBOARD_CLASS)).toBe(true)
+
+      field().dispatchEvent(new Event('focus'))
+      await flush()
+      expect(screenRoot().classList.contains(KEYBOARD_CLASS)).toBe(true)
+    })
+
+    it('the keyboard closing under a still-focused field brings the composer back up', async () => {
+      mount()
+      await flush()
+      field().dispatchEvent(new Event('focus'))
+      keyboardOpenRef.value = true
+      await flush()
+      expect(screenRoot().classList.contains(KEYBOARD_CLASS)).toBe(true)
+
+      keyboardOpenRef.value = false
+      await nextTick()
+
+      // The field kept focus (swipe-down dismiss, no blur): the offset follows the keyboard.
+      expect(host?.querySelector('.composer')?.classList.contains('composer--composing')).toBe(true)
+      expect(screenRoot().classList.contains(KEYBOARD_CLASS)).toBe(false)
     })
   })
 })
