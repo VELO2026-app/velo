@@ -31,7 +31,7 @@ import type {
   PaginatedWithdrawalsResponse,
   WithdrawalResponse,
   PaginatedStudentsResponse,
-  StudentDetail,
+  StudentDetailResponse,
   IncomeResponse,
   PaginatedTransactionsResponse,
   MasterStatsResponse,
@@ -204,8 +204,8 @@ export function getStudents(
  * student can be added to one of the master's groups (`can_add_to_group`, BE-185).
  * Note: the response carries no name/avatar — the calling list passes those.
  */
-export function getStudent(id: string): Promise<StudentDetail> {
-  return api.get<StudentDetail>(path`/api/v1/masters/me/students/${id}`)
+export function getStudent(id: string): Promise<StudentDetailResponse> {
+  return api.get<StudentDetailResponse>(path`/api/v1/masters/me/students/${id}`)
 }
 
 // =============================================================================
