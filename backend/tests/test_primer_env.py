@@ -496,21 +496,34 @@ def test_the_texts_slot_gives_comms_its_templates() -> None:
 # -- BE-218: the skin's slot ----------------------------------------------------
 
 
-def test_the_skin_slot_is_the_generation_the_frontend_reads() -> None:
-    """The frontend reads one generation of the skin package
-    (skin-package.mjs, SKIN_CONTRACT_MAJOR); the slot of primer.yaml is that
-    generation, else the machine gives a package the build refuses (FE-150).
-    As the texts slot (BE-207). And the slot is optional (contract 3 rule 71,
-    machine v0.1.0): a passport with no skin builds the golden VELO -- the
-    test held only the contract while the machine knew no `optional`."""
+def test_the_skin_slot_is_what_the_frontend_builds() -> None:
+    """The frontend builds one generation of the skin package
+    (skin-package.mjs, SKIN_CONTRACT_MAJOR) up to its own minor
+    (SKIN_CONTRACT); the slot of primer.yaml is exactly that, else the
+    machine gives a package the build refuses. BE-286: the test held the
+    generation alone (`>=2,<3`), and goodo-brand 2.6 passed the machine
+    and fell in the build of a frontend that read 2.4 -- the upper bound is
+    the frontend's minor now, so the frontend's line raising SKIN_CONTRACT
+    without primer.yaml is red here. As the texts slot (BE-207). And the
+    slot is optional (contract 3 rule 71, machine v0.1.0): a passport with no
+    skin builds the golden VELO."""
     skin = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["packages"]["skin"]
-    lib = FRONTEND / "scripts" / "lib" / "skin-package.mjs"
-    majors = re.findall(
-        r"^export const SKIN_CONTRACT_MAJOR = (\d+)$", lib.read_text(), re.M
-    )
-    assert len(majors) == 1, majors
-    major = int(majors[0])
-    assert skin["contract"] == f">={major},<{major + 1}", skin
+    lib = (FRONTEND / "scripts" / "lib" / "skin-package.mjs").read_text()
+    majors = re.findall(r"^export const SKIN_CONTRACT_MAJOR = (\d+)$", lib, re.M)
+    points = re.findall(r"^export const SKIN_CONTRACT = '(\d+)\.(\d+)'$", lib, re.M)
+    assert len(majors) == 1 and len(points) == 1, (majors, points)
+    major, (point_major, minor) = int(majors[0]), points[0]
+    assert int(point_major) == major, (major, points)
+    assert skin["contract"] == f">={major},<{major}.{int(minor) + 1}", skin
+    # What the range lets through, as the machine compares (a point X.Y):
+    # every minor of the generation up to the frontend's, nothing newer,
+    # nothing of another generation.
+    contract = skin["contract"]
+    assert _in_range(f"{major}.0", contract)
+    assert _in_range(f"{major}.{minor}", contract)
+    assert not _in_range(f"{major}.{int(minor) + 1}", contract)
+    assert not _in_range(f"{major - 1}.9", contract)
+    assert not _in_range(f"{major + 1}.0", contract)
     assert skin.get("optional") is True, skin
 
 
