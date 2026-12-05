@@ -21,7 +21,7 @@
     ref="screenEl"
     class="diary-feed"
     :class="{
-      'diary-feed--composing': composing,
+      'diary-feed--keyboard': keyboardOpen,
       'diary-feed--searching': searchMode,
       'diary-feed--alt': alt,
     }"
@@ -448,6 +448,7 @@ import { useDiaryFeed, useDiaryJump } from '@/composables/queries/diary'
 import { diaryWriteTarget } from '@/utils/diaryComposeTarget'
 import { DIARY_DREAMS_SWITCH } from '@/utils/constants'
 import { useLayoutMode } from '@/composables/useLayoutMode'
+import { useKeyboardOpen } from '@/composables/useKeyboardOpen'
 import type { DiaryFeedItem, DiaryFeedCategory } from '@/api/types'
 
 const router = useRouter()
@@ -688,9 +689,15 @@ async function onSwitchMode(value: string): Promise<void> {
 }
 
 // Write-mode state (DiaryComposer emits on focus/blur of its field) -- drives
-// the tap-catcher and the composer's own compose-time styling. No longer
-// dims or fogs anything (ruling 6, PROMPT №668).
+// the outside-tap blur below. No longer dims or fogs anything (ruling 6,
+// PROMPT №668), and no longer moves the composer: FE-351, that follows the
+// keyboard, not the focus (`keyboardOpen`, bound to the root class).
 const composing = ref(false)
+
+// FE-351: the real on-screen keyboard (useViewportGeometry's shared signal). Focus
+// alone is no keyboard: on desktop (Telegram Desktop, a browser) and with a hardware
+// keyboard the field takes focus and nothing opens, so the composer must stay put.
+const { keyboardOpen } = useKeyboardOpen()
 
 // FE-70: the dashboard's add-entry action arrives with a one-shot intent
 // (?compose=note). One focus() call enters write mode (Composer.focusField:
@@ -1046,7 +1053,7 @@ function scrollToBottom(): void {
 // above never moved. The feed's bottom padding is therefore LIVE: it is the
 // measured distance from the screen's bottom edge to the pill's TOP (+8px
 // breathing), recomputed whenever the pill resizes (autogrow, draft prefill,
-// the composing offset) or the screen geometry shifts (keyboard). A reader
+// the keyboard offset) or the screen geometry shifts (keyboard). A reader
 // pinned to the bottom is re-pinned on growth, so the newest entry rides up
 // above the pill like an ordinary chat; an unpinned reader keeps their place
 // (the padding grows BELOW the content, nothing they see moves).
@@ -1664,12 +1671,17 @@ html.is-keyboard-closing .diary-feed {
   z-index: 20;
 }
 
-/* [owner pass] Keyboard state: while typing the pill drops ~20px closer to
-   the keyboard (36 -> 16 + safe-area) -- the rest clearance is screen-edge
-   padding, the composing one is a hair over the keys. Two stable states,
+/* [owner pass] Keyboard state: while the keyboard is up the pill drops ~20px
+   closer to it (36 -> 16 + safe-area) -- the rest clearance is screen-edge
+   padding, the keyboard one is a hair over the keys. Two stable states,
    NO transition on bottom (the static-glass rule: nothing animates while
-   content scrolls; the state flips once with the keyboard). */
-.diary-feed--composing .diary-feed__composer {
+   content scrolls; the state flips once with the keyboard).
+   [FE-351] Keyed to the keyboard (`--keyboard`, from `keyboardOpen`), NOT to
+   the field's focus: on desktop focus opens no keyboard and the pill used to
+   jump 20px down on every focus. The flip comes with the same publish that
+   shrinks the column (`html.is-keyboard-open .diary-feed`), so the drop and
+   the shrink land in one frame. */
+.diary-feed--keyboard .diary-feed__composer {
   bottom: calc(var(--space-4) + var(--velo-safe-bottom));
 }
 
