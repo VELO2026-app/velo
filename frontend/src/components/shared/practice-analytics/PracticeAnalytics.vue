@@ -393,6 +393,9 @@ const showPairsPager = computed(
   margin-left: auto;
   color: var(--velo-text-secondary);
   font-size: var(--velo-fs-16);
+  /* A long name takes the room left, never the date's: the inherited
+     `anywhere` would stack the date one letter a line (FE-352). */
+  flex-shrink: 0;
 }
 .practice-analytics__review h3 {
   font-weight: 400;

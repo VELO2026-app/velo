@@ -284,6 +284,9 @@ onMounted(load)
   min-width: 0;
   /* Center the single name line against the 46px avatar. */
   align-self: center;
+  /* A name or a comment with no break wraps inside the card instead of panning
+     the screen (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .checkins__name {

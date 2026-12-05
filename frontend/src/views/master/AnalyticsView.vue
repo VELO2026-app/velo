@@ -579,6 +579,8 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  /* A name or a link with no break wraps inside the card (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .analytics__attention-name {
