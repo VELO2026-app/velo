@@ -3,11 +3,13 @@
 # =============================================================================
 #
 # The sets of the seed (scripts/seed.py) live in the brands' packages: the
-# slot `seeds` of primer.yaml (apply: runtime, subpath: seeds) puts the
-# package of the instance's passport at /srv/seeds of the app. This module is
-# the check the machine runs before it switches to a package -- `validate` of
-# the slot, `python scripts/seed.py --validate <dir>`, in a one-off container
-# of the new app image with no network: a red check stops the rollout.
+# slot `seeds` of primer.yaml (apply: runtime) puts the package the
+# instance's passport names -- the seeds/ directory of the brand's
+# repository, by the passport's `subpath` -- at /srv/seeds of the app. This
+# module is the check the machine runs before it switches to a package --
+# `validate` of the slot, `python scripts/seed.py --validate <dir>`, in a
+# one-off container of the new app image with no network: a red check stops
+# the rollout.
 #
 # IT IMPORTS NOTHING OF THE APPLICATION: the check needs no database, no
 # settings, no environment, and seed.py hands `--validate` to it before its

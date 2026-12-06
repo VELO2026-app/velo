@@ -240,7 +240,9 @@ packages:
       # machine's rule 10 wants the env named on a dependency's mount.
       - { dependency: comms, from: comms, env: TEMPLATES_TEXTS_DIR }
   # The seed's sets (BE-232): the seeds/ directory of the brand's
-  # repository, its own version in the passport. Mounted into the app: a
+  # repository -- the passport names it, with its own version
+  # (packages.seeds: {repo, version, subpath: seeds}); the slot does not.
+  # Mounted into the app: a
   # seed runs as `docker compose run --rm app <run>` with the live app's
   # mounts. Checked before a rollout switches to it, in a one-off container
   # of the new app image with no network (scripts/seed_package.py: the
@@ -251,7 +253,6 @@ packages:
   seeds:
     contract: ">=1,<2"
     apply: runtime
-    subpath: seeds
     validate: python scripts/seed.py --validate <dir>
     mount:
       - { service: app, path: /srv/seeds }

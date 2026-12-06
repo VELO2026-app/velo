@@ -212,6 +212,10 @@ def test_the_machine_s_check_needs_nothing_of_the_application(package: Path) -> 
 
 
 def test_the_primer_slot_validates_with_this_command() -> None:
+    """The slot as the machine reads it: these four keys and no other. The
+    subdirectory of the brand's repository is the passport's (`subpath` of
+    packages.seeds there, pridem stacks/passport.py); in the slot the
+    machine refuses it (extra_forbidden) -- this test once held it there."""
     import yaml
 
     slot = yaml.safe_load((BACKEND.parent / "primer.yaml").read_text())["packages"][
@@ -222,7 +226,8 @@ def test_the_primer_slot_validates_with_this_command() -> None:
         seed_package.SEEDS_CONTRACT_MAJOR + 1
     )
     assert slot["mount"] == [{"service": "app", "path": "/srv/seeds"}]
-    assert (slot["apply"], slot["subpath"]) == ("runtime", "seeds")
+    assert slot["apply"] == "runtime"
+    assert sorted(slot) == ["apply", "contract", "mount", "validate"]
 
 
 # ===========================================================================
