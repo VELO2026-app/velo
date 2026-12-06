@@ -62,8 +62,24 @@ REQUIRED_FIELDS = {
 OPTIONAL_FIELDS = {
     "in_app": (),
     "telegram": ("button_text", "disable_preview", "silent"),
-    "email": ("button_text",),
+    # html: the letter's HTML in the frame (comms v4.5, part B; BE-290) --
+    # read as the body is: the same variables of the same type.
+    "email": ("button_text", "html"),
 }
+
+# The frame of a letter (comms v4.5, part A; BE-290): the strings under the
+# key `email_frame:` of a sheet. A string is one for every letter, so it may
+# name a variable of ANY type of the contract -- one a letter does not carry
+# makes the whole string "" there, by comms' rule, no error -- and comms'
+# own: the job's words and what comms fills in a letter. A name nobody
+# sends is a typo, and only velo knows the names: comms cannot check this.
+# The frame file itself, its placeholders, the HTML rules, every string in
+# every language and `html` only with the frame are comms' own `validate
+# --languages` (CI), not repeated here.
+FRAME_KEY = "email_frame"
+FRAME_COMMS_VARIABLES = frozenset(
+    {"title", "body", "subject", "app_url", "open_link", "button_text"}
+)
 
 # The one filter of the template format (form 11): `{name:mask_email}`.
 FILTERS = frozenset({"", "mask_email"})
@@ -238,8 +254,9 @@ def template_problems(
         if not isinstance(sheets, dict):
             problems.append(f"{locale}: not a mapping of types")
             continue
-        for type_key in sorted(set(sheets) - set(profile)):
+        for type_key in sorted(set(sheets) - set(profile) - {FRAME_KEY}):
             problems.append(f"{locale}/{type_key}: not a type of the profile")
+        problems += frame_problems(locale, sheets.get(FRAME_KEY), contract)
         if cover:
             for type_key in sorted(set(people) - set(sheets)):
                 problems.append(f"{locale}/{type_key}: no template")
@@ -291,6 +308,41 @@ def template_problems(
                                 "or conversion comms does not know"
                             )
     return sorted(set(problems))
+
+
+def frame_problems(
+    locale: str, strings: Any, contract: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    """The variables of a sheet's `email_frame:` strings (FRAME_KEY)."""
+    if strings is None:
+        return []
+    where = f"{locale}/{FRAME_KEY}"
+    if not isinstance(strings, dict):
+        return [f"{where}: not a mapping of strings"]
+    allowed = set(FRAME_COMMS_VARIABLES)
+    for record in contract.values():
+        allowed |= set(record.get("variables") or ())
+    problems: list[str] = []
+    for name, text in strings.items():
+        if not isinstance(text, str):
+            problems.append(f"{where}/{name}: not a string")
+            continue
+        try:
+            reads = reads_of(text)
+        except ValueError as exc:
+            problems.append(f"{where}/{name}: {exc}")
+            continue
+        for root, spec, conversion in reads:
+            if root not in allowed:
+                problems.append(
+                    f"{where}/{name}: reads {{{root}}}, which no letter carries"
+                )
+            if spec not in FILTERS or conversion is not None:
+                problems.append(
+                    f"{where}/{name}: {{{root}}} has a filter "
+                    "or conversion comms does not know"
+                )
+    return problems
 
 
 def package_problems(

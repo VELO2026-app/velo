@@ -15,11 +15,13 @@
 #
 # AND comms' own check (BE-268): comms at the tag and commit of primer.lock
 # -- the one place of the version --, its requirements.lock with hashes, and
-# `comms validate --profile comms-profile --texts <brand>/<texts>/comms` for
-# every pinned brand that names a texts package: every check of comms'
-# start but the instance's languages. comms checks the types of the set, not
-# every channel in every language (its own warning) -- the step above holds
-# that. Not a required status of the ruleset.
+# `comms validate --profile comms-profile --texts <brand>/<texts>/comms
+# --languages <the languages the set brings as files>` for every pinned
+# brand that names a texts package: every check of comms' start, the frame
+# of a letter (v4.5, BE-290) and every string of it in every language
+# included. What comms cannot know -- velo's variables in a sheet's `html`
+# and in the frame's strings -- is the step above's. Not a required status
+# of the ruleset.
 # =============================================================================
 name: Comms texts
 
@@ -113,13 +115,20 @@ jobs:
               if not texts:
                   print(f"{brand}: not checked -- the pin names no texts package")
                   continue
+              # BE-290 (comms v4.5, part D): the languages the set brings as
+              # files -- every type, channel and string of the frame in each.
+              comms_dir = f"{temp}/brands/{brand}/{texts}/comms"
+              languages = sorted(
+                  name[: -len(".yaml")] for name in os.listdir(comms_dir)
+                  if name.endswith(".yaml")
+              )
               run = subprocess.run(
                   [f"{temp}/comms-venv/bin/python", f"{temp}/comms/bin/comms",
                    "validate", "--profile", "comms-profile",
-                   "--texts", f"{temp}/brands/{brand}/{texts}/comms"],
+                   "--texts", comms_dir, "--languages", ",".join(languages)],
                   env={"PATH": os.environ["PATH"], "PYTHONPATH": f"{temp}/comms"},
               )
-              print(f"{brand}: comms validate exit {run.returncode}")
+              print(f"{brand} ({','.join(languages)}): comms validate exit {run.returncode}")
               failed |= run.returncode != 0
           sys.exit(1 if failed else 0)
           PY

@@ -11,8 +11,10 @@ dependencies:
   # the rollout. Since comms v4.4 (BE-268) the profile carries no templates:
   # they are the comms/ directory of the instance's texts package (the texts
   # slot's second mount below), and every language of the instance needs
-  # every type and channel there.
-  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.4,<5", data: { profile: comms-profile } }
+  # every type and channel there. Since v4.5 (BE-290) a set may carry the
+  # frame of a letter (email_frame.html and the strings under
+  # `email_frame:`, every string in every language) and a sheet's `html`.
+  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.5,<5", data: { profile: comms-profile } }
 
 editions:
   # One edition, `ai` (owner ruling 5.11); its modules are the table

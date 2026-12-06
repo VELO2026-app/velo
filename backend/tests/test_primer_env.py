@@ -490,7 +490,8 @@ def test_the_texts_slot_gives_comms_its_templates() -> None:
         "dependency": "comms", "from": "comms", "env": "TEMPLATES_TEXTS_DIR",
     } in mounts
     assert len(mounts) == 2
-    assert primer["dependencies"]["comms"]["version"] == ">=4.4,<5"
+    # BE-290: v4.5 -- the frame of a letter and `validate --languages`.
+    assert primer["dependencies"]["comms"]["version"] == ">=4.5,<5"
 
 
 # -- BE-218: the skin's slot ----------------------------------------------------
