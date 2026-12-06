@@ -10,8 +10,10 @@
 # =============================================================================
 
 import copy
+import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -304,16 +306,19 @@ def _profiles() -> dict[str, dict]:
 
 
 @pytest.fixture
-def two_profiles(monkeypatch: pytest.MonkeyPatch) -> dict[str, dict]:
-    profiles = _profiles()
-    monkeypatch.setattr(seed, "list_profiles", lambda: sorted(profiles))
-    monkeypatch.setattr(seed, "load_profile", lambda name: profiles[name])
-    return profiles
+def two_profiles(tmp_path: Path) -> Path:
+    """The two sets as files of a directory of their own -- what --dir names
+    (BE-232). Until then this fixture replaced list_profiles/load_profile,
+    which read the one directory of the core; they now take the directory,
+    and the sets are simply written into one."""
+    for name, data in _profiles().items():
+        (tmp_path / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+    return tmp_path
 
 
-async def _reset_all() -> dict[str, dict]:
+async def _reset_all(directory: Path) -> dict[str, dict]:
     async with get_session_factory()() as s:
-        result = await seed.reset_all_profiles(s)
+        result = await seed.reset_all_profiles(s, directory)
         await s.commit()
         return result
 
@@ -345,7 +350,7 @@ async def test_reset_all_wipes_every_profile_and_spares_live_accounts(
     live = await login_user(client, telegram_id=_TID_LIVE, first_name="Live")
     assert await _titles("[t106a]") and await _titles("[t106b]")
 
-    result = await _reset_all()
+    result = await _reset_all(two_profiles)
 
     assert set(result) == {"p-a", "p-b"}
     assert result["p-a"]["practices"] == 1 and result["p-b"]["practices"] == 1
@@ -366,8 +371,8 @@ async def test_reset_all_on_a_clean_stand_is_zeros_not_an_error(
     two_profiles,
 ) -> None:
     """REPEAT: a second --reset-all finds nothing and says so."""
-    first = await _reset_all()
-    second = await _reset_all()
+    first = await _reset_all(two_profiles)
+    second = await _reset_all(two_profiles)
     zero = {"practices": 0, "students": 0, "schools": 0}
     assert second == {"p-a": zero, "p-b": zero}
     assert set(first) == {"p-a", "p-b"}  # the pair: both profiles were visited
