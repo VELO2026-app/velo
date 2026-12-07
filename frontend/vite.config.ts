@@ -358,8 +358,9 @@ export default defineConfig(({ mode }) => {
         // alive through close/reopen. This reopens the failure the old decision
         // guarded against: the swap purges the old precache under an open page,
         // and that page's next LAZY ROUTE can 404. The mitigation predates the
-        // swap: platform/chunk-reload.ts catches the failed chunk import and
-        // silently reloads the page onto the new build. The registration script
+        // swap: the failed import is recovered onto the new build by
+        // router/chunkRecovery.ts (a screen) or platform/chunk-reload.ts
+        // (anything else). The registration script
         // is still auto-injected (registerSW.js) -- no app-side registerSW().
         registerType: 'autoUpdate',
         // Include these file types in precache.
@@ -384,8 +385,8 @@ export default defineConfig(({ mode }) => {
           // from the precache (navigateFallback: null): with the route chunks
           // gone from the precache, a reload served the OLD index.html by the
           // still-active worker would point at chunks the server no longer
-          // has, and platform/chunk-reload.ts (FE-106) would spend its reload
-          // on the old build. Navigations go network-first instead (the
+          // has, and the chunk recovery (platform/chunk-reload.ts) would land
+          // on the old build again. Navigations go network-first instead (the
           // runtime rule below); there is no offline mode to lose.
           globPatterns: [
             'registerSW.js',
@@ -440,9 +441,9 @@ export default defineConfig(({ mode }) => {
               //
               // After a deploy the server no longer has the old chunk names.
               // A miss falls through to the network, which fails or answers
-              // 404; either way the import rejects and platform/chunk-reload.ts
-              // (FE-106) reloads -- the navigation goes network-first, so the
-              // reload lands on the new build. Only 200 responses that
+              // 404; either way the import rejects and the chunk recovery
+              // (platform/chunk-reload.ts) loads a new page -- navigations go
+              // network-first, so it is the new build's. Only 200 responses that
               // are not HTML are stored: an SPA fallback answers a missing
               // chunk with index.html, and caching that under a .js URL would
               // pin the failure.

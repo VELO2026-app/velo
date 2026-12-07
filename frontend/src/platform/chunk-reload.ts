@@ -1,31 +1,83 @@
 // =============================================================================
-// VELO Frontend -- Silent reload on a failed chunk load (BE-149)
+// VELO Frontend -- Recovery from a failed chunk load (BE-149, FE-362)
 // =============================================================================
 //
-// After a deploy the server no longer has the previous build's hashed chunks.
-// A page still running that build 404s on its next lazy route. Since FE-157
-// the service worker precaches only the app shell (owner decision R1), so
-// this covers pages it controls too: route chunks of the old build are not
-// in any cache, and navigations go to the network first (vite.config.ts), so
-// the reload always gets the CURRENT index.html.
+// After a deploy the server no longer has the previous build's hashed chunks,
+// and a network can drop a request of the current build too. Since FE-157 the
+// service worker precaches only the app shell (owner decision R1), so this
+// covers pages it controls as well, and navigations go to the network first
+// (vite.config.ts): a new page always gets the CURRENT index.html.
 //
 // Vite dispatches `vite:preloadError` on window when a dynamic import (or a
 // dependency it preloads) fails, including the app module main.ts imports.
-// The handler reloads at most once per RELOAD_WINDOW_MS: the reload fetches
-// the current index.html, whose chunk names exist. The window is the loop
-// guard: if the failure survives the reload (a broken build, an offline
-// device), the next event inside the window is left alone and the error
-// surfaces as it did before this handler existed. A failure after the window
-// (the next deploy in the same long-lived session) reloads again.
+//
+// A RELOAD IS NOT ENOUGH IN WEBKIT (FE-362; Telegram on iOS and macOS). Vite
+// asks for every JS file of a screen with `<link rel="modulepreload">`. When
+// such a request fails -- 404, an HTML page in the file's place, a dropped
+// connection -- WebKit keeps the failure for as long as the web view lives and
+// answers every later page from that memory, without a request. The reload
+// failed the same way; only closing the app helped. A `fetch` of the file with
+// `cache: 'no-cache'` replaces what is remembered, so every reload of a
+// recovery asks for the build's files first (refreshBuildFiles).
+//
+// Who recovers depends on who asked for the chunk. A caller that recovers by
+// itself TAKES the error; this module decides a task later, after that:
+//
+//   the router   -> loads the screen that was asked for as a new page
+//                   (router/chunkRecovery.ts);
+//   a warm-up    -> nothing: nobody asked for the screen yet, and its
+//                   navigation recovers when somebody does;
+//   anybody else -> nobody takes it, and the page is reloaded here (the app
+//                   module, a lazy component, a catalog on a language switch),
+//                   at most once per RELOAD_WINDOW_MS.
+//
+// The router asks for every lazy screen of a route at once (a zone's shell and
+// the screen inside it) and reports one failure. So while a navigation runs, a
+// failure nobody took waits for its outcome (chunkNavigation): after one that
+// failed on a chunk the others are its own, and reloading the page being left
+// would undo the recovery.
+//
+// The window is the loop guard of every reload nobody asked for: a failure that
+// survives it (a broken build, an offline device) is left alone, and one after
+// the window (the next deploy in the same long-lived session) reloads again.
+// Until FE-362 a warm-up's failure reloaded the page too, spending that one
+// reload before anybody asked for the screen.
 // =============================================================================
 
-import { host } from './host'
+// No `./host` import: @/locales imports this module, and it is imported where
+// there is no window (the node tests). The window is read inside functions.
 
 /** sessionStorage key: when (epoch ms) this session last reloaded silently. */
 export const CHUNK_RELOAD_KEY = 'velo:chunk-reload'
 
 /** A failure within this long after a silent reload is not reloaded again. */
 export const RELOAD_WINDOW_MS = 60_000
+
+/** How long a recovery waits for the build's files before it goes on without them. */
+export const REFRESH_CAP_MS = 4_000
+
+/** Vite's own message for a style sheet it could not preload. */
+const CSS_FAILURE = 'Unable to preload CSS'
+
+/** The errors Vite reported as failed chunk loads. */
+const failedChunks = new WeakSet<Error>()
+/** Of those, the ones a caller recovers from itself. */
+const taken = new WeakSet<Error>()
+
+/** Where the router's navigation stands; `failed` is: on a chunk. */
+export type ChunkNavigation = 'running' | 'done' | 'failed'
+
+let navigation: ChunkNavigation = 'done'
+/** Reload decisions put off until the running navigation ends. */
+const waiting: (() => void)[] = []
+
+/** The router reports where its navigation stands (see the header). */
+export function chunkNavigation(state: ChunkNavigation): void {
+  navigation = state
+  if (state === 'running') return
+  const held = waiting.splice(0)
+  if (state === 'done') held.forEach((decide) => setTimeout(decide))
+}
 
 /**
  * Claim a silent reload.
@@ -55,9 +107,48 @@ function claimReload(storage: () => Storage, now: number): boolean {
 }
 
 /**
- * Listen for `vite:preloadError` on `target` and reload, at most once per
- * RELOAD_WINDOW_MS. The event is marked handled (preventDefault) only when
- * the reload happens; otherwise Vite rethrows it as it always did.
+ * Reload, at most once per RELOAD_WINDOW_MS.
+ *
+ * @returns False when the window is spent: nothing was reloaded.
+ */
+export function reloadOnce(
+  storage: () => Storage,
+  reload: () => void,
+  now: () => number = Date.now,
+): boolean {
+  if (!claimReload(storage, now())) return false
+  reload()
+  return true
+}
+
+/**
+ * Take over a failed chunk load: the caller recovers from it, so the page is
+ * not reloaded for it. Call it from the rejection itself -- the reload is
+ * decided one task later.
+ *
+ * @returns True when `error` is a failed chunk load Vite reported; false for
+ *  any other error, which stays the caller's business as it was.
+ */
+export function takeChunkError(error: unknown): boolean {
+  if (!(error instanceof Error) || !failedChunks.has(error)) return false
+  taken.add(error)
+  return true
+}
+
+/**
+ * The same for a warm-up, which has nothing to recover: nobody waits for what
+ * it loads. A failed style sheet is NOT taken: Vite never asks for it again in
+ * this page, so a screen opened later would be drawn without it.
+ */
+export function dropWarmupChunkError(error: unknown): void {
+  if (error instanceof Error && error.message.startsWith(CSS_FAILURE)) return
+  takeChunkError(error)
+}
+
+/**
+ * Listen for `vite:preloadError` on `target` and reload for a failure nobody
+ * took and no failed navigation covers. The event is never marked handled, so
+ * the import rejects and its caller learns of the failure.
  */
 export function installChunkReload(
   target: EventTarget,
@@ -66,17 +157,103 @@ export function installChunkReload(
   now: () => number = Date.now,
 ): void {
   target.addEventListener('vite:preloadError', (event) => {
-    if (!claimReload(storage, now())) return
-    event.preventDefault()
-    reload()
+    const error: unknown = (event as Event & { payload?: unknown }).payload
+    if (error instanceof Error) failedChunks.add(error)
+    const decide = (): void => {
+      if (error instanceof Error && taken.has(error)) return
+      reloadOnce(storage, reload, now)
+    }
+    // The importer's own handlers run in microtasks after this listener.
+    setTimeout(() => {
+      if (navigation === 'running') waiting.push(decide)
+      else if (navigation === 'done') decide()
+    })
   })
+}
+
+/** The build's files this document asked for: preloaded modules and style sheets. */
+export function buildFiles(doc: Document, origin: string): string[] {
+  const links = doc.querySelectorAll<HTMLLinkElement>(
+    'link[rel="modulepreload"], link[rel="stylesheet"]',
+  )
+  const assets = `${origin}/assets/`
+  return [...new Set([...links].map((link) => link.href).filter((href) => href.startsWith(assets)))]
+}
+
+/**
+ * Ask the server again for `files`, so that a failure the browser remembers is
+ * replaced (see the header). A good file costs a 304. It only prepares a
+ * reload: every failure is dropped, and it gives up after `capMs`.
+ */
+export async function refreshBuildFiles(
+  files: readonly string[],
+  // eslint-disable-next-line velo-api/no-headers-outside-api -- the build's own files: no header, not the API
+  fetchImpl: typeof fetch = fetch.bind(globalThis),
+  capMs: number = REFRESH_CAP_MS,
+): Promise<void> {
+  const asked = Promise.allSettled(
+    // The body is read to the end: only a complete answer replaces the old one.
+    files.map(async (file) => (await fetchImpl(file, { cache: 'no-cache' })).arrayBuffer()),
+  )
+  await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, capMs))])
+}
+
+function refreshHostFiles(): Promise<void> {
+  return refreshBuildFiles(buildFiles(window.document, window.location.origin))
+}
+
+/** Reload this page so that it really asks for its files again. */
+export async function reloadFresh(): Promise<void> {
+  await refreshHostFiles()
+  window.location.reload()
+}
+
+/** What a recovery may do to the page (router/chunkRecovery.ts). */
+export interface ChunkPage {
+  /** Reload this page, once per window; false when the window is spent. */
+  reloadOnce(): boolean
+  /** Whether the server answers for `href`. */
+  answers(href: string): Promise<boolean>
+  /** Ask for the build's files again, ahead of open(). */
+  refresh(): Promise<void>
+  /** Load `href` as a new page. */
+  open(href: string): void
+}
+
+/**
+ * Whether the server answers for `href`: offline and a deploy's cut-over do
+ * not, and leaving then would swap the running app for the browser's own error
+ * page.
+ */
+export async function serverAnswers(
+  href: string,
+  // eslint-disable-next-line velo-api/no-headers-outside-api -- a page of the frontend's own origin: no header, not the API
+  fetchImpl: typeof fetch = fetch.bind(globalThis),
+): Promise<boolean> {
+  try {
+    return (await fetchImpl(href, { method: 'HEAD', cache: 'no-store' })).ok
+  } catch {
+    return false
+  }
+}
+
+/** The real window's side of a recovery. */
+export const hostChunkPage: ChunkPage = {
+  reloadOnce: () =>
+    reloadOnce(
+      () => window.sessionStorage,
+      () => void reloadFresh(),
+    ),
+  answers: (href) => serverAnswers(href),
+  refresh: refreshHostFiles,
+  open: (href) => window.location.assign(href),
 }
 
 /** Wire the handler to the real window (called from main.ts). */
 export function installHostChunkReload(): void {
   installChunkReload(
-    host,
-    () => host.sessionStorage,
-    () => host.location.reload(),
+    window,
+    () => window.sessionStorage,
+    () => void reloadFresh(),
   )
 }

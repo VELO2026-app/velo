@@ -40,6 +40,7 @@ import { createI18n, type MessageFunction } from 'vue-i18n'
 import { pickBrowserLocale } from '@/locales/browserLocale'
 import { toMessageFunctions } from '@/locales/messageFunction'
 import { conformOverlay } from '@/locales/overlayShape'
+import { dropWarmupChunkError } from '@/platform/chunk-reload'
 import { browserLanguages, setRootLang, telegramLanguageCode } from '@/platform/dom'
 import { INSTANCE, isSupportedLocale, SUPPORTED_LOCALES, type Locale } from '@/platform/instance'
 import { SKIN_BRAND } from 'virtual:skin-brand'
@@ -327,7 +328,7 @@ export async function ensureCatalogs(zones: readonly ZoneCatalog[]): Promise<voi
  * failure is dropped -- the real switch retries the fetch.
  */
 export function warmLocale(locale: string): void {
-  loadLocale(locale).catch(() => undefined)
+  loadLocale(locale).catch(dropWarmupChunkError)
 }
 
 /** The newest locale switch asked for; an older one that is still loading gives way. */
