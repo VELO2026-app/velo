@@ -7,17 +7,20 @@
 // directions and styles are the real catalog's; the counts are made up from
 // their ids (a direction's is its styles' plus a few of its own), the
 // description is one sample sentence, and a change is kept until the page
-// reloads. Delete this file when the API ships.
+// reloads or the session ends. Delete this file when the API ships.
 // =============================================================================
 
 import { t } from '@/locales'
 import type { CatalogExtras, DirectionExtrasPatch, StyleUsage } from '@/api/adminCatalogExtras'
 import { getFullTaxonomy } from '@/api/taxonomy'
 import { seedOf } from '@/components/console/demo/demoData'
+import { onSessionEnd } from '@/platform/session'
 import { directionDisplayLabel } from '@/utils/practiceOptions'
 
 /** The changes made on this page, by direction id. */
 const saved = new Map<string, DirectionExtrasPatch>()
+// What one account changed is not the next one's.
+onSessionEnd(() => saved.clear())
 
 function usageOf(styleId: string): StyleUsage {
   const seed = seedOf(styleId)

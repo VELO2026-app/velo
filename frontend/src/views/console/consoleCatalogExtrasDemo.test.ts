@@ -25,6 +25,7 @@ import {
   demoCatalogExtras,
   demoSaveDirectionExtras,
 } from '@/components/console/content/catalogExtrasDemo'
+import { notifySessionEnd } from '@/platform/session'
 
 vi.mock('@/api/taxonomy')
 vi.mock('@/api/adminCatalogExtras')
@@ -322,5 +323,15 @@ describe('the invented extras', () => {
 
     const [after] = (await demoCatalogExtras()).directions
     expect(after).toMatchObject({ icon: 'yoga', description: '' })
+  })
+
+  it("forget a change when the session ends: it is not the next admin's", async () => {
+    demoSaveDirectionExtras('dir_a', { icon: 'yoga', description: 'By the one who left' })
+
+    notifySessionEnd('logout')
+
+    const [direction] = (await demoCatalogExtras()).directions
+    expect(direction?.icon).toBeNull()
+    expect(direction?.description).toContain('Медитация')
   })
 })

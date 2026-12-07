@@ -18,6 +18,7 @@ import {
 } from '@/api/adminAnnouncements'
 import { getConsoleSchool, getConsoleSchools } from '@/api/adminCompanies'
 import * as taxonomy from '@/api/taxonomy'
+import { notifySessionEnd } from '@/platform/session'
 
 const ANNOUNCEMENT: ConsoleAnnouncement = {
   audience: 'all',
@@ -106,6 +107,17 @@ describe('the demo', () => {
     })
     expect(after.items[0]?.recipients).toBe((await getAnnouncementReach(ANNOUNCEMENT)).recipients)
     expect(after.items.map((item) => item.title)).not.toContain('For later')
+  })
+
+  it("forgets what was sent when the session ends: it is not the next admin's", async () => {
+    await sendConsoleAnnouncement({ ...ANNOUNCEMENT, title: 'By the one who left' }, null)
+
+    notifySessionEnd('logout')
+
+    const titles = (await getSentAnnouncements(50, 0)).items.map((item) => item.title)
+    expect(titles).not.toContain('By the one who left')
+    // The earlier announcements are the demo's own and stay.
+    expect(titles).not.toHaveLength(0)
   })
 
   it('pages the history', async () => {

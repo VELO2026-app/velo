@@ -8,8 +8,8 @@
 // masters and of a direction are invented; a company's count is the number of
 // employees of the invented companies demo (finance/financeCompaniesDemo.ts).
 // The history (BE-256) is a few invented announcements and, above them, what
-// was "sent" from this page until it reloads; a direction's name is the real
-// catalog's. Delete this file when the API ships.
+// was "sent" from this page until it reloads or the session ends; a
+// direction's name is the real catalog's. Delete this file when the API ships.
 // =============================================================================
 
 import { DateTime } from 'luxon'
@@ -28,6 +28,7 @@ import type {
 import { getFullTaxonomy, type TaxonomyDirectionItem } from '@/api/taxonomy'
 import { pageOf } from '@/components/console/demo/demoData'
 import { demoSchool, demoSchools } from '@/components/console/finance/financeCompaniesDemo'
+import { onSessionEnd } from '@/platform/session'
 import { directionDisplayLabel } from '@/utils/practiceOptions'
 
 const PARTICIPANTS = 1362
@@ -70,6 +71,10 @@ interface Kept {
 
 /** What was "sent" from this page, the earliest first. */
 const sent: Kept[] = []
+// What one account sent is not the next one's.
+onSessionEnd(() => {
+  sent.length = 0
+})
 
 let accepted = 0
 

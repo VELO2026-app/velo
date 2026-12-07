@@ -94,6 +94,20 @@ const who = (): string[][] =>
     Array.from(row.querySelector('[role="cell"]')?.querySelectorAll('span span') ?? [], text),
   )
 
+/** Whom the approval recap names as the recipient. */
+const recipient = (): string =>
+  text(
+    Array.from(document.querySelectorAll('.cpm__row'))
+      .find((row) => text(row.querySelector('.cpm__k')) === 'Получатель')
+      ?.querySelector('.cpm__v'),
+  )
+
+/** Ask to approve the only request and wait for the recap. */
+async function askToApprove(): Promise<void> {
+  document.querySelector<HTMLButtonElement>('button[aria-label^="Одобрить"]')?.click()
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
+}
+
 beforeEach(() => {
   forgetDemoLookups()
   vi.mocked(adminApi.getAdminWithdrawals).mockReset()
@@ -160,13 +174,31 @@ describe('a demo build', () => {
     expect(who()).toEqual([['A. Lebedeva']])
   })
 
+  it('passes no account holder off as a master the list does not have', async () => {
+    await show([request('u1', 'A. Lebedeva'), request('gone', 'K. Morozova'), request('lost', '')])
+
+    expect(firstHeader()).toBe('Мастер')
+    expect(who()).toEqual([
+      ['Anna Lebedeva', 'Получатель: A. Lebedeva'],
+      ['—', 'Получатель: K. Morozova'],
+      ['—'],
+    ])
+  })
+
   it('recaps the account holder before the money leaves', async () => {
     await show([request('u1', 'A. Lebedeva')])
 
-    document.querySelector<HTMLButtonElement>('button[aria-label^="Одобрить"]')?.click()
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
+    await askToApprove()
 
-    expect(text(document.querySelector('[role="dialog"]'))).toContain('A. Lebedeva')
+    expect(recipient()).toBe('A. Lebedeva')
     expect(text(document.querySelector('[role="dialog"]'))).not.toContain('Anna Lebedeva')
+  })
+
+  it('recaps no recipient, not the master, where the account names nobody', async () => {
+    await show([request('u1', '')])
+
+    await askToApprove()
+
+    expect(recipient()).toBe('—')
   })
 })

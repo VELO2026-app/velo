@@ -3,7 +3,8 @@
 
   Under the open metric of the analytics: the participant's path (from opening
   the app to paying, each step a bar against the first) and the window's
-  figures by direction as a table. The screen owns the request.
+  figures by direction as a table. The screen owns the request. On an instance
+  without payments the path has no paying step.
 
   Only a demo build mounts it (api/adminCharts.ts).
 -->
@@ -29,7 +30,7 @@
       <ConsoleCard :title="t('console.analytics.charts.journey.title')">
         <ol class="journey">
           <li
-            v-for="step in charts.journey"
+            v-for="step in journey"
             :key="step.step"
             class="journey__step"
             data-testid="journey-step"
@@ -72,6 +73,7 @@ import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/Cons
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import { formatRate } from '@/components/console/overview/engagement'
 import type { AnalyticsCharts } from '@/api/adminCharts'
+import { consoleHasPayments } from '@/utils/console/options'
 import { formatCount } from '@/utils/format'
 import { directionDisplayLabel } from '@/utils/practiceOptions'
 
@@ -84,6 +86,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ retry: [] }>()
+
+const paymentsEnabled = consoleHasPayments()
+const journey = computed(() =>
+  (props.charts?.journey ?? []).filter((step) => paymentsEnabled || step.step !== 'paid'),
+)
 
 const rows = computed(() =>
   (props.charts?.directions ?? []).map((row) => ({

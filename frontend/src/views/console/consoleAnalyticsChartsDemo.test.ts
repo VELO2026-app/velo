@@ -35,6 +35,12 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, info: vi.fn(), success: vi.fn() }),
 }))
 
+const options = vi.hoisted(() => ({ payments: true }))
+vi.mock('@/platform/instance', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/instance')>()),
+  isOptionEnabled: (name: string) => (name === 'payments' ? options.payments : true),
+}))
+
 const CHARTS: chartsApi.AnalyticsCharts = {
   trend: { checkin: [70, 74, 78], feedback: [70, 68, 65], return: [42, 42, 42] },
   journey: [
@@ -128,6 +134,7 @@ async function refetch(): Promise<void> {
 }
 
 beforeEach(() => {
+  options.payments = true
   toastError.mockReset()
   vi.mocked(adminApi.getCheckinMetric)
     .mockReset()
@@ -200,6 +207,14 @@ describe('a demo build', () => {
       ['Медитация', '1 214', '82%', '68%', '47%', '8.5'],
       ['Йога', '8', '76%', '61%', '44%', '—'],
     ])
+  })
+
+  it('ends the path at the return where the instance takes no payments', async () => {
+    options.payments = false
+    await mount()
+
+    expect(journey()).toHaveLength(4)
+    expect(journey().at(-1)).toBe('Пришли повторно | 341 | 24%')
   })
 
   it('asks for the window on screen', async () => {

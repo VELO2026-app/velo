@@ -19,6 +19,7 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import { mockRoleLevels } from '@/composables/console/useConsoleAccess.testing'
 import { loadMyAdminAccess } from '@/composables/queries/admin'
 import ConsoleDashboardView from '@/views/console/ConsoleDashboardView.vue'
+import * as accessApi from '@/api/adminAccess'
 import * as chartsApi from '@/api/adminCharts'
 import { demoDashboardCharts } from '@/components/console/overview/chartsDemo'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
@@ -211,6 +212,19 @@ describe('a demo build', () => {
 
     expect(testid('weeks-money')).toBeNull()
     expect(lineLabels()).toHaveLength(3)
+  })
+
+  // Money waits for the levels (maySeeMoney); the lines do not (allows).
+  it.each([
+    ['are not received yet', () => new Promise<never>(() => {})],
+    ['could not be read', () => Promise.reject(new Error('down'))],
+  ])('draws no money while the levels %s', async (_when, answer) => {
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(answer)
+
+    await mount()
+
+    expect(lineLabels()).toHaveLength(3)
+    expect(testid('weeks-money')).toBeNull()
   })
 
   it('shows no money the answer withholds', async () => {

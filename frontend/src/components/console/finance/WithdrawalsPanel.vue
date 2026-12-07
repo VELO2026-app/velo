@@ -14,7 +14,9 @@
 
   A demo build has the master's name (FE-271, api/adminWithdrawalNames.ts):
   the first column is then the master, with the name on the account under it
-  when it differs. The approval recap still names the account's holder.
+  when it differs. The two never stand in for each other: a request whose
+  master is not named reads a dash over the account's holder, and the approval
+  recap names the holder or nobody.
 -->
 
 <template>
@@ -45,7 +47,7 @@
         >
           <template #cell-master="{ row }">
             <span class="withdrawals__stack">
-              <span class="withdrawals__strong">{{ row.master_name || holder(row) || '—' }}</span>
+              <span class="withdrawals__strong">{{ firstName(row) }}</span>
               <span v-if="otherHolder(row)" class="withdrawals__sub">
                 {{ t('console.finance.withdrawals.holderLine', { name: otherHolder(row) }) }}
               </span>
@@ -128,7 +130,7 @@
       :fee="target ? money(target, target.fee_cents) : ''"
       :net="target ? net(target) : ''"
       :bank="target ? methodLabel(target) : ''"
-      :master="target ? holder(target) || target.master_name || '—' : ''"
+      :master="target ? holder(target) || '—' : ''"
       :master-label="t('console.finance.withdrawals.columns.recipient')"
       :loading="approving"
       @confirm="onApprove"
@@ -257,10 +259,12 @@ const statusOptions = computed<SegmentOption[]>(() =>
 // -- Columns. Below 1400 px the payout details move under the name and the net
 //    amount under the amount; below 1200 px the date moves under the name. --
 const { narrow, medium } = useConsoleWidth()
+// With a master named anywhere on the page the first column is the masters'.
+const named = computed(() => rows.value.some((row) => row.master_name))
 const columns = computed<ConsoleTableColumn[]>(() => [
   {
     key: 'master',
-    label: rows.value.some((row) => row.master_name)
+    label: named.value
       ? t('console.finance.withdrawals.columns.master')
       : t('console.finance.withdrawals.columns.recipient'),
   },
@@ -310,10 +314,14 @@ function methodLabel(row: WithdrawalRow): string {
 function holder(row: WithdrawalRow): string {
   return payoutHolder(row.payout_details)
 }
-/** The account's holder, where the row already names a different master. */
+/** The first column's name: the master, or the holder on a page naming no master. */
+function firstName(row: WithdrawalRow): string {
+  return (named.value ? row.master_name : holder(row)) || '—'
+}
+/** The account's holder, where the column is the masters' and it is not them. */
 function otherHolder(row: WithdrawalRow): string {
   const name = holder(row)
-  return row.master_name && name !== row.master_name ? name : ''
+  return named.value && name !== row.master_name ? name : ''
 }
 function decidedAt(row: WithdrawalRow): string {
   const at = row.status === 'approved' ? row.approved_at : row.rejected_at
