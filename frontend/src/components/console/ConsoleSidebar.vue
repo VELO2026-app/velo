@@ -6,7 +6,10 @@
   role may open), and at the
   bottom the way back to the user mode and who is signed in. Masters and Moderation carry the live
   counters of the admin stats query (queries/admin.ts); a
-  failed load says so once per run of failures.
+  failed load says so once per run of failures. A demo build (FE-371) also
+  counts on Finance the payout requests awaiting a verdict, for a role that
+  may open Finance on an instance with payments; its failure is told by the
+  screens that show the queue, not by the menu.
 
   Below 1200px (a tablet, a small laptop) the menu folds to an icon rail:
   captions and labels hide, the name stays as the item's tooltip and
@@ -81,10 +84,15 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useQuery } from '@pinia/colada'
 import { VAvatar, VeloLogo } from '@/components/ui'
 import { IconUserMode } from '@/components/icons'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import { onFailedRequest, useAdminStats } from '@/composables/queries/admin'
+import {
+  adminPendingWithdrawalsQuery,
+  onFailedRequest,
+  useAdminStats,
+} from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { isOptionEnabled } from '@/platform/instance'
@@ -97,6 +105,7 @@ import {
   type ConsoleBadgeSource,
 } from '@/utils/console/modules'
 import { consoleNavGroups } from '@/utils/console/nav'
+import { consoleFinanceReports, consoleHasPayments } from '@/utils/console/options'
 
 const route = useRoute()
 const router = useRouter()
@@ -104,15 +113,20 @@ const auth = useAuthStore()
 const uiStore = useUiStore()
 const toast = useToast()
 
-const { access, roleName } = useConsoleAccess()
+const { access, roleName, allows } = useConsoleAccess()
 const groups = computed(() => consoleNavGroups(isOptionEnabled, access.value))
 const active = computed(() => consoleModuleOf(route.name))
 
 const adminStats = useAdminStats()
 const { pendingVerifications, pendingModeration } = adminStats
+// The count of the dashboard's payout queue (one entry for both).
+const payouts = consoleFinanceReports()
+  ? useQuery(() => adminPendingWithdrawalsQuery(consoleHasPayments() && allows('finance')))
+  : null
 const badges = computed<Record<ConsoleBadgeSource, number>>(() => ({
   pendingVerifications: pendingVerifications.value,
   pendingModeration: pendingModeration.value,
+  pendingPayouts: payouts?.data.value ?? 0,
 }))
 onFailedRequest(adminStats.query, (error) =>
   toast.error(extractApiError(error, t('storeErrors.admin.dashboard'))),

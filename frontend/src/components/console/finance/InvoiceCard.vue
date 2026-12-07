@@ -68,7 +68,7 @@
 
       <div class="invoice-card__actions">
         <VButton
-          v-if="invoice.status === 'issued'"
+          v-if="canManage && invoice.status === 'issued'"
           size="sm"
           variant="outline"
           :loading="marking"
@@ -78,7 +78,7 @@
           {{ t('console.finance.invoices.unmark') }}
         </VButton>
         <VButton
-          v-else
+          v-else-if="canManage"
           size="sm"
           :disabled="invoice.status === 'open'"
           :loading="marking"
@@ -89,7 +89,7 @@
           {{ t('console.finance.invoices.mark') }}
         </VButton>
         <ExportButton :label="t('console.finance.invoices.exportCompany')" />
-        <p v-if="invoice.status === 'open'" :id="hintId" class="invoice-card__note">
+        <p v-if="canManage && invoice.status === 'open'" :id="hintId" class="invoice-card__note">
           {{ t('console.finance.invoices.openHint') }}
         </p>
       </div>
@@ -116,6 +116,7 @@ import {
   type FinanceHalf,
   type FinanceSessionOutcome,
 } from '@/api/financeReports'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import {
   ADMIN_INVALIDATES,
   adminFigures,
@@ -164,6 +165,9 @@ interface LineRow extends Record<string, unknown> {
 const toast = useToast()
 const zone = useViewerTimezone()
 const queryCache = useQueryCache()
+// A role that only views Finance reads the invoice: no "issued" mark.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('finance'))
 
 const {
   data: invoice,

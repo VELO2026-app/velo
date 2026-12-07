@@ -23,6 +23,9 @@
     :fill="!isStats"
     testid="console-support"
   >
+    <template v-if="!canManage" #title-extra>
+      <ConsoleBadge data-testid="view-only">{{ t('console.viewOnly') }}</ConsoleBadge>
+    </template>
     <template #tabs>
       <VSegment v-model="tabModel" compact :options="tabOptions" />
     </template>
@@ -36,16 +39,22 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { VSegment } from '@/components/ui'
+import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import SupportStatsPanel from '@/components/console/requests/SupportStatsPanel.vue'
 import TicketsPanel from '@/components/console/requests/TicketsPanel.vue'
 import { TICKET_FILTER_PARAMS } from '@/components/console/requests/ticketFilters'
 import { useSupportTabLabel } from '@/components/console/demo/useSupportExtras'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlTab } from '@/composables/console/useUrlTab'
 
 // The filters stay when the tab changes: they apply to all three ticket tabs.
 const { tab, tabModel } = useUrlTab(['open', 'mine', 'closed', 'stats'], TICKET_FILTER_PARAMS)
 const isStats = computed(() => tab.value === 'stats')
+
+// A role that only views Support (demo builds) reads the tickets and acts on none.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('support'))
 
 const tabLabel = useSupportTabLabel()
 const tabOptions = computed(() => [

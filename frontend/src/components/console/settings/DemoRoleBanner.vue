@@ -11,8 +11,7 @@
 <template>
   <div v-if="role && !role.is_owner" class="demo-role" role="status" data-testid="demo-role-banner">
     <span class="demo-role__text">
-      <span>{{ t('console.settings.demo.viewing', { role: role.name }) }}</span>
-      <span class="demo-role__note">{{ t('console.settings.demo.viewOnly') }}</span>
+      {{ t('console.settings.demo.viewing', { role: role.name }) }}
     </span>
     <VButton size="sm" variant="outline" :loading="busy" @click="viewAs(null)">
       {{ t('console.settings.demo.back') }}
@@ -53,12 +52,6 @@ const { viewAs, busy } = useRolePreview()
 }
 
 .demo-role__text {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-}
-
-.demo-role__note {
-  font-size: var(--velo-fs-12);
 }
 </style>

@@ -110,11 +110,6 @@ describe('the console of a role that may not open everything', () => {
       expect(text('[data-testid="demo-role-banner"]')).toContain('«Поддержка»'),
     )
 
-    // The demo says what it does not enforce yet.
-    expect(text('[data-testid="demo-role-banner"]')).toContain(
-      '«Просмотр» пока действует только в «Настройках»',
-    )
-
     button('Вернуться к владельцу')?.click()
 
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('console-finance'))

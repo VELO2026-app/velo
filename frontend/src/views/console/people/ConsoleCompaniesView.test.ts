@@ -450,3 +450,23 @@ describe('CompanyModal: a new company', () => {
     expect(forms()).toHaveLength(0)
   })
 })
+
+// FE-371: a role that only views the schools adds no company.
+describe.each(['manage', 'view'] as const)('the schools list at the level "%s"', (level) => {
+  const may = level === 'manage'
+
+  it(`offers a new company: ${may}`, async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ schools: level })
+    await mount()
+    await roleLevelsReceived()
+    await flush()
+
+    expect(table().length).toBeGreaterThan(0)
+    expect(host?.querySelector('[data-testid="view-only"]') !== null).toBe(!may)
+    const add = Array.from(host?.querySelectorAll('.console-page button') ?? []).filter((b) =>
+      text(b).startsWith('Добавить'),
+    )
+    expect(add.length > 0).toBe(may)
+  })
+})

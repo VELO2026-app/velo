@@ -16,7 +16,8 @@
   master and the catalog read again.
 
   The master's comment and attachment are not in the API: only a demo build
-  shows them (api/adminModeration.ts, FE-271).
+  shows them (api/adminModeration.ts, FE-271). A role that only views
+  Moderation (FE-371, demo builds) reads the requests without the decisions.
 -->
 
 <template>
@@ -78,7 +79,7 @@
 
         <component :is="evidence" v-if="evidence" :item="item" />
 
-        <div class="methods__actions">
+        <div v-if="canManage" class="methods__actions">
           <VButton
             :loading="busyId === item.user_id && !rejectTarget"
             :disabled="busyId === item.user_id"
@@ -179,9 +180,12 @@ import { useToast } from '@/composables/useToast'
 import { formatRelative, masterDisplayName } from '@/utils/adminHelpers'
 import { methodDisplayLabel, parseMethods } from '@/utils/methodTaxonomy'
 import { methodEvidence } from '@/components/console/demo/useModerationExtras'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 
 const toast = useToast()
 const evidence = methodEvidence()
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('moderation'))
 
 // The pending requests, page by page (Pinia Colada, composables/queries/
 // admin.ts); the taxonomy catalog loads with the first page, so a method

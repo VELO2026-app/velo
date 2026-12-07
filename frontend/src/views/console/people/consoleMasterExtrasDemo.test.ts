@@ -23,6 +23,7 @@ import * as adminApi from '@/api/admin'
 import type { AdminMasterDetail, AdminMasterListItem } from '@/api/admin'
 import type { AdminPracticeListItem } from '@/api/types'
 import * as extrasApi from '@/api/adminMasterExtras'
+import * as accessApi from '@/api/adminAccess'
 import { ApiResponseError } from '@/api/client'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
@@ -293,10 +294,29 @@ describe('the masters list', () => {
     expect(headers()).not.toContain('К выводу')
   })
 
+  it.each([
+    ['load', () => new Promise<never>(() => {})],
+    [
+      'fail',
+      async (): Promise<never> => {
+        throw new ApiResponseError(500, 'down')
+      },
+    ],
+  ])('shows no money while the rates %s (FE-371)', async (_state, answer) => {
+    vi.spyOn(extrasApi, 'getMasterRates').mockImplementation(answer)
+    await openList()
+    await vi.waitFor(() => expect(cell(0, sessionsHeader())).not.toBe('—'))
+
+    expect(headers()).not.toContain('Ставка')
+    expect(headers()).not.toContain('К выводу')
+  })
+
   it.each(['getMasterSessions', 'getMasterRates'] as const)(
     'tells a failed %s and keeps the table',
     async (call) => {
-      vi.spyOn(extrasApi, call).mockRejectedValue(new ApiResponseError(500, 'down'))
+      vi.spyOn(extrasApi, call).mockImplementation(async () => {
+        throw new ApiResponseError(500, 'down')
+      })
       await openList()
 
       await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
@@ -386,9 +406,9 @@ describe('the invite links tab', () => {
   })
 
   it('keeps the question open when the revoke fails', async () => {
-    const revoke = vi
-      .spyOn(extrasApi, 'revokeMasterInvite')
-      .mockRejectedValue(new ApiResponseError(500, 'down'))
+    const revoke = vi.spyOn(extrasApi, 'revokeMasterInvite').mockImplementation(async () => {
+      throw new ApiResponseError(500, 'down')
+    })
     await openInvites()
     button('Отозвать', link('7f3ac1'))?.click()
     await vi.waitFor(() => expect(dialog()).not.toBeNull())
@@ -407,9 +427,9 @@ describe('the invite links tab', () => {
   })
 
   it('closes the question and reads the list again when the link is closed already', async () => {
-    vi.spyOn(extrasApi, 'revokeMasterInvite').mockRejectedValue(
-      new ApiResponseError(409, 'closed', 'invite_closed'),
-    )
+    vi.spyOn(extrasApi, 'revokeMasterInvite').mockImplementation(async () => {
+      throw new ApiResponseError(409, 'closed', 'invite_closed')
+    })
     const read = vi.spyOn(extrasApi, 'getMasterInvites')
     await openInvites()
     button('Отозвать', link('7f3ac1'))?.click()
@@ -471,7 +491,9 @@ describe('the invite links tab', () => {
   it('keeps the table on screen when a background refetch fails, and tells it once', async () => {
     const read = vi.spyOn(extrasApi, 'getMasterInvites')
     await openInvites()
-    read.mockRejectedValue(new ApiResponseError(500, 'down'))
+    read.mockImplementation(async () => {
+      throw new ApiResponseError(500, 'down')
+    })
     const again = () =>
       useQueryCache(pinia)
         .invalidateQueries({ key: adminKeys.masterInvitesAll() })
@@ -683,7 +705,9 @@ describe('the master card: finance, practices and history', () => {
       const read = vi.spyOn(extrasApi, call)
       await openCard(`?tab=${name}`)
       await vi.waitFor(() => expect(rows(testid(block)).length).toBeGreaterThan(0))
-      read.mockRejectedValue(new ApiResponseError(500, 'down'))
+      read.mockImplementation(async () => {
+        throw new ApiResponseError(500, 'down')
+      })
       const again = () =>
         useQueryCache(pinia)
           .invalidateQueries({ key: key() })
@@ -748,15 +772,26 @@ describe('the master card: finance, practices and history', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin/practices/p1'))
   })
 
-  it('opens no practice for a role without the Practices module', async () => {
+  it('gives a role without the Practices module no tab and no practices (FE-371)', async () => {
     mockRoleLevels({ practices: 'none' })
+    const read = vi.spyOn(extrasApi, 'getMasterPractices')
     await openCard('?tab=practices')
-    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    await vi.waitFor(() => expect(figures()).toContain('sessions'))
 
-    rows()[0]?.click()
+    expect(tabs()).toEqual(['Обзор', 'Финансы', 'Права и доступ', 'История'])
+    expect(testid('master-practices')).toBeNull()
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('asks for no practices while the levels are unknown (FE-371)', async () => {
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockReturnValue(new Promise(() => {}))
+    const read = vi.spyOn(extrasApi, 'getMasterPractices')
+    await open(`/admin/masters/${served.id}?tab=practices`)
+    await vi.waitFor(() => expect(tabs()).toContain('История'))
     await vi.dynamicImportSettled()
 
-    expect(router.currentRoute.value.path).toBe('/admin/masters/m1')
+    expect(testid('master-practices')).toBeNull()
+    expect(read).not.toHaveBeenCalled()
   })
 
   it('names the actions on the master, those about money included', async () => {

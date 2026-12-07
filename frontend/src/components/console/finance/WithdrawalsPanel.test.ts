@@ -29,6 +29,7 @@ import WithdrawalRejectModal from '@/components/console/finance/WithdrawalReject
 import * as adminApi from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import type { AdminWithdrawalResponse, WithdrawalStatus } from '@/api/admin'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
 
@@ -267,6 +268,8 @@ afterEach(() => {
   host?.remove()
   wrapper = null
   host = null
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   // A closed window leaks past unmount (see dialog()): the next test must not meet it.
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
 })
@@ -892,5 +895,23 @@ describe('WithdrawalsPanel', () => {
         expect(toastError).toHaveBeenCalledTimes(2)
       })
     })
+  })
+})
+
+// FE-371: a role that only views Finance reads the queue and gives no verdict.
+describe('WithdrawalsPanel for a role that only views Finance', () => {
+  it('says a request waits, in place of the two verdicts', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: 'view' })
+    await mount()
+    await roleLevelsReceived()
+    await flush()
+
+    expect(tableRows().map((cells) => cells.at(-1))).toEqual(['Ждёт решения', 'Ждёт решения'])
+    expect(() => button(/^Одобрить/)).toThrow()
+    expect(() => button(/^Отклонить/)).toThrow()
+    expect(
+      Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).map((el) => words(el)),
+    ).toContain('Решение')
   })
 })

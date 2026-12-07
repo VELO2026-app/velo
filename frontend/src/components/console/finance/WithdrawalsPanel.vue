@@ -65,7 +65,10 @@
           <template #cell-details="{ row }">{{ methodLabel(row) }}</template>
           <template #cell-requested="{ row }">{{ stamp(row.created_at) }}</template>
           <template #cell-decision="{ row }">
-            <div v-if="row.status === 'pending'" class="withdrawals__actions">
+            <ConsoleBadge v-if="row.status === 'pending' && !canManage" tone="warning">
+              {{ t('console.finance.withdrawals.awaiting') }}
+            </ConsoleBadge>
+            <div v-else-if="row.status === 'pending'" class="withdrawals__actions">
               <VButton
                 size="sm"
                 :disabled="busy"
@@ -161,6 +164,7 @@ import { countedLabel, formatStamp } from '@/components/console/finance/financeF
 import { payoutHolder, payoutMethodLabel } from '@/components/console/finance/payoutMethod'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { useUrlPage } from '@/composables/console/useUrlPage'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { approveWithdrawal, rejectWithdrawal } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import type { WithdrawalStatus } from '@/api/admin'
@@ -183,6 +187,9 @@ import { formatMoney } from '@/utils/format'
 
 const toast = useToast()
 const zone = useViewerTimezone()
+// A role that only views Finance reads the queue: no verdicts.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('finance'))
 
 /** A payout request as the table row holds it (a plain record, the table's row type). */
 type WithdrawalRow = { [K in keyof MasterWithdrawal]: MasterWithdrawal[K] }
@@ -279,7 +286,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     : [
         { key: 'requested', label: t('console.finance.withdrawals.columns.requested'), width: 110 },
       ]),
-  status.value === 'pending'
+  status.value === 'pending' && canManage.value
     ? { key: 'decision', label: t('console.finance.withdrawals.columns.actions'), width: 220 }
     : { key: 'decision', label: t('console.finance.withdrawals.columns.decision'), width: 190 },
 ])

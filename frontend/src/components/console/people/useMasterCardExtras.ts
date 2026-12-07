@@ -6,15 +6,19 @@
 // figures on top of the overview. They exist only where the build has a source
 // for them (api/adminMasterExtras.ts); a normal build gets null and the card
 // stays one page. The tab rides the URL (`?tab=`). Finance is a tab only for an
-// admin who may see the master's money.
+// admin who may see the master's money, practices only for a role that may open
+// the Practices module: with the levels unknown there is no such tab and no
+// request for its rows.
 // =============================================================================
 
 import { computed, defineAsyncComponent } from 'vue'
 import type { AdminMasterDetail } from '@/api/admin'
 import type { SegmentOption } from '@/components/ui'
 import { countedLabel } from '@/components/console/finance/financeFormat'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { t } from '@/locales'
+import { consoleAllows } from '@/utils/console/modules'
 
 /** One tab of a master's card. */
 export type MasterCardTab = 'overview' | 'practices' | 'finance' | 'rights' | 'history'
@@ -44,7 +48,16 @@ export function useMasterCardExtras(
       const m = master()
       return m !== null && showsMoney(m)
     })
-    const tabs = computed(() => CARD_TABS.filter((tab) => tab !== 'finance' || money.value))
+    const { access } = useConsoleAccess()
+    const practices = computed(
+      () => access.value !== null && consoleAllows(access.value, 'practices'),
+    )
+    const tabs = computed(() =>
+      CARD_TABS.filter((tab) => {
+        if (tab === 'finance') return money.value
+        return tab !== 'practices' || practices.value
+      }),
+    )
     return {
       money,
       tab: computed<MasterCardTab>(() =>

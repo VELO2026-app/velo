@@ -18,6 +18,10 @@
   default), so a reload and the back button land where the admin was. The three reports are views of one month: `month` and `half` stay
   across tabs. The number on the Payouts tab is the count of requests awaiting
   a verdict.
+
+  A role that only views Finance (FE-371; roles exist in a demo build only)
+  sees everything and changes nothing: the title says so, and each panel hides
+  its actions.
 -->
 
 <template>
@@ -27,9 +31,12 @@
     :fill="tab === 'invoices'"
     testid="console-finance"
   >
-    <template v-if="isDemo" #title-extra>
-      <ConsoleBadge tone="warning" data-testid="finance-demo-badge">{{
+    <template v-if="isDemo || !canManage" #title-extra>
+      <ConsoleBadge v-if="isDemo" tone="warning" data-testid="finance-demo-badge">{{
         t('console.finance.demo.badge')
+      }}</ConsoleBadge>
+      <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
+        t('console.viewOnly')
       }}</ConsoleBadge>
     </template>
 
@@ -68,6 +75,7 @@ import ReportPanel from '@/components/console/finance/ReportPanel.vue'
 import WithdrawalsPanel from '@/components/console/finance/WithdrawalsPanel.vue'
 import { countedLabel } from '@/components/console/finance/financeFormat'
 import { financePricesPanel } from '@/components/console/finance/financeDemoViews'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { adminPendingWithdrawalsQuery } from '@/composables/queries/admin'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
@@ -82,6 +90,8 @@ const pricesPanel = financePricesPanel()
 
 const reports = consoleFinanceReports()
 const payments = consoleHasPayments()
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('finance'))
 
 // The router lets this screen open only with the reports or with payments
 // (consoleModuleOption), so the list is never empty.

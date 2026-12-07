@@ -23,8 +23,11 @@
   >
     <template #title-extra>
       <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
+      <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
+        t('console.viewOnly')
+      }}</ConsoleBadge>
     </template>
-    <template #actions>
+    <template v-if="canManage" #actions>
       <VButton variant="primary" @click="creating = true">{{ t('console.companies.add') }}</VButton>
     </template>
     <template #tabs>
@@ -153,7 +156,9 @@ watch(asked, (value) => {
 })
 
 const creating = ref(false)
-const { maySeeMoney } = useConsoleAccess()
+const { maySeeMoney, manages } = useConsoleAccess()
+// A role that only views the schools reads the table and adds nothing.
+const canManage = computed(() => manages('schools'))
 
 const query = useQuery(() =>
   consoleCompaniesPageQuery({ tab: tab.value, search: asked.value, page: page.value }),
