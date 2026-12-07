@@ -2,14 +2,17 @@
   VELO Frontend -- FigureTile (FE-268)
 
   One figure of the dashboard: a small caption, the number, and its change
-  against the period before.
+  against the period before. A figure that has no such change says something
+  else under the number.
+
+  Slot: what stands under the number instead of the change.
 -->
 
 <template>
   <div class="figure-tile" data-testid="figure-tile">
     <span class="figure-tile__label">{{ label }}</span>
     <span class="figure-tile__value">{{ value }}</span>
-    <DeltaLine :value="delta" :unit="unit" />
+    <slot><DeltaLine :value="delta" :unit="unit" /></slot>
   </div>
 </template>
 
@@ -23,11 +26,11 @@ withDefaults(
     /** The number, already formatted. */
     value: string
     /** Its change against the period before (null -- nothing to compare with). */
-    delta: number | null | undefined
+    delta?: number | null | undefined
     /** `pct` -- percent change; `points` -- spread in percentage points. */
     unit?: 'pct' | 'points'
   }>(),
-  { unit: 'pct' },
+  { delta: undefined, unit: 'pct' },
 )
 </script>
 

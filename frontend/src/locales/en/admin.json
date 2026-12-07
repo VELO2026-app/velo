@@ -290,6 +290,7 @@
     "navLabel": "Admin sections",
     "role": "Administrator",
     "userMode": "User mode",
+    "viewOnly": "View only",
     "groups": {
       "people": "People",
       "content": "Content",
@@ -487,7 +488,7 @@
           "support": "Support",
           "finance": "Finance"
         },
-        "viewOnly": "\"View\" only limits Settings, Announcements and Masters so far: in other modules the buttons still work."
+        "viewOnly": "\"View\" does not limit Practices and Catalog yet: the buttons there still work."
       }
     },
     "noAccess": {
@@ -953,6 +954,19 @@
       "engagement": {
         "title": "Engagement"
       },
+      "money": {
+        "margin": "Margin · {month}",
+        "marginNote": "after the masters' fees",
+        "directions": "By direction",
+        "report": "Month report",
+        "topMasters": "Masters of the month",
+        "accruals": "All accruals",
+        "sessions": "{n} session | {n} sessions",
+        "noRevenue": "No billable sessions this month",
+        "noAccruals": "No accruals this month",
+        "loadFailed": "Failed to load the month report",
+        "mastersLoadFailed": "Failed to load the accruals"
+      },
       "today": {
         "title": "Today",
         "remaining": "{n} practice left | {n} practices left",
@@ -1126,6 +1140,7 @@
         "rejectFor": "Reject the payout of {amount}",
         "approved": "Approved",
         "rejected": "Rejected",
+        "awaiting": "Awaiting a decision",
         "empty": {
           "pending": "No payout requests",
           "approved": "No approved payouts yet",
@@ -1174,6 +1189,7 @@
         "untilLine": "until {date}",
         "status": {
           "active": "Active",
+          "scheduled": "From {date}",
           "exhausted": "Used up",
           "expired": "Expired",
           "inactive": "Deactivated"
@@ -1199,6 +1215,8 @@
           "maxUses": "Limit",
           "maxUsesPlaceholder": "No limit",
           "until": "Valid until",
+          "from": "Valid from",
+          "fromHint": "With no start date the code works at once",
           "firstPurchaseOnly": "First purchase only",
           "submit": "Create the promo code",
           "cancel": "Cancel",
@@ -1209,7 +1227,9 @@
           "errors": {
             "code": "The code takes 3 to 50 characters",
             "maxUses": "Enter a whole number from 1, or leave it empty",
-            "until": "The date cannot be in the past"
+            "until": "The date cannot be in the past",
+            "from": "The date cannot be in the past",
+            "beforeFrom": "The last day is before the first one"
           }
         }
       },

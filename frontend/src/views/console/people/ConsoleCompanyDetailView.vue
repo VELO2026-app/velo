@@ -13,6 +13,9 @@
   DATA IS INVENTED until the API exists (api/adminCompanies.ts), and the page
   says so. A normal build has no such screen.
 
+  A role that only views the schools (FE-371) reads the card: no editing, no
+  change of type, no adding or removing of employees.
+
   "Back" returns to the list it was opened from, or to the schools list when
   the card was opened by a link.
 -->
@@ -25,6 +28,9 @@
   >
     <template #title-extra>
       <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
+      <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
+        t('console.viewOnly')
+      }}</ConsoleBadge>
       <template v-if="school">
         <ConsoleBadge :tone="isCompany ? 'info' : 'muted'">
           {{ t(`console.companies.kind.${school.kind}`) }}
@@ -68,11 +74,12 @@
     <CompanyEmployees
       v-else-if="school && isCompany && tab === 'employees'"
       :company-id="school.id"
+      :readonly="!canManage"
     />
 
     <div v-else-if="school" class="company-card" :class="{ 'company-card--money': showMoney }">
       <ConsoleCard :title="t('console.companies.card.requisites')" data-testid="company-requisites">
-        <template v-if="isCompany" #header-right>
+        <template v-if="isCompany && canManage" #header-right>
           <VButton variant="ghost" size="sm" @click="editing = true">
             {{ t('console.companies.card.edit') }}
           </VButton>
@@ -84,6 +91,7 @@
           </div>
         </dl>
         <VButton
+          v-if="canManage"
           class="company-card__retype"
           variant="outline"
           size="sm"
@@ -163,7 +171,9 @@ onFailedRequest(query, (e) => {
 })
 
 const isCompany = computed(() => school.value?.kind === 'company')
-const { maySeeMoney } = useConsoleAccess()
+const { maySeeMoney, manages } = useConsoleAccess()
+// A role that only views the schools reads the card and changes nothing.
+const canManage = computed(() => manages('schools'))
 const showMoney = computed(() => isCompany.value && maySeeMoney(school.value?.finance_visible))
 const crumbs = computed(() => `${t('console.groups.people')} · ${t('console.modules.schools')}`)
 

@@ -19,6 +19,8 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsoleSupportView from '@/views/console/ConsoleSupportView.vue'
 import * as supportApi from '@/api/support'
 import * as extrasApi from '@/api/supportExtras'
+import * as accessApi from '@/api/adminAccess'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { forgetDemoLookups } from '@/components/console/demo/lookups'
 import type { AdminSupportTicket, SupportStats } from '@/api/support'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
@@ -161,6 +163,7 @@ afterEach(() => {
   host?.remove()
   app = null
   host = null
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -383,4 +386,79 @@ describe('a demo build', () => {
     expect(testid('stats-day')?.querySelector<HTMLElement>('i')?.style.height).toBe('0%')
     expect(text('stats-day-max')).toBe('Больше всего за день: 0')
   })
+})
+
+// FE-371: money on a ticket is Finance's, and a role that only views Support
+// reads the conversation.
+describe('a demo build, by the role', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+  })
+
+  it('shows no payments to a role without Finance', async () => {
+    mockRoleLevels({ finance: 'none' })
+    await mount()
+    await roleLevelsReceived()
+    await vi.waitFor(() => expect(testid('context-tickets')).not.toBeNull())
+
+    expect(testid('context-paid')).toBeNull()
+  })
+
+  it('shows no payments while the levels are unknown', async () => {
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockReturnValue(new Promise(() => {}))
+    await mount()
+    await vi.waitFor(() => expect(testid('context-tickets')).not.toBeNull())
+
+    expect(testid('context-paid')).toBeNull()
+  })
+
+  it.each([
+    { level: 'manage', held: FREE, notice: true, composer: false },
+    { level: 'manage', held: MINE, notice: false, composer: true },
+    { level: 'view', held: FREE, notice: false, composer: false },
+    { level: 'view', held: MINE, notice: false, composer: false },
+  ] as const)(
+    'at Support "$level" offers the actions of ticket $held.id',
+    async ({ level, held, notice, composer }) => {
+      mockRoleLevels({ support: level })
+      vi.mocked(supportApi.listAdminTickets).mockResolvedValue({
+        tickets: [held],
+        next_cursor: null,
+      })
+      vi.mocked(supportApi.getAdminTicket).mockResolvedValue(held)
+      // A message whose translation failed and may be asked again.
+      vi.mocked(supportApi.getAdminSupportMessages).mockResolvedValue({
+        messages: [
+          {
+            id: 'm1',
+            thread_id: held.id,
+            sender: held.opener?.user_id ?? 'u1',
+            body: 'Hello',
+            original: 'Hello',
+            translation: {
+              locale: 'ru',
+              state: 'impossible',
+              source_locale: 'en',
+              retryable: true,
+            },
+            created_at: '2026-12-01T10:00:00Z',
+          },
+        ],
+        next_cursor: null,
+      })
+      await mount()
+      await roleLevelsReceived()
+      await vi.waitFor(() => expect(testid('ticket-aside')).not.toBeNull())
+      await vi.waitFor(() => expect(host?.textContent).toContain('Ошибка перевода'))
+
+      const retry = Array.from(host?.querySelectorAll('button') ?? []).some(
+        (b) => b.textContent?.trim() === 'Повторить',
+      )
+      expect(retry).toBe(level === 'manage')
+      expect(testid('view-only') !== null).toBe(level === 'view')
+      expect(host?.querySelector('.ticket-detail__actions') !== null).toBe(level === 'manage')
+      expect(testid('claim-notice') !== null).toBe(notice)
+      expect(host?.querySelector('textarea') !== null).toBe(composer)
+    },
+  )
 })

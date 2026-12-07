@@ -12,6 +12,10 @@
   Closing a ticket asks for one of the four closing statuses in a dialog; a
   closed ticket offers to bring it back to work, a recent spam one -- "not
   spam".
+
+  A role that only views Support (FE-371; roles exist in a demo build only)
+  reads the conversation: no actions, no reply field, no claim notice, no
+  asking a translation again.
 -->
 
 <template>
@@ -50,7 +54,7 @@
               }}
             </p>
           </div>
-          <div class="ticket-detail__actions">
+          <div v-if="canManage" class="ticket-detail__actions">
             <VButton
               v-if="!ticket.claimed_by"
               variant="secondary"
@@ -88,7 +92,7 @@
 
         <!-- Claim notice: shown whenever the caller is NOT the taker, so "why
              can't I type" is answered before it is asked. -->
-        <p v-if="!canReply" class="ticket-detail__notice" data-testid="claim-notice">
+        <p v-if="canManage && !canReply" class="ticket-detail__notice" data-testid="claim-notice">
           {{
             ticket.claimed_by
               ? t('adminScreens.adminSupportDetail.claimedByOtherHint')
@@ -122,6 +126,7 @@
               :mine="m.sender === myId"
               :show-original="originalShown.has(m.id)"
               :retrying="retrying.has(m.id)"
+              :readonly="!canManage"
               :time="formatMessageTime(m.created_at)"
               @toggle="toggleOriginal(m.id)"
               @retry="retryTranslation(ticket.id, m.id)"
@@ -164,6 +169,7 @@
                     :mine="m.sender === myId"
                     :show-original="originalShown.has(m.id)"
                     :retrying="retrying.has(m.id)"
+                    :readonly="!canManage"
                     :time="formatMessageTime(m.created_at)"
                     @toggle="toggleOriginal(m.id)"
                     @retry="retryTranslation(historyThreadId, m.id)"
@@ -174,7 +180,7 @@
           </template>
         </div>
 
-        <div v-if="canReply" class="ticket-detail__composer">
+        <div v-if="canManage && canReply" class="ticket-detail__composer">
           <div class="ticket-detail__input">
             <VTextarea
               v-model="draft"
@@ -270,6 +276,7 @@ import {
   type SupportClosingStatus,
   type SupportTicketStatus,
 } from '@/api/support'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { formatDate, formatTime } from '@/utils/format'
 import { supportStatusLabel, supportTopicLabel } from '@/utils/supportTopics'
@@ -323,6 +330,9 @@ const {
   assignTo,
 } = useTicketSession(props.ticketId, props.handed ?? null)
 const viewerTz = useViewerTimezone()
+// A role that only views Support (demo builds) reads the conversation.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('support'))
 
 /** A closed-but-not-spam ticket: "back to work" reopens it. */
 const REOPENABLE: readonly SupportTicketStatus[] = ['resolved', 'rejected', 'duplicate']

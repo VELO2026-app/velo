@@ -112,7 +112,7 @@ describe('the console of a role that may not open everything', () => {
 
     // The demo says what it does not enforce yet.
     expect(text('[data-testid="demo-role-banner"]')).toContain(
-      '«Просмотр» пока действует только в «Настройках»',
+      '«Просмотр» пока не действует в «Практиках» и «Каталоге»',
     )
 
     button('Вернуться к владельцу')?.click()

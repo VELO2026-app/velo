@@ -5,12 +5,13 @@
   data layer offers, and taking one out after a confirmation. The page lives in
   the URL.
 
-  Background refetch keeps the table; a failed one is told once.
+  Background refetch keeps the table; a failed one is told once. Read-only (a
+  role that only views the schools): the table alone.
 -->
 
 <template>
   <div class="company-employees" data-testid="company-employees">
-    <form class="company-employees__add" novalidate @submit.prevent="add">
+    <form v-if="!readonly" class="company-employees__add" novalidate @submit.prevent="add">
       <VSelect
         v-model="picked"
         flush
@@ -111,6 +112,8 @@ import { useToast } from '@/composables/useToast'
 const props = defineProps<{
   /** The company. */
   companyId: string
+  /** Show the people without adding or removing any. */
+  readonly?: boolean
 }>()
 
 const toast = useToast()
@@ -140,10 +143,10 @@ const total = computed(() => query.data.value?.total ?? 0)
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'name', label: t('console.companies.employees.name') },
   { key: 'added', label: t('console.companies.employees.added'), width: 130, secondary: true },
-  { key: 'action', label: '', width: 120, align: 'end' },
+  ...(props.readonly ? [] : [{ key: 'action', label: '', width: 120, align: 'end' as const }]),
 ])
 
-const candidates = useQuery(() => consoleCompanyCandidatesQuery(true))
+const candidates = useQuery(() => consoleCompanyCandidatesQuery(!props.readonly))
 const options = computed(() =>
   (candidates.data.value ?? []).map((p) => ({ value: p.user_id, label: p.display_name })),
 )

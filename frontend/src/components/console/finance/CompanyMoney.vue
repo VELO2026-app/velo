@@ -4,7 +4,8 @@
   The money side of a company's card: the price of one session with its history
   (PriceEditor), and the invoices by half-months. A row and the "all invoices"
   link lead to the Finance screen with this company open. Shown only to an
-  admin who may see money; the owner keys it by the company.
+  admin who may see money; the owner keys it by the company. The price is
+  changed by a role that manages both Finance and the schools; another reads it.
 
   Each card loads on its own. A background refetch keeps what is shown; a
   failed one is told once.
@@ -24,6 +25,7 @@
       </VEmptyState>
       <template v-else-if="price">
         <PriceEditor
+          :readonly="!canSetPrice"
           :priced="price"
           :target="{ kind: 'company', id: companyId }"
           :amount-label="t('console.companies.card.priceAmount')"
@@ -86,6 +88,7 @@ import PriceEditor from '@/components/console/finance/PriceEditor.vue'
 import { formatPeriod, formatReportMoney } from '@/components/console/finance/reportFormat'
 import { INVOICE_STATUS_TONES } from '@/components/console/finance/invoiceStatus'
 import type { FinanceInvoiceStatus } from '@/api/financeReports'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import {
   adminCompanyPriceQuery,
   adminFigures,
@@ -101,6 +104,9 @@ const props = defineProps<{
 
 const router = useRouter()
 const toast = useToast()
+const { manages } = useConsoleAccess()
+// The price is money on a company's card, like the rate on a master's.
+const canSetPrice = computed(() => manages('finance') && manages('schools'))
 const tell = (e: unknown): void => {
   toast.error(extractApiError(e, t('common.loadError')))
 }

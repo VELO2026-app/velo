@@ -24,6 +24,7 @@ import * as pricesApi from '@/api/financePrices'
 import type { FinancePrices, Priced } from '@/api/financePrices'
 import { applyInstanceConfig } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/financePrices')
 
@@ -193,6 +194,8 @@ afterEach(() => {
   app = null
   host = null
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   applyInstanceConfig(null)
 })
 
@@ -502,3 +505,27 @@ describe('BillableRuleCard', () => {
     expect(saveRule().disabled).toBe(false)
   })
 })
+
+// FE-371: the prices and the rule are changed by a role that manages Finance;
+// a company's price is changed on its card, which takes managing the schools too.
+describe.each([
+  { finance: 'manage', schools: 'manage', forms: 2, save: true, pens: 2 },
+  { finance: 'manage', schools: 'view', forms: 2, save: true, pens: 0 },
+  { finance: 'view', schools: 'manage', forms: 0, save: false, pens: 0 },
+] as const)(
+  'PricesPanel at Finance "$finance", schools "$schools"',
+  ({ finance, schools, forms, save, pens }) => {
+    it('offers the changes the role may make', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      mockRoleLevels({ finance, schools })
+      await mount()
+      await roleLevelsReceived()
+      await flush()
+
+      expect(host?.querySelectorAll('form')).toHaveLength(forms)
+      expect(host?.querySelector('.billable-rule__save') !== null).toBe(save)
+      expect(toggle('no_show_billable').disabled).toBe(!save)
+      expect(host?.querySelectorAll('.finance-prices__pen')).toHaveLength(pens)
+    })
+  },
+)

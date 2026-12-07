@@ -69,6 +69,20 @@ export function endOfDayIso(day: string, timeZone?: string): string {
 }
 
 /**
+ * The first instant of a day in a time zone, as ISO: the moment a promo code
+ * with that first day starts to work.
+ *
+ * @param day - `YYYY-MM-DD`
+ * @param timeZone - an IANA zone (the viewer's); the runtime's own when omitted
+ */
+export function startOfDayIso(day: string, timeZone?: string): string {
+  return DateTime.fromISO(day, timeZone === undefined ? {} : { zone: timeZone })
+    .startOf('day')
+    .toJSDate()
+    .toISOString()
+}
+
+/**
  * Today's date in a time zone as `YYYY-MM-DD`.
  *
  * @param timeZone - an IANA zone (the viewer's); the runtime's own when omitted

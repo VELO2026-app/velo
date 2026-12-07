@@ -13,8 +13,12 @@
       lives in the URL (`?period=month&offset=-1`, the analytics reads the same);
     - today: the upcoming practices (TodayCard), a block of its own: it does not
       wait for the period's figures and does not follow the stepper.
-  What the API cannot give is not here: the margin (BE-250), the revenue by
-  weeks and by direction, the sparklines (BE-255).
+  What the API cannot give is not here: the revenue by weeks and the
+  sparklines (BE-255).
+
+  The money blocks (FE-371) -- the margin, the revenue by direction and the
+  masters of the month -- are on invented data: a demo build only
+  (overview/dashboardMoney.ts), and only for a role with the Finance module.
 
   A block of a module the admin's role may not open is not shown (FE-270;
   roles exist in a demo build only): the queues, the revenue, practices, users
@@ -70,6 +74,7 @@
       <div
         v-else-if="tileCount > 0"
         class="dashboard__tiles"
+        :class="{ 'dashboard__tiles--many': tileCount > 4 }"
         :style="{ '--dashboard-tiles': tileCount }"
       >
         <FigureTile
@@ -96,8 +101,14 @@
           :value="countText(overview?.new_masters)"
           :delta="overview?.new_masters_delta_pct"
         />
+        <component :is="money.MarginTile" v-if="money && tiles.margin" :month="reportMonth" />
       </div>
     </section>
+
+    <div v-if="money && tiles.margin" class="dashboard__money">
+      <component :is="money.DirectionsCard" :month="reportMonth" />
+      <component :is="money.TopMastersCard" :month="reportMonth" />
+    </div>
 
     <!-- Each block keeps its own states: the rates follow the window above, the
          day does not. -->
@@ -127,6 +138,7 @@ import { consoleHasPayments } from '@/utils/console/options'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
+import { useDashboardMoney } from '@/components/console/overview/dashboardMoney'
 import AttentionQueues from '@/components/console/overview/AttentionQueues.vue'
 import EngagementCard from '@/components/console/overview/EngagementCard.vue'
 import FigureTile from '@/components/console/overview/FigureTile.vue'
@@ -154,6 +166,10 @@ const { queues, failed: queuesFailed, reload: reloadQueues } = useAttentionQueue
 // switch of the granularity goes back to the current one (PeriodBar).
 const { periodWindow, setWindow } = useConsolePeriod()
 
+// The money blocks (null in a normal build) follow the window by its month.
+const money = useDashboardMoney(() => periodWindow.value)
+const reportMonth = computed(() => money?.month.value ?? '')
+
 // The revenue figure is the payments option's: without it the tile is not there.
 // Each tile is also its module's, and the engagement is the analytics'.
 const paymentsEnabled = consoleHasPayments()
@@ -162,6 +178,7 @@ const tiles = computed(() => ({
   practices: allows('practices'),
   users: allows('users'),
   masters: allows('masters'),
+  margin: money?.shown.value ?? false,
 }))
 // The row fills its width with the tiles it has.
 const tileCount = computed(() => Object.values(tiles.value).filter(Boolean).length)
@@ -244,11 +261,20 @@ const engagementRows = computed<EngagementRow[]>(() =>
   gap: var(--space-4);
 }
 
+.dashboard__money,
 .dashboard__lower {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: var(--space-4);
   align-items: start;
+}
+
+.dashboard__money {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.dashboard__lower {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
 }
 
 /* A role that may open one of the two modules: its block takes the row. */
@@ -256,13 +282,30 @@ const engagementRows = computed<EngagementRow[]>(() =>
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Five figures (the margin of a demo build) are every tile there is, so the two
+   sums are the first and the last: neither narrows below its text, or a sum
+   breaks inside a word. One row needs a wide window. */
+.dashboard__tiles--many {
+  grid-template-columns:
+    minmax(max-content, 1fr) repeat(3, minmax(0, 1fr))
+    minmax(max-content, 1fr);
+}
+
+@media (max-width: 1399px) {
+  .dashboard__tiles--many {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 /* Under 1100 px the content is about 700 px wide: two figures a row, and the
-   engagement block and the day stand one over the other. */
+   blocks that share a row stand one over the other. */
 @media (max-width: 1099px) {
-  .dashboard__tiles {
+  .dashboard__tiles,
+  .dashboard__tiles--many {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .dashboard__money,
   .dashboard__lower {
     grid-template-columns: minmax(0, 1fr);
   }

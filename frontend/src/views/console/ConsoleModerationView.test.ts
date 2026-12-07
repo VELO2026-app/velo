@@ -24,6 +24,7 @@ import * as adminApi from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
 import type { AdminMethodChangeItem, ReportResponse } from '@/api/admin'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
@@ -229,6 +230,8 @@ afterEach(async () => {
   app = null
   host = null
   vi.clearAllMocks()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   await setLocale('ru')
 })
 
@@ -585,5 +588,54 @@ describe('ConsoleModerationView: a verdict and the background refetch', () => {
     expect(host?.querySelector('[data-testid="method-request"]')).not.toBeNull()
     expect(toastError).toHaveBeenCalledTimes(1)
     expect(toastError).toHaveBeenCalledWith('Ошибка загрузки заявок')
+  })
+})
+
+// FE-371: a role that only views Moderation reads and decides nothing.
+describe.each(['manage', 'view'] as const)('ConsoleModerationView at the level "%s"', (level) => {
+  const may = level === 'manage'
+
+  async function open(path?: string): Promise<void> {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ moderation: level })
+    // The names a demo build puts on the rows.
+    vi.mocked(adminApi.getUsersList).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 100,
+      offset: 0,
+    })
+    vi.mocked(adminApi.getAdminPractices).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 100,
+      offset: 0,
+    })
+    await mount(path)
+    await roleLevelsReceived()
+    // A demo build loads the lists' extras on demand.
+    await vi.dynamicImportSettled()
+    await flush()
+  }
+
+  const offered = (label: string): boolean =>
+    Array.from(host?.querySelectorAll('button') ?? []).some((b) => b.textContent?.trim() === label)
+
+  it(`offers a verdict on a pending complaint: ${may}`, async () => {
+    await open()
+
+    await vi.waitFor(() => expect(reasonShown()).toBe('The master was rude to the group'))
+    expect(byId('view-only') !== null).toBe(!may)
+    expect(offered('Принять меры')).toBe(may)
+    expect(textarea() !== null).toBe(may)
+    // A complaint that waits has no verdict to show either way.
+    expect(byId('report-verdict')).toBeNull()
+  })
+
+  it(`offers a decision on a method change: ${may}`, async () => {
+    await open('/admin/moderation?tab=methods')
+
+    await vi.waitFor(() => expect(host?.textContent).toContain('Anna Lebedeva'))
+    expect(host?.querySelector('.methods__actions') !== null).toBe(may)
   })
 })

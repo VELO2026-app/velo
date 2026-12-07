@@ -27,6 +27,7 @@ import type {
   FinanceInvoices,
 } from '@/api/financeReports'
 import { useAuthStore } from '@/stores/auth'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/financeReports')
 
@@ -219,6 +220,8 @@ afterEach(() => {
   app = null
   host = null
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('InvoicesPanel', () => {
@@ -510,5 +513,22 @@ describe('InvoicesPanel', () => {
     expect(sum()[1]).toBe('999 zł')
     // Once for the list, once for the invoice.
     expect(toastError).toHaveBeenCalledTimes(2)
+  })
+})
+
+// FE-371: the "issued" mark is set and taken back by a role that manages Finance.
+describe.each(['manage', 'view'] as const)('InvoicesPanel at Finance "%s"', (level) => {
+  it.each([
+    ['a', 'invoice-mark'],
+    ['b', 'invoice-unmark'],
+  ])('offers the mark of company %s to a role that may set it', async (id, control) => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: level })
+    await mount(`/admin/finance?month=2026-10&company=${id}`)
+    await roleLevelsReceived()
+    await flush()
+
+    expect(sessionRows().length).toBeGreaterThan(0)
+    expect(host?.querySelector(`[data-testid="${control}"]`) !== null).toBe(level === 'manage')
   })
 })

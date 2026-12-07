@@ -42,8 +42,11 @@ export type ConsoleModuleKey =
 export type ConsoleGroupKey =
   'overview' | 'people' | 'content' | 'requests' | 'money' | 'growth' | 'system'
 
-/** A live counter a menu item can show (from the admin stats query). */
-export type ConsoleBadgeSource = 'pendingVerifications' | 'pendingModeration'
+/**
+ * A live counter a menu item can show: the admin stats query, or the payout
+ * queue (`pendingPayouts`, a demo build only -- ConsoleSidebar.vue).
+ */
+export type ConsoleBadgeSource = 'pendingVerifications' | 'pendingModeration' | 'pendingPayouts'
 
 /** One console module as the menu and the router see it. */
 export interface ConsoleModule {
@@ -77,7 +80,7 @@ export const CONSOLE_MODULES: readonly ConsoleModule[] = [
   { key: 'catalog', group: 'content' },
   { key: 'moderation', group: 'requests', badge: 'pendingModeration' },
   { key: 'support', group: 'requests' },
-  { key: 'finance', group: 'money', option: 'payments' },
+  { key: 'finance', group: 'money', option: 'payments', badge: 'pendingPayouts' },
   { key: 'analytics', group: 'growth' },
   { key: 'mail', group: 'growth' },
   { key: 'settings', group: 'system' },

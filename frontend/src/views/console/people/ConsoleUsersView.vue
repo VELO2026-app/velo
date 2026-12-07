@@ -7,7 +7,9 @@
   `is_active`). A member row carries the "Make a master" button: confirm, then
   POST /admin/users/{id}/make-master (a verified master profile and the role
   flip). The button is only on role=user rows, so an admin cannot be demoted
-  to master by accident. The tab, the filter and the page live in the URL.
+  to master by accident. The tab, the filter and the page live in the URL. A
+  role that only views Users (FE-371; roles exist in a demo build only) gets
+  no button.
 
   DATA IS REAL: GET /admin/users?role=&is_active= one page at a time; the
   totals are one-row requests of the same endpoint. Not on the backend yet,
@@ -22,6 +24,9 @@
     :crumbs="t('console.groups.people')"
     testid="console-users"
   >
+    <template v-if="!canManage" #title-extra>
+      <ConsoleBadge data-testid="view-only">{{ t('console.viewOnly') }}</ConsoleBadge>
+    </template>
     <template #tabs>
       <VSegment
         :model-value="tab"
@@ -129,6 +134,7 @@ import {
   type ConsoleUsersTab,
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -137,6 +143,9 @@ import { useUserSearch } from '@/components/console/demo/useUserSearch'
 
 const route = useRoute()
 const toast = useToast()
+// A role that only views Users (demo builds) reads the table and changes nothing.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('users'))
 
 const TABS = ['all', 'user', 'master', 'admin'] as const satisfies readonly ConsoleUsersTab[]
 const ACTIVITIES = ['all', 'active', 'inactive'] as const satisfies readonly ConsoleUsersActivity[]
@@ -198,7 +207,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'role', label: t('console.users.columns.role'), width: 160 },
   { key: 'registered', label: t('console.users.columns.registered'), width: 150, secondary: true },
   { key: 'lastSeen', label: t('console.users.columns.lastSeen'), width: 170, secondary: true },
-  { key: 'action', label: '', width: 180, align: 'end' },
+  ...(canManage.value ? [{ key: 'action', label: '', width: 180, align: 'end' as const }] : []),
 ])
 
 function nameOf(u: UserResponse): string {
