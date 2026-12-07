@@ -5,12 +5,16 @@
 //
 // docs/ci/deploy-machine-ruleset-gate.json names the required statuses by
 // their exact job names. A required status that a PR never reports waits in
-// "Expected" forever, and that PR cannot merge. That happens when the job is
-// renamed, gets a matrix (its name then carries the cell), becomes a call of a
-// reusable workflow (`uses:` -- it reports as "caller / job" when it runs and
-// as "caller" when skipped), or its workflow gets a `paths` filter or a branch
-// list without deploy-machine (a backend-only PR then never starts it). This
-// test fails on each of those.
+// "Expected" forever, and that PR cannot merge. This test fails when:
+//   - no job, or more than one, carries the name (renamed or duplicated);
+//   - the job gets a matrix (its name then carries the cell);
+//   - the job becomes a call of a reusable workflow (`uses:` -- it reports as
+//     "caller / job" when it runs and as "caller" when skipped);
+//   - its workflow does not run on pull_request, or filters it by `paths`,
+//     `paths-ignore`, `branches-ignore`, a branch list without deploy-machine,
+//     or `types` without opened, synchronize and reopened (some PRs then never
+//     start it).
+// The docs point here instead of repeating this list.
 //
 // A job skipped by its own `if:` is fine: GitHub reports it as "skipped"
 // under the same static name, and "skipped" satisfies a required status.
