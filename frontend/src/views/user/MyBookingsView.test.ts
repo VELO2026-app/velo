@@ -19,12 +19,11 @@
 // B30 test below would pass while proving nothing.
 //
 // TIME IS PINNED (vi.setSystemTime). The screen reads Date.now()/new Date() in
-// upcomingRank/isToday/isTomorrow/badgeFor, so the today/tomorrow badges
-// (i18n:user.screens.myBookings.status.today /
-// i18n:user.screens.myBookings.status.tomorrow) and the sort
-// order are wall-clock dependent; fixtures below are literals relative to the
-// frozen instant, and practice.timezone is 'UTC' so Intl's calendar-date
-// comparison can't drift across the runner's local zone.
+// upcomingRank/dayCode/badgeFor, so the tomorrow badge
+// (i18n:user.screens.myBookings.status.tomorrow) and the sort order are
+// wall-clock dependent; fixtures below are literals relative to the frozen
+// instant, and practice.timezone is 'UTC' so Intl's calendar-date comparison
+// can't drift across the runner's local zone.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -103,8 +102,8 @@ function page(items: BookingWithPracticeResponse[], total = items.length) {
 }
 
 // SW3: the viewer's profile timezone, distinct from every fixture's own
-// practice.timezone (default 'UTC') -- used to prove isToday/isTomorrow/
-// badgeFor read the VIEWER's tz, not the practice's own.
+// practice.timezone (default 'UTC') -- used to prove dayCode/badgeFor read
+// the VIEWER's tz, not the practice's own.
 const VIEWER_TZ = 'Europe/Moscow' // UTC+3
 
 function user(overrides: Partial<UserResponse> = {}): UserResponse {
@@ -161,6 +160,13 @@ async function flush(): Promise<void> {
 
 function text(): string {
   return host?.textContent ?? ''
+}
+
+/** The badges of every card, in screen order: one array per card. */
+function cardBadges(): string[][] {
+  return Array.from(host?.querySelectorAll('.bookings__list > *') ?? []).map((card) =>
+    Array.from(card.querySelectorAll('.v-badge'), (badge) => badge.textContent?.trim() ?? ''),
+  )
 }
 
 function showMore(): HTMLButtonElement | undefined {
@@ -417,21 +423,16 @@ describe('MyBookingsView', () => {
     })
   })
 
+  // The badge matrix of DSGN-44 (FE-332).
   describe('grouping and badges', () => {
-    it('splits upcoming from past and badges each by its own rule', async () => {
+    it('splits upcoming from past; of the future ones only the next day is badged', async () => {
       vi.mocked(bookingsApi.getMyBookings).mockResolvedValue(
         page([
-          // ended 10 days ago, attended -> the past section
-          // (i18n:user.screens.myBookings.tabs.past) + the done badge
-          // (i18n:user.screens.myBookings.done)
           booking('past1', { status: 'attended' }, { scheduled_at: '2026-07-10T10:00:00Z' }),
-          // later today -> the upcoming section
-          // (i18n:user.screens.myBookings.tabs.upcoming) + the today badge
-          // (i18n:user.screens.myBookings.status.today)
+          // later today -> date and time are enough, no badge
           booking('today1', {}, { scheduled_at: '2026-07-20T18:00:00Z' }),
-          // tomorrow -> the upcoming section + the tomorrow badge
-          // (i18n:user.screens.myBookings.status.tomorrow)
           booking('tom1', {}, { scheduled_at: '2026-07-21T10:00:00Z' }),
+          booking('later1', {}, { scheduled_at: '2026-07-22T10:00:00Z' }),
         ]),
       )
       mount()
@@ -439,37 +440,57 @@ describe('MyBookingsView', () => {
 
       expect(text()).toContain('Предстоящие')
       expect(text()).toContain('Прошедшие')
-      expect(text()).toContain('Сегодня')
-      expect(text()).toContain('Завтра')
-      expect(text()).toContain('Завершена')
+      // today, tomorrow, later; then the past one.
+      expect(cardBadges()).toEqual([[], ['Завтра'], [], ['Завершена']])
     })
 
-    it('a confirmed booking whose practice already ended is past and badged «Подсчет», not an upcoming badge', async () => {
-      // MyBookingsView.vue:198-201: the backend keeps confirmed until finalize
-      // (settlement grace window), so status alone would mis-file it as upcoming
-      // and paint a misleading today badge
-      // (i18n:user.screens.myBookings.status.today) on a practice that is
-      // over.
-      // AT-2 (PROMPT №585): it's ALSO not silent any more -- a Zoom-tracked
-      // practice awaiting its attendance report gets an honest "still being
-      // decided" badge instead of no badge at all.
+    it.each(['confirmed', 'pending'] as const)(
+      'a %s booking whose practice is over is past and reads «Завершена»',
+      async (status) => {
+        // The backend keeps the booking open until finalize (settlement grace
+        // window), so status alone would mis-file it as upcoming.
+        vi.mocked(bookingsApi.getMyBookings).mockResolvedValue(
+          page([
+            booking(
+              'ended',
+              { status },
+              { scheduled_at: '2026-07-20T09:00:00Z', duration_minutes: 60 },
+            ),
+          ]),
+        )
+        mount()
+        await flush()
+
+        expect(text()).toContain('Прошедшие')
+        expect(text()).not.toContain('Предстоящие')
+        expect(cardBadges()).toEqual([['Завершена']])
+      },
+    )
+
+    it('«Пропущено» outranks «Завершена»: a no_show on a completed practice wears one badge', async () => {
       vi.mocked(bookingsApi.getMyBookings).mockResolvedValue(
         page([
           booking(
-            'ended',
-            { status: 'confirmed' },
-            { scheduled_at: '2026-07-20T09:00:00Z', duration_minutes: 60 },
+            'missed',
+            { status: 'no_show' },
+            { status: 'completed', scheduled_at: '2026-07-10T10:00:00Z' },
           ),
         ]),
       )
       mount()
       await flush()
 
-      expect(text()).toContain('Прошедшие')
-      expect(text()).not.toContain('Предстоящие')
-      expect(text()).not.toContain('Сегодня')
-      expect(text()).not.toContain('В эфире')
-      expect(text()).toContain('Подсчет')
+      expect(cardBadges()).toEqual([['Вы не пришли']])
+    })
+
+    it('a cancelled booking of a practice that is over stays «Отменена»', async () => {
+      vi.mocked(bookingsApi.getMyBookings).mockResolvedValue(
+        page([booking('gone', { status: 'cancelled' }, { scheduled_at: '2026-07-10T10:00:00Z' })]),
+      )
+      mount()
+      await flush()
+
+      expect(cardBadges()).toEqual([['Отменена']])
     })
 
     it('the first visit sends ONE request: the B30 refetch joins the first load', async () => {
@@ -479,9 +500,9 @@ describe('MyBookingsView', () => {
       expect(bookingsApi.getMyBookings).toHaveBeenCalledTimes(1)
     })
 
-    it('B30: a re-visit refetches instead of reusing a stale list -- the badge advances past «Подсчет»', async () => {
+    it('B30: a re-visit refetches instead of reusing a stale list -- «Завершена» advances to the miss', async () => {
       // First visit: the practice just ended, the Zoom report hasn't ripened
-      // yet -- confirmed + ended reads as "still being decided".
+      // yet -- the booking is still confirmed and reads completed.
       vi.mocked(bookingsApi.getMyBookings).mockResolvedValueOnce(
         page([
           booking(
@@ -493,18 +514,17 @@ describe('MyBookingsView', () => {
       )
       mount()
       await flush()
-      expect(text()).toContain('Подсчет')
+      expect(cardBadges()).toEqual([['Завершена']])
 
       // Leave and come back once the report has ripened: same booking, now
       // decided. The pre-B30 fetchMyBookings() would have skipped this fetch
       // entirely because the list was already non-empty, leaving the stale
-      // counting badge (i18n:user.screens.myBookings.status.counting)
-      // showing forever.
+      // completed badge (i18n:user.screens.myBookings.done) showing forever.
       vi.mocked(bookingsApi.getMyBookings).mockResolvedValueOnce(
         page([
           booking(
             'b1',
-            { status: 'attended' },
+            { status: 'no_show' },
             { scheduled_at: '2026-07-20T09:00:00Z', duration_minutes: 60 },
           ),
         ]),
@@ -514,8 +534,7 @@ describe('MyBookingsView', () => {
       mount()
       await flush()
 
-      expect(text()).toContain('Завершена')
-      expect(text()).not.toContain('Подсчет')
+      expect(cardBadges()).toEqual([['Вы не пришли']])
     })
 
     it('a practice in progress is upcoming and badged «В эфире»', async () => {
@@ -535,36 +554,35 @@ describe('MyBookingsView', () => {
       expect(text()).toContain('В эфире')
     })
 
-    it("SW3: badge uses the VIEWER profile timezone, not the practice's own -- distinguishing fixture", async () => {
-      // Same distinguishing instant/tz pair as CalendarView's SW2 test: 20:00
-      // UTC on the 20th (after NOW=12:00Z, not live, not ended). In the
-      // VIEWER's Moscow (UTC+3) that's 23:00 on the 20th -- same calendar day
-      // as NOW there (15:00) -- so the correct badge is today
-      // (i18n:user.screens.myBookings.status.today). In the
-      // practice's OWN tz (Asia/Yekaterinburg, UTC+5, no DST) the same instant
-      // is 01:00 on the 21st while NOW there is 17:00 on the 20th, so the OLD
-      // buggy behaviour (reading b.practice.timezone) badges it tomorrow
-      // (i18n:user.screens.myBookings.status.tomorrow)
-      // instead -- a genuinely different label, not a coincidental match.
-      vi.mocked(bookingsApi.getMyBookings).mockResolvedValue(
-        page([
-          booking(
-            'tzcheck',
-            { status: 'confirmed' },
-            {
-              scheduled_at: '2026-07-20T20:00:00Z',
-              duration_minutes: 60,
-              timezone: 'Asia/Yekaterinburg',
-            },
-          ),
-        ]),
-      )
-      mount()
-      await flush()
+    // SW3: the tomorrow badge (i18n:user.screens.myBookings.status.tomorrow)
+    // means the next calendar day of the VIEWER's profile timezone (the one the
+    // card prints the date in), never of the practice's own.
+    // NOW is 15:00 on the 20th for the Moscow viewer.
+    it.each([
+      // 04:00 on the 21st in Moscow; still the 20th in New York.
+      {
+        timezone: 'America/New_York',
+        scheduled_at: '2026-07-21T01:00:00Z',
+        badges: ['Завтра'],
+      },
+      // 23:00 on the 20th in Moscow; already the 21st in Yekaterinburg.
+      {
+        timezone: 'Asia/Yekaterinburg',
+        scheduled_at: '2026-07-20T20:00:00Z',
+        badges: [],
+      },
+    ])(
+      'SW3: «Завтра» follows the viewer timezone, not $timezone of the practice',
+      async ({ timezone, scheduled_at, badges }) => {
+        vi.mocked(bookingsApi.getMyBookings).mockResolvedValue(
+          page([booking('tzcheck', {}, { scheduled_at, timezone })]),
+        )
+        mount()
+        await flush()
 
-      expect(text()).toContain('Сегодня')
-      expect(text()).not.toContain('Завтра')
-    })
+        expect(cardBadges()).toEqual([badges])
+      },
+    )
 
     // SW9 (found while grepping for other sites during PROMPT №577's
     // comparison task): isTomorrow's OWN `tomorrow.setDate(getDate()+1)` is

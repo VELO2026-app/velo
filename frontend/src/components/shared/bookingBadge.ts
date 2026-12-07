@@ -5,5 +5,5 @@
  */
 export interface BookingBadge {
   label: string
-  variant: 'live' | 'today' | 'tomorrow' | 'done' | 'cancelled' | 'no_show' | 'calculating'
+  variant: 'live' | 'tomorrow' | 'done' | 'cancelled' | 'no_show'
 }

@@ -1,9 +1,9 @@
 // =============================================================================
 // VELO Frontend -- BookingCard tests (FE-300)
 // =============================================================================
-// The "missed" badge of the design is the one badge settled so far (27 high, 6px
-// at the sides); the card marks only the no_show state with its modifier, so the
-// states the team has not settled keep the kit's geometry.
+// The "missed" badge of the design has its own geometry (27 high, 6px at the
+// sides); the card marks only the no_show state with its modifier, so the other
+// states keep the kit's geometry.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -62,7 +62,7 @@ describe('BookingCard missed badge (FE-300)', () => {
     )
   })
 
-  it.each<BookingBadge['variant']>(['calculating', 'done', 'cancelled', 'tomorrow'])(
+  it.each<BookingBadge['variant']>(['live', 'done', 'cancelled', 'tomorrow'])(
     '%s keeps the kit badge as it was',
     async (variant) => {
       const el = await mountCard({ label: 'Статус', variant })

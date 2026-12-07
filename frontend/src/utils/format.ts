@@ -126,17 +126,13 @@ export function formatDateShort(
  * CODE, never by comparing rendered labels (formatDateShort's today label,
  * i18n:common.today, is locale output, not an operand).
  *
- * SW9: +24h on the epoch, NOT Date.setDate() -- setDate mutates in the
- * DEVICE's own local timezone (whatever the runner's OS is set to), which
- * is unrelated to the `timezone` param this function renders in. On a day
- * the device's own timezone crosses a DST transition, setDate(getDate()+1)
- * does not land exactly +24h later, which can resolve to the wrong
- * calendar day once reformatted.
+ * "Tomorrow" is the next CALENDAR day in the target timezone (FE-332): one day
+ * is added to today's date there, never to the instant. +24h on the instant
+ * lands on the wrong day for an hour around that timezone's own DST
+ * transition, and Date.setDate() on the DEVICE's clock skews it the same way
+ * (SW9). The arithmetic is done in UTC, which has no transitions.
  */
 export function relativeDayCode(isoString: string, timezone = 'UTC'): 'today' | 'tomorrow' | null {
-  const date = new Date(isoString)
-  const now = new Date()
-
   // Compare calendar dates in the target timezone
   const fmt = (d: Date) =>
     dateTimeFormat('en-CA', {
@@ -146,9 +142,10 @@ export function relativeDayCode(isoString: string, timezone = 'UTC'): 'today' | 
       timeZone: timezone,
     }).format(d)
 
-  const dateStr = fmt(date)
-  const todayStr = fmt(now)
-  const tomorrowStr = fmt(new Date(now.getTime() + 24 * 60 * 60 * 1000))
+  const dateStr = fmt(new Date(isoString))
+  const todayStr = fmt(new Date())
+  const [year = 0, month = 1, day = 1] = todayStr.split('-').map(Number)
+  const tomorrowStr = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10)
 
   if (dateStr === todayStr) return 'today'
   if (dateStr === tomorrowStr) return 'tomorrow'
