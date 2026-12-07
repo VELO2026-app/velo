@@ -272,7 +272,7 @@ describe('ConsoleDashboardView: needs attention', () => {
       ['complaints', '3', '/admin/moderation?tab=complaints'],
       ['methods', '1', '/admin/moderation?tab=methods'],
       ['tickets', '5', '/admin/support?tab=open'],
-      ['payouts', '4', '/admin/finance'],
+      ['payouts', '4', '/admin/finance?tab=withdrawals'],
     ])
     expect(adminApi.getAdminWithdrawals).toHaveBeenCalledWith('pending', 1, 0)
     expect(supportApi.listAdminTickets).toHaveBeenCalledWith({ status: 'open', limit: 100 })
@@ -357,7 +357,7 @@ describe('ConsoleDashboardView: needs attention', () => {
     await flush()
 
     expect(queueCount('payouts')).toBe('4')
-    expect(queue('payouts').getAttribute('href')).toBe('/admin/finance')
+    expect(queue('payouts').getAttribute('href')).toBe('/admin/finance?tab=withdrawals')
   })
 })
 

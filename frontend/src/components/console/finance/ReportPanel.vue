@@ -18,7 +18,13 @@
 <template>
   <div class="finance-report" data-testid="finance-report">
     <div class="finance-report__bar">
-      <MonthStepper :month="month" :is-current="isCurrent" @step="step" />
+      <ConsoleStepper
+        :label="formatMonth(month)"
+        :prev-label="t('ui.prevMonth')"
+        :next-label="t('ui.nextMonth')"
+        :at-end="isCurrent"
+        @step="step"
+      />
       <div class="finance-report__export">
         <VButton size="sm" variant="outline" disabled :aria-describedby="hintId" :title="hint">
           <span class="finance-report__export-label">
@@ -50,9 +56,7 @@
           :data-testid="`report-tile-${tile.id}`"
         >
           <span class="finance-report__label">{{ tile.label }}</span>
-          <span class="finance-report__value" :class="`finance-report__value--${tile.id}`">{{
-            tile.value
-          }}</span>
+          <span class="finance-report__value" :class="tile.tone">{{ tile.value }}</span>
           <span v-if="tile.note" class="finance-report__note">{{ tile.note }}</span>
         </ConsoleCard>
       </div>
@@ -68,19 +72,25 @@
             :label="t('console.finance.report.table.title')"
           >
             <template #cell-label="{ row }">
-              <span class="finance-report__cell" :class="`finance-report__cell--${row.kind}`">{{
-                row.label
-              }}</span>
+              <span
+                class="finance-report__cell"
+                :class="[`finance-report__cell--${row.kind}`, row.tone]"
+                >{{ row.label }}</span
+              >
             </template>
             <template #cell-sessions="{ row }">
-              <span class="finance-report__cell" :class="`finance-report__cell--${row.kind}`">{{
-                row.sessions
-              }}</span>
+              <span
+                class="finance-report__cell"
+                :class="[`finance-report__cell--${row.kind}`, row.tone]"
+                >{{ row.sessions }}</span
+              >
             </template>
             <template #cell-revenue="{ row }">
-              <span class="finance-report__cell" :class="`finance-report__cell--${row.kind}`">{{
-                row.revenue
-              }}</span>
+              <span
+                class="finance-report__cell"
+                :class="[`finance-report__cell--${row.kind}`, row.tone]"
+                >{{ row.revenue }}</span
+              >
             </template>
             <template #cell-share="{ row }">
               <span v-if="row.share !== undefined" class="finance-report__share">
@@ -121,11 +131,13 @@ import { VButton, VEmptyState } from '@/components/ui'
 import { IconShare } from '@/components/icons'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
+import ConsoleStepper from '@/components/console/ConsoleStepper.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
-import MonthStepper from '@/components/console/finance/MonthStepper.vue'
 import MonthsChart from '@/components/console/finance/MonthsChart.vue'
 import {
+  capitalize,
   formatChange,
+  formatMonth,
   formatReportMoney,
   previousMonthNumber,
 } from '@/components/console/finance/reportFormat'
@@ -146,6 +158,8 @@ interface ReportRow extends Record<string, unknown> {
   /** undefined -- the row has no share cell; null -- no figure (a dash). */
   share: number | null | undefined
   change: number | null | undefined
+  /** The colour class of the margin row; the other rows have their kind's. */
+  tone?: string
 }
 
 const toast = useToast()
@@ -177,6 +191,12 @@ function shareNote(percent: number | null): string {
   return percent === null ? '' : t('console.finance.report.ofRevenue', { percent })
 }
 
+/** A margin is coloured by its sign: gain, loss, or neither at zero. */
+function marginTone(cents: number): string {
+  if (cents === 0) return ''
+  return cents > 0 ? 'finance-report__margin--gain' : 'finance-report__margin--loss'
+}
+
 const tiles = computed(() => {
   const r = report.value
   if (!r) return []
@@ -200,6 +220,7 @@ const tiles = computed(() => {
       id: 'margin',
       label: t('console.finance.report.margin'),
       value: money(r.margin_cents),
+      tone: marginTone(r.margin_cents),
       note: shareNote(r.margin_share_pct),
     },
     {
@@ -269,23 +290,18 @@ const rows = computed<ReportRow[]>(() => {
       label: t('console.finance.report.margin'),
       revenue: money(r.margin_cents),
       change: r.margin_change_pct,
+      tone: marginTone(r.margin_cents),
     },
   ]
 })
 
 const columns = computed<ConsoleTableColumn[]>(() => {
-  const header = versus.value
   return [
     { key: 'label', label: t('console.finance.report.table.line') },
     { key: 'sessions', label: t('console.finance.report.table.sessions'), width: 64, align: 'end' },
     { key: 'revenue', label: t('console.finance.report.revenue'), width: 112, align: 'end' },
     { key: 'share', label: t('console.finance.report.table.share'), width: 132, secondary: true },
-    {
-      key: 'change',
-      label: header.charAt(0).toUpperCase() + header.slice(1),
-      width: 92,
-      align: 'end',
-    },
+    { key: 'change', label: capitalize(versus.value), width: 92, align: 'end' },
   ]
 })
 
@@ -339,10 +355,6 @@ function changeClass(change: number | null): string {
   overflow-wrap: anywhere;
 }
 
-.finance-report__value--margin {
-  color: var(--velo-success-text);
-}
-
 .finance-report__note {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
@@ -357,12 +369,12 @@ function changeClass(change: number | null): string {
 
 .finance-report__cards :deep(.console-table__row) {
   gap: var(--space-3);
-  min-height: 46px;
+  min-height: var(--velo-size-46);
 }
 
 /* The table head is secondary text on the grey strip, under 4.5:1: primary. */
 .finance-report__cards :deep(.console-table__row--head) {
-  min-height: 36px;
+  min-height: var(--velo-size-36);
   color: var(--velo-text-primary);
 }
 
@@ -385,8 +397,13 @@ function changeClass(change: number | null): string {
   color: var(--velo-danger-text);
 }
 
-.finance-report__cell--margin {
+/* Last of the text colours: the sign beats the colour of the tile or row. */
+.finance-report__margin--gain {
   color: var(--velo-success-text);
+}
+
+.finance-report__margin--loss {
+  color: var(--velo-danger-text);
 }
 
 .finance-report__share {

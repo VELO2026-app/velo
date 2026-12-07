@@ -5,8 +5,8 @@
 // `?month=2026-10`, so a reload and the back button land on the same month. No
 // parameter means the current month in the viewer's time zone; a month in the
 // future or a value that is not a month falls back to it. The screen steps back
-// without a limit; its control turns the step forward off on the current month
-// (MonthStepper).
+// without a limit; its control (ConsoleStepper) turns the step forward off on
+// the current month.
 // =============================================================================
 
 import { computed } from 'vue'

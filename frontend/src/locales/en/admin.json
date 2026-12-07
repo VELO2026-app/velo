@@ -853,7 +853,7 @@
         "lateOfThem": "including {n} late cancellation or no-show | including {n} late cancellations and no-shows",
         "total": "Total revenue",
         "empty": "No billable sessions this month",
-        "info": "Private clients’ payments in the app and the amounts to invoice to companies are in one report, B2B and B2C on separate lines.",
+        "info": "Revenue is counted from sessions and prices. B2B and B2C are separate lines.",
         "segments": {
           "b2b": "Companies (B2B)",
           "b2c": "Private clients (B2C)"
