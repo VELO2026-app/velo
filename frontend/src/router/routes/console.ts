@@ -17,6 +17,7 @@ import type { RouteRecordRaw } from 'vue-router'
 import {
   CONSOLE_BASE,
   CONSOLE_MODULES,
+  consoleModuleOption,
   consoleRouteName,
   type ConsoleRouteName,
 } from '@/utils/console/modules'
@@ -92,12 +93,15 @@ export function consoleRoutes(): RouteRecordRaw[] {
       component: () => import('@/views/shells/ConsoleShell.vue'),
       meta: { catalogs: ['admin'], requires: 'admin-role', web: true },
       children: [
-        ...CONSOLE_MODULES.map((module): RouteRecordRaw => ({
-          path: module.key,
-          name: consoleRouteName(module.key),
-          meta: module.option === undefined ? {} : { option: module.option },
-          component: screen(consoleRouteName(module.key)),
-        })),
+        ...CONSOLE_MODULES.map((module): RouteRecordRaw => {
+          const option = consoleModuleOption(module)
+          return {
+            path: module.key,
+            name: consoleRouteName(module.key),
+            meta: option === undefined ? {} : { option },
+            component: screen(consoleRouteName(module.key)),
+          }
+        }),
         // A screen inside a module is named console-<module>-<what>, so the
         // menu keeps the module lit (consoleModuleOf).
         {

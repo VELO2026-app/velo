@@ -5,7 +5,8 @@
 // The console is the instance admin, a web app at CONSOLE_BASE (/admin). A module
 // is one menu item and the unit of access: a module the instance does not
 // have (an instance option is off) is not in the menu at all -- Finance
-// is the payments option's admin surface (promo codes, payouts), Schools the
+// is the payments option's admin surface (promo codes, payouts) unless the
+// build has the finance reports (consoleModuleOption), Schools the
 // schools option's. Role
 // permissions join the same filter later (one predicate per module); until
 // the backend has roles, the admin role sees every module.
@@ -19,6 +20,7 @@
 // =============================================================================
 
 import type { OptionName } from '@/platform/instance'
+import { consoleFinanceReports } from '@/utils/console/options'
 
 /** A console module key: the menu item and the access unit. */
 export type ConsoleModuleKey =
@@ -72,6 +74,16 @@ export const CONSOLE_MODULES: readonly ConsoleModule[] = [
   { key: 'mail', group: 'growth' },
   { key: 'settings', group: 'system' },
 ]
+
+/**
+ * The instance option a module needs in this build. Finance is the payments
+ * option's until the build also has the finance reports: they work without
+ * payments, so the module stays.
+ */
+export function consoleModuleOption(module: ConsoleModule): OptionName | undefined {
+  if (module.key === 'finance' && consoleFinanceReports() !== null) return undefined
+  return module.option
+}
 
 /** A console route name: a module's screen or a screen inside a module. */
 export type ConsoleRouteName =

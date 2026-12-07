@@ -34,6 +34,7 @@
 ## Контракты и механика (код ссылается или опирается)
 - `attendance-accounting.md` — как устроены три оси учёта посещаемости (reference; открытые находки — на доске).
 - `support-sections-integration.md` — контракт секций поддержки с comms; **binding**-ссылки в `backend/app/modules/support/*` и в миграции.
+- `finance-reports-contract.md` — **предложение** фронта по API финансов веб-админки (FE-353…358, для BE-245…252): эндпоинты, поля, что считает бэк, где открытые вопросы клиента меняют поля; такого API пока нет (07.12.2026).
 
 ## Удалено 2026-09-17 (история в git)
 `seed-context.md` (описывал seed-систему до пересоздания репо; истина теперь — `seeds` и `seeds_reset_all` в `primer.yaml` + `backend/scripts/seed.py`), `probekit-sweep-2026-08.md` (снапшот-отчёт из git-ignored `.tmp`), `comms-handover-corrections.md` (опровержения к передаче comms; передача состоялась), `support-operator-model.md` (предстроительный рекон; рабочий контракт — `support-sections-integration.md`). Обоснования — в коммите.
