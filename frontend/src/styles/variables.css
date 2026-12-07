@@ -439,6 +439,8 @@
   --velo-back-button-bg: var(--velo-bg-card-solid); /* Back button: fill */
   --velo-back-button-fg: var(--velo-text-primary); /* Back button: arrow */
   --velo-back-button-glass-bg: var(--velo-glass-white-20); /* Back button, glass: fill */
+  /* VSwitch: the track while off, paler than the on track (--velo-primary). Its own token, not --velo-border: a skin may draw borders in its primary colour, and off would then paint like on (FE-348). */
+  --velo-switch-off-bg: var(--velo-blue-200);
 
   /* === VELΘ: Border === */
   --velo-border-input-focus: var(--velo-border);
