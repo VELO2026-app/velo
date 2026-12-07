@@ -229,6 +229,26 @@ test('a job the gate cannot name is refused: it could be a second required check
   )
 })
 
+test('a job without `name:` or with `${{ }}` counts against a check, never for it', () => {
+  const spelled = '  x:\n    name: lint\n'
+  const nameless = '  lint:\n    runs-on: x\n'
+  const template = '  t:\n    name: ${{ inputs.n }}\n'
+  const ask = (...files) =>
+    classify(
+      ['lint'],
+      files.map(([on, jobs], i) => workflow(`w${i}.yml`, on, jobs)),
+    ).get('lint')
+  // A spelled-out name answers; a nameless job under another key is no twin.
+  assert.equal(ask([PUSH, spelled], [PUSH, '  other:\n    runs-on: x\n']), 'push')
+  // A job without `name:` reports under its key: a second check of that name.
+  assert.throws(() => ask([PUSH, spelled], [PUSH, nameless]), /2 jobs/)
+  assert.throws(() => ask([PUSH, nameless], [PR, template]), /2 jobs/)
+  // Alone, neither answers.
+  for (const jobs of [nameless, template]) {
+    assert.throws(() => ask([PR, jobs]), /not spelled out/, jobs)
+  }
+})
+
 // -- the verdicts -------------------------------------------------------------
 
 const run = (id, conclusion, extra = {}) => ({

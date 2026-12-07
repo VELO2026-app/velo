@@ -47,13 +47,15 @@
 // A refusal prints its reason and exits 1; nothing is made before all three
 // passed (release.yml makes the tag only after them).
 //
-// The workflow files are read line by line, as .github/scripts/ruleset-
-// checks.test.mjs reads them (two-space keys under `on:` and `jobs:`, four-
-// space keys inside them, comments dropped, a `name:` on one line): a form
-// this reader does not know is a refusal, never a guess. A job it cannot name
-// refuses in ANY workflow -- it could be a second check under a required name.
-// So do `push:` branches with a `!`, and with a pattern in a list that does
-// not name deploy-machine.
+// The workflow files are read line by line, by the rules of .github/scripts/
+// ruleset-checks.test.mjs (two-space keys under `on:` and `jobs:`, four-space
+// keys inside them, comments dropped, a `name:` on one line), stricter under
+// `on:` and `push:`: a form this reader does not know is a refusal, never a
+// guess. A job it cannot name refuses in ANY workflow -- it could be a second
+// check under a required name. So do `push:` branches with a `!`, and with a
+// pattern in a list that does not name deploy-machine. A job without `name:`
+// (its key) and a name with `${{ }}` count when they could be a required one,
+// but only a `name:` that spells it out answers for it.
 //
 // Node stdlib only; tested by release-gate.test.mjs (run by the scope job of
 // ci.yml and by release.yml before the gate).
@@ -132,7 +134,7 @@ const uncomment = (text) =>
 const keyAt = (indent) => new RegExp(`^ {${indent}}(["']?)([A-Za-z0-9_-]+)\\1:(.*)$`)
 const [TWO_SPACE_KEY, FOUR_SPACE_KEY] = [keyAt(2), keyAt(4)]
 
-/** No line at `indent` spaces or less but keys at `indent` and their list items. */
+/** Whether every line not deeper than `indent` is a key or a list item there. */
 const onlyKeys = (lines, indent) => {
   const key = keyAt(indent)
   const item = `${' '.repeat(indent)}- `
@@ -248,7 +250,6 @@ function pushesTo(file, name, push) {
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** Whether a job's name is `context`, or an expression in it could make it so. */
 const carries = (name, context) =>
-  !!name &&
   new RegExp(
     `^${name
       .split(/\$\{\{.*\}\}/)
@@ -267,12 +268,18 @@ export function classify(required, workflows) {
   if (unread.length) throw new Refusal(unread.join('\n'))
   const kinds = new Map()
   for (const name of required) {
+    // Every job that could report under it: one without `name:` does under
+    // its key.
     const hits = workflows.flatMap((w) =>
-      w.jobs.filter((j) => carries(j.name, name)).map((j) => ({ j, w })),
+      w.jobs.filter((j) => carries(j.name ?? j.key, name)).map((j) => ({ j, w })),
     )
     if (hits.length !== 1)
       throw new Refusal(`"${name}": ${hits.length} jobs carry this name, one expected`)
-    const [{ w }] = hits
+    const [{ j, w }] = hits
+    // A key or an expression only might be it: `pr` read from such a job would
+    // drop the check from a direct push.
+    if (j.name !== name)
+      throw new Refusal(`${w.file} job ${j.key}: "${name}" is not spelled out in its \`name:\``)
     if (!w.on) throw new Refusal(`${w.file}: no \`on:\` block this gate can read`)
     const push = w.on.get('push')
     if (push && pushesTo(w.file, name, push)) {
