@@ -144,7 +144,9 @@ export function useAnnouncementAudience(
   const recipients = computed(() =>
     target.value === null ? null : (reachQuery.data.value?.recipients ?? null),
   )
-  // What was said about the count no longer holds once the count changes.
+  // What was said about the count no longer holds once the count changes. The
+  // other reasons stand only while nothing is picked, where there is no count to
+  // change; a reason independent of the count would need to be kept here.
   watch(recipients, () => {
     error.value = ''
   })

@@ -87,7 +87,8 @@ describe('consoleManages', () => {
     ['manage', levels('manage'), true],
     ['view', levels('view'), false],
     ['none', levels('none'), false],
-    ['a module the levels do not name', levels(), true],
+    ['a module the levels do not name', levels(), false],
+    ['a level the console does not know', levels('edit'), false],
   ])('answers for %s', (_case, access, expected) => {
     expect(consoleManages(access, 'mail')).toBe(expected)
   })
