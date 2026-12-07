@@ -49,8 +49,11 @@
 //
 // The workflow files are read line by line, as .github/scripts/ruleset-
 // checks.test.mjs reads them (two-space keys under `on:` and `jobs:`, four-
-// space keys inside them): a form this reader does not know is a refusal,
-// never a guess.
+// space keys inside them, comments dropped, a `name:` on one line): a form
+// this reader does not know is a refusal, never a guess. A job it cannot name
+// refuses in ANY workflow -- it could be a second check under a required name.
+// So do `push:` branches with a `!`, and with a pattern in a list that does
+// not name deploy-machine.
 //
 // Node stdlib only; tested by release-gate.test.mjs (run by the scope job of
 // ci.yml and by release.yml before the gate).
@@ -122,14 +125,31 @@ export function planTag(version, tags) {
 
 // -- checks: which required check runs where ---------------------------------
 
+const unquote = (text) => text.trim().replace(/^(["'])(.*)\1$/, '$2')
+// A `#` starts a comment, except inside a quoted value or list item.
+const uncomment = (text) =>
+  text.replace(/(?<=^\s*|[[,]\s*)("[^"]*"|'[^']*')|(^|\s)#.*$/g, (_, quoted) => quoted ?? '').trim()
+const keyAt = (indent) => new RegExp(`^ {${indent}}(["']?)([A-Za-z0-9_-]+)\\1:(.*)$`)
+const [TWO_SPACE_KEY, FOUR_SPACE_KEY] = [keyAt(2), keyAt(4)]
+
+/** No line at `indent` spaces or less but keys at `indent` and their list items. */
+const onlyKeys = (lines, indent) => {
+  const key = keyAt(indent)
+  const item = `${' '.repeat(indent)}- `
+  return lines.every((l) => l.search(/\S/) > indent || key.test(l) || l.startsWith(item))
+}
+/** Whether the own lines of a job or an event are written as four-space keys. */
+const fourSpaceBody = (body) => FOUR_SPACE_KEY.test(body[0] ?? '') && onlyKeys(body, 4)
+
 /** The lines of a top-level block (`on:` or `jobs:`), comments dropped. */
 function block(lines, key) {
   const start = lines.findIndex((l) => l === `${key}:` || l === `'${key}':` || l === `"${key}":`)
   if (start < 0) return null
   const out = []
   for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line)) break
+    // Comments first: one in column 0 does not end the block.
     if (/^\s*#/.test(line) || !line.trim()) continue
+    if (/^\S/.test(line)) break
     out.push(line)
   }
   return out
@@ -140,24 +160,42 @@ function children(lines) {
   const found = new Map()
   let current = null
   for (const line of lines) {
-    const key = /^ {2}(["']?)([A-Za-z0-9_-]+)\1:(.*)$/.exec(line)
+    const key = TWO_SPACE_KEY.exec(line)
     if (key) {
-      current = [key[3].replace(/#.*/, '').trim()].filter(Boolean)
+      current = [uncomment(key[3])].filter(Boolean)
       found.set(key[2], current)
     } else if (current) current.push(line)
   }
   return found
 }
 
-/** A workflow file's triggers and jobs. */
+// One line: plain (no YAML indicator first), or quoted with no escapes.
+const READABLE_NAME = /^([^-?:,[\]{}#&*!|>'"%@`\s].*|'[^']*'|"[^"\\]*")$/
+
+/** A job's `name:` (undefined: it has none), or null when it cannot be told. */
+function nameOf(body) {
+  if (!fourSpaceBody(body)) return null
+  const at = body.findIndex((l) => FOUR_SPACE_KEY.exec(l)?.[2] === 'name')
+  if (at < 0) return undefined
+  const value = uncomment(FOUR_SPACE_KEY.exec(body[at])[3])
+  // A deeper line after `name:` folds into it.
+  return READABLE_NAME.test(value) && !/^ {5}/.test(body[at + 1] ?? '') ? unquote(value) : null
+}
+
+/**
+ * A workflow file's triggers and jobs; `unread`: why its jobs cannot all be
+ * named. `on` is null when the block is not one this reader knows.
+ */
 export function readWorkflow(file, text) {
   const lines = text.split('\n')
   const on = block(lines, 'on')
-  const jobs = [...children(block(lines, 'jobs') ?? [])].map(([key, body]) => {
-    const name = body.map((l) => /^ {4}name:\s*(.+?)\s*$/.exec(l)).find(Boolean)?.[1]
-    return { key, name: name?.replace(/^(["'])(.*)\1$/, '$2') }
-  })
-  return { file, on: on && children(on), jobs }
+  const entries = block(lines, 'jobs') ?? []
+  const jobs = [...children(entries)].map(([key, body]) => ({ key, name: nameOf(body) }))
+  const unread = jobs
+    .filter((j) => j.name === null)
+    .map((j) => `${file} job ${j.key}: this gate cannot name it`)
+  if (!TWO_SPACE_KEY.test(entries[0] ?? '')) unread.push(`${file}: its jobs are not read`)
+  return { file, on: on && onlyKeys(on, 2) ? children(on) : null, jobs, unread }
 }
 
 /** Every workflow of the repository at `root`. */
@@ -180,34 +218,57 @@ export function requiredAt(root) {
 
 /** Whether a `push:` trigger starts on every push to deploy-machine. */
 function pushesTo(file, name, push) {
-  if (push[0] && !push[0].startsWith(' '))
-    throw new Refusal(`${file}: push has an inline value this gate does not read`)
-  const keys = push.map((l) => /^ {4}([a-z_-]+):/.exec(l)?.[1]).filter(Boolean)
-  const other = keys.filter((k) => k !== 'branches')
+  if (!push.length) return true
+  if (!fourSpaceBody(push))
+    throw new Refusal(`${file}: push is not written as four-space keys this gate reads`)
+  const keys = new Map(
+    push
+      .map((l) => FOUR_SPACE_KEY.exec(l))
+      .filter(Boolean)
+      .map((m) => [m[2], m[3]]),
+  )
+  const other = [...keys.keys()].filter((k) => k !== 'branches')
   if (other.length)
     throw new Refusal(
       `${file}: push has \`${other.join('`, `')}\`: "${name}" may not run on every commit`,
     )
-  const line = push.find((l) => /^ {4}branches:/.test(l))
-  if (!line) return true
-  const list = /^ {4}branches:\s*\[([^\]]*)\]\s*$/.exec(line)
+  if (!keys.has('branches')) return true
+  const list = /^\[(.*)\]$/.exec(uncomment(keys.get('branches')))
   if (!list) throw new Refusal(`${file}: push branches are not an inline list`)
-  return list[1]
-    .split(',')
-    .map((b) => b.trim().replace(/^(["'])(.*)\1$/, '$2'))
-    .includes(BRANCH)
+  const branches = list[1].split(',').map(unquote)
+  // GitHub reads the patterns in order: a later `!` takes a branch out.
+  if (branches.some((b) => b.startsWith('!')))
+    throw new Refusal(`${file}: push branches have a \`!\` pattern`)
+  if (branches.includes(BRANCH)) return true
+  if (branches.some((b) => /[*?+[]/.test(b)))
+    throw new Refusal(`${file}: push branches have a pattern this gate does not match`)
+  return false
 }
+
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Whether a job's name is `context`, or an expression in it could make it so. */
+const carries = (name, context) =>
+  !!name &&
+  new RegExp(
+    `^${name
+      .split(/\$\{\{.*\}\}/)
+      .map(literal)
+      .join('.*')}$`,
+  ).test(context)
 
 /**
  * Where each required check runs: 'push' -- on every push to deploy-machine,
  * so on the commit itself; 'pr' -- on pull requests alone. A form that says
- * neither for sure (a `paths` filter, an inline `on:`, no such job) refuses.
+ * neither for sure (a `paths` filter, an inline `on:`, no such job, a job that
+ * cannot be named) refuses.
  */
 export function classify(required, workflows) {
+  const unread = workflows.flatMap((w) => w.unread)
+  if (unread.length) throw new Refusal(unread.join('\n'))
   const kinds = new Map()
   for (const name of required) {
     const hits = workflows.flatMap((w) =>
-      w.jobs.filter((j) => j.name === name).map((j) => ({ j, w })),
+      w.jobs.filter((j) => carries(j.name, name)).map((j) => ({ j, w })),
     )
     if (hits.length !== 1)
       throw new Refusal(`"${name}": ${hits.length} jobs carry this name, one expected`)
