@@ -36,7 +36,7 @@
     <slot name="spinner">
       <span v-if="loading" class="v-btn__spinner" />
     </slot>
-    <span :class="{ 'v-btn__content--hidden': loading }">
+    <span :class="['v-btn__content', { 'v-btn__content--hidden': loading }]">
       <slot />
     </span>
   </button>
@@ -187,6 +187,16 @@ const normalizedSize = computed(() => (props.size === 'lg' ? 'md' : props.size))
   color: var(--velo-text-muted);
   border-color: transparent;
   box-shadow: none;
+}
+
+/* -- Content --
+   An icon and its label in one row (FE-365). The app's reset draws every svg
+   as a block (frontend/src/styles/global.css), so in a plain inline span the
+   icon took a line of its own above the label. Same gap as .v-btn's own. */
+.v-btn__content {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* -- Loading -- */
