@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // The menu and the dashboard read the levels here and hide the modules at
-// `none`. The build literal guards the query: only a demo build has levels
+// `none`; a screen hides its actions at `view` (`manages`). The build literal guards the query: only a demo build has levels
 // (api/adminAccess.ts), so elsewhere everything is allowed, nothing is asked
 // and the demo banner does not exist.
 // =============================================================================
@@ -21,6 +21,8 @@ export interface ConsoleAccessState {
   roleName: ComputedRef<string | null>
   /** Whether the role may open a module (everything while the levels are unknown). */
   allows: (key: ConsoleModuleKey) => boolean
+  /** Whether the role may act in a module (everything while the levels are unknown). */
+  manages: (key: ConsoleModuleKey) => boolean
 }
 
 /** The levels of the signed-in admin's role. */
@@ -32,12 +34,14 @@ export function useConsoleAccess(): ConsoleAccessState {
       access,
       roleName: computed(() => query.data.value?.role.name ?? null),
       allows: (key) => consoleAllows(access.value, key),
+      manages: (key) => access.value === null || access.value[key] === 'manage',
     }
   }
   return {
     access: computed(() => null),
     roleName: computed(() => null),
     allows: () => true,
+    manages: () => true,
   }
 }
 

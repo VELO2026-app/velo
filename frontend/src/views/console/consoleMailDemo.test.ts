@@ -3,10 +3,10 @@
 // =============================================================================
 //
 // The mail screen with __FINANCE_DEMO__ on: the audiences with the count of
-// recipients, the channels, the button, the schedule and the test send, and
-// the guards against a second send. The seams mocked are the data layer of the
-// form (@/api/adminAnnouncements), the companies and the method catalog it
-// picks from; the invented answers are api/adminAnnouncements.test.ts. The
+// recipients, the channels, the button, the schedule and the test send, the
+// guards against a second send and the view-only role. The seams mocked are the
+// data layer of the form (@/api/adminAnnouncements), the companies and the
+// method catalog it picks from, and the role's levels; the invented answers are api/adminAnnouncements.test.ts. The
 // plain form of a normal build is ConsoleMailView.test.ts.
 // =============================================================================
 
@@ -18,12 +18,14 @@ import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMailView from '@/views/console/ConsoleMailView.vue'
 import * as adminApi from '@/api/admin'
+import * as accessApi from '@/api/adminAccess'
 import * as announcementsApi from '@/api/adminAnnouncements'
 import * as companiesApi from '@/api/adminCompanies'
 import * as taxonomyApi from '@/api/taxonomy'
 import { ApiResponseError } from '@/api/client'
 
 vi.mock('@/api/admin')
+vi.mock('@/api/adminAccess')
 vi.mock('@/api/adminAnnouncements')
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/taxonomy')
@@ -169,6 +171,14 @@ const FILLED = {
 
 let counts: Record<string, number>
 
+/** The signed-in admin's role has this level in the mail module. */
+function mailLevel(level: accessApi.AccessLevel): void {
+  vi.mocked(accessApi.getMyAdminAccess).mockResolvedValue({
+    role: { id: 'r_1', name: 'Support', is_owner: false },
+    access: { mail: level } as accessApi.ModuleAccess,
+  })
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 11, 8, 12, 0))
@@ -176,6 +186,8 @@ beforeEach(() => {
   toastSuccess.mockReset()
   counts = { all: 1362, masters: 38, company: 12, direction: 1 }
   vi.mocked(adminApi.sendAnnouncement).mockReset()
+  vi.mocked(accessApi.getMyAdminAccess).mockReset()
+  mailLevel('manage')
   vi.mocked(announcementsApi.getAnnouncementReach)
     .mockReset()
     .mockImplementation(async (target) => ({ recipients: counts[target.audience] ?? 0 }))
@@ -216,6 +228,28 @@ describe('the announcement form of a demo build', () => {
     expect(card().querySelector('[role="switch"]')).toBeNull()
     expect(text(card())).not.toContain('Демо-данные')
     expect(announcementsApi.getAnnouncementReach).not.toHaveBeenCalled()
+  })
+
+  it('shows a role that only views the module what it is instead of the form', async () => {
+    await mountDemo()
+    expect(card().querySelector('form')).not.toBeNull()
+
+    mailLevel('view')
+    await refetch()
+
+    expect(card().querySelector('form')).toBeNull()
+    expect(card().querySelectorAll('button')).toHaveLength(0)
+    expect(text(card().querySelector('[data-testid="announcement-view-only"]'))).toBe(
+      'Ваша роль только просматривает этот раздел: писать и отправлять объявления нельзя.',
+    )
+  })
+
+  it('keeps the form while the levels are unknown: a failed request is not a verdict', async () => {
+    vi.mocked(accessApi.getMyAdminAccess).mockRejectedValue(new Error('network'))
+
+    await mountDemo()
+
+    expect(card().querySelector('form')).not.toBeNull()
   })
 
   it('is marked as demo data and counts the recipients of the audience picked', async () => {

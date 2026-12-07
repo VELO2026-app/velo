@@ -11,6 +11,9 @@
   confirmation or the schedule window is up, a press does nothing; a send asks
   to confirm; a failure keeps the form as it was. A test goes to the admin
   alone and asks nothing, and needs no audience.
+
+  A role that may only view the module gets the card with that said instead
+  of the form (useConsoleAccess).
 -->
 
 <template>
@@ -18,104 +21,109 @@
     <template #header-right>
       <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
     </template>
-    <p class="announcement__note">{{ t('console.mail.extras.demoNote') }}</p>
+    <p v-if="!manages('mail')" class="announcement__note" data-testid="announcement-view-only">
+      {{ t('console.mail.extras.viewOnly') }}
+    </p>
+    <template v-else>
+      <p class="announcement__note">{{ t('console.mail.extras.demoNote') }}</p>
 
-    <form class="announcement" novalidate @submit.prevent="requestSend">
-      <AudiencePicker :state="audience" :disabled="busy !== null" />
+      <form class="announcement" novalidate @submit.prevent="requestSend">
+        <AudiencePicker :state="audience" :disabled="busy !== null" />
 
-      <div class="announcement__field">
-        <span class="announcement__caption">{{ t('console.mail.extras.channels.label') }}</span>
-        <div class="announcement__channels">
-          <span v-for="channel in CHANNELS" :key="channel" class="announcement__channel">
-            <VSwitch
-              :model-value="channels[channel]"
-              :aria-label="t(`console.mail.extras.channels.${channel}`)"
+        <div class="announcement__field">
+          <span class="announcement__caption">{{ t('console.mail.extras.channels.label') }}</span>
+          <div class="announcement__channels">
+            <span v-for="channel in CHANNELS" :key="channel" class="announcement__channel">
+              <VSwitch
+                :model-value="channels[channel]"
+                :aria-label="t(`console.mail.extras.channels.${channel}`)"
+                :disabled="busy !== null"
+                @update:model-value="setChannel(channel, $event)"
+              />
+              <span aria-hidden="true">{{ t(`console.mail.extras.channels.${channel}`) }}</span>
+            </span>
+          </div>
+          <VFieldError :message="errors.channels" />
+        </div>
+
+        <AnnouncementTextFields
+          :title="title"
+          :body="body"
+          :title-error="errors.title"
+          :body-error="errors.body"
+          :disabled="busy !== null"
+          :rows="5"
+          @update:title="setTitle"
+          @update:body="setBody"
+        />
+
+        <div class="announcement__field">
+          <span class="announcement__caption">{{ t('console.mail.extras.button.label') }}</span>
+          <div class="announcement__pair">
+            <VInput
+              v-model="buttonLabel"
+              :label="t('console.mail.extras.button.text')"
+              :error="errors.buttonLabel"
+              :maxlength="BUTTON_LABEL_MAX"
               :disabled="busy !== null"
-              @update:model-value="setChannel(channel, $event)"
+              @update:model-value="clearButtonErrors"
             />
-            <span aria-hidden="true">{{ t(`console.mail.extras.channels.${channel}`) }}</span>
-          </span>
+            <VInput
+              v-model="buttonUrl"
+              :label="t('console.mail.extras.button.url')"
+              :placeholder="t('console.mail.extras.button.urlPlaceholder')"
+              :error="errors.buttonUrl"
+              :maxlength="BUTTON_URL_MAX"
+              :disabled="busy !== null"
+              autocomplete="off"
+              @update:model-value="clearButtonErrors"
+            />
+          </div>
         </div>
-        <VFieldError :message="errors.channels" />
-      </div>
 
-      <AnnouncementTextFields
-        :title="title"
-        :body="body"
-        :title-error="errors.title"
-        :body-error="errors.body"
-        :disabled="busy !== null"
-        :rows="5"
-        @update:title="setTitle"
-        @update:body="setBody"
+        <div class="announcement__actions">
+          <VButton type="submit" :loading="busy === 'send'" data-testid="announcement-send">
+            {{ t('console.mail.send') }}
+          </VButton>
+          <VButton
+            type="button"
+            variant="secondary"
+            data-testid="announcement-schedule"
+            @click="requestSchedule"
+          >
+            {{ t('console.mail.extras.schedule') }}
+          </VButton>
+          <VButton
+            type="button"
+            variant="ghost"
+            class="announcement__test"
+            :loading="busy === 'test'"
+            data-testid="announcement-test"
+            @click="test"
+          >
+            {{ t('console.mail.extras.test') }}
+          </VButton>
+        </div>
+      </form>
+
+      <VConfirmDialog
+        :open="confirming !== null"
+        :title="t('console.mail.confirm.title')"
+        :message="confirmMessage"
+        :confirm-label="t('console.mail.confirm.confirm')"
+        :cancel-label="t('console.mail.confirm.cancel')"
+        :loading="busy === 'send'"
+        @confirm="send"
+        @cancel="confirming = null"
       />
-
-      <div class="announcement__field">
-        <span class="announcement__caption">{{ t('console.mail.extras.button.label') }}</span>
-        <div class="announcement__pair">
-          <VInput
-            v-model="buttonLabel"
-            :label="t('console.mail.extras.button.text')"
-            :error="errors.buttonLabel"
-            :maxlength="BUTTON_LABEL_MAX"
-            :disabled="busy !== null"
-            @update:model-value="clearButtonErrors"
-          />
-          <VInput
-            v-model="buttonUrl"
-            :label="t('console.mail.extras.button.url')"
-            :placeholder="t('console.mail.extras.button.urlPlaceholder')"
-            :error="errors.buttonUrl"
-            :maxlength="BUTTON_URL_MAX"
-            :disabled="busy !== null"
-            autocomplete="off"
-            @update:model-value="clearButtonErrors"
-          />
-        </div>
-      </div>
-
-      <div class="announcement__actions">
-        <VButton type="submit" :loading="busy === 'send'" data-testid="announcement-send">
-          {{ t('console.mail.send') }}
-        </VButton>
-        <VButton
-          type="button"
-          variant="secondary"
-          data-testid="announcement-schedule"
-          @click="requestSchedule"
-        >
-          {{ t('console.mail.extras.schedule') }}
-        </VButton>
-        <VButton
-          type="button"
-          variant="ghost"
-          class="announcement__test"
-          :loading="busy === 'test'"
-          data-testid="announcement-test"
-          @click="test"
-        >
-          {{ t('console.mail.extras.test') }}
-        </VButton>
-      </div>
-    </form>
-
-    <VConfirmDialog
-      :open="confirming !== null"
-      :title="t('console.mail.confirm.title')"
-      :message="confirmMessage"
-      :confirm-label="t('console.mail.confirm.confirm')"
-      :cancel-label="t('console.mail.confirm.cancel')"
-      :loading="busy === 'send'"
-      @confirm="send"
-      @cancel="confirming = null"
-    />
-    <ScheduleModal
-      :open="scheduling !== null"
-      :loading="busy === 'schedule'"
-      :error="scheduleError"
-      @confirm="schedule"
-      @close="scheduling = null"
-    />
+      <ScheduleModal
+        :open="scheduling !== null"
+        :loading="busy === 'schedule'"
+        :error="scheduleError"
+        @confirm="schedule"
+        @close="scheduling = null"
+      />
+    </template>
   </ConsoleCard>
 </template>
 
@@ -141,6 +149,7 @@ import {
   type ConsoleAnnouncement,
 } from '@/api/adminAnnouncements'
 import { ApiResponseError } from '@/api/client'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useAdminMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -151,6 +160,7 @@ const BUTTON_LABEL_MAX = 40
 const BUTTON_URL_MAX = 500
 
 const toast = useToast()
+const { manages } = useConsoleAccess()
 
 const channels = reactive<Record<AnnouncementChannel, boolean>>({ telegram: true, in_app: true })
 const channelList = computed(() => CHANNELS.filter((channel) => channels[channel]))

@@ -398,7 +398,7 @@
           "support": "Support",
           "finance": "Finance"
         },
-        "viewOnly": "\"View\" only limits Settings so far: in other modules the buttons still work."
+        "viewOnly": "\"View\" only limits Settings and Announcements so far: in other modules the buttons still work."
       }
     },
     "noAccess": {
@@ -867,6 +867,7 @@
       "sendUnknown": "The server did not answer; the announcement may have gone out. Do not send it again until you are sure.",
       "extras": {
         "demoNote": "Demo: the announcement is sent to nobody.",
+        "viewOnly": "Your role can only view this module: you cannot write or send announcements.",
         "audience": {
           "company": "A company",
           "direction": "A direction"
