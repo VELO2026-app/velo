@@ -11,8 +11,9 @@
 
   DATA IS REAL: GET /admin/users?role=&is_active= one page at a time; the
   totals are one-row requests of the same endpoint. Not on the backend yet,
-  so not here: search, the registration-date filter, export, and the practice
-  count column.
+  so not here: export and the practice count column. Search and the
+  registration-date filter have no API either: only a demo build offers them
+  (api/adminListSearch.ts, FE-271).
 -->
 
 <template>
@@ -39,6 +40,8 @@
         />
       </div>
     </template>
+
+    <component :is="search.bar" v-if="search" />
 
     <PeopleListCard
       :loading="loading"
@@ -73,7 +76,7 @@
             {{ t('adminScreens.adminUsers.makeMaster') }}
           </VButton>
         </template>
-        <template #empty>{{ t('adminScreens.adminUsers.empty.title') }}</template>
+        <template #empty>{{ emptyText }}</template>
       </ConsoleTable>
       <ConsolePager
         :page="page"
@@ -130,6 +133,7 @@ import { lastPageOf, useRouteListState } from '@/composables/console/useRouteLis
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatRelative } from '@/utils/adminHelpers'
+import { useUserSearch } from '@/components/console/demo/useUserSearch'
 
 const route = useRoute()
 const toast = useToast()
@@ -152,8 +156,16 @@ function setActivity(value: ConsoleUsersActivity): void {
   setQuery({ active: ACTIVITY_MARK[value] })
 }
 
+const search = useUserSearch()
 const query = useQuery(() =>
-  consoleUsersPageQuery({ tab: tab.value, activity: activity.value, page: page.value }),
+  search
+    ? search.page(tab.value, activity.value, page.value)
+    : consoleUsersPageQuery({ tab: tab.value, activity: activity.value, page: page.value }),
+)
+const emptyText = computed(() =>
+  search?.filtered.value
+    ? t('adminScreens.adminReports.filterNoHits')
+    : t('adminScreens.adminUsers.empty.title'),
 )
 const { loading, failed } = screenQueryState(query)
 clampTo(() => lastPageOf(query.data.value?.total, CONSOLE_PAGE_SIZE))

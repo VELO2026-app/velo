@@ -631,7 +631,13 @@
       "pickText": "Choose a complaint in the list.",
       "methodsAsk": "{name} asks to change their methods",
       "rejectWithReason": "Reject with a reason",
-      "backToList": "Back to complaints"
+      "backToList": "Back to complaints",
+      "aboutNamed": "Complaint: {target} · {name}",
+      "reason": "Complaint reason",
+      "anyReason": "All reasons",
+      "comment": "Master's comment",
+      "attachment": "Attachment",
+      "attachmentSize": "{size} MB"
     },
     "support": {
       "tabs": {
@@ -646,6 +652,7 @@
       "closeTitle": "Close the ticket",
       "replyPlaceholder": "Reply to the user…",
       "emptyMine": "None of the loaded tickets are yours",
+      "emptyMineAll": "You hold no appeals",
       "pickTitle": "No ticket selected",
       "pickText": "Choose a ticket in the list.",
       "backToList": "Back to tickets",
@@ -656,7 +663,14 @@
         "opened": "Opened",
         "changed": "Changed",
         "taker": "Assignee",
-        "resolvedBy": "Resolved by"
+        "resolvedBy": "Resolved by",
+        "role": "Role",
+        "practices": "Practices",
+        "next": "Next one",
+        "noNext": "No bookings",
+        "paid": "Paid",
+        "tickets": "Tickets",
+        "loadFailed": "Could not load the user's data"
       },
       "stats": {
         "total": "Tickets this month",
@@ -668,7 +682,13 @@
           "rated": "Ratings",
           "average": "Average",
           "share": "4–5 share"
-        }
+        },
+        "firstResponse": "First answer",
+        "median": "median",
+        "withinDay": "Resolved within a day",
+        "byDay": "Tickets by day",
+        "byDayEntry": "{day}: {count}",
+        "byDayMax": "Most in one day: {count}"
       },
       "filters": {
         "category": "Category",
@@ -1356,6 +1376,35 @@
         "removedToast": "The employee is removed",
         "removeFailed": "Could not remove"
       }
+    },
+    "search": {
+      "masters": "Name, e-mail, Telegram ID",
+      "users": "Name, phone, e-mail, Telegram ID",
+      "practices": "Practice title",
+      "reset": "Reset",
+      "direction": "Direction",
+      "anyDirection": "All directions",
+      "school": "School",
+      "anySchool": "All schools",
+      "registered": "Registration date",
+      "registeredAny": "Registered: any time",
+      "registeredWithin": {
+        "week": "Last 7 days",
+        "month": "Last 30 days",
+        "quarter": "Last 90 days"
+      },
+      "master": "Master",
+      "anyMaster": "All masters",
+      "format": "Format",
+      "anyFormat": "All formats",
+      "formats": {
+        "live": "Group",
+        "series": "Series",
+        "one_on_one": "One-on-one",
+        "replay": "Recording"
+      },
+      "from": "From",
+      "to": "To"
     }
   }
 }

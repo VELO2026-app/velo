@@ -11,7 +11,9 @@
   them. The API lists newest first, so the upcoming scope is paged from the
   end to put the nearest practices on page 1 (loadPracticesPage). The API has
   no search, filter by direction / master / date, format or price: the table
-  shows what the answer carries.
+  shows what the answer carries. A demo build (api/adminListSearch.ts, FE-271)
+  adds the search and the filters, names each practice's format and counts
+  every tab.
 -->
 
 <template>
@@ -29,6 +31,8 @@
         @update:model-value="setScope"
       />
     </template>
+
+    <component :is="search.bar" v-if="search" />
 
     <ConsoleCard flush>
       <ConsoleLoading v-if="loading" data-testid="console-practices-loading" />
@@ -69,7 +73,11 @@
           <template #cell-booked="{ row }">
             <CapacityBar :booked="row.booked" :capacity="row.capacity" />
           </template>
-          <template #empty>{{ t('console.practices.empty') }}</template>
+          <template #empty>{{
+            search?.filtered.value
+              ? t('adminScreens.adminReports.filterNoHits')
+              : t('console.practices.empty')
+          }}</template>
         </ConsoleTable>
         <ConsolePager
           v-if="total > 0"
@@ -100,6 +108,8 @@ import ConsolePager from '@/components/console/ConsolePager.vue'
 import { formatWhen } from '@/utils/console/date'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import type { AdminPracticeScope } from '@/api/admin'
+import type { PracticeFormat } from '@/api/adminListSearch'
+import type { AdminPracticeListItem } from '@/api/types'
 import {
   ADMIN_PRACTICES_PAGE_SIZE,
   adminPracticesPageQuery,
@@ -110,6 +120,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatCount } from '@/utils/format'
 import { directionLabel } from '@/utils/methodTaxonomy'
+import { usePracticeSearch } from '@/components/console/demo/usePracticeSearch'
 
 const route = useRoute()
 const router = useRouter()
@@ -127,22 +138,36 @@ const page = computed<number>(() => {
   return Number.isInteger(n) && n >= 1 ? n : 1
 })
 
+const search = usePracticeSearch()
+
+/** The query with a scope and a page; where there are filters, theirs are kept. */
+function queryWith(nextScope: AdminPracticeScope, nextPage: number) {
+  const { page: _page, ...filters } = route.query
+  return {
+    ...(search ? filters : {}),
+    scope: nextScope,
+    ...(nextPage > 1 ? { page: String(nextPage) } : {}),
+  }
+}
+
 function setScope(value: string): void {
   const next = SCOPES.find((s) => s === value)
   if (next === undefined || next === scope.value) return
   // A new scope starts at its first page (no `page` in the URL).
-  void router.replace({ query: { scope: next } })
+  void router.replace({ query: queryWith(next, 1) })
 }
 
 function setPage(next: number): void {
-  void router.replace({
-    query: { scope: scope.value, ...(next > 1 ? { page: String(next) } : {}) },
-  })
+  void router.replace({ query: queryWith(scope.value, next) })
 }
 
 // One entry per scope and page: a switch shows the loader, never the rows of
 // the previous scope.
-const listQuery = useQuery(() => adminPracticesPageQuery({ scope: scope.value, page: page.value }))
+const listQuery = useQuery(() =>
+  search
+    ? search.page(scope.value, page.value)
+    : adminPracticesPageQuery({ scope: scope.value, page: page.value }),
+)
 const { loading, failed } = screenQueryState(listQuery)
 const errorText = computed(() => extractApiError(listQuery.error.value, t('common.loadError')))
 
@@ -169,7 +194,12 @@ function retry(): void {
 }
 
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
-const rows = computed(() => (listQuery.data.value?.items ?? []).map((item) => ({ ...item })))
+// Only a searched row names the format.
+const rows = computed(() => {
+  const items: (AdminPracticeListItem & { practice_type?: PracticeFormat })[] =
+    listQuery.data.value?.items ?? []
+  return items.map((item) => ({ ...item }))
+})
 const total = computed(() => listQuery.data.value?.total ?? 0)
 
 // Below 1200 px the master column goes: its name moves under the title.
@@ -184,10 +214,15 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'booked', label: t('console.practices.columns.booked'), width: narrow.value ? 120 : 160 },
 ])
 
-/** The grey line under a practice title: its direction, and the master when the column is gone. */
-function subline(row: { direction: string | null; master_name: string }): string {
+/** The grey line under a practice title: its direction and format, and the master when the column is gone. */
+function subline(row: {
+  direction: string | null
+  master_name: string
+  practice_type?: PracticeFormat
+}): string {
   return [
     row.direction ? directionLabel(row.direction) : null,
+    row.practice_type ? t(`console.search.formats.${row.practice_type}`) : null,
     narrow.value ? row.master_name : null,
   ]
     .filter(Boolean)
@@ -195,12 +230,18 @@ function subline(row: { direction: string | null; master_name: string }): string
 }
 
 // The count of the tab on screen is the answer's total ("Upcoming · 64"); the
-// others are not known without a request of their own.
+// others are not known without a request of their own, which the demo build
+// makes (its totals are the scopes', filters aside).
+function scopeCount(value: AdminPracticeScope): number | undefined {
+  if (search) return search.count(value)
+  return value === scope.value ? listQuery.data.value?.total : undefined
+}
+
 const scopeOptions = computed<SegmentOption[]>(() =>
   SCOPES.map((value) => {
     const label = t(`console.practices.scope.${value}`)
-    const counted = value === scope.value && listQuery.data.value !== undefined
-    return { value, label: counted ? `${label} · ${formatCount(total.value)}` : label }
+    const count = scopeCount(value)
+    return { value, label: count === undefined ? label : `${label} · ${formatCount(count)}` }
   }),
 )
 

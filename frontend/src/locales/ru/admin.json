@@ -631,7 +631,13 @@
       "pickText": "Выберите жалобу в списке.",
       "methodsAsk": "{name} просит изменить методы",
       "rejectWithReason": "Отклонить с причиной",
-      "backToList": "К списку жалоб"
+      "backToList": "К списку жалоб",
+      "aboutNamed": "Жалоба: {target} · {name}",
+      "reason": "Причина жалобы",
+      "anyReason": "Все причины",
+      "comment": "Комментарий мастера",
+      "attachment": "Вложение",
+      "attachmentSize": "{size} МБ"
     },
     "support": {
       "tabs": {
@@ -646,6 +652,7 @@
       "closeTitle": "Закрыть обращение",
       "replyPlaceholder": "Ответ пользователю…",
       "emptyMine": "Среди загруженных обращений нет ваших",
+      "emptyMineAll": "Ваших обращений нет",
       "pickTitle": "Обращение не выбрано",
       "pickText": "Выберите обращение в списке.",
       "backToList": "К списку обращений",
@@ -656,7 +663,14 @@
         "opened": "Открыто",
         "changed": "Изменено",
         "taker": "Исполнитель",
-        "resolvedBy": "Кто решил"
+        "resolvedBy": "Кто решил",
+        "role": "Роль",
+        "practices": "Практик",
+        "next": "Ближайшая",
+        "noNext": "Нет записей",
+        "paid": "Оплаты",
+        "tickets": "Обращений",
+        "loadFailed": "Не удалось загрузить данные пользователя"
       },
       "stats": {
         "total": "Обращений за месяц",
@@ -668,7 +682,13 @@
           "rated": "Оценок",
           "average": "Средняя",
           "share": "Доля 4–5"
-        }
+        },
+        "firstResponse": "Первый ответ",
+        "median": "медиана",
+        "withinDay": "Решено за сутки",
+        "byDay": "Обращения по дням",
+        "byDayEntry": "{day}: {count}",
+        "byDayMax": "Больше всего за день: {count}"
       },
       "filters": {
         "category": "Категория",
@@ -1356,6 +1376,35 @@
         "removedToast": "Сотрудник убран",
         "removeFailed": "Не удалось убрать"
       }
+    },
+    "search": {
+      "masters": "Имя, почта, Telegram ID",
+      "users": "Имя, телефон, почта, Telegram ID",
+      "practices": "Название практики",
+      "reset": "Сбросить",
+      "direction": "Направление",
+      "anyDirection": "Все направления",
+      "school": "Школа",
+      "anySchool": "Все школы",
+      "registered": "Дата регистрации",
+      "registeredAny": "Регистрация: всё время",
+      "registeredWithin": {
+        "week": "За 7 дней",
+        "month": "За 30 дней",
+        "quarter": "За 90 дней"
+      },
+      "master": "Мастер",
+      "anyMaster": "Все мастера",
+      "format": "Формат",
+      "anyFormat": "Все форматы",
+      "formats": {
+        "live": "Групповая",
+        "series": "Серия",
+        "one_on_one": "Личная",
+        "replay": "Запись"
+      },
+      "from": "С",
+      "to": "По"
     }
   }
 }

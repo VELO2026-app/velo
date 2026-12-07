@@ -38,9 +38,9 @@
 //      leaves no chunks", F3 variant "a");
 //   d. the dist asset COUNT is equal across all `full` cells (a skin
 //      repaints, it never adds or removes chunks);
-//   e. no cell carries a console demo (FE-353, FE-358, FE-270): its invented
-//      money figures, bookings, admins and journal exist only in a build asked
-//      for with VITE_FINANCE_DEMO.
+//   e. no cell carries a console demo (FE-353, FE-358, FE-270, FE-271): its
+//      invented money figures, bookings, admins, journal and console fields
+//      exist only in a build asked for with VITE_FINANCE_DEMO.
 //
 // The pre-run public/skin/ is backed up and put back verbatim, then dist/ is
 // rebuilt from it with the ambient env (what a plain `pnpm build` makes).
@@ -111,6 +111,10 @@ export const OUTCOMES_DEMO_MARKER = 'demo-booking-'
 /** The same probe for the invented prices and companies demo
  *  (src/components/console/finance/financeCompaniesDemo.ts, FE-356). */
 export const COMPANIES_DEMO_MARKER = 'demo-price:'
+
+/** The same probe for the console demos of the fields without an API
+ *  (DEMO_EXTRA, src/components/console/demo/demoData.ts, FE-271). */
+export const EXTRAS_DEMO_MARKER = 'demo-extra-'
 
 /** The same probe for the invented admin team and journal of the roles demo
  *  (src/components/console/settings/adminAccessDemo.ts, FE-270). */
@@ -621,6 +625,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
       OUTCOMES_DEMO_MARKER,
       COMPANIES_DEMO_MARKER,
       ADMIN_DEMO_MARKER,
+      EXTRAS_DEMO_MARKER,
       ANNOUNCEMENT_DEMO_MARKER,
     ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(

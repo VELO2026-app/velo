@@ -631,7 +631,13 @@
       "pickText": "Виберіть скаргу в списку.",
       "methodsAsk": "{name} просить змінити методи",
       "rejectWithReason": "Відхилити з причиною",
-      "backToList": "До списку скарг"
+      "backToList": "До списку скарг",
+      "aboutNamed": "Скарга: {target} · {name}",
+      "reason": "Причина скарги",
+      "anyReason": "Усі причини",
+      "comment": "Коментар майстра",
+      "attachment": "Вкладення",
+      "attachmentSize": "{size} МБ"
     },
     "support": {
       "tabs": {
@@ -646,6 +652,7 @@
       "closeTitle": "Закрити звернення",
       "replyPlaceholder": "Відповідь користувачу…",
       "emptyMine": "Серед завантажених звернень немає ваших",
+      "emptyMineAll": "Ваших звернень немає",
       "pickTitle": "Звернення не вибрано",
       "pickText": "Виберіть звернення в списку.",
       "backToList": "До списку звернень",
@@ -656,7 +663,14 @@
         "opened": "Відкрито",
         "changed": "Змінено",
         "taker": "Виконавець",
-        "resolvedBy": "Хто вирішив"
+        "resolvedBy": "Хто вирішив",
+        "role": "Роль",
+        "practices": "Практик",
+        "next": "Найближча",
+        "noNext": "Немає записів",
+        "paid": "Оплати",
+        "tickets": "Звернень",
+        "loadFailed": "Не вдалося завантажити дані користувача"
       },
       "stats": {
         "total": "Звернень за місяць",
@@ -668,7 +682,13 @@
           "rated": "Оцінок",
           "average": "Середня",
           "share": "Частка 4–5"
-        }
+        },
+        "firstResponse": "Перша відповідь",
+        "median": "медіана",
+        "withinDay": "Вирішено за добу",
+        "byDay": "Звернення за днями",
+        "byDayEntry": "{day}: {count}",
+        "byDayMax": "Найбільше за день: {count}"
       },
       "filters": {
         "category": "Категорія",
@@ -1356,6 +1376,35 @@
         "removedToast": "Співробітника прибрано",
         "removeFailed": "Не вдалося прибрати"
       }
+    },
+    "search": {
+      "masters": "Ім'я, пошта, Telegram ID",
+      "users": "Ім'я, телефон, пошта, Telegram ID",
+      "practices": "Назва практики",
+      "reset": "Скинути",
+      "direction": "Напрям",
+      "anyDirection": "Усі напрями",
+      "school": "Школа",
+      "anySchool": "Усі школи",
+      "registered": "Дата реєстрації",
+      "registeredAny": "Реєстрація: увесь час",
+      "registeredWithin": {
+        "week": "За 7 днів",
+        "month": "За 30 днів",
+        "quarter": "За 90 днів"
+      },
+      "master": "Майстер",
+      "anyMaster": "Усі майстри",
+      "format": "Формат",
+      "anyFormat": "Усі формати",
+      "formats": {
+        "live": "Групова",
+        "series": "Серія",
+        "one_on_one": "Особиста",
+        "replay": "Запис"
+      },
+      "from": "З",
+      "to": "По"
     }
   }
 }
