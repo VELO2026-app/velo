@@ -10,6 +10,7 @@
 
   The component writes through the catalog mutations (every write refetches
   the catalog and refreshes the app's method taxonomy: useTaxonomyMutation).
+  Without `canManage` it only lists: no "Add" and no form.
 -->
 
 <template>
@@ -20,7 +21,7 @@
   >
     <template #header-right>
       <VButton
-        v-if="!adding"
+        v-if="canManage && !adding"
         variant="outline"
         size="sm"
         data-testid="direction-add"
@@ -30,7 +31,7 @@
     </template>
 
     <ConsoleAddRow
-      v-if="adding"
+      v-if="canManage && adding"
       v-model="newLabel"
       :placeholder="t('console.catalog.newDirectionPlaceholder')"
       :loading="creating"
@@ -92,6 +93,8 @@ import {
 
 const props = withDefaults(
   defineProps<{
+    /** The viewer may change the catalog. */
+    canManage: boolean
     /** Every direction of the catalog, hidden ones included. */
     directions: readonly TaxonomyDirectionItem[]
     /** The id of the open direction. */

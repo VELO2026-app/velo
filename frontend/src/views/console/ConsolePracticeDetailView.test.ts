@@ -467,7 +467,11 @@ describe('ConsolePracticeDetailView', () => {
 
       expect(outcomesApi.getPracticeOutcomes).toHaveBeenCalledWith('p_1')
       expect(demoBadge()?.textContent?.trim()).toBe('Демо-данные')
-      expect(tabLabels()).toEqual(['Участники · 1', 'Посещаемость Zoom'])
+      expect(tabLabels()).toEqual([
+        'Участники · 1',
+        'Посещаемость Zoom',
+        expect.stringMatching(/^Отзывы/),
+      ])
       expect(statValues()).toEqual({
         Был: '0',
         'Поздняя отмена': '1',

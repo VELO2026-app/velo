@@ -1,8 +1,9 @@
 <!--
   VELO Frontend -- PracticeFilterBar (FE-271)
 
-  Search and filters of the practices table (direction, master, format, date
-  range), kept in the URL. Demo builds only (api/adminListSearch.ts).
+  Search and filters of the practices (direction, master, practice type, date
+  range), kept in the URL. In the calendar the week is the range, so the dates
+  are not offered there. Demo builds only (api/adminListSearch.ts).
 -->
 
 <template>
@@ -10,8 +11,8 @@
     :search="filters.q"
     :search-label="t('console.search.practices')"
     :selects="selects"
-    :range="{ from: filters.from, to: filters.to }"
-    :active="anyFilterSet(filters)"
+    :range="calendar ? undefined : { from: filters.from, to: filters.to }"
+    :active="anyFilterSet(calendar ? { ...filters, from: '', to: '' } : filters)"
     @search="(text) => set({ q: text || undefined })"
     @select="(key, value) => set({ [key]: value || undefined })"
     @reset="
@@ -24,7 +25,9 @@
         to: undefined,
       })
     "
-  />
+  >
+    <slot />
+  </ConsoleFilterBar>
 </template>
 
 <script setup lang="ts">
@@ -40,6 +43,7 @@ import { consolePracticeMastersQuery } from '@/composables/queries/admin'
 
 const { query, set } = useFilterQuery()
 const filters = computed(() => practiceFiltersOf(query.value))
+const calendar = computed(() => query.value.view === 'calendar')
 const masters = useQuery(consolePracticeMastersQuery)
 const directions = directionChoices()
 
