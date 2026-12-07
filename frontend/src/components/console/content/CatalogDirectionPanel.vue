@@ -5,6 +5,7 @@
   button, a visibility switch (a hidden direction is not offered to masters;
   nothing is deleted) and its styles (CatalogStyles). The screen keys this
   component by the direction id, so a new selection starts with fresh drafts.
+  Without `canManage` the fields and the switch are off and there is no Save.
 
   The component writes through the catalog mutations (every write refetches
   the catalog and refreshes the app's method taxonomy: useTaxonomyMutation).
@@ -17,12 +18,13 @@
         <span>{{ t('console.catalog.detail.visible') }}</span>
         <VSwitch
           :model-value="direction.is_active"
-          :disabled="toggling"
+          :disabled="!canManage || toggling"
           :aria-label="t('console.catalog.detail.visible')"
           @update:model-value="setVisible"
         />
       </label>
       <VButton
+        v-if="canManage"
         size="sm"
         :loading="saving"
         :disabled="!canSave"
@@ -36,6 +38,7 @@
       <VInput
         v-model="draftLabel"
         class="catalog-direction__name"
+        :disabled="!canManage"
         :label="t('console.catalog.detail.name')"
         maxlength="100"
         @keydown.enter.prevent="save"
@@ -43,6 +46,7 @@
       <VInput
         v-model="draftOrder"
         class="catalog-direction__order"
+        :disabled="!canManage"
         :label="t('console.catalog.detail.order')"
         type="number"
         step="1"
@@ -50,7 +54,7 @@
       />
     </div>
 
-    <CatalogStyles :direction="direction" />
+    <CatalogStyles :can-manage="canManage" :direction="direction" />
 
     <p class="catalog-direction__note">{{ t('console.catalog.note') }}</p>
   </ConsoleCard>
@@ -74,6 +78,8 @@ import {
 } from '@/api/taxonomy'
 
 const props = defineProps<{
+  /** The viewer may change the catalog. */
+  canManage: boolean
   /** The direction to show and edit. */
   direction: TaxonomyDirectionItem
 }>()

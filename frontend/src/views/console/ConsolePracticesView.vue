@@ -12,8 +12,10 @@
   end to put the nearest practices on page 1 (loadPracticesPage). The API has
   no search, filter by direction / master / date, format or price: the table
   shows what the answer carries. A demo build (api/adminListSearch.ts, FE-271)
-  adds the search and the filters, names each practice's format and counts
-  every tab.
+  adds the search and the filters, names each practice's type and counts
+  every tab. It also has what the API lacks (FE-370, api/adminPracticeExtras.ts):
+  the "format" column with the B2B mark, the price for a role that may see
+  money, and a "calendar" view of one week instead of the table (`?view=`).
 -->
 
 <template>
@@ -22,7 +24,8 @@
     :crumbs="t('console.groups.content')"
     testid="console-practices"
   >
-    <template #tabs>
+    <!-- The calendar shows a week of every practice: a scope has no place there. -->
+    <template v-if="!calendar" #tabs>
       <VSegment
         compact
         :model-value="scope"
@@ -32,9 +35,22 @@
       />
     </template>
 
-    <component :is="search.bar" v-if="search" />
+    <component :is="search.bar" v-if="search">
+      <VSegment
+        compact
+        :model-value="calendar ? 'calendar' : 'list'"
+        :options="viewOptions"
+        :aria-label="t('console.practices.view.label')"
+        @update:model-value="setView"
+      />
+    </component>
 
-    <ConsoleCard flush>
+    <component
+      :is="search.calendar"
+      v-if="search && calendar"
+      @open="(id: string) => openPractice({ id })"
+    />
+    <ConsoleCard v-else flush>
       <ConsoleLoading v-if="loading" data-testid="console-practices-loading" />
       <VEmptyState
         v-else-if="failed"
@@ -64,8 +80,24 @@
             <span class="console-practices__stack">
               <span class="console-practices__title">{{ row.title }}</span>
               <span v-if="subline(row)" class="console-practices__sub">{{ subline(row) }}</span>
+              <!-- Under 1200 px the format column is gone. -->
+              <component
+                :is="search.badges"
+                v-if="search && narrow && row.venue && row.segment"
+                :venue="row.venue"
+                :segment="row.segment"
+              />
             </span>
           </template>
+          <template #cell-format="{ row }">
+            <component
+              :is="search.badges"
+              v-if="search && row.venue && row.segment"
+              :venue="row.venue"
+              :segment="row.segment"
+            />
+          </template>
+          <template #cell-price="{ row }">{{ priceOf(row) }}</template>
           <template #cell-master_name="{ row }">
             <VAvatar class="console-practices__avatar" :name="row.master_name" size="sm" />
             <span class="console-practices__master">{{ row.master_name }}</span>
@@ -107,8 +139,10 @@ import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsolePager from '@/components/console/ConsolePager.vue'
 import { formatWhen } from '@/utils/console/date'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import type { AdminPracticeScope } from '@/api/admin'
 import type { PracticeFormat } from '@/api/adminListSearch'
+import type { PracticeExtras } from '@/api/adminPracticeExtras'
 import type { AdminPracticeListItem } from '@/api/types'
 import {
   ADMIN_PRACTICES_PAGE_SIZE,
@@ -118,7 +152,7 @@ import {
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import { formatCount } from '@/utils/format'
+import { formatCount, formatMoney } from '@/utils/format'
 import { directionLabel } from '@/utils/methodTaxonomy'
 import { usePracticeSearch } from '@/components/console/demo/usePracticeSearch'
 
@@ -161,11 +195,27 @@ function setPage(next: number): void {
   void router.replace({ query: queryWith(scope.value, next) })
 }
 
+// The calendar is a view of the same screen, only where there is a search.
+const calendar = computed(() => search !== null && route.query.view === 'calendar')
+
+const viewOptions = computed<SegmentOption[]>(() =>
+  (['list', 'calendar'] as const).map((value) => ({
+    value,
+    label: t(`console.practices.view.${value}`),
+  })),
+)
+
+// The scope, the page and the week stay in the URL across a switch.
+function setView(value: string): void {
+  const { view: _view, ...rest } = route.query
+  void router.replace({ query: value === 'calendar' ? { ...rest, view: 'calendar' } : rest })
+}
+
 // One entry per scope and page: a switch shows the loader, never the rows of
 // the previous scope.
 const listQuery = useQuery(() =>
   search
-    ? search.page(scope.value, page.value)
+    ? { ...search.page(scope.value, page.value), enabled: !calendar.value }
     : adminPracticesPageQuery({ scope: scope.value, page: page.value }),
 )
 const { loading, failed } = screenQueryState(listQuery)
@@ -194,25 +244,65 @@ function retry(): void {
 }
 
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
-// Only a searched row names the format.
+// Only a searched row names the type, the format, the client and the price.
 const rows = computed(() => {
-  const items: (AdminPracticeListItem & { practice_type?: PracticeFormat })[] =
+  const items: (AdminPracticeListItem &
+    Partial<PracticeExtras> & { practice_type?: PracticeFormat })[] =
     listQuery.data.value?.items ?? []
   return items.map((item) => ({ ...item }))
 })
 const total = computed(() => listQuery.data.value?.total ?? 0)
 
-// Below 1200 px the master column goes: its name moves under the title.
-const { narrow } = useConsoleWidth()
+// Money outside Finance: the column is there when a row's price may be shown.
+const { maySeeMoney } = useConsoleAccess()
+const showsPrice = computed(() => rows.value.some((row) => maySeeMoney(row.finance_visible)))
 
-const columns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'when', label: t('console.practices.columns.when'), width: narrow.value ? 150 : 180 },
-  { key: 'title', label: t('console.practices.columns.practice') },
-  ...(narrow.value
-    ? []
-    : [{ key: 'master_name', label: t('console.practices.columns.master'), width: 220 }]),
-  { key: 'booked', label: t('console.practices.columns.booked'), width: narrow.value ? 120 : 160 },
-])
+function priceOf(row: Partial<PracticeExtras>): string {
+  return row.price_cents !== undefined && row.currency && maySeeMoney(row.finance_visible)
+    ? formatMoney(row.price_cents, row.currency)
+    : '—'
+}
+
+// Below 1200 px the master column goes: its name moves under the title, and so
+// do the format badges.
+const { narrow, medium } = useConsoleWidth()
+
+const columns = computed<ConsoleTableColumn[]>(() => {
+  // With two columns more, a searched table trims its others, and already under
+  // 1400 px gives way further.
+  const tight = narrow.value || (search !== null && medium.value)
+  return [
+    { key: 'when', label: t('console.practices.columns.when'), width: tight ? 150 : 180 },
+    { key: 'title', label: t('console.practices.columns.practice') },
+    ...(narrow.value
+      ? []
+      : [
+          {
+            key: 'master_name',
+            label: t('console.practices.columns.master'),
+            width: tight ? 170 : search ? 200 : 220,
+          },
+        ]),
+    ...(search && !narrow.value
+      ? [{ key: 'format', label: t('console.practices.columns.format'), width: tight ? 116 : 152 }]
+      : []),
+    {
+      key: 'booked',
+      label: t('console.practices.columns.booked'),
+      width: tight ? 120 : search ? 140 : 160,
+    },
+    ...(showsPrice.value
+      ? [
+          {
+            key: 'price',
+            label: t('console.practices.columns.price'),
+            width: 96,
+            align: 'end' as const,
+          },
+        ]
+      : []),
+  ]
+})
 
 /** The grey line under a practice title: its direction and format, and the master when the column is gone. */
 function subline(row: {

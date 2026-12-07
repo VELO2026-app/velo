@@ -4,10 +4,11 @@
 //
 // DEMO ONLY. Reached from api/adminListSearch.ts behind the __FINANCE_DEMO__
 // literal, so a normal build does not carry this file. It stands in for the
-// backend of BE-254: the rows are the real ones, filtered here. Two facts the
+// backend of BE-254: the rows are the real ones, filtered here. Facts the
 // admin lists do not carry are invented from the row id -- a master's school
-// (one of the schools of the console's schools demo, FE-357) and a practice's
-// format. Delete this file when the API ships.
+// (one of the schools of the console's schools demo, FE-357), a practice's
+// format and what practiceExtrasDemo.ts adds to it (FE-370). Delete this file
+// when the API ships.
 // =============================================================================
 
 import { DateTime } from 'luxon'
@@ -38,6 +39,7 @@ import {
   seedOf,
   textMatches,
 } from '@/components/console/demo/demoData'
+import { demoPracticeExtras } from '@/components/console/content/practiceExtrasDemo'
 import { demoSchools } from '@/components/console/finance/financeCompaniesDemo'
 import { parseMethods } from '@/utils/methodTaxonomy'
 
@@ -119,7 +121,11 @@ export async function demoSearchUsers(
 }
 
 function withFormat(practice: AdminPracticeListItem): SearchedPractice {
-  return { ...practice, practice_type: demoPracticeFormat(practice.id) }
+  return {
+    ...practice,
+    ...demoPracticeExtras(practice.id),
+    practice_type: demoPracticeFormat(practice.id),
+  }
 }
 
 /** The day a practice falls on in its own time zone, as the table dates it. */

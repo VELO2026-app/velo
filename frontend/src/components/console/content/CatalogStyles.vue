@@ -8,19 +8,20 @@
 
   The component writes through the catalog mutations (every write refetches
   the catalog and refreshes the app's method taxonomy: useTaxonomyMutation).
+  Without `canManage` the table is read-only: no add, no edit, switches off.
 -->
 
 <template>
   <section class="catalog-styles">
     <header class="catalog-styles__head">
       <h3 class="catalog-styles__title">{{ t('console.catalog.styles.title') }}</h3>
-      <VButton v-if="!adding" variant="outline" size="sm" @click="startAdd">{{
+      <VButton v-if="canManage && !adding" variant="outline" size="sm" @click="startAdd">{{
         t('console.catalog.styles.add')
       }}</VButton>
     </header>
 
     <ConsoleAddRow
-      v-if="adding"
+      v-if="canManage && adding"
       v-model="newLabel"
       :placeholder="t('console.catalog.styles.newPlaceholder')"
       :loading="creating"
@@ -32,7 +33,7 @@
     <ConsoleTable :columns="columns" :rows="rows" :label="t('console.catalog.styles.label')">
       <template #cell-label="{ row }">
         <VInput
-          v-if="editingId === row.id"
+          v-if="canManage && editingId === row.id"
           v-model="draftLabel"
           :label="t('console.catalog.styles.name')"
           hide-label
@@ -44,7 +45,7 @@
       </template>
       <template #cell-display_order="{ row }">
         <VInput
-          v-if="editingId === row.id"
+          v-if="canManage && editingId === row.id"
           v-model="draftOrder"
           :label="t('console.catalog.styles.order')"
           hide-label
@@ -58,7 +59,7 @@
       <template #cell-is_active="{ row }">
         <VSwitch
           :model-value="row.is_active"
-          :disabled="busyId === row.id"
+          :disabled="!canManage || busyId === row.id"
           :aria-label="`${t('console.catalog.styles.visible')}: ${nameOf(row)}`"
           @update:model-value="setVisible(row, $event)"
         />
@@ -120,6 +121,8 @@ import {
 } from '@/api/taxonomy'
 
 const props = defineProps<{
+  /** The viewer may change the catalog. */
+  canManage: boolean
   /** The direction whose styles are shown. */
   direction: TaxonomyDirectionItem
 }>()
@@ -148,7 +151,16 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'label', label: t('console.catalog.styles.name') },
   { key: 'display_order', label: t('console.catalog.styles.order'), width: 110, align: 'end' },
   { key: 'is_active', label: t('console.catalog.styles.visible'), width: 90 },
-  { key: 'actions', label: t('console.catalog.styles.actions'), width: 90, align: 'end' },
+  ...(props.canManage
+    ? [
+        {
+          key: 'actions',
+          label: t('console.catalog.styles.actions'),
+          width: 90,
+          align: 'end' as const,
+        },
+      ]
+    : []),
 ])
 
 // -- Add -------------------------------------------------------------------

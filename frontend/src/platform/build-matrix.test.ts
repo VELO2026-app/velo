@@ -71,11 +71,13 @@ const {
   DASHBOARD_DEMO_MARKER,
   ADMIN_DEMO_MARKER,
   ANNOUNCEMENT_DEMO_MARKER,
+  PRACTICE_DEMO_MARKER,
   tokenDecls,
 } = matrixModule as unknown as {
   DASHBOARD_DEMO_MARKER: string
   ADMIN_DEMO_MARKER: string
   ANNOUNCEMENT_DEMO_MARKER: string
+  PRACTICE_DEMO_MARKER: string
   assetCountFails(entries: FactsEntry[]): string[]
   fanInFails(cellNames: string[], entries: FactsEntry[]): string[]
   fontPreloadProblems(
@@ -320,6 +322,19 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
       expect(source).toContain(ANNOUNCEMENT_DEMO_MARKER)
     },
   )
+
+  it.each([
+    'practiceExtrasDemo.ts',
+    'PracticesCalendar.vue',
+    'PracticeReviewsPanel.vue',
+    'PracticeVenueBadges.vue',
+  ])('the practice demo still carries the string its probe looks for in %s (FE-370)', (file) => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/components/console/content', file),
+      'utf8',
+    )
+    expect(source).toContain(PRACTICE_DEMO_MARKER)
+  })
 
   it('core carrying an ai chunk fails, named (c)', () => {
     const fails = withFact('golden/core', { chunks: { ai: ['AiConnectionsView-9f.js'] } })

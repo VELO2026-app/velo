@@ -17,8 +17,10 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import ConsoleCatalogView from '@/views/console/ConsoleCatalogView.vue'
 import { setLocale, t } from '@/locales'
+import * as accessApi from '@/api/adminAccess'
 import * as taxonomyApi from '@/api/taxonomy'
 import type { TaxonomyDirectionItem, TaxonomyStyleItem } from '@/api/taxonomy'
 
@@ -645,6 +647,91 @@ describe('ConsoleCatalogView', () => {
       expect(taxonomyApi.updateTaxonomyStyle).toHaveBeenCalledWith('st_a2', { is_active: false })
       expect(styleRows()).toEqual(['Випассана #1 on', 'Метта #2 off'])
     })
+  })
+})
+
+// Roles exist in a demo build only (FE-370).
+describe('ConsoleCatalogView for a role of a demo build', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  async function mountAs(levels: Parameters<typeof mockRoleLevels>[0]): Promise<void> {
+    mockRoleLevels(levels)
+    await mountAndLoad()
+    await roleLevelsReceived()
+    await flush()
+  }
+
+  const has = (testid: string): boolean => host?.querySelector(`[data-testid="${testid}"]`) != null
+  const buttonTexts = (): string[] =>
+    Array.from(host?.querySelectorAll('button') ?? []).map((b) => b.textContent?.trim() ?? '')
+  const columns = (): string[] =>
+    Array.from(host?.querySelectorAll('[role="table"] [role="columnheader"]') ?? []).map(
+      (el) => el.textContent?.trim() ?? '',
+    )
+  const switches = (): boolean[] =>
+    Array.from(host?.querySelectorAll<HTMLButtonElement>('[role="switch"]') ?? []).map(
+      (el) => el.disabled,
+    )
+
+  it.each([
+    ['wide', false],
+    ['narrow', true],
+  ])('a role that only views reads the %s catalog without writing controls', async (_, narrow) => {
+    width.narrow = narrow
+    await mountAs({ catalog: 'view' })
+
+    expect(byTestId('catalog-view-only').textContent?.trim()).toBe('Только просмотр')
+    expect(has('direction-add')).toBe(false)
+    expect(has('direction-save')).toBe(false)
+    expect(buttonTexts()).not.toContain('Добавить стиль')
+    expect(field('Название').disabled).toBe(true)
+    expect(field('Порядок в каталоге').disabled).toBe(true)
+    expect(switches()).toEqual([true, true, true])
+    expect(columns()).toEqual(['Стиль', 'Порядок', 'Виден'])
+    expect(styleRows()).toEqual(['Випассана #1 on', 'Метта #2 on'])
+  })
+
+  it('a role that manages the catalog has every control and no mark', async () => {
+    await mountAs({})
+
+    expect(has('catalog-view-only')).toBe(false)
+    expect(has('direction-add')).toBe(true)
+    expect(has('direction-save')).toBe(true)
+    expect(buttonTexts()).toContain('Добавить стиль')
+    expect(field('Название').disabled).toBe(false)
+    expect(field('Порядок в каталоге').disabled).toBe(false)
+    expect(switches()).toEqual([false, false, false])
+    expect(columns()).toHaveLength(4)
+  })
+
+  it('takes back what was open when the right to write goes', async () => {
+    await mountAs({})
+    await click(byTestId('direction-add'))
+    await click(button('Добавить стиль'))
+    await click(byLabel('Изменить стиль Метта'))
+    expect(has('direction-add-row')).toBe(true)
+    expect(has('style-add-row')).toBe(true)
+    expect(field('Стиль').value).toBe('Метта')
+    expect(field('Порядок').value).toBe('2')
+
+    vi.mocked(accessApi.getMyAdminAccess).mockResolvedValue({
+      role: { id: 'r1', name: 'Role one', is_owner: false },
+      access: { catalog: 'view' } as never,
+    })
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.myAccess() })
+    await flush()
+
+    expect(has('direction-add-row')).toBe(false)
+    expect(has('style-add-row')).toBe(false)
+    expect(() => field('Стиль')).toThrow()
+    expect(() => field('Порядок')).toThrow()
   })
 })
 
