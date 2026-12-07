@@ -69,6 +69,10 @@ const SAMPLE = {
   adminSupportMessages: adminKeys.supportMessages('t1') as EntryKey,
   adminSupportStats: adminKeys.supportStats('2026-11-01', '2026-12-01') as EntryKey,
   adminAdmins: adminKeys.admins() as EntryKey,
+  adminFinanceReport: adminKeys.financeReport('2026-11') as EntryKey,
+  adminFinanceInvoices: adminKeys.financeInvoices('2026-11', 1) as EntryKey,
+  adminFinanceInvoice: adminKeys.financeInvoice('c1', '2026-11', 1) as EntryKey,
+  adminFinanceAccruals: adminKeys.financeAccruals('2026-11') as EntryKey,
 }
 type Domain = keyof typeof SAMPLE
 
@@ -134,6 +138,7 @@ describe('INVALIDATES', () => {
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTaxonomy: ['adminTaxonomy'],
+  correctOutcome: ['adminPractice'],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],
   inviteMaster: [],
@@ -202,6 +207,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   replySupport: [],
   retryTranslation: [],
   sendAnnouncement: [],
+  setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice'],
 }
 
 describe('ADMIN_INVALIDATES', () => {

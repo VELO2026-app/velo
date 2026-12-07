@@ -214,8 +214,8 @@ describe('ReportPanel', () => {
   })
 
   it.each([
-    [111_00, 'finance-report__margin--gain'],
-    [-111_00, 'finance-report__margin--loss'],
+    [111_00, 'gain'],
+    [-111_00, 'loss'],
     [0, null],
   ])('colours the margin by its sign (%s)', async (margin_cents, tone) => {
     vi.mocked(reportsApi.getFinanceMonthReport).mockResolvedValue(report({ margin_cents }))
@@ -223,11 +223,11 @@ describe('ReportPanel', () => {
 
     // The tile's amount, then the label and the amount of the table's margin row.
     const marks = [
-      host?.querySelector('[data-testid="report-tile-margin"] .finance-report__value'),
+      host?.querySelector('[data-testid="report-tile-margin"] .finance-tiles__value'),
       ...Array.from(host?.querySelectorAll('.finance-report__cell--margin') ?? []).filter((cell) =>
         cell.textContent?.trim(),
       ),
-    ].map((el) => /finance-report__margin--\w+/.exec(el?.className ?? '')?.[0] ?? null)
+    ].map((el) => /--(gain|loss)\b/.exec(el?.className ?? '')?.[1] ?? null)
     expect(marks).toEqual([tone, tone, tone])
   })
 

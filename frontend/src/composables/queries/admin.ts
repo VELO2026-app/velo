@@ -20,8 +20,11 @@
 //     page, the method-change queue.
 //   - the metric drill-ins and the revenue: the dashboard's window queries,
 //     read through adminFigures;
-//   - the finance report of a month (api/financeReports.ts: demo builds
-//     only until the report API exists);
+//   - the finance reports (api/financeReports.ts: demo builds only until the
+//     report API exists): the month report, the company invoices and their
+//     "issued" mark, the masters' accruals;
+//   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
+//     demo builds only likewise);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -84,7 +87,14 @@ import {
   type UserResponse,
 } from '@/api/admin'
 import { getAdminSchools } from '@/api/schools'
-import { getFinanceMonthReport } from '@/api/financeReports'
+import {
+  getFinanceAccruals,
+  getFinanceInvoice,
+  getFinanceInvoices,
+  getFinanceMonthReport,
+  type FinanceHalf,
+} from '@/api/financeReports'
+import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import {
   getAdminSupportMessages,
   getAdminTicket,
@@ -225,6 +235,12 @@ export const ADMIN_INVALIDATES = {
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
   deactivatePromo: [adminKeys.promoPagesAll()],
   /**
+   * The proposed `PUT /admin/practices/{id}/roster/{booking_id}/outcome`
+   * (api/practiceOutcomes.ts; demo builds only): the practice's outcomes and
+   * counts.
+   */
+  correctOutcome: [adminKeys.practiceAll()],
+  /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
    * caller only -- no list shows invites, nothing goes stale.
    */
@@ -338,6 +354,11 @@ export const ADMIN_INVALIDATES = {
     adminKeys.revokePreviewAll(),
     adminKeys.revenueAll(),
   ],
+  /**
+   * A company's invoice marked issued or unmarked: every period's list and
+   * every company's invoice (its status is in both).
+   */
+  setInvoiceIssued: [adminKeys.financeInvoicesAll()],
   /**
    * A support ticket closed with a status or reopened: every ticket list
    * (its status) and the support stats (they count statuses, spam and who
@@ -624,6 +645,35 @@ export const adminFinanceReportQuery = defineQueryOptions((month: string) => ({
   staleTime: 0,
 }))
 
+/** Query options for the company invoices of one half of a month. */
+export const adminFinanceInvoicesQuery = defineQueryOptions(
+  ({ month, half }: { month: string; half: FinanceHalf }) => ({
+    key: adminKeys.financeInvoices(month, half),
+    query: () => getFinanceInvoices(month, half),
+    staleTime: 0,
+  }),
+)
+
+/**
+ * Query options for one company's invoice with its sessions. No company
+ * (`companyId` empty) -- nothing is asked.
+ */
+export const adminFinanceInvoiceQuery = defineQueryOptions(
+  ({ companyId, month, half }: { companyId: string; month: string; half: FinanceHalf }) => ({
+    key: adminKeys.financeInvoice(companyId, month, half),
+    query: () => getFinanceInvoice(companyId, month, half),
+    enabled: companyId !== '',
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the masters' accruals of one month. */
+export const adminFinanceAccrualsQuery = defineQueryOptions((month: string) => ({
+  key: adminKeys.financeAccruals(month),
+  query: () => getFinanceAccruals(month),
+  staleTime: 0,
+}))
+
 /** Practices per page of the web console's practices table. */
 export const ADMIN_PRACTICES_PAGE_SIZE = 20
 
@@ -809,6 +859,16 @@ export const adminPracticeQuery = defineQueryOptions((practiceId: string) => ({
 export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceAttendance(practiceId),
   query: () => getAdminZoomAttendance(practiceId),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the outcomes of a finished practice's bookings
+ * (api/practiceOutcomes.ts): today only a demo build answers it.
+ */
+export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceOutcomes(practiceId),
+  query: () => getPracticeOutcomes(practiceId),
   staleTime: 0,
 }))
 

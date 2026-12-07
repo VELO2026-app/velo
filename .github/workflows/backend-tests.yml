@@ -6,8 +6,8 @@
 # migrations); on prod and preview it skips the step (code `role`) and
 # installs a release tag vX.Y.Z. This job is what proves the backend of a
 # release: release.yml makes the tag only when this job is green on the very
-# commit (BE-239), and the deploy-machine ruleset requires it on every PR
-# (docs/ci/deploy-machine-ruleset.md). A permanent workflow.
+# commit (BE-239), and it is on the required list of deploy-machine for every
+# PR (docs/ci/deploy-machine-ruleset.md). A permanent workflow.
 #
 # WHEN THE SUITE RUNS (BE-239). The workflow starts on every PR to
 # deploy-machine and every push to it -- no `paths`, so the required status

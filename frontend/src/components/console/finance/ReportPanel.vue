@@ -17,24 +17,7 @@
 
 <template>
   <div class="finance-report" data-testid="finance-report">
-    <div class="finance-report__bar">
-      <ConsoleStepper
-        :label="formatMonth(month)"
-        :prev-label="t('ui.prevMonth')"
-        :next-label="t('ui.nextMonth')"
-        :at-end="isCurrent"
-        @step="step"
-      />
-      <div class="finance-report__export">
-        <VButton size="sm" variant="outline" disabled :aria-describedby="hintId" :title="hint">
-          <span class="finance-report__export-label">
-            <IconShare :size="20" aria-hidden="true" />
-            {{ t('console.finance.report.export') }}
-          </span>
-        </VButton>
-        <span :id="hintId" class="velo-sr-only">{{ hint }}</span>
-      </div>
-    </div>
+    <FinanceBar />
 
     <ConsoleLoading v-if="loading" />
 
@@ -48,18 +31,7 @@
     </VEmptyState>
 
     <template v-else-if="report">
-      <div class="finance-report__tiles">
-        <ConsoleCard
-          v-for="tile in tiles"
-          :key="tile.id"
-          class="finance-report__tile"
-          :data-testid="`report-tile-${tile.id}`"
-        >
-          <span class="finance-report__label">{{ tile.label }}</span>
-          <span class="finance-report__value" :class="tile.tone">{{ tile.value }}</span>
-          <span v-if="tile.note" class="finance-report__note">{{ tile.note }}</span>
-        </ConsoleCard>
-      </div>
+      <FinanceTiles :tiles="tiles" testid="report-tile" />
 
       <div class="finance-report__cards">
         <ConsoleCard
@@ -74,21 +46,21 @@
             <template #cell-label="{ row }">
               <span
                 class="finance-report__cell"
-                :class="[`finance-report__cell--${row.kind}`, row.tone]"
+                :class="[`finance-report__cell--${row.kind}`, toneClass(row.tone)]"
                 >{{ row.label }}</span
               >
             </template>
             <template #cell-sessions="{ row }">
               <span
                 class="finance-report__cell"
-                :class="[`finance-report__cell--${row.kind}`, row.tone]"
+                :class="[`finance-report__cell--${row.kind}`, toneClass(row.tone)]"
                 >{{ row.sessions }}</span
               >
             </template>
             <template #cell-revenue="{ row }">
               <span
                 class="finance-report__cell"
-                :class="[`finance-report__cell--${row.kind}`, row.tone]"
+                :class="[`finance-report__cell--${row.kind}`, toneClass(row.tone)]"
                 >{{ row.revenue }}</span
               >
             </template>
@@ -125,19 +97,18 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, useId } from 'vue'
+import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton, VEmptyState } from '@/components/ui'
-import { IconShare } from '@/components/icons'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
-import ConsoleStepper from '@/components/console/ConsoleStepper.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
+import FinanceBar from '@/components/console/finance/FinanceBar.vue'
+import FinanceTiles, { type FinanceTile } from '@/components/console/finance/FinanceTiles.vue'
 import MonthsChart from '@/components/console/finance/MonthsChart.vue'
 import {
   capitalize,
   formatChange,
-  formatMonth,
   formatReportMoney,
   previousMonthNumber,
 } from '@/components/console/finance/reportFormat'
@@ -158,12 +129,12 @@ interface ReportRow extends Record<string, unknown> {
   /** undefined -- the row has no share cell; null -- no figure (a dash). */
   share: number | null | undefined
   change: number | null | undefined
-  /** The colour class of the margin row; the other rows have their kind's. */
-  tone?: string
+  /** The margin row's gain or loss colour; the other rows have their kind's. */
+  tone?: 'gain' | 'loss' | undefined
 }
 
 const toast = useToast()
-const { month, isCurrent, step } = useUrlMonth()
+const { month } = useUrlMonth()
 
 const {
   data: report,
@@ -174,9 +145,6 @@ const {
   useQuery(() => adminFinanceReportQuery(month.value)),
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )
-
-const hintId = useId()
-const hint = computed(() => t('console.finance.report.exportHint'))
 
 /** "vs October": the month before the one on screen (i18n:console.finance.report.versus.m10). */
 const versus = computed(() =>
@@ -192,12 +160,16 @@ function shareNote(percent: number | null): string {
 }
 
 /** A margin is coloured by its sign: gain, loss, or neither at zero. */
-function marginTone(cents: number): string {
-  if (cents === 0) return ''
-  return cents > 0 ? 'finance-report__margin--gain' : 'finance-report__margin--loss'
+function marginTone(cents: number): 'gain' | 'loss' | undefined {
+  if (cents === 0) return undefined
+  return cents > 0 ? 'gain' : 'loss'
 }
 
-const tiles = computed(() => {
+function toneClass(tone: ReportRow['tone']): string {
+  return tone === undefined ? '' : `finance-report__margin--${tone}`
+}
+
+const tiles = computed<FinanceTile[]>(() => {
   const r = report.value
   if (!r) return []
   return [
@@ -318,48 +290,6 @@ function changeClass(change: number | null): string {
   gap: var(--space-4);
 }
 
-.finance-report__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-/* VButton wraps its content in an inline span: the icon needs its own row. */
-.finance-report__export-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.finance-report__tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-.finance-report__tile {
-  gap: var(--space-1);
-}
-
-.finance-report__label {
-  font-size: var(--velo-fs-14);
-  color: var(--velo-text-secondary);
-}
-
-.finance-report__value {
-  font-size: var(--velo-fs-28);
-  color: var(--velo-text-primary);
-  -webkit-text-stroke: var(--velo-text-stroke-strong);
-  overflow-wrap: anywhere;
-}
-
-.finance-report__note {
-  font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
-}
-
 .finance-report__cards {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -397,7 +327,7 @@ function changeClass(change: number | null): string {
   color: var(--velo-danger-text);
 }
 
-/* Last of the text colours: the sign beats the colour of the tile or row. */
+/* Last of the text colours: the sign beats the colour of the row. */
 .finance-report__margin--gain {
   color: var(--velo-success-text);
 }
@@ -456,12 +386,8 @@ function changeClass(change: number | null): string {
   color: var(--velo-text-primary);
 }
 
-/* Last, so it overrides the desktop columns above: tiles two by two and the cards one under the other on a tablet. */
+/* Last, so it overrides the desktop columns above: the cards one under the other on a tablet. */
 @media (max-width: 1199px) {
-  .finance-report__tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .finance-report__cards {
     grid-template-columns: minmax(0, 1fr);
   }

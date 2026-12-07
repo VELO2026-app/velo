@@ -425,6 +425,63 @@
             "duration": "Time"
           },
           "unknownEmail": "No email"
+        },
+        "outcomes": {
+          "loadFailed": "Failed to load the participants' outcomes",
+          "stats": {
+            "attended": "Attended",
+            "late_cancel": "Late cancel",
+            "no_show": "No-show",
+            "cancelled_in_time": "Cancelled in time",
+            "billable": "Billable"
+          },
+          "value": {
+            "attended": "Attended",
+            "late_cancel": "Late cancel",
+            "no_show": "No-show",
+            "cancelled_in_time": "Cancelled"
+          },
+          "filter": {
+            "label": "Participants to show",
+            "all": "All",
+            "billable": "Billable",
+            "free": "Not billable"
+          },
+          "columns": {
+            "client": "Client",
+            "outcome": "Outcome",
+            "billable": "Billable"
+          },
+          "client": {
+            "b2c": "Private",
+            "b2b": "Company"
+          },
+          "billable": {
+            "yes": "Yes",
+            "no": "No"
+          },
+          "notice": {
+            "minutes": "{n} min before the start",
+            "hours": "{n} h before the start",
+            "days": "{n} d before the start"
+          },
+          "overridden": "Corrected ({name}, {when}): {reason}",
+          "edit": "Correct the outcome: {name}",
+          "empty": "Nobody here",
+          "saved": "Outcome corrected",
+          "saveFailed": "Failed to correct the outcome",
+          "modal": {
+            "title": "Correct the outcome",
+            "outcome": "Outcome",
+            "reason": "Reason",
+            "placeholder": "Why the outcome changes",
+            "reasonRequired": "Give a reason",
+            "sameOutcome": "Pick another outcome"
+          },
+          "rule": {
+            "title": "Outcomes and billing",
+            "text": "A late cancellation is less than {hours} h before the start. The outcome is set after the end; an administrator can correct it."
+          }
         }
       }
     },
@@ -717,6 +774,8 @@
       "tabs": {
         "label": "Finance sections",
         "report": "Month report",
+        "invoices": "To invoice",
+        "accruals": "Master fees",
         "withdrawals": "Payouts",
         "promos": "Promo codes"
       },
@@ -886,6 +945,95 @@
           "m11": "vs November",
           "m12": "vs December"
         }
+      },
+      "unit": {
+        "mixed": "varies",
+        "missing": "not set"
+      },
+      "invoices": {
+        "halfLabel": "Half of the month",
+        "title": "Companies",
+        "tableLabel": "Company invoices",
+        "columns": {
+          "company": "Company",
+          "sessions": "Sessions",
+          "price": "Price",
+          "amount": "Amount",
+          "status": "Status"
+        },
+        "total": "Total",
+        "empty": "No billable sessions in this period",
+        "status": {
+          "open": "Period running",
+          "due": "To invoice",
+          "issued": "Invoiced"
+        },
+        "sum": {
+          "single": "{n} session × {price} | {n} sessions × {price}",
+          "mixed": "{n} session, prices vary | {n} sessions, prices vary",
+          "missing": "{n} session, price not set | {n} sessions, price not set"
+        },
+        "issuedOn": "Marked as invoiced on {date}",
+        "filterLabel": "Session outcome",
+        "filter": {
+          "all": "All",
+          "attended": "Attended",
+          "late_cancel": "Late cancellations",
+          "no_show": "No-shows"
+        },
+        "lines": {
+          "label": "Company sessions",
+          "date": "Date",
+          "who": "Employee · practice",
+          "outcome": "Outcome",
+          "price": "Price",
+          "empty": "No such sessions in this period"
+        },
+        "outcome": {
+          "attended": "Attended",
+          "late_cancel": "Late cancellation",
+          "no_show": "No-show"
+        },
+        "mark": "Mark as invoiced",
+        "unmark": "Remove the mark",
+        "openHint": "Can be marked once the period is over",
+        "exportCompany": "Excel for this company",
+        "marked": "Marked as invoiced",
+        "unmarked": "Mark removed",
+        "markFailed": "Could not change the mark",
+        "periodOpen": "The period is still running",
+        "back": "Back to companies",
+        "notInPeriod": "This company has no billable sessions in the period"
+      },
+      "accruals": {
+        "tableLabel": "Master fees",
+        "columns": {
+          "master": "Master",
+          "attended": "Attended",
+          "late": "Late cancellations and no-shows",
+          "payable": "Payable",
+          "rate": "Rate",
+          "accrued": "Accrued",
+          "payout": "Payout"
+        },
+        "total": "Total · {n} master | Total · {n} masters",
+        "tiles": {
+          "accrued": "Accrued this month",
+          "masters": "{n} master | {n} masters",
+          "payable": "Payable sessions",
+          "split": "attended {attended} · cancellations and no-shows {late}",
+          "average": "Average rate",
+          "perSession": "per session",
+          "paid": "Paid out",
+          "remaining": "{amount} left"
+        },
+        "payout": {
+          "paid": "Paid",
+          "partial": "Partly",
+          "due": "To pay"
+        },
+        "empty": "No fees this month",
+        "info": "Fees are counted from sessions and rates, not from payments."
       }
     }
   }
