@@ -9,7 +9,7 @@
     }
   },
   "bypass_actors": [
-    { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" },
+    { "actor_id": 26777248, "actor_type": "User", "bypass_mode": "always" },
     { "actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "pull_request" },
     { "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" }
   ],
