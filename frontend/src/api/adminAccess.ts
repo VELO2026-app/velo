@@ -1,12 +1,14 @@
 // =============================================================================
-// VELO Frontend -- admin roles, permissions and the action journal (FE-270)
+// VELO Frontend -- admin roles, permissions and the action journal (FE-270, FE-368)
 // =============================================================================
 //
 // PROPOSED CONTRACT, NOT AN EXISTING API. The backend has one service role
 // (admin) and records no admin actions. The types below are the frontend's
 // reading of what BE-252 (roles: module x level) and BE-253 (journal) ask for,
 // and are not part of generated.ts. When the backend ships them, the functions
-// become HTTP requests and the screens stay as they are.
+// become HTTP requests and the screens stay as they are. BE-252 only says that
+// roles can be added: renaming and deleting a role and adding and removing a
+// team member (FE-368) are the frontend's proposal on top of it.
 //
 // Until then only a demo build answers (VITE_FINANCE_DEMO=true at build time):
 // invented people from a lazy module that a normal build does not contain. A
@@ -47,6 +49,9 @@ export interface AdminTeamMember {
   role_id: string
 }
 
+/** A person who can be added to the admin team. */
+export type AdminCandidate = Omit<AdminTeamMember, 'role_id'>
+
 /** The journal actions the console has words for; another code shows as it came. */
 export const AUDIT_ACTIONS = [
   'ticket_replied',
@@ -58,6 +63,10 @@ export const AUDIT_ACTIONS = [
   'role_assigned',
   'role_access_changed',
   'role_created',
+  'role_renamed',
+  'role_deleted',
+  'member_added',
+  'member_removed',
   'announcement_sent',
 ] as const
 
@@ -156,6 +165,33 @@ export async function createAdminRole(name: string): Promise<AdminRole> {
 }
 
 /**
+ * Give a role another name. The owner's role cannot be renamed.
+ *
+ * @param roleId - the role
+ * @param name - the new name, unique
+ */
+export async function renameAdminRole(roleId: string, name: string): Promise<AdminRole> {
+  if (__FINANCE_DEMO__) {
+    const { demoRenameRole } = await import('@/components/console/settings/adminAccessDemo')
+    return demoRenameRole(roleId, name)
+  }
+  throw new Error(NO_SOURCE)
+}
+
+/**
+ * Delete a role nobody holds. The owner's role cannot be deleted.
+ *
+ * @param roleId - the role
+ */
+export async function deleteAdminRole(roleId: string): Promise<void> {
+  if (__FINANCE_DEMO__) {
+    const { demoDeleteRole } = await import('@/components/console/settings/adminAccessDemo')
+    return demoDeleteRole(roleId)
+  }
+  throw new Error(NO_SOURCE)
+}
+
+/**
  * Set one role's level in one module. The owner's role cannot change.
  *
  * @param roleId - the role
@@ -193,6 +229,43 @@ export async function setAdminMemberRole(userId: string, roleId: string): Promis
   if (__FINANCE_DEMO__) {
     const { demoSetMemberRole } = await import('@/components/console/settings/adminAccessDemo')
     return demoSetMemberRole(userId, roleId)
+  }
+  throw new Error(NO_SOURCE)
+}
+
+/** The people who can be added to the team: nobody who is in it already. */
+export async function getAdminCandidates(): Promise<AdminCandidate[]> {
+  if (__FINANCE_DEMO__) {
+    const { demoCandidates } = await import('@/components/console/settings/adminAccessDemo')
+    return demoCandidates()
+  }
+  throw new Error(NO_SOURCE)
+}
+
+/**
+ * Add a person to the team in a role that is not the owner's.
+ *
+ * @param userId - the person
+ * @param roleId - the role
+ */
+export async function addAdminMember(userId: string, roleId: string): Promise<AdminTeamMember> {
+  if (__FINANCE_DEMO__) {
+    const { demoAddMember } = await import('@/components/console/settings/adminAccessDemo')
+    return demoAddMember(userId, roleId)
+  }
+  throw new Error(NO_SOURCE)
+}
+
+/**
+ * Remove a person from the team: the account stays, the admin access goes. The
+ * owner cannot be removed.
+ *
+ * @param userId - the member
+ */
+export async function removeAdminMember(userId: string): Promise<void> {
+  if (__FINANCE_DEMO__) {
+    const { demoRemoveMember } = await import('@/components/console/settings/adminAccessDemo')
+    return demoRemoveMember(userId)
   }
   throw new Error(NO_SOURCE)
 }

@@ -4,6 +4,7 @@ import {
   consoleManages,
   consoleModuleOf,
   groupHasCaption,
+  knownLevels,
   type ModuleAccess,
 } from '@/utils/console/modules'
 import { consoleNavGroups } from '@/utils/console/nav'
@@ -125,5 +126,23 @@ describe('consoleRoutes', () => {
     expect(financeMeta()).toEqual({ option: 'payments' })
     vi.stubGlobal('__FINANCE_DEMO__', true)
     expect(financeMeta()).toEqual({})
+  })
+})
+
+describe('knownLevels', () => {
+  const nothing = Object.fromEntries(CONSOLE_MODULES.map((m) => [m.key, 'none']))
+
+  it('keeps view and manage; anything else, or nothing, reads as none', () => {
+    const read = knownLevels({
+      dashboard: 'manage',
+      masters: 'view',
+      users: 'none',
+      schools: '',
+      practices: 'edit',
+      catalog: null,
+    })
+
+    expect(read).toEqual({ ...nothing, dashboard: 'manage', masters: 'view' })
+    expect(knownLevels(undefined)).toEqual(nothing)
   })
 })

@@ -107,12 +107,14 @@ import {
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import {
   getAdminAudit,
+  getAdminCandidates,
   getAdminRoles,
   getAdminTeam,
   getMyAdminAccess,
   type AuditQuery,
   type MyAdminAccess,
 } from '@/api/adminAccess'
+import { knownLevels } from '@/utils/console/modules'
 import {
   getCompanyPrice,
   getFinancePrices,
@@ -496,8 +498,14 @@ export const ADMIN_INVALIDATES = {
   setRoleAccess: [adminKeys.roles(), adminKeys.myAccess(), adminKeys.auditAll()],
   /** A role added: the matrix and the journal. */
   createRole: [adminKeys.roles(), adminKeys.auditAll()],
+  /** A role renamed: the matrix, the viewer's role name and the journal. */
+  renameRole: [adminKeys.roles(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** A role deleted: the matrix, the viewer (who may have looked as it), the journal. */
+  deleteRole: [adminKeys.roles(), adminKeys.myAccess(), adminKeys.auditAll()],
   /** A member given another role: the team, the viewer's levels, the journal. */
   setMemberRole: [adminKeys.team(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** A member added or removed: the team, who can still be added, the journal. */
+  changeTeam: [adminKeys.team(), adminKeys.teamCandidates(), adminKeys.auditAll()],
   /** The console looked at as another role (demo only): the viewer's levels. */
   previewRole: [adminKeys.myAccess()],
 } as const satisfies Record<string, readonly EntryKey[]>
@@ -1742,10 +1750,16 @@ export function hasSupportTicket(queryCache: QueryCache, ticketId: string): bool
 // FE-270). Only a demo build has a source.
 // =============================================================================
 
-/** Query options for the signed-in admin's role and levels. */
+/**
+ * Query options for the signed-in admin's role and levels. The levels are made
+ * safe where they arrive: the screens and the route guard read this entry.
+ */
 export const adminMyAccessQuery = defineQueryOptions(() => ({
   key: adminKeys.myAccess(),
-  query: getMyAdminAccess,
+  query: async (): Promise<MyAdminAccess> => {
+    const mine = await getMyAdminAccess()
+    return { ...mine, access: knownLevels(mine.access) }
+  },
 }))
 
 /**
@@ -1774,6 +1788,14 @@ export const adminTeamQuery = defineQueryOptions(() => ({
   key: adminKeys.team(),
   query: getAdminTeam,
   staleTime: 0,
+}))
+
+/** Query options for the people who can be added to the team, read while the form is open. */
+export const adminTeamCandidatesQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.teamCandidates(),
+  query: getAdminCandidates,
+  staleTime: 0,
+  enabled,
 }))
 
 /** Query options for one page of the action journal. */

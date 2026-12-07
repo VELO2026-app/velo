@@ -1,0 +1,170 @@
+<!--
+  VELO Frontend -- MemberAddModal (FE-368)
+
+  The form that adds a person to the admin team: who, picked from the people
+  the data layer offers, and in which role (any but the owner's). A field left
+  empty is said next to it; a refusal of the server is one toast and the form
+  stays as it was. Leaving a filled form asks first.
+-->
+
+<template>
+  <VModal
+    :open="open"
+    :dismissible="guard.dismissible.value"
+    @dismiss-attempt="guard.ask"
+    @close="onClose"
+  >
+    <form class="member-add" novalidate @submit.prevent="onSubmit">
+      <h2 class="member-add__title">{{ t('console.settings.addMember.title') }}</h2>
+      <VSelect
+        v-model="person"
+        :label="t('console.settings.addMember.person')"
+        :placeholder="t('console.settings.addMember.pickPerson')"
+        :options="people"
+        :error="errors.person"
+        required
+      />
+      <VSelect
+        v-model="role"
+        :label="t('console.settings.team.role')"
+        :placeholder="t('console.settings.addMember.pickRole')"
+        :options="roles"
+        :error="errors.role"
+        required
+      />
+      <p class="member-add__note">
+        {{ nobody ? t('console.settings.addMember.nobody') : t('console.settings.addMember.note') }}
+      </p>
+      <div class="member-add__actions">
+        <VButton type="button" variant="ghost" @click="guard.leave">
+          {{ t('console.settings.createRole.cancel') }}
+        </VButton>
+        <VButton type="submit" variant="primary" :loading="saving">
+          {{ t('console.settings.createRole.submit') }}
+        </VButton>
+      </div>
+    </form>
+  </VModal>
+
+  <DiscardChangesDialog
+    :open="guard.confirming.value"
+    @discard="guard.discard"
+    @keep-editing="guard.keepEditing"
+  />
+</template>
+
+<script setup lang="ts">
+import { t } from '@/locales'
+import { computed, reactive, ref, watch } from 'vue'
+import { useQuery } from '@pinia/colada'
+import { VButton, VModal, VSelect } from '@/components/ui'
+import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
+import { addAdminMember } from '@/api/adminAccess'
+import {
+  adminTeamCandidatesQuery,
+  onFailedRequest,
+  useAdminMutation,
+} from '@/composables/queries/admin'
+import { extractApiError } from '@/composables/useApiError'
+import { useDiscardGuard } from '@/composables/useDiscardGuard'
+import { useToast } from '@/composables/useToast'
+
+const props = defineProps<{
+  open: boolean
+  /** The roles a member may be given. */
+  roles: Array<{ value: string; label: string }>
+}>()
+
+const emit = defineEmits<{
+  close: []
+}>()
+
+const toast = useToast()
+
+const candidates = useQuery(() => adminTeamCandidatesQuery(props.open))
+onFailedRequest(candidates, (e) => {
+  toast.error(extractApiError(e, t('console.settings.addMember.loadFailed')))
+})
+const people = computed(() =>
+  (candidates.data.value ?? []).map((c) => ({ value: c.user_id, label: c.name })),
+)
+/** The answer came and there is nobody left to add. */
+const nobody = computed(() => candidates.data.value?.length === 0)
+
+const person = ref('')
+const role = ref('')
+const errors = reactive({ person: '', role: '' })
+
+// Every opening starts a clean form.
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    person.value = ''
+    role.value = ''
+    errors.person = ''
+    errors.role = ''
+  },
+)
+watch(person, () => (errors.person = ''))
+watch(role, () => (errors.role = ''))
+
+const mutation = useAdminMutation('changeTeam', (v: { userId: string; roleId: string }) =>
+  addAdminMember(v.userId, v.roleId),
+)
+const saving = computed(() => mutation.asyncStatus.value === 'loading')
+
+function onClose(): void {
+  // A request in flight keeps its window: the outcome would go unseen.
+  if (saving.value) return
+  emit('close')
+}
+
+const guard = useDiscardGuard({
+  dirty: () => !saving.value && (person.value !== '' || role.value !== ''),
+  onDiscard: onClose,
+  open: () => props.open,
+})
+
+async function onSubmit(): Promise<void> {
+  if (saving.value) return
+  if (!person.value) errors.person = t('console.settings.addMember.noPerson')
+  if (!role.value) errors.role = t('console.settings.addMember.noRole')
+  if (!person.value || !role.value) return
+  try {
+    await mutation.mutateAsync({ userId: person.value, roleId: role.value })
+    toast.success(t('console.settings.addMember.done'))
+    emit('close')
+  } catch (e) {
+    toast.error(extractApiError(e, t('console.settings.addMember.failed')))
+  }
+}
+</script>
+
+<style scoped>
+.member-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.member-add__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--velo-fs-20);
+  font-weight: inherit;
+  color: var(--velo-text-primary);
+}
+
+.member-add__note {
+  margin: 0;
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+}
+
+.member-add__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+</style>
