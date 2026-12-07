@@ -26,6 +26,7 @@
     <template v-else-if="rate">
       <PriceEditor
         :key="masterId"
+        :readonly="readonly"
         :priced="rate"
         :target="{ kind: 'master', id: masterId }"
         :amount-label="t('console.finance.prices.master.amount')"
@@ -50,6 +51,8 @@ import { useToast } from '@/composables/useToast'
 const props = defineProps<{
   /** The verified master. */
   masterId: string
+  /** Show the rate and its history without the form. */
+  readonly?: boolean
 }>()
 
 const toast = useToast()

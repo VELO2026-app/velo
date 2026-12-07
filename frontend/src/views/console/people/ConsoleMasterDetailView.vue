@@ -13,12 +13,16 @@
               verified master the rights and the revoke card.
 
   DATA IS REAL: GET /admin/masters/{id}, always fetched (no instant paint
-  from the list). Not on the backend yet, so not here: sessions and rating,
-  accrued and paid totals, the "publishes without moderation" right, the
-  master's practices and finance tabs, history and documents. The rate per
-  session (FE-356) is on a demo build only, on invented data, and marked so;
-  an admin who may not see money (`finance_visible`, or a role without
-  Finance) gets no rate card and no request for the rate.
+  from the list). Not on the backend yet, so not here: rating, writing to the
+  master, the "publishes without moderation" right and documents.
+
+  A demo build has, on invented data and marked so: the rate per session
+  (FE-356), the figures on top of the overview and the tabs practices, finance,
+  rights and history (FE-369; the rights move to their tab). An admin who may
+  not see money (`finance_visible`, or a role without Finance) gets no rate
+  card, no money figures, no finance tab, no payout balance and no request for
+  any of them. A role that only views Masters reads the card and changes
+  nothing.
 
   A verdict (verify, reject) leaves for the "under review" tab, the queue the
   admin works through; a revoke stays and the card shows the new status.
@@ -39,6 +43,15 @@
     </template>
     <template #actions>
       <VButton variant="ghost" @click="back">{{ t('console.masters.detail.back') }}</VButton>
+    </template>
+    <template v-if="extras && master" #tabs>
+      <VSegment
+        compact
+        :model-value="tab"
+        :options="extras.options.value"
+        :aria-label="t('console.masters.cardTabs.label')"
+        @update:model-value="extras.setTab"
+      />
     </template>
 
     <div v-if="loading" class="master-detail__state"><VLoader size="lg" /></div>
@@ -61,7 +74,7 @@
       }}</VButton>
     </VEmptyState>
 
-    <div v-else-if="master" class="master-detail">
+    <div v-else-if="master && tab === 'overview'" class="master-detail">
       <aside class="master-detail__side">
         <ConsoleCard>
           <div class="master-summary">
@@ -98,22 +111,50 @@
       </aside>
 
       <div class="master-detail__main">
-        <MasterReviewCard v-if="isPending" :master="master" @decided="toQueue" />
+        <component
+          :is="extras.tiles"
+          v-if="extras && hasWorked"
+          :master="master"
+          :money="extras.money.value"
+        />
+        <MasterReviewCard v-if="isPending && canManage" :master="master" @decided="toQueue" />
         <ConsoleCard v-else :title="t('console.masters.detail.review')">
-          <p class="master-summary__processed">
+          <p v-if="isPending" class="master-summary__processed">
+            {{ t('console.masters.detail.reviewViewOnly') }}
+          </p>
+          <p v-else class="master-summary__processed">
             {{ t('adminScreens.adminMasterReview.alreadyProcessed')
             }}<strong>{{ masterStatusLabel(master.master_status) }}</strong>
           </p>
         </ConsoleCard>
-        <MasterProfileForm :master="master" />
+        <MasterProfileForm :master="master" :readonly="!canManage" />
         <component
           :is="rateCard"
           v-if="rateCard && isVerified && showsMoney(master)"
           :master-id="master.id"
+          :readonly="!canSetRate"
         />
-        <MasterRightsCard v-if="isVerified" :master="master" />
+        <MasterRightsCard v-if="isVerified && !extras" :master="master" />
       </div>
     </div>
+
+    <!-- The other tabs of a demo build; without them the tab is the overview. -->
+    <template v-else-if="master && extras">
+      <component :is="extras.practices" v-if="tab === 'practices'" :master="master" />
+      <component :is="extras.finance" v-else-if="tab === 'finance'" :master="master" />
+      <component
+        :is="extras.history"
+        v-else-if="tab === 'history'"
+        :master="master"
+        :money="extras.money.value"
+      />
+      <template v-else>
+        <MasterRightsCard v-if="isVerified" :master="master" :readonly="!canManage" />
+        <ConsoleCard v-else :title="t('console.masters.detail.rights')">
+          <p class="master-summary__processed">{{ t('console.masters.detail.rightsLater') }}</p>
+        </ConsoleCard>
+      </template>
+    </template>
   </ConsolePage>
 </template>
 
@@ -123,12 +164,14 @@ import { host } from '@/platform/host'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
-import { VAvatar, VButton, VEmptyState, VLoader } from '@/components/ui'
+import { VAvatar, VButton, VEmptyState, VLoader, VSegment } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
+import { useMasterCardExtras } from '@/components/console/people/useMasterCardExtras'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import {
   masterRateCard,
   useMasterMoneyVisible,
@@ -165,6 +208,18 @@ const masterId = routeParam(route, 'id')
 const query = useQuery(() => adminMasterQuery(masterId))
 const { loading, failed } = screenQueryState(query)
 const master = computed(() => query.data.value ?? null)
+
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('masters'))
+// The rate is money: changing it takes managing Finance as well.
+const canSetRate = computed(() => canManage.value && manages('finance'))
+
+const extras = useMasterCardExtras(() => master.value, showsMoney)
+const tab = computed(() => extras?.tab.value ?? 'overview')
+// A master who was never admitted has no sessions to count.
+const hasWorked = computed(
+  () => master.value?.master_status === 'verified' || master.value?.master_status === 'suspended',
+)
 
 const notFound = computed(
   () =>
@@ -227,7 +282,10 @@ const stats = computed(() => {
       label: t('adminScreens.adminMasters.toWithdrawStat'),
       value: payoutText(m.available_cents),
     },
-  ].filter((stat) => stat.key !== 'payout' || paymentsEnabled)
+  ].filter(
+    // Without the demo there are no roles: the balance is the instance's alone.
+    (stat) => stat.key !== 'payout' || (paymentsEnabled && (!extras || showsMoney(m))),
+  )
 })
 
 /** Back to the screen the card was opened from, or the masters list for a direct link. */

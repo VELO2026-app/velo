@@ -33,6 +33,8 @@
 //   - the list search, the moderation names and the support extras
 //     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
 //     builds only likewise);
+//   - what the console shows about a master beyond the API
+//     (api/adminMasterExtras.ts: demo builds only likewise);
 //   - what the announcement form of a demo build asks for: the companies it
 //     can go to and the count of recipients (api/adminAnnouncements.ts);
 //   - reports and payouts: the complaints tab, one report, the payout
@@ -123,6 +125,15 @@ import {
   type PriceTarget,
   type Priced,
 } from '@/api/financePrices'
+import {
+  getMasterHistory,
+  getMasterInvites,
+  getMasterMoney,
+  getMasterPractices,
+  getMasterRates,
+  getMasterSessions,
+  type MasterRef,
+} from '@/api/adminMasterExtras'
 import {
   getCompanyCandidates,
   getCompanyEmployees,
@@ -308,9 +319,11 @@ export const ADMIN_INVALIDATES = {
   correctOutcome: [adminKeys.practiceAll()],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
-   * caller only -- no list shows invites, nothing goes stale.
+   * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
    */
-  inviteMaster: [],
+  inviteMaster: [adminKeys.masterInvitesAll()],
+  /** An invite link switched off (demo builds only): the list of the links. */
+  revokeInvite: [adminKeys.masterInvitesAll()],
   /**
    * `POST /admin/users/{id}/make-master`: the user turns master with a
    * verified profile (whatever its status was) -- their role in the users
@@ -1203,6 +1216,86 @@ export const consoleMastersSearchQuery = defineQueryOptions(
 export const consoleSchoolChoicesQuery = defineQueryOptions(() => ({
   key: adminKeys.schoolChoices(),
   query: getSchoolChoices,
+  staleTime: 0,
+}))
+
+// =============================================================================
+// What the console shows about a master beyond the API (FE-369)
+// =============================================================================
+//
+// api/adminMasterExtras.ts: demo builds only until the backend has it.
+
+/** The masters of a key: who, and in which state the figures were asked. */
+const mastersOfKey = (masters: readonly MasterRef[]): string =>
+  masters.map((m) => `${m.id}:${m.master_status}`).join(',')
+
+/** Query options for the sessions of the month of some masters. */
+export const adminMasterSessionsQuery = defineQueryOptions((masters: readonly MasterRef[]) => ({
+  key: adminKeys.masterSessions(mastersOfKey(masters)),
+  query: () => getMasterSessions(masters),
+  enabled: masters.length > 0,
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the rates of some masters. `enabled` is off for an admin
+ * who may not see money: then nothing is asked.
+ */
+export const adminMasterRatesQuery = defineQueryOptions(
+  ({ masters, enabled }: { masters: readonly MasterRef[]; enabled: boolean }) => ({
+    key: adminKeys.masterRates(mastersOfKey(masters)),
+    query: () => getMasterRates(masters),
+    enabled: enabled && masters.length > 0,
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the money of one master; `enabled` as above. */
+export const adminMasterMoneyQuery = defineQueryOptions(
+  ({ master, enabled }: { master: MasterRef; enabled: boolean }) => ({
+    key: adminKeys.masterMoney(master.id),
+    query: () => getMasterMoney(master),
+    enabled,
+    staleTime: 0,
+  }),
+)
+
+/** Query options for one page of the practices of one master. */
+export const adminMasterPracticesQuery = defineQueryOptions(
+  ({ name, page }: { name: string; page: number }) => ({
+    key: adminKeys.masterPractices(name, page),
+    query: async () => {
+      const [res] = await Promise.all([
+        getMasterPractices(name, ADMIN_PRACTICES_PAGE_SIZE, (page - 1) * ADMIN_PRACTICES_PAGE_SIZE),
+        primeTaxonomy(),
+      ])
+      return res
+    },
+    staleTime: 0,
+  }),
+)
+
+/** Query options for one page of the actions taken on one master. */
+export const adminMasterHistoryQuery = defineQueryOptions(
+  ({
+    master,
+    money,
+    page,
+  }: {
+    master: MasterRef & { name: string }
+    money: boolean
+    page: number
+  }) => ({
+    key: adminKeys.masterHistory(master.id, money, page),
+    query: () => getMasterHistory(master, money, CONSOLE_PAGE_SIZE, pageOffset(page)),
+    staleTime: 0,
+  }),
+)
+
+/** Query options for one page of the issued invite links. */
+export const adminMasterInvitesQuery = defineQueryOptions((page: number) => ({
+  key: adminKeys.masterInvites(page),
+  query: () => getMasterInvites(CONSOLE_PAGE_SIZE, pageOffset(page)),
   staleTime: 0,
 }))
 

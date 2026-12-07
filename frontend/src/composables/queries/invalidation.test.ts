@@ -58,6 +58,7 @@ const SAMPLE = {
   adminSchoolCard: adminKeys.consoleSchool('c1') as EntryKey,
   adminFinancePrices: adminKeys.financePrices() as EntryKey,
   adminMasterRate: adminKeys.financeMasterRate('m1') as EntryKey,
+  adminMasterInvites: adminKeys.masterInvites(1) as EntryKey,
   adminUsers: adminKeys.users() as EntryKey,
   adminMasters: adminKeys.masters() as EntryKey,
   adminMaster: adminKeys.master('m1') as EntryKey,
@@ -157,7 +158,8 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   correctOutcome: ['adminPractice'],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],
-  inviteMaster: [],
+  inviteMaster: ['adminMasterInvites'],
+  revokeInvite: ['adminMasterInvites'],
   makeMaster: [
     'adminUsers',
     'adminMasters',
