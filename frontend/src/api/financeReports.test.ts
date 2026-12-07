@@ -21,7 +21,7 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 // @ts-expect-error -- *.mjs modules carry no type information
-import { DEMO_MARKER } from '../../scripts/build-matrix.mjs'
+import { COMPANIES_DEMO_MARKER, DEMO_MARKER } from '../../scripts/build-matrix.mjs'
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -228,11 +228,13 @@ describe('the build matrix probe', () => {
 
     expect(demos.sort()).toEqual([
       'financeAccrualsDemo.ts',
+      'financeCompaniesDemo.ts',
       'financeInvoicesDemo.ts',
       'financeReportsDemo.ts',
     ])
     for (const name of demos) {
-      expect(readFileSync(join(folder, name), 'utf8'), name).toContain(DEMO_MARKER)
+      const marker = name === 'financeCompaniesDemo.ts' ? COMPANIES_DEMO_MARKER : DEMO_MARKER
+      expect(readFileSync(join(folder, name), 'utf8'), name).toContain(marker)
     }
   })
 })

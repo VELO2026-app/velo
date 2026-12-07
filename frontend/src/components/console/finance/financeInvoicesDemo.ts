@@ -29,14 +29,15 @@ import type {
 
 // The second and the fourth company get the same number of sessions, so their
 // prices, one under and one over the others', cancel out in the month's sum.
-const COMPANIES = [
+// The prices and companies demo (financeCompaniesDemo.ts) seeds from this list.
+export const DEMO_COMPANIES = [
   { id: 'demo-company-1', name: 'Northwind', price: 1600 },
   { id: 'demo-company-2', name: 'Lab 42', price: 1400 },
   { id: 'demo-company-3', name: 'Bridges', price: 1600 },
   { id: 'demo-company-4', name: 'Atlas Logistics', price: 1800 },
 ] as const
 
-type Company = (typeof COMPANIES)[number]
+type Company = (typeof DEMO_COMPANIES)[number]
 
 const PEOPLE = [
   'Pavlo Volkov',
@@ -86,7 +87,7 @@ function isLatestClosed(month: string, half: FinanceHalf): boolean {
   return secondHalfRuns ? back === 0 && half === 1 : back === 1 && half === 2
 }
 
-/** Billable sessions of each company in the period, in the order of COMPANIES. */
+/** Billable sessions of each company in the period, in the order of DEMO_COMPANIES. */
 function sessionsByCompany(month: string, half: FinanceHalf): number[] {
   const monthly = demoMonthFigures(month)?.b2bSessions ?? 0
   const secondStarted = reachedDay(month) >= 16
@@ -131,7 +132,7 @@ function invoiceRow(
 
 function rows(month: string, half: FinanceHalf): FinanceInvoiceRow[] {
   const sessions = sessionsByCompany(month, half)
-  return COMPANIES.flatMap((company, index) => {
+  return DEMO_COMPANIES.flatMap((company, index) => {
     const count = sessions[index] ?? 0
     return count > 0 ? [invoiceRow(company, index, count, month, half)] : []
   })
@@ -169,7 +170,7 @@ function lines(
   // Only days that have passed: nothing is attended in the future.
   const reached = Math.max(first, Math.min(last, reachedDay(month) - 1))
   const days = reached - first + 1
-  const shift = COMPANIES.indexOf(company)
+  const shift = DEMO_COMPANIES.indexOf(company)
   return Array.from({ length: count }, (_, i) => {
     const direction = DIRECTIONS[(i * 3 + shift) % DIRECTIONS.length] ?? 'consultation'
     const day = reached - Math.floor((i * days) / count)
@@ -193,7 +194,7 @@ export function demoInvoice(
   month: string,
   half: FinanceHalf,
 ): FinanceInvoiceDetail {
-  const company = COMPANIES.find((c) => c.id === companyId)
+  const company = DEMO_COMPANIES.find((c) => c.id === companyId)
   const row = rows(month, half).find((r) => r.company_id === companyId)
   if (!company || !row) throw new Error('finance demo: no such invoice')
   const sessions = lines(company, month, half, row.sessions)

@@ -1,0 +1,297 @@
+<!--
+  VELO Frontend -- ConsoleCompanyDetailView (FE-357)
+
+  The card of a school or company in a demo build (console-schools-detail,
+  /admin/schools/:id; Figma "People / company card / 1440"):
+
+    overview  -- the requisites, with the change of type; for a company, and
+                 only for an admin who may see money, the session price and the
+                 invoices next to them (CompanyMoney);
+    employees -- a company only (CompanyEmployees).
+
+  DATA IS INVENTED until the API exists (api/adminCompanies.ts), and the page
+  says so. A normal build has no such screen.
+
+  "Back" returns to the list it was opened from, or to the schools list when
+  the card was opened by a link.
+-->
+
+<template>
+  <ConsolePage
+    :title="school ? school.name : t('console.modules.schools')"
+    :crumbs="crumbs"
+    testid="console-company-detail"
+  >
+    <template #title-extra>
+      <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
+      <template v-if="school">
+        <ConsoleBadge :tone="isCompany ? 'info' : 'muted'">
+          {{ t(`console.companies.kind.${school.kind}`) }}
+        </ConsoleBadge>
+        <ConsoleBadge :tone="school.is_active ? 'success' : 'muted'">
+          {{
+            school.is_active
+              ? t('adminScreens.adminSchools.active')
+              : t('adminScreens.adminSchools.frozen')
+          }}
+        </ConsoleBadge>
+      </template>
+    </template>
+    <template #actions>
+      <VButton variant="ghost" @click="back">{{ t('console.companies.card.back') }}</VButton>
+    </template>
+    <template v-if="school && isCompany" #tabs>
+      <VSegment v-model="tabModel" :options="tabOptions" compact />
+    </template>
+
+    <ConsoleLoading v-if="loading" />
+
+    <!-- A failed load is told with a retry; a missing company is a dead end of its own. -->
+    <VEmptyState
+      v-else-if="notFound"
+      icon="notfound"
+      :title="t('console.companies.card.notFound')"
+      :description="t('console.companies.card.notFoundHint')"
+    />
+    <VEmptyState
+      v-else-if="failed"
+      icon="warning"
+      :title="t('common.loadError')"
+      :description="errorText"
+    >
+      <VButton size="sm" variant="outline" @click="query.refetch()">{{
+        t('common.retry')
+      }}</VButton>
+    </VEmptyState>
+
+    <CompanyEmployees
+      v-else-if="school && isCompany && tab === 'employees'"
+      :company-id="school.id"
+    />
+
+    <div v-else-if="school" class="company-card" :class="{ 'company-card--money': showMoney }">
+      <ConsoleCard :title="t('console.companies.card.requisites')" data-testid="company-requisites">
+        <template v-if="isCompany" #header-right>
+          <VButton variant="ghost" size="sm" @click="editing = true">
+            {{ t('console.companies.card.edit') }}
+          </VButton>
+        </template>
+        <dl class="company-card__facts">
+          <div v-for="fact in facts" :key="fact.key" class="company-card__fact">
+            <dt>{{ fact.label }}</dt>
+            <dd>{{ fact.value }}</dd>
+          </div>
+        </dl>
+        <VButton
+          class="company-card__retype"
+          variant="outline"
+          size="sm"
+          data-testid="company-retype"
+          @click="retyping = true"
+        >
+          {{ t(`console.companies.card.to.${nextKind}`) }}
+        </VButton>
+      </ConsoleCard>
+      <CompanyMoney v-if="showMoney" :key="school.id" :company-id="school.id" />
+    </div>
+
+    <CompanyModal
+      v-if="school"
+      :open="editing"
+      :company="school"
+      @close="editing = false"
+      @saved="editing = false"
+    />
+    <VConfirmDialog
+      :open="retyping"
+      :message="t(`console.companies.card.retype.${nextKind}`, { name: school?.name ?? '' })"
+      :confirm-label="t(`console.companies.card.to.${nextKind}`)"
+      :loading="saving"
+      @confirm="retype"
+      @cancel="retyping = false"
+    />
+  </ConsolePage>
+</template>
+
+<script setup lang="ts">
+import { t } from '@/locales'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useQuery } from '@pinia/colada'
+import { VButton, VConfirmDialog, VEmptyState, VSegment } from '@/components/ui'
+import CompanyEmployees from '@/components/console/companies/CompanyEmployees.vue'
+import CompanyModal from '@/components/console/companies/CompanyModal.vue'
+import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
+import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
+import ConsolePage from '@/components/console/ConsolePage.vue'
+import CompanyMoney from '@/components/console/finance/CompanyMoney.vue'
+import { countedLabel, formatDay } from '@/components/console/finance/financeFormat'
+import { DASH } from '@/components/console/people/peopleTable'
+import { updateConsoleSchool, type SchoolKind } from '@/api/adminCompanies'
+import { ApiResponseError } from '@/api/client'
+import { consoleSchoolQuery, onFailedRequest, useAdminMutation } from '@/composables/queries/admin'
+import { screenQueryState } from '@/composables/queries/screenState'
+import { useUrlTab } from '@/composables/console/useUrlTab'
+import { extractApiError } from '@/composables/useApiError'
+import { useToast } from '@/composables/useToast'
+import { host } from '@/platform/host'
+import { routeParam } from '@/router/routeParam'
+import { CONSOLE_BASE } from '@/utils/console/modules'
+
+const route = useRoute()
+const router = useRouter()
+const toast = useToast()
+
+const schoolId = routeParam(route, 'id')
+const query = useQuery(() => consoleSchoolQuery(schoolId))
+const { loading, failed } = screenQueryState(query)
+const school = computed(() => query.data.value ?? null)
+
+const notFound = computed(
+  () =>
+    failed.value &&
+    query.error.value instanceof ApiResponseError &&
+    query.error.value.status === 404,
+)
+const errorText = computed(() => extractApiError(query.error.value, t('common.loadError')))
+// A refresh failing on top of a card already shown stays a toast.
+onFailedRequest(query, (e) => {
+  if (school.value !== null) toast.error(extractApiError(e, t('common.loadError')))
+})
+
+const isCompany = computed(() => school.value?.kind === 'company')
+const showMoney = computed(() => isCompany.value && school.value?.finance_visible === true)
+const crumbs = computed(() => `${t('console.groups.people')} · ${t('console.modules.schools')}`)
+
+const { tab, tabModel } = useUrlTab(['overview', 'employees'])
+const tabOptions = computed(() => [
+  { value: 'overview', label: t('console.companies.card.overview') },
+  {
+    value: 'employees',
+    label: countedLabel(t('console.companies.card.employees'), school.value?.employees_count ?? 0),
+  },
+])
+
+const facts = computed(() => {
+  const s = school.value
+  if (!s) return []
+  const fact = (key: string, value: string) => ({
+    key,
+    label: t(`console.companies.card.${key}`),
+    value,
+  })
+  const curator = [s.curator.display_name, s.curator.title].filter(Boolean).join(' · ')
+  const common = [
+    fact('type', t(`console.companies.kind.${s.kind}`)),
+    fact('curator', curator || DASH),
+  ]
+  if (s.kind === 'school') {
+    return [
+      ...common,
+      fact('masters', String(s.masters_count)),
+      fact('students', String(s.students_count)),
+    ]
+  }
+  const contract = [s.contract_number, s.contract_date ? formatDay(s.contract_date, 'UTC') : null]
+    .filter(Boolean)
+    .join(' · ')
+  return [
+    ...common,
+    fact('contact', s.contact_email || DASH),
+    fact('contract', contract || DASH),
+    fact(
+      'employees',
+      t('console.companies.card.employeesValue', {
+        total: s.employees_count,
+        active: s.active_employees_count,
+      }),
+    ),
+    fact('masters', String(s.masters_count)),
+  ]
+})
+
+// -- Editing the requisites --
+const editing = ref(false)
+
+// -- The change of type --
+const retyping = ref(false)
+const nextKind = computed<SchoolKind>(() => (isCompany.value ? 'school' : 'company'))
+const mutation = useAdminMutation('changeCompany', (kind: SchoolKind) =>
+  updateConsoleSchool(schoolId, { kind }),
+)
+const saving = computed(() => mutation.asyncStatus.value === 'loading')
+
+async function retype(): Promise<void> {
+  if (saving.value) return
+  try {
+    await mutation.mutateAsync(nextKind.value)
+    retyping.value = false
+    toast.success(t('console.companies.card.retyped'))
+  } catch (e) {
+    toast.error(extractApiError(e, t('console.companies.card.retypeFailed')))
+  }
+}
+
+/** Back to the screen the card was opened from, or the schools list for a direct link. */
+function back(): void {
+  const previous = (host.history.state as { back?: string | null } | null)?.back
+  if (previous && previous.startsWith(`${CONSOLE_BASE}/`)) router.back()
+  else void router.push({ name: 'console-schools' })
+}
+</script>
+
+<style scoped>
+.company-card {
+  display: grid;
+  grid-template-columns: minmax(0, 640px);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.company-card--money {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+}
+
+.company-card__facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.company-card__fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  font-size: var(--velo-fs-14);
+}
+
+.company-card__fact + .company-card__fact {
+  border-top: 1px solid var(--velo-border-light);
+}
+
+.company-card__fact dt {
+  color: var(--velo-text-secondary);
+}
+
+.company-card__fact dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--velo-text-primary);
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.company-card__retype {
+  align-self: flex-start;
+}
+
+/* Below 1200 px the menu is folded to icons: one column. */
+@media (max-width: 1199px) {
+  .company-card,
+  .company-card--money {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

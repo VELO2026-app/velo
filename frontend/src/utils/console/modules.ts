@@ -87,7 +87,10 @@ export function consoleModuleOption(module: ConsoleModule): OptionName | undefin
 
 /** A console route name: a module's screen or a screen inside a module. */
 export type ConsoleRouteName =
-  `console-${ConsoleModuleKey}` | 'console-masters-detail' | 'console-practices-detail'
+  | `console-${ConsoleModuleKey}`
+  | 'console-masters-detail'
+  | 'console-practices-detail'
+  | 'console-schools-detail'
 
 /** The route name of a module's main screen. */
 export function consoleRouteName<K extends ConsoleModuleKey>(key: K): `console-${K}` {

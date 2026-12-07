@@ -65,6 +65,25 @@ export const adminKeys = {
   schools: () => ['admin', 'schools'] as const,
   /** `GET /admin/schools` -- one page of the web console's schools table. Under the schools prefix. */
   schoolsPage: (page: number) => ['admin', 'schools', { page }] as const,
+  /** One filtered page of the console's schools and companies table (api/adminCompanies.ts, FE-357). */
+  consoleSchools: (tab: string, search: string, page: number) =>
+    ['admin', 'schools', 'console', { tab, search, page }] as const,
+  /** The card of one school or company. Under the schools prefix. */
+  consoleSchool: (id: string) => ['admin', 'schools', 'detail', id] as const,
+  /** One page of a company's employees. Under the company's prefix. */
+  companyEmployees: (id: string, page: number) =>
+    ['admin', 'schools', 'detail', id, 'employees', { page }] as const,
+  /** The people a company can take. */
+  companyCandidates: () => ['admin', 'companyCandidates'] as const,
+  /** Prefix of every price and rate (api/financePrices.ts, FE-356). */
+  financePricesAll: () => ['admin', 'financePrices'] as const,
+  /** Everything the "prices and rates" screen shows. */
+  financePrices: () => ['admin', 'financePrices', 'overview'] as const,
+  /** One master's rate with its history. */
+  financeMasterRate: (masterId: string) => ['admin', 'financePrices', 'master', masterId] as const,
+  /** One company's session price with its history. */
+  financeCompanyPrice: (companyId: string) =>
+    ['admin', 'financePrices', 'company', companyId] as const,
   /** Prefix of every page of the promo table. */
   promoPagesAll: () => ['admin', 'promoPages'] as const,
   /**
@@ -121,6 +140,8 @@ export const adminKeys = {
   reportAll: () => ['admin', 'report'] as const,
   /** `GET /admin/reports/{id}` -- one report (a deep link; the list hands its row otherwise). */
   report: (reportId: string) => ['admin', 'report', reportId] as const,
+  /** Prefix of every month's finance report. */
+  financeReportAll: () => ['admin', 'financeReport'] as const,
   /** The finance report of one month (`YYYY-MM`; api/financeReports.ts, FE-353). */
   financeReport: (month: string) => ['admin', 'financeReport', month] as const,
   /** Prefix of the company invoices: every period's list and every company's (FE-354). */
@@ -131,6 +152,11 @@ export const adminKeys = {
   /** One company's invoice of one half of a month, with its sessions. */
   financeInvoice: (companyId: string, month: string, half: number) =>
     ['admin', 'financeInvoices', 'company', companyId, { month, half }] as const,
+  /** A company's invoices by half-months, under the invoices' prefix (FE-357). */
+  financeCompanyInvoices: (companyId: string) =>
+    ['admin', 'financeInvoices', 'history', companyId] as const,
+  /** Prefix of every month's accruals. */
+  financeAccrualsAll: () => ['admin', 'financeAccruals'] as const,
   /** The masters' accruals of one month (FE-355). */
   financeAccruals: (month: string) => ['admin', 'financeAccruals', month] as const,
   /** `GET /admin/withdrawals` -- every payout request, every page loaded so far. */

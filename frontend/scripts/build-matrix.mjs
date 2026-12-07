@@ -108,6 +108,10 @@ export const DEMO_MARKER = 'console.finance.demo.directions.'
  *  (src/components/console/content/practiceOutcomesDemo.ts, FE-358). */
 export const OUTCOMES_DEMO_MARKER = 'demo-booking-'
 
+/** The same probe for the invented prices and companies demo
+ *  (src/components/console/finance/financeCompaniesDemo.ts, FE-356). */
+export const COMPANIES_DEMO_MARKER = 'demo-price:'
+
 /** The same probe for the console demos of the fields without an API
  *  (DEMO_EXTRA, src/components/console/demo/demoData.ts, FE-271). */
 export const EXTRAS_DEMO_MARKER = 'demo-extra-'
@@ -607,7 +611,9 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     title: html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '?',
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
-    demo: [DEMO_MARKER, OUTCOMES_DEMO_MARKER, EXTRAS_DEMO_MARKER].some((m) => js.includes(m)),
+    demo: [DEMO_MARKER, OUTCOMES_DEMO_MARKER, COMPANIES_DEMO_MARKER, EXTRAS_DEMO_MARKER].some((m) =>
+      js.includes(m),
+    ),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [
         module,

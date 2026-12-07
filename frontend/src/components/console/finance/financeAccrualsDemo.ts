@@ -43,6 +43,11 @@ const MASTERS: readonly DemoMaster[] = [
   master('Roman Shevchuk', ['consultation', 'webinar'], 30, null, 'due'),
 ]
 
+/** The invented rates, whole hryvnia, one per master paid at a single rate. */
+export const DEMO_MASTER_RATES: readonly number[] = MASTERS.flatMap((m) =>
+  m.rate === null ? [] : [m.rate],
+)
+
 function master(
   name: string,
   methods: DirectionCode[],
