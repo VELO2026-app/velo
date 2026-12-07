@@ -39,37 +39,97 @@ export const MIN_WITHDRAWAL_EUROS = 50
 export const WITHDRAWAL_FEE_EUROS = 2
 
 // ---------------------------------------------------------------------------
-// Composer voice input (transcription via our own backend) -- kill-switch
-// Used by: DiaryComposer, ChatThreadScreen (both pass it to the shared Composer)
+// Voice input (transcription via our own backend) -- ONE condition for every mic
+// Used by: DiaryComposer, ChatThreadScreen (both pass COMPOSER_VOICE_INPUT to the
+// shared Composer); EntryView (edit-mode content field), ExternalActivityCreateView
+// (thoughts VoiceTextarea), CheckinView (comment field, FE-305: TEXTAREA_VOICE_INPUT)
 // ---------------------------------------------------------------------------
+
+/**
+ * Whether the transcription service behind the mics is connected (FE-326, FE-342).
+ * TRUE (owner, 2026-12-04): the service is connected, a tap on a mic transcribes, so
+ * the mics are back and the instance's `llm` option decides again
+ * (voiceInputAvailable). It was FALSE from 2026-12-03 (FE-326): a tap on a mic ended
+ * in "The transcription service is unavailable", so no mic was drawn anywhere.
+ * `llm` alone cannot stand in for this flag: on the backend it also switches the
+ * support translation (voice transcription and the translation retry share it), so
+ * it cannot be turned off for the mics alone. If the service goes away again, FALSE
+ * hides every mic in one place; nothing else changes.
+ */
+export const VOICE_TRANSCRIPTION_CONNECTED: boolean = true
+
+/**
+ * The one condition of every voice mic: the transcription service is connected AND
+ * the instance turns `llm` on.
+ *
+ * @param llmOn - the instance's `llm` option (isOptionEnabled('llm'))
+ * @param connected - whether the transcription service is connected; the build's
+ *  VOICE_TRANSCRIPTION_CONNECTED (true since FE-342) unless a test passes its own
+ * @returns true when the mics may be drawn
+ */
+export function voiceInputAvailable(
+  llmOn: boolean,
+  connected: boolean = VOICE_TRANSCRIPTION_CONNECTED,
+): boolean {
+  return connected && llmOn
+}
 
 /**
  * Real composer voice recording (tap mic `->` record `->` transcribe `->`
  * text in the field). Follows the instance's `llm` option (FE-163, PM-22
  * p.10: read once at module load -- /config.json is applied before the app
- * graph is imported). FALSE is the kill-switch: the mic disc never renders and both
- * composers behave exactly as before the feature -- no call-site changes
- * needed. Transcription goes through POST /api/v1/ai/transcribe (GT-41); the
+ * graph is imported) and the connection of the transcription service (FE-326).
+ * FALSE is the kill-switch: the mic disc never renders and both composers
+ * behave exactly as before the feature -- no call-site changes needed.
+ * Transcription goes through POST /api/v1/ai/transcribe (GT-41); the
  * browser holds no provider key and talks to no third party.
  */
-export const COMPOSER_VOICE_INPUT = isOptionEnabled('llm')
-
-// ---------------------------------------------------------------------------
-// Field voice input, step 2 (FE-94, transcription via our own backend) --
-// kill-switch
-// Used by: EntryView (edit-mode content field), ExternalActivityCreateView
-// (thoughts VoiceTextarea via :voice-input)
-// ---------------------------------------------------------------------------
+export const COMPOSER_VOICE_INPUT = voiceInputAvailable(isOptionEnabled('llm'))
 
 /**
  * Voice dictation on multiline FIELDS beyond the composer (FE-94 §11): the
  * transcript APPENDS to what is already written (appendTranscript), so the
- * mic stays available with text present. FALSE is the kill-switch: the mic
- * disc never renders and every voice-capable field behaves exactly as before
- * the feature -- no call-site changes needed. Same backend transcription as
- * the composer (POST /api/v1/ai/transcribe, GT-41).
+ * mic stays available with text present. Same condition as the composer's
+ * (FE-326: one for every mic). FALSE is the kill-switch: the mic disc never
+ * renders and every voice-capable field behaves exactly as before the feature
+ * -- no call-site changes needed. Same backend transcription as the composer
+ * (POST /api/v1/ai/transcribe, GT-41).
  */
-export const TEXTAREA_VOICE_INPUT = isOptionEnabled('llm')
+export const TEXTAREA_VOICE_INPUT = voiceInputAvailable(isOptionEnabled('llm'))
+
+// ---------------------------------------------------------------------------
+// Diary: the dream book tab of the alt layout (FE-325) -- kill-switch
+// Used by: DiaryFeedView (the header switch of the `alt` layout and, through it, the
+// Dreams chip of DiaryFilterModal)
+// ---------------------------------------------------------------------------
+
+/**
+ * The dream book of the `alt` layout of the diary (FE-303), i.e. of Goodo: the header
+ * switch between the diary and the dream book (i18n:diary.categories.entries /
+ * i18n:diary.categories.dreams) and the Dreams chip of the filter (DiaryFilterModal).
+ * The classic layout (gold, the core) never had the switch and keeps the chip, so
+ * this flag does not touch it. FALSE (PM, 2026-12-03: the dream book is not ready
+ * for Goodo yet, in the filter too): neither is drawn, the diary is the whole feed
+ * and the composer can only write a note (diaryWriteTarget gets `dreams` from
+ * nowhere). TRUE brings both back, code and tests as they were.
+ */
+export const DIARY_DREAMS_SWITCH: boolean = false
+
+// ---------------------------------------------------------------------------
+// Support: files attached to a ticket (FE-350) -- kill-switch
+// Used by: MasterSupportView (the attach block, i18n:masterScreens.masterSupport.attachFile)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether files picked in the support form reach support (FE-350). FALSE (owner,
+ * 2026-12-04): nothing sends them yet, and a master who picked a screenshot believed
+ * support had it. So the form draws no attach block at all: no title, no button
+ * (i18n:masterScreens.masterSupport.addFile), no file input; a ticket is sent as
+ * before. TRUE brings the block back, code and tests as they were. Turn it on only
+ * together with the send itself (backend BE-288, frontend FE-347): the flag alone
+ * restores a block that keeps the files on the device.
+ */
+export const SUPPORT_ATTACHMENTS_CONNECTED: boolean = false
 
 // ---------------------------------------------------------------------------
 // Master onboarding (WS-1, item 2)

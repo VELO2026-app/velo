@@ -4,9 +4,10 @@ The deploy machine runs a verb or a seed by its `run` in the app container
 and passes each name of `args` as one value, in the order listed. The
 machine itself only reads the form; what the commands are is ours. So:
 
-* every seed is one file of scripts/seed_profiles/, and every file is a
-  seed -- a profile added without a seed, or a seed whose file is gone,
-  is red here, not on the stand;
+* every seed is one file of scripts/seed_profiles/ -- the core's older
+  sets -- or a generic profile of the brand's seeds package (/srv/seeds,
+  BE-232), and every file of the core is a seed: a profile added without a
+  seed, or a seed whose file is gone, is red here, not on the stand;
 * every command names a script that exists in this tree;
 * a verb that deletes is `destructive`; the seeds are reset by the machine's
   `pridem seed ... --reset` (machine v0.1.8), by the commands `reset`,
@@ -15,7 +16,7 @@ machine itself only reads the form; what the commands are is ours. So:
 * the three commands of a seed name its one file and a mode seed.py has;
 * the two scripts read their arguments in the form primer.yaml gives them:
   `ids` of comms_outbox.py as one comma-joined value, the profile of
-  seed.py as a name of seed_profiles/ and nothing else.
+  seed.py as a name of its --dir and nothing else.
 
 primer.yaml is read from the repository root (in the test image it is at
 /, where Path(__file__).resolve().parents[2] lands from /app/tests);
@@ -36,6 +37,11 @@ ROOT = Path(__file__).resolve().parents[2]
 PRIMER = ROOT / "primer.yaml"
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 PROFILES = SCRIPTS / "seed_profiles"
+# BE-232: where the brand's seeds package is mounted (primer.yaml, the slot
+# `seeds`), and the generic profiles that seed from it, by set name.
+PACKAGE_DIR = "/srv/seeds"
+GENERIC = ("demo", "loadtest")
+CORE_DIR = "scripts/seed_profiles"
 
 # The machine's name of a seed or a verb (DM-78).
 MACHINE_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -87,29 +93,40 @@ def _verbs() -> dict:
 # -- primer.yaml ---------------------------------------------------------------
 
 
+def _spec(directory: str, name: str) -> dict:
+    return {
+        "run": f"python scripts/seed.py --dir {directory} --profile {name}",
+        "reset": f"python scripts/seed.py --dir {directory} --reset --profile {name}",
+        "reset_only": (
+            f"python scripts/seed.py --dir {directory} --reset-only --profile {name}"
+        ),
+        "when": "command",
+        "roles": NOT_ON_PROD,
+    }
+
+
 def test_every_profile_is_a_seed_and_every_seed_a_profile() -> None:
-    """Each file of seed_profiles/ is a seed, and each seed is a file -- run
-    on command, and on the roles test and preview only: a profile is demo
-    people and their data (BE-195 part 2). The machine's resets of a seed
-    run on the seed's roles, so NOT_ON_PROD keeps them off prod too.
+    """Each file of seed_profiles/ is a seed, and each seed is a file -- or
+    one of the generic profiles of the brand's package -- run on command, and
+    on the roles test and preview only: a profile is demo people and their
+    data (BE-195 part 2). The machine's resets of a seed run on the seed's
+    roles, so NOT_ON_PROD keeps them off prod too.
 
     Was `{run, when, roles}` exactly -- right while the resets were verbs of
     primer.yaml. Machine v0.1.8 resets a seed by the seed's own commands
     `reset` and `reset_only` (BE-194 part 12), so the seed carries them,
-    each naming the profile's file literally: the machine puts nothing in."""
+    each naming the profile's file literally: the machine puts nothing in.
+    Since BE-232 every command also names its directory (--dir, no
+    default): the core's for the older sets, /srv/seeds for the generic
+    profiles of the brand's package."""
     files = sorted(p.stem for p in PROFILES.glob("*.json"))
     assert files, f"{PROFILES} holds profiles"
     seeds = _seeds()
-    assert sorted(seeds) == sorted(stem.lower() for stem in files)
+    assert sorted(seeds) == sorted([*(stem.lower() for stem in files), *GENERIC])
     for stem in files:
-        spec = seeds[stem.lower()]
-        assert spec == {
-            "run": f"python scripts/seed.py --profile {stem}",
-            "reset": f"python scripts/seed.py --reset --profile {stem}",
-            "reset_only": f"python scripts/seed.py --reset-only --profile {stem}",
-            "when": "command",
-            "roles": NOT_ON_PROD,
-        }, stem
+        assert seeds[stem.lower()] == _spec(CORE_DIR, stem), stem
+    for name in GENERIC:
+        assert seeds[name] == _spec(PACKAGE_DIR, name), name
 
 
 def test_every_name_is_a_machine_name() -> None:
@@ -277,9 +294,24 @@ def test_the_verbs_forms_of_the_outbox_parse() -> None:
     ],
 )
 def test_the_profile_is_named_or_the_run_stands_alone(argv: list[str]) -> None:
+    """Each with --dir (BE-232), so the refusal is the one named here and
+    not the missing directory -- which the next test holds."""
+    with pytest.raises(SystemExit) as refused:
+        seed._parse_args(["--dir", "d", *argv])
+    assert refused.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--profile", "demo"], ["--reset-all"], ["--list"]],
+)
+def test_the_directory_is_named_or_nothing_runs(argv: list[str]) -> None:
+    """BE-232: there is no default directory of sets. Pair: with it, the
+    same arguments parse."""
     with pytest.raises(SystemExit) as refused:
         seed._parse_args(argv)
     assert refused.value.code == 2
+    assert str(seed._parse_args(["--dir", "d", *argv]).dir) == "d"
 
 
 # What seed.py does by each command of primer.yaml, as its parsed arguments:
@@ -309,13 +341,14 @@ def test_the_commands_of_each_seed_name_its_file_and_a_mode_of_seed_py() -> None
     machine v0.1.8 (BE-194 part 12) the forms are the commands of
     primer.yaml, so they are read from there: a flag renamed in seed.py, or
     a command naming another profile's file, is red here, not on the box."""
-    files = {p.stem.lower(): p.stem for p in PROFILES.glob("*.json")}
+    files = {p.stem.lower(): (CORE_DIR, p.stem) for p in PROFILES.glob("*.json")}
+    files |= {name: (PACKAGE_DIR, name) for name in GENERIC}
     seeds = _seeds()
     assert seeds and sorted(seeds) == sorted(files)
     for name, spec in seeds.items():
         for field, mode in MODES.items():
             args = _parsed(spec[field])
-            assert args.profile == files[name], (name, field)
+            assert (str(args.dir), args.profile) == files[name], (name, field)
             assert (args.reset, args.reset_only, args.reset_all) == mode, (
                 name,
                 field,
@@ -323,28 +356,25 @@ def test_the_commands_of_each_seed_name_its_file_and_a_mode_of_seed_py() -> None
             assert (args.dry_run, args.list) == (False, False), (name, field)
     every = _parsed(_primer()["stacks"]["velo"]["seeds_reset_all"])
     assert (every.reset_all, every.profile, every.reset) == (True, None, False)
+    assert str(every.dir) == CORE_DIR
     assert (every.dry_run, every.list) == (False, False)
 
 
 @pytest.mark.parametrize("name", ["../x", "x/../x", "sub/x", "", "nope", "X"])
 def test_a_profile_outside_the_directory_is_refused_and_not_read(
-    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    name: str, tmp_path: Path
 ) -> None:
     profiles = tmp_path / "profiles"
     (profiles / "sub").mkdir(parents=True)
     (profiles / "x.json").write_text(json.dumps({"description": "inside"}))
     (profiles / "sub" / "x.json").write_text(json.dumps({"description": "below"}))
     (tmp_path / "x.json").write_text(json.dumps({"description": "outside"}))
-    monkeypatch.setattr(seed, "PROFILES_DIR", profiles)
     with pytest.raises(SystemExit) as refused:
-        seed.load_profile(name)
+        seed.load_profile(profiles, name)
     message = str(refused.value.code)
     assert "not found" in message and "Available: x" in message
 
 
-def test_a_profile_of_the_directory_is_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_profile_of_the_directory_is_read(tmp_path: Path) -> None:
     (tmp_path / "x.json").write_text(json.dumps({"description": "inside"}))
-    monkeypatch.setattr(seed, "PROFILES_DIR", tmp_path)
-    assert seed.load_profile("x") == {"description": "inside"}
+    assert seed.load_profile(tmp_path, "x") == {"description": "inside"}

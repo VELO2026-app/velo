@@ -141,7 +141,10 @@ export interface A11yAllowance {
   skins?: SkinName[]
   /** Why the violation stays, in a sentence. */
   reason: string
-  /** The task that fixes it, `FE-123`. */
+  /**
+   * The task that fixes it, `FE-123`; or, for a violation kept on purpose,
+   * the task of the owner decision that keeps it (the zoom lock, FE-343).
+   */
   task: string
 }
 

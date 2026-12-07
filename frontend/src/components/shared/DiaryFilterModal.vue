@@ -17,6 +17,9 @@
   Date-range filtering (screen 43) is a separate piece (Batch 2b) and is not
   part of this modal yet.
 
+  FE-325: `hideDreams` leaves the Dreams chip out (the Goodo diary while its dream
+  book is off, DIARY_DREAMS_SWITCH); everywhere else the chip stays.
+
   Works on a local DRAFT; nothing is applied until Apply (i18n:filters.apply)
   (-> emits `apply` with the category array). Reset (i18n:common.reset)
   clears to All.
@@ -129,7 +132,7 @@
             {{ t('common.all') }}
           </VChip>
           <VChip
-            v-for="opt in CATEGORY_CHIPS"
+            v-for="opt in visibleChips"
             :key="opt.value"
             size="md"
             clickable
@@ -173,6 +176,8 @@ const props = defineProps<{
   dateFrom?: string | undefined
   dateTo?: string | undefined
   timezone?: string
+  /** FE-325: leave the Dreams chip out (the dream book is off in the alt diary). */
+  hideDreams?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -222,6 +227,11 @@ const CATEGORY_CHIPS: { value: DiaryFeedCategory; label: string }[] = [
     },
   },
 ]
+
+// The chips drawn: every category, minus Dreams while `hideDreams` is up (FE-325).
+const visibleChips = computed(() =>
+  props.hideDreams ? CATEGORY_CHIPS.filter((chip) => chip.value !== 'dreams') : CATEGORY_CHIPS,
+)
 
 // Local draft -- the working copy until Apply (i18n:filters.apply).
 const draft = ref<DiaryFeedCategory[]>([])

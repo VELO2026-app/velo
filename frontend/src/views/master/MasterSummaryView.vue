@@ -298,6 +298,8 @@ function openMessage(id: string, name: string): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  /* A name or a link with no break wraps inside the card (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .summary__feedback-name {
@@ -355,6 +357,8 @@ function openMessage(id: string, name: string): void {
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
+  /* A name with no break wraps inside the row instead of panning the screen (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .summary__partial {

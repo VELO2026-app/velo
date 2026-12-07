@@ -77,8 +77,8 @@
             />
             <!-- BE-185 (FE-126): a contact reached only through a chat cannot be
                  added to a group -- the POST answers 404 for them. The server says
-                 so up front (can_add_to_group === false); an answer without the
-                 field (an older server) keeps the item. -->
+                 so up front; only an explicit false hides the item, and the POST
+                 stays the gate. -->
             <VMenuItem
               v-if="detail.can_add_to_group !== false"
               :icon="IconPen"
@@ -362,7 +362,7 @@ import { moodKeyFromScore, moodLabelFromScore } from '@/utils/moodScale'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
 import { formatShortDate } from '@/utils/format'
 import { getStudent } from '@/api/masters'
-import type { StudentDetail } from '@/api/types'
+import type { StudentDetailResponse } from '@/api/types'
 import { getStudentGroups, getGroups, blockStudent, unblockStudent } from '@/api/groups'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
@@ -390,7 +390,7 @@ const name = computed((): string => {
 const avatarUrl = computed((): string => detail.value?.avatar_url ?? '')
 
 // -- Per-student aggregate (E5: GET /masters/me/students/{id}). --
-const detail = ref<StudentDetail | null>(null)
+const detail = ref<StudentDetailResponse | null>(null)
 const loading = ref(true)
 const error = ref('')
 
@@ -639,6 +639,10 @@ async function onUnblockConfirm(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
+  /* A name with no break wraps inside the hero instead of panning the screen (FE-352).
+     `anywhere`, not `break-word`: this is a centred flex item, sized by its
+     content, and only `anywhere` lets the longest word count as breakable. */
+  overflow-wrap: anywhere;
 }
 
 /* -- Group chips (P3, PROMPT №592) -- */
@@ -678,6 +682,8 @@ async function onUnblockConfirm(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-16);
   color: var(--velo-text-primary);
+  /* The student's own text: a link wraps inside the card (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .profile__ci-date {
@@ -735,6 +741,8 @@ async function onUnblockConfirm(): Promise<void> {
   font-size: var(--velo-fs-14);
   color: var(--velo-text-secondary);
   margin-top: var(--velo-gap-3);
+  /* The student's own text: a link wraps inside the card (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .profile__cta {

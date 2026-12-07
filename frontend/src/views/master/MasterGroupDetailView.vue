@@ -226,6 +226,7 @@ import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { useToast } from '@/composables/useToast'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
+import { groupDisplayName } from '@/utils/groupNames'
 import { errorMessage, extractApiError } from '@/composables/useApiError'
 import type { GroupMemberItem, GroupListItem, GroupKind } from '@/api/groups'
 
@@ -248,16 +249,6 @@ const groupsQuery = useQuery(() => masterGroupsQuery())
 const groupMeta = computed<GroupListItem | null>(
   () => groupsQuery.data.value?.find((g) => g.id === groupId.value) ?? null,
 )
-const groupName = computed(() =>
-  groupMeta.value ? groupMeta.value.name : String(route.query.name ?? ''),
-)
-const headerTitle = computed(() =>
-  t('masterScreens.masterGroupDetail.rename.title', { name: groupName.value }),
-)
-const groupDescription = computed(() =>
-  groupMeta.value ? (groupMeta.value.description ?? '') : String(route.query.description ?? ''),
-)
-
 /** Derived purely from the id string -- "students"/"deleted" are system
  *  slugs, matching the backend's own dispatch (groups_service.py). */
 const kind = computed((): GroupKind => {
@@ -265,6 +256,25 @@ const kind = computed((): GroupKind => {
   if (groupId.value === 'deleted') return 'deleted'
   return 'custom'
 })
+
+// FE-330: a system group is named from the catalog by its kind, not from
+// `groupMeta.name` (the backend names it in Russian whatever the language is)
+// and not from the route hint (empty on a reload). Its kind comes from the id
+// alone, so the header is never blank for a system group: not while the list
+// loads, and not when the list lacks the group (an empty "deleted" group is
+// omitted by the backend). A custom group keeps the old rule.
+const groupName = computed(() =>
+  groupDisplayName({
+    kind: kind.value,
+    name: groupMeta.value ? groupMeta.value.name : String(route.query.name ?? ''),
+  }),
+)
+const headerTitle = computed(() =>
+  t('masterScreens.masterGroupDetail.rename.title', { name: groupName.value }),
+)
+const groupDescription = computed(() =>
+  groupMeta.value ? (groupMeta.value.description ?? '') : String(route.query.description ?? ''),
+)
 
 const emptyDescription = computed(() =>
   kind.value === 'deleted'

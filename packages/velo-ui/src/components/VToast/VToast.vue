@@ -86,6 +86,8 @@ const { toasts, dismiss } = api
   font-size: var(--velo-fs-16);
   max-width: 90%;
   text-align: center;
+  /* A name with no break wraps inside the toast instead of running off the screen (FE-340). */
+  overflow-wrap: anywhere;
   cursor: pointer;
   pointer-events: auto;
   box-shadow: var(--velo-shadow-toast);

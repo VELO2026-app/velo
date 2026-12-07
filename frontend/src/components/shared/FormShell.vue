@@ -33,6 +33,7 @@
     voiceInput          — voice dictation in the comment field (FE-305; off = the plain field);
                           the submit button is held while a take runs (FE-309)
     showSkip            — show the skip ghost button (i18n:common.skip)
+    plainSkip           — no outline at rest on the skip button (FE-300)
     submitted           — show success screen instead of form
     successIcon         — emoji shown on success screen
     successTitle        — title on success screen
@@ -56,7 +57,7 @@
 
   <!-- ===== FORM SCREEN ===== -->
   <!-- Tap-to-dismiss keyboard is now app-global (useKeyboardDismiss, B1). -->
-  <div v-else class="form-shell">
+  <div v-else class="form-shell" :class="{ 'form-shell--plain-skip': plainSkip }">
     <!-- Header -->
     <VHeader show-back :back-label="backLabel" @back="emit('back')" />
 
@@ -154,7 +155,13 @@
           <p v-if="submitDisabled && disabledHint" class="form-shell__disabled-hint">
             {{ disabledHint }}
           </p>
-          <VButton v-if="showSkip" variant="ghost" block @click="emit('skip')">
+          <VButton
+            v-if="showSkip"
+            variant="ghost"
+            block
+            class="form-shell__skip"
+            @click="emit('skip')"
+          >
             {{ t('common.skip') }}
           </VButton>
         </div>
@@ -208,6 +215,13 @@ const props = defineProps<{
    *  The caller gates it (CheckinView: the `alt` layout of the screen and the `llm` option);
    *  omitted = the plain field. */
   voiceInput?: boolean
+  /** FE-300: draw no outline at rest on the skip button (the design's plain ghost button); the
+   *  keyboard focus ring stays (FE-332). The comment field is not touched here: its rim at rest
+   *  is the skin's field rim token (--velo-border-input-rest), so a skin that clears it leaves
+   *  the field with its fill alone and the 2px ring on focus (FE-332, WCAG 1.4.11). The caller
+   *  gates this one (CheckinView: the `alt` layout of the screen); omitted = the outline as
+   *  ever. */
+  plainSkip?: boolean
   submitted: boolean
   /** Optional: emoji string for the success screen. Prefer the #success-icon
    *  slot with a DS icon component (F-9). */
@@ -252,9 +266,18 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   flex-direction: column;
   /* Horizontal screen padding is now distributed by MobileLayout
    * (--velo-screen-padding). Only the vertical padding is added here, so the
-   * sides never get a double inset. */
-  padding: var(--space-5) 0;
-  gap: var(--space-5);
+   * sides never get a double inset.
+   * [FE-300] The design's grid: 25 between the blocks of the form, and 25 from
+   * the back button to the first block. Between the pill and this box lie three
+   * things this file does not own: the pill's 44px band (VBackButton: 4 under the
+   * 36px pill), the header's 8px bottom padding (VHeader) and the 8px clearance
+   * MobileLayout adds under the header island; the first block takes the remaining
+   * 5. If any of the three changes, this number must follow: the gap from the pill to
+   * the card is measured in the browser (the PR that set it lists the 320, 390 and
+   * 402 measures), no unit test sees it. */
+  padding: calc(var(--velo-gap-25) - var(--space-1) - var(--space-2) - var(--space-2)) 0
+    var(--space-5);
+  gap: var(--velo-gap-25);
 }
 
 /* Meta-cell for the #practice-meta slot (content from CheckinView / FeedbackView).
@@ -307,12 +330,20 @@ const cleanTitle = computed(() => (props.practice ? cleanPracticeTitle(props.pra
   justify-content: center;
 }
 
-/* Actions */
+/* Actions (FE-300: 10 between the buttons, the design's item gap) */
 .form-shell__actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--velo-gap-10);
   margin-top: auto;
+}
+
+/* [FE-300] Check-in of the alt layout draws the skip button without an outline at rest (the
+   design's plain ghost button); the focus ring of the button stays (FE-332). The comment
+   field's rim follows the skin's field rim token (FE-332 replaced the owner's ruling of 3.12
+   that kept it: DSGN-44), so it is not drawn here. */
+.form-shell--plain-skip .form-shell__skip {
+  border-color: transparent;
 }
 
 .form-shell__disabled-hint {

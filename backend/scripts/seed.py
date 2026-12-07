@@ -3,10 +3,18 @@
 # VELO Backend -- Profile-driven database seed
 # =============================================================================
 #
+# WHERE THE SETS ARE (BE-232): in a directory the command names -- --dir,
+# with no default. The sets of an instance are the brand's seeds package,
+# mounted at /srv/seeds of the app by the slot `seeds` of primer.yaml; the
+# generic profiles there (demo, loadtest) seed the set of that name from it,
+# and the package is checked before a rollout switches to it
+# (`--validate <dir>`, scripts/seed_package.py). The core's own directory,
+# seed_profiles/, still holds the older sets until they reach the brands;
+# their profiles name it (--dir scripts/seed_profiles).
+#
 # USAGE, through the deploy machine (primer.yaml, BE-194 part 12): one seed
-# of the stack `velo` per file of seed_profiles/; the operator names it by
-# its key in primer.yaml -- the file's name in lower case (fe-54 for
-# FE-54.json):
+# of the stack `velo` per set; the operator names it by its key in
+# primer.yaml -- the set's name in lower case (fe-54 for FE-54.json):
 #   pridem seed velo --profile <key>                           -- `run`: seed
 #   pridem seed velo --profile <key> --reset --confirm <srv>   -- `reset`: wipe
 #                                                 that profile's data, then seed
@@ -19,11 +27,13 @@
 # preview -- and a reset only with the server's name.
 #
 # DIRECTLY (inside the app container):
-#   python scripts/seed.py --profile NAME [--reset | --reset-only] [--dry-run]
-#   python scripts/seed.py --reset-all
-#   python scripts/seed.py --list
-# There is no default profile: a seed names its profile, and the name is
-# one of the files of seed_profiles/.
+#   python scripts/seed.py --dir DIR --profile NAME [--reset | --reset-only]
+#                          [--dry-run]
+#   python scripts/seed.py --dir DIR --reset-all
+#   python scripts/seed.py --dir DIR --list
+#   python scripts/seed.py --validate DIR       -- the package check, alone
+# There is no default directory and no default profile: a seed names both,
+# and the name is one of the sets of the directory.
 #
 # -----------------------------------------------------------------------------
 # WHY THIS REPLACED THREE SCRIPTS
@@ -51,9 +61,10 @@
 # -----------------------------------------------------------------------------
 # PROFILES
 #
-# A profile is one JSON file in scripts/seed_profiles/. It describes WHAT to
-# seed; this file describes HOW. Adding a demo means adding a JSON file, not
-# editing Python.
+# A profile is one JSON file -- a set -- in the directory of --dir. It
+# describes WHAT to seed; this file describes HOW. Adding a demo means adding
+# a JSON file to the brand's seeds package, not editing Python. Its form is
+# what scripts/seed_package.py checks.
 #
 # DATES ARE RELATIVE, always: "day_offset": -9 means nine days before the run.
 # An earlier design used absolute dates pinned to a show date and it was
@@ -95,6 +106,15 @@ for _p in (_SCRIPTS_DIR, _BACKEND_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+# BE-232: `--validate <dir>` is the machine's check of a seeds package, run
+# in a one-off container of the new image with no network: it must not need
+# the application -- no settings, no database. So it is handed over HERE,
+# before the imports of the application below.
+if __name__ == "__main__" and "--validate" in sys.argv[1:]:
+    import seed_package
+
+    sys.exit(seed_package.main(sys.argv[1:]))
+
 from sqlalchemy import delete, select  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
@@ -122,6 +142,8 @@ from app.modules.schools.service import (  # noqa: E402
 # typo -- the demo curator would simply have no right, and the only symptom
 # would be a dead button on the stand.
 _PROFILE_FIELD_CAN_CREATE_SCHOOLS = "can_create_schools"
+from seed_package import SYNTH_MAX, SYNTH_MIN  # noqa: E402
+
 from app.modules.diary.models import Checkin, CheckType, Feedback  # noqa: E402
 from app.modules.masters.models import MasterProfile  # noqa: E402
 from app.modules.practices.models import (  # noqa: E402
@@ -145,12 +167,10 @@ from app.modules.users.service import (  # noqa: E402
     take_admin_roster_lock,
 )
 
-PROFILES_DIR = _SCRIPTS_DIR / "seed_profiles"
-
-# Synthetic students live here and nowhere else. See the header: this range is
-# the ONLY thing --reset uses to tell seeded people from real ones.
-SYNTH_MIN = 600001
-SYNTH_MAX = 699999
+# Synthetic students live in SYNTH_MIN..SYNTH_MAX (seed_package.py, where
+# the package check refuses any other student) and nowhere else. See the
+# header: this range is the ONLY thing --reset uses to tell seeded people
+# from real ones.
 
 # -- Console output (set_role.py palette) ------------------------------------
 C = "\033[0;36m"
@@ -181,25 +201,24 @@ def err(msg: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def list_profiles() -> list[str]:
-    if not PROFILES_DIR.is_dir():
-        return []
-    return sorted(p.stem for p in PROFILES_DIR.glob("*.json"))
+def list_profiles(directory: Path) -> list[str]:
+    """The sets of `directory`: its *.json files, by name."""
+    return sorted(p.stem for p in directory.glob("*.json"))
 
 
-def load_profile(name: str) -> dict:
-    """The profile NAME -- one of list_profiles(), nothing else. The name
-    comes from the command line, so it is matched against the files of
-    seed_profiles/ before any path is built from it: ``../x``, a name with a
-    slash or one that is simply not there is refused (exit 1, with the list)
-    and no file outside the directory is read."""
-    available = list_profiles()
+def load_profile(directory: Path, name: str) -> dict:
+    """The set NAME of `directory` -- one of list_profiles(), nothing else.
+    The name comes from the command line, so it is matched against the files
+    of the directory before any path is built from it: ``../x``, a name with
+    a slash or one that is simply not there is refused (exit 1, with the
+    list) and no file outside the directory is read."""
+    available = list_profiles(directory)
     if name not in available:
         raise SystemExit(
-            f"Profile '{name}' not found in {PROFILES_DIR}.\n"
+            f"Profile '{name}' not found in {directory}.\n"
             f"Available: {', '.join(available) or 'none'}"
         )
-    path = PROFILES_DIR / f"{name}.json"
+    path = directory / f"{name}.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -1016,7 +1035,9 @@ def _warn_comms_projection_diverged(removed_users: int) -> None:
     )
 
 
-async def reset_all_profiles(session: AsyncSession) -> dict[str, dict]:
+async def reset_all_profiles(
+    session: AsyncSession, directory: Path
+) -> dict[str, dict]:
     """--reset-all: reset_seed_data for EVERY profile, in one transaction.
 
     No second cleanup logic -- each profile's own reset_seed_data, in
@@ -1028,20 +1049,21 @@ async def reset_all_profiles(session: AsyncSession) -> dict[str, dict]:
     profile and count 0 after it. The caller commits.
     """
     return {
-        name: await reset_seed_data(session, load_profile(name))
-        for name in list_profiles()
+        name: await reset_seed_data(session, load_profile(directory, name))
+        for name in list_profiles(directory)
     }
 
 
 async def main_async(args: argparse.Namespace) -> int:
+    directory: Path = args.dir
     if args.list:
-        names = list_profiles()
+        names = list_profiles(directory)
         if not names:
-            warn(f"No profiles in {PROFILES_DIR}")
+            warn(f"No profiles in {directory}")
             return 1
         info("Available profiles:")
         for n in names:
-            data = load_profile(n)
+            data = load_profile(directory, n)
             print(f"  {n:12}  {data.get('description', '')}")
         return 0
 
@@ -1052,7 +1074,7 @@ async def main_async(args: argparse.Namespace) -> int:
         session_factory = get_session_factory()
         try:
             async with session_factory() as session:
-                per_profile = await reset_all_profiles(session)
+                per_profile = await reset_all_profiles(session, directory)
                 await session.commit()
         finally:
             await dispose_engine()
@@ -1074,7 +1096,7 @@ async def main_async(args: argparse.Namespace) -> int:
         _warn_comms_projection_diverged(totals["students"])
         return 0
 
-    profile = load_profile(args.profile)
+    profile = load_profile(directory, args.profile)
     info(f"Profile: {args.profile} -- {profile.get('description', '')}")
 
     session_factory = get_session_factory()
@@ -1116,16 +1138,27 @@ async def main_async(args: argparse.Namespace) -> int:
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """The arguments, checked before the database is touched. A seed and the
-    two resets of one profile name it (--profile, no default); --reset-all
-    and --list stand alone."""
+    """The arguments, checked before the database is touched. Every run
+    names the directory of its sets (--dir, no default); a seed and the two
+    resets of one profile name it (--profile, no default); --reset-all and
+    --list stand alone. (--validate never reaches here: it is handed to
+    seed_package.py before the application is imported.)"""
     parser = argparse.ArgumentParser(
         description="Seed the stand from a profile (test contour only)."
     )
     parser.add_argument(
+        "--dir",
+        type=Path,
+        default=None,
+        help=(
+            "the directory of the sets: /srv/seeds (the brand's seeds "
+            "package) or scripts/seed_profiles (the core's older sets)"
+        ),
+    )
+    parser.add_argument(
         "--profile",
         default=None,
-        help="profile name: a file of scripts/seed_profiles/ without .json",
+        help="profile name: a set of --dir without .json",
     )
     parser.add_argument(
         "--reset",
@@ -1141,7 +1174,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--reset-all",
         action="store_true",
         help=(
-            "remove the data of EVERY profile in seed_profiles/ and stop "
+            "remove the data of EVERY profile of --dir and stop "
             "(live accounts survive; comms is not touched)"
         ),
     )
@@ -1154,6 +1187,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="print the plan without writing anything",
     )
     args = parser.parse_args(argv)
+    if args.dir is None:
+        parser.error(
+            "name the directory of the sets: --dir DIR (there is no default)"
+        )
     one_profile = args.profile is not None
     if args.reset_all and (
         args.reset or args.reset_only or args.dry_run or one_profile
@@ -1174,7 +1211,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main() -> int:
-    return asyncio.run(main_async(_parse_args()))
+    args = _parse_args()
+    if not args.dir.is_dir():
+        # The slot `seeds` mounts nothing when the passport names no
+        # package: /srv/seeds is then simply not there (BE-232).
+        err(
+            f"No directory of sets at {args.dir} -- for /srv/seeds: the "
+            "instance's passport names no seeds package."
+        )
+        return 1
+    return asyncio.run(main_async(args))
 
 
 if __name__ == "__main__":

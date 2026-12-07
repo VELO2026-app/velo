@@ -31,11 +31,10 @@ import { telegramPlatform } from '@/platform/telegram'
 import { standalonePlatform } from '@/platform/standalone'
 
 // The fallback literals telegram.ts ships. They MUST mirror --velo-tg-header /
-// --velo-tg-bg / --velo-tg-bg-kbd in variables.css. See the honesty note in the
+// --velo-tg-bg in variables.css. See the honesty note in the
 // banner above: this set is held in sync by a comment, not by a machine.
 const FALLBACK_HEADER = '#4c4c4c'
 const FALLBACK_BG = '#f2f2f2'
-const FALLBACK_BG_KBD = '#727678'
 
 const setHeaderColor = vi.fn()
 const setBackgroundColor = vi.fn()
@@ -60,7 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   document.documentElement.style.removeProperty('--velo-tg-header')
   document.documentElement.style.removeProperty('--velo-tg-bg')
-  document.documentElement.style.removeProperty('--velo-tg-bg-kbd')
+  document.documentElement.style.removeProperty('--velo-tg-bg-keyboard')
   delete (window as unknown as { Telegram?: unknown }).Telegram
 })
 
@@ -157,12 +156,12 @@ describe('telegramPlatform.init -- app chrome', () => {
 })
 
 describe('setKeyboardSurface -- [TG-SURFACE]', () => {
-  it('dark reads the KEYBOARD token; light restores the REST token', () => {
+  it('open reads the KEYBOARD token; closed restores the REST token', () => {
     setToken('--velo-tg-bg', '#ffffff')
-    setToken('--velo-tg-bg-kbd', '#727678')
+    setToken('--velo-tg-bg-keyboard', '#bfcfe7')
 
     telegramPlatform.setKeyboardSurface(true)
-    expect(setBackgroundColor).toHaveBeenLastCalledWith('#727678')
+    expect(setBackgroundColor).toHaveBeenLastCalledWith('#bfcfe7')
 
     telegramPlatform.setKeyboardSurface(false)
     expect(setBackgroundColor).toHaveBeenLastCalledWith('#ffffff')
@@ -170,7 +169,7 @@ describe('setKeyboardSurface -- [TG-SURFACE]', () => {
 
   it('falls back to the literals (mirroring variables.css) when tokens are unset', () => {
     telegramPlatform.setKeyboardSurface(true)
-    expect(setBackgroundColor).toHaveBeenLastCalledWith(FALLBACK_BG_KBD)
+    expect(setBackgroundColor).toHaveBeenLastCalledWith(FALLBACK_BG)
 
     telegramPlatform.setKeyboardSurface(false)
     expect(setBackgroundColor).toHaveBeenLastCalledWith(FALLBACK_BG)

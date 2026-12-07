@@ -21,6 +21,13 @@
 #                     not by velo's code.
 # Format: Python `{name}`; the one filter is `{name:mask_email}` (form 11).
 #
+# THE FRAME OF A LETTER (comms v4.5, BE-290): a sheet's `html` (email
+# channel) reads what its `body` may read; the strings under `email_frame:`
+# serve every letter, so a string may read any `variables` name below and
+# comms' own (title, body, subject, app_url, open_link, button_text) -- a
+# letter without the value drops the string. The frame file and its
+# placeholders are comms' to check (`comms validate --languages`).
+#
 # THE CHANNELS ARE THE PROFILE'S (comms-profile/types.yaml), not repeated
 # here: a type routed to [in_app, telegram, email] needs a template in
 # each of the three, one routed to [email] in email alone. The fields a template closes per channel:

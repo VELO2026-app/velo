@@ -54,7 +54,7 @@ export const standalonePlatform: Platform = {
    * there is no native backdrop under a resized viewport (the soft keyboard
    * overlays the page, and the page paints everything visible).
    */
-  setKeyboardSurface(_dark: boolean): void {
+  setKeyboardSurface(_open: boolean): void {
     // Intentional no-op.
   },
 

@@ -32,7 +32,7 @@ import {
 import { INSTANCE, applyInstanceConfig } from '@/platform/instance'
 
 const BASE_VIEWPORT =
-  'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes, interactive-widget=resizes-visual'
+  'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-visual'
 
 /** In-memory Storage double; `failGet` / `failSet` make it throw like a blocked one. */
 function memoryStorage(
@@ -75,7 +75,22 @@ function fakeDoc(): { doc: Document; scripts: HTMLScriptElement[] } {
 }
 
 function viewportMeta(): HTMLMetaElement {
-  return document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+  if (!meta) throw new Error('the page has no viewport tag')
+  return meta
+}
+
+/** The one script the loader appended; fails the test when there is none. */
+function appendedScript(scripts: readonly HTMLScriptElement[]): HTMLScriptElement {
+  const script = scripts[0]
+  if (!script) throw new Error('no script was appended')
+  return script
+}
+
+/** Fire the script's `load` the way the browser does. */
+function finishLoad(script: HTMLScriptElement): void {
+  if (!script.onload) throw new Error('the script has no onload handler')
+  script.onload(new Event('load'))
 }
 
 beforeEach(() => {
@@ -178,9 +193,9 @@ describe('loadTelegramScript', () => {
     expect(settled).toBe(false) // waits for the script, does not race it
 
     expect(scripts).toHaveLength(1)
-    expect(scripts[0]!.src).toBe(TELEGRAM_SCRIPT_URL)
+    expect(appendedScript(scripts).src).toBe(TELEGRAM_SCRIPT_URL)
     expect(doc.head.appendChild).toHaveBeenCalledWith(scripts[0])
-    scripts[0]!.onload!(new Event('load'))
+    finishLoad(appendedScript(scripts))
     await p
     expect(settled).toBe(true)
   })
@@ -189,7 +204,9 @@ describe('loadTelegramScript', () => {
     const { doc, scripts } = fakeDoc()
 
     const p = loadTelegramScript(doc)
-    ;(scripts[0]!.onerror as (e: Event) => void)(new Event('error'))
+    const failing = appendedScript(scripts)
+    if (!failing.onerror) throw new Error('the script has no onerror handler')
+    failing.onerror(new Event('error'))
 
     await expect(p).resolves.toBeUndefined()
   })
@@ -235,9 +252,9 @@ describe('prepareHost -- the decision applied to the real host', () => {
 
   it('Telegram launch: loads the script, WAITS for it, viewport stays byte-identical', async () => {
     window.history.replaceState(null, '', '/#tgWebAppData=a&tgWebAppVersion=8.0')
-    let captured: HTMLScriptElement | null = null
+    const appended: HTMLScriptElement[] = []
     vi.spyOn(document.head, 'appendChild').mockImplementation(<T extends Node>(node: T): T => {
-      captured = node as unknown as HTMLScriptElement
+      appended.push(node as unknown as HTMLScriptElement)
       return node
     })
     let done = false
@@ -247,9 +264,9 @@ describe('prepareHost -- the decision applied to the real host', () => {
     })
     await Promise.resolve()
     expect(done).toBe(false)
-    expect(captured!.src).toBe(TELEGRAM_SCRIPT_URL)
+    expect(appendedScript(appended).src).toBe(TELEGRAM_SCRIPT_URL)
 
-    captured!.onload!(new Event('load'))
+    finishLoad(appendedScript(appended))
     await p
     expect(done).toBe(true)
     expect(viewportMeta().content).toBe(BASE_VIEWPORT)
@@ -258,17 +275,17 @@ describe('prepareHost -- the decision applied to the real host', () => {
   it('reload inside Telegram (params gone, mark set): still the Telegram branch', async () => {
     sessionStorage.setItem(TELEGRAM_LAUNCH_KEY, '1')
     window.history.replaceState(null, '', '/practices/7')
-    let captured: HTMLScriptElement | null = null
+    const appended: HTMLScriptElement[] = []
     vi.spyOn(document.head, 'appendChild').mockImplementation(<T extends Node>(node: T): T => {
-      captured = node as unknown as HTMLScriptElement
+      appended.push(node as unknown as HTMLScriptElement)
       return node
     })
 
     const p = prepareHost()
-    captured!.onload!(new Event('load'))
+    finishLoad(appendedScript(appended))
     await p
 
-    expect(captured!.src).toBe(TELEGRAM_SCRIPT_URL)
+    expect(appendedScript(appended).src).toBe(TELEGRAM_SCRIPT_URL)
     expect(viewportMeta().content).toBe(BASE_VIEWPORT)
   })
 })

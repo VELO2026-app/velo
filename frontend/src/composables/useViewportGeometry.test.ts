@@ -53,17 +53,29 @@ describe('isKeyboardOpenFrom', () => {
     expect(isKeyboardOpenFrom(150, 800, 798, 150)).toBe(false)
   })
 
-  // [VV-PAN] Scale guard: a zoomed visual viewport mimics the keyboard's
-  // height shrink -- a zoom must never read as "keyboard".
-  it('[VV-PAN] a zoomed-IN viewport (auto-zoom on a small field, or a pinch) is NOT a keyboard', () => {
-    expect(isKeyboardOpenFrom(null, 800, 500, 150, 1.25)).toBe(false)
+  // FE-339: a zoomed visual viewport shrinks its height by the zoom factor, exactly as a
+  // keyboard shrinks it by the keyboard's height. The two are told apart in screen px
+  // (height x scale), not by dropping the decision while the page is zoomed: a zoomed page
+  // with the keyboard open is a keyboard, and the composer must clear it.
+  it('[FE-339] a zoomed-IN viewport with NO keyboard (auto-zoom on a small field, or a pinch) is not a keyboard', () => {
+    // layout 800 at x1.25: the visible height is 640 css px, the whole 800 screen px.
+    expect(isKeyboardOpenFrom(null, 800, 640, 150, 1.25)).toBe(false)
   })
 
-  it('[VV-PAN] a zoomed-OUT viewport is NOT a keyboard either', () => {
-    expect(isKeyboardOpenFrom(null, 800, 500, 150, 0.8)).toBe(false)
+  it('[FE-339] a zoomed-OUT viewport with NO keyboard is not a keyboard either', () => {
+    expect(isKeyboardOpenFrom(null, 800, 1000, 150, 0.8)).toBe(false)
   })
 
-  it('[VV-PAN] scale within 1% leaves the height decision unchanged (and the default stays 1)', () => {
+  it('[FE-339] a zoomed-IN viewport WITH the keyboard open is a keyboard', () => {
+    // 300 screen px covered at x1.25: the visible height is (800 - 300) / 1.25 = 400 css px.
+    expect(isKeyboardOpenFrom(null, 800, 400, 150, 1.25)).toBe(true)
+  })
+
+  it('[FE-339] a zoomed-IN viewport with a small cover (under the threshold) is not a keyboard', () => {
+    expect(isKeyboardOpenFrom(null, 800, (800 - 100) / 1.25, 150, 1.25)).toBe(false)
+  })
+
+  it('the scale argument defaults to 1: a taller-than-threshold cover is open with and without it', () => {
     expect(isKeyboardOpenFrom(null, 800, 500, 150, 1.005)).toBe(true)
     expect(isKeyboardOpenFrom(null, 800, 500, 150)).toBe(true)
   })
@@ -113,24 +125,40 @@ const viewportMock = vi.hoisted(() => ({
 vi.mock('@/platform/tma-viewport', () => ({
   getTmaViewport: () => viewportMock,
 }))
+// FE-346: the real Telegram adapter behind the seam, so the colour assertions below read the
+// very string WebApp.setBackgroundColor receives. Without window.Telegram its calls no-op.
+vi.mock('@/platform', async () => ({
+  platform: (await vi.importActual<typeof import('@/platform/telegram')>('@/platform/telegram'))
+    .telegramPlatform,
+}))
 
 let app: App | null = null
 let host: HTMLElement | null = null
 let vvListeners: Record<string, () => void> = {}
-let mockVv: { height: number; offsetTop: number } | null = null
+let mockVv: { height: number; offsetTop: number; scale?: number | undefined } | null = null
 
 // Mutates the SAME visualViewport object in place (real browsers never swap
 // the object out from under an existing listener registration -- only its
 // properties change). Creating a fresh object per call would silently break
 // the composable's closured reference and test the harness, not the module.
-function setBrowserViewport(innerHeight: number, height: number, offsetTop = 0): void {
+function setBrowserViewport(
+  innerHeight: number,
+  height: number,
+  offsetTop = 0,
+  scale?: number,
+): void {
   Object.defineProperty(window, 'innerHeight', { value: innerHeight, configurable: true })
   if (mockVv) {
     mockVv.height = height
     mockVv.offsetTop = offsetTop
+    mockVv.scale = scale
     return
   }
-  const created = { height, offsetTop }
+  const created: { height: number; offsetTop: number; scale?: number | undefined } = {
+    height,
+    offsetTop,
+    scale,
+  }
   mockVv = created
   Object.defineProperty(window, 'visualViewport', {
     value: {
@@ -139,6 +167,9 @@ function setBrowserViewport(innerHeight: number, height: number, offsetTop = 0):
       },
       get offsetTop() {
         return created.offsetTop
+      },
+      get scale() {
+        return created.scale
       },
       addEventListener: (evt: string, fn: () => void) => {
         vvListeners[evt] = fn
@@ -242,6 +273,156 @@ describe('useViewportGeometry() integration', () => {
 
     expect(viewportOffsetTop.value).toBe(300)
     expect(document.documentElement.style.getPropertyValue('--velo-vv-offset')).toBe('300px')
+  })
+
+  // FE-339 (the owner's iPhone, Telegram, Goodo: the page zoomed to ~1.14, the keyboard open, the
+  // composer under the keyboard). The geometry used to drop the keyboard decision while the scale
+  // was off 1, so `html.is-keyboard-open` never came, the app column kept its full height and
+  // the root pan undo parked the composer behind the keyboard. The heights below are what a
+  // zoomed visualViewport reports: css px, so screen px / scale.
+  describe('a zoomed page [FE-339]', () => {
+    it('a pinch or auto-zoom alone is not a keyboard', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      expect(keyboardOpen.value).toBe(false)
+
+      setBrowserViewport(800, 800 / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(false)
+      expect(document.documentElement.classList.contains('is-keyboard-open')).toBe(false)
+    })
+
+    it('the keyboard opening on a zoomed page is a keyboard: the app column takes the visible height', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, 800 / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+
+      // A 300 screen-px keyboard on the x1.25 page.
+      setBrowserViewport(800, (800 - 300) / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+      const root = document.documentElement
+      expect(root.classList.contains('is-keyboard-open')).toBe(true)
+      expect(root.style.getPropertyValue('--velo-vvh')).toBe('400px')
+      expect(root.style.getPropertyValue('--velo-vv-scale')).toBe('1.25')
+    })
+
+    it('the keyboard opening on a page that LOADED zoomed is a keyboard too', async () => {
+      // No rest reading at scale 1 ever: the first reading is already zoomed and already covered.
+      setBrowserViewport(800, (800 - 300) / 1.25, 0, 1.25)
+      mount()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+    })
+
+    it('the pan is clamped to the covered height in css px of the zoomed page', async () => {
+      setBrowserViewport(800, 800 / 1.25, 0, 1.25)
+      mount()
+      await flush()
+      setBrowserViewport(800, (800 - 300) / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+
+      // A phantom pan beyond what the keyboard covers: 800 / 1.25 - 400 = 240 css px.
+      setBrowserViewport(800, (800 - 300) / 1.25, 999, 1.25)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(viewportOffsetTop.value).toBe(240)
+    })
+
+    // The keyboard stays where it is while the page zooms OUT (a pinch back from the cropped
+    // pill): the visible height grows in css px, the screen px do not. That is no close.
+    it('a pinch back out with the keyboard open does not close the keyboard', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, 500, 0, 1)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      // Zoom to 1.5 and back to 1.2, the 300 screen-px keyboard untouched throughout.
+      setBrowserViewport(800, 500 / 1.5, 0, 1.5)
+      vvListeners.resize?.()
+      await flush()
+      setBrowserViewport(800, 500 / 1.2, 0, 1.2)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+      const root = document.documentElement
+      expect(root.classList.contains('is-keyboard-closing')).toBe(false)
+      expect(root.classList.contains('is-keyboard-open')).toBe(true)
+    })
+
+    it('a zoom out below 1 with the keyboard open does not close the keyboard', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, 500, 0, 1)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      // Scale 0.8: the same 500 screen px are 625 css px, which is MORE than the 500 css px before.
+      setBrowserViewport(800, 500 / 0.8, 0, 0.8)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+      expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(false)
+    })
+
+    it('a zoom that changes height x scale by float noise only is not a rise', async () => {
+      // 395.12307519680525 / 1.531535079587652 * 1.531535079587652 === 395.12307519680525 but
+      // 395.12307519680525 / 1.1610080644910874 * 1.1610080644910874 is 5.7e-14 px more.
+      const screen = 395.12307519680525
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, screen, 0, 1)
+      vvListeners.resize?.()
+      await flush()
+      setBrowserViewport(800, screen / 1.531535079587652, 0, 1.531535079587652)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      setBrowserViewport(800, screen / 1.1610080644910874, 0, 1.1610080644910874)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(true)
+      expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(false)
+    })
+
+    it('the keyboard closing on a zoomed page (the SCREEN height rises) still closes it', async () => {
+      setBrowserViewport(800, 800, 0, 1)
+      mount()
+      await flush()
+      setBrowserViewport(800, (800 - 300) / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+      expect(keyboardOpen.value).toBe(true)
+
+      // The keyboard folds by 200 screen px: 500 -> 700 on screen, 400 -> 560 css px.
+      setBrowserViewport(800, (800 - 100) / 1.25, 0, 1.25)
+      vvListeners.resize?.()
+      await flush()
+
+      expect(keyboardOpen.value).toBe(false)
+      expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(true)
+    })
   })
 
   // [FE-44] The owner's device screenshot: keyboard closed, yet the diary
@@ -475,5 +656,86 @@ describe('useViewportGeometry() integration', () => {
         el.remove()
       },
     )
+  })
+})
+
+// -- FE-346: Telegram's own surface shows behind the keyboard's rounded corners. The two
+// tokens carry Goodo's values here; what is asserted is the string the SDK gets.
+describe('[FE-346] the colour under the keyboard', () => {
+  const REST = '#8ee2c6'
+  const UNDER_KEYBOARD = '#bfcfe7'
+  const setBackgroundColor = vi.fn()
+
+  async function keyboardAt(visibleHeightPx: number): Promise<void> {
+    setBrowserViewport(800, visibleHeightPx)
+    vvListeners.resize?.()
+    await flush()
+  }
+  const sent = (): unknown[] => setBackgroundColor.mock.calls.map(([color]) => color)
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    vvListeners = {}
+    mockVv = null
+    viewportMock.isMounted.mockReset().mockReturnValue(false)
+    // An earlier test leaves the root "panned" (FE-7): the close pin loop would then
+    // re-publish the viewport and hide which timer ends the keyboard state.
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+    setBackgroundColor.mockReset()
+    vi.stubGlobal('Telegram', { WebApp: { setBackgroundColor } })
+    document.documentElement.style.setProperty('--velo-tg-bg', REST)
+    document.documentElement.style.setProperty('--velo-tg-bg-keyboard', UNDER_KEYBOARD)
+    setBrowserViewport(800, 800)
+    mount()
+    await flush()
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    document.documentElement.style.removeProperty('--velo-tg-bg')
+    document.documentElement.style.removeProperty('--velo-tg-bg-keyboard')
+  })
+
+  it('open sends the keyboard colour; the rest colour returns only after the keyboard has folded', async () => {
+    expect(sent()).toEqual([])
+
+    await keyboardAt(450)
+    expect(sent()).toEqual([UNDER_KEYBOARD])
+
+    // Reported shut at the start of the fold: the keyboard is still on screen.
+    await keyboardAt(800)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(sent()).toEqual([UNDER_KEYBOARD])
+
+    await vi.advanceTimersByTimeAsync(600)
+    expect(sent()).toEqual([UNDER_KEYBOARD, REST])
+  })
+
+  it('a keyboard that only changes its height never gets the rest colour', async () => {
+    await keyboardAt(400)
+    // A shorter keyboard (emoji to letters): the height rises, which reads as a close at first.
+    await keyboardAt(450)
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(keyboardOpen.value).toBe(true)
+    expect(sent()).not.toContain(REST)
+    expect(sent().at(-1)).toBe(UNDER_KEYBOARD)
+  })
+
+  it('unmount puts the rest colour back at once and leaves no pending restore', async () => {
+    await keyboardAt(450)
+    await keyboardAt(800)
+
+    app?.unmount()
+    app = null
+    expect(sent()).toEqual([UNDER_KEYBOARD, REST])
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(sent()).toEqual([UNDER_KEYBOARD, REST])
   })
 })

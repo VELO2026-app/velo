@@ -91,16 +91,15 @@ export const telegramPlatform: Platform = {
    * [TG-SURFACE 2026-09-07] The keyboard's rounded corners expose Telegram's
    * NATIVE backdrop (outside the shrunk WebView -- device-confirmed; no
    * in-page layer paints there). This repaints it via the same by-name token
-   * idiom as init(): dark = --velo-tg-bg-kbd (the dimmed backdrop color,
-   * sampled from the actual background photo), light = --velo-tg-bg.
+   * idiom as init(): keyboard up = --velo-tg-bg-keyboard (the colour of the
+   * page at the keyboard's top edge, FE-346), otherwise --velo-tg-bg.
    * Guarded like hapticFeedback -- a repaint failure on an older client must
    * never break the flow that called it.
    */
-  setKeyboardSurface(dark: boolean): void {
+  setKeyboardSurface(open: boolean): void {
     try {
-      const token = dark ? '--velo-tg-bg-kbd' : '--velo-tg-bg'
-      const fallback = dark ? '#727678' : '#f2f2f2'
-      getWebApp().setBackgroundColor(tokenColor(token, fallback))
+      const token = open ? '--velo-tg-bg-keyboard' : '--velo-tg-bg'
+      getWebApp().setBackgroundColor(tokenColor(token, '#f2f2f2'))
     } catch {
       // Silently ignore -- older clients or missing SDK.
     }

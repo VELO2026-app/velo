@@ -9,6 +9,7 @@
 | Контур          | Что делает                                                                                                                         | Бэк                  | Команда                                                         |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------- |
 | `smoke`         | сценарии + самопроверки детектора; сборка с синтетическим пакетом скина (`make-test-skin.mjs`, FE-230)                             | моки API             | `pnpm -C frontend e2e:smoke`                                    |
+| `smoke-alt`     | спеки дневника, длинных слов и скина на сборке с раскладкой `alt` (FE-341, «Раскладка alt» ниже)                                   | моки API             | `pnpm -C frontend e2e:smoke-alt`                                |
 | `sweep`         | каждый роут роутера под каждой ролью из таблицы, только открывает                                                                  | настоящий, сид `e2e` | `pnpm -C frontend e2e:sweep`                                    |
 | `sweep-console` | каждый экран веб-консоли `/admin` в окне компьютера трёх размеров под детектором вёрстки, и консоль инстанса без платежей (FE-275) | настоящий, сид `e2e` | `pnpm -C frontend exec playwright test --project=sweep-console` |
 
@@ -65,6 +66,25 @@ pnpm -C frontend build && pnpm -C frontend e2e:sweep
 
 WebKit: `pnpm -C frontend exec playwright test --project=sweep-webkit`.
 
+Спека `e2e/zoom-lock.spec.ts` (FE-343) идёт в `smoke` на Chromium (Pixel 7) и по требованию на WebKit с профилем iPhone 15: `pnpm -C frontend exec playwright test --project=smoke-webkit` (нужна сборка, как для `smoke`; CI ставит только Chromium).
+
+## Раскладка alt (FE-341)
+
+Поле `layouts` пакета выбирает, какую из двух раскладок ядра рисует семейство экранов (`tz-whitelabel.md` §3.5). Синтетический пакет без флага поле не называет, поэтому `smoke` и ячейка `sweep` видят только `classic`: компоненты `*Alt` в них не рендерятся. `make-test-skin.mjs --alt-layouts` ставит `alt` всем семействам. На такой сборке CI гоняет:
+
+- `smoke-alt` — вторая сборка джоба `e2e — Playwright smoke`, после `smoke`. Спеки: `diary-*.spec.ts` (в том числе новые), `long-word-overflow.spec.ts`, `skin.spec.ts`. Спек другого экрана, вид которого решает `layouts`, добавляют в `testMatch` проекта (`playwright.config.ts`).
+- Ячейку `sweep-layout-390@synthetic-alt` в `e2e-stack` — только роуты дневника (`--grep @user-diary`). Лента сида при этом короткая: sweep судит вёрстку экранов, а длинные слова и виды карточек проверяет `smoke-alt` на моках.
+
+Что прогон действительно идёт на `alt`, проверяют сами тесты по атрибутам `html[data-layout-*]`: `skin.spec.ts` в `smoke-alt` и `sweep/sweep.spec.ts` в ячейке `synthetic-alt`.
+
+Локально (из `frontend/`; пакет в `public/skin` потом убрать):
+
+```sh
+node scripts/make-test-skin.mjs public/skin --alt-layouts   # каталога public/skin быть не должно
+pnpm build && pnpm e2e:smoke-alt
+node scripts/apply-skin.mjs --remove
+```
+
 ## Как читать отчёт
 
 В конце прогона — по строке на упавший тест:
@@ -109,7 +129,7 @@ WebKit: `pnpm -C frontend exec playwright test --project=sweep-webkit`.
 
 Нижний отступ приложение берёт из `--velo-safe-bottom` (`src/styles/global.css`, сейчас это `env(safe-area-inset-bottom)`); детектор проверяет этот договор с ненулевым `env()`. Внутри настоящего Telegram на iOS `env()` может быть 0, а свой inset Telegram отдаёт в `--tg-viewport-safe-area-inset-bottom` — какой из них должен держать нижний отступ, решается замером на устройстве.
 
-**В CI** `e2e-stack` идёт параллельными джобами, у каждого свой стек: `sweep` (синтетический скин) и ячейки `sweep-layout-<ширина>@<бренд>` (бренды — `.github/brand-skins.json`: velo-brand = gold, goodo-brand). На PR (решение владельца 24.11): 390 на обоих скинах и 320 на gold — список в `ci.yml`, джоб `e2e-stack`. Ночью — вся сетка: три размера × два скина (слово `sweep-layout` во входе `projects`). Ячейки собирает джоб `plan` в `.github/workflows/e2e-stack.yml`.
+**В CI** `e2e-stack` идёт параллельными джобами, у каждого свой стек: `sweep` (синтетический скин) и ячейки `sweep-layout-<ширина>@<бренд>` (бренды — `.github/brand-skins.json`: velo-brand = gold, goodo-brand). На PR (решение владельца 24.11): 390 на обоих скинах и 320 на gold — список в `ci.yml`, джоб `e2e-stack`. Ночью — вся сетка: три размера × два скина (слово `sweep-layout` во входе `projects`). Ячейки собирает джоб `plan` в `.github/workflows/e2e-stack.yml`. Ещё одна ячейка PR — `sweep-layout-390@synthetic-alt` (FE-341, «Раскладка alt» выше).
 
 **Локально:** `pnpm -C frontend e2e:sweep` гоняет `sweep` и все `sweep-layout-*` на той сборке, что лежит в `dist`. Бренд-скин: `node .github/scripts/fetch-brand-skins.mjs <каталог>` (приватному репозиторию нужен `BRAND_REPO_TOKEN`), затем `node frontend/scripts/apply-skin.mjs <каталог>/<бренд>/skin` и сборка. Один экран на одном размере — `pnpm -C frontend exec playwright test --project=sweep-layout-320 -g "@user-dashboard"`.
 
@@ -155,7 +175,7 @@ Sweep только читает. Два экрана пишут при откр�
 
 ## Визуальное сравнение с базовой веткой (FE-162)
 
-Отвечает на вопрос «что поменялось на экране — и задумано ли это?». Собирает базу PR (`deploy-machine`) и ветку PR, снимает ключевые экраны на одних и тех же данных: 20 телефонных (390×844) и 16 экранов веб-консоли (окно `webViewport` строки sweep, 1280×800; два из них — консоль инстанса Goodo без платежей, поле `instance` строки в `screens.ts`). Светлая тема; тёмной в приложении пока нет и выдаёт отчёт только по изменившимся экранам. Эталонов в git нет.
+Отвечает на вопрос «что поменялось на экране — и задумано ли это?». Собирает базу PR (`deploy-machine`) и ветку PR, снимает ключевые экраны на одних и тех же данных: 24 телефонных (390×844; два из них — состояния экрана, см. ниже) и 16 экранов веб-консоли (окно `webViewport` строки sweep, 1280×800; два из них — консоль инстанса Goodo без платежей, поле `instance` строки в `screens.ts`). Светлая тема; тёмной в приложении пока нет и выдаёт отчёт только по изменившимся экранам. Эталонов в git нет.
 
 ### Строгий режим и метка `visual-change` (FE-234)
 
@@ -187,6 +207,8 @@ Artifact `visual-out-<скин>` у job `visual — base vs head (<скин>)` (
 
 Добавить экран: строка в `e2e/visual/screens.ts` (имя из таблицы sweep) и перезапись HAR. Окно экрана — `webViewport` его строки sweep, иначе 390×844; запись HAR идёт в том же окне (экран веб-консоли в телефонном окне — заглушка без запросов к API).
 
+Состояние экрана (FE-338): строка с `state` в `screens.ts` снимает окно или оверлей экрана вместо его вида по умолчанию, кадр `<имя>--<состояние>`, путь в `meta.json` под тем же ключом. Как состояние поднимается — `e2e/visual/states.ts`: `params` (другая запись того же маршрута: окно записи открывается на платной практике сида, `practicePaidId`), `prepare` (только съёмка: подмена ответа HAR; онбординг мастера = записанный `/users/me` с `master_onboarding_completed: false`) и `enter` (шаг после загрузки; падает, если состояние не поднялось). Запись и съёмка идут одним и тем же `enter`, поэтому запросы окна попадают в HAR. Лист Figma показывает состояние, когда его ключ `sheet:<маршрут>:<состояние>` есть в `VISUAL_STATES` (`frontend/scripts/lib/front-sheets-restamp.mjs`): без записи там строка Visual листу не доказательство (`docs/figma-protocol.md` §8.5, п. 5).
+
 ## Доступность: axe-core на обоих скинах (FE-241)
 
 Проект `a11y` (`frontend/e2e/a11y/`) гоняет axe-core по тем же роутам и ролям, что и sweep, на **одном скине за прогон**: `A11Y_SKIN=gold` (пакет `velo-brand`) или `goodo` (`goodo-brand`). В CI это job `e2e-a11y` (`.github/workflows/e2e-a11y.yml`): отдельный workflow, по ячейке на скин, у каждой свой стек; идёт параллельно с `e2e-stack` и не удлиняет его. Пакеты берутся по закреплённым тегам из `.github/brand-skins.json` (`.github/scripts/fetch-brand-skins.mjs`, общий клон `frontend/scripts/lib/brand-git.mjs`); `BRAND_REPO_TOKEN` передаётся явно.
@@ -211,3 +233,21 @@ A11Y_SKIN=gold A11Y_SKIN_DIR=<каталог>/velo-brand/skin VISUAL_DIST=dist-g
 ```
 
 Спека сверяет **каждый** цветовой токен пакета (hex и rgba) с тем, что рисует страница: сборка не того скина (или устаревшая) падает с `the build is not the <skin> package`, а не проходит за чужой скин. Без `A11Y_SKIN` проект падает одним тестом, а не пропускается.
+
+### Масштаб жестами выключен (решение владельца 04.12.2026, FE-343)
+
+Интерфейс не приближается и не отдаляется жестами: ни щипком, ни двойным касанием. Повод: на iPhone страница сидела в масштабе ≈1,14, пилюля композера была обрезана, клавиатура закрывала поле (FE-339); причину зума не нашли, и закрыли сам класс проблем. Из-за этого правило axe `meta-viewport` (WCAG 1.4.4) краснит тег `viewport`: `user-scalable=no` отключает масштаб. Правило **не выключено**: исключение узкое и записано.
+
+Что устроено (слои, потому что iOS игнорирует `user-scalable=no` с iOS 10):
+
+- `frontend/index.html`: `maximum-scale=1.0, user-scalable=no`. Chromium и Android WebView слушаются.
+- `frontend/src/styles/global.css`: `touch-action: manipulation` на каждом элементе (`*`), а не только на `<html>`: документ не прокручивается, прокручиваются `.mobile-layout__main`, контейнеры `.velo-kbd-scroll`, лента дневника и шиты, а WebKit может не переносить `touch-action` корня в контейнер прокрутки. Двойное касание не приближает, второе касание быстрой пары всё равно даёт `click`. У `*` нет специфичности, поэтому компонент со своим значением (`none` у `MoodSlider` и зон перетаскивания шитов, `pan-y` у `WeekStrip` и `VWheel`) остаётся при своём.
+- `frontend/src/platform/zoom-lock.ts` (ставится из `main.ts`, с первого кадра): `preventDefault` на `gesturestart` / `gesturechange` / `gestureend` и на `touchmove` с двумя и более касаниями (слушатель не пассивный). Касание одним пальцем не трогается: прокрутка, свайп шитов, выделение, долгое нажатие и ввод работают как раньше. Событие, которое браузер уже не даёт отменить (`cancelable: false` в середине прокрутки), не трогается.
+- Только на устройстве с сенсорным экраном (`maxTouchPoints > 0` или `ontouchstart` в окне). На Mac без касаний `gesture*` приходит от щипка по трекпаду, а веб-консоль (FE-262) — экран компьютера, где этот щипок служит экранной лупой пользователя; его не гасим. Колёсико с Ctrl и браузерный масштаб (Cmd/Ctrl +/−) не затронуты нигде.
+- Поля ввода остаются 16 px (FE-324): iOS не приближает страницу на фокусе.
+
+Исключение axe: строка с `rule: 'meta-viewport'` в начале `frontend/e2e/a11y/allowlist.ts`, `task: 'FE-343'`. Держится на элементе `meta[name="viewport"]` (на каждом экране sweep: тег один, из `index.html`); любая другая находка того же правила или другое правило на этом теге остаются нарушением. Как у любой строки allowlist, отчёт показывает, сколько находок она покрыла (по задаче), а прогон с `A11Y_STRICT=1` падает, если строка не покрыла ничего: вернули масштаб — строку надо убрать в том же PR. Это решение, а не долг: задача в строке — задача решения, чинить тут нечего.
+
+Как вернуть масштаб (если владелец передумает): вернуть `maximum-scale`/`user-scalable` в `index.html`; убрать правило `* { touch-action: manipulation }` из `global.css`; убрать вызов `installHostZoomLock()` из `main.ts` и удалить `platform/zoom-lock.ts` с `platform/zoom-lock.test.ts` (и строку этого теста в `DOM_TESTS` в `vitest.config.ts`); удалить `e2e/zoom-lock.spec.ts` и проект `smoke-webkit` из `playwright.config.ts` (с его строкой в шапке и строкой про спеку выше, в разделе про запуск WebKit); убрать строку `meta-viewport` из `e2e/a11y/allowlist.ts`; обновить закреплённые значения тега в `src/pwa/manifest.test.ts` и `src/platform/launch.test.ts`; убрать этот раздел.
+
+Тесты: `src/platform/zoom-lock.test.ts` (логика, каждая ветка держится мутацией), `src/pwa/manifest.test.ts` и `src/platform/launch.test.ts` (значение тега), `src/router/a11y-allowlist.test.ts` (строка исключения), `e2e/zoom-lock.spec.ts` (готовая сборка в настоящем движке: тег, `touch-action` на корне и на контейнерах прокрутки панели и ленты дневника, отмена `gesture*` и двухпальцевого `touchmove`, одно касание не отменяется). Настоящий щипок и двойное касание в Playwright не воспроизвести (он умеет только касание), поэтому события отправляются сами; живая проверка жестов — на iPhone.

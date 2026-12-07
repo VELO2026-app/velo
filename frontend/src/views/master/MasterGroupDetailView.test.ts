@@ -20,6 +20,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { keys } from '@/composables/queries/keys'
 import { coladaOptions } from '@/composables/queries/setup'
+import { setLocale } from '@/locales'
 import MasterGroupDetailView from '@/views/master/MasterGroupDetailView.vue'
 import * as groupsApi from '@/api/groups'
 import { ApiResponseError } from '@/api/client'
@@ -318,6 +319,115 @@ describe('MasterGroupDetailView', () => {
 
       expect(text()).not.toContain('Группа не найдена')
       expect(groupsApi.getGroupMembers).toHaveBeenCalledWith('deleted', '')
+    })
+  })
+
+  // FE-330: the backend names its two system groups in Russian whatever the interface language
+  // is. The header names them from the catalog by the group's kind (taken from the id), so it is
+  // right in every language and never blank for a system group.
+  describe('FE-330: the header of a system group', () => {
+    const SYSTEM = {
+      ru: { students: 'Ученики', deleted: 'Удалённые', title: (n: string) => `Группа "${n}"` },
+      uk: { students: 'Учні', deleted: 'Видалені', title: (n: string) => `Група "${n}"` },
+      en: { students: 'Students', deleted: 'Removed', title: (n: string) => `Group "${n}"` },
+    } as const
+    const LANGS = ['ru', 'uk', 'en'] as const
+    const KINDS = ['students', 'deleted'] as const
+
+    /** What the backend lists for a system group: the slug as id, a Russian name. */
+    function systemRow(kind: (typeof KINDS)[number]): GroupListItem {
+      return {
+        id: kind,
+        kind,
+        name: kind === 'students' ? 'Ученики' : 'Удалённые',
+        members_count: 1,
+        description: null,
+      }
+    }
+
+    function headerTitle(): string {
+      return host?.querySelector('.v-header__title')?.textContent?.trim() ?? ''
+    }
+
+    afterEach(async () => {
+      await setLocale('ru')
+    })
+
+    describe.each(LANGS)('%s', (lang) => {
+      it.each(KINDS)(
+        '%s: the list has the group -- the catalog name, not the backend’s',
+        async (kind) => {
+          await setLocale(lang)
+          routeParams.id = kind
+          routeQuery.name = systemRow(kind).name
+          vi.mocked(groupsApi.getGroups).mockResolvedValue(customGroups([systemRow(kind)]))
+          mount()
+          await flush()
+
+          expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang][kind]))
+        },
+      )
+
+      it.each(KINDS)(
+        '%s: a reload with no route hint -- the name is there from the first paint',
+        async (kind) => {
+          await setLocale(lang)
+          routeParams.id = kind
+          routeQuery.name = ''
+          vi.mocked(groupsApi.getGroups).mockReturnValue(new Promise(() => {}))
+          mount()
+          await nextTick()
+
+          expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang][kind]))
+        },
+      )
+
+      it(`deleted: the list omits the empty group (reload on it) -- the header is not blank`, async () => {
+        await setLocale(lang)
+        routeParams.id = 'deleted'
+        routeQuery.name = ''
+        vi.mocked(groupsApi.getGroups).mockResolvedValue(customGroups([]))
+        mount()
+        await flush()
+
+        expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang].deleted))
+      })
+
+      it('a failed list: the system group keeps its name', async () => {
+        await setLocale(lang)
+        routeParams.id = 'students'
+        routeQuery.name = ''
+        vi.mocked(groupsApi.getGroups).mockRejectedValue(new Error('boom'))
+        mount()
+        await flush()
+
+        expect(headerTitle()).toBe(SYSTEM[lang].title(SYSTEM[lang].students))
+      })
+
+      it('a custom group keeps the name the master gave it', async () => {
+        await setLocale(lang)
+        routeParams.id = 'g1'
+        vi.mocked(groupsApi.getGroups).mockResolvedValue(
+          customGroups([
+            { id: 'g1', kind: 'custom', name: 'Ученики', members_count: 0, description: null },
+          ]),
+        )
+        mount()
+        await flush()
+
+        expect(headerTitle()).toBe(SYSTEM[lang].title('Ученики'))
+      })
+    })
+
+    it('a custom group with neither the list nor a route hint has no name yet (nothing invented)', async () => {
+      await setLocale('en')
+      routeParams.id = 'g1'
+      routeQuery.name = ''
+      vi.mocked(groupsApi.getGroups).mockReturnValue(new Promise(() => {}))
+      mount()
+      await nextTick()
+
+      expect(headerTitle()).toBe('Group ""')
     })
   })
 

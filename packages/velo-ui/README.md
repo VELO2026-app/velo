@@ -113,6 +113,7 @@
 --velo-fs-32
 --velo-fw-heading          # VButton label weight (FE-278)
 --velo-fw-label            # VBadge weight (FE-298)
+--velo-lh-tight            # VMenuRow label line height (FE-300)
 --velo-gap-11
 --velo-gap-2
 --velo-gap-21
@@ -154,6 +155,7 @@
 --velo-size-40
 --velo-size-44
 --velo-size-50
+--velo-switch-off-bg       # VSwitch track while off (FE-348)
 --velo-teal-400            # *legacy-ramp (VMetricHero icon glyph)
 --velo-teal-600            # *legacy-ramp (VBadge success text, VStatCard teal)
 --velo-text-muted
@@ -173,7 +175,8 @@
 --velo-text-on-bg-muted    # VEmptyState description, VSegment item
 # --- P8 batch 1 (tz-ui-package §4 P8): skeleton family, VEmptyState, VMenuRow, field family ---
 --velo-border-input-ring   # VInput/VSelect/VTextarea focus ring (FE-249)
---velo-border-input-rest   # VInput/VSelect/VTextarea rim at rest (FE-249)
+--velo-border-input-rest   # VInput/VSelect/VTextarea rim at rest on the page (FE-249); a skin may set `transparent` (FE-344)
+--velo-border-input-on-card # the same rim for a field on a white card, modal or sheet; they hand it down as the rest token (FE-344)
 --velo-shadow-field-focus  # VInput/VSelect/VTextarea inner ring on focus (FE-249)
 --velo-shadow-field-error  # VInput/VSelect/VTextarea inner ring on error (FE-249)
 --velo-card-height-list    # VSkeletonPracticeCard list-card skeleton height
@@ -188,11 +191,14 @@
                            # literal fallback 1, so a consumer without the scale
                            # layer renders unscaled
 --velo-fs-48               # VEmptyState full-variant icon size
+--velo-gap-10              # VEmptyState gaps icon / title / text (FE-300)
+--velo-lh-tight            # VEmptyState title and text line height (FE-300)
 --velo-radius-9            # VSkeleton bubbles/row radii
 --velo-required-done       # VSelect required-done glyph color
 --velo-size-46             # VSkeletonRow/VSkeletonPracticeCard row height
 --velo-size-56             # VInput affix-icon size (P8 batch 2)
 --velo-size-12             # VSelect chevron (FE-230)
+--velo-size-36             # VBackButton pill height (FE-300)
 --velo-shadow-toast         # VToast elevation (P8 batch 6)
 --velo-success              # VToast success fill (P8 batch 6)
 --velo-text-placeholder    # VInput placeholder tint (P8 batch 2)

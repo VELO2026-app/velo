@@ -17,12 +17,16 @@
   <PracticeListCard
     :practice="booking.practice"
     :when="formattedDate"
-    :duration="timeAndDuration"
+    :duration="durationText"
     :clickable="clickable"
     @click="$emit('click')"
   >
     <template #badge>
-      <VBadge v-if="badge" :variant="vbadgeVariant">
+      <VBadge
+        v-if="badge"
+        :variant="vbadgeVariant"
+        :class="{ 'booking-card__badge--missed': badge.variant === 'no_show' }"
+      >
         <span v-if="badge.variant === 'live'" class="booking-card__live-dot" />
         <component :is="badgeIcon" v-else-if="badgeIcon" :size="12" />
         {{ badge.label }}
@@ -33,7 +37,7 @@
 
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
-import { formatShortDate, formatTime, formatDuration } from '@/utils/format'
+import { formatCardDateTime, formatDuration } from '@/utils/format'
 import { IconCheck, IconClock, IconClose } from '@/components/icons'
 import { VBadge } from '@/components/ui'
 import PracticeListCard from '@/components/shared/PracticeListCard.vue'
@@ -92,22 +96,25 @@ const vbadgeVariant = computed<BadgeTone>(() =>
 // F5: render the date in the viewer's own profile timezone (the profile decides).
 const viewerTz = useViewerTimezone()
 
+// [FE-300] The date line is the design's `DD.MM • HH:MM`; the duration cell keeps only the duration.
 const formattedDate = computed(() =>
-  formatShortDate(props.booking.practice.scheduled_at, viewerTz.value),
+  formatCardDateTime(props.booking.practice.scheduled_at, viewerTz.value),
 )
 
-// The date under the icon is short (the list spans different days), so the
-// time of day is folded into the meta cell next to the duration
-// (`13:00 · <duration>`, the same trick as on the master's page). Otherwise
-// the booking card would show no time at all.
-const timeAndDuration = computed(() => {
-  const time = formatTime(props.booking.practice.scheduled_at, viewerTz.value)
-  const dur = formatDuration(props.booking.practice.duration_minutes)
-  return `${time} · ${dur}`
-})
+const durationText = computed(() => formatDuration(props.booking.practice.duration_minutes))
 </script>
 
 <style scoped>
+/* [FE-300] The "missed" badge of the design (VBadge Tone=muted, i18n:user.screens.myBookings.status.noShow): 27 high with no
+   vertical padding, 6px at the sides. Only this state: the other badges wait for the team's
+   answer on which badge goes where, and "calculating" shares the tone but not the state.
+   The selector doubles the class to beat the kit's own padding whatever the CSS order. */
+.booking-card__badge--missed.v-badge {
+  min-height: 27px;
+  padding-block: 0;
+  padding-inline: var(--velo-gap-6);
+}
+
 /* Only the "live" pulse dot is bespoke — the badge shell itself is the DS VBadge
    (success/warning/error). The dot lives inside the badge slot. */
 .booking-card__live-dot {

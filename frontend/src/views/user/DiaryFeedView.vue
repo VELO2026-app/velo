@@ -21,7 +21,7 @@
     ref="screenEl"
     class="diary-feed"
     :class="{
-      'diary-feed--composing': composing,
+      'diary-feed--keyboard': keyboardOpen,
       'diary-feed--searching': searchMode,
       'diary-feed--alt': alt,
     }"
@@ -39,8 +39,8 @@
     <header class="diary-feed__header" :class="{ 'diary-feed__header--replaced': searchMode }">
       <!-- Contextual back (operator 2026-06-04): with a filter/search active
            the arrow RESETS the filter (return to the full feed), otherwise it
-           exits the diary. The separate "x" is gone. [FE-42] the back button
-           is round EVERYWHERE (owner amendment) -- VBackButton's base look;
+           exits the diary. The separate "x" is gone. [FE-300] the back button
+           is the 64x36 pill of the design everywhere -- VBackButton's base look;
            white glass here. -->
       <VBackButton
         class="diary-feed__back"
@@ -56,9 +56,10 @@
            book. It is the feed's `dreams` category in a header control: the diary
            (i18n:diary.categories.entries) = no category filter, the dream book
            (i18n:diary.categories.dreams) = only dreams (and the composer then
-           writes a dream, see diaryWriteTarget). -->
+           writes a dream, see diaryWriteTarget). FE-325: off for now, see
+           DIARY_DREAMS_SWITCH. -->
       <VSegment
-        v-if="alt"
+        v-if="dreamsSwitch"
         class="diary-feed__switch"
         compact
         :model-value="feedMode"
@@ -389,6 +390,7 @@
       :date-from="feedFilters.date_from"
       :date-to="feedFilters.date_to"
       :timezone="timezone"
+      :hide-dreams="dreamsHidden"
       @apply="onApplyFilter"
       @close="showFilter = false"
     />
@@ -444,7 +446,9 @@ import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiaryFeed, useDiaryJump } from '@/composables/queries/diary'
 import { diaryWriteTarget } from '@/utils/diaryComposeTarget'
+import { DIARY_DREAMS_SWITCH } from '@/utils/constants'
 import { useLayoutMode } from '@/composables/useLayoutMode'
+import { useKeyboardOpen } from '@/composables/useKeyboardOpen'
 import type { DiaryFeedItem, DiaryFeedCategory } from '@/api/types'
 
 const router = useRouter()
@@ -653,6 +657,12 @@ const activeCategories = computed<DiaryFeedCategory[]>(() => feedFilters.value.c
 // FE-303: the skin's layout mode of the diary (brand record `layouts`, contract 2.6).
 const alt = useLayoutMode('diary') === 'alt'
 
+// FE-325: the dream book of the alt layout sits behind its own kill-switch: the header
+// switch below AND the Dreams chip of the filter. With the switch off, `dreams` is
+// reachable from nowhere, so the composer (diaryWriteTarget) can only write a note.
+const dreamsSwitch = alt && DIARY_DREAMS_SWITCH
+const dreamsHidden = alt && !DIARY_DREAMS_SWITCH
+
 // The alt layout's header switch is the `dreams` category: the dream book is that
 // category alone, everything else (no category, or another filter) is the diary.
 type FeedMode = 'diary' | 'dreams'
@@ -679,9 +689,15 @@ async function onSwitchMode(value: string): Promise<void> {
 }
 
 // Write-mode state (DiaryComposer emits on focus/blur of its field) -- drives
-// the tap-catcher and the composer's own compose-time styling. No longer
-// dims or fogs anything (ruling 6, PROMPT №668).
+// the outside-tap blur below. No longer dims or fogs anything (ruling 6,
+// PROMPT №668), and no longer moves the composer: FE-351, that follows the
+// keyboard, not the focus (`keyboardOpen`, bound to the root class).
 const composing = ref(false)
+
+// FE-351: the real on-screen keyboard (useViewportGeometry's shared signal). Focus
+// alone is no keyboard: on desktop (Telegram Desktop, a browser) and with a hardware
+// keyboard the field takes focus and nothing opens, so the composer must stay put.
+const { keyboardOpen } = useKeyboardOpen()
 
 // FE-70: the dashboard's add-entry action arrives with a one-shot intent
 // (?compose=note). One focus() call enters write mode (Composer.focusField:
@@ -1037,7 +1053,7 @@ function scrollToBottom(): void {
 // above never moved. The feed's bottom padding is therefore LIVE: it is the
 // measured distance from the screen's bottom edge to the pill's TOP (+8px
 // breathing), recomputed whenever the pill resizes (autogrow, draft prefill,
-// the composing offset) or the screen geometry shifts (keyboard). A reader
+// the keyboard offset) or the screen geometry shifts (keyboard). A reader
 // pinned to the bottom is re-pinned on growth, so the newest entry rides up
 // above the pill like an ordinary chat; an unpinned reader keeps their place
 // (the padding grows BELOW the content, nothing they see moves).
@@ -1264,9 +1280,9 @@ html.is-keyboard-closing .diary-feed {
   right: var(--diary-overlay-rail);
   z-index: var(--z-sticky);
   display: flex;
-  /* One HORIZONTAL axis through both CENTRES (the buttons differ in size,
-     44 vs 40): flex-start would sit the narrower "..." 2px off the back
-     button's centre line. */
+  /* One HORIZONTAL axis through both CENTRES (the back pill is 36 high in its
+     44px band, the kebab 44): flex-start would sit them off each other's centre
+     line. */
   align-items: center;
   justify-content: space-between;
   /* The row spans the full width now, but only the two buttons are surface:
@@ -1347,9 +1363,10 @@ html.is-keyboard-closing .diary-feed {
   text-transform: lowercase;
 }
 
-/* On a narrow screen (320 px leaves 254 px for back, switch and kebab) the items give up
-   their fixed width and part of their padding, so the kebab stays on the screen. */
-@media (max-width: 359px) {
+/* On a narrow screen the items give up their fixed width and part of their padding, so the
+   64px back pill, the switch and the 44px kebab fit the row: the fixed widths (116 and 89) need
+   a row of 323 px, which a screen under 400 px (header 334) cannot spare. */
+@media (max-width: 399px) {
   .diary-feed__switch :deep(.v-segment__item:first-child),
   .diary-feed__switch :deep(.v-segment__item:last-child) {
     min-width: 0;
@@ -1357,6 +1374,15 @@ html.is-keyboard-closing .diary-feed {
 
   .diary-feed__switch :deep(.v-segment__item) {
     padding-inline: var(--velo-gap-6);
+  }
+}
+
+/* 320 px leaves 254 px for the three: the label gives up two points and the padding more, so the
+   kebab stays on the screen with air on both sides of the switch. */
+@media (max-width: 359px) {
+  .diary-feed__switch :deep(.v-segment__item) {
+    padding-inline: var(--space-1);
+    font-size: var(--velo-fs-12);
   }
 }
 
@@ -1645,12 +1671,17 @@ html.is-keyboard-closing .diary-feed {
   z-index: 20;
 }
 
-/* [owner pass] Keyboard state: while typing the pill drops ~20px closer to
-   the keyboard (36 -> 16 + safe-area) -- the rest clearance is screen-edge
-   padding, the composing one is a hair over the keys. Two stable states,
+/* [owner pass] Keyboard state: while the keyboard is up the pill drops ~20px
+   closer to it (36 -> 16 + safe-area) -- the rest clearance is screen-edge
+   padding, the keyboard one is a hair over the keys. Two stable states,
    NO transition on bottom (the static-glass rule: nothing animates while
-   content scrolls; the state flips once with the keyboard). */
-.diary-feed--composing .diary-feed__composer {
+   content scrolls; the state flips once with the keyboard).
+   [FE-351] Keyed to the keyboard (`--keyboard`, from `keyboardOpen`), NOT to
+   the field's focus: on desktop focus opens no keyboard and the pill used to
+   jump 20px down on every focus. The flip comes with the same publish that
+   shrinks the column (`html.is-keyboard-open .diary-feed`), so the drop and
+   the shrink land in one frame. */
+.diary-feed--keyboard .diary-feed__composer {
   bottom: calc(var(--space-4) + var(--velo-safe-bottom));
 }
 
@@ -1682,7 +1713,9 @@ html.is-keyboard-closing .diary-feed {
 
 /* The switch fills the middle of the header row (the classic date node clears the
    corner buttons beside it), so the thread starts below the row: the row's top, its
-   44 px, and 28 px of air (the design's gap between the header and the first date). */
+   44 px, and 28 px of air (the design's gap between the header and the first date).
+   FE-325: with the switch off the row still holds the buttons and the half-moon dates
+   stay below it, so the offset is the same. */
 .diary-feed--alt:not(.diary-feed--searching) .diary-feed__body {
   padding-top: calc(var(--velo-fog-headerless-top) + var(--velo-size-44) + var(--space-6));
 }

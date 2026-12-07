@@ -367,7 +367,7 @@ import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { isMasterOnboardingCompleted, shouldShowMasterOnboarding } from '@/utils/masterOnboarding'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
-import { formatDateShort, formatTime, formatDuration, formatParticipants } from '@/utils/format'
+import { formatCardDateTime, formatDuration, formatParticipants } from '@/utils/format'
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { practiceHasEnded } from '@/utils/practiceStatus'
@@ -572,9 +572,7 @@ const pastUnsettled = computed(
 // t('masterScreens.masterDashboard.nextSession.example') — rendered in the practice's own timezone (the master
 // set it), matching MasterPracticesView.
 function practiceWhen(p: PracticeResponse): string {
-  const day = formatDateShort(p.scheduled_at, p.timezone)
-  const time = formatTime(p.scheduled_at, p.timezone)
-  return `${day}, ${time} • ${formatDuration(p.duration_minutes)}`
+  return `${formatCardDateTime(p.scheduled_at, p.timezone)} • ${formatDuration(p.duration_minutes)}`
 }
 
 // T-26 (PROMPT №704): the bell is no longer a stub -- it opens the real feed.
@@ -954,9 +952,8 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--velo-gap-10);
-  /* Side inset so the buttons land at the design width (~145px) instead of
-     full-bleed to the rail (design «1 Dashboard»). */
-  padding: 0 var(--space-4);
+  /* [FE-300] The buttons span the rail, 163 each with the 10 between them (the
+     design's final dashboard); the side inset of the old design is gone. */
 }
 
 .master-dashboard__zoom-note {
@@ -966,10 +963,13 @@ onMounted(() => {
   text-align: center;
 }
 
-/* Card action buttons: 20px label (design); secondary action is a light glass
-   fill (blue-200 @ .15) — far more transparent than the default secondary. */
+/* Card action buttons: the Button role of the design (14, bold step; it was 20);
+   secondary action is a light glass fill (blue-200 @ .15) — far more transparent
+   than the default secondary. The Zoom fill stays as it is (FE-300). */
 .master-dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-20);
+  font-size: var(--velo-fs-14);
+  /* The design's dashboard button is 53 high (the kit's md is 50). */
+  min-height: var(--velo-size-53);
 }
 
 .master-dashboard__practice-actions :deep(.v-btn--secondary) {

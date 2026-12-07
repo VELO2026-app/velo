@@ -341,6 +341,9 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   background: var(--velo-bg-card-solid);
+  /* A field on this white surface has no other edge: it keeps the card rim at rest, even when
+     a skin clears the rim of the fields that sit on the page (--velo-border-input-rest). */
+  --velo-border-input-rest: var(--velo-border-input-on-card);
   /* Flush to the bottom edge -> round the TOP corners only. */
   border-radius: var(--velo-radius-sheet-top);
   padding: var(--space-2) var(--velo-rail-pad-x) var(--velo-gap-21);

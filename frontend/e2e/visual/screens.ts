@@ -11,10 +11,22 @@
  */
 import { SWEEP, type SweepRole, type SweepVisit } from '../sweep/routes'
 
+/**
+ * The states of a screen Visual shoots next to its default look (FE-338): a window or an overlay that
+ * a Figma sheet shows as a sheet of its own (`sheet:<route>:<state>`). How each state is brought up
+ * is ./states.ts; which sheet shows it is VISUAL_STATES of scripts/lib/front-sheets-restamp.mjs.
+ */
+export type VisualState = 'booking-window' | 'master-onboarding'
+
 export interface VisualScreen {
   /** Key of SWEEP. */
   name: string
   role: SweepRole
+  /**
+   * The state the screen is shot in instead of its default look (FE-338). The shot is
+   * `<name>--<state>` and the screen is opened and recorded on its own path (`pathKeyOf`).
+   */
+  state?: VisualState
   /**
    * The instance the screen is shot as, when not the one with every option on
    * (FE-275): `goodo` answers the app's /config.json with the Goodo options
@@ -24,9 +36,18 @@ export interface VisualScreen {
   instance?: 'goodo'
 }
 
-/** The screenshot's file name (and the test's name): the screen, and its instance. */
+/** The screenshot's file name (and the test's name): the screen, its state, and its instance. */
 export function shotOf(screen: VisualScreen): string {
-  return screen.instance ? `${screen.name}@${screen.instance}` : screen.name
+  const named = screen.state ? `${screen.name}--${screen.state}` : screen.name
+  return screen.instance ? `${named}@${screen.instance}` : named
+}
+
+/**
+ * The key of the screen's path in har/meta.json. A state row has a path of its own (it may open
+ * another record of the route, ./states.ts); an instance row opens the path of its screen.
+ */
+export function pathKeyOf(screen: VisualScreen): string {
+  return screen.state ? `${screen.name}--${screen.state}` : screen.name
 }
 
 const S = 'student'
@@ -42,6 +63,13 @@ export const SCREENS: VisualScreen[] = [
   { name: 'user-profile', role: S },
   { name: 'user-school', role: S },
   { name: 'user-topup', role: S },
+  // FE-338: five screens whose Figma sheets were outside Visual (docs/figma-protocol.md 8.5, rule 5).
+  { name: 'user-master-public', role: S },
+  { name: 'user-messages', role: S },
+  { name: 'user-inbox', role: S },
+  { name: 'user-checkin', role: S },
+  // FE-338: the booking window of a practice that is not booked yet (the paid one of the seed).
+  { name: 'practice-detail', role: S, state: 'booking-window' },
   { name: 'not-found', role: S },
   // FE-275: where a switched-off option's address lands.
   { name: 'section-unavailable', role: S },
@@ -52,6 +80,9 @@ export const SCREENS: VisualScreen[] = [
   { name: 'master-analytics', role: M },
   { name: 'master-students', role: M },
   { name: 'master-profile', role: M },
+  { name: 'master-messages', role: M },
+  // FE-338: the welcome carousel a freshly verified master sees once.
+  { name: 'master-dashboard', role: M, state: 'master-onboarding' },
   // FE-275 / FE-272: the web console (the admin zone at /admin), every screen, in the laptop window of its sweep
   // row (webViewport) -- on both skins, as the rest.
   { name: 'console-dashboard', role: A },

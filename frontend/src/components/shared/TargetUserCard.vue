@@ -52,5 +52,7 @@ defineProps<{
   font-family: var(--font-body);
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
+  /* A name with no break wraps inside the card instead of panning the sheet (FE-340). */
+  overflow-wrap: anywhere;
 }
 </style>

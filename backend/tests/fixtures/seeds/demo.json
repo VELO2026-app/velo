@@ -1,0 +1,30 @@
+{
+  "description": "BE-232: the fixture package's set -- one master, one synthetic student, one draft practice with a booking.",
+  "title_prefix": "[t232]",
+  "masters": [
+    {
+      "key": "m",
+      "telegram_id": 72241,
+      "display_name": "Seed Master",
+      "bio": "bio",
+      "methods": ["meditation — presence"],
+      "experience_years": 1
+    }
+  ],
+  "students": [
+    { "key": "s", "telegram_id": 699901, "first_name": "Seeded" }
+  ],
+  "practices": [
+    {
+      "title": "Morning",
+      "master": "m",
+      "state": "draft",
+      "day_offset": 3,
+      "hour": 10,
+      "duration_minutes": 30,
+      "direction": "meditation",
+      "style": "presence",
+      "description": "d"
+    }
+  ]
+}

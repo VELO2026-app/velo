@@ -27,6 +27,7 @@ export const PARAM_KEYS = [
   'studentUserId',
   'practiceUpcomingId',
   'practicePastId',
+  'practicePaidId',
   'schoolId',
   'schoolInviteToken',
   'checkinId',
@@ -342,6 +343,14 @@ export const SWEEP: Record<string, SweepRow> = {
   'console-mail': { path: '/admin/mail', roles: A, webViewport: CONSOLE_VIEWPORT },
   'console-settings': { path: '/admin/settings', roles: A, webViewport: CONSOLE_VIEWPORT },
 }
+
+/**
+ * The keys of the rows the sweep opens: every row that is not a `skip` row.
+ * The axe allowlist names its routes from this list (e2e/a11y/allowlist.ts).
+ */
+export const VISITED_ROUTES: string[] = Object.entries(SWEEP)
+  .filter(([, row]) => !('skip' in row))
+  .map(([name]) => name)
 
 /**
  * The path of a visit with its parameters filled from `params`. A parameter

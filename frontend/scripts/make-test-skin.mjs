@@ -12,7 +12,7 @@
 // The e2e builds in CI carry it too (FE-230: the core has no look to test).
 //
 // Usage: node scripts/make-test-skin.mjs <out-dir> [--logo] [--support-email] [--mood-icons]
-//                (out-dir must not exist)
+//                [--alt-layouts]   (out-dir must not exist)
 //        --logo           ship the logo set too (the core's, made distinct)
 //                         -- the matrix builds one skin with it and one
 //                         without (FE-230)
@@ -23,16 +23,22 @@
 //                         FE-273): five tiny distinct icons -- the matrix
 //                         looks for them in the skin's bundle, never in the
 //                         core's
+//        --alt-layouts    every family of screens draws the layout mode `alt`
+//                         (`layouts`, contract 2.6, FE-303): the e2e build
+//                         that renders the *Alt components (FE-341). Without
+//                         it the package names no layouts, i.e. `classic`
 // CI:    node frontend/scripts/make-test-skin.mjs "$RUNNER_TEMP/ci-skin"
 //        node frontend/scripts/make-test-skin.mjs "$RUNNER_TEMP/ci-skin-logo" --logo --support-email --mood-icons
 //        pnpm -C frontend build:matrix --no-restore --skin "$RUNNER_TEMP/ci-skin" --skin "$RUNNER_TEMP/ci-skin-logo"
 //        node frontend/scripts/make-test-skin.mjs frontend/public/skin   (e2e)
+//        ... frontend/public/skin --alt-layouts   (e2e on the alt layouts)
 // =============================================================================
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
   BRAND_EXTENSION,
+  LAYOUT_FAMILIES,
   LOGO_ASSETS,
   MANDATORY_ASSETS,
   MOOD_KEYS,
@@ -43,13 +49,14 @@ import {
 
 const args = process.argv.slice(2)
 const out = args.find((a) => !a.startsWith('--'))
-const FLAGS = ['--logo', '--support-email', '--mood-icons']
+const FLAGS = ['--logo', '--support-email', '--mood-icons', '--alt-layouts']
 const withLogo = args.includes('--logo')
 const withSupportEmail = args.includes('--support-email')
 const withMoodIcons = args.includes('--mood-icons')
+const withAltLayouts = args.includes('--alt-layouts')
 if (!out || args.some((a) => a.startsWith('--') && !FLAGS.includes(a))) {
   console.error(
-    'usage: node scripts/make-test-skin.mjs <out-dir> [--logo] [--support-email] [--mood-icons]',
+    'usage: node scripts/make-test-skin.mjs <out-dir> [--logo] [--support-email] [--mood-icons] [--alt-layouts]',
   )
   process.exit(1)
 }
@@ -124,6 +131,10 @@ writeFileSync(
           backgroundColor: '#FFFFFF',
           fonts: [{ family: 'CI Sans', file: 'assets/fonts/ci-sans-400.woff2', weight: 400 }],
           ...(withSupportEmail ? { supportEmail: 'support@ci-skin.example' } : {}),
+          // Every family the core knows, so a new one joins the alt e2e build.
+          ...(withAltLayouts
+            ? { layouts: Object.fromEntries(LAYOUT_FAMILIES.map((family) => [family, 'alt'])) }
+            : {}),
         },
       },
     },

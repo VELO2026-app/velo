@@ -257,6 +257,10 @@ function onTap(): void {
   border: 1px solid var(--velo-border);
   border-radius: var(--radius-md);
   text-align: center;
+  /* A word with no break (a link in a title) wraps inside the line instead of spilling past
+     the box: the feed's scroll box would pan sideways by the spill (FE-339). `anywhere`, not
+     `break-word`: only `anywhere` lets the box shrink below the word's width. */
+  overflow-wrap: anywhere;
   cursor: default;
 }
 
@@ -530,6 +534,7 @@ function onTap(): void {
   background: var(--velo-glass-blue-15);
   color: var(--velo-text-secondary);
   text-align: center;
+  overflow-wrap: anywhere;
   cursor: default;
 }
 </style>

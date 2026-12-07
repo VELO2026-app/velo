@@ -11,8 +11,10 @@ dependencies:
   # the rollout. Since comms v4.4 (BE-268) the profile carries no templates:
   # they are the comms/ directory of the instance's texts package (the texts
   # slot's second mount below), and every language of the instance needs
-  # every type and channel there.
-  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.4,<5", data: { profile: comms-profile } }
+  # every type and channel there. Since v4.5 (BE-290) a set may carry the
+  # frame of a letter (email_frame.html and the strings under
+  # `email_frame:`, every string in every language) and a sheet's `html`.
+  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.5,<5", data: { profile: comms-profile } }
 
 editions:
   # One edition, `ai` (owner ruling 5.11); its modules are the table
@@ -56,55 +58,75 @@ stacks:
       out: frontend/src/api/generated.ts
       commit_as: velo-types
     # Demo people and their data: never on prod -- the machine refuses a
-    # seed, and a reset of it, outside its roles. Each profile names its file
-    # of backend/scripts/seed_profiles/ in all three commands, literally: the
-    # machine runs a command as written and puts nothing in (machine v0.1.8).
+    # seed, and a reset of it, outside its roles. Each profile names its
+    # directory and its set in all three commands, literally: the machine
+    # runs a command as written and puts nothing in (machine v0.1.8).
+    # BE-232: the sets move to the brands' seeds packages (the slot `seeds`
+    # below, at /srv/seeds of the app); `demo` and `loadtest` seed the set of
+    # their name from there. The older profiles name the core's
+    # backend/scripts/seed_profiles/ until their sets reach the brands, and
+    # go then, with seeds_reset_all over them.
     # `run` -- seed (`pridem seed velo --profile <n>`); `reset` -- take the
     # profile's data back and seed it again (`--reset --confirm <server>`);
     # `reset_only` -- take it back alone (`--reset-only --confirm <server>`).
     # A reset deletes rows, the bookings of live people on seeded practices
     # included. backend/tests/test_primer_verbs.py holds the three to one file.
     seeds:
-      02102026-demo:            { run:        python scripts/seed.py --profile 02102026-demo,
-                                  reset:      python scripts/seed.py --reset --profile 02102026-demo,
-                                  reset_only: python scripts/seed.py --reset-only --profile 02102026-demo,
+      # The brand's sets (BE-232): the set named like the profile, from the
+      # package mounted at /srv/seeds. No package in the passport -> nothing
+      # there, and the command says so and writes nothing.
+      demo:                     { run:        python scripts/seed.py --dir /srv/seeds --profile demo,
+                                  reset:      python scripts/seed.py --dir /srv/seeds --reset --profile demo,
+                                  reset_only: python scripts/seed.py --dir /srv/seeds --reset-only --profile demo,
                                   when: command, roles: [test, preview] }
-      02102026-invest_demo_new: { run:        python scripts/seed.py --profile 02102026-invest_demo_new,
-                                  reset:      python scripts/seed.py --reset --profile 02102026-invest_demo_new,
-                                  reset_only: python scripts/seed.py --reset-only --profile 02102026-invest_demo_new,
+      loadtest:                 { run:        python scripts/seed.py --dir /srv/seeds --profile loadtest,
+                                  reset:      python scripts/seed.py --dir /srv/seeds --reset --profile loadtest,
+                                  reset_only: python scripts/seed.py --dir /srv/seeds --reset-only --profile loadtest,
                                   when: command, roles: [test, preview] }
-      11102026-loadtest:        { run:        python scripts/seed.py --profile 11102026-loadtest,
-                                  reset:      python scripts/seed.py --reset --profile 11102026-loadtest,
-                                  reset_only: python scripts/seed.py --reset-only --profile 11102026-loadtest,
+      02102026-demo:            { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 02102026-demo,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 02102026-demo,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 02102026-demo,
                                   when: command, roles: [test, preview] }
-      "15082026":               { run:        python scripts/seed.py --profile 15082026,
-                                  reset:      python scripts/seed.py --reset --profile 15082026,
-                                  reset_only: python scripts/seed.py --reset-only --profile 15082026,
+      02102026-invest_demo_new: { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 02102026-invest_demo_new,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 02102026-invest_demo_new,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 02102026-invest_demo_new,
                                   when: command, roles: [test, preview] }
-      23092026-cf-388101:       { run:        python scripts/seed.py --profile 23092026-cf-388101,
-                                  reset:      python scripts/seed.py --reset --profile 23092026-cf-388101,
-                                  reset_only: python scripts/seed.py --reset-only --profile 23092026-cf-388101,
+      11102026-loadtest:        { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 11102026-loadtest,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 11102026-loadtest,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 11102026-loadtest,
                                   when: command, roles: [test, preview] }
-      "26082026":               { run:        python scripts/seed.py --profile 26082026,
-                                  reset:      python scripts/seed.py --reset --profile 26082026,
-                                  reset_only: python scripts/seed.py --reset-only --profile 26082026,
+      "15082026":               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 15082026,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 15082026,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 15082026,
                                   when: command, roles: [test, preview] }
-      26082026-1:               { run:        python scripts/seed.py --profile 26082026-1,
-                                  reset:      python scripts/seed.py --reset --profile 26082026-1,
-                                  reset_only: python scripts/seed.py --reset-only --profile 26082026-1,
+      23092026-cf-388101:       { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 23092026-cf-388101,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 23092026-cf-388101,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 23092026-cf-388101,
+                                  when: command, roles: [test, preview] }
+      "26082026":               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 26082026,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 26082026,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 26082026,
+                                  when: command, roles: [test, preview] }
+      26082026-1:               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 26082026-1,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 26082026-1,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 26082026-1,
                                   when: command, roles: [test, preview] }
       # The key is the machine's name (lower case, DM-78) and the operator
       # names it: `pridem seed velo --profile fe-54`; the commands name the
       # file seed_profiles/FE-54.json.
-      fe-54:                    { run:        python scripts/seed.py --profile FE-54,
-                                  reset:      python scripts/seed.py --reset --profile FE-54,
-                                  reset_only: python scripts/seed.py --reset-only --profile FE-54,
+      fe-54:                    { run:        python scripts/seed.py --dir scripts/seed_profiles --profile FE-54,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile FE-54,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile FE-54,
+                                  when: command, roles: [test, preview] }
+      goodo-demo:               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile goodo-demo,
+                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile goodo-demo,
+                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile goodo-demo,
                                   when: command, roles: [test, preview] }
     # `pridem seed velo --reset-all --confirm <server>`: the data of every
     # profile back, nothing seeded again. The machine allows it on the roles
     # every profile allows (test, preview); seed.py takes back every file of
     # seed_profiles/, which are exactly the profiles above.
-    seeds_reset_all: python scripts/seed.py --reset-all
+    seeds_reset_all: python scripts/seed.py --dir scripts/seed_profiles --reset-all
   velo-storage:
     compose: docker-compose.storage.yml
     persistent: true
@@ -179,9 +201,17 @@ provides:
 
 packages:
   skin:
-    # The generation the frontend reads (frontend/scripts/lib/skin-package.mjs,
-    # SKIN_CONTRACT_MAJOR); tests/test_primer_env.py holds them equal.
-    contract: ">=2,<3"
+    # What the frontend builds (frontend/scripts/lib/skin-package.mjs): its
+    # generation, SKIN_CONTRACT_MAJOR, up to its own minor, SKIN_CONTRACT --
+    # any older minor of the generation builds (each newer field and token
+    # needs a newer minor, so an older package carries none of them), a
+    # newer one would not (its fields and tokens are unknown to this
+    # frontend). The machine refuses a package outside the range before the
+    # build (fetch_packages, package_contract) -- BE-286: ">=2,<3" let
+    # goodo-brand v0.7.0 (2.6) reach a velo v1.0.0 that built 2.4, and the
+    # build on the box refused it. The upper bound moves with SKIN_CONTRACT;
+    # tests/test_primer_env.py holds the two equal.
+    contract: ">=2,<2.8"
     apply: build
     # A passport with no skin builds the frontend as this repository has it,
     # the neutral core with no brand (FE-230, FE-231: the name "App", grey
@@ -209,6 +239,23 @@ packages:
       # comms' accepts.texts (its primer.yaml): env TEMPLATES_TEXTS_DIR -- the
       # machine's rule 10 wants the env named on a dependency's mount.
       - { dependency: comms, from: comms, env: TEMPLATES_TEXTS_DIR }
+  # The seed's sets (BE-232): the seeds/ directory of the brand's
+  # repository -- the passport names it, with its own version
+  # (packages.seeds: {repo, version, subpath: seeds}); the slot does not.
+  # Mounted into the app: a
+  # seed runs as `docker compose run --rm app <run>` with the live app's
+  # mounts. Checked before a rollout switches to it, in a one-off container
+  # of the new app image with no network (scripts/seed_package.py: the
+  # manifest, the form of every set, the references inside a set, the title
+  # prefixes, synthetic students); a red check stops the rollout. A passport
+  # with no seeds package mounts nothing: the seed commands then say there
+  # is no package and write nothing.
+  seeds:
+    contract: ">=1,<2"
+    apply: runtime
+    validate: python scripts/seed.py --validate <dir>
+    mount:
+      - { service: app, path: /srv/seeds }
 
 # In transition (protocol 4.2, 11.2): each host leaves with its channel.
 # A host opens only while one of its options is on (protocol 4.2).

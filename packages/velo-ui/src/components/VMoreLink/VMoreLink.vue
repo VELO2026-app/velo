@@ -72,9 +72,9 @@ defineEmits<{ click: [] }>()
   color: var(--velo-text-primary);
 }
 
-/* White pill with the arrow -- the same size/look as VBackButton (the
- * canon: a clear arrow on a white background). A right-pointing arrow
- * means forward. */
+/* White pill with the arrow -- the same look as VBackButton (a clear arrow on a
+ * white background) but its own size, 63x40 (FE-300: the back button is 64x36
+ * now). A right-pointing arrow means forward. */
 .v-more__pill {
   display: inline-flex;
   align-items: center;

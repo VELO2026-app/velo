@@ -100,6 +100,8 @@ async function onSave(): Promise<void> {
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
   margin: 0 0 var(--space-4);
+  /* A name with no break wraps inside the sheet instead of panning it (FE-352). */
+  overflow-wrap: anywhere;
 }
 
 .add-tag__label {
