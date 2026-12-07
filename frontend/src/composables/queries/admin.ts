@@ -23,6 +23,8 @@
 //   - the finance reports (api/financeReports.ts: demo builds only until the
 //     report API exists): the month report, the company invoices and their
 //     "issued" mark, the masters' accruals;
+//   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
+//     demo builds only likewise);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -92,6 +94,7 @@ import {
   getFinanceMonthReport,
   type FinanceHalf,
 } from '@/api/financeReports'
+import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import {
   getAdminSupportMessages,
   getAdminTicket,
@@ -231,6 +234,12 @@ export const ADMIN_INVALIDATES = {
   createPromo: [adminKeys.promoPagesAll()],
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
   deactivatePromo: [adminKeys.promoPagesAll()],
+  /**
+   * The proposed `PUT /admin/practices/{id}/roster/{booking_id}/outcome`
+   * (api/practiceOutcomes.ts; demo builds only): the practice's outcomes and
+   * counts.
+   */
+  correctOutcome: [adminKeys.practiceAll()],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
    * caller only -- no list shows invites, nothing goes stale.
@@ -850,6 +859,16 @@ export const adminPracticeQuery = defineQueryOptions((practiceId: string) => ({
 export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceAttendance(practiceId),
   query: () => getAdminZoomAttendance(practiceId),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the outcomes of a finished practice's bookings
+ * (api/practiceOutcomes.ts): today only a demo build answers it.
+ */
+export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceOutcomes(practiceId),
+  query: () => getPracticeOutcomes(practiceId),
   staleTime: 0,
 }))
 

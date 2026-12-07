@@ -425,6 +425,63 @@
             "duration": "Time"
           },
           "unknownEmail": "No email"
+        },
+        "outcomes": {
+          "loadFailed": "Failed to load the participants' outcomes",
+          "stats": {
+            "attended": "Attended",
+            "late_cancel": "Late cancel",
+            "no_show": "No-show",
+            "cancelled_in_time": "Cancelled in time",
+            "billable": "Billable"
+          },
+          "value": {
+            "attended": "Attended",
+            "late_cancel": "Late cancel",
+            "no_show": "No-show",
+            "cancelled_in_time": "Cancelled"
+          },
+          "filter": {
+            "label": "Participants to show",
+            "all": "All",
+            "billable": "Billable",
+            "free": "Not billable"
+          },
+          "columns": {
+            "client": "Client",
+            "outcome": "Outcome",
+            "billable": "Billable"
+          },
+          "client": {
+            "b2c": "Private",
+            "b2b": "Company"
+          },
+          "billable": {
+            "yes": "Yes",
+            "no": "No"
+          },
+          "notice": {
+            "minutes": "{n} min before the start",
+            "hours": "{n} h before the start",
+            "days": "{n} d before the start"
+          },
+          "overridden": "Corrected ({name}, {when}): {reason}",
+          "edit": "Correct the outcome: {name}",
+          "empty": "Nobody here",
+          "saved": "Outcome corrected",
+          "saveFailed": "Failed to correct the outcome",
+          "modal": {
+            "title": "Correct the outcome",
+            "outcome": "Outcome",
+            "reason": "Reason",
+            "placeholder": "Why the outcome changes",
+            "reasonRequired": "Give a reason",
+            "sameOutcome": "Pick another outcome"
+          },
+          "rule": {
+            "title": "Outcomes and billing",
+            "text": "A late cancellation is less than {hours} h before the start. The outcome is set after the end; an administrator can correct it."
+          }
         }
       }
     },

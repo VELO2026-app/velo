@@ -50,6 +50,8 @@ export const adminKeys = {
    */
   practiceAttendance: (practiceId: string) =>
     ['admin', 'practice', practiceId, 'attendance'] as const,
+  /** The outcomes of a finished practice's bookings (api/practiceOutcomes.ts). Under the practice's prefix. */
+  practiceOutcomes: (practiceId: string) => ['admin', 'practice', practiceId, 'outcomes'] as const,
   /** `GET /admin/taxonomy` -- the method catalog with its inactive items (the catalog editor). */
   taxonomy: () => ['admin', 'taxonomy'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
