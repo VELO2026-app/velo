@@ -1,20 +1,26 @@
 #!/usr/bin/env node
 // =============================================================================
-// VELO CI -- every status the deploy-machine ruleset requires answers on
-// every PR (FE-222)
+// VELO CI -- every required status of deploy-machine answers on every PR, and
+// answers a failure with a failure (FE-222)
 //
 // docs/ci/deploy-machine-ruleset-gate.json names the required statuses by
-// their exact job names. A required status that a PR never reports waits in
-// "Expected" forever, and that PR cannot merge. This test fails when:
+// their exact job names; the ruleset and the release button read that list. A
+// required status that a PR never reports waits in "Expected" forever, and
+// that PR cannot merge. One that is skipped because a job before it failed
+// counts as passed, and the red PR can merge. This test fails when:
 //   - no job, or more than one, carries the name (renamed or duplicated);
 //   - the job gets a matrix (its name then carries the cell);
 //   - the job becomes a call of a reusable workflow (`uses:` -- it reports as
 //     "caller / job" when it runs and as "caller" when skipped);
-//   - its workflow does not run on pull_request, or filters it by `paths`,
-//     `paths-ignore`, `branches-ignore`, a branch list without deploy-machine,
-//     or `types` without opened, synchronize and reopened (some PRs then never
-//     start it).
-// The docs point here instead of repeating this list.
+//   - the job has `needs` and its `if:` is not exactly `always()` (a failure
+//     upstream skips it, and GitHub takes "skipped" for success);
+//   - its workflow does not run on pull_request, writes it in a form not read
+//     here (`pull_request: { ... }`, other indentation), or filters it by
+//     `paths`, `paths-ignore`, `branches-ignore`, a branch list without
+//     deploy-machine, or `types` without opened, synchronize and reopened
+//     (some PRs then never start it). Both lists are written inline.
+// The docs point here instead of repeating this list. It also pins who may
+// bypass the ruleset.
 //
 // A job skipped by its own `if:` is fine: GitHub reports it as "skipped"
 // under the same static name, and "skipped" satisfies a required status.
@@ -39,6 +45,11 @@ const ruleset = JSON.parse(readFileSync(RULESET, 'utf8'))
 const ruleOf = (type) => ruleset.rules.find((r) => r.type === type)
 const required = ruleOf('required_status_checks').parameters.required_status_checks
 
+const unquote = (text) => text.trim().replace(/^(["'])(.*)\1$/, '$2')
+const uncomment = (text) => text.replace(/(^|\s)#.*$/, '').trim()
+/** `[a, 'b'] # why` -> ['a', 'b']; a block list or a scalar -> []. */
+const inlineList = (value) => (/^\[(.*)\]$/.exec(uncomment(value))?.[1] ?? '').split(',').map(unquote)
+
 /** The lines of a top-level block (`on:` or `jobs:`), comments dropped. */
 function block(lines, key) {
   const start = lines.findIndex((l) => l === `${key}:` || l === `'${key}':` || l === `"${key}":`)
@@ -59,30 +70,80 @@ function children(lines) {
   for (const line of lines) {
     const key = /^ {2}(["']?)([A-Za-z0-9_-]+)\1:(.*)$/.exec(line)
     if (key) {
-      current = [key[3].replace(/#.*/, '').trim()].filter(Boolean)
+      current = [uncomment(key[3])].filter(Boolean)
       found.set(key[2], current)
     } else if (current) current.push(line)
   }
   return found
 }
 
-function workflows() {
-  return readdirSync(WORKFLOWS)
-    .filter((f) => /\.ya?ml$/.test(f))
-    .map((file) => {
-      const lines = readFileSync(join(WORKFLOWS, file), 'utf8').split('\n')
-      const jobs = [...children(block(lines, 'jobs') ?? [])].map(([key, body]) => {
-        const name = body.map((l) => /^ {4}name:\s*(.+?)\s*$/.exec(l)).find(Boolean)?.[1]
-        return {
-          key,
-          name: name?.replace(/^(["'])(.*)\1$/, '$2'),
-          matrix: body.some((l) => /^ {4}strategy:/.test(l)),
-          call: body.some((l) => /^ {4}uses:/.test(l)),
-        }
-      })
-      return { file, on: children(block(lines, 'on') ?? []), jobs }
-    })
+/** The four-space keys of a job or an event: key -> the rest of its line. */
+function keysOf(lines) {
+  const found = lines.map((l) => /^ {4}(["']?)([A-Za-z_-]+)\1:(.*)$/.exec(l)).filter(Boolean)
+  return new Map(found.map((m) => [m[2], m[3].trim()]))
 }
+
+function readWorkflow(file, text) {
+  const lines = text.split('\n')
+  const jobs = [...children(block(lines, 'jobs') ?? [])].map(([key, body]) => {
+    const own = keysOf(body)
+    return {
+      key,
+      name: own.has('name') ? unquote(own.get('name')) : undefined,
+      matrix: own.has('strategy'),
+      call: own.has('uses'),
+      needs: own.has('needs'),
+      condition: uncomment(own.get('if') ?? ''),
+    }
+  })
+  return { file, on: children(block(lines, 'on') ?? []), jobs }
+}
+
+/** Why a PR could merge without this status's own verdict, or never merge. */
+function problemsOf(context, workflows) {
+  const hits = workflows.flatMap((w) =>
+    w.jobs.filter((j) => j.name === context).map((job) => ({ job, w })),
+  )
+  if (hits.length !== 1) return [`expected one job named "${context}", found ${hits.length}`]
+  const [{ job, w }] = hits
+  const problems = []
+  const say = (why) => problems.push(`${w.file} job ${job.key}: ${why}`)
+
+  if (job.matrix) say('a matrix job reports under its cell, not under its name')
+  if (job.call) say('a `uses:` job reports as "caller / job", not under its name')
+  if (job.needs && !/^(always\(\)|\$\{\{\s*always\(\)\s*\}\})$/.test(job.condition)) {
+    say('`needs` without `if: always()`: a failure upstream skips it, and a skip passes')
+  }
+
+  const pr = w.on.get('pull_request')
+  if (!pr) {
+    say('the workflow does not run on pull_request')
+    return problems
+  }
+  if (pr.length && !/^ {4}\S/.test(pr[0])) {
+    say('pull_request is not written as four-space keys, its filters cannot be read')
+    return problems
+  }
+  const own = keysOf(pr)
+  for (const filter of ['paths', 'paths-ignore', 'branches-ignore']) {
+    if (own.has(filter)) say(`pull_request has \`${filter}\`, some PRs never start it`)
+  }
+  // Whole entries, not a substring: `deploy-machine-v2` is another branch.
+  if (own.has('branches') && !inlineList(own.get('branches')).includes('deploy-machine')) {
+    say('pull_request branches miss deploy-machine (inline list expected)')
+  }
+  if (own.has('types')) {
+    const types = inlineList(own.get('types'))
+    for (const t of ['opened', 'synchronize', 'reopened']) {
+      if (!types.includes(t)) say(`pull_request types miss ${t}`)
+    }
+  }
+  return problems
+}
+
+const workflows = readdirSync(WORKFLOWS)
+  .filter((f) => /\.ya?ml$/.test(f))
+  .map((file) => readWorkflow(file, readFileSync(join(WORKFLOWS, file), 'utf8')))
 
 test('the ruleset requires CI — gate, merge commits only, from GitHub Actions', () => {
   assert.ok(
@@ -96,38 +157,64 @@ test('the ruleset requires CI — gate, merge commits only, from GitHub Actions'
   assert.deepEqual(ruleset.conditions.ref_name.include, ['refs/heads/deploy-machine'])
 })
 
+test('the backend pushes past the ruleset, the front agents do not', () => {
+  // The backend delivers by direct push (BE-285). The front agents act as an
+  // admin of the repository, so no bypass may come with the admin role.
+  assert.deepEqual(ruleset.bypass_actors, [
+    { actor_id: 26777248, actor_type: 'User', bypass_mode: 'always' }, // inzoddwetrust
+    { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'pull_request' },
+    { actor_id: null, actor_type: 'DeployKey', bypass_mode: 'always' }, // the deploy machine
+  ])
+})
+
 for (const { context } of required) {
   test(`"${context}" answers on every PR to deploy-machine`, () => {
-    const hits = workflows().flatMap((w) =>
-      w.jobs.filter((j) => j.name === context).map((j) => ({ ...j, w })),
-    )
-    assert.equal(hits.length, 1, `expected one job named "${context}", found ${hits.length}`)
-    const [{ key, matrix, call, w }] = hits
-    const where = `${w.file} job ${key}`
-    assert.ok(!matrix, `${where}: a matrix job reports under its cell, not "${context}"`)
-    assert.ok(!call, `${where}: a \`uses:\` job reports as "caller / job", not "${context}"`)
-
-    const pr = w.on.get('pull_request')
-    assert.ok(pr, `${where}: the workflow does not run on pull_request`)
-    const keys = pr.map((l) => /^ {4}([a-z_-]+):/.exec(l)?.[1]).filter(Boolean)
-    for (const filter of ['paths', 'paths-ignore', 'branches-ignore']) {
-      assert.ok(!keys.includes(filter), `${where}: pull_request has \`${filter}\`, some PRs never start it`)
-    }
-    const branches = pr.find((l) => /^ {4}branches:/.test(l))
-    if (branches) {
-      // Whole entries, not a substring: `deploy-machine-v2` is another branch.
-      const list = /^ {4}branches:\s*\[([^\]]*)\]\s*$/.exec(branches)?.[1] ?? ''
-      const names = list.split(',').map((b) => b.trim().replace(/^(["'])(.*)\1$/, '$2'))
-      assert.ok(
-        names.includes('deploy-machine'),
-        `${where}: pull_request branches miss deploy-machine (inline list expected)`,
-      )
-    }
-    const types = pr.find((l) => /^ {4}types:/.test(l))
-    if (types) {
-      for (const t of ['opened', 'synchronize', 'reopened']) {
-        assert.ok(new RegExp(`\\b${t}\\b`).test(types), `${where}: pull_request types miss ${t}`)
-      }
-    }
+    assert.deepEqual(problemsOf(context, workflows), [])
   })
 }
+
+// -- the guard on examples of its own (docs/testing.md, rules 8 and 23) -------
+
+const PR = '  pull_request:\n'
+const JOB = '  job:\n    name: the check\n'
+const judge = (on, jobs = JOB) =>
+  problemsOf('the check', [readWorkflow('w.yml', `on:\n${on}jobs:\n${jobs}`)])
+
+test('the guard passes the forms in which every PR gets its answer', () => {
+  const forms = [
+    [PR],
+    [`${PR}    branches: [deploy-machine]\n`],
+    [`${PR}    branches: [test, 'deploy-machine'] # the trunk\n`],
+    [`${PR}    types: [opened, synchronize, reopened, labeled] # labels\n`],
+    [PR, `${JOB}    if: github.actor != 'x'\n`],
+    [PR, `${JOB}    needs: [a]\n    if: always()\n`],
+    [PR, `${JOB}    needs: a\n    if: \${{ always() }} # even after a failure\n`],
+  ]
+  for (const [on, jobs] of forms) assert.deepEqual(judge(on, jobs), [], on + (jobs ?? ''))
+})
+
+test('the guard refuses each form that loses the answer', () => {
+  const forms = [
+    [/found 0/, PR, '  job:\n    name: renamed\n'],
+    [/found 2/, PR, `${JOB}  twin:\n    name: the check\n`],
+    [/matrix/, PR, `${JOB}    strategy:\n      matrix:\n        x: [1]\n`],
+    [/caller/, PR, `${JOB}    uses: ./.github/workflows/x.yml\n`],
+    [/upstream/, PR, `${JOB}    needs: [a]\n`],
+    [/upstream/, PR, `${JOB}    needs: a\n    if: success() # not always()\n`],
+    [/does not run/, '  push:\n'],
+    [/four-space/, '  pull_request: { paths: [backend/**] }\n'],
+    [/four-space/, `${PR}      paths:\n        - backend/**\n`],
+    [/`paths`/, `${PR}    paths:\n      - backend/**\n`],
+    [/`paths-ignore`/, `${PR}    'paths-ignore': [docs/**]\n`],
+    [/`branches-ignore`/, `${PR}    branches-ignore: [x]\n`],
+    [/branches miss/, `${PR}    branches: [test] # deploy-machine\n`],
+    [/branches miss/, `${PR}    branches: [test, deploy-machine-v2]\n`],
+    [/branches miss/, `${PR}    branches: [test, old/deploy-machine]\n`],
+    [/branches miss/, `${PR}    branches:\n      - deploy-machine\n`],
+    [/types miss synchronize/, `${PR}    types: [opened, reopened]\n`],
+    [/types miss opened/, `${PR}    types: [labeled] # opened, synchronize, reopened\n`],
+  ]
+  for (const [why, on, jobs] of forms) {
+    assert.match(judge(on, jobs).join('\n'), why, on + (jobs ?? ''))
+  }
+})

@@ -5,7 +5,7 @@
 > - Ruleset A включён 07.12 (id `28928765`): `deploy-machine` нельзя удалить и переписать force-push, обходов нет.
 > - Ruleset B (изменения через PR и обязательные проверки) **не включён**: отложен решением владельца 07.12. GitHub не требует ни PR, ни зелёных проверок. Красный PR не вливает мерж-гейт оркестратора. Кнопка `release` проверяет коммит перед тегом, но у коммита прямого пуша проверок PR (`bundle budget guard`, `visual — verdict`) нет, и она их не спрашивает.
 > - Админы репозитория: `VeloApp2026`, `inzoddwetrust`, `sstark21`. Агенты фронта ходят в GitHub под `sstark21` и имеют те же права.
-> - Включены все три способа мержа: merge, squash, rebase.
+> - В настройках репозитория разрешён только merge-коммит: squash и rebase выключены 07.12 решением владельца.
 
 ## Обязательные проверки
 
@@ -65,28 +65,23 @@
 
 **B. Мерж** — [`deploy-machine-ruleset-gate.json`](deploy-machine-ruleset-gate.json), **не включён**:
 
-- `pull_request` — изменения идут через PR, одобрение не требуется (`required_approving_review_count: 0`), разрешён только merge-коммит (`allowed_merge_methods: ["merge"]`, как сейчас). Squash и rebase в кнопке мержа пропадут.
+- `pull_request` — изменения идут через PR, одобрение не требуется (`required_approving_review_count: 0`), разрешён только merge-коммит (`allowed_merge_methods: ["merge"]`, как в настройках репозитория).
 - `required_status_checks` — `CI — gate`, `bundle budget guard`, `visual — verdict` (FE-234), `commit subjects` (FE-226), `pridem check -- the repository as the deploy machine reads it` и `backend -- pytest (full suite, backend image)` (BE-239) от GitHub Actions (`integration_id: 15368`: проверку с тем же именем от другого приложения GitHub не засчитает). `strict_required_status_checks_policy: false` — ветке PR не обязательно быть на вершине `deploy-machine`. Оркестратор и так делает update-branch перед мержем, а строгий режим выстраивал бы все мержи в очередь.
-- `bypass_actors`:
-  - роль Repository admin (`RepositoryRole` 5) и владельцы организации (`OrganizationAdmin`) в режиме `pull_request`. Они могут влить PR с красной проверкой, явно отметив обход в кнопке мержа (это пишется в журнал), но напрямую пушить не могут;
+- `bypass_actors` (список держит тест `.github/scripts/ruleset-checks.test.mjs`):
+  - `inzoddwetrust` (`User` 26777248) в режиме `always`: бэк пушит напрямую (BE-285, раздел ниже);
+  - владельцы организации (`OrganizationAdmin`, сейчас это `VeloApp2026`) в режиме `pull_request`. Они могут влить PR с красной проверкой, явно отметив обход в кнопке мержа (это пишется в журнал), но напрямую пушить не могут;
   - deploy key (`DeployKey`, `always`). Машина на сервере роли test при расхождении типов коммитит `generated.ts` от имени `velo-types` (`primer.yaml`, `types.commit_as`) поверх выкаченного коммита и обычным push отправляет его в ветку сервера ключом записи (`pridem/steps/types.py`, DM-63). Без этого исключения push отклонится, и шаг `types` останется несделанным (`incomplete`).
 
-**Остаточный риск обхода через deploy key.** Обход действует для любого deploy key с правом записи, а не только для коммитов `velo-types`. Машина пушит один коммит с одним путём (`types.out`), без `--force`; что ещё может пройти этим ключом мимо гейта, решает машина, а не этот ruleset. Force-push и удаление ключ сделать не может: они в ruleset A. Чтобы закрыть риск совсем, машина должна отправлять `generated.ts` через PR, а не push -- это вопрос к Праймеру, не к этому ruleset.
+**Остаточный риск обхода через deploy key.** Обход действует для любого deploy key с правом записи, а не только для коммитов `velo-types`. Машина пушит один коммит с одним путём (`types.out`), без `--force`; что ещё может пройти этим ключом мимо гейта, решает машина, а не этот ruleset. Force-push и удаление ключ сделать не может: они в ruleset A. На 07.12 deploy key с правом записи шесть (`gh api repos/VELO2026-app/velo/keys`). Чтобы закрыть риск совсем, машина должна отправлять `generated.ts` через PR, а не push -- это вопрос к Праймеру, не к этому ruleset.
 
-### Что исправить в B до включения
+### До включения B
 
-Файл написан до двух изменений. Включать его в нынешнем виде нельзя.
+1. Прямое слово владельца: B отложен его решением 07.12.
+2. Согласие Zodd. Его прямые пуши пойдут через личный обход.
 
-1. **Бэк пушит напрямую** (BE-285, раздел ниже). Роль admin в файле обходит B только через PR, поэтому прямой пуш Zodd будет отклонён. Zodd нужен обход в режиме `always`.
-2. **`sstark21` — админ.** Обход роли admin (`RepositoryRole` 5) достаётся и агентам фронта. В режиме `pull_request` они могут влить красный PR (`gh pr merge --admin`), в режиме `always` — ещё и пушить напрямую. Поэтому обход бэка нельзя выдавать роли.
+Роли Repository admin (`RepositoryRole` 5) в обходе нет намеренно. `sstark21` — админ, под ним ходят агенты фронта: такой обход дал бы им влить красный PR (`gh pr merge --admin`).
 
-Предложение, не применено и на репозитории не проверено: вместо записи `RepositoryRole` добавить участника `User`, это `inzoddwetrust`:
-
-```json
-{ "actor_id": 26777248, "actor_type": "User", "bypass_mode": "always" }
-```
-
-Тип `User` есть в REST API rulesets. `OrganizationAdmin` в режиме `pull_request` остаётся аварийным выходом (`VeloApp2026`), `DeployKey` не меняется. Тогда `sstark21` в исключения не входит.
+Не проверено на репозитории: обход участника `User` (тип есть в REST API «Create a repository ruleset») и отказ `gh pr merge --admin` от `sstark21`. Оба проверяются при включении (раздел «Проверка после применения»).
 
 **Предел любого ruleset.** Админ может его выключить (`PUT … enforcement=disabled`). Для агентов под `sstark21` ruleset защищает от ошибки, а не от намерения.
 
@@ -110,7 +105,7 @@ Ruleset A уже включён. Команда нужна, только есл�
 gh api --method POST repos/VELO2026-app/velo/rulesets --input docs/ci/deploy-machine-ruleset-branch.json
 ```
 
-Команды для ruleset B здесь нет: [`deploy-machine-ruleset-gate.json`](deploy-machine-ruleset-gate.json) в нынешнем виде не применяют (раздел «Что исправить в B до включения»). Команда появится вместе с исправленным файлом, после решения владельца и согласования с Zodd.
+Команды для ruleset B здесь нет. Файл [`deploy-machine-ruleset-gate.json`](deploy-machine-ruleset-gate.json) готов, но команда появится после решения владельца и согласования с Zodd (раздел «До включения B»).
 
 Проверить, что применилось:
 
@@ -131,7 +126,7 @@ gh api --method PUT repos/VELO2026-app/velo/rulesets/<ID> -f enforcement=disable
 
 **A, 07.12.** Проверено по API: на ветке действуют `deletion` и `non_fast_forward`, у ruleset нет `bypass_actors`. Force-push на настоящей ветке не пробовали.
 
-**B, когда включат** (при составе обхода из предложения выше):
+**B, когда включат:**
 
 1. Черновой PR из ветки фронта с намеренно красным джобом (например, сломать формат одного файла). В кнопке мержа — «Required statuses must pass». `gh pr merge` от `sstark21` должен отказать, с `--admin` тоже. Закрыть PR, удалить ветку.
 2. PR только с `docs/**`: `CI — gate`, `bundle budget guard`, `visual — verdict`, `commit subjects` и `pridem check -- …` зелёные за минуту; `backend -- pytest …` зелёный без сьюты (в summary: «not run»); мерж доступен.
