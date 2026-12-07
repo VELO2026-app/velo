@@ -44,6 +44,7 @@ const SAMPLE = {
   adminMyAccess: adminKeys.myAccess() as EntryKey,
   adminRoles: adminKeys.roles() as EntryKey,
   adminTeam: adminKeys.team() as EntryKey,
+  adminTeamCandidates: adminKeys.teamCandidates() as EntryKey,
   adminAudit: adminKeys.audit({
     from: '2026-11-01',
     to: '2026-12-01',
@@ -251,7 +252,10 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminCompanyCandidates'],
   setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
   createRole: ['adminRoles', 'adminAudit'],
+  renameRole: ['adminRoles', 'adminMyAccess', 'adminAudit'],
+  deleteRole: ['adminRoles', 'adminMyAccess', 'adminAudit'],
   setMemberRole: ['adminTeam', 'adminMyAccess', 'adminAudit'],
+  changeTeam: ['adminTeam', 'adminTeamCandidates', 'adminAudit'],
   previewRole: ['adminMyAccess'],
 }
 

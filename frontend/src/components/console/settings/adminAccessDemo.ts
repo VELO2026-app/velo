@@ -1,12 +1,14 @@
 // =============================================================================
-// VELO Frontend -- invented roles, team and journal of the admin demo (FE-270)
+// VELO Frontend -- invented roles, team and journal of the admin demo (FE-270, FE-368)
 // =============================================================================
 //
 // DEMO ONLY. Reached from api/adminAccess.ts behind the __FINANCE_DEMO__
 // literal, so a normal build does not carry this file. It stands in for the
-// backend: it owns the roles, enforces that the owner's role never changes and
-// writes each change into the journal, the way the real API will. The people
-// are invented. The state, and the role one looks as, live in sessionStorage:
+// backend: it owns the roles and the team, enforces that the owner's role never
+// changes and that a role somebody holds is not deleted, and writes each change
+// into the journal, the way the real API will. A person removed from the team
+// stays known to the journal under the role they left with. The people are
+// invented. The state, and the role one looks as, live in sessionStorage:
 // a typed link reloads the page, and the levels must survive it. It lives with
 // the console screens because it names the preset roles from the console's
 // lazy catalog (admin.json). Delete this file when the API ships.
@@ -16,6 +18,7 @@ import { DateTime } from 'luxon'
 import { t } from '@/locales'
 import type {
   AccessLevel,
+  AdminCandidate,
   AdminRole,
   AdminTeamMember,
   AuditAction,
@@ -48,6 +51,14 @@ interface StoredMember {
   role_id: string
 }
 
+/** Somebody removed from the team: the journal keeps naming them. */
+interface FormerMember {
+  user_id: string
+  name: string
+  /** The role as it was when they left: it may be renamed or deleted since. */
+  role: StoredRole
+}
+
 interface StoredEntry {
   id: string
   at: string
@@ -60,6 +71,8 @@ interface StoredEntry {
 interface DemoState {
   roles: StoredRole[]
   team: StoredMember[]
+  /** Absent in a state stored before the team could change. */
+  former?: FormerMember[]
   log: StoredEntry[]
   /** The role the console is looked at as; null -- the owner. */
   preview: string | null
@@ -136,6 +149,20 @@ const seedTeam = (): StoredMember[] =>
     role_id: `demo-role-${preset}`,
   }))
 
+/** Who the demo can add to the team (and whoever was removed from it). */
+const OUTSIDERS: readonly string[] = [
+  'Bohdan Melnyk',
+  'Iryna Savchuk',
+  'Pavlo Hrytsenko',
+  'Solomiia Kravets',
+]
+
+/** Everybody the demo knows: the seeded team first, then the people outside it. */
+const everybody = (): Array<{ user_id: string; name: string }> => [
+  ...seedTeam().map(({ user_id, name }) => ({ user_id, name })),
+  ...OUTSIDERS.map((name, i) => ({ user_id: `demo-admin-new-${i + 1}`, name })),
+]
+
 /** Actor (index in the team), module, action, object. */
 type Seed = readonly [number, ConsoleModuleKey, AuditAction, string]
 
@@ -205,7 +232,7 @@ function load(): DemoState {
     // A blocked or garbled storage: the demo starts afresh.
   }
   const team = seedTeam()
-  state = { roles: seedRoles(), team, log: seedLog(team), preview: null }
+  state = { roles: seedRoles(), team, former: [], log: seedLog(team), preview: null }
   return state
 }
 
@@ -281,6 +308,16 @@ export function demoRoles(): AdminRole[] {
   return load().roles.map(asRole)
 }
 
+/** The name trimmed; another role with it (case aside) refuses it. */
+function freeName(name: string, except?: string): string {
+  const trimmed = name.trim()
+  const taken = load().roles.some(
+    (r) => r.id !== except && roleName(r).toLowerCase() === trimmed.toLowerCase(),
+  )
+  if (taken) throw new Error(`demo: role "${trimmed}" exists`)
+  return trimmed
+}
+
 /**
  * Add a role with no access.
  *
@@ -288,11 +325,11 @@ export function demoRoles(): AdminRole[] {
  */
 export function demoCreateRole(name: string): AdminRole {
   const { roles } = load()
-  const trimmed = name.trim()
-  if (roles.some((r) => roleName(r).toLowerCase() === trimmed.toLowerCase()))
-    throw new Error(`demo: role "${trimmed}" exists`)
+  const trimmed = freeName(name)
+  // Past every number taken: a deleted role must not hand its id to a new one.
+  const numbers = roles.map((r) => Number(r.id.split('demo-role-custom-')[1] ?? 0))
   const role: StoredRole = {
-    id: `demo-role-custom-${roles.length + 1}`,
+    id: `demo-role-custom-${Math.max(roles.length, ...numbers) + 1}`,
     preset: null,
     name: trimmed,
     access: access({}),
@@ -301,6 +338,40 @@ export function demoCreateRole(name: string): AdminRole {
   record('role_created', trimmed)
   save()
   return asRole(role)
+}
+
+/**
+ * Rename a role that is not the owner's.
+ *
+ * @param roleId - the role
+ * @param name - the new name, unique without regard to case
+ */
+export function demoRenameRole(roleId: string, name: string): AdminRole {
+  if (roleId === OWNER_ROLE) throw new Error('demo: the owner role cannot change')
+  const role = storedRole(roleId)
+  const trimmed = freeName(name, roleId)
+  const before = roleName(role)
+  // A renamed preset is a hand-named role from now on.
+  role.preset = null
+  role.name = trimmed
+  record('role_renamed', `${before} → ${trimmed}`)
+  save()
+  return asRole(role)
+}
+
+/**
+ * Delete a role that is not the owner's and that nobody holds.
+ *
+ * @param roleId - the role
+ */
+export function demoDeleteRole(roleId: string): void {
+  if (roleId === OWNER_ROLE) throw new Error('demo: the owner role cannot change')
+  const role = storedRole(roleId)
+  const demo = load()
+  if (demo.team.some((m) => m.role_id === roleId)) throw new Error('demo: the role is held')
+  demo.roles = demo.roles.filter((r) => r.id !== roleId)
+  record('role_deleted', roleName(role))
+  save()
 }
 
 /**
@@ -346,13 +417,78 @@ export function demoSetMemberRole(userId: string, roleId: string): AdminTeamMemb
   return asMember(member)
 }
 
+/** The people outside the team. */
+export function demoCandidates(): AdminCandidate[] {
+  const inTeam = new Set(load().team.map((m) => m.user_id))
+  return everybody()
+    .filter((person) => !inTeam.has(person.user_id))
+    .map((person) => ({ ...person, username: null, avatar_url: null }))
+}
+
+/**
+ * Add somebody outside the team in a role that is not the owner's.
+ *
+ * @param userId - the person
+ * @param roleId - the role
+ */
+export function demoAddMember(userId: string, roleId: string): AdminTeamMember {
+  const person = demoCandidates().find((c) => c.user_id === userId)
+  if (!person) throw new Error(`demo: ${userId} cannot be added`)
+  if (roleId === OWNER_ROLE) throw new Error('demo: the owner role cannot be given or taken')
+  const role = storedRole(roleId)
+  const member: StoredMember = {
+    user_id: userId,
+    name: person.name,
+    username: person.username,
+    role_id: roleId,
+  }
+  const demo = load()
+  demo.team.push(member)
+  record('member_added', `${member.name} · ${roleName(role)}`)
+  save()
+  return asMember(member)
+}
+
+/**
+ * Remove a member who is not the owner.
+ *
+ * @param userId - the member
+ */
+export function demoRemoveMember(userId: string): void {
+  const demo = load()
+  const member = demo.team.find((m) => m.user_id === userId)
+  if (!member) throw new Error(`demo: no member ${userId}`)
+  if (member.role_id === OWNER_ROLE) throw new Error('demo: the owner cannot be removed')
+  // Written down first: the one removing may be the member removed.
+  record('member_removed', member.name)
+  const left = { user_id: userId, name: member.name, role: { ...storedRole(member.role_id) } }
+  // One record a person: removed a second time, the later role is the one kept.
+  demo.former = [...(demo.former ?? []).filter((m) => m.user_id !== userId), left]
+  demo.team = demo.team.filter((m) => m.user_id !== userId)
+  save()
+}
+
+/** Who did a journal entry and in which role: a member now, or one who has left. */
+function actorOf(userId: string): AuditEntry['actor'] {
+  const { team, former = [] } = load()
+  const member = team.find((m) => m.user_id === userId)
+  if (member)
+    return {
+      user_id: userId,
+      name: member.name,
+      role_name: roleName(storedRole(member.role_id)),
+    }
+  const left = former.find((m) => m.user_id === userId) as FormerMember
+  return { user_id: userId, name: left.name, role_name: roleName(left.role) }
+}
+
 /**
  * One page of the journal, newest first.
  *
  * @param query - the filters and the page
  */
 export function demoAudit(query: AuditQuery): AuditPage {
-  const { team, log } = load()
+  const { log } = load()
   const from = DateTime.fromISO(query.from).toMillis()
   const to = DateTime.fromISO(query.to).toMillis()
   const needle = query.q?.trim().toLowerCase() ?? ''
@@ -368,20 +504,15 @@ export function demoAudit(query: AuditQuery): AuditPage {
       )
     })
     .sort((a, b) => b.at.localeCompare(a.at))
-  const items = matched.slice(query.offset, query.offset + query.limit).map((entry): AuditEntry => {
-    const actor = team.find((m) => m.user_id === entry.actor_id) as StoredMember
-    return {
+  const items = matched
+    .slice(query.offset, query.offset + query.limit)
+    .map((entry): AuditEntry => ({
       id: entry.id,
       at: entry.at,
-      actor: {
-        user_id: actor.user_id,
-        name: actor.name,
-        role_name: roleName(storedRole(actor.role_id)),
-      },
+      actor: actorOf(entry.actor_id),
       module: entry.module,
       action: entry.action,
       object: entry.object,
-    }
-  })
+    }))
   return { items, total: matched.length }
 }

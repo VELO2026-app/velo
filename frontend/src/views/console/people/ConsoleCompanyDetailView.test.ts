@@ -22,6 +22,7 @@ import { ApiResponseError } from '@/api/client'
 import * as companiesApi from '@/api/adminCompanies'
 import type { CompanyEmployee, ConsoleSchoolDetail } from '@/api/adminCompanies'
 import * as pricesApi from '@/api/financePrices'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('@/api/adminCompanies')
@@ -228,6 +229,7 @@ afterEach(() => {
   host = null
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('ConsoleCompanyDetailView', () => {
@@ -272,12 +274,35 @@ describe('ConsoleCompanyDetailView', () => {
   })
 
   it('shows no money to an admin who may not see it, and asks for none', async () => {
+    // The card says no although the role has Finance.
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels()
     card = company({ finance_visible: false })
     await mount()
+    await roleLevelsReceived()
 
     expect(section('company-money')).toBeNull()
     expect(pricesApi.getCompanyPrice).not.toHaveBeenCalled()
     expect(companiesApi.getCompanyInvoiceHistory).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, boolean, unknown]>([
+    ['"view"', true, 'view'],
+    ['"manage"', true, 'manage'],
+    ['"none"', false, 'none'],
+    ['empty', false, ''],
+    ['missing', false, undefined],
+    ['unknown to this build', false, 'owner'],
+  ])('a role whose Finance level is %s sees the money: %s', async (_level, seen, finance) => {
+    // Roles exist in a demo build only (FE-368).
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance })
+
+    await mount()
+    await roleLevelsReceived()
+
+    expect(section('company-money') !== null).toBe(seen)
+    expect(vi.mocked(pricesApi.getCompanyPrice).mock.calls.length > 0).toBe(seen)
   })
 
   it('a missing card is a dead end, not a failure to retry', async () => {

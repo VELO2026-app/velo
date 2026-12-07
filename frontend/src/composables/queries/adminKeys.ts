@@ -75,6 +75,8 @@ export const adminKeys = {
   roles: () => ['admin', 'access', 'roles'] as const,
   /** The admin team (api/adminAccess.ts). */
   team: () => ['admin', 'access', 'team'] as const,
+  /** The people who can be added to the admin team (api/adminAccess.ts). */
+  teamCandidates: () => ['admin', 'access', 'candidates'] as const,
   /** One page of the action journal under its filters (api/adminAccess.ts). */
   audit: (query: AuditQuery) => ['admin', 'audit', { ...query }] as const,
   /** Prefix of every journal page. */

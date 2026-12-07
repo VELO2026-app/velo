@@ -5,8 +5,9 @@
   /admin/schools/:id; Figma "People / company card / 1440"):
 
     overview  -- the requisites, with the change of type; for a company, and
-                 only for an admin who may see money, the session price and the
-                 invoices next to them (CompanyMoney);
+                 only for an admin who may see money (`finance_visible` and a
+                 role that has Finance), the session price and the invoices
+                 next to them (CompanyMoney);
     employees -- a company only (CompanyEmployees).
 
   DATA IS INVENTED until the API exists (api/adminCompanies.ts), and the page
@@ -132,6 +133,7 @@ import { updateConsoleSchool, type SchoolKind } from '@/api/adminCompanies'
 import { ApiResponseError } from '@/api/client'
 import { consoleSchoolQuery, onFailedRequest, useAdminMutation } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlTab } from '@/composables/console/useUrlTab'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -161,7 +163,8 @@ onFailedRequest(query, (e) => {
 })
 
 const isCompany = computed(() => school.value?.kind === 'company')
-const showMoney = computed(() => isCompany.value && school.value?.finance_visible === true)
+const { maySeeMoney } = useConsoleAccess()
+const showMoney = computed(() => isCompany.value && maySeeMoney(school.value?.finance_visible))
 const crumbs = computed(() => `${t('console.groups.people')} · ${t('console.modules.schools')}`)
 
 const { tab, tabModel } = useUrlTab(['overview', 'employees'])

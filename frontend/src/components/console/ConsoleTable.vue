@@ -12,7 +12,8 @@
   row under them (the totals): filled through the same cell slots, never a
   control, and gone with the rows.
 
-  Slots: `cell-<key>` ({ row }), `empty` (no rows).
+  Slots: `head-<key>` (a header that is more than its label), `cell-<key>`
+  ({ row }), `empty` (no rows).
 -->
 
 <template>
@@ -26,7 +27,7 @@
         :style="cellStyle(col)"
         role="columnheader"
       >
-        {{ col.label }}
+        <slot :name="`head-${col.key}`">{{ col.label }}</slot>
       </div>
     </div>
     <div
