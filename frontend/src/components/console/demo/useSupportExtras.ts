@@ -9,23 +9,41 @@
 // =============================================================================
 
 import { defineAsyncComponent } from 'vue'
+import { useRoute } from 'vue-router'
 import { useQuery } from '@pinia/colada'
-import { adminMyTicketsCountQuery, adminOpenTicketsQuery } from '@/composables/queries/admin'
+import type { SupportTicketStatus } from '@/api/support'
+import {
+  CLOSED_STATUSES,
+  filterFromQuery,
+  ticketQueryOf,
+} from '@/components/console/requests/ticketFilters'
+import { adminTicketsCountQuery } from '@/composables/queries/admin'
+import { useAuthStore } from '@/stores/auth'
 
 /** Whether the "mine" tab is asked of the server (`claimed_by_me`) in this build. */
 export function mineByServer(): boolean {
   return __FINANCE_DEMO__
 }
 
+/** The support tabs that list tickets. */
+type TicketTab = 'open' | 'mine' | 'closed'
+
 /**
- * A ticket tab's label with its count, `Name · 3` (`100+` past one page). A
- * normal build, and a count not read yet or failed, give the label alone.
+ * A ticket tab's label with its count, `Name · 3` (`100+` past one page). The
+ * count is of what the tab lists under the filters in the URL; the closed tab
+ * counts all its statuses. A normal build, and a count not read yet or failed,
+ * give the label alone.
  */
-export function useSupportTabLabel(): (tab: 'open' | 'mine', label: string) => string {
+export function useSupportTabLabel(): (tab: TicketTab, label: string) => string {
   if (__FINANCE_DEMO__) {
+    const route = useRoute()
+    const authStore = useAuthStore()
+    const list = (status: SupportTicketStatus) =>
+      ticketQueryOf(status, filterFromQuery(route.query), authStore.user?.timezone)
     const counts = {
-      open: useQuery(adminOpenTicketsQuery),
-      mine: useQuery(adminMyTicketsCountQuery),
+      open: useQuery(() => adminTicketsCountQuery([list('open')])),
+      mine: useQuery(() => adminTicketsCountQuery([{ ...list('open'), claimedByMe: true }])),
+      closed: useQuery(() => adminTicketsCountQuery(CLOSED_STATUSES.map(list))),
     }
     return (tab, label) => {
       const read = counts[tab].data.value

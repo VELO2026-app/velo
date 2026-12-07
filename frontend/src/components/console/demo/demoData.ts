@@ -45,6 +45,59 @@ export async function readEveryByCursor<T>(
   return rows
 }
 
+/** How long a looked-up fact (a name, a title, a role) is taken as read. */
+export const LOOKUP_TTL_MS = 5 * 60_000
+
+/** Facts about the rows of a list, found by id (lookupById). */
+export interface Lookup<Value> {
+  /** What is known about these ids; null -- the list has no such row. */
+  find: (ids: readonly string[]) => Promise<ReadonlyMap<string, Value | null>>
+  /** Drop everything held (tests). */
+  forget: () => void
+}
+
+/**
+ * Facts about the rows of an offset-paged list, found by id. The list is read
+ * page by page only until every id asked for is met, and what the pages carried
+ * is held for a few minutes: a screen that is refetched on a return to the app
+ * does not read the whole list again.
+ *
+ * @param read - one page of the list
+ * @param pick - what to keep of a row
+ */
+export function lookupById<Row extends { id: string }, Value>(
+  read: (limit: number, offset: number) => Promise<{ items: Row[]; total: number }>,
+  pick: (row: Row) => Value,
+): Lookup<Value> {
+  const held = new Map<string, Value | null>()
+  let since = Date.now()
+
+  function forget(): void {
+    held.clear()
+    since = Date.now()
+  }
+
+  async function find(ids: readonly string[]): Promise<ReadonlyMap<string, Value | null>> {
+    if (Date.now() - since >= LOOKUP_TTL_MS) forget()
+    const missing = new Set(ids.filter((id) => !held.has(id)))
+    let offset = 0
+    for (let page = 0; page < MAX_PAGES && missing.size > 0; page++) {
+      const slice = await read(PAGE, offset)
+      for (const row of slice.items) {
+        held.set(row.id, pick(row))
+        missing.delete(row.id)
+      }
+      offset += slice.items.length
+      if (slice.items.length === 0 || offset >= slice.total) break
+    }
+    // Not in the list at all (a deleted account): held too, not asked again.
+    for (const id of missing) held.set(id, null)
+    return held
+  }
+
+  return { find, forget }
+}
+
 /** One page cut from the whole list. */
 export function pageOf<T>(
   rows: readonly T[],

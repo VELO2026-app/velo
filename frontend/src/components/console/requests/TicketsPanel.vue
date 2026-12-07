@@ -140,6 +140,7 @@ import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import TicketDetail from '@/components/console/requests/TicketDetail.vue'
 import TicketFilters from '@/components/console/requests/TicketFilters.vue'
 import {
+  CLOSED_STATUSES,
   filterFromQuery,
   filterToQuery,
   isFiltered,
@@ -168,14 +169,6 @@ const props = defineProps<{
   /** Which tickets the list shows (see the header). */
   scope: 'open' | 'mine' | 'closed'
 }>()
-
-/** The closed statuses the chips offer, in the order of the close menu. */
-const CLOSED_STATUSES: readonly SupportTicketStatus[] = [
-  'resolved',
-  'rejected',
-  'duplicate',
-  'spam',
-]
 
 const route = useRoute()
 const router = useRouter()

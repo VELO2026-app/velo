@@ -131,6 +131,10 @@ const rows = (): string[] =>
     (row) => row.textContent ?? '',
   )
 
+/** The practices tab that starts with this name. */
+const tab = (name: string): HTMLButtonElement | undefined =>
+  Array.from(root?.querySelectorAll('button') ?? []).find((b) => b.textContent?.startsWith(name))
+
 /** The rows on screen are these names, in this order. */
 async function expectRows(...names: string[]): Promise<void> {
   await vi.waitFor(() => {
@@ -193,6 +197,14 @@ describe('a normal build', () => {
     expect(rows()[0]).toContain(first)
     expect(testid('console-filters')).toBeNull()
     expect(testid('master-school')).toBeNull()
+    expect(root?.querySelector('.masters-cell--school')).toBeNull()
+  })
+
+  it('keeps only the scope of the practices in the URL on another tab', async () => {
+    await mount(ConsolePracticesView, '/list?q=nobody')
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+    tab('Прошедшие')?.click()
+    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ scope: 'past' }))
   })
 })
 
@@ -245,6 +257,7 @@ describe('a demo build', () => {
     await mount(ConsoleMastersView, '/list')
     await expectRows('Anna', 'Boris')
     expect(testid('master-school')?.textContent).toBe('Windward')
+    expect(testid('master-school')?.parentElement?.className).toContain('masters-cell--school')
     await choose('school', 'demo-school-4')
     await expectRows('Anna')
   })
@@ -271,10 +284,7 @@ describe('a demo build', () => {
         from: '2026-12-01',
       }),
     )
-    const past = Array.from(root?.querySelectorAll('button') ?? []).find((b) =>
-      b.textContent?.startsWith('Прошедшие'),
-    )
-    past?.click()
+    tab('Прошедшие')?.click()
     await vi.waitFor(() =>
       expect(router.currentRoute.value.query).toEqual({
         master: 'Boris Orlov',
@@ -282,6 +292,27 @@ describe('a demo build', () => {
         scope: 'past',
       }),
     )
+  })
+
+  it('asks the masters again when a return to the app asks, keeping the filter', async () => {
+    await mount(ConsoleMastersView, '/list?q=anna')
+    await expectRows('Anna')
+    vi.mocked(adminApi.getMastersList).mockImplementation(async (_status, limit, offset) =>
+      paged([...MASTERS, master({ id: 'm3', first_name: 'Hanna' })], limit, offset),
+    )
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.masters() })
+    await expectRows('Anna', 'Hanna')
+  })
+
+  it('asks the practices again when a return to the app asks, keeping the filter', async () => {
+    await mount(ConsolePracticesView, '/list?q=quiet')
+    await expectRows('Quiet hour')
+    vi.mocked(adminApi.getAdminPractices).mockImplementation(async (_scope, limit, offset) =>
+      paged([...PRACTICES, practice({ id: 'p3', title: 'Quiet night' })], limit, offset),
+    )
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.practicesAll() })
+    // Upcoming practices are shown nearest first, the reverse of the API's order.
+    await expectRows('Quiet night', 'Quiet hour')
   })
 
   it('says when no practice matches', async () => {

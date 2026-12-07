@@ -19,6 +19,7 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsoleSupportView from '@/views/console/ConsoleSupportView.vue'
 import * as supportApi from '@/api/support'
 import * as extrasApi from '@/api/supportExtras'
+import { forgetDemoLookups } from '@/components/console/demo/lookups'
 import type { AdminSupportTicket, SupportStats } from '@/api/support'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
@@ -131,6 +132,7 @@ const asked = () =>
   })
 
 beforeEach(() => {
+  forgetDemoLookups()
   options.payments = true
   toastError.mockReset()
   vi.mocked(supportApi.listAdminTickets)
@@ -198,11 +200,49 @@ describe('a demo build', () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
   })
 
-  it('counts the open and the held tickets on their tabs', async () => {
+  it('counts the tickets of every tab, the closed ones over all their statuses', async () => {
+    const listed: Record<string, AdminSupportTicket[]> = {
+      open: [FREE, MINE],
+      resolved: [ticket({ id: 'c1' }), ticket({ id: 'c2' })],
+      spam: [ticket({ id: 'c3' })],
+    }
+    vi.mocked(supportApi.listAdminTickets).mockImplementation(async (query = {}) => ({
+      tickets: query.claimedByMe ? [MINE] : (listed[query.status ?? ''] ?? []),
+      next_cursor: null,
+    }))
     await mount()
     await vi.waitFor(() => {
       expect(host?.textContent).toContain('Открытые · 2')
       expect(host?.textContent).toContain('Мои · 1')
+      expect(host?.textContent).toContain('Закрытые · 3')
+    })
+  })
+
+  it('counts under the filters of the list', async () => {
+    vi.mocked(supportApi.listAdminTickets).mockImplementation(async (query = {}) => ({
+      tickets: query.categories ? [FREE] : [FREE, MINE],
+      next_cursor: null,
+    }))
+    await mount('/admin/support?cat=tech')
+    await vi.waitFor(() => {
+      expect(host?.textContent).toContain('Открытые · 1')
+      expect(host?.textContent).toContain('Мои · 1')
+      // One ticket in each of the four closed statuses.
+      expect(host?.textContent).toContain('Закрытые · 4')
+    })
+    // The lists and the counts name a status; the person's panel reads every appeal.
+    const lists = asked().filter((query) => query.status)
+    expect(lists.map((query) => query.categories?.join())).toEqual(lists.map(() => 'tech'))
+  })
+
+  it('counts again after a ticket changes hands or closes', async () => {
+    await mount()
+    await vi.waitFor(() => expect(host?.textContent).toContain('Открытые · 2'))
+    vi.mocked(supportApi.listAdminTickets).mockResolvedValue({ tickets: [], next_cursor: null })
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.supportTicketsAll() })
+    await vi.waitFor(() => {
+      expect(host?.textContent).toContain('Открытые · 0')
+      expect(host?.textContent).toContain('Мои · 0')
     })
   })
 
@@ -217,8 +257,8 @@ describe('a demo build', () => {
     await mount('/admin/support?tab=mine')
     await vi.waitFor(() => expect(host?.textContent).toContain('Ваших обращений нет'))
     expect(asked()).toContainEqual({ status: 'open', claimedByMe: true })
-    // Only the count of the open tab asks without the filter; the list does not.
-    expect(asked().filter((q) => !q.claimedByMe)).toHaveLength(1)
+    // Only the count of the open tab asks the open ones without the filter; the list does not.
+    expect(asked().filter((q) => q.status === 'open' && !q.claimedByMe)).toHaveLength(1)
   })
 
   it('tells about the person who wrote, marked as demo data', async () => {
@@ -228,6 +268,19 @@ describe('a demo build', () => {
     expect(text('context-tickets')).toBe('1')
     expect(testid('context-paid')).not.toBeNull()
     expect(testid('context-demo-badge')).not.toBeNull()
+  })
+
+  it('reads the appeals again on a return, and not the users', async () => {
+    await mount()
+    await vi.waitFor(() => expect(text('context-tickets')).toBe('1'))
+    const users = getUsersList.mock.calls.length
+    vi.mocked(supportApi.listAdminTickets).mockResolvedValue({
+      tickets: [FREE, ticket({ id: 't9' })],
+      next_cursor: null,
+    })
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.supportUserContext('u1') })
+    await vi.waitFor(() => expect(text('context-tickets')).toBe('2'))
+    expect(getUsersList).toHaveBeenCalledTimes(users)
   })
 
   it('leaves payments out where the instance has none', async () => {

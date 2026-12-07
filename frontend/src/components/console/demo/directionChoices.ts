@@ -3,7 +3,7 @@
 // =============================================================================
 
 import { computed, shallowRef, type ComputedRef } from 'vue'
-import type { TaxonomyListResponse } from '@/api/generated'
+import type { TaxonomyListResponse } from '@/api/taxonomy'
 import { directionLabel, ensureTaxonomyCatalog } from '@/utils/methodTaxonomy'
 
 /** The active directions of the instance's catalog as select options. */

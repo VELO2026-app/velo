@@ -57,7 +57,7 @@
           />
         </template>
         <template #cell-methods="{ row }">
-          <span class="masters-cell">
+          <span class="masters-cell" :class="{ 'masters-cell--school': row.school }">
             <span v-if="row.directions" class="masters-methods" :title="row.methods">{{
               row.directions
             }}</span>
@@ -247,7 +247,12 @@ function open(master: AdminMasterListItem): void {
   overflow-wrap: anywhere;
 }
 
+/* Without a school the wrapper takes no part in the cell's layout. */
 .masters-cell {
+  display: contents;
+}
+
+.masters-cell--school {
   display: flex;
   flex-direction: column;
   min-width: 0;

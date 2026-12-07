@@ -5,7 +5,7 @@
   admin holds, closed ones, and the statistics. A tickets tab is the list, the
   conversation and the person's panel side by side (TicketsPanel); the
   statistics tab is the month's figures (SupportStatsPanel). A demo build
-  counts the open tabs, `Name · 3` (FE-271).
+  counts the ticket tabs under the filters, `Name · 3` (FE-271).
 
   The tab rides the URL (`?tab=open|mine|closed|stats`, open by default).
   The bot's deep link (and the old /admin/support/:id) opens a ticket here
@@ -51,7 +51,7 @@ const tabLabel = useSupportTabLabel()
 const tabOptions = computed(() => [
   { value: 'open', label: tabLabel('open', t('console.support.tabs.open')) },
   { value: 'mine', label: tabLabel('mine', t('console.support.tabs.mine')) },
-  { value: 'closed', label: t('console.support.tabs.closed') },
+  { value: 'closed', label: tabLabel('closed', t('console.support.tabs.closed')) },
   { value: 'stats', label: t('console.support.tabs.stats') },
 ])
 </script>

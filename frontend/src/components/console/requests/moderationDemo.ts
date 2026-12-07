@@ -10,13 +10,7 @@
 // file when the API ships.
 // =============================================================================
 
-import {
-  getAdminPractices,
-  getMethodChangeRequests,
-  getReportById,
-  getReports,
-  getUsersList,
-} from '@/api/admin'
+import { getMethodChangeRequests, getReportById, getReports } from '@/api/admin'
 import type { MethodChangePage, MethodChangeWithEvidence, NamedReport } from '@/api/adminModeration'
 import type {
   AdminMethodChangeItem,
@@ -25,7 +19,7 @@ import type {
   ReportStatusFilter,
 } from '@/api/types'
 import { DEMO_EXTRA, pageOf, readEveryRow, seedOf } from '@/components/console/demo/demoData'
-import { t } from '@/locales'
+import { demoPracticeTitles, demoUsers } from '@/components/console/demo/lookups'
 import type { ReportReasonCode } from '@/utils/reportReasons'
 
 /** The reason codes a stored reason starts with ("code, code — comment"). */
@@ -33,33 +27,26 @@ function reasonCodes(reason: string): string[] {
   return (reason.split(' — ')[0] ?? '').split(', ')
 }
 
-async function userNames(): Promise<Map<string, string>> {
-  const users = await readEveryRow((limit, offset) => getUsersList(undefined, limit, offset))
-  return new Map(
-    users.map((u) => [u.id, [u.first_name, u.last_name].filter(Boolean).join(' ')] as const),
-  )
-}
-
-async function practiceTitles(): Promise<Map<string, string>> {
-  const practices = await readEveryRow((limit, offset) => getAdminPractices('all', limit, offset))
-  return new Map(practices.map((p) => [p.id, p.title] as const))
-}
-
 /** The complaints with the names of both sides; a side that is not found stays null. */
 async function withNames(reports: readonly ReportResponse[]): Promise<NamedReport[]> {
   if (reports.length === 0) return []
+  const about = reports.filter((r) => r.target_type === 'practice')
   const [users, practices] = await Promise.all([
-    userNames(),
-    // The practices are read only when a complaint is about one.
-    reports.some((r) => r.target_type === 'practice')
-      ? practiceTitles()
-      : Promise.resolve(new Map<string, string>()),
+    demoUsers.find(
+      reports.flatMap((r) =>
+        r.target_type === 'practice' ? [r.reporter_id] : [r.reporter_id, r.target_id],
+      ),
+    ),
+    // The practices are asked only when a complaint is about one.
+    demoPracticeTitles.find(about.map((r) => r.target_id)),
   ])
   return reports.map((report) => ({
     ...report,
-    reporter_name: users.get(report.reporter_id) || null,
+    reporter_name: users.get(report.reporter_id)?.name || null,
     target_name:
-      (report.target_type === 'practice' ? practices : users).get(report.target_id) || null,
+      (report.target_type === 'practice'
+        ? practices.get(report.target_id)
+        : users.get(report.target_id)?.name) || null,
   }))
 }
 
@@ -90,12 +77,15 @@ export async function demoNamedReport(reportId: string): Promise<NamedReport> {
   return named as NamedReport
 }
 
+/** What an invented request says: a master's own words, so not interface copy. */
+const DEMO_COMMENT = 'I completed the training for the new method. The certificate is attached.'
+
 function withEvidence(item: AdminMethodChangeItem): MethodChangeWithEvidence {
   // One request in three comes without a file.
   const attached = seedOf(`${DEMO_EXTRA}${item.user_id}`) % 3 !== 1
   return {
     ...item,
-    comment: t('console.demo.methodComment'),
+    comment: DEMO_COMMENT,
     attachment: attached
       ? { file_name: 'certificate.pdf', size_bytes: 1_258_000, url: null }
       : null,

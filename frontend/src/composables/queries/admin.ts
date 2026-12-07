@@ -891,6 +891,7 @@ export const consolePracticesCountQuery = defineQueryOptions((scope: AdminPracti
 export const consolePracticeMastersQuery = defineQueryOptions(() => ({
   key: adminKeys.practiceMasters(),
   query: getPracticeMasterChoices,
+  staleTime: 0,
 }))
 
 /** The practices of today the dashboard's "Today" lists at most; past it the count reads "N+". */
@@ -1176,6 +1177,7 @@ export const consoleMastersSearchQuery = defineQueryOptions(
 export const consoleSchoolChoicesQuery = defineQueryOptions(() => ({
   key: adminKeys.schoolChoices(),
   query: getSchoolChoices,
+  staleTime: 0,
 }))
 
 /** The activity filter of the console users table: every user, or only the active or the inactive. */
@@ -1640,19 +1642,20 @@ export const adminSupportStatsQuery = defineQueryOptions(
 )
 
 /**
- * Query options for how many open tickets the calling admin holds
- * (`GET /support/tickets?status=open&claimed_by_me=true`), counted as the
- * open tickets of the dashboard are.
+ * Query options for how many tickets a support tab lists under the filters
+ * (the console's tab counts, demo builds only). One list per status; each is
+ * counted on one full page, as the dashboard counts the open tickets.
  */
-export const adminMyTicketsCountQuery = defineQueryOptions(() => ({
-  key: adminKeys.myTicketsCount(),
+export const adminTicketsCountQuery = defineQueryOptions((lists: AdminTicketQuery[]) => ({
+  key: adminKeys.ticketsCount(lists),
   query: async (): Promise<OpenTicketsCount> => {
-    const page = await listAdminTickets({
-      status: 'open',
-      claimedByMe: true,
-      limit: ADMIN_OPEN_TICKETS_LIMIT,
-    })
-    return { count: page.tickets.length, more: page.next_cursor !== null }
+    const pages = await Promise.all(
+      lists.map((list) => listAdminTickets({ ...list, limit: ADMIN_OPEN_TICKETS_LIMIT })),
+    )
+    return {
+      count: pages.reduce((sum, page) => sum + page.tickets.length, 0),
+      more: pages.some((page) => page.next_cursor !== null),
+    }
   },
   staleTime: 0,
 }))
@@ -1661,6 +1664,7 @@ export const adminMyTicketsCountQuery = defineQueryOptions(() => ({
 export const adminSupportUserContextQuery = defineQueryOptions((userId: string) => ({
   key: adminKeys.supportUserContext(userId),
   query: () => getSupportUserContext(userId),
+  staleTime: 0,
 }))
 
 /** Query options for the answer times of one window of appeals (demo builds only). */

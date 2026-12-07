@@ -1341,9 +1341,6 @@
       },
       "from": "From",
       "to": "To"
-    },
-    "demo": {
-      "methodComment": "I have trained in the new method; the certificate is attached."
     }
   }
 }

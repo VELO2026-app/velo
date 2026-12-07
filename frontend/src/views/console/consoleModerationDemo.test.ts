@@ -18,6 +18,7 @@ import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsoleModerationView from '@/views/console/ConsoleModerationView.vue'
 import MethodChangeEvidence from '@/components/console/demo/MethodChangeEvidence.vue'
+import { forgetDemoLookups } from '@/components/console/demo/lookups'
 import * as adminApi from '@/api/admin'
 import type { MethodChangeWithEvidence } from '@/api/adminModeration'
 import type { AdminMethodChangeItem, ReportResponse, UserResponse } from '@/api/types'
@@ -129,6 +130,7 @@ const chip = (label: string): HTMLButtonElement | undefined =>
   )
 
 beforeEach(() => {
+  forgetDemoLookups()
   vi.mocked(adminApi.getReports)
     .mockReset()
     .mockImplementation(async (_status, _type, limit, offset) =>
@@ -268,6 +270,20 @@ describe('a demo build', () => {
     expect(rows()[0]).toContain('Quiet hour')
   })
 
+  it('does not read the users and the practices again for names it holds', async () => {
+    await mount()
+    await vi.waitFor(() => expect(rows()[1]).toContain('Quiet hour'))
+    const users = vi.mocked(adminApi.getUsersList).mock.calls.length
+    const practices = vi.mocked(adminApi.getAdminPractices).mock.calls.length
+    const reports = vi.mocked(adminApi.getReports).mock.calls.length
+
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.reportsAll() })
+    expect(vi.mocked(adminApi.getReports).mock.calls.length).toBeGreaterThan(reports)
+    expect(adminApi.getUsersList).toHaveBeenCalledTimes(users)
+    expect(adminApi.getAdminPractices).toHaveBeenCalledTimes(practices)
+    expect(rows()[0]).toContain('Anna Lebedeva')
+  })
+
   it('asks the server for its own page while no reason is chosen', async () => {
     await mount()
     await vi.waitFor(() => expect(rows()).toHaveLength(3))
@@ -314,6 +330,17 @@ describe('MethodChangeEvidence', () => {
     show({ attachment: file('javascript:alert(1)') })
     expect(root?.querySelector('a')).toBeNull()
     expect(testid('method-attachment')?.textContent).toContain('a.pdf')
+  })
+
+  it('heads the comment only where there is one', () => {
+    show({ comment: null, attachment: file(null) })
+    expect(testid('method-attachment')).not.toBeNull()
+    expect(root?.querySelector('h3')).toBeNull()
+    app?.unmount()
+    root?.remove()
+
+    show({ comment: 'Please add it', attachment: null })
+    expect(root?.querySelector('h3')?.textContent).toBe('Комментарий мастера')
   })
 
   it('draws nothing for a request with neither a comment nor a file', () => {

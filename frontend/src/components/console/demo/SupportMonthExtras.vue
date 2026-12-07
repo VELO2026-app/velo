@@ -19,9 +19,9 @@
       >
         <span class="month-extras__label">{{ tile.label }}</span>
         <div v-if="loading" class="month-extras__loading"><VLoader size="sm" /></div>
-        <button v-else-if="error" type="button" class="month-extras__retry" @click="retry">
-          {{ t('common.retry') }}
-        </button>
+        <div v-else-if="error">
+          <VButton size="sm" variant="outline" @click="retry">{{ t('common.retry') }}</VButton>
+        </div>
         <span v-else class="month-extras__value">{{ tile.value }}</span>
         <span v-if="tile.note" class="month-extras__note">{{ tile.note }}</span>
         <ConsoleBadge tone="warning" class="month-extras__badge">
@@ -65,9 +65,10 @@ import { t } from '@/locales'
 import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { DateTime } from 'luxon'
-import { VLoader } from '@/components/ui'
+import { VButton, VLoader } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import { DASH } from '@/components/console/people/peopleTable'
 import type { SupportStatsDay } from '@/api/support'
 import { adminFigures, adminSupportResponseQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -107,13 +108,13 @@ const tiles = computed(() => {
     {
       key: 'first-response',
       label: t('console.support.stats.firstResponse'),
-      value: median === null ? '—' : formatDuration(median),
+      value: median === null ? DASH : formatDuration(median),
       note: t('console.support.stats.median'),
     },
     {
       key: 'within-day',
       label: t('console.support.stats.withinDay'),
-      value: share === null ? '—' : `${Math.round(share * 100)}%`,
+      value: share === null ? DASH : `${Math.round(share * 100)}%`,
       note: '',
     },
   ]
@@ -166,23 +167,6 @@ function entry(day: SupportStatsDay): string {
 .month-extras__loading {
   display: flex;
   padding: var(--space-2) 0;
-}
-
-.month-extras__retry {
-  align-self: flex-start;
-  padding: var(--space-2) 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: var(--velo-fs-14);
-  color: var(--velo-text-primary);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.month-extras__retry:focus-visible {
-  outline: 2px solid var(--velo-primary);
-  outline-offset: 2px;
 }
 
 .month-extras__note {

@@ -10,7 +10,7 @@
 <template>
   <section v-if="item.comment || item.attachment" class="evidence" data-testid="method-evidence">
     <div class="evidence__head">
-      <h3 class="evidence__caption">{{ t('console.moderation.comment') }}</h3>
+      <h3 v-if="item.comment" class="evidence__caption">{{ t('console.moderation.comment') }}</h3>
       <ConsoleBadge tone="warning" data-testid="evidence-demo-badge">
         {{ t('console.finance.demo.badge') }}
       </ConsoleBadge>

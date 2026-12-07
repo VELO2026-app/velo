@@ -34,6 +34,7 @@ import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton, VLoader } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
+import { DASH } from '@/components/console/people/peopleTable'
 import type { UserRole } from '@/api/types'
 import { adminFigures, adminSupportUserContextQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -61,7 +62,7 @@ const {
 )
 
 function roleName(role: UserRole | null): string {
-  if (role === null) return '—'
+  if (role === null) return DASH
   if (role === 'admin') return t('adminScreens.adminUsers.roleAdmin')
   return role === 'master'
     ? t('adminScreens.adminUsers.roleMaster')

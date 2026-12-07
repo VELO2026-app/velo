@@ -10,15 +10,10 @@
 // =============================================================================
 
 import { DateTime } from 'luxon'
-import { getUsersList } from '@/api/admin'
 import { listAdminTickets } from '@/api/support'
 import type { SupportResponseFigures, SupportUserContext } from '@/api/supportExtras'
-import {
-  DEMO_EXTRA,
-  readEveryByCursor,
-  readEveryRow,
-  seedOf,
-} from '@/components/console/demo/demoData'
+import { DEMO_EXTRA, readEveryByCursor, seedOf } from '@/components/console/demo/demoData'
+import { demoUsers } from '@/components/console/demo/lookups'
 
 /** The currency of the invented amounts, the finance demo's one. */
 const DEMO_CURRENCY = 'UAH'
@@ -29,7 +24,7 @@ const DEMO_PRICE_CENTS = 45_000
 /** The person who wrote: real role and appeals, invented practices and money. */
 export async function demoUserContext(userId: string): Promise<SupportUserContext> {
   const [users, tickets] = await Promise.all([
-    readEveryRow((limit, offset) => getUsersList(undefined, limit, offset)),
+    demoUsers.find([userId]),
     readEveryByCursor(async (cursor) => {
       const page = await listAdminTickets({ limit: 100, ...(cursor ? { cursor } : {}) })
       return { rows: page.tickets, next: page.next_cursor }
@@ -38,7 +33,7 @@ export async function demoUserContext(userId: string): Promise<SupportUserContex
   const seed = seedOf(`${DEMO_EXTRA}${userId}`)
   const practices = seed % 20
   return {
-    role: users.find((u) => u.id === userId)?.role ?? null,
+    role: users.get(userId)?.role ?? null,
     practices_count: practices,
     next_practice_at:
       seed % 3 === 0

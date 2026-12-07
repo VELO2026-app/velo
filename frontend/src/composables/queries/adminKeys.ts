@@ -202,8 +202,9 @@ export const adminKeys = {
   supportTicket: (ticketId: string) => ['admin', 'support', 'ticket', ticketId] as const,
   /** `GET /support/threads/{id}/messages` -- one thread's feed (a ticket, or a person's history). */
   supportMessages: (threadId: string) => ['admin', 'support', 'messages', threadId] as const,
-  /** How many open tickets the admin holds. Under the ticket lists: a take or a closing moves it. */
-  myTicketsCount: () => ['admin', 'support', 'tickets', { count: 'mine' }] as const,
+  /** How many tickets some lists hold. Under the ticket lists: a take or a closing moves it. */
+  ticketsCount: (lists: readonly object[]) =>
+    ['admin', 'support', 'tickets', { count: lists }] as const,
   /** What the side panel shows about the person who wrote (api/supportExtras.ts). */
   supportUserContext: (userId: string) => ['admin', 'support', 'context', userId] as const,
   /** How fast the appeals of one window were answered. Under the stats prefix. */

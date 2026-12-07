@@ -138,10 +138,16 @@ const page = computed<number>(() => {
   return Number.isInteger(n) && n >= 1 ? n : 1
 })
 
-/** The query with a scope and a page, the other marks (the filters) kept. */
+const search = usePracticeSearch()
+
+/** The query with a scope and a page; where there are filters, theirs are kept. */
 function queryWith(nextScope: AdminPracticeScope, nextPage: number) {
-  const { page: _page, ...rest } = route.query
-  return { ...rest, scope: nextScope, ...(nextPage > 1 ? { page: String(nextPage) } : {}) }
+  const { page: _page, ...filters } = route.query
+  return {
+    ...(search ? filters : {}),
+    scope: nextScope,
+    ...(nextPage > 1 ? { page: String(nextPage) } : {}),
+  }
 }
 
 function setScope(value: string): void {
@@ -157,7 +163,6 @@ function setPage(next: number): void {
 
 // One entry per scope and page: a switch shows the loader, never the rows of
 // the previous scope.
-const search = usePracticeSearch()
 const listQuery = useQuery(() =>
   search
     ? search.page(scope.value, page.value)

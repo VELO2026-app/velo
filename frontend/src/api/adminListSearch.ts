@@ -9,6 +9,9 @@
 //   users:     ?q= &registered_from=
 //   practices: ?q= &direction= &master_id= &practice_type= &date_from= &date_to=
 //              rows carry `practice_type`
+// BE-254 also asks `q` to match a phone and a @username: master rows would need
+// `phone` and `username`, user rows `username`. The lists carry neither today,
+// so the demo matches names, emails and Telegram ids (and a user's phone).
 // When the backend ships it, the functions here become HTTP requests and the
 // screens stay as they are.
 //
