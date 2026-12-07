@@ -268,7 +268,8 @@ function priceOf(row: Partial<PracticeExtras>): string {
 const { narrow, medium } = useConsoleWidth()
 
 const columns = computed<ConsoleTableColumn[]>(() => {
-  // With two columns more, a searched table gives way already under 1400 px.
+  // With two columns more, a searched table trims its others, and already under
+  // 1400 px gives way further.
   const tight = narrow.value || (search !== null && medium.value)
   return [
     { key: 'when', label: t('console.practices.columns.when'), width: tight ? 150 : 180 },
@@ -279,13 +280,17 @@ const columns = computed<ConsoleTableColumn[]>(() => {
           {
             key: 'master_name',
             label: t('console.practices.columns.master'),
-            width: tight ? 170 : 220,
+            width: tight ? 170 : search ? 200 : 220,
           },
         ]),
     ...(search && !narrow.value
-      ? [{ key: 'format', label: t('console.practices.columns.format'), width: tight ? 116 : 132 }]
+      ? [{ key: 'format', label: t('console.practices.columns.format'), width: tight ? 116 : 152 }]
       : []),
-    { key: 'booked', label: t('console.practices.columns.booked'), width: tight ? 120 : 160 },
+    {
+      key: 'booked',
+      label: t('console.practices.columns.booked'),
+      width: tight ? 120 : search ? 140 : 160,
+    },
     ...(showsPrice.value
       ? [
           {

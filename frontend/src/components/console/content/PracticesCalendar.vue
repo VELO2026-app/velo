@@ -271,7 +271,7 @@ const days = computed(() => {
 /* Seven days side by side; a window too narrow for them scrolls the week. */
 .practices-calendar__week {
   display: grid;
-  grid-template-columns: repeat(7, minmax(128px, 1fr));
+  grid-template-columns: repeat(7, minmax(112px, 1fr));
   gap: var(--space-2);
   overflow-x: auto;
 }

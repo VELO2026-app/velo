@@ -681,7 +681,7 @@
         "offline": "In person"
       },
       "view": {
-        "label": "How to show the practices",
+        "label": "View: list or calendar",
         "list": "List",
         "calendar": "Calendar"
       },
@@ -689,7 +689,7 @@
         "previous": "Previous week",
         "next": "Next week",
         "thisWeek": "This week",
-        "empty": "No practices this week",
+        "empty": "Nothing this week",
         "truncated": "Showing {shown} of {total}: narrow the filters"
       },
       "viewOnly": "View only"
@@ -1513,7 +1513,7 @@
       },
       "master": "Master",
       "anyMaster": "All masters",
-      "format": "Practice type",
+      "format": "Type",
       "anyFormat": "All types",
       "formats": {
         "live": "Group",

@@ -166,7 +166,7 @@ function tabOf(group: string, label: string): HTMLButtonElement | undefined {
     root?.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] [role="tab"]`) ?? [],
   ).find((el) => text(el).startsWith(label))
 }
-const VIEW = 'Как показать практики'
+const VIEW = 'Вид: список или календарь'
 const SCOPES = 'Какие практики показать'
 
 /** The week on screen: the titles of each day, Monday first. */
@@ -269,7 +269,7 @@ describe('a demo build', () => {
     })
 
     it.each([
-      ['a wide window', false, ['0 0 180px', '0 0 220px', '0 0 132px', '0 0 160px']],
+      ['a wide window', false, ['0 0 180px', '0 0 200px', '0 0 152px', '0 0 140px']],
       ['a window under 1400 px', true, ['0 0 150px', '0 0 170px', '0 0 116px', '0 0 120px']],
     ])('sizes the columns for %s', async (_name, medium, expected) => {
       width.medium = medium
@@ -427,8 +427,8 @@ describe('a demo build', () => {
     })
 
     it.each([
-      ['says the week is empty', '', 'На этой неделе практик нет'],
-      ['counts no date of the table as a filter', '&from=2027-01-01', 'На этой неделе практик нет'],
+      ['says the week is empty', '', 'На этой неделе ничего нет'],
+      ['counts no date of the table as a filter', '&from=2027-01-01', 'На этой неделе ничего нет'],
       ['says nothing matched under a filter', '&q=nobody', 'ничего не найдено'],
     ])('%s', async (_name, filter, expected) => {
       await mount(`/admin/practices?view=calendar&week=2027-03-01${filter}`)
