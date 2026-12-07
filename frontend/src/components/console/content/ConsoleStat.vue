@@ -2,7 +2,7 @@
   VELO Frontend -- ConsoleStat (FE-262)
 
   One figure of a console screen: a small caption over a big number. The
-  tone colours the number (a good count, a bad one).
+  tone colours the number (a good count, one to watch, a bad one).
 -->
 
 <template>
@@ -20,7 +20,7 @@ withDefaults(
     /** The number (or a text such as the infinity sign). */
     value: string | number
     /** Colour of the number. */
-    tone?: 'neutral' | 'good' | 'bad'
+    tone?: 'neutral' | 'good' | 'warn' | 'bad'
   }>(),
   { tone: 'neutral' },
 )
@@ -56,6 +56,10 @@ withDefaults(
 
 .console-stat__value--good {
   color: var(--velo-teal-600);
+}
+
+.console-stat__value--warn {
+  color: var(--velo-warning-text);
 }
 
 .console-stat__value--bad {
