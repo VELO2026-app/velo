@@ -1,14 +1,15 @@
 <!--
-  VELO Frontend -- ConsoleSettingsView (FE-270)
+  VELO Frontend -- ConsoleSettingsView (FE-270, FE-368)
 
-  The Settings module of the web console: the role matrix, the admin team and
-  the action journal. Their data exists in a demo build only (api/adminAccess.ts),
-  so a normal build opens the placeholder instead (views/console/consoleScreens.ts)
-  and the title here is marked "demo data". A viewer whose role may only view
-  the module sees the same screens without the controls.
+  The Settings module of the web console: the role matrix, the admin team, the
+  instance and the action journal. The roles, the team and the journal exist in
+  a demo build only (api/adminAccess.ts), so a normal build opens the
+  placeholder instead (views/console/consoleScreens.ts) and the title here is
+  marked "demo data" -- except on the instance tab, whose values are this
+  instance's own. A viewer whose role may only view the module sees the same
+  screens without the controls.
 
-  The tab rides the URL (`?tab=roles|team|journal`, roles by default). The
-  design's "instance" tab has no data to save yet, so it is not here.
+  The tab rides the URL (`?tab=roles|team|instance|journal`, roles by default).
 -->
 
 <template>
@@ -17,7 +18,7 @@
     :crumbs="t('console.groups.system')"
     testid="console-settings"
   >
-    <template #title-extra>
+    <template v-if="tab !== 'instance'" #title-extra>
       <ConsoleBadge tone="warning" data-testid="settings-demo-badge">{{
         t('console.settings.demo.badge')
       }}</ConsoleBadge>
@@ -35,6 +36,7 @@
 
     <RolesPanel v-if="tab === 'roles'" :can-manage="canManage" />
     <TeamPanel v-else-if="tab === 'team'" :can-manage="canManage" />
+    <InstancePanel v-else-if="tab === 'instance'" />
     <JournalPanel v-else />
   </ConsolePage>
 </template>
@@ -48,6 +50,7 @@ import type { SegmentOption } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import { countedLabel } from '@/components/console/finance/financeFormat'
+import InstancePanel from '@/components/console/settings/InstancePanel.vue'
 import JournalPanel from '@/components/console/settings/JournalPanel.vue'
 import RolesPanel from '@/components/console/settings/RolesPanel.vue'
 import TeamPanel from '@/components/console/settings/TeamPanel.vue'
@@ -55,9 +58,9 @@ import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { adminTeamQuery } from '@/composables/queries/admin'
 
-type SettingsTab = 'roles' | 'team' | 'journal'
+type SettingsTab = 'roles' | 'team' | 'instance' | 'journal'
 
-const TABS: readonly [SettingsTab, ...SettingsTab[]] = ['roles', 'team', 'journal']
+const TABS: readonly [SettingsTab, ...SettingsTab[]] = ['roles', 'team', 'instance', 'journal']
 
 // A new tab drops what belonged to the journal.
 const { value: tab, set: setTab } = useUrlChoice('tab', TABS, [
@@ -68,8 +71,8 @@ const { value: tab, set: setTab } = useUrlChoice('tab', TABS, [
   'page',
 ])
 
-const { access } = useConsoleAccess()
-const canManage = computed(() => access.value?.settings === 'manage')
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('settings'))
 
 const team = useQuery(adminTeamQuery)
 const tabOptions = computed<SegmentOption[]>(() =>

@@ -20,6 +20,8 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleCompaniesView from '@/views/console/people/ConsoleCompaniesView.vue'
 import { ApiResponseError } from '@/api/client'
 import * as companiesApi from '@/api/adminCompanies'
+import * as accessApi from '@/api/adminAccess'
+import { CONSOLE_MODULES, type ModuleAccess } from '@/utils/console/modules'
 import type { ConsoleSchoolDetail, ConsoleSchoolRow } from '@/api/adminCompanies'
 
 vi.mock('@/api/adminCompanies')
@@ -200,6 +202,7 @@ afterEach(() => {
   app = null
   host = null
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('ConsoleCompaniesView', () => {
@@ -219,6 +222,23 @@ describe('ConsoleCompaniesView', () => {
     await mount()
 
     expect(head()).toEqual(['Название', 'Куратор', 'Мастеров', 'Участников', 'Статус'])
+  })
+
+  it('has no price column for a role without Finance', async () => {
+    // Roles exist in a demo build only (FE-368).
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    const access = Object.fromEntries(
+      CONSOLE_MODULES.map((m) => [m.key, m.key === 'finance' ? 'none' : 'manage']),
+    ) as ModuleAccess
+    const mine = vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
+      role: { id: 'r1', name: 'Role one', is_owner: false },
+      access,
+    })
+
+    await mount()
+
+    expect(head()).toEqual(['Название', 'Куратор', 'Мастеров', 'Участников', 'Статус'])
+    mine.mockRestore()
   })
 
   it.each([

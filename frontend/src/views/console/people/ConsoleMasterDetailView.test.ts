@@ -22,6 +22,8 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMasterDetailView from '@/views/console/people/ConsoleMasterDetailView.vue'
 import * as adminApi from '@/api/admin'
+import * as accessApi from '@/api/adminAccess'
+import { CONSOLE_MODULES, type AccessLevel, type ModuleAccess } from '@/utils/console/modules'
 import * as taxonomyApi from '@/api/taxonomy'
 import * as pricesApi from '@/api/financePrices'
 import { ApiResponseError } from '@/api/client'
@@ -184,6 +186,7 @@ afterEach(async () => {
   app = null
   root = null
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   await setLocale('ru')
 })
 
@@ -805,6 +808,50 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
   it('is not shown, nor asked for, to an admin who may not see money', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
     serve({ ...master({ master_status: 'verified' }), finance_visible: false } as AdminMasterDetail)
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  /** The viewer's role: everything managed, Finance at the given level (FE-368). */
+  function viewer(finance: AccessLevel): void {
+    const access = Object.fromEntries(
+      CONSOLE_MODULES.map((m) => [m.key, m.key === 'finance' ? finance : 'manage']),
+    ) as ModuleAccess
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
+      role: { id: 'r1', name: 'Role one', is_owner: false },
+      access,
+    })
+  }
+
+  it('is not shown, nor asked for, to a role without Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    viewer('none')
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  it('is shown to a role that may only view Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    viewer('view')
+    serve(master({ master_status: 'verified' }))
+    await mount()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+  })
+
+  it('is not shown while the role is not known', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(() =>
+      Promise.reject(new Error('down')),
+    )
+    serve(master({ master_status: 'verified' }))
     await mount()
     await vi.dynamicImportSettled()
 

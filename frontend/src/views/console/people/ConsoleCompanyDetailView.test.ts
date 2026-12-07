@@ -22,6 +22,8 @@ import { ApiResponseError } from '@/api/client'
 import * as companiesApi from '@/api/adminCompanies'
 import type { CompanyEmployee, ConsoleSchoolDetail } from '@/api/adminCompanies'
 import * as pricesApi from '@/api/financePrices'
+import * as accessApi from '@/api/adminAccess'
+import { CONSOLE_MODULES, type AccessLevel, type ModuleAccess } from '@/utils/console/modules'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('@/api/adminCompanies')
@@ -228,6 +230,7 @@ afterEach(() => {
   host = null
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('ConsoleCompanyDetailView', () => {
@@ -278,6 +281,26 @@ describe('ConsoleCompanyDetailView', () => {
     expect(section('company-money')).toBeNull()
     expect(pricesApi.getCompanyPrice).not.toHaveBeenCalled()
     expect(companiesApi.getCompanyInvoiceHistory).not.toHaveBeenCalled()
+  })
+
+  it.each<[AccessLevel, boolean]>([
+    ['none', false],
+    ['view', true],
+  ])('a role with Finance at "%s" sees the money: %s', async (finance, seen) => {
+    // Roles exist in a demo build only (FE-368).
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    const access = Object.fromEntries(
+      CONSOLE_MODULES.map((m) => [m.key, m.key === 'finance' ? finance : 'manage']),
+    ) as ModuleAccess
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
+      role: { id: 'r1', name: 'Role one', is_owner: false },
+      access,
+    })
+
+    await mount()
+
+    expect(section('company-money') !== null).toBe(seen)
+    expect(vi.mocked(pricesApi.getCompanyPrice).mock.calls.length > 0).toBe(seen)
   })
 
   it('a missing card is a dead end, not a failure to retry', async () => {

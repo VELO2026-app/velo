@@ -1,12 +1,14 @@
 <!--
-  VELO Frontend -- RolesPanel (FE-270)
+  VELO Frontend -- RolesPanel (FE-270, FE-368)
 
   The "roles and rights" tab of the settings: the matrix of module x role
   levels, the "new role" button and -- demo only -- "look at the console as"
   a role. The rows are the modules this instance has (the menu's own filter),
   one row per unit of access (BE-252). The owner's column never changes; the
-  other cells change at once and say so in the journal. With more roles than
-  the card holds, the matrix scrolls sideways under its module column.
+  other cells change at once and say so in the journal, and the role's name in
+  the head opens its form (rename, delete). A role somebody holds is not
+  deleted, so the form is told how many hold it. With more roles than the
+  card holds, the matrix scrolls sideways under its module column.
 -->
 
 <template>
@@ -39,13 +41,31 @@
       :error-title="t('console.settings.roles.loadFailed')"
       @retry="query.refetch()"
     >
-      <div class="roles__scroll">
+      <!-- Without the controls nothing inside takes focus: the box itself does,
+           so the keyboard can still scroll to the last role. -->
+      <div
+        class="roles__scroll"
+        :role="canManage ? undefined : 'group'"
+        :aria-label="canManage ? undefined : t('console.settings.roles.matrix')"
+        :tabindex="canManage ? undefined : 0"
+      >
         <ConsoleTable
           class="roles__matrix"
           :columns="columns"
           :rows="rows"
           :label="t('console.settings.roles.matrix')"
         >
+          <template v-for="column in editableColumns" :key="column.role.id" #[column.head]>
+            <button
+              type="button"
+              class="roles__role"
+              :aria-label="t('console.settings.roles.edit', { role: column.role.name })"
+              @click="editing = column.role"
+            >
+              <span class="roles__role-name">{{ column.role.name }}</span>
+              <IconPen :size="14" aria-hidden="true" />
+            </button>
+          </template>
           <template #cell-module="{ row }">{{ row.label }}</template>
           <template v-for="column in roleColumns" :key="column.role.id" #[column.slot]="{ row }">
             <AccessCell
@@ -67,6 +87,13 @@
       :taken="roles.map((role) => role.name)"
       @close="creating = false"
     />
+    <RoleEditModal
+      :open="editing !== null"
+      :role="editing"
+      :taken="roles.filter((role) => role.id !== editing?.id).map((role) => role.name)"
+      :holders="holders"
+      @close="editing = null"
+    />
   </div>
 </template>
 
@@ -80,11 +107,14 @@ import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/Cons
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import AccessCell from '@/components/console/settings/AccessCell.vue'
 import RoleCreateModal from '@/components/console/settings/RoleCreateModal.vue'
+import RoleEditModal from '@/components/console/settings/RoleEditModal.vue'
+import { IconPen } from '@/components/icons'
 import { useRolePreview } from '@/components/console/settings/useRolePreview'
 import { setAdminRoleAccess, type AccessLevel, type AdminRole } from '@/api/adminAccess'
 import {
   adminMyAccessQuery,
   adminRolesQuery,
+  adminTeamQuery,
   loadMyAdminAccess,
   onFailedRequest,
   useAdminMutation,
@@ -100,7 +130,7 @@ import {
   type ConsoleModuleKey,
 } from '@/utils/console/modules'
 
-defineProps<{
+const props = defineProps<{
   /** The viewer may change roles (settings: manage). */
   canManage: boolean
 }>()
@@ -134,6 +164,12 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 ])
 // A dynamic slot name leaves the row untyped; this names what its id is.
 const roleColumns = computed(() => roles.value.map((role) => ({ role, slot: `cell-${role.id}` })))
+/** The heads that open a role's form: any but the owner's, for a role that may manage. */
+const editableColumns = computed(() =>
+  props.canManage
+    ? roles.value.filter((r) => !r.is_owner).map((role) => ({ role, head: `head-${role.id}` }))
+    : [],
+)
 /** The cell whose change is in flight, `<role>:<module>`, and the level chosen. */
 const saving = ref<{ cell: string; level: AccessLevel } | null>(null)
 // While it is in flight the cell shows the choice, not the level it replaces.
@@ -161,6 +197,19 @@ async function setLevel(
 }
 
 const creating = ref(false)
+
+// -- Rename or delete a role ---------------------------------------------------
+
+/** The role whose form is open: as it was when opened. */
+const editing = ref<AdminRole | null>(null)
+const team = useQuery(adminTeamQuery)
+/** How many hold that role; null while the team is not known. */
+const holders = computed(() => {
+  const members = team.data.value
+  return members === undefined
+    ? null
+    : members.filter((m) => m.role_id === editing.value?.id).length
+})
 
 // -- Look at the console as a role (demo) -------------------------------------
 
@@ -218,8 +267,43 @@ async function onViewAs(roleId: string): Promise<void> {
   overflow-x: auto;
 }
 
+.roles__scroll:focus-visible {
+  outline: 2px solid var(--velo-primary);
+  outline-offset: -2px;
+}
+
 .roles__matrix {
   min-width: max-content;
+}
+
+/* A role's name in the head: a button that looks like the head's own words. */
+.roles__role {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--velo-size-32);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.roles__role-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.roles__role svg {
+  flex: none;
+}
+
+.roles__role:focus-visible {
+  outline: 2px solid var(--velo-primary);
+  outline-offset: 2px;
 }
 
 /* The module column stays while the roles scroll under it. */

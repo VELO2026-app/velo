@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- ConsoleSettingsView screen tests (FE-270)
+// VELO Frontend -- ConsoleSettingsView screen tests (FE-270, FE-368)
 // =============================================================================
 //
 // The screen over the real demo layer (a demo build: __FINANCE_DEMO__ true),
@@ -9,6 +9,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { SKIN_BRAND } from 'virtual:skin-brand'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -18,6 +19,7 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleSettingsView from '@/views/console/ConsoleSettingsView.vue'
 import * as accessApi from '@/api/adminAccess'
 import { __resetAdminDemoForTest } from '@/components/console/settings/adminAccessDemo'
+import { applyInstanceConfig, OPTION_NAMES } from '@/platform/instance'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), success: vi.fn() }))
@@ -99,6 +101,7 @@ describe('ConsoleSettingsView', () => {
     app?.unmount()
     app = null
     document.body.innerHTML = ''
+    applyInstanceConfig(null)
     vi.restoreAllMocks()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -206,10 +209,15 @@ describe('ConsoleSettingsView', () => {
     await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0))
     expect(button('Новая роль')).toBeUndefined()
     expect(select(cell('Администратор', 'Мастера'))).toBeNull()
+    expect(host?.querySelector('button[aria-label$="изменить роль"]')).toBeNull()
+    // Nothing inside the matrix takes focus, so the scrolling box does.
+    expect(host?.querySelector('.roles__scroll')?.getAttribute('tabindex')).toBe('0')
 
     tab('Команда').click()
     await vi.waitFor(() => expect(rows()).toHaveLength(5))
     expect(select('Роль участника Marko Dubenko')).toBeNull()
+    expect(button('Добавить участника')).toBeUndefined()
+    expect(button('Убрать', host ?? undefined)).toBeUndefined()
   })
 
   it('keeps the journal filters in the URL; each of them goes back to page 1', async () => {
@@ -452,5 +460,357 @@ describe('ConsoleSettingsView', () => {
     tab('Команда').click()
 
     await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ tab: 'team' }))
+  })
+
+  // -- The instance tab (FE-368) ----------------------------------------------
+
+  const facts = (): Record<string, string> =>
+    Object.fromEntries(
+      Array.from(host?.querySelectorAll('[data-testid="instance-general"] dl > div') ?? []).map(
+        (row) => [text(row.querySelector('dt')), text(row.querySelector('dd'))],
+      ),
+    )
+  const optionRows = (): string[] =>
+    Array.from(host?.querySelectorAll('[data-testid="instance-options"] li') ?? []).map(text)
+
+  it('shows what the instance was rolled out with, to read only and not as demo data', async () => {
+    applyInstanceConfig({
+      telegramBotUrl: 'https://t.me/some_bot',
+      defaultLocale: 'uk',
+      locales: 'uk,en',
+      options: { payments: 'true', schools: 'false' },
+    })
+
+    await mount()
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0))
+    expect(host?.querySelector('[data-testid="settings-demo-badge"]')).not.toBeNull()
+    tab('Инстанс').click()
+    await vi.waitFor(() => expect(facts()['Бот Telegram']).toBe('@some_bot'))
+
+    expect(facts()).toMatchObject({
+      // The neutral core build: its own word, and no support address.
+      Название: SKIN_BRAND,
+      'Почта поддержки': '—',
+      'Язык по умолчанию': 'Українська',
+      Языки: 'Українська, English',
+      'Часовой пояс': '—',
+      Валюта: '—',
+    })
+    expect(optionRows()).toHaveLength(OPTION_NAMES.length)
+    expect(optionRows()[0]).toMatch(/^Платежи.*Включена$/)
+    expect(optionRows()[1]).toMatch(/^Школы.*Выключена$/)
+    expect(host?.querySelector('[data-testid="settings-demo-badge"]')).toBeNull()
+    const panel = host?.querySelector('[data-testid="instance-options"]')?.parentElement
+    expect(panel?.querySelector('button, input, select')).toBeNull()
+  })
+
+  it('writes a bot address that is no plain Telegram link as it is', async () => {
+    applyInstanceConfig({ telegramBotUrl: 'https://t.me/some_bot/app' })
+
+    await mount('/admin/settings?tab=instance')
+
+    await vi.waitFor(() => expect(facts()['Бот Telegram']).toBe('https://t.me/some_bot/app'))
+  })
+
+  // -- Rename and delete a role (FE-368) --------------------------------------
+
+  const editButton = (role: string): HTMLButtonElement | null =>
+    host?.querySelector<HTMLButtonElement>(`button[aria-label="${role}: изменить роль"]`) ?? null
+  /** The dialog that carries these words (the modals live on the body). */
+  const dialog = (words: string): HTMLElement | undefined =>
+    Array.from(document.body.querySelectorAll<HTMLElement>('[role="dialog"]')).find((el) =>
+      text(el).includes(words),
+    )
+  /** Type, then submit once the typing has been taken in, as a person does. */
+  async function enter(value: string): Promise<void> {
+    typeName(value)
+    await nextTick()
+    submitForm()
+  }
+  async function openRole(role: string): Promise<void> {
+    await vi.waitFor(() => expect(editButton(role)).not.toBeNull())
+    editButton(role)?.click()
+    await vi.waitFor(() => expect(nameField()?.value).toBe(role))
+  }
+
+  it('renames a role from its column head; an empty or a taken name is said at the field', async () => {
+    const rename = vi.spyOn(accessApi, 'renameAdminRole')
+    await mount()
+    await vi.waitFor(() => expect(headers()).toContain('Модератор'))
+    expect(editButton('Владелец')).toBeNull()
+    await openRole('Модератор')
+
+    await enter(' ')
+    await vi.waitFor(() => expect(text(document.body)).toContain('Введите название'))
+    typeName('Ц')
+    // The kit keeps the words of a closing error row in the DOM: ask the field.
+    await vi.waitFor(() => expect(nameField()?.getAttribute('aria-invalid')).toBeNull())
+    await enter('поддержка')
+    await vi.waitFor(() => expect(text(document.body)).toContain('Роль с таким названием уже есть'))
+    expect(rename).not.toHaveBeenCalled()
+
+    await enter('Цензор')
+    await vi.waitFor(() => expect(headers()).toContain('Цензор'))
+    expect(headers()).not.toContain('Модератор')
+    expect(toast.success).toHaveBeenCalledWith('Роль переименована')
+    await vi.waitFor(() => expect(nameField()).toBeNull())
+  })
+
+  it('closes an unchanged role without a request; a changed one asks before it goes', async () => {
+    const rename = vi.spyOn(accessApi, 'renameAdminRole')
+    await mount()
+    await openRole('Модератор')
+
+    submitForm()
+    await vi.waitFor(() => expect(nameField()).toBeNull())
+    expect(rename).not.toHaveBeenCalled()
+
+    await openRole('Модератор')
+    typeName('Цензор')
+    button('Отмена')?.click()
+    await vi.waitFor(() => expect(button('Сбросить')).toBeDefined())
+    expect(nameField()).not.toBeNull()
+    button('Сбросить')?.click()
+    await vi.waitFor(() => expect(nameField()).toBeNull())
+    expect(headers()).toContain('Модератор')
+  })
+
+  it('deletes a role nobody holds after asking; a held one waits for its members', async () => {
+    const role = await accessApi.createAdminRole('Аудитор')
+    await mount()
+    await openRole('Модератор')
+    await vi.waitFor(() => expect(text(document.body)).toContain('Участников с этой ролью: 1'))
+    expect(button('Удалить роль')?.disabled).toBe(true)
+    button('Отмена')?.click()
+    await vi.waitFor(() => expect(nameField()).toBeNull())
+
+    await openRole(role.name)
+    await vi.waitFor(() => expect(button('Удалить роль')?.disabled).toBe(false))
+    expect(text(document.body)).not.toContain('Участников с этой ролью')
+    button('Удалить роль')?.click()
+    await vi.waitFor(() => expect(dialog('Удалить роль «Аудитор»?')).toBeDefined())
+    expect(headers()).toContain('Аудитор')
+    button('Удалить роль', dialog('Удалить роль «Аудитор»?'))?.click()
+
+    await vi.waitFor(() => expect(headers()).not.toContain('Аудитор'))
+    expect(toast.success).toHaveBeenCalledWith('Роль удалена')
+    await vi.waitFor(() => expect(nameField()).toBeNull())
+
+    // The next form opens without the question of the last one.
+    await openRole('Модератор')
+    await settled()
+    expect(dialog('Удалить роль «')).toBeUndefined()
+  })
+
+  it('holds the delete back while it is not known who has the role', async () => {
+    await accessApi.createAdminRole('Аудитор')
+    vi.spyOn(accessApi, 'getAdminTeam').mockImplementation(() => Promise.reject(new Error('boom')))
+    await mount()
+
+    await openRole('Аудитор')
+    await settled()
+
+    expect(button('Удалить роль')?.disabled).toBe(true)
+  })
+
+  it('keeps the role form while a rename runs, and after a refusal', async () => {
+    // A role nobody holds, so its delete is held back by the request alone.
+    await accessApi.createAdminRole('Аудитор')
+    const answer = held()
+    const rename = vi.spyOn(accessApi, 'renameAdminRole').mockImplementation(async () => {
+      await answer.promise
+      throw new Error('unreachable')
+    })
+    await mount()
+    await openRole('Аудитор')
+    await vi.waitFor(() => expect(button('Удалить роль')?.disabled).toBe(false))
+
+    typeName('Цензор')
+    submitForm()
+    submitForm()
+    button('Отмена')?.click()
+    await settled()
+    expect(rename).toHaveBeenCalledTimes(1)
+    expect(nameField()?.value).toBe('Цензор')
+    expect(button('Удалить роль')?.disabled).toBe(true)
+
+    answer.fail()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(nameField()?.value).toBe('Цензор')
+  })
+
+  it('sends one delete, keeps the form while it runs and says a refusal', async () => {
+    await accessApi.createAdminRole('Аудитор')
+    const answer = held()
+    const drop = vi.spyOn(accessApi, 'deleteAdminRole').mockImplementation(async () => {
+      await answer.promise
+    })
+    await mount()
+    await openRole('Аудитор')
+    await vi.waitFor(() => expect(button('Удалить роль')?.disabled).toBe(false))
+    button('Удалить роль')?.click()
+    await vi.waitFor(() => expect(dialog('Удалить роль «Аудитор»?')).toBeDefined())
+    const confirm = button('Удалить роль', dialog('Удалить роль «Аудитор»?'))
+
+    confirm?.click()
+    confirm?.click()
+    button('Отмена')?.click()
+    await settled()
+    expect(drop).toHaveBeenCalledTimes(1)
+    expect(nameField()).not.toBeNull()
+
+    answer.fail()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(dialog('Удалить роль «Аудитор»?')).toBeUndefined())
+    expect(nameField()).not.toBeNull()
+  })
+
+  // -- Add and remove a member (FE-368) ---------------------------------------
+
+  const pickers = (): HTMLSelectElement[] =>
+    Array.from(document.body.querySelectorAll<HTMLSelectElement>('form select'))
+  function pick(index: number, value: string): void {
+    const el = pickers()[index]
+    if (!el) throw new Error(`no select ${index}`)
+    el.value = value
+    el.dispatchEvent(new Event('change'))
+  }
+  async function openAdd(): Promise<void> {
+    await vi.waitFor(() => expect(button('Добавить участника')).toBeDefined())
+    button('Добавить участника')?.click()
+    await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Bohdan Melnyk'))
+  }
+
+  it('adds a person to the team in a role; both are asked for', async () => {
+    const add = vi.spyOn(accessApi, 'addAdminMember')
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(rows()).toHaveLength(5))
+    await openAdd()
+    expect(pickers()[0]?.textContent).not.toContain('Marko Dubenko')
+    expect(pickers()[1]?.textContent).not.toContain('Владелец')
+
+    const invalid = (): boolean[] =>
+      pickers().map((el) => el.getAttribute('aria-invalid') === 'true')
+    submitForm()
+    await vi.waitFor(() => expect(invalid()).toEqual([true, true]))
+    expect(add).not.toHaveBeenCalled()
+    button('Отмена')?.click()
+    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
+    await openAdd()
+    expect(invalid()).toEqual([false, false])
+
+    submitForm()
+    await vi.waitFor(() => expect(invalid()).toEqual([true, true]))
+    pick(0, 'demo-admin-new-1')
+    await vi.waitFor(() => expect(invalid()).toEqual([false, true]))
+    submitForm()
+    await settled()
+    expect(add).not.toHaveBeenCalled()
+    pick(1, 'demo-role-support')
+    await vi.waitFor(() => expect(invalid()).toEqual([false, false]))
+    submitForm()
+
+    await vi.waitFor(() => expect(rows()).toHaveLength(6))
+    expect(rows()[5]).toContain('Bohdan Melnyk')
+    expect(need('Роль участника Bohdan Melnyk').value).toBe('demo-role-support')
+    expect(text(tab('Команда'))).toBe('Команда · 6')
+    expect(toast.success).toHaveBeenCalledWith('Участник добавлен')
+    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
+
+    // The next opening starts clean and offers the person no more.
+    button('Добавить участника')?.click()
+    await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Iryna Savchuk'))
+    await vi.waitFor(() => expect(pickers()[0]?.textContent).not.toContain('Bohdan Melnyk'))
+    expect(pickers().map((el) => el.value)).toEqual(['', ''])
+  })
+
+  it('asks before a filled member form goes, and keeps it over a refusal', async () => {
+    const answer = held()
+    const add = vi.spyOn(accessApi, 'addAdminMember').mockImplementation(async () => {
+      await answer.promise
+      throw new Error('unreachable')
+    })
+    await mount('/admin/settings?tab=team')
+    await openAdd()
+    pick(0, 'demo-admin-new-1')
+    button('Отмена')?.click()
+    await vi.waitFor(() => expect(button('Сбросить')).toBeDefined())
+    button('Сбросить')?.click()
+    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
+
+    await openAdd()
+    pick(0, 'demo-admin-new-1')
+    pick(1, 'demo-role-support')
+    submitForm()
+    submitForm()
+    button('Отмена')?.click()
+    await settled()
+    expect(add).toHaveBeenCalledTimes(1)
+    expect(pickers()[0]?.value).toBe('demo-admin-new-1')
+
+    answer.fail()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(pickers()[0]?.value).toBe('demo-admin-new-1')
+  })
+
+  it('says when the people to add did not load, and when there is nobody left', async () => {
+    const candidates = vi
+      .spyOn(accessApi, 'getAdminCandidates')
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue([])
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(button('Добавить участника')).toBeDefined())
+    expect(candidates).not.toHaveBeenCalled()
+
+    button('Добавить участника')?.click()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(text(document.body)).not.toContain('Добавить некого')
+    button('Отмена')?.click()
+    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
+
+    button('Добавить участника')?.click()
+    await vi.waitFor(() => expect(text(document.body)).toContain('Добавить некого'))
+  })
+
+  it('removes a member after asking; the owner has no such button', async () => {
+    const remove = vi.spyOn(accessApi, 'removeAdminMember')
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(rows()).toHaveLength(5))
+    const removeButton = (name: string): HTMLButtonElement | null =>
+      host?.querySelector<HTMLButtonElement>(`button[aria-label="Убрать: ${name}"]`) ?? null
+    await vi.waitFor(() => expect(removeButton('Marko Dubenko')).not.toBeNull())
+    expect(removeButton('Alina Vyshnia')).toBeNull()
+
+    removeButton('Marko Dubenko')?.click()
+    await vi.waitFor(() => expect(dialog('Убрать Marko Dubenko из команды?')).toBeDefined())
+    expect(remove).not.toHaveBeenCalled()
+    button('Убрать', dialog('Убрать Marko Dubenko из команды?'))?.click()
+
+    await vi.waitFor(() => expect(rows()).toHaveLength(4))
+    expect(text(host)).not.toContain('Marko Dubenko')
+    expect(toast.success).toHaveBeenCalledWith('Участник убран')
+    await vi.waitFor(() => expect(dialog('из команды?')).toBeUndefined())
+  })
+
+  it('sends one removal and keeps the question after a refusal', async () => {
+    const answer = held()
+    const remove = vi.spyOn(accessApi, 'removeAdminMember').mockImplementation(async () => {
+      await answer.promise
+    })
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(button('Убрать', host ?? undefined)).toBeDefined())
+    button('Убрать', host ?? undefined)?.click()
+    await vi.waitFor(() => expect(dialog('из команды?')).toBeDefined())
+    const confirm = button('Убрать', dialog('из команды?'))
+
+    confirm?.click()
+    confirm?.click()
+    await settled()
+    expect(remove).toHaveBeenCalledTimes(1)
+
+    answer.fail()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(dialog('из команды?')).toBeDefined()
+    expect(toast.success).not.toHaveBeenCalled()
   })
 })
