@@ -6,10 +6,11 @@
 // docs/ci/deploy-machine-ruleset-gate.json names the required statuses by
 // their exact job names. A required status that a PR never reports waits in
 // "Expected" forever, and that PR cannot merge. That happens when the job is
-// renamed, gets a matrix (its name then carries the cell), moves into a
-// reusable workflow (a skipped call reports under the caller's name), or its
-// workflow gets a `paths` filter or a branch list without deploy-machine (a
-// backend-only PR then never starts it). This test fails on each of those.
+// renamed, gets a matrix (its name then carries the cell), becomes a call of a
+// reusable workflow (`uses:` -- it reports as "caller / job" when it runs and
+// as "caller" when skipped), or its workflow gets a `paths` filter or a branch
+// list without deploy-machine (a backend-only PR then never starts it). This
+// test fails on each of those.
 //
 // A job skipped by its own `if:` is fine: GitHub reports it as "skipped"
 // under the same static name, and "skipped" satisfies a required status.
@@ -72,6 +73,7 @@ function workflows() {
           key,
           name: name?.replace(/^(["'])(.*)\1$/, '$2'),
           matrix: body.some((l) => /^ {4}strategy:/.test(l)),
+          call: body.some((l) => /^ {4}uses:/.test(l)),
         }
       })
       return { file, on: children(block(lines, 'on') ?? []), jobs }
@@ -96,9 +98,10 @@ for (const { context } of required) {
       w.jobs.filter((j) => j.name === context).map((j) => ({ ...j, w })),
     )
     assert.equal(hits.length, 1, `expected one job named "${context}", found ${hits.length}`)
-    const [{ key, matrix, w }] = hits
+    const [{ key, matrix, call, w }] = hits
     const where = `${w.file} job ${key}`
     assert.ok(!matrix, `${where}: a matrix job reports under its cell, not "${context}"`)
+    assert.ok(!call, `${where}: a \`uses:\` job reports as "caller / job", not "${context}"`)
 
     const pr = w.on.get('pull_request')
     assert.ok(pr, `${where}: the workflow does not run on pull_request`)
@@ -108,9 +111,11 @@ for (const { context } of required) {
     }
     const branches = pr.find((l) => /^ {4}branches:/.test(l))
     if (branches) {
-      assert.match(
-        branches,
-        /^ {4}branches:\s*\[[^\]]*\bdeploy-machine\b[^\]]*\]\s*$/,
+      // Whole entries, not a substring: `deploy-machine-v2` is another branch.
+      const list = /^ {4}branches:\s*\[([^\]]*)\]\s*$/.exec(branches)?.[1] ?? ''
+      const names = list.split(',').map((b) => b.trim().replace(/^(["'])(.*)\1$/, '$2'))
+      assert.ok(
+        names.includes('deploy-machine'),
         `${where}: pull_request branches miss deploy-machine (inline list expected)`,
       )
     }
