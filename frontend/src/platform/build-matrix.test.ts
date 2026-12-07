@@ -50,6 +50,7 @@ interface Facts {
   tokensMissing?: string[]
   leaked?: string[]
   layout?: string[]
+  demo?: boolean
 }
 
 const {
@@ -277,6 +278,11 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     expect(fails).toHaveLength(1)
     expect(fails[0]).toContain('golden/school')
     expect(fails[0]).toContain('leaked')
+  })
+
+  it('a cell carrying the finance demo fails, named (FE-353)', () => {
+    const fails = withFact('golden/full', { demo: true })
+    expect(fails).toEqual(['golden/full: the finance demo figures are in a normal build'])
   })
 
   it('core carrying an ai chunk fails, named (c)', () => {

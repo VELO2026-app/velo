@@ -716,6 +716,7 @@
     "finance": {
       "tabs": {
         "label": "Finance sections",
+        "report": "Month report",
         "withdrawals": "Payouts",
         "promos": "Promo codes"
       },
@@ -830,6 +831,60 @@
             "maxUses": "Enter a whole number from 1, or leave it empty",
             "until": "The date cannot be in the past"
           }
+        }
+      },
+      "demo": {
+        "badge": "Demo data",
+        "directions": {
+          "consultation": "Consultations",
+          "group": "Group practices",
+          "webinar": "Webinars",
+          "training": "Trainings"
+        }
+      },
+      "report": {
+        "export": "Export to Excel",
+        "exportHint": "Excel export is not available yet",
+        "revenue": "Revenue",
+        "costs": "Master fees",
+        "margin": "Margin",
+        "sessions": "Billable sessions",
+        "ofRevenue": "{percent}% of revenue",
+        "lateOfThem": "including {n} late cancellation or no-show | including {n} late cancellations and no-shows",
+        "total": "Total revenue",
+        "empty": "No billable sessions this month",
+        "info": "Revenue is counted from sessions and prices. B2B and B2C are separate lines.",
+        "segments": {
+          "b2b": "Companies (B2B)",
+          "b2c": "Private clients (B2C)"
+        },
+        "table": {
+          "title": "Revenue by direction",
+          "note": "counted from sessions and prices",
+          "line": "Item",
+          "sessions": "Sessions",
+          "share": "Share"
+        },
+        "chart": {
+          "title": "By month",
+          "label": "Revenue and margin by month",
+          "revenue": "Revenue",
+          "margin": "Margin",
+          "column": "{month}: revenue {revenue}, margin {margin}"
+        },
+        "versus": {
+          "m1": "vs January",
+          "m2": "vs February",
+          "m3": "vs March",
+          "m4": "vs April",
+          "m5": "vs May",
+          "m6": "vs June",
+          "m7": "vs July",
+          "m8": "vs August",
+          "m9": "vs September",
+          "m10": "vs October",
+          "m11": "vs November",
+          "m12": "vs December"
         }
       }
     }

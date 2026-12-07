@@ -16,26 +16,13 @@
       :aria-label="t('console.period.label')"
       @update:model-value="select"
     />
-    <div class="period-bar__stepper">
-      <button
-        type="button"
-        class="period-bar__step period-bar__step--prev"
-        :aria-label="t('console.period.prev')"
-        @click="emit('change', { period, offset: offset - 1 })"
-      >
-        <IconArrowRight :size="20" />
-      </button>
-      <span class="period-bar__range" data-testid="period-range">{{ range }}</span>
-      <button
-        type="button"
-        class="period-bar__step"
-        :aria-label="t('console.period.next')"
-        :disabled="offset >= 0"
-        @click="emit('change', { period, offset: offset + 1 })"
-      >
-        <IconArrowRight :size="20" />
-      </button>
-    </div>
+    <ConsoleStepper
+      :label="range"
+      :prev-label="t('console.period.prev')"
+      :next-label="t('console.period.next')"
+      :at-end="offset >= 0"
+      @step="(by) => emit('change', { period, offset: offset + by })"
+    />
   </div>
 </template>
 
@@ -44,7 +31,7 @@ import { t } from '@/locales'
 import { computed } from 'vue'
 import { VSegment } from '@/components/ui'
 import type { SegmentOption } from '@/components/ui'
-import { IconArrowRight } from '@/components/icons'
+import ConsoleStepper from '@/components/console/ConsoleStepper.vue'
 import type { AdminPeriodWindow } from '@/composables/queries/admin'
 import { formatPeriodRange } from '@/utils/periodRange'
 
@@ -80,42 +67,5 @@ function select(value: string): void {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-5);
-}
-
-.period-bar__stepper {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.period-bar__step {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--velo-size-40);
-  height: var(--velo-size-40);
-  padding: 0;
-  border: 1px solid var(--velo-border-light);
-  border-radius: var(--radius-full);
-  background: var(--velo-bg-card-solid);
-  color: var(--velo-text-primary);
-  cursor: pointer;
-}
-
-.period-bar__step:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* One arrow glyph, mirrored for "previous". */
-.period-bar__step--prev {
-  transform: scaleX(-1);
-}
-
-.period-bar__range {
-  min-width: 9rem;
-  text-align: center;
-  font-size: var(--velo-fs-16);
-  color: var(--velo-text-primary);
 }
 </style>

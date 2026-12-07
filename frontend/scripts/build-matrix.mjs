@@ -37,7 +37,9 @@
 //      module it leaves off has NONE (tz-whitelabel §4: "a disabled module
 //      leaves no chunks", F3 variant "a");
 //   d. the dist asset COUNT is equal across all `full` cells (a skin
-//      repaints, it never adds or removes chunks).
+//      repaints, it never adds or removes chunks);
+//   e. no cell carries the finance demo (FE-353): its invented money figures
+//      exist only in a build asked for with VITE_FINANCE_DEMO.
 //
 // The pre-run public/skin/ is backed up and put back verbatim, then dist/ is
 // rebuilt from it with the ambient env (what a plain `pnpm build` makes).
@@ -94,6 +96,12 @@ const frontendDir = () => resolve(fileURLToPath(new URL('..', import.meta.url)))
 export const MODULE_CHUNKS = {
   ai: [/AiSummary/, /AiConnections/],
 }
+
+/** A string only the finance demo carries (src/components/console/finance/
+ *  financeReportsDemo.ts, FE-353): invented money must never be in a build
+ *  the matrix makes. A content probe, not a chunk name -- a static import
+ *  would fold the demo into another chunk. */
+export const DEMO_MARKER = 'console.finance.demo.directions.'
 
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
@@ -365,6 +373,8 @@ export function evaluateMatrix({ cells, facts, expected }) {
       fails.push(`${cell.name}: skin leaked into a core build: ${f.leaked.join(', ')}`)
     }
 
+    if (f.demo) fails.push(`${cell.name}: the finance demo figures are in a normal build`)
+
     // c. DCE per module
     for (const [module, on] of Object.entries(cell.modules)) {
       const survivors = f.chunks?.[module] ?? []
@@ -467,6 +477,7 @@ function build(edition) {
   const env = { ...process.env }
   if (edition) {
     delete env.VITE_FEATURES
+    delete env.VITE_FINANCE_DEMO
     env.PRIMER_EDITION = edition
   }
   // FE-153: every matrix build's log goes through the same gate as the plain
@@ -587,6 +598,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     title: html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '?',
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
+    demo: js.includes(DEMO_MARKER),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [
         module,

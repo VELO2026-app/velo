@@ -109,7 +109,8 @@ export function useAttentionQueues(): AttentionQueuesState {
         label: label('payouts'),
         icon: IconFinance,
         count: payouts.data.value ?? null,
-        to: { name: consoleRouteName('finance') },
+        // Named: a build with the finance report opens on it, not on the queue.
+        to: { name: consoleRouteName('finance'), query: { tab: 'withdrawals' } },
         failed: payoutsState.failed.value,
         retry: () => void payouts.refetch(),
       })

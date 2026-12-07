@@ -28,6 +28,9 @@ interface ImportMetaEnv {
   readonly VITE_DEFAULT_LOCALE?: string
   readonly VITE_LOCALES?: string
   readonly VITE_FEATURES?: string
+  // 'true' makes a demo build of the console's finance reports (FE-353): invented figures, for a
+  // test stand only. The Dockerfile declares no such ARG, so the deploy machine cannot set it.
+  readonly VITE_FINANCE_DEMO?: string
 }
 
 interface ImportMeta {
@@ -45,6 +48,11 @@ declare const __VELO_FEATURE_AI__: boolean
 // runtime accessor follows the same edition the literals came from. Pinned
 // away in vitest.config -- the accessor then falls back to VITE_FEATURES.
 declare const __VELO_FEATURE_FLAGS__: string
+
+// FE-353: true only in a demo build (VITE_FINANCE_DEMO=true). A literal, so a normal build drops
+// the demo figures together with their lazy chunk. Read directly, not through a helper, wherever
+// the dead branch must be cut.
+declare const __FINANCE_DEMO__: boolean
 
 // =============================================================================
 // Telegram WebApp SDK (Phase F1.1, updated TD-F01)

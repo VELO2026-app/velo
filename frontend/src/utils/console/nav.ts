@@ -24,6 +24,7 @@ import {
 import type { OptionName } from '@/platform/instance'
 import {
   CONSOLE_MODULES,
+  consoleModuleOption,
   type ConsoleGroupKey,
   type ConsoleModule,
   type ConsoleModuleKey,
@@ -70,7 +71,8 @@ export function consoleNavGroups(
 ): ConsoleNavGroup[] {
   const groups: ConsoleNavGroup[] = []
   for (const module of CONSOLE_MODULES) {
-    if (module.option !== undefined && !optionEnabled(module.option)) continue
+    const option = consoleModuleOption(module)
+    if (option !== undefined && !optionEnabled(option)) continue
     const item: ConsoleNavItem = { ...module, icon: CONSOLE_ICONS[module.key] }
     const last = groups.at(-1)
     if (last?.key === module.group) {
