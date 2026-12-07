@@ -53,6 +53,7 @@
           :class="{
             'catalog-list__item--active': dir.id === selectedId,
             'catalog-list__item--off': !dir.is_active,
+            'catalog-list__item--counted': practiceCounts !== null && !compact,
           }"
           :aria-current="dir.id === selectedId ? 'true' : undefined"
           data-testid="direction-item"
@@ -230,6 +231,19 @@ async function addDirection(): Promise<void> {
   flex: 0 0 auto;
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
+}
+
+/* In the column the counts of practices take a line of their own: beside the
+   name they would break it mid-word. */
+.catalog-list__item--counted {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+  padding-block: var(--space-2);
+}
+
+.catalog-list__item--counted .catalog-list__name {
+  flex-basis: 100%;
 }
 
 /* A hidden direction: its name is the quieter colour; opacity would mix the

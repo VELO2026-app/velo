@@ -1132,7 +1132,6 @@
         "tableLabel": "Отправленные объявления",
         "columns": {
           "announcement": "Объявление",
-          "audience": "Кому",
           "reach": "Охват",
           "when": "Когда"
         },

@@ -158,32 +158,38 @@ function nameOf(row: StyleRow): string {
   return styleDisplayLabel(row.value, row.label)
 }
 
+// With the usage columns the others narrow, so the style's name keeps its room.
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'label', label: t('console.catalog.styles.name') },
-  { key: 'display_order', label: t('console.catalog.styles.order'), width: 110, align: 'end' },
+  {
+    key: 'display_order',
+    label: t('console.catalog.styles.order'),
+    width: props.usage ? 80 : 110,
+    align: 'end',
+  },
   ...(props.usage
     ? [
         {
           key: 'practices',
           label: t('console.catalog.extras.practices'),
-          width: 100,
+          width: 80,
           align: 'end' as const,
         },
         {
           key: 'masters',
           label: t('console.catalog.extras.masters'),
-          width: 100,
+          width: 90,
           align: 'end' as const,
         },
       ]
     : []),
-  { key: 'is_active', label: t('console.catalog.styles.visible'), width: 90 },
+  { key: 'is_active', label: t('console.catalog.styles.visible'), width: props.usage ? 64 : 90 },
   ...(props.canManage
     ? [
         {
           key: 'actions',
           label: t('console.catalog.styles.actions'),
-          width: 90,
+          width: props.usage ? 80 : 90,
           align: 'end' as const,
         },
       ]

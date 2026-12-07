@@ -1132,7 +1132,6 @@
         "tableLabel": "Надіслані оголошення",
         "columns": {
           "announcement": "Оголошення",
-          "audience": "Кому",
           "reach": "Охоплення",
           "when": "Коли"
         },

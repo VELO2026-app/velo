@@ -188,7 +188,7 @@ const lines = computed(() =>
 <style scoped>
 .weeks {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: var(--space-4);
   align-items: stretch;
 }
@@ -206,6 +206,11 @@ const lines = computed(() =>
   .weeks {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* The badge goes under the title when the card is narrow. */
+.weeks :deep(.console-card__head) {
+  flex-wrap: wrap;
 }
 
 .weeks__legend,
@@ -315,7 +320,7 @@ const lines = computed(() =>
 
 .lines__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 140px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 120px);
   align-items: center;
   column-gap: var(--space-3);
   padding: var(--space-3) 0;

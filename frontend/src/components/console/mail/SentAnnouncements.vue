@@ -36,6 +36,7 @@
         <template #cell-title="{ row }">
           <span class="sent__stack">
             <span class="sent__title">{{ row.title }}</span>
+            <span class="sent__audience">{{ row.audience }}</span>
             <span class="sent__sub">{{ row.sub }}</span>
           </span>
         </template>
@@ -140,7 +141,6 @@ const rows = computed(() =>
 
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'title', label: t('console.mail.history.columns.announcement') },
-  { key: 'audience', label: t('console.mail.history.columns.audience'), width: 128 },
   { key: 'reach', label: t('console.mail.history.columns.reach'), width: 80, align: 'end' },
   { key: 'when', label: t('console.mail.history.columns.when'), width: 100 },
 ])
@@ -152,12 +152,16 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   flex-direction: column;
   gap: var(--space-hairline);
   min-width: 0;
-  /* Two lines are taller than the row's minimum: keep them off the rules. */
+  /* The lines are taller than the row's minimum: keep them off the rules. */
   padding-block: var(--space-2);
 }
 
 .sent__title {
   overflow-wrap: anywhere;
+}
+
+.sent__audience {
+  font-size: var(--velo-fs-12);
 }
 
 .sent__sub {

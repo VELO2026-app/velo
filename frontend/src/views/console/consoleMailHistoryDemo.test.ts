@@ -68,7 +68,7 @@ function history(): HTMLElement {
   if (!found) throw new Error('no history card')
   return found
 }
-/** A cell's text; the two lines of the first column are told apart. */
+/** A cell's text; the lines of the first column are told apart. */
 function cellText(cell: Element): string {
   const lines = cell.querySelectorAll('.sent__stack > span')
   return lines.length > 0 ? Array.from(lines, text).join(' / ') : text(cell)
@@ -150,18 +150,14 @@ describe('the history of a demo build', () => {
     await mount()
 
     expect(text(history())).toContain('Демо-данные')
-    expect(rows().map(([title, to, reach]) => [title, to, reach])).toEqual([
-      ['Объявление 1 / Telegram · В приложении · Olena Kovalchuk', 'Всем участникам', '1 362'],
-      ['Объявление 2 / Telegram · Olena Kovalchuk', 'Мастерам', '38'],
-      ['Объявление 3 / В приложении · Olena Kovalchuk', 'Компании «Northwind»', '1 362'],
-      [
-        'Объявление 4 / Telegram · В приложении · Olena Kovalchuk',
-        'Направлению «Дыхание»',
-        '1 362',
-      ],
-      ['Объявление 5 / Telegram · В приложении · Olena Kovalchuk', 'Направлению', '1 362'],
+    expect(rows().map(([announcement, reach]) => [announcement, reach])).toEqual([
+      ['Объявление 1 / Всем участникам / Telegram · В приложении · Olena Kovalchuk', '1 362'],
+      ['Объявление 2 / Мастерам / Telegram · Olena Kovalchuk', '38'],
+      ['Объявление 3 / Компании «Northwind» / В приложении · Olena Kovalchuk', '1 362'],
+      ['Объявление 4 / Направлению «Дыхание» / Telegram · В приложении · Olena Kovalchuk', '1 362'],
+      ['Объявление 5 / Направлению / Telegram · В приложении · Olena Kovalchuk', '1 362'],
     ])
-    expect(rows()[0]?.[3]).toMatch(/^20\.11/)
+    expect(rows()[0]?.[2]).toMatch(/^20\.11/)
   })
 
   it('says when nothing was sent yet', async () => {

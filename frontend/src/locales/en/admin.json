@@ -1132,7 +1132,6 @@
         "tableLabel": "Sent announcements",
         "columns": {
           "announcement": "Announcement",
-          "audience": "To",
           "reach": "Reach",
           "when": "When"
         },

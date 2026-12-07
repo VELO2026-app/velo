@@ -48,16 +48,6 @@
         maxlength="100"
         @keydown.enter.prevent="save"
       />
-      <div v-if="extras" class="catalog-direction__icon" data-testid="direction-icon">
-        <component :is="artwork" class="catalog-direction__artwork" :size="32" aria-hidden="true" />
-        <VSelect
-          v-model="icon"
-          :label="t('console.catalog.extras.icon')"
-          :options="iconOptions"
-          :disabled="!canManage"
-          flush
-        />
-      </div>
       <VInput
         v-model="draftOrder"
         class="catalog-direction__order"
@@ -66,6 +56,17 @@
         type="number"
         step="1"
         @keydown.enter.prevent="save"
+      />
+    </div>
+
+    <div v-if="extras" class="catalog-direction__icon" data-testid="direction-icon">
+      <component :is="artwork" class="catalog-direction__artwork" :size="32" aria-hidden="true" />
+      <VSelect
+        v-model="icon"
+        :label="t('console.catalog.extras.icon')"
+        :options="iconOptions"
+        :disabled="!canManage"
+        flush
       />
     </div>
 
@@ -258,10 +259,9 @@ async function setVisible(active: boolean): Promise<void> {
 
 .catalog-direction__icon {
   display: flex;
-  flex: 0 1 240px;
   align-items: flex-end;
-  gap: var(--space-2);
-  min-width: 0;
+  gap: var(--space-3);
+  max-width: 360px;
 }
 
 .catalog-direction__icon > :last-child {
@@ -273,6 +273,20 @@ async function setVisible(active: boolean): Promise<void> {
   flex: 0 0 auto;
   margin-bottom: var(--space-1);
   color: var(--velo-primary);
+}
+
+/* The select and the textarea take the look ConsoleCard gives an input: a
+   small label and a light border. */
+.catalog-direction :deep(.v-select__label),
+.catalog-direction :deep(.v-textarea__label) {
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-secondary);
+}
+
+.catalog-direction :deep(.v-select__field:not(:focus)),
+.catalog-direction :deep(.v-textarea__field:not(:focus)) {
+  border-color: var(--velo-border-light);
+  font-size: var(--velo-fs-16);
 }
 
 .catalog-direction__failed {

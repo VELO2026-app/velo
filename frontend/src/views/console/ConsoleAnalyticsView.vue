@@ -25,9 +25,13 @@
     testid="console-analytics"
   >
     <PeriodBar :period="periodWindow.period" :offset="periodWindow.offset" @change="setWindow" />
-    <ConsoleBadge v-if="charts" tone="warning" data-testid="charts-demo-badge">{{
-      t('console.analytics.charts.demo')
-    }}</ConsoleBadge>
+    <ConsoleBadge
+      v-if="charts"
+      class="analytics__demo"
+      tone="warning"
+      data-testid="charts-demo-badge"
+      >{{ t('console.analytics.charts.demo') }}</ConsoleBadge
+    >
 
     <div class="analytics__metrics" role="group" :aria-label="t('console.analytics.metricsLabel')">
       <MetricCard
@@ -192,6 +196,11 @@ const detail = computed<MetricDetailProps | null>(() => {
 
 <style scoped>
 /* The console opens from 744 px (about 630 px of content): three cards fit. */
+/* The page is a column: without this the badge stretches across it. */
+.analytics__demo {
+  align-self: flex-start;
+}
+
 .analytics__metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
