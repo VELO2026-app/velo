@@ -116,6 +116,10 @@ export const COMPANIES_DEMO_MARKER = 'demo-price:'
  *  (src/components/console/settings/adminAccessDemo.ts, FE-270). */
 export const ADMIN_DEMO_MARKER = 'demo-admin-'
 
+/** The same probe for the announcement form's demo
+ *  (src/components/console/mail/announcementDemo.ts, FE-367). */
+export const ANNOUNCEMENT_DEMO_MARKER = 'demo-announcement:'
+
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
  *  (BE-182 left `ai`) -- a skin repaints the whole product, whatever the
@@ -611,9 +615,13 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     title: html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '?',
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
-    demo: [DEMO_MARKER, OUTCOMES_DEMO_MARKER, COMPANIES_DEMO_MARKER, ADMIN_DEMO_MARKER].some((m) =>
-      js.includes(m),
-    ),
+    demo: [
+      DEMO_MARKER,
+      OUTCOMES_DEMO_MARKER,
+      COMPANIES_DEMO_MARKER,
+      ADMIN_DEMO_MARKER,
+      ANNOUNCEMENT_DEMO_MARKER,
+    ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [
         module,

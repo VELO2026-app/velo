@@ -30,6 +30,8 @@
 //   - the prices and rates (api/financePrices.ts) and the schools and
 //     companies with their people (api/adminCompanies.ts), demo builds only
 //     likewise;
+//   - what the announcement form of a demo build asks for: the companies it
+//     can go to and the count of recipients (api/adminAnnouncements.ts);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -125,6 +127,7 @@ import {
   type ConsoleSchoolsList,
   type SchoolKind,
 } from '@/api/adminCompanies'
+import { getAnnouncementReach, type AnnouncementTarget } from '@/api/adminAnnouncements'
 import {
   getAdminSupportMessages,
   getAdminTicket,
@@ -1201,6 +1204,35 @@ export const consoleCompanyInvoicesQuery = defineQueryOptions((id: string) => ({
   query: () => getCompanyInvoiceHistory(id),
   staleTime: 0,
 }))
+
+/**
+ * Query options for the companies an announcement can go to: the active ones,
+ * the first hundred of them.
+ */
+export const announcementCompaniesQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.announcementCompanies(),
+  query: async () => {
+    const page = await getConsoleSchools({
+      kind: 'company',
+      is_active: true,
+      limit: 100,
+      offset: 0,
+    })
+    return page.items
+  },
+  staleTime: 0,
+  enabled,
+}))
+
+/** Query options for how many people one target of an announcement reaches. */
+export const announcementReachQuery = defineQueryOptions(
+  ({ target, enabled }: { target: AnnouncementTarget; enabled: boolean }) => ({
+    key: adminKeys.announcementReach(target),
+    query: () => getAnnouncementReach(target),
+    staleTime: 0,
+    enabled,
+  }),
+)
 
 /** Requests per page of `GET /admin/masters/method-change-requests`. */
 export const ADMIN_METHOD_REQUESTS_PAGE_SIZE = 20
