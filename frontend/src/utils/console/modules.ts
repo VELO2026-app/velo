@@ -94,15 +94,14 @@ export function consoleModuleOption(module: ConsoleModule): OptionName | undefin
 }
 
 /**
- * Whether the admin's role may open a module: its level is `view` or
- * `manage`. A level that is missing, empty or not one of the two closes it.
+ * Whether the admin's role may open a module: any level but `none`.
  *
- * @param access - the role's levels; null while they are not received or where
- *   no permissions exist (then every module is allowed)
+ * @param access - the role's levels; null where no permissions exist (then
+ *   every module is allowed)
  * @param key - the module
  */
 export function consoleAllows(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
-  return access === null || access[key] === 'view' || access[key] === 'manage'
+  return access === null || access[key] !== 'none'
 }
 
 /**
@@ -163,4 +162,22 @@ export function consoleModuleOf(routeName: unknown): ConsoleModuleKey | null {
   const rest = routeName.slice('console-'.length)
   const found = CONSOLE_MODULES.find((m) => rest === m.key || rest.startsWith(`${m.key}-`))
   return found?.key ?? null
+}
+
+/**
+ * The levels as they arrived, made safe to act on: a module the answer leaves
+ * out, and a level other than `view` or `manage`, read as `none`. So an answer
+ * this build does not understand opens nothing and shows no money.
+ *
+ * @param received - the levels of the answer, or nothing at all
+ */
+export function knownLevels(
+  received: Partial<Record<ConsoleModuleKey, unknown>> | null | undefined,
+): ModuleAccess {
+  return Object.fromEntries(
+    CONSOLE_MODULES.map(({ key }) => {
+      const level = received?.[key]
+      return [key, level === 'view' || level === 'manage' ? level : 'none']
+    }),
+  ) as ModuleAccess
 }

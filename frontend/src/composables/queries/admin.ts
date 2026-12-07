@@ -109,6 +109,7 @@ import {
   type AuditQuery,
   type MyAdminAccess,
 } from '@/api/adminAccess'
+import { knownLevels } from '@/utils/console/modules'
 import {
   getCompanyPrice,
   getFinancePrices,
@@ -1545,10 +1546,16 @@ export function hasSupportTicket(queryCache: QueryCache, ticketId: string): bool
 // FE-270). Only a demo build has a source.
 // =============================================================================
 
-/** Query options for the signed-in admin's role and levels. */
+/**
+ * Query options for the signed-in admin's role and levels. The levels are made
+ * safe where they arrive: the screens and the route guard read this entry.
+ */
 export const adminMyAccessQuery = defineQueryOptions(() => ({
   key: adminKeys.myAccess(),
-  query: getMyAdminAccess,
+  query: async (): Promise<MyAdminAccess> => {
+    const mine = await getMyAdminAccess()
+    return { ...mine, access: knownLevels(mine.access) }
+  },
 }))
 
 /**
