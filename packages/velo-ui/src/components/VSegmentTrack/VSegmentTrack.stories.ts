@@ -2,7 +2,7 @@
 // @velo/ui -- VSegmentTrack story (FE-140 batch B; tz-ui-package.md §4 P2)
 // =============================================================================
 // The operator-approved track+thumb idiom in both shapes (compact toggle
-// pills / full-width equal tabs) plus the scrollable many-tabs composition.
+// pills / full-width equal tabs) plus the fit many-tabs composition.
 // Checked against the component's Figma frame.
 
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -46,14 +46,20 @@ export const Tabs: Story = {
   }),
 }
 
-export const TabsScrollable: Story = {
+/** FE-345: four tabs of unequal length on a 320 px screen's rail, all seen. */
+export const TabsFit: Story = {
   render: () => ({
     components: { VSegmentTrack },
     setup: () => ({
-      options: [...TABS, { value: 'income', label: 'Income' }, { value: 'promo', label: 'Promo' }],
+      options: [
+        { value: 'all', label: 'All' },
+        { value: 'messages', label: 'Messages' },
+        { value: 'finances', label: 'Finances' },
+        { value: 'other', label: 'Other' },
+      ],
     }),
     template:
-      '<div style="max-width: 320px"><VSegmentTrack model-value="analytics" :options="options" variant="tabs" scrollable /></div>',
+      '<div style="width: 272px"><VSegmentTrack model-value="all" :options="options" variant="tabs" fit /></div>',
   }),
 }
 
