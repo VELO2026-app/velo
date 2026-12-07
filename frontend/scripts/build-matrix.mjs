@@ -108,6 +108,10 @@ export const DEMO_MARKER = 'console.finance.demo.directions.'
  *  (src/components/console/content/practiceOutcomesDemo.ts, FE-358). */
 export const OUTCOMES_DEMO_MARKER = 'demo-booking-'
 
+/** The same probe for the invented prices and companies demo
+ *  (src/components/console/finance/financeCompaniesDemo.ts, FE-356). */
+export const COMPANIES_DEMO_MARKER = 'demo-price:'
+
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
  *  (BE-182 left `ai`) -- a skin repaints the whole product, whatever the
@@ -603,7 +607,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     title: html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '?',
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
-    demo: js.includes(DEMO_MARKER) || js.includes(OUTCOMES_DEMO_MARKER),
+    demo: [DEMO_MARKER, OUTCOMES_DEMO_MARKER, COMPANIES_DEMO_MARKER].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [
         module,

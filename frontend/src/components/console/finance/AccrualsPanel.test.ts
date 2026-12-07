@@ -162,11 +162,7 @@ describe('AccrualsPanel', () => {
     await mount()
 
     expect(tile('accrued')).toEqual(['Начислено за месяц', '10 480 zł', '38 мастеров'])
-    expect(tile('payable')).toEqual([
-      'Сессий к начислению',
-      '400',
-      'проведено 374 · отмены и неявки 38',
-    ])
+    expect(tile('payable')).toEqual(['Сессий к начислению', '400', 'по всем мастерам'])
     expect(tile('average')).toEqual(['Средняя ставка', '25,40 zł', 'за сессию'])
     expect(tile('paid')).toEqual(['Уже выплачено', '6 200 zł', 'остаток 4 000 zł'])
   })

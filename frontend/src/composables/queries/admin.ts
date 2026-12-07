@@ -25,6 +25,9 @@
 //     "issued" mark, the masters' accruals;
 //   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
 //     demo builds only likewise);
+//   - the prices and rates (api/financePrices.ts) and the schools and
+//     companies with their people (api/adminCompanies.ts), demo builds only
+//     likewise;
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -95,6 +98,16 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
+import { getCompanyPrice, getFinancePrices, getMasterRate } from '@/api/financePrices'
+import {
+  getCompanyCandidates,
+  getCompanyEmployees,
+  getCompanyInvoiceHistory,
+  getConsoleSchool,
+  getConsoleSchools,
+  type ConsoleSchoolsList,
+  type SchoolKind,
+} from '@/api/adminCompanies'
 import {
   getAdminSupportMessages,
   getAdminTicket,
@@ -355,10 +368,25 @@ export const ADMIN_INVALIDATES = {
     adminKeys.revenueAll(),
   ],
   /**
-   * A company's invoice marked issued or unmarked: every period's list and
-   * every company's invoice (its status is in both).
+   * A company's invoice marked issued or unmarked: every period's list, every
+   * company's invoice and the invoices on a company's card (its status is in
+   * all three).
    */
   setInvoiceIssued: [adminKeys.financeInvoicesAll()],
+  /**
+   * A price or a rate set from a day on (api/financePrices.ts): every price
+   * and rate on screen, and the schools (a company's price is in the table).
+   */
+  setPrice: [adminKeys.financePricesAll(), adminKeys.schools()],
+  /** The billing rule replaced: the price screen shows it. */
+  setBillableRule: [adminKeys.financePricesAll()],
+  /**
+   * A company written down, or a type or requisites changed
+   * (api/adminCompanies.ts): the schools, and the companies of the price screen.
+   */
+  changeCompany: [adminKeys.schools(), adminKeys.financePricesAll()],
+  /** An employee added or taken out: the company's people and its counts. */
+  changeEmployees: [adminKeys.schools()],
   /**
    * A support ticket closed with a status or reopened: every ticket list
    * (its status) and the support stats (they count statuses, spam and who
@@ -671,6 +699,27 @@ export const adminFinanceInvoiceQuery = defineQueryOptions(
 export const adminFinanceAccrualsQuery = defineQueryOptions((month: string) => ({
   key: adminKeys.financeAccruals(month),
   query: () => getFinanceAccruals(month),
+  staleTime: 0,
+}))
+
+/** Query options for the prices, rates and billing rule (api/financePrices.ts). */
+export const adminFinancePricesQuery = defineQueryOptions(() => ({
+  key: adminKeys.financePrices(),
+  query: () => getFinancePrices(),
+  staleTime: 0,
+}))
+
+/** Query options for one master's rate with its history. */
+export const adminMasterRateQuery = defineQueryOptions((masterId: string) => ({
+  key: adminKeys.financeMasterRate(masterId),
+  query: () => getMasterRate(masterId),
+  staleTime: 0,
+}))
+
+/** Query options for one company's session price with its history. */
+export const adminCompanyPriceQuery = defineQueryOptions((companyId: string) => ({
+  key: adminKeys.financeCompanyPrice(companyId),
+  query: () => getCompanyPrice(companyId),
   staleTime: 0,
 }))
 
@@ -1022,6 +1071,61 @@ export const consoleUsersCountQuery = defineQueryOptions(
 export const consoleSchoolsPageQuery = defineQueryOptions((page: number) => ({
   key: adminKeys.schoolsPage(page),
   query: () => getAdminSchools(CONSOLE_PAGE_SIZE, pageOffset(page)),
+  staleTime: 0,
+}))
+
+/** A tab of the console's schools and companies table. */
+export type ConsoleSchoolsTab = 'all' | SchoolKind | 'frozen'
+
+/**
+ * Query options for one page of one tab of the schools and companies table
+ * (api/adminCompanies.ts). The page on screen stays while the next one loads,
+ * so typing in the search does not blank the table.
+ */
+export const consoleCompaniesPageQuery = defineQueryOptions(
+  ({ tab, search, page }: { tab: ConsoleSchoolsTab; search: string; page: number }) => ({
+    key: adminKeys.consoleSchools(tab, search, page),
+    query: () =>
+      getConsoleSchools({
+        ...(tab === 'school' || tab === 'company' ? { kind: tab } : {}),
+        ...(tab === 'frozen' ? { is_active: false } : {}),
+        ...(search ? { search } : {}),
+        limit: CONSOLE_PAGE_SIZE,
+        offset: pageOffset(page),
+      }),
+    staleTime: 0,
+    placeholderData: (previous: ConsoleSchoolsList | undefined) => previous,
+  }),
+)
+
+/** Query options for the card of one school or company. */
+export const consoleSchoolQuery = defineQueryOptions((id: string) => ({
+  key: adminKeys.consoleSchool(id),
+  query: () => getConsoleSchool(id),
+  staleTime: 0,
+}))
+
+/** Query options for one page of a company's employees. */
+export const consoleCompanyEmployeesQuery = defineQueryOptions(
+  ({ id, page }: { id: string; page: number }) => ({
+    key: adminKeys.companyEmployees(id, page),
+    query: () => getCompanyEmployees(id, CONSOLE_PAGE_SIZE, pageOffset(page)),
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the people a company can take. */
+export const consoleCompanyCandidatesQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.companyCandidates(),
+  query: () => getCompanyCandidates(),
+  staleTime: 0,
+  enabled,
+}))
+
+/** Query options for a company's invoices by half-months. */
+export const consoleCompanyInvoicesQuery = defineQueryOptions((id: string) => ({
+  key: adminKeys.financeCompanyInvoices(id),
+  query: () => getCompanyInvoiceHistory(id),
   staleTime: 0,
 }))
 

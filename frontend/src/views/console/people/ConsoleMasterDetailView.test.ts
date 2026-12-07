@@ -23,6 +23,7 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMasterDetailView from '@/views/console/people/ConsoleMasterDetailView.vue'
 import * as adminApi from '@/api/admin'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as pricesApi from '@/api/financePrices'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
 import type { AdminMasterDetail, RevokeMasterAdvisory } from '@/api/admin'
@@ -36,6 +37,7 @@ vi.mock('@/platform/instance', async (importOriginal) => ({
   isOptionEnabled: (name: string) => (name === 'payments' ? options.payments : true),
 }))
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/financePrices')
 
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
@@ -181,6 +183,7 @@ afterEach(async () => {
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
   app = null
   root = null
+  vi.unstubAllGlobals()
   await setLocale('ru')
 })
 
@@ -727,5 +730,56 @@ describe('ConsoleMasterDetailView: load states', () => {
     await vi.waitFor(() =>
       expect(root?.querySelector('[data-testid="master-profile-form"]')).not.toBeNull(),
     )
+  })
+})
+
+describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
+  const rateCard = () =>
+    root?.querySelector<HTMLElement>('[data-testid="master-rate-card"]') ?? null
+  const editor = () => rateCard()?.querySelector('[data-testid="price-editor"]')
+
+  beforeEach(() => {
+    vi.mocked(pricesApi.getMasterRate)
+      .mockReset()
+      .mockResolvedValue({ currency: 'PLN', current: null, history: [] })
+  })
+
+  it('is not on the card in a normal build', async () => {
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  it('is on the card of a verified master in a demo build, marked as demo data', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve(master({ master_status: 'verified' }))
+    await mount()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+    expect(rateCard()?.textContent).toContain('Демо-данные')
+    expect(pricesApi.getMasterRate).toHaveBeenCalledWith('m1')
+  })
+
+  it('is not on the card of an application still under review', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+  })
+
+  it('offers a retry when the rate does not load', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.mocked(pricesApi.getMasterRate).mockRejectedValueOnce(new Error('down'))
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.waitFor(() => expect(inside(rateCard() ?? undefined, 'Повторить')).toBeTruthy())
+
+    inside(rateCard() ?? undefined, 'Повторить')?.click()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
   })
 })

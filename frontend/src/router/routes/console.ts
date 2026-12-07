@@ -114,6 +114,17 @@ export function consoleRoutes(): RouteRecordRaw[] {
           name: 'console-practices-detail',
           component: screen('console-practices-detail'),
         },
+        // The card of a school or company: a demo build only (FE-357).
+        ...(__FINANCE_DEMO__
+          ? [
+              {
+                path: 'schools/:id',
+                name: 'console-schools-detail',
+                meta: { option: 'schools' as const },
+                component: screen('console-schools-detail'),
+              },
+            ]
+          : []),
         ...LEGACY_ADMIN,
         {
           path: '',

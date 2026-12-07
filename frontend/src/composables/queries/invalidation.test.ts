@@ -44,6 +44,9 @@ const SAMPLE = {
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
   adminSchools: adminKeys.schools() as EntryKey,
+  adminSchoolCard: adminKeys.consoleSchool('c1') as EntryKey,
+  adminFinancePrices: adminKeys.financePrices() as EntryKey,
+  adminMasterRate: adminKeys.financeMasterRate('m1') as EntryKey,
   adminUsers: adminKeys.users() as EntryKey,
   adminMasters: adminKeys.masters() as EntryKey,
   adminMaster: adminKeys.master('m1') as EntryKey,
@@ -73,6 +76,7 @@ const SAMPLE = {
   adminFinanceInvoices: adminKeys.financeInvoices('2026-11', 1) as EntryKey,
   adminFinanceInvoice: adminKeys.financeInvoice('c1', '2026-11', 1) as EntryKey,
   adminFinanceAccruals: adminKeys.financeAccruals('2026-11') as EntryKey,
+  adminCompanyInvoices: adminKeys.financeCompanyInvoices('c1') as EntryKey,
 }
 type Domain = keyof typeof SAMPLE
 
@@ -148,6 +152,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMaster',
     'adminStats',
     'adminSchools',
+    'adminSchoolCard',
     'schools',
     'schoolLists',
     'masterPublic',
@@ -157,6 +162,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMaster',
     'adminStats',
     'adminSchools',
+    'adminSchoolCard',
     'schools',
     'schoolLists',
     'adminTaxonomy',
@@ -168,6 +174,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMaster',
     'adminUsers',
     'adminSchools',
+    'adminSchoolCard',
     'schools',
     'schoolLists',
     'masterPublic',
@@ -178,6 +185,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminUsers',
     'adminMethodRequests',
     'adminSchools',
+    'adminSchoolCard',
     'adminPractices',
     'adminPractice',
     'masterPublic',
@@ -207,7 +215,11 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   replySupport: [],
   retryTranslation: [],
   sendAnnouncement: [],
-  setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice'],
+  setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice', 'adminCompanyInvoices'],
+  setPrice: ['adminFinancePrices', 'adminMasterRate', 'adminSchools', 'adminSchoolCard'],
+  setBillableRule: ['adminFinancePrices', 'adminMasterRate'],
+  changeCompany: ['adminSchools', 'adminSchoolCard', 'adminFinancePrices', 'adminMasterRate'],
+  changeEmployees: ['adminSchools', 'adminSchoolCard'],
 }
 
 describe('ADMIN_INVALIDATES', () => {
