@@ -12,6 +12,12 @@
   rows Zoom could not match to a participant). Both are Colada queries
   (composables/queries/admin.ts). The API has no late-cancellation mark, no
   price, no format and no reviews: the screen shows what the answers carry.
+
+  A demo build (FE-358) has a source of booking outcomes
+  (api/practiceOutcomes.ts): on a finished practice the participants tab shows
+  them instead of the live roster, cancelled bookings included, marked "demo
+  data". A normal build has no such source: the panel and the demo are not in
+  it, and the screen is as described above.
 -->
 
 <template>
@@ -25,6 +31,9 @@
         isPast
           ? t('console.practices.detail.state.past')
           : t('console.practices.detail.state.upcoming')
+      }}</ConsoleBadge>
+      <ConsoleBadge v-if="outcomesOpen" tone="warning" data-testid="practice-demo-badge">{{
+        t('console.finance.demo.badge')
       }}</ConsoleBadge>
     </template>
     <template #actions>
@@ -57,9 +66,13 @@
       <VButton size="sm" variant="outline" @click="retry">{{ t('common.retry') }}</VButton>
     </VEmptyState>
 
-    <div v-else-if="practice" class="practice-detail">
+    <div
+      v-else-if="practice"
+      class="practice-detail"
+      :class="{ 'practice-detail--outcomes': outcomesOpen }"
+    >
       <div class="practice-detail__main">
-        <div class="practice-detail__stats">
+        <div v-if="!outcomesOpen" class="practice-detail__stats">
           <ConsoleStat
             :label="t('console.practices.detail.stats.booked')"
             :value="practice.booked"
@@ -83,8 +96,33 @@
           />
         </div>
 
+        <template v-if="outcomesOpen && outcomes">
+          <ConsoleLoading v-if="outcomes.state.loading" data-testid="outcomes-loading" />
+          <ConsoleCard
+            v-else-if="outcomes.state.error"
+            :title="t('console.practices.detail.participants.title')"
+          >
+            <VEmptyState
+              icon="warning"
+              :title="t('console.practices.detail.outcomes.loadFailed')"
+              :description="outcomes.state.error"
+            >
+              <VButton size="sm" variant="outline" @click="outcomes.state.retry">{{
+                t('common.retry')
+              }}</VButton>
+            </VEmptyState>
+          </ConsoleCard>
+          <component
+            :is="outcomes.panel"
+            v-else-if="outcomes.state.data"
+            :practice-id="practiceId"
+            :timezone="practice.timezone"
+            :outcomes="outcomes.state.data"
+          />
+        </template>
+
         <ConsoleCard
-          v-if="tab === 'participants'"
+          v-else-if="tab === 'participants'"
           :title="t('console.practices.detail.participants.title')"
           flush
         >
@@ -237,6 +275,19 @@
             </div>
           </dl>
         </ConsoleCard>
+
+        <ConsoleCard
+          v-if="outcomesOpen && outcomes?.state.data"
+          :title="t('console.practices.detail.outcomes.rule.title')"
+        >
+          <p class="practice-detail__rule" data-testid="outcomes-rule">
+            {{
+              t('console.practices.detail.outcomes.rule.text', {
+                hours: outcomes.state.data.late_cancel_threshold_hours,
+              })
+            }}
+          </p>
+        </ConsoleCard>
       </aside>
     </div>
   </ConsolePage>
@@ -258,6 +309,7 @@ import BookingStatusBadge from '@/components/console/content/BookingStatusBadge.
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
+import { usePracticeOutcomes } from '@/components/console/content/usePracticeOutcomes'
 import { ApiResponseError } from '@/api/client'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import {
@@ -333,6 +385,11 @@ function minutes(n: number): string {
 
 const isPast = computed(() => practice.value?.status === 'past')
 
+// The outcomes of a finished practice; null in a build with no source of them.
+const outcomes = usePracticeOutcomes(practiceId, () => isPast.value)
+// The demo mark goes with the tab that shows the invented bookings.
+const outcomesOpen = computed(() => !!outcomes?.state.shown && tab.value === 'participants')
+
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
 const roster = computed(() => (practice.value?.roster ?? []).map((entry) => ({ ...entry })))
 const noShowCount = computed(() => roster.value.filter((r) => r.status === 'no_show').length)
@@ -341,10 +398,18 @@ const freeSeats = computed<string | number>(() => {
   return p?.capacity == null ? '∞' : Math.max(0, p.capacity - p.booked)
 })
 
+// The participants the tab will show; unknown while the outcomes are loading.
+const participantCount = computed(() =>
+  outcomes?.state.shown ? outcomes.state.data?.roster.length : roster.value.length,
+)
+
 const tabOptions = computed<SegmentOption[]>(() => [
   {
     value: 'participants',
-    label: `${t('console.practices.detail.tabs.participants')} · ${formatCount(roster.value.length)}`,
+    label:
+      participantCount.value === undefined
+        ? t('console.practices.detail.tabs.participants')
+        : `${t('console.practices.detail.tabs.participants')} · ${formatCount(participantCount.value)}`,
   },
   // The Zoom attendance is the zoom option's: without it there is no tab.
   ...(isOptionEnabled('zoom')
@@ -485,6 +550,14 @@ function backToList(): void {
   }
 }
 
+/* The outcomes table is wider than the live roster: under 1400 px
+   (CONSOLE_MEDIUM_MAX) it takes the whole row too. */
+@media (max-width: 1399px) {
+  .practice-detail--outcomes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .practice-detail__avatar :deep(.v-avatar__initials) {
   color: var(--velo-text-primary);
 }
@@ -526,5 +599,11 @@ function backToList(): void {
 
 .practice-detail__error {
   color: var(--velo-error-text);
+}
+
+.practice-detail__rule {
+  margin: 0;
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
 }
 </style>
