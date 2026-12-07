@@ -402,10 +402,8 @@
         },
         "status": {
           "tomorrow": "Tomorrow",
-          "today": "Today",
           "live": "Live",
-          "noShow": "You didn't show up",
-          "counting": "Counting"
+          "noShow": "You didn't show up"
         },
         "retry": "Try again",
         "title": "My bookings",
@@ -458,7 +456,6 @@
           "pending": "Pending",
           "completed": "Completed",
           "cancelled": "Cancelled",
-          "counting": "Attendance is being counted",
           "soldOut": "Sold out",
           "noShow": "You didn't show up"
         },

@@ -5,7 +5,7 @@
   its date in the meta-left slot and a status badge in the badge slot.
 
   The parent (MyBookingsView) decides which badge to show via the `badge` prop
-  (live / today / tomorrow / done / cancelled / no_show). This card just renders.
+  (live / tomorrow / done / cancelled / no_show). This card just renders.
 
   Layout / spacing live in PracticeListCard.vue (DS).
 
@@ -65,29 +65,24 @@ defineEmits<{
 
 // One table per mapping: the Record type makes a new badge variant fail here.
 const BADGE_ICON: Record<BookingBadge['variant'], Component | null> = {
-  today: IconClock,
   tomorrow: IconClock,
   done: IconCheck,
   cancelled: IconClose,
   no_show: null, // i18n:user.screens.myBookings.status.noShow
   live: null,
-  calculating: null,
 }
 const badgeIcon = computed(() => (props.badge ? BADGE_ICON[props.badge.variant] : null))
 
 // Map the booking status to a DS VBadge variant (no hand-rolled badge styling).
-// live / today / done -> success (teal), tomorrow -> warning (peach),
-// cancelled / no_show / calculating -> error/muted. teal aligns to the DS
-// canon (teal-600).
+// live / done -> success (teal), tomorrow -> warning (peach), cancelled ->
+// error, no_show -> muted. teal aligns to the DS canon (teal-600).
 type BadgeTone = 'success' | 'warning' | 'error' | 'muted'
 const BADGE_TONE: Record<BookingBadge['variant'], BadgeTone> = {
   live: 'success',
-  today: 'success',
   done: 'success',
   tomorrow: 'warning',
   cancelled: 'error',
   no_show: 'muted', // i18n:user.screens.myBookings.status.noShow — low-key blue-grey, no drama
-  calculating: 'muted', // AT-2: i18n:user.screens.myBookings.status.counting — same low-key tone, not a verdict yet
 }
 const vbadgeVariant = computed<BadgeTone>(() =>
   props.badge ? BADGE_TONE[props.badge.variant] : 'success',
@@ -106,9 +101,8 @@ const durationText = computed(() => formatDuration(props.booking.practice.durati
 
 <style scoped>
 /* [FE-300] The "missed" badge of the design (VBadge Tone=muted, i18n:user.screens.myBookings.status.noShow): 27 high with no
-   vertical padding, 6px at the sides. Only this state: the other badges wait for the team's
-   answer on which badge goes where, and "calculating" shares the tone but not the state.
-   The selector doubles the class to beat the kit's own padding whatever the CSS order. */
+   vertical padding, 6px at the sides. Only this state: DSGN-44 keeps these parameters for it
+   alone. The selector doubles the class to beat the kit's own padding whatever the CSS order. */
 .booking-card__badge--missed.v-badge {
   min-height: 27px;
   padding-block: 0;

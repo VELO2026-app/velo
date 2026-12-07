@@ -556,28 +556,23 @@ const STATUS_VARIANT: Record<BookingStatus, 'success' | 'warning' | 'error' | 'i
 }
 
 /**
- * AT-2: a CONFIRMED booking whose practice has already ended is NOT "still
- * booked" -- it's a Zoom-tracked practice awaiting its attendance report
- * (bookings/service.py deliberately leaves it CONFIRMED until the report
- * ripens or the deadline fallback fires). Without this, a user who sat
- * through the class and checks right after sees the exact same booked label
- * (i18n:user.screens.practiceDetail.state.booked) they saw before it
- * started -- indistinguishable from a no-show at a glance. hasEnded is
- * already imported/used by canCancel above.
+ * The status the row shows (FE-332, DSGN-44): once the practice is over, a
+ * booking not marked as a miss reads completed, as in My bookings. The backend
+ * keeps it CONFIRMED until the attendance report ripens or the deadline
+ * fallback fires (bookings/service.py), so it must not stay "booked" (AT-2).
+ * no_show and cancelled keep their own words.
  */
-const attendancePending = computed((): boolean => {
+const shownStatus = computed((): BookingStatus | null => {
   const b = myAnyBooking.value
-  return !!b && b.status === 'confirmed' && hasEnded(b, now.value)
+  if (!b) return null
+  const open = b.status === 'confirmed' || b.status === 'pending'
+  return open && hasEnded(b, now.value) ? 'attended' : b.status
 })
 
-const statusLabel = computed(() => {
-  if (attendancePending.value) return t('user.screens.practiceDetail.state.counting')
-  return myAnyBooking.value ? STATUS_LABEL[myAnyBooking.value.status] : ''
-})
-const statusVariant = computed(() => {
-  if (attendancePending.value) return 'muted'
-  return myAnyBooking.value ? STATUS_VARIANT[myAnyBooking.value.status] : 'info'
-})
+const statusLabel = computed(() => (shownStatus.value ? STATUS_LABEL[shownStatus.value] : ''))
+const statusVariant = computed(() =>
+  shownStatus.value ? STATUS_VARIANT[shownStatus.value] : 'info',
+)
 const STATUS_ICON: Record<BookingStatus, Component | null> = {
   confirmed: IconCheck,
   attended: IconCheck,
@@ -585,11 +580,7 @@ const STATUS_ICON: Record<BookingStatus, Component | null> = {
   no_show: IconClose,
   pending: null,
 }
-const statusIcon = computed(() => {
-  if (!myAnyBooking.value) return null
-  if (attendancePending.value) return null
-  return STATUS_ICON[myAnyBooking.value.status]
-})
+const statusIcon = computed(() => (shownStatus.value ? STATUS_ICON[shownStatus.value] : null))
 
 /** ZOOM card shows only for an UPCOMING active booking (confirmed / pending,
  *  before the practice starts). Once the practice has started or is past, the
@@ -864,10 +855,11 @@ onMounted(() => {
   const id = routeParam(route, 'id')
   void store.openPractice(id)
   // B30: always refetch on open, not only when stale -- the list may already
-  // be cached from a screen visited earlier in the session, taken BEFORE this
-  // practice ended, and the attendance badge below (attendancePending) would
-  // never clear. The refetch keeps the status row / Zoom card on screen. A
-  // request already running (the first load) is that refetch.
+  // be cached from a screen visited earlier in the session, taken BEFORE the
+  // attendance verdict, and the status row would keep reading completed
+  // (shownStatus above) for a booking now marked as a miss. The refetch keeps
+  // the status row / Zoom card on screen. A request already running (the first
+  // load) is that refetch.
   if (!myBookings.fetching.value) void myBookings.refetch()
 })
 

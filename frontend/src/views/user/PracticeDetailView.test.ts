@@ -570,24 +570,31 @@ describe('PracticeDetailView', () => {
       expect(button('Забронировать')).toBeUndefined()
     })
 
-    it('AT-2: a confirmed booking whose practice already ended shows "being calculated", not «Вы записаны»', async () => {
-      // bookings/service.py deliberately leaves a Zoom-tracked booking
-      // CONFIRMED after the practice ends until the attendance report ripens
-      // or the deadline fallback fires. Without this, a user who sat through
-      // the class sees the exact same booked label
-      // (i18n:user.screens.practiceDetail.state.booked) as before it started
-      // -- indistinguishable from a no-show at a glance.
-      const ended = new Date(NOW_MS - 3 * HOUR).toISOString()
-      practicesState.selected = practice({ scheduled_at: ended, duration_minutes: 60 })
-      bookingsState.bookings = [
-        booking({ status: 'confirmed' }, { scheduled_at: ended, duration_minutes: 60 }),
-      ]
-      mount()
-      await flush()
+    // FE-332 (DSGN-44): once the practice is over the status row says what My
+    // bookings says. The backend leaves a Zoom-tracked booking CONFIRMED until
+    // the attendance report ripens, so it must not stay booked
+    // (i18n:user.screens.practiceDetail.state.booked, AT-2).
+    it.each([
+      { status: 'confirmed', label: 'Завершена' },
+      { status: 'pending', label: 'Завершена' },
+      // The miss (i18n:user.screens.practiceDetail.state.noShow) outranks
+      // completed: one badge.
+      { status: 'no_show', label: 'Вы не пришли' },
+      { status: 'cancelled', label: 'Отменена' },
+    ] as const)(
+      'a $status booking of a completed practice reads «$label»',
+      async ({ status, label }) => {
+        const ended = new Date(NOW_MS - 3 * HOUR).toISOString()
+        const over = { status: 'completed', scheduled_at: ended, duration_minutes: 60 } as const
+        practicesState.selected = practice(over)
+        bookingsState.bookings = [booking({ status }, over)]
+        mount()
+        await flush()
 
-      expect(text()).toContain('Посещаемость подсчитывается')
-      expect(text()).not.toContain('Вы записаны')
-    })
+        const badges = host?.querySelectorAll('.detail__status-row .v-badge') ?? []
+        expect(Array.from(badges, (b) => b.textContent?.trim())).toEqual([label])
+      },
+    )
 
     it('a booking for a DIFFERENT practice does not count as booked', async () => {
       // The whole `booked` computed keys on practice_id. A mismatch here would
@@ -965,8 +972,7 @@ describe('PracticeDetailView', () => {
 
     it('a CONFIRMED booking past its practice (attendance still pending) still qualifies', async () => {
       // Owner ruling: entitlement is the booking, not the attendance
-      // verdict -- confirmed-and-ended (the counting state,
-      // i18n:user.screens.practiceDetail.state.counting) must not
+      // verdict -- confirmed-and-ended (the report still pending) must not
       // be treated as ineligible just because attended/no_show isn't decided.
       getBookingRecording.mockResolvedValue({ status: 'available', url: 'https://zoom.us/rec/x' })
       practicesState.selected = practice({ scheduled_at: ended, duration_minutes: 60 })
