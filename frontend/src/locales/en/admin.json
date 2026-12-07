@@ -1037,7 +1037,7 @@
         "info": "Fees are counted from sessions and rates, not from payments."
       },
       "prices": {
-        "fromDate": "A new value applies from the chosen date; earlier periods stay as they were.",
+        "fromDate": "A new value applies from the chosen date; the values before it stay as they were.",
         "editor": {
           "from": "Applies from",
           "save": "Save",
@@ -1050,10 +1050,10 @@
           "history": "History of changes",
           "badAmount": "An amount above zero, two decimals at most",
           "unchanged": "This value is already set",
-          "tooEarly": "No earlier than {date}",
+          "tooLarge": "No more than {amount}",
           "noDate": "Choose a date",
           "saved": "Saved",
-          "closed": "A value already starts on that date. Choose a later one",
+          "closed": "The value cannot be changed from this day. Pick a later one",
           "saveFailed": "Could not save"
         },
         "private": {

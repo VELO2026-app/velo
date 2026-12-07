@@ -98,7 +98,14 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
-import { getCompanyPrice, getFinancePrices, getMasterRate } from '@/api/financePrices'
+import {
+  getCompanyPrice,
+  getFinancePrices,
+  getMasterRate,
+  type FinancePrices,
+  type PriceTarget,
+  type Priced,
+} from '@/api/financePrices'
 import {
   getCompanyCandidates,
   getCompanyEmployees,
@@ -375,18 +382,34 @@ export const ADMIN_INVALIDATES = {
   setInvoiceIssued: [adminKeys.financeInvoicesAll()],
   /**
    * A price or a rate set from a day on (api/financePrices.ts): every price
-   * and rate on screen, and the schools (a company's price is in the table).
+   * and rate on screen, the schools (a company's price is in the table), and
+   * every sum -- a day in the past changes the invoices, the accruals and the
+   * report.
    */
-  setPrice: [adminKeys.financePricesAll(), adminKeys.schools()],
-  /** The billing rule replaced: the price screen shows it. */
-  setBillableRule: [adminKeys.financePricesAll()],
+  setPrice: [
+    adminKeys.financePricesAll(),
+    adminKeys.schools(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
+  /** The billing rule replaced: the price screen shows it, and the sums follow it. */
+  setBillableRule: [
+    adminKeys.financePricesAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
   /**
    * A company written down, or a type or requisites changed
    * (api/adminCompanies.ts): the schools, and the companies of the price screen.
    */
   changeCompany: [adminKeys.schools(), adminKeys.financePricesAll()],
-  /** An employee added or taken out: the company's people and its counts. */
-  changeEmployees: [adminKeys.schools()],
+  /**
+   * An employee added or taken out: the company's people, its counts, and who
+   * is left to pick.
+   */
+  changeEmployees: [adminKeys.schools(), adminKeys.companyCandidates()],
   /**
    * A support ticket closed with a status or reopened: every ticket list
    * (its status) and the support stats (they count statuses, spam and who
@@ -722,6 +745,35 @@ export const adminCompanyPriceQuery = defineQueryOptions((companyId: string) => 
   query: () => getCompanyPrice(companyId),
   staleTime: 0,
 }))
+
+/**
+ * Write a saved price or rate where it is held: its own entry, and its place on
+ * the price screen. A read failing afterwards must not leave the old value on
+ * screen.
+ */
+export function writePrice(queryCache: QueryCache, target: PriceTarget, priced: Priced): void {
+  if (target.kind === 'master') {
+    queryCache.setQueryData(adminKeys.financeMasterRate(target.id), priced)
+    return
+  }
+  if (target.kind === 'company') {
+    queryCache.setQueryData(adminKeys.financeCompanyPrice(target.id), priced)
+  }
+  const held = queryCache.getQueryData<FinancePrices>(adminKeys.financePrices())
+  // The price screen not read yet: nothing of it to correct.
+  if (!held) return
+  const patch: Partial<FinancePrices> =
+    target.kind === 'company'
+      ? {
+          companies: held.companies.map((company) =>
+            company.company_id === target.id ? { ...company, current: priced.current } : company,
+          ),
+        }
+      : target.kind === 'b2c_consultation'
+        ? { b2c_consultation: priced }
+        : { default_master_rate: priced }
+  queryCache.setQueryData(adminKeys.financePrices(), { ...held, ...patch })
+}
 
 /** Practices per page of the web console's practices table. */
 export const ADMIN_PRACTICES_PAGE_SIZE = 20

@@ -13,9 +13,10 @@
 // invented figures from a lazy module that a normal build does not contain. A
 // change in the demo lives in memory and a reload forgets it.
 //
-// A price holds from a day on: a change adds a period and leaves the earlier
-// ones alone. Money arrives ready (integer minor units plus a currency code);
-// a screen formats it and never adds up or multiplies.
+// A price holds from a day on, until the next one starts; the day of a change
+// may lie in the past, and which days can no longer change is the server's to
+// say. Money arrives ready (integer minor units plus a currency code); a screen
+// formats it and never adds up or multiplies.
 // =============================================================================
 
 /** One value of a price or a rate and the days it holds. */
@@ -79,6 +80,14 @@ export interface FinancePrices {
   rule: BillableRule
   /** Shown only: not set on this screen. */
   platform_commission_pct: number
+}
+
+/**
+ * PROPOSED field of `GET /admin/masters/{id}`: whether this admin may see money,
+ * the flag the school and company answers carry. Today's card has none.
+ */
+export interface MasterMoneyAccess {
+  finance_visible?: boolean
 }
 
 /** A normal build has no source of prices. */

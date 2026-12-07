@@ -495,6 +495,19 @@ describe('CompanyEmployees', () => {
     expect(toastError).toHaveBeenCalledWith('Не удалось убрать')
   })
 
+  it('keeps the people when a background refetch fails, and tells it once', async () => {
+    await open()
+    vi.mocked(companiesApi.getCompanyEmployees).mockRejectedValue(new Error('down'))
+
+    await refetch()
+    await refetch()
+
+    expect(companiesApi.getCompanyEmployees).toHaveBeenCalledTimes(3)
+    expect(rowTexts('company-employees')).toHaveLength(20)
+    expect(text(section('company-employees'))).not.toContain('Повторить')
+    expect(toastError).toHaveBeenCalledTimes(1)
+  })
+
   it('a failed list offers a retry', async () => {
     vi.mocked(companiesApi.getCompanyEmployees).mockRejectedValueOnce(new Error('down'))
     await open()
@@ -546,6 +559,32 @@ describe('CompanyMoney', () => {
         { amount_cents: 160000, effective_from: '2026-11-20' },
       ],
     ])
+  })
+
+  it('shows the saved price when reading it back fails', async () => {
+    vi.mocked(pricesApi.setPrice).mockResolvedValue({
+      currency: 'PLN',
+      current: {
+        amount_cents: 1_600_00,
+        effective_from: '2026-11-20',
+        effective_to: null,
+        changed_by_name: 'Admin A',
+      },
+      history: [],
+    })
+    await mount()
+    vi.mocked(pricesApi.getCompanyPrice).mockRejectedValue(new Error('down'))
+    const form = section('company-price')?.querySelector('form')
+    const amount = form?.querySelector('input')
+    if (!amount) throw new Error('no amount field')
+
+    await type(amount, '1600')
+    form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+
+    expect(text(section('company-price')?.querySelector('[data-testid="price-current"]'))).toBe(
+      'Сейчас 1 600 zł, действует с 20.11.2026',
+    )
   })
 
   it('each card fails and is retried on its own', async () => {

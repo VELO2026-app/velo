@@ -9,6 +9,12 @@
 import { eurStringToCents } from '@/utils/currency'
 
 /**
+ * The largest amount a price field sends, minor units (ten million): a bigger
+ * one is a typing slip, and it keeps clear of a 32-bit column.
+ */
+export const MAX_PRICE_CENTS = 1_000_000_000
+
+/**
  * A typed amount in minor units: digits with at most two decimals after a dot
  * or a comma, more than zero. Anything else is null.
  */

@@ -5,7 +5,8 @@
 // What the schools and companies table of a demo build owns: it writes the
 // rows of the data layer, shows a price only to an admin who may see money,
 // keeps the tab, the search and the page in the URL and asks for exactly that,
-// opens a card, and writes a new company down. The seam mocked is
+// keeps its rows when a background refetch fails, opens a card, and writes a new
+// company down. The seam mocked is
 // @/api/adminCompanies; the demo itself is api/financePrices.test.ts.
 // =============================================================================
 
@@ -14,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleCompaniesView from '@/views/console/people/ConsoleCompaniesView.vue'
 import { ApiResponseError } from '@/api/client'
@@ -51,6 +52,7 @@ let financeVisible: boolean
 let app: App | null = null
 let host: HTMLElement | null = null
 let router: Router
+let refetch: () => Promise<void>
 
 async function flush(): Promise<void> {
   for (let n = 0; n < 8; n++) await nextTick()
@@ -82,6 +84,13 @@ async function mount(url = '/admin/schools'): Promise<void> {
     .use(pinia)
     .use(PiniaColada, coladaOptions)
   app.mount(host)
+  const cache = app.runWithContext(() => useQueryCache())
+  // What a window focus does: ask again over what is already shown.
+  refetch = async () => {
+    // A refetch that fails rejects here too; the screen is what is checked.
+    await cache.invalidateQueries().catch(() => {})
+    await flush()
+  }
   await flush()
 }
 
@@ -275,6 +284,19 @@ describe('ConsoleCompaniesView', () => {
     await flush()
 
     expect(router.currentRoute.value.fullPath).toBe('/admin/schools/1')
+  })
+
+  it('keeps the table when a background refetch fails, and tells it once', async () => {
+    await mount()
+    vi.mocked(companiesApi.getConsoleSchools).mockRejectedValue(new Error('down'))
+
+    await refetch()
+    await refetch()
+
+    expect(asked()).toHaveLength(3)
+    expect(table()).toHaveLength(2)
+    expect(text(host)).not.toContain('Повторить')
+    expect(toastError).toHaveBeenCalledTimes(1)
   })
 
   it('a failed load offers a retry', async () => {

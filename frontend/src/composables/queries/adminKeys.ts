@@ -121,6 +121,8 @@ export const adminKeys = {
   reportAll: () => ['admin', 'report'] as const,
   /** `GET /admin/reports/{id}` -- one report (a deep link; the list hands its row otherwise). */
   report: (reportId: string) => ['admin', 'report', reportId] as const,
+  /** Prefix of every month's finance report. */
+  financeReportAll: () => ['admin', 'financeReport'] as const,
   /** The finance report of one month (`YYYY-MM`; api/financeReports.ts, FE-353). */
   financeReport: (month: string) => ['admin', 'financeReport', month] as const,
   /** Prefix of the company invoices: every period's list and every company's (FE-354). */
@@ -134,6 +136,8 @@ export const adminKeys = {
   /** A company's invoices by half-months, under the invoices' prefix (FE-357). */
   financeCompanyInvoices: (companyId: string) =>
     ['admin', 'financeInvoices', 'history', companyId] as const,
+  /** Prefix of every month's accruals. */
+  financeAccrualsAll: () => ['admin', 'financeAccruals'] as const,
   /** The masters' accruals of one month (FE-355). */
   financeAccruals: (month: string) => ['admin', 'financeAccruals', month] as const,
   /** `GET /admin/withdrawals` -- every payout request, every page loaded so far. */

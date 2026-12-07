@@ -103,17 +103,39 @@ export function demoPriced(target: PriceTarget): Priced {
 }
 
 /**
- * A new value from a day on. The day must come after the start of the latest
- * period: an earlier period is never rewritten.
+ * The last day the demo treats as settled for a target, empty for none: the end
+ * of a company's latest issued invoice, or of the month before this one for a
+ * master's rate. A private consultation has neither.
+ */
+function settledThrough(target: PriceTarget): string {
+  if (target.kind === 'b2c_consultation') return ''
+  if (target.kind === 'company') {
+    const { items } = demoInvoiceHistory(target.id)
+    return items.find((item) => item.status === 'issued')?.period_end ?? ''
+  }
+  return isoDay(DateTime.utc().startOf('month').minus({ days: 1 }))
+}
+
+const dayBefore = (day: string): string =>
+  isoDay(DateTime.fromISO(day, { zone: 'utc' }).minus({ days: 1 }))
+
+/**
+ * A new value from a day on, a past day too; it holds until the next one
+ * starts. The same day again corrects that value. A settled day is refused.
  */
 export function demoSetPrice(target: PriceTarget, change: PriceChange): Priced {
-  const [latest, ...older] = periodsOf(target)
-  if (latest && change.effective_from <= latest.effective_from) refuse(409, 'price_period_closed')
-  const eve = DateTime.fromISO(change.effective_from, { zone: 'utc' }).minus({ days: 1 })
-  ledger.set(keyOf(target), [
+  if (change.effective_from <= settledThrough(target)) refuse(409, 'price_period_closed')
+  const periods = [
     { ...change, effective_to: null, changed_by_name: AUTHOR },
-    ...(latest ? [{ ...latest, effective_to: isoDay(eve) }, ...older] : []),
-  ])
+    ...periodsOf(target).filter((p) => p.effective_from !== change.effective_from),
+  ].sort((a, b) => b.effective_from.localeCompare(a.effective_from))
+  ledger.set(
+    keyOf(target),
+    periods.map((period, i) => {
+      const next = periods[i - 1]
+      return { ...period, effective_to: next ? dayBefore(next.effective_from) : null }
+    }),
+  )
   return demoPriced(target)
 }
 
@@ -397,9 +419,10 @@ export function demoRemoveEmployee(id: string, userId: string): void {
   found.employees = found.employees.filter((e) => e.user_id !== userId)
 }
 
-/** The people who can be made a curator or added. */
+/** The people who can be made a curator or added: those in no company yet. */
 export function demoCandidates(): PersonOption[] {
-  return candidates.map((c) => ({ ...c }))
+  const taken = new Set(schools.flatMap((s) => s.employees.map((e) => e.user_id)))
+  return candidates.filter((c) => !taken.has(c.user_id)).map((c) => ({ ...c }))
 }
 
 /** How many months back a company's card lists its invoices. */

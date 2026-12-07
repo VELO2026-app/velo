@@ -112,6 +112,7 @@ import BillableRuleCard from '@/components/console/finance/BillableRuleCard.vue'
 import PriceEditor from '@/components/console/finance/PriceEditor.vue'
 import { formatDay } from '@/components/console/finance/financeFormat'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
+import { DASH } from '@/components/console/people/peopleTable'
 import { IconPen } from '@/components/icons'
 import { adminFigures, adminFinancePricesQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -143,7 +144,7 @@ const rows = computed(() =>
     price: company.current
       ? money(company.current.amount_cents)
       : t('console.finance.unit.missing'),
-    since: company.current ? formatDay(company.current.effective_from, 'UTC') : '—',
+    since: company.current ? formatDay(company.current.effective_from, 'UTC') : DASH,
   })),
 )
 

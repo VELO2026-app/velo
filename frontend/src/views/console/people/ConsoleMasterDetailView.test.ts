@@ -763,6 +763,75 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     expect(pricesApi.getMasterRate).toHaveBeenCalledWith('m1')
   })
 
+  it('shows the saved rate when reading it back fails', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.mocked(pricesApi.setPrice).mockResolvedValue({
+      currency: 'PLN',
+      current: {
+        amount_cents: 1_100_00,
+        effective_from: '2026-11-20',
+        effective_to: null,
+        changed_by_name: 'Admin A',
+      },
+      history: [],
+    })
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+    vi.mocked(pricesApi.getMasterRate).mockRejectedValue(new Error('down'))
+    const form = rateCard()?.querySelector('form')
+
+    setValue(form?.querySelector('input'), '1100')
+    form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+    await vi.waitFor(() =>
+      expect(
+        rateCard()
+          ?.querySelector('[data-testid="price-current"]')
+          ?.textContent?.replace(/\s+/g, ' ')
+          .trim(),
+      ).toContain('Сейчас 1 100 zł'),
+    )
+  })
+
+  it('is shown to an admin the card says may see money', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve({ ...master({ master_status: 'verified' }), finance_visible: true } as AdminMasterDetail)
+    await mount()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+  })
+
+  it('is not shown, nor asked for, to an admin who may not see money', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve({ ...master({ master_status: 'verified' }), finance_visible: false } as AdminMasterDetail)
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  it('keeps the rate when a background refetch fails, and tells it once', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+    vi.mocked(pricesApi.getMasterRate).mockRejectedValue(new Error('down'))
+    const askAgain = () =>
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.financeMasterRate('m1') })
+        .catch(() => {})
+
+    await askAgain()
+    await askAgain()
+
+    expect(pricesApi.getMasterRate).toHaveBeenCalledTimes(3)
+    expect(editor()).toBeTruthy()
+    expect(inside(rateCard() ?? undefined, 'Повторить')).toBeUndefined()
+    expect(toastError).toHaveBeenCalledTimes(1)
+  })
+
   it('is not on the card of an application still under review', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
     await mount()

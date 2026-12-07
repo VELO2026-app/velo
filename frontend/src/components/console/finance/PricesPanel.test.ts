@@ -3,8 +3,9 @@
 // =============================================================================
 //
 // What the price screen owns: it writes the data layer's values as they come
-// (in the data's currency), sends a new value with the day it starts on,
-// refuses what would rewrite a period before asking the server, keeps what was
+// (in the data's currency), sends a new value with the day it starts on -- any
+// day, the server says which are closed --, refuses what is not a change before
+// asking, shows a saved value even when reading it back fails, keeps what was
 // typed over a background refetch, and saves the billing rule as one piece.
 // The invented values of the demo are api/financePrices.test.ts. The seam
 // mocked is @/api/financePrices.
@@ -280,20 +281,39 @@ describe('PriceEditor', () => {
     await type(field('prices-b2c', 'Цена консультации'), '0')
     await type(field('prices-b2c', 'Действует с'), '2026-06-01')
     await save()
+    expect(errors('prices-b2c')).toHaveLength(1)
+    await type(field('prices-b2c', 'Действует с'), '')
+    await save()
     expect(errors('prices-b2c')).toHaveLength(2)
 
     await type(field('prices-b2c', 'Цена консультации'), '2500')
-    expect(errors('prices-b2c')).toEqual(['Дата не раньше 02.06.2026'])
+    expect(errors('prices-b2c')).toEqual(['Укажите дату'])
     await type(field('prices-b2c', 'Действует с'), '2026-12-01')
     expect(errors('prices-b2c')).toEqual([])
+  })
+
+  it('forgets "already set" when the day changes, but not a bad amount', async () => {
+    await mount()
+    await save()
+    expect(errors('prices-b2c')).toEqual(['Это значение уже задано'])
+
+    await type(field('prices-b2c', 'Действует с'), '2026-05-01')
+    expect(errors('prices-b2c')).toEqual([])
+
+    await type(field('prices-b2c', 'Цена консультации'), '0')
+    await save()
+    await type(field('prices-b2c', 'Действует с'), '2026-05-02')
+    expect(errors('prices-b2c')).toEqual(['Сумма больше нуля, не более двух знаков после запятой'])
   })
 
   it.each([
     ['', '2026-11-20', 'Сумма больше нуля, не более двух знаков после запятой'],
     ['0', '2026-11-20', 'Сумма больше нуля, не более двух знаков после запятой'],
     ['2400', '2026-11-20', 'Это значение уже задано'],
-    ['2500', '2026-06-01', 'Дата не раньше 02.06.2026'],
-    ['2500', '', 'Дата не раньше 02.06.2026'],
+    // The value in force on that day, not the latest one.
+    ['2300', '2025-07-01', 'Это значение уже задано'],
+    ['10000000,01', '2026-11-20', 'Не больше 10 000 000 zł'],
+    ['2500', '', 'Укажите дату'],
   ])('refuses amount "%s" from "%s" without asking the server', async (amount, from, reason) => {
     await mount()
 
@@ -305,7 +325,42 @@ describe('PriceEditor', () => {
     expect(sent()).toEqual([])
   })
 
-  it('asks for a day where there is no earlier period to follow', async () => {
+  it.each([
+    ['2500', '2026-06-01'],
+    ['2400', '2026-05-01'],
+    ['2500', '2024-01-01'],
+    ['10000000', '2026-11-20'],
+  ])('leaves amount "%s" from "%s" to the server', async (amount, from) => {
+    await mount()
+
+    await type(field('prices-b2c', 'Цена консультации'), amount)
+    await type(field('prices-b2c', 'Действует с'), from)
+    await save()
+
+    expect(errors('prices-b2c')).toEqual([])
+    expect(sent()).toEqual([
+      [{ kind: 'b2c_consultation' }, { amount_cents: Number(amount) * 100, effective_from: from }],
+    ])
+  })
+
+  it.each([
+    ['prices-b2c', 'Цена консультации'],
+    ['prices-rates', 'Ставка по умолчанию'],
+  ])('shows the value saved in %s when reading it back fails', async (scope, label) => {
+    await mount()
+    vi.mocked(pricesApi.getFinancePrices).mockRejectedValue(new Error('down'))
+
+    await type(field(scope, label), '2500')
+    await save(scope)
+
+    expect(text(card(scope).querySelector('[data-testid="price-current"]'))).toBe(
+      'Сейчас 2 500 zł, действует с 01.06.2026',
+    )
+    expect(field(scope, label).value).toBe('2500')
+    expect(toastSuccess).toHaveBeenCalledWith('Сохранено')
+  })
+
+  it('asks for a day where there is no period yet', async () => {
     data.b2c_consultation = { currency: 'PLN', current: null, history: [] }
     await mount()
 
@@ -320,11 +375,11 @@ describe('PriceEditor', () => {
     expect(sent()).toEqual([])
   })
 
-  it('opens on the first free day when the latest period starts today or later', async () => {
+  it('opens on today even with a value set for a coming day', async () => {
     data.b2c_consultation = priced(2_400_00, '2026-12-01')
     await mount()
 
-    expect(field('prices-b2c', 'Действует с').value).toBe('2026-12-02')
+    expect(field('prices-b2c', 'Действует с').value).toBe('2026-11-20')
   })
 
   it('sends one change for two presses', async () => {
@@ -354,7 +409,7 @@ describe('PriceEditor', () => {
     await save()
 
     expect(toastError).toHaveBeenCalledWith(
-      'С этой даты значение уже задано. Выберите более позднюю',
+      'На эту дату значение изменить нельзя. Выберите более позднюю',
     )
     expect(vi.mocked(pricesApi.getFinancePrices).mock.calls.length).toBe(asked + 1)
     expect(field('prices-b2c', 'Цена консультации').value).toBe('2500')

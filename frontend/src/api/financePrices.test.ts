@@ -4,9 +4,9 @@
 //
 // A normal build has no source of prices or companies at all; only a demo
 // build answers, with invented ones. The demo stands in for the backend, so
-// what the screens rely on must hold in it: a new price never rewrites an
-// earlier period, a change is seen by every read, and the refusals a screen
-// words are the ones it answers with. That the demo chunk is absent from a
+// what the screens rely on must hold in it: a new price keeps the values set
+// before it, a past day is taken unless it is settled, a change is seen by every
+// read, and the refusals a screen words are the ones it answers with. That the demo chunk is absent from a
 // built dist/ is the build matrix's check.
 // =============================================================================
 
@@ -113,16 +113,61 @@ describe('the demo', () => {
     expect(after.history[0]?.amount_cents).toBe(5_00)
   })
 
-  it('refuses a day that is not after the latest period, and changes nothing', async () => {
-    const target = { kind: 'master', id: 'm_closed' } as const
-    const before = await getMasterRate('m_closed')
-    const start = before.history[0]?.effective_from ?? ''
+  it('takes a day before a value already set, which then holds until that one', async () => {
+    const target = { kind: 'master', id: 'm_back' } as const
+    await setPrice(target, { amount_cents: 20_00, effective_from: '2026-12-01' })
+
+    const after = await setPrice(target, { amount_cents: 10_00, effective_from: '2026-11-05' })
+
+    expect(
+      after.history.slice(0, 3).map((p) => [p.amount_cents, p.effective_from, p.effective_to]),
+    ).toEqual([
+      [20_00, '2026-12-01', null],
+      [10_00, '2026-11-05', '2026-11-30'],
+      [100_000, '2026-06-01', '2026-11-04'],
+    ])
+    expect(after.current?.amount_cents).toBe(10_00)
+  })
+
+  it('corrects the value of a day set again', async () => {
+    const target = { kind: 'master', id: 'm_typo' } as const
+    const first = await setPrice(target, { amount_cents: 99_00, effective_from: '2026-11-20' })
+
+    const after = await setPrice(target, { amount_cents: 9_00, effective_from: '2026-11-20' })
+
+    expect(after.history).toHaveLength(first.history.length)
+    expect(after.current).toMatchObject({ amount_cents: 9_00, effective_from: '2026-11-20' })
+  })
+
+  it.each([
+    // Months before this one are paid out.
+    [{ kind: 'master', id: 'm_paid' } as const, '2026-10-31', '2026-11-01'],
+    // The latest issued invoice of this company ends on the 15th.
+    [{ kind: 'company', id: 'demo-company-3' } as const, '2026-11-15', '2026-11-16'],
+    // This one still waits for the first half of November.
+    [{ kind: 'company', id: 'demo-company-1' } as const, '2026-10-31', '2026-11-01'],
+  ])('refuses a settled day of %o and takes the next one', async (target, settled, open) => {
+    const read = () =>
+      target.kind === 'master' ? getMasterRate(target.id) : getCompanyPrice(target.id)
+    const before = await read()
 
     await expect(
-      setPrice(target, { amount_cents: 1, effective_from: start }),
+      setPrice(target, { amount_cents: 1, effective_from: settled }),
     ).rejects.toMatchObject({ status: 409, code: 'price_period_closed' })
+    expect(await read()).toEqual(before)
 
-    expect(await getMasterRate('m_closed')).toEqual(before)
+    await expect(
+      setPrice(target, { amount_cents: 1, effective_from: open }),
+    ).resolves.toMatchObject({ current: { amount_cents: 1 } })
+  })
+
+  it('takes any day for a private consultation', async () => {
+    const after = await setPrice(
+      { kind: 'b2c_consultation' },
+      { amount_cents: 1_00, effective_from: '2020-01-01' },
+    )
+
+    expect(after.history.at(-1)).toMatchObject({ amount_cents: 1_00, effective_from: '2020-01-01' })
   })
 
   it('shows a company price wherever the company is shown', async () => {
@@ -205,6 +250,7 @@ describe('the demo', () => {
 
     await addCompanyEmployee(company.id, person.user_id)
 
+    expect((await getCompanyCandidates()).map((c) => c.user_id)).not.toContain(person.user_id)
     expect((await getCompanyEmployees(company.id, 1, 0)).items[0]?.user_id).toBe(person.user_id)
     await expect(addCompanyEmployee(company.id, person.user_id)).rejects.toMatchObject({
       status: 409,
@@ -212,6 +258,7 @@ describe('the demo', () => {
     await expect(addCompanyEmployee(company.id, 'nobody')).rejects.toMatchObject({ status: 404 })
     await removeCompanyEmployee(company.id, person.user_id)
     expect(await getCompanyEmployees(company.id, 100, 0)).toEqual(before)
+    expect((await getCompanyCandidates()).map((c) => c.user_id)).toContain(person.user_id)
   })
 
   it('lists the invoices of one company, the latest first', async () => {
