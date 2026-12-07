@@ -27,6 +27,7 @@ import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import MasterOnboardingView from '@/views/master/MasterOnboardingView.vue'
+import { dotsSlider, pressOnDots, swipe } from '@/views/carousel.test.fixture'
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -59,35 +60,9 @@ function skipButton(): HTMLButtonElement {
   return b
 }
 
-/** The dots as the one slider control (FE-300) the slides are turned with. */
-function slider(): HTMLElement {
-  const el = host?.querySelector<HTMLElement>('[role="slider"]')
-  if (!el) throw new Error('the dots are not an interactive slider')
-  return el
-}
-
-async function pressOnDots(key: 'ArrowRight' | 'ArrowLeft'): Promise<void> {
-  slider().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
-  await flush()
-}
-
-/** A sideways drag on the slide, as the pointer events of one finger. */
-async function swipe(fromX: number, toX: number): Promise<void> {
-  const target = host?.querySelector('.master-onboarding__body')
-  if (!target) throw new Error('the slide did not render')
-  const at = (type: string, x: number): void => {
-    target.dispatchEvent(
-      Object.assign(new Event(type, { bubbles: true }), {
-        clientX: x,
-        clientY: 100,
-        pointerId: 1,
-        isPrimary: true,
-      }),
-    )
-  }
-  at('pointerdown', fromX)
-  at('pointerup', toX)
-  await flush()
+/** The slide that takes the swipes. */
+function slide(): Element | null {
+  return host?.querySelector('.master-onboarding__body') ?? null
 }
 
 function activeDotIndex(): number {
@@ -110,7 +85,7 @@ describe('MasterOnboardingView', () => {
 
     expect(text()).toContain('Добро пожаловать')
     expect(host?.querySelector('.master-onboarding__button')).toBeNull()
-    expect(slider().getAttribute('aria-valuenow')).toBe('1')
+    expect(dotsSlider(host).getAttribute('aria-valuenow')).toBe('1')
     expect(activeDotIndex()).toBe(0)
   })
 
@@ -118,21 +93,21 @@ describe('MasterOnboardingView', () => {
     mount()
     await flush()
 
-    await pressOnDots('ArrowRight')
+    await pressOnDots(host, 'ArrowRight')
     expect(text()).toContain('Ваше пространство')
     expect(activeDotIndex()).toBe(1)
 
-    await swipe(300, 150)
+    await swipe(slide(), 300, 150)
     expect(text()).toContain('AI-аналитика о состоянии группы')
     expect(activeDotIndex()).toBe(2)
 
-    await swipe(300, 150) // past the last slide: nothing, the button finishes
+    await swipe(slide(), 300, 150) // past the last slide: nothing, the button finishes
     expect(activeDotIndex()).toBe(2)
 
-    await swipe(100, 260)
+    await swipe(slide(), 100, 260)
     expect(text()).toContain('Ваше пространство')
 
-    await swipe(150, 170) // 20px: a tap, not a swipe
+    await swipe(slide(), 150, 170) // 20px: a tap, not a swipe
     expect(text()).toContain('Ваше пространство')
   })
 
@@ -140,29 +115,38 @@ describe('MasterOnboardingView', () => {
     mount()
     await flush()
 
-    await swipe(100, 260)
+    await swipe(slide(), 100, 260)
 
     expect(text()).toContain('Добро пожаловать')
     expect(activeDotIndex()).toBe(0)
   })
 
-  it('only the last slide shows the CTA «Войти в кабинет»', async () => {
+  it('a drag that leaves the slide is not a swipe', async () => {
     mount()
     await flush()
-    await pressOnDots('ArrowRight')
-    expect(host?.querySelector('.master-onboarding__button')).toBeNull()
 
-    await pressOnDots('ArrowRight')
+    await swipe(slide(), 300, 150, { leaves: true })
 
-    expect(primaryButton().textContent?.trim()).toBe('Войти в кабинет')
+    expect(activeDotIndex()).toBe(0)
   })
 
-  it('«Войти в кабинет» on the last slide finishes -- emits done exactly once', async () => {
+  it('only the last slide shows the button «Завершить» (DSGN-45)', async () => {
+    mount()
+    await flush()
+    await pressOnDots(host, 'ArrowRight')
+    expect(host?.querySelector('.master-onboarding__button')).toBeNull()
+
+    await pressOnDots(host, 'ArrowRight')
+
+    expect(primaryButton().textContent?.trim()).toBe('Завершить')
+  })
+
+  it('«Завершить» on the last slide finishes -- emits done exactly once', async () => {
     const onDone = vi.fn()
     mount(onDone)
     await flush()
-    await pressOnDots('ArrowRight')
-    await pressOnDots('ArrowRight')
+    await pressOnDots(host, 'ArrowRight')
+    await pressOnDots(host, 'ArrowRight')
     expect(text()).toContain('AI-аналитика о состоянии группы')
 
     primaryButton().click()
@@ -189,9 +173,9 @@ describe('MasterOnboardingView', () => {
     const onDone = vi.fn()
     mount(onDone)
     await flush()
-    await pressOnDots('ArrowRight')
-    await pressOnDots('ArrowRight')
-    expect(primaryButton().textContent?.trim()).toBe('Войти в кабинет')
+    await pressOnDots(host, 'ArrowRight')
+    await pressOnDots(host, 'ArrowRight')
+    expect(primaryButton().textContent?.trim()).toBe('Завершить')
 
     const btn = primaryButton()
     btn.click()

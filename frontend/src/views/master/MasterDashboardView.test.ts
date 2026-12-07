@@ -98,6 +98,7 @@ import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import MasterDashboardView from '@/views/master/MasterDashboardView.vue'
+import { pressOnDots } from '@/views/carousel.test.fixture'
 import * as mastersApi from '@/api/masters'
 import * as usersApi from '@/api/users'
 import * as practicesApi from '@/api/practices'
@@ -1650,24 +1651,16 @@ describe('MasterDashboardView', () => {
       expect(usersApi.updateMe).toHaveBeenCalledWith({ master_onboarding_completed: true })
     })
 
-    it('«Войти в кабинет» on the last slide finishes it too', async () => {
+    it('«Завершить» on the last slide finishes it too', async () => {
       armCarousel()
       mount()
       await flush()
 
       const primary = (): HTMLButtonElement | null =>
         onboardingOverlay()?.querySelector<HTMLButtonElement>('.master-onboarding__button') ?? null
-      // FE-300: no «Next» button; the slides turn by the dots (Arrow keys here).
-      expect(primary()).toBeNull()
-      for (let i = 0; i < 2; i++) {
-        onboardingOverlay()
-          ?.querySelector<HTMLElement>('[role="slider"]')
-          ?.dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
-          )
-        await flush()
-      }
-      expect(primary()?.textContent?.trim()).toBe('Войти в кабинет')
+      // FE-300: the slides turn by the dots; End goes to the last one.
+      await pressOnDots(onboardingOverlay(), 'End')
+      expect(primary()?.textContent?.trim()).toBe('Завершить')
 
       primary()?.click()
       await flush()

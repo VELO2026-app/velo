@@ -64,18 +64,14 @@ describe('useHorizontalSwipe', () => {
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
-  it('a disabled gate swallows the gesture, an enabled one lets it through', () => {
+  it('a pointer that left the element is forgotten: a later release measures nothing', () => {
     const onSwipe = vi.fn()
-    let enabled = false
-    const swipe = useHorizontalSwipe({ onSwipe, enabled: () => enabled })
+    const swipe = useHorizontalSwipe({ onSwipe })
 
-    swipe.onPointerdown(pointer(200, 100))
-    swipe.onPointerup(pointer(100, 100))
+    swipe.onPointerdown(pointer(200, 100)) // the mouse goes down on the slide...
+    swipe.onPointerleave() // ...is dragged outside and released there
+    swipe.onPointerup(pointer(100, 100)) // a release over the slide, pressed elsewhere
+
     expect(onSwipe).not.toHaveBeenCalled()
-
-    enabled = true
-    swipe.onPointerdown(pointer(100, 100))
-    swipe.onPointerup(pointer(200, 100))
-    expect(onSwipe).toHaveBeenCalledWith('prev')
   })
 })

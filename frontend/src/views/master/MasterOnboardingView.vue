@@ -19,8 +19,8 @@
 
   Navigation (FE-300):
     - A slide turns by a swipe, and by a tap or the arrow keys on the dots (one slider
-      control); there is no "Next" button. The last slide shows the CTA "Enter the
-      cabinet" (i18n:masterScreens.masterOnboarding.enterCabinet).
+      control); there is no "Next" button. The last slide shows the button that
+      finishes (i18n:masterScreens.masterOnboarding.finish, DSGN-45).
     - "Skip" (i18n:common.skip) dismisses the whole carousel.
     Both finish paths emit a single `done` event; the parent persists the flag
     and hides the overlay (no navigation).
@@ -43,6 +43,7 @@
       @pointerdown="swipe.onPointerdown"
       @pointerup="swipe.onPointerup"
       @pointercancel="swipe.onPointercancel"
+      @pointerleave="swipe.onPointerleave"
     >
       <img
         :src="currentSlide.image"
@@ -61,16 +62,11 @@
         :active="step"
         interactive
         :label="t('auth.onboarding.dotsLabel')"
-        @select="onDotsSelect"
+        @select="goTo"
       />
 
-      <button
-        v-if="isLastStep"
-        type="button"
-        class="master-onboarding__button"
-        @click="onPrimaryAction"
-      >
-        {{ t('masterScreens.masterOnboarding.enterCabinet') }}
+      <button v-if="isLastStep" type="button" class="master-onboarding__button" @click="finish">
+        {{ t('masterScreens.masterOnboarding.finish') }}
       </button>
       <!-- Holds the button's place on the other slides (the design keeps the footer's
            height), so the dots do not jump on the last slide. -->
@@ -128,14 +124,6 @@ function finish(): void {
   emit('done')
 }
 
-function onPrimaryAction(): void {
-  if (isLastStep.value) {
-    finish()
-    return
-  }
-  step.value = Math.min(step.value + 1, TOTAL_STEPS - 1)
-}
-
 function skip(): void {
   finish()
 }
@@ -149,10 +137,6 @@ function goTo(index: number): void {
 /** A swipe turns one slide; past the last one it does nothing: the button finishes. */
 function onSwipe(direction: SwipeDirection): void {
   goTo(step.value + (direction === 'next' ? 1 : -1))
-}
-
-function onDotsSelect(index: number): void {
-  goTo(index)
 }
 
 const swipe = useHorizontalSwipe({ onSwipe })

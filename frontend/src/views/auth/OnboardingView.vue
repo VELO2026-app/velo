@@ -27,8 +27,9 @@
   Navigation:
     - The intro slides (0-2) turn by a swipe and by a tap or the arrow keys on the
       dots (FE-300: no Next button there); a swipe on the last slide leads to the
-      date step. The form steps keep Next (i18n:auth.onboarding.next), which on the
-      last step turns into Done (i18n:auth.onboarding.done).
+      date step, and the dots reach as far as that step. The form steps keep Next
+      (i18n:auth.onboarding.next), which on the last step turns into Done
+      (i18n:auth.onboarding.done).
     - Skip (i18n:common.skip) finishes onboarding outright (same persistence
       as Done); visible on every step but the last, exactly as before FE-101.
     - The round back arrow (steps 3-4, per the operator mockup) steps back
@@ -76,6 +77,7 @@
       @pointerdown="swipe.onPointerdown"
       @pointerup="swipe.onPointerup"
       @pointercancel="swipe.onPointercancel"
+      @pointerleave="swipe.onPointerleave"
     >
       <img
         :src="currentSlide.image"
@@ -88,7 +90,12 @@
     </div>
 
     <!-- ================= DATE STEP (3, FE-101) ================= -->
-    <div v-else-if="step === DATE_STEP" class="onboarding__body velo-kbd-scroll">
+    <div
+      v-else-if="step === DATE_STEP"
+      ref="dateStepEl"
+      class="onboarding__body velo-kbd-scroll"
+      tabindex="-1"
+    >
       <OnboardingDateStep v-model="birthDate" />
     </div>
 
@@ -105,6 +112,7 @@
         :total="TOTAL_STEPS"
         :active="step"
         :interactive="onIntro"
+        :max="FIRST_FORM_STEP"
         :label="t('auth.onboarding.dotsLabel')"
         @select="onDotsSelect"
       />
@@ -127,7 +135,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { VBackButton, VPaginationDots } from '@/components/ui'
 import { useHorizontalSwipe, type SwipeDirection } from '@/composables/useHorizontalSwipe'
 import OnboardingDateStep from '@/components/onboarding/OnboardingDateStep.vue'
@@ -158,7 +166,9 @@ const FIRST_FORM_STEP = DATE_STEP
 
 const step = ref(0)
 const submitting = ref(false)
-// Guards against a fast multi-click slipping past the last intro slide.
+// Present only while the date step is on screen: the dots hand the focus to it.
+const dateStepEl = ref<HTMLElement | null>(null)
+// Guards against a fast multi-click slipping past the date step.
 //
 // The naive "step += 1" lets click 1 land on the final index (isFinalStep
 // turns true synchronously) and click 2 immediately hit finish() -- the user
@@ -254,18 +264,21 @@ function goBack(): void {
 
 /** A swipe on an intro slide: one slide back or on; from the last slide on, the first form step. */
 function onSwipe(direction: SwipeDirection): void {
-  if (!onIntro.value) return
   step.value =
     direction === 'prev' ? Math.max(step.value - 1, 0) : Math.min(step.value + 1, FIRST_FORM_STEP)
 }
 
-/** A tap (or an arrow key) on the dots while on an intro slide; the form steps are reached one at a time. */
-function onDotsSelect(index: number): void {
-  if (!onIntro.value) return
-  step.value = Math.min(Math.max(index, 0), FIRST_FORM_STEP)
+/**
+ * A tap (or a key) on the dots of an intro slide: another slide, or the date step. On the date
+ * step the dots stop being a control, so the focus moves to the step instead of being lost.
+ */
+async function onDotsSelect(index: number): Promise<void> {
+  step.value = index
+  await nextTick()
+  dateStepEl.value?.focus()
 }
 
-const swipe = useHorizontalSwipe({ onSwipe, enabled: () => onIntro.value })
+const swipe = useHorizontalSwipe({ onSwipe })
 
 /** t('common.skip') -- finish onboarding outright with the device timezone. */
 function onSkip(): void {
@@ -390,6 +403,11 @@ async function finish(): Promise<void> {
 /* [FE-300] Vertical scroll stays with the browser; a sideways move reaches the swipe handlers. */
 .onboarding__body--swipe {
   touch-action: pan-y;
+}
+
+/* The date step takes the focus from the dots by script only: it is not a control. */
+.onboarding__body:focus {
+  outline: none;
 }
 
 .onboarding__illustration {

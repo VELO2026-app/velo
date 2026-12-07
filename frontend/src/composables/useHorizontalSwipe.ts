@@ -1,12 +1,13 @@
 // VELO Frontend -- useHorizontalSwipe (FE-300)
 //
 // A horizontal swipe on an element: the handlers go on the element in the template
-// (`@pointerdown`, `@pointerup`, `@pointercancel`), so nothing global is registered and
-// nothing needs cleaning. The element takes `touch-action: pan-y`, so the browser keeps the
+// (`@pointerdown`, `@pointerup`, `@pointercancel`, `@pointerleave`), so nothing global is
+// registered and nothing needs cleaning. The element takes `touch-action: pan-y`, so the browser keeps the
 // vertical scroll and still delivers the pointer events of a sideways move.
 //
-//   const swipe = useHorizontalSwipe({ onSwipe: (dir) => go(dir), enabled: () => onIntro.value })
-//   <div @pointerdown="swipe.onPointerdown" @pointerup="swipe.onPointerup" @pointercancel="swipe.onPointercancel">
+//   const swipe = useHorizontalSwipe({ onSwipe: (dir) => go(dir) })
+//   <div @pointerdown="swipe.onPointerdown" @pointerup="swipe.onPointerup"
+//        @pointercancel="swipe.onPointercancel" @pointerleave="swipe.onPointerleave">
 
 /** Distance, in px, a swipe must cover to count. */
 export const SWIPE_MIN_DISTANCE = 48
@@ -30,41 +31,44 @@ export function swipeDirection(dx: number, dy: number): SwipeDirection | null {
   return dx < 0 ? 'next' : 'prev'
 }
 
-/** What `useHorizontalSwipe` needs: the callback and an optional gate. */
+/** What `useHorizontalSwipe` needs. */
 export interface HorizontalSwipeOptions {
   /** Called once per swipe that counts. */
   onSwipe: (direction: SwipeDirection) => void
-  /** Read on every start: false ignores the gesture (a screen that is not a carousel right now). */
-  enabled?: () => boolean
 }
 
 /**
  * Pointer handlers that turn a sideways drag into `onSwipe`.
  *
- * @param options - The callback and the optional gate.
- * @returns The three handlers to put on the swiped element.
+ * @param options - The callback.
+ * @returns The four handlers to put on the swiped element.
  */
 export function useHorizontalSwipe(options: HorizontalSwipeOptions): {
   onPointerdown: (event: PointerEvent) => void
   onPointerup: (event: PointerEvent) => void
   onPointercancel: () => void
+  onPointerleave: () => void
 } {
   let start: { x: number; y: number; id: number } | null = null
+  const forget = (): void => {
+    start = null
+  }
 
   return {
     onPointerdown(event) {
-      if (!event.isPrimary || options.enabled?.() === false) return
+      if (!event.isPrimary) return
       start = { x: event.clientX, y: event.clientY, id: event.pointerId }
     },
     onPointerup(event) {
       const from = start
-      start = null
+      forget()
       if (!from || from.id !== event.pointerId) return
       const direction = swipeDirection(event.clientX - from.x, event.clientY - from.y)
       if (direction) options.onSwipe(direction)
     },
-    onPointercancel() {
-      start = null
-    },
+    onPointercancel: forget,
+    // A mouse released outside the element sends no `pointerup` here: without this the next
+    // release over the element would be measured from the old start.
+    onPointerleave: forget,
   }
 }

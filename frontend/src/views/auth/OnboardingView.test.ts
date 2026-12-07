@@ -50,6 +50,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import OnboardingView from '@/views/auth/OnboardingView.vue'
+import { dotsSlider, pressOnDots, swipe } from '@/views/carousel.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import * as usersApi from '@/api/users'
 import { ApiResponseError } from '@/api/client'
@@ -148,40 +149,9 @@ function activeDotIndex(): number {
   return dots().findIndex((d) => d.classList.contains('v-pagination-dots__dot--active'))
 }
 
-/** The dots as the one slider control (FE-300) the intro slides are turned with. */
-function slider(): HTMLElement {
-  const el = host?.querySelector<HTMLElement>('[role="slider"]')
-  if (!el) throw new Error('the dots are not an interactive slider')
-  return el
-}
-
-/** An Arrow key on the dots. */
-async function pressOnDots(key: 'ArrowRight' | 'ArrowLeft'): Promise<void> {
-  slider().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
-  await flush()
-}
-
-/** A sideways drag on the element, as the pointer events of one finger. */
-async function swipe(target: Element | null, fromX: number, toX: number): Promise<void> {
-  if (!target) throw new Error('nothing to swipe on')
-  const at = (type: string, x: number): void => {
-    target.dispatchEvent(
-      Object.assign(new Event(type, { bubbles: true }), {
-        clientX: x,
-        clientY: 100,
-        pointerId: 1,
-        isPrimary: true,
-      }),
-    )
-  }
-  at('pointerdown', fromX)
-  at('pointerup', toX)
-  await flush()
-}
-
 /** Advances to the date step: three Arrow-right presses on the dots (slides 0, 1, 2, then the step). */
 async function gotoDateStep(): Promise<void> {
-  for (let i = 0; i < 3; i++) await pressOnDots('ArrowRight')
+  for (let i = 0; i < 3; i++) await pressOnDots(host, 'ArrowRight')
 }
 
 /** Advances to the last (finish) step: the date step, then one Next (i18n:auth.onboarding.next) click. */
@@ -260,8 +230,9 @@ describe('OnboardingView', () => {
 
       expect(text()).toContain('Найдите свою практику')
       expect(host?.querySelector('.onboarding__button')).toBeNull()
-      expect(slider().getAttribute('aria-valuenow')).toBe('1')
-      expect(slider().getAttribute('aria-valuemax')).toBe('5')
+      expect(dotsSlider(host).getAttribute('aria-valuenow')).toBe('1')
+      // The dots reach as far as the date step; the fifth only shows progress.
+      expect(dotsSlider(host).getAttribute('aria-valuemax')).toBe('4')
       expect(activeDotIndex()).toBe(0)
       // FE-101: the reloaded indicator counts every step of the flow.
       expect(dots()).toHaveLength(5)
@@ -273,15 +244,15 @@ describe('OnboardingView', () => {
       mount()
       await flush()
 
-      await pressOnDots('ArrowRight')
+      await pressOnDots(host, 'ArrowRight')
       expect(text()).toContain('Ведите дневник')
       expect(activeDotIndex()).toBe(1)
 
-      await pressOnDots('ArrowRight')
+      await pressOnDots(host, 'ArrowRight')
       expect(text()).toContain('Карта себя')
       expect(activeDotIndex()).toBe(2)
 
-      await pressOnDots('ArrowLeft')
+      await pressOnDots(host, 'ArrowLeft')
       expect(text()).toContain('Ведите дневник')
       expect(activeDotIndex()).toBe(1)
     })
@@ -314,8 +285,8 @@ describe('OnboardingView', () => {
     it('from slide 2 a swipe (or the next dot) reaches the date step -- the button appears, Skip stays, the back arrow appears', async () => {
       mount()
       await flush()
-      await pressOnDots('ArrowRight')
-      await pressOnDots('ArrowRight')
+      await pressOnDots(host, 'ArrowRight')
+      await pressOnDots(host, 'ArrowRight')
       expect(text()).toContain('Карта себя') // sanity: really on slide 2
 
       await swipe(host?.querySelector('.onboarding__body') ?? null, 300, 150)
@@ -326,6 +297,26 @@ describe('OnboardingView', () => {
       expect(backButton()).not.toBeNull()
       // The form steps are not a carousel: the dots are decoration again.
       expect(host?.querySelector('[role="slider"]')).toBeNull()
+    })
+
+    it('the dots reach the date step, which takes the focus the dots can no longer hold', async () => {
+      mount()
+      await flush()
+      dotsSlider(host).focus()
+
+      await pressOnDots(host, 'End')
+
+      expect(text()).toContain('Дата рождения')
+      expect(document.activeElement).toBe(host?.querySelector('.onboarding__body'))
+    })
+
+    it('a drag that leaves the slide is not a swipe', async () => {
+      mount()
+      await flush()
+
+      await swipe(host?.querySelector('.onboarding__body') ?? null, 300, 150, { leaves: true })
+
+      expect(text()).toContain('Найдите свою практику')
     })
 
     it('on a form step a swipe does nothing: the date wheel owns the gesture', async () => {

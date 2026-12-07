@@ -14,7 +14,7 @@ let app: App | null = null
 let host: HTMLElement | null = null
 
 function mount(
-  props: { total: number; active?: number; interactive?: boolean; label?: string },
+  props: { total: number; active?: number; max?: number; interactive?: boolean; label?: string },
   onSelect?: (index: number) => void,
 ): HTMLElement {
   host = document.createElement('div')
@@ -62,6 +62,14 @@ describe('VPaginationDots interactive (FE-300)', () => {
   const press = (el: HTMLElement, key: string): void => {
     slider(el).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
   }
+  /** happy-dom has no layout: give each dot a box, 20px apart, and tap at `clientX`. */
+  const tap = (el: HTMLElement, clientX: number): void => {
+    el.querySelectorAll(DOT).forEach((dot, index) => {
+      dot.getBoundingClientRect = () =>
+        ({ left: index * 20, width: 10, top: 0, height: 10, right: index * 20 + 10 }) as DOMRect
+    })
+    el.firstElementChild?.dispatchEvent(new MouseEvent('click', { clientX, bubbles: true }))
+  }
 
   it('off by default: decoration, hidden from assistive technology, no slider', () => {
     const el = mount({ total: 3 })
@@ -80,20 +88,58 @@ describe('VPaginationDots interactive (FE-300)', () => {
     expect(node.tabIndex).toBe(0)
   })
 
-  it('arrow keys, Home and End emit select; the ends clamp and never re-select the active dot', () => {
+  it('the ARIA slider keys emit select; the ends clamp and never re-select the active dot', () => {
     const onSelect = vi.fn()
     const el = mount({ total: 3, active: 1, interactive: true, label: 'Slides' }, onSelect)
 
-    press(el, 'ArrowRight')
-    press(el, 'ArrowLeft')
-    press(el, 'End')
-    press(el, 'Home')
-    expect(onSelect.mock.calls.map((c) => c[0])).toEqual([2, 0, 2, 0])
+    for (const key of ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'End', 'Home']) {
+      press(el, key)
+    }
+    expect(onSelect.mock.calls.map((c) => c[0])).toEqual([2, 2, 0, 0, 2, 0])
 
     onSelect.mockClear()
     const first = mount({ total: 3, active: 0, interactive: true, label: 'Slides' }, onSelect)
     press(first, 'ArrowLeft')
     expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('a key already handled, or typed through an input method, is left alone', () => {
+    const onSelect = vi.fn()
+    const el = mount({ total: 3, active: 1, interactive: true, label: 'Slides' }, onSelect)
+    const init = { key: 'ArrowRight', bubbles: true, cancelable: true }
+
+    const handled = new KeyboardEvent('keydown', init)
+    handled.preventDefault()
+    slider(el).dispatchEvent(handled)
+    const composing = new KeyboardEvent('keydown', init)
+    Object.defineProperty(composing, 'isComposing', { value: true })
+    slider(el).dispatchEvent(composing)
+
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('decoration picks nothing on a tap or a key', () => {
+    const onSelect = vi.fn()
+    const el = mount({ total: 3, active: 0 }, onSelect)
+
+    tap(el, 43)
+    el.firstElementChild?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+    )
+
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('`max` stops the control short of the last dot: End and the slider end there, a later dot picks nothing', () => {
+    const onSelect = vi.fn()
+    const el = mount({ total: 4, active: 0, max: 2, interactive: true, label: 'Slides' }, onSelect)
+    expect(slider(el).getAttribute('aria-valuemax')).toBe('3')
+
+    tap(el, 63) // the fourth dot
+    expect(onSelect).not.toHaveBeenCalled()
+
+    press(el, 'End')
+    expect(onSelect).toHaveBeenCalledWith(2)
   })
 
   it('a key outside the set is left to the browser', () => {
@@ -109,12 +155,8 @@ describe('VPaginationDots interactive (FE-300)', () => {
   it('a tap picks the dot whose centre is nearest', () => {
     const onSelect = vi.fn()
     const el = mount({ total: 3, active: 0, interactive: true, label: 'Slides' }, onSelect)
-    // happy-dom has no layout: give each dot a box, 20px apart.
-    el.querySelectorAll('.v-pagination-dots__dot').forEach((dot, index) => {
-      dot.getBoundingClientRect = () =>
-        ({ left: index * 20, width: 10, top: 0, height: 10, right: index * 20 + 10 }) as DOMRect
-    })
-    slider(el).dispatchEvent(new MouseEvent('click', { clientX: 43, bubbles: true }))
+
+    tap(el, 43)
 
     expect(onSelect).toHaveBeenCalledWith(2)
   })
