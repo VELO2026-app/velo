@@ -61,7 +61,7 @@ function toggle(): void {
   padding: 0;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--velo-border);
+  background: var(--velo-switch-off-bg);
   cursor: pointer;
   transition: background-color var(--transition-base);
 }

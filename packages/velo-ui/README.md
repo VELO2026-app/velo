@@ -155,6 +155,7 @@
 --velo-size-40
 --velo-size-44
 --velo-size-50
+--velo-switch-off-bg       # VSwitch track while off (FE-348)
 --velo-teal-400            # *legacy-ramp (VMetricHero icon glyph)
 --velo-teal-600            # *legacy-ramp (VBadge success text, VStatCard teal)
 --velo-text-muted
