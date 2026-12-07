@@ -8,7 +8,12 @@
 // required status that a PR never reports waits in "Expected" forever, and
 // that PR cannot merge. One that is skipped because a job before it failed
 // counts as passed, and the red PR can merge. This test fails when:
-//   - no job, or more than one, carries the name (renamed or duplicated);
+//   - no job, or more than one, carries the name (renamed or duplicated); a
+//     name with `${{ }}` counts when it could come out as the required one;
+//   - any workflow has a job this reader cannot name, which could be a second
+//     check under a required name. It reads two-space job keys, four-space
+//     keys inside them and a `name:` on one line, plain or quoted with no
+//     escapes;
 //   - the job gets a matrix (its name then carries the cell);
 //   - the job becomes a call of a reusable workflow (`uses:` -- it reports as
 //     "caller / job" when it runs and as "caller" when skipped);
@@ -24,7 +29,8 @@
 // It does not check what a job does with a failure: whether a job under
 // `always()` reads the results it needs, and `continue-on-error`, are left to
 // review. The docs point here instead of repeating this list. It also holds
-// who may bypass the ruleset.
+// who may bypass the ruleset: users other than the front agents' account,
+// organisation owners and deploy keys, no other kind of actor.
 //
 // A job without `needs` that its own `if:` skips is fine: GitHub reports it
 // as "skipped" under the same static name, and that satisfies the status.
@@ -92,26 +98,53 @@ function keysOf(lines) {
   return new Map(found.map((m) => [m[2], m[3].trim()]))
 }
 
+// One line: plain (no YAML indicator first), or quoted with no escapes.
+const READABLE_NAME = /^([^-?:,[\]{}#&*!|>'"%@`\s].*|'[^']*'|"[^"\\]*")$/
+
+/** A job's `name:` (undefined: it has none), or null when it cannot be told. */
+function nameOf(body) {
+  // Nothing at four spaces or less but keys and the items of their lists.
+  const known = (l) => !/^ {0,4}\S/.test(l) || FOUR_SPACE_KEY.test(l) || /^ {4}- /.test(l)
+  if (!/^ {4}\S/.test(body[0] ?? '') || !body.every(known)) return null
+  const at = body.findIndex((l) => FOUR_SPACE_KEY.exec(l)?.[2] === 'name')
+  if (at < 0) return undefined
+  const value = uncomment(FOUR_SPACE_KEY.exec(body[at])[3])
+  // A deeper line after `name:` folds into it.
+  return READABLE_NAME.test(value) && !/^ {5}/.test(body[at + 1] ?? '') ? unquote(value) : null
+}
+
 function readWorkflow(file, text) {
   const lines = text.split('\n')
-  const jobs = [...children(block(lines, 'jobs') ?? [])].map(([key, body]) => {
+  const entries = block(lines, 'jobs') ?? []
+  const jobs = [...children(entries)].map(([key, body]) => {
     const own = keysOf(body)
     return {
       key,
-      name: own.has('name') ? unquote(uncomment(own.get('name'))) : undefined,
+      name: nameOf(body),
       matrix: own.has('strategy'),
       call: own.has('uses'),
       needs: own.has('needs'),
       condition: uncomment(own.get('if') ?? ''),
     }
   })
-  return { file, on: children(block(lines, 'on') ?? []), jobs }
+  const unread = jobs
+    .filter((j) => j.name === null)
+    .map((j) => `${file} job ${j.key}: this reader cannot name it`)
+  if (!TWO_SPACE_KEY.test(entries[0] ?? '')) unread.push(`${file}: its jobs are not read`)
+  return { file, on: children(block(lines, 'on') ?? []), jobs, unread }
 }
+
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Whether a job's name is `context`, or an expression in it could make it so. */
+const carries = (name, context) =>
+  !!name && new RegExp(`^${name.split(/\$\{\{.*\}\}/).map(literal).join('.*')}$`).test(context)
 
 /** Why a PR could merge without this status's own verdict, or never merge. */
 function problemsOf(context, workflows) {
+  const unread = workflows.flatMap((w) => w.unread)
+  if (unread.length) return unread
   const hits = workflows.flatMap((w) =>
-    w.jobs.filter((j) => j.name === context).map((job) => ({ job, w })),
+    w.jobs.filter((j) => carries(j.name, context)).map((job) => ({ job, w })),
   )
   if (hits.length !== 1) return [`expected one job named "${context}", found ${hits.length}`]
   const [{ job, w }] = hits
@@ -178,6 +211,8 @@ test('the ruleset requires CI — gate, merge commits only, from GitHub Actions'
 const BACKEND = 26777248 // inzoddwetrust, delivers by direct push (BE-285)
 const FRONT_AGENTS = 40345316 // sstark21, an admin of the repository
 
+const KINDS = ['User', 'OrganizationAdmin', 'DeployKey']
+
 const isBackend = (a) => a.actor_type === 'User' && a.actor_id === BACKEND
 const isMachine = (a) => a.actor_type === 'DeployKey'
 
@@ -186,9 +221,11 @@ function bypassProblems(actors) {
   const problems = []
   for (const a of actors) {
     const who = `${a.actor_type} ${a.actor_id}`
-    const own = a.actor_type === 'User' && a.actor_id === FRONT_AGENTS
-    if (own || a.actor_type === 'RepositoryRole' || a.actor_type === 'Team') {
-      problems.push(`${who}: reaches the front agents`)
+    // An allow list. A role or a team holds the front agents, and an app such
+    // as GitHub Actions acts for whatever workflow they write.
+    const own = a.actor_type === 'User' && Number(a.actor_id) === FRONT_AGENTS
+    if (own || !KINDS.includes(a.actor_type)) {
+      problems.push(`${who}: may reach the front agents`)
     }
     // Every mode but pull_request (an omitted one is `always`) lets a push past.
     if (a.bypass_mode !== 'pull_request' && !isBackend(a) && !isMachine(a)) {
@@ -215,6 +252,9 @@ test('the bypass guard holds the property, not one list', () => {
     [/front agents/, [backend, machine, { ...another, actor_type: 'RepositoryRole' }]],
     [/front agents/, [backend, machine, { ...another, actor_type: 'Team' }]],
     [/front agents/, [backend, machine, { ...another, actor_id: FRONT_AGENTS }]],
+    [/front agents/, [backend, machine, { ...another, actor_id: String(FRONT_AGENTS) }]],
+    [/front agents/, [backend, machine, { ...another, actor_type: 'Integration' }]],
+    [/front agents/, [backend, machine, { ...another, actor_type: 'EnterpriseOwner' }]],
     [/push past/, [backend, machine, { ...owner, bypass_mode: 'always' }]],
     [/push past/, [backend, machine, { ...owner, bypass_mode: 'exempt' }]],
     [/push past/, [backend, machine, { actor_id: 7, actor_type: 'User' }]],
@@ -248,6 +288,10 @@ test('the guard passes the forms in which every PR gets its answer', () => {
     [`${PR}    types: [opened, synchronize, reopened, labeled] # labels\n`],
     [`${PR}    branches: ['release #1', deploy-machine]\n`],
     [PR, '  job:\n    name: the check # why\n'],
+    [PR, `  job:\n    name: 'the check'\n`],
+    [PR, '  job:\n    name: "the check" # why\n'],
+    [PR, `${JOB}  other:\n    name: another (\${{ matrix.x }})\n`],
+    [PR, `${JOB}    needs:\n    - a\n    if: always()\n`],
     [PR, `${JOB}    if: github.actor != 'x'\n`],
     [PR, `${JOB}    needs: [a]\n    if: always()\n`],
     [PR, `${JOB}    needs: a\n    if: \${{ always() }} # even after a failure\n`],
@@ -261,6 +305,19 @@ test('the guard refuses each form that loses the answer', () => {
     [/found 2/, PR, `${JOB}  twin:\n    name: the check\n`],
     [/found 2/, PR, `${JOB}  twin:\n    name: the check # twin\n`],
     [/found 2/, PR, `${JOB}# a note\n  twin:\n    name: the check\n`],
+    [/found 2/, PR, `${JOB}  twin:\n    name: \${{ 'the check' }}\n`],
+    [/found 2/, PR, `${JOB}  twin:\n    name: the \${{ matrix.x }}\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n    name: >-\n      the check\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n    name: |-\n      the check\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n    name: "the\\x20check"\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n    name: &n the check\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n    name: the\n      check\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n    name:\n      the check\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n    name : the check\n`],
+    [/cannot name/, PR, `${JOB}  twin :\n    name: the check\n`],
+    [/cannot name/, PR, `${JOB}  twin: { name: the check }\n`],
+    [/cannot name/, PR, `${JOB}  twin:\n      name: the check\n`],
+    [/jobs are not read/, PR, '    job:\n        name: the check\n'],
     [/matrix/, PR, `${JOB}    strategy:\n      matrix:\n        x: [1]\n`],
     [/caller/, PR, `${JOB}    uses: ./.github/workflows/x.yml\n`],
     [/upstream/, PR, `${JOB}    needs: [a]\n`],
