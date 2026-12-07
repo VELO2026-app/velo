@@ -25,6 +25,9 @@
 //     "issued" mark, the masters' accruals;
 //   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
 //     demo builds only likewise);
+//   - the list search, the moderation names and the support extras
+//     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
+//     builds only likewise);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -96,6 +99,18 @@ import {
 } from '@/api/financeReports'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import {
+  getPracticeMasterChoices,
+  getSchoolChoices,
+  searchMasters,
+  searchPractices,
+  searchUsers,
+  type MasterFilters,
+  type PracticeFilters,
+  type UserFilters,
+} from '@/api/adminListSearch'
+import { getMethodChangesWithEvidence, getNamedReport, searchReports } from '@/api/adminModeration'
+import { getSupportResponseFigures, getSupportUserContext } from '@/api/supportExtras'
+import {
   getAdminSupportMessages,
   getAdminTicket,
   getSupportStats,
@@ -120,6 +135,7 @@ import type {
 import { adminKeys } from '@/composables/queries/adminKeys'
 import { nearestFirstWindow } from '@/utils/console/nearestFirst'
 import { relativeDayCode } from '@/utils/format'
+import type { ReportReasonCode } from '@/utils/reportReasons'
 import { keys } from '@/composables/queries/keys'
 import { extractApiError } from '@/composables/useApiError'
 import { invalidateKeys } from '@/composables/queries/invalidation'
@@ -716,6 +732,45 @@ export const adminPracticesPageQuery = defineQueryOptions(
   }),
 )
 
+/** Query options for one page of the practices that match the filters (demo builds only). */
+export const adminPracticesSearchQuery = defineQueryOptions(
+  ({
+    scope,
+    page,
+    filters,
+  }: {
+    scope: AdminPracticeScope
+    page: number
+    filters: PracticeFilters
+  }) => ({
+    key: adminKeys.practicesSearch(scope, page, filters),
+    query: async () => {
+      const size = ADMIN_PRACTICES_PAGE_SIZE
+      const [res] = await Promise.all([
+        searchPractices(scope, filters, size, (page - 1) * size, () =>
+          loadPracticesPage(scope, page),
+        ),
+        primeTaxonomy(),
+      ])
+      return res
+    },
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the total of one scope of the practices table. */
+export const consolePracticesCountQuery = defineQueryOptions((scope: AdminPracticeScope) => ({
+  key: adminKeys.practicesCount(scope),
+  query: async () => (await getAdminPractices(scope, 1, 0)).total,
+  staleTime: 0,
+}))
+
+/** Query options for the masters the practices filter offers (demo builds only). */
+export const consolePracticeMastersQuery = defineQueryOptions(() => ({
+  key: adminKeys.practiceMasters(),
+  query: getPracticeMasterChoices,
+}))
+
 /** The practices of today the dashboard's "Today" lists at most; past it the count reads "N+". */
 export const ADMIN_TODAY_CAP = 100
 
@@ -977,6 +1032,30 @@ export const consoleMastersCountQuery = defineQueryOptions((tab: ConsoleMastersT
   staleTime: 0,
 }))
 
+/** Query options for one page of the masters that match the filters (demo builds only). */
+export const consoleMastersSearchQuery = defineQueryOptions(
+  ({ tab, page, filters }: { tab: ConsoleMastersTab; page: number; filters: MasterFilters }) => ({
+    key: adminKeys.mastersSearch(tab, page, filters),
+    query: async () => {
+      // The catalog first: the direction filter reads the methods through it.
+      await primeTaxonomy()
+      return searchMasters(
+        tab === 'all' ? undefined : tab,
+        filters,
+        CONSOLE_PAGE_SIZE,
+        pageOffset(page),
+      )
+    },
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the schools the masters filter offers (demo builds only). */
+export const consoleSchoolChoicesQuery = defineQueryOptions(() => ({
+  key: adminKeys.schoolChoices(),
+  query: getSchoolChoices,
+}))
+
 /** The activity filter of the console users table: every user, or only the active or the inactive. */
 export type ConsoleUsersActivity = 'all' | 'active' | 'inactive'
 
@@ -1008,6 +1087,32 @@ export const consoleUsersPageQuery = defineQueryOptions(
   }),
 )
 
+/** Query options for one page of the users that match the filters (demo builds only). */
+export const consoleUsersSearchQuery = defineQueryOptions(
+  ({
+    tab,
+    activity,
+    page,
+    filters,
+  }: {
+    tab: ConsoleUsersTab
+    activity: ConsoleUsersActivity
+    page: number
+    filters: UserFilters
+  }) => ({
+    key: adminKeys.usersSearch(tab, activity, page, filters),
+    query: () =>
+      searchUsers(
+        tab === 'all' ? undefined : tab,
+        activityParam(activity),
+        filters,
+        CONSOLE_PAGE_SIZE,
+        pageOffset(page),
+      ),
+    staleTime: 0,
+  }),
+)
+
 /** Query options for the total of one tab of the console users table. */
 export const consoleUsersCountQuery = defineQueryOptions(
   ({ tab, activity }: { tab: ConsoleUsersTab; activity: ConsoleUsersActivity }) => ({
@@ -1033,7 +1138,10 @@ export const adminMethodRequestsQuery = defineInfiniteQueryOptions(() => ({
   key: adminKeys.methodRequests(),
   query: async ({ pageParam }: { pageParam: number }) => {
     const [res] = await Promise.all([
-      getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam),
+      // A demo build adds the master's comment and attachment (FE-271).
+      __FINANCE_DEMO__
+        ? getMethodChangesWithEvidence(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam)
+        : getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam),
       // The first page only: later pages render from the catalog it loaded.
       pageParam === 0 ? primeTaxonomy() : undefined,
     ])
@@ -1088,12 +1196,24 @@ export const ADMIN_REPORTS_PAGE_SIZE = 20
  *
  * @param enabled - Off while the moderation screen shows its tickets tab:
  *   the complaints load when their tab is shown.
+ * @param category - Only one reason (demo builds only: the API has no such
+ *   filter yet, and a demo build also names both sides).
  */
 export const adminReportsQuery = defineInfiniteQueryOptions(
-  ({ status, enabled }: { status: ReportStatusFilter | undefined; enabled: boolean }) => ({
-    key: adminKeys.reports(status ?? 'all'),
+  ({
+    status,
+    enabled,
+    category = '',
+  }: {
+    status: ReportStatusFilter | undefined
+    enabled: boolean
+    category?: ReportReasonCode | ''
+  }) => ({
+    key: adminKeys.reports(status ?? 'all', category),
     query: ({ pageParam }: { pageParam: number }) =>
-      getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam),
+      __FINANCE_DEMO__
+        ? searchReports(status, category, ADMIN_REPORTS_PAGE_SIZE, pageParam)
+        : getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last: PaginatedReportsResponse, pages: PaginatedReportsResponse[]) =>
       nextOffset(last, pages),
@@ -1111,7 +1231,7 @@ export const adminReportsQuery = defineInfiniteQueryOptions(
 export const adminReportQuery = defineQueryOptions(
   ({ reportId, enabled }: { reportId: string; enabled: boolean }) => ({
     key: adminKeys.report(reportId),
-    query: () => getReportById(reportId),
+    query: () => (__FINANCE_DEMO__ ? getNamedReport(reportId) : getReportById(reportId)),
     staleTime: 0,
     enabled,
   }),
@@ -1338,6 +1458,39 @@ export const adminSupportStatsQuery = defineQueryOptions(
   ({ createdFrom, createdTo }: { createdFrom: string; createdTo: string }) => ({
     key: adminKeys.supportStats(createdFrom, createdTo),
     query: () => getSupportStats(createdFrom, createdTo),
+    staleTime: 0,
+  }),
+)
+
+/**
+ * Query options for how many open tickets the calling admin holds
+ * (`GET /support/tickets?status=open&claimed_by_me=true`), counted as the
+ * open tickets of the dashboard are.
+ */
+export const adminMyTicketsCountQuery = defineQueryOptions(() => ({
+  key: adminKeys.myTicketsCount(),
+  query: async (): Promise<OpenTicketsCount> => {
+    const page = await listAdminTickets({
+      status: 'open',
+      claimedByMe: true,
+      limit: ADMIN_OPEN_TICKETS_LIMIT,
+    })
+    return { count: page.tickets.length, more: page.next_cursor !== null }
+  },
+  staleTime: 0,
+}))
+
+/** Query options for what the side panel shows about the person who wrote (demo builds only). */
+export const adminSupportUserContextQuery = defineQueryOptions((userId: string) => ({
+  key: adminKeys.supportUserContext(userId),
+  query: () => getSupportUserContext(userId),
+}))
+
+/** Query options for the answer times of one window of appeals (demo builds only). */
+export const adminSupportResponseQuery = defineQueryOptions(
+  ({ createdFrom, createdTo }: { createdFrom: string; createdTo: string }) => ({
+    key: adminKeys.supportResponse(createdFrom, createdTo),
+    query: () => getSupportResponseFigures(createdFrom, createdTo),
     staleTime: 0,
   }),
 )

@@ -2,20 +2,23 @@
 // VELO Frontend -- the title of a complaint in the console (FE-262, slice 2)
 // =============================================================================
 //
-// The report carries the target's type and id, not a name (the API has no
-// names for the reporter or the target), so a complaint is titled by what it
-// is about: the type label of the admin helpers, as written there.
+// A complaint is titled by what it is about: the type label of the admin
+// helpers, as written there, and the target's name where the answer carries
+// one (api/adminModeration.ts: the API has no names yet, FE-271).
 // =============================================================================
 
 import { t } from '@/locales'
-import type { ReportResponse } from '@/api/admin'
+import type { NamedReport } from '@/api/adminModeration'
 import { reportTargetLabel } from '@/utils/adminHelpers'
 
 /**
  * The one-line title of a complaint: who or what it is about.
  *
- * @param report - the complaint (only `target_type` is read)
+ * @param report - the complaint (`target_type` and, if given, `target_name`)
  */
-export function reportTitle(report: Pick<ReportResponse, 'target_type'>): string {
-  return t('console.moderation.about', { target: reportTargetLabel(report.target_type) })
+export function reportTitle(report: Pick<NamedReport, 'target_type' | 'target_name'>): string {
+  const target = reportTargetLabel(report.target_type)
+  return report.target_name
+    ? t('console.moderation.aboutNamed', { target, name: report.target_name })
+    : t('console.moderation.about', { target })
 }

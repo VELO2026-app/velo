@@ -8,8 +8,10 @@
 
   DATA IS REAL: GET /admin/masters/list?status= one page at a time; the
   counts are one-row requests of the same endpoint. Not on the backend yet,
-  so not here: search, the direction and school filters, export, and the
-  columns for sessions, rating and the per-session rate.
+  so not here: export, and the columns for sessions, rating and the
+  per-session rate. Search and the direction and school filters have no API
+  either: only a demo build offers them (api/adminListSearch.ts, FE-271) and
+  names each master's school under the methods.
 -->
 
 <template>
@@ -32,6 +34,8 @@
       />
     </template>
 
+    <component :is="search.bar" v-if="search" />
+
     <PeopleListCard
       :loading="loading"
       :failed="failed"
@@ -53,10 +57,15 @@
           />
         </template>
         <template #cell-methods="{ row }">
-          <span v-if="row.directions" class="masters-methods" :title="row.methods">{{
-            row.directions
-          }}</span>
-          <span v-else class="masters-muted">{{ DASH }}</span>
+          <span class="masters-cell">
+            <span v-if="row.directions" class="masters-methods" :title="row.methods">{{
+              row.directions
+            }}</span>
+            <span v-else class="masters-muted">{{ DASH }}</span>
+            <span v-if="row.school" class="masters-school" data-testid="master-school">{{
+              row.school
+            }}</span>
+          </span>
         </template>
         <template #cell-status="{ row }">
           <div class="masters-status">
@@ -124,6 +133,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { masterDisplayName } from '@/utils/adminHelpers'
 import { consoleHasPayments } from '@/utils/console/options'
+import { useMasterSearch } from '@/components/console/demo/useMasterSearch'
 
 const router = useRouter()
 const toast = useToast()
@@ -134,7 +144,12 @@ const { tab, page, setTab, setPage, clampTo } = useRouteListState<ConsoleMasters
 
 const inviteOpen = ref(false)
 
-const query = useQuery(() => consoleMastersPageQuery({ tab: tab.value, page: page.value }))
+const search = useMasterSearch()
+const query = useQuery(() =>
+  search
+    ? search.page(tab.value, page.value)
+    : consoleMastersPageQuery({ tab: tab.value, page: page.value }),
+)
 const { loading, failed } = screenQueryState(query)
 clampTo(() => lastPageOf(query.data.value?.total, CONSOLE_PAGE_SIZE))
 onFailedRequest(query, (e) =>
@@ -142,12 +157,16 @@ onFailedRequest(query, (e) =>
 )
 
 // One row per master: ConsoleTable wants a plain record, the cells read the master.
-const rows = computed(() =>
-  (query.data.value?.items ?? []).map((m) => {
+const rows = computed(() => {
+  // Only a searched row names the school.
+  const items: (AdminMasterListItem & { school_name?: string | null })[] =
+    query.data.value?.items ?? []
+  return items.map((m) => {
     const chips = methodChips(m)
     return {
       id: m.id,
       master: m,
+      school: m.school_name ?? '',
       // The row names the directions; the tooltip carries the styles too.
       directions: chips
         .filter((c) => !c.muted)
@@ -155,8 +174,8 @@ const rows = computed(() =>
         .join(', '),
       methods: chips.map((c) => c.label).join(', '),
     }
-  }),
-)
+  })
+})
 const total = computed(() => query.data.value?.total ?? 0)
 
 // A tab's total is its own one-row request; the label shows it once it is there.
@@ -207,7 +226,11 @@ const columns = computed<ConsoleTableColumn[]>(() =>
   ].filter((column) => column.key !== 'payout' || paymentsEnabled),
 )
 
-const emptyText = computed(() => t(`console.masters.empty.${tab.value}`))
+const emptyText = computed(() =>
+  search?.filtered.value
+    ? t('adminScreens.adminReports.filterNoHits')
+    : t(`console.masters.empty.${tab.value}`),
+)
 
 function open(master: AdminMasterListItem): void {
   void router.push({ name: 'console-masters-detail', params: { id: master.id } })
@@ -221,6 +244,18 @@ function open(master: AdminMasterListItem): void {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.masters-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.masters-school {
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-secondary);
   overflow-wrap: anywhere;
 }
 
