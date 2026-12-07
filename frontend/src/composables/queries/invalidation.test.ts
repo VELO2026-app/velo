@@ -41,6 +41,15 @@ const SAMPLE = {
   sessions: keys.sessions.list() as EntryKey,
   // The admin zone (FE-181): no user-zone mutation may reach it.
   adminStats: adminKeys.stats() as EntryKey,
+  adminMyAccess: adminKeys.myAccess() as EntryKey,
+  adminRoles: adminKeys.roles() as EntryKey,
+  adminTeam: adminKeys.team() as EntryKey,
+  adminAudit: adminKeys.audit({
+    from: '2026-11-01',
+    to: '2026-12-01',
+    limit: 20,
+    offset: 0,
+  }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
@@ -240,6 +249,10 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   ],
   changeCompany: ['adminSchools', 'adminSchoolCard', 'adminFinancePrices', 'adminMasterRate'],
   changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminCompanyCandidates'],
+  setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
+  createRole: ['adminRoles', 'adminAudit'],
+  setMemberRole: ['adminTeam', 'adminMyAccess', 'adminAudit'],
+  previewRole: ['adminMyAccess'],
 }
 
 describe('ADMIN_INVALIDATES', () => {

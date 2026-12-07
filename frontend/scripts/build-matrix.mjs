@@ -38,9 +38,9 @@
 //      leaves no chunks", F3 variant "a");
 //   d. the dist asset COUNT is equal across all `full` cells (a skin
 //      repaints, it never adds or removes chunks);
-//   e. no cell carries a console demo (FE-353, FE-358, FE-271): invented
-//      money figures, bookings and console fields exist only in a build asked
-//      for with VITE_FINANCE_DEMO.
+//   e. no cell carries a console demo (FE-353, FE-358, FE-270, FE-271): its
+//      invented money figures, bookings, admins, journal and console fields
+//      exist only in a build asked for with VITE_FINANCE_DEMO.
 //
 // The pre-run public/skin/ is backed up and put back verbatim, then dist/ is
 // rebuilt from it with the ambient env (what a plain `pnpm build` makes).
@@ -115,6 +115,10 @@ export const COMPANIES_DEMO_MARKER = 'demo-price:'
 /** The same probe for the console demos of the fields without an API
  *  (DEMO_EXTRA, src/components/console/demo/demoData.ts, FE-271). */
 export const EXTRAS_DEMO_MARKER = 'demo-extra-'
+
+/** The same probe for the invented admin team and journal of the roles demo
+ *  (src/components/console/settings/adminAccessDemo.ts, FE-270). */
+export const ADMIN_DEMO_MARKER = 'demo-admin-'
 
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
@@ -611,9 +615,13 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     title: html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '?',
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
-    demo: [DEMO_MARKER, OUTCOMES_DEMO_MARKER, COMPANIES_DEMO_MARKER, EXTRAS_DEMO_MARKER].some((m) =>
-      js.includes(m),
-    ),
+    demo: [
+      DEMO_MARKER,
+      OUTCOMES_DEMO_MARKER,
+      COMPANIES_DEMO_MARKER,
+      ADMIN_DEMO_MARKER,
+      EXTRAS_DEMO_MARKER,
+    ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [
         module,

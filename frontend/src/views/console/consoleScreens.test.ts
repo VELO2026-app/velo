@@ -16,11 +16,19 @@ vi.mock('@/views/console/people/ConsoleCompaniesView.vue', () => ({ default: Com
 vi.mock('@/views/console/people/ConsoleCompanyDetailView.vue', () => ({ default: Company }))
 vi.mock('@/views/console/ConsolePracticesView.vue', () => ({ default: Practices }))
 vi.mock('@/views/console/ConsolePlaceholderView.vue', () => ({ default: Placeholder }))
+const Settings = defineComponent({ name: 'SettingsStub', render: () => null })
+const NoAccess = defineComponent({ name: 'NoAccessStub', render: () => null })
+vi.mock('@/views/console/ConsoleSettingsView.vue', () => ({ default: Settings }))
+vi.mock('@/views/console/ConsoleNoAccessView.vue', () => ({ default: NoAccess }))
 vi.mock('@/views/shells/ConsoleShell.vue', () => ({
   default: defineComponent({ render: () => null }),
 }))
 
 describe('loadConsoleScreen', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('loads the screen of a route that has one', async () => {
     expect((await loadConsoleScreen('console-practices')).default).toBe(Practices)
   })
@@ -28,9 +36,31 @@ describe('loadConsoleScreen', () => {
   it('loads the placeholder for a module that has no screen yet', async () => {
     expect((await loadConsoleScreen('console-settings')).default).toBe(Placeholder)
   })
+
+  it('loads the settings and "no access" screens in a demo build', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+
+    expect((await loadConsoleScreen('console-settings')).default).toBe(Settings)
+    expect((await loadConsoleScreen('console-no-access')).default).toBe(NoAccess)
+  })
 })
 
 describe('console route records', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('has the "no access" address only where roles exist', () => {
+    const names = (): unknown[] =>
+      createRouter({ history: createMemoryHistory(), routes: consoleRoutes() })
+        .getRoutes()
+        .map((r) => r.name)
+
+    expect(names()).not.toContain('console-no-access')
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    expect(names()).toContain('console-no-access')
+  })
+
   it('finish the navigation with the screen itself loaded', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: consoleRoutes() })
 

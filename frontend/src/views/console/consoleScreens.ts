@@ -50,5 +50,11 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
  * @param name - the route name
  */
 export function loadConsoleScreen(name: ConsoleRouteName): Promise<{ default: Component }> {
+  // FE-270: the settings and "no access" screens live on the roles, which
+  // only a demo build has; a normal build keeps the placeholder.
+  if (__FINANCE_DEMO__) {
+    if (name === 'console-settings') return import('@/views/console/ConsoleSettingsView.vue')
+    if (name === 'console-no-access') return import('@/views/console/ConsoleNoAccessView.vue')
+  }
   return (SCREENS[name] ?? placeholder)()
 }
