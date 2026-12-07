@@ -487,7 +487,7 @@
           "support": "Support",
           "finance": "Finance"
         },
-        "viewOnly": "\"View\" only limits Settings and Announcements so far: in other modules the buttons still work."
+        "viewOnly": "\"View\" only limits Settings, Announcements and Masters so far: in other modules the buttons still work."
       }
     },
     "noAccess": {
@@ -794,7 +794,8 @@
       "tabs": {
         "all": "All",
         "pending": "Under review",
-        "rejected": "Rejected"
+        "rejected": "Rejected",
+        "invites": "Invitations"
       },
       "columns": {
         "master": "Master",
@@ -820,7 +821,9 @@
         "email": "Email",
         "accountEmail": "Account email",
         "removeCertificate": "Remove certificate: {name}",
-        "quoted": "“{label}”"
+        "quoted": "“{label}”",
+        "reviewViewOnly": "The application is waiting for a decision. Your role only views this module.",
+        "rightsLater": "Rights appear once the master has passed verification."
       },
       "status": {
         "pending": "Awaiting verification",
@@ -828,6 +831,54 @@
         "rejected": "Rejected",
         "suspended": "Revoked",
         "cancelled_by_user": "Account deleted"
+      },
+      "cardTabs": {
+        "label": "Sections of the master card",
+        "overview": "Overview",
+        "practices": "Practices",
+        "finance": "Finance",
+        "rights": "Rights and access",
+        "history": "History"
+      },
+      "figures": {
+        "sessions": "Sessions · {month}",
+        "rate": "Rate",
+        "listNote": "The sessions of the month and the rate are invented: the server does not send them yet.",
+        "accrued": "Accrued · {month}",
+        "paid": "Paid out in total",
+        "lastPayout": "last {date}",
+        "more": "+{n} on last month",
+        "fewer": "−{n} on last month",
+        "same": "same as last month"
+      },
+      "money": {
+        "months": "Accruals by month",
+        "month": "Month",
+        "sessions": "Sessions",
+        "rate": "Rate",
+        "accrued": "Accrued",
+        "noMonths": "No accruals",
+        "payouts": "Payouts",
+        "date": "Date",
+        "forMonth": "For month",
+        "amount": "Amount",
+        "noPayouts": "No payouts yet"
+      },
+      "practicesEmpty": "This master has no practices yet",
+      "invites": {
+        "note": "The list is invented: the server does not send the issued links yet. Links made with “Invite a master” do not appear here, and revoking here does not switch them off.",
+        "link": "Link",
+        "by": "Issued by",
+        "at": "Issued",
+        "open": "Unused",
+        "used": "Used",
+        "revokedState": "Revoked",
+        "revoke": "Revoke",
+        "confirm": "Revoke the link …{tail}? Nobody will be able to become a master with it.",
+        "done": "Link revoked",
+        "failed": "Could not revoke the link",
+        "loadFailed": "Could not load the invitations",
+        "empty": "No invitations have been issued"
       }
     },
     "users": {

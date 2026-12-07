@@ -93,7 +93,7 @@ import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/Cons
 import { formatMonth } from '@/components/console/finance/reportFormat'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
-import { AUDIT_ACTIONS, type AuditAction, type AuditEntry } from '@/api/adminAccess'
+import { auditText } from '@/components/console/settings/auditText'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { useUrlPage } from '@/composables/console/useUrlPage'
 import {
@@ -109,7 +109,6 @@ import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { isOptionEnabled } from '@/platform/instance'
 import { CONSOLE_MODULES, consoleModuleVisible } from '@/utils/console/modules'
-import { labelOrRaw } from '@/utils/console/labelOrRaw'
 import { formatDayMonth, formatTime } from '@/utils/format'
 
 /** The "no filter" value of a select (a native select cannot hold undefined). */
@@ -193,23 +192,12 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'module', label: t('console.settings.journal.module'), width: 170, secondary: true },
 ])
 
-const isAction = (value: string): value is AuditAction =>
-  (AUDIT_ACTIONS as readonly string[]).includes(value)
-
-/** "Ticket answered: No. S-318" -- the action's word, then the object. */
-function actionText(entry: AuditEntry): string {
-  const action = labelOrRaw(entry.action, isAction, (known) =>
-    t(`console.settings.journal.actions.${known}`),
-  )
-  return `${action}: ${entry.object}`
-}
-
 const rows = computed(() =>
   (query.data.value?.items ?? []).map((entry) => ({
     id: entry.id,
     entry,
     when: `${formatDayMonth(entry.at, zone.value)}, ${formatTime(entry.at, zone.value)}`,
-    text: actionText(entry),
+    text: auditText(entry),
   })),
 )
 </script>
