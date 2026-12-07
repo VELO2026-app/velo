@@ -1,27 +1,30 @@
 <!--
-  VELO Frontend -- ConsoleFinanceView (FE-262, slice 4, FE-267, FE-353)
+  VELO Frontend -- ConsoleFinanceView (FE-262, slice 4, FE-267, FE-353-355)
 
   The Finance module of the web console. Payouts (the withdrawal queue) and
-  Promo codes are the payments option's, on what the API has today. The month
-  report (FE-353) exists only where the build has a source for it
+  Promo codes are the payments option's, on what the API has today. The
+  reports -- the month report (FE-353), the company invoices (FE-354) and the
+  master accruals (FE-355) -- exist only where the build has a source for them
   (utils/console/options.ts consoleFinanceReports): today a demo build, with
-  invented figures that the title marks "demo data". The invoice list, the
-  master accruals and the prices wait for their screens (FE-269); their tabs
-  are not shown until they exist.
+  invented figures that the title marks "demo data". The prices wait for their
+  screen (FE-269); their tab is not shown until it exists.
 
   The module is the payments option's (utils/console/modules.ts) unless the
-  build has the report: then it stays on an instance without payments, with
-  the report alone and no row of tabs.
+  build has the reports: then it stays on an instance without payments, with
+  the reports alone.
 
-  The tab rides the URL (`?tab=report|withdrawals|promos`, the first one by
-  default), so a reload and the back button land where the admin was. The
-  number on the Payouts tab is the count of requests awaiting a verdict.
+  The tab rides the URL (`?tab=report|invoices|accruals|withdrawals|promos`,
+  the first one by default), so a reload and the back button land where the
+  admin was. The three reports are views of one month: `month` and `half` stay
+  across tabs. The number on the Payouts tab is the count of requests awaiting
+  a verdict.
 -->
 
 <template>
   <ConsolePage
     :title="t('console.modules.finance')"
     :crumbs="t('console.groups.money')"
+    :fill="tab === 'invoices'"
     testid="console-finance"
   >
     <template v-if="isDemo" #title-extra>
@@ -33,6 +36,7 @@
     <template v-if="tabs.length > 1" #tabs>
       <VSegment
         compact
+        :scrollable="scrollableTabs"
         :model-value="tab"
         :options="tabOptions"
         :aria-label="t('console.finance.tabs.label')"
@@ -41,6 +45,8 @@
     </template>
 
     <ReportPanel v-if="tab === 'report'" />
+    <InvoicesPanel v-else-if="tab === 'invoices'" />
+    <AccrualsPanel v-else-if="tab === 'accruals'" />
     <WithdrawalsPanel v-else-if="tab === 'withdrawals'" />
     <PromosPanel v-else />
   </ConsolePage>
@@ -54,31 +60,45 @@ import { VSegment } from '@/components/ui'
 import type { SegmentOption } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
+import AccrualsPanel from '@/components/console/finance/AccrualsPanel.vue'
+import InvoicesPanel from '@/components/console/finance/InvoicesPanel.vue'
 import PromosPanel from '@/components/console/finance/PromosPanel.vue'
 import ReportPanel from '@/components/console/finance/ReportPanel.vue'
 import WithdrawalsPanel from '@/components/console/finance/WithdrawalsPanel.vue'
 import { countedLabel } from '@/components/console/finance/financeFormat'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { adminPendingWithdrawalsQuery } from '@/composables/queries/admin'
+import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { consoleFinanceReports, consoleHasPayments } from '@/utils/console/options'
 
-type FinanceTab = 'report' | 'withdrawals' | 'promos'
+type FinanceTab = 'report' | 'invoices' | 'accruals' | 'withdrawals' | 'promos'
+
+const REPORT_TABS: readonly FinanceTab[] = ['report', 'invoices', 'accruals']
 
 const reports = consoleFinanceReports()
 const payments = consoleHasPayments()
 
-// The router lets this screen open only with a report or with payments
+// The router lets this screen open only with the reports or with payments
 // (consoleModuleOption), so the list is never empty.
 const tabs = [
-  ...(reports === null ? [] : ['report']),
+  ...(reports === null ? [] : REPORT_TABS),
   ...(payments ? ['withdrawals', 'promos'] : []),
 ] as [FinanceTab, ...FinanceTab[]]
 
-// A new tab drops the status, the filter, the page and the month of the old one.
-const { value: tab, set: setTab } = useUrlChoice('tab', tabs, ['status', 'filter', 'page', 'month'])
+// A new tab drops what belonged to the old one; the month is the reports' own.
+const { value: tab, set: setTab } = useUrlChoice('tab', tabs, [
+  'status',
+  'filter',
+  'page',
+  'company',
+])
 
 // The mark covers the invented figures only: payouts and promo codes are real.
-const isDemo = computed(() => reports === 'demo' && tab.value === 'report')
+const isDemo = computed(() => reports === 'demo' && REPORT_TABS.includes(tab.value))
+
+// Five tabs do not fit a tablet: the row scrolls there.
+const { narrow } = useConsoleWidth()
+const scrollableTabs = computed(() => narrow.value && tabs.length > 3)
 
 const pendingQuery = useQuery(() => adminPendingWithdrawalsQuery(payments))
 

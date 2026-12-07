@@ -1,0 +1,227 @@
+// =============================================================================
+// VELO Frontend -- invented company invoices of the finance demo (FE-354)
+// =============================================================================
+//
+// DEMO ONLY. Reached from api/financeReports.ts behind the __FINANCE_DEMO__
+// literal, so a normal build does not carry this file. It stands in for the
+// backend: it owns every count and sum. Companies, people and prices are
+// invented; the two halves of a month add up to the companies' line of the
+// month report (financeReportsDemo.ts). The "issued" mark lives in memory and a
+// reload forgets it. Delete this file when the API ships.
+// =============================================================================
+
+import { DateTime } from 'luxon'
+import { t } from '@/locales'
+import {
+  DEMO_CURRENCY,
+  demoMonthFigures,
+  demoMonthsBack,
+} from '@/components/console/finance/financeReportsDemo'
+import type {
+  FinanceHalf,
+  FinanceInvoiceDetail,
+  FinanceInvoiceLine,
+  FinanceInvoiceRow,
+  FinanceInvoiceStatus,
+  FinanceInvoices,
+  FinanceSessionOutcome,
+} from '@/api/financeReports'
+
+// The second and the fourth company get the same number of sessions, so their
+// prices, one under and one over the others', cancel out in the month's sum.
+const COMPANIES = [
+  { id: 'demo-company-1', name: 'Northwind', price: 1600 },
+  { id: 'demo-company-2', name: 'Lab 42', price: 1400 },
+  { id: 'demo-company-3', name: 'Bridges', price: 1600 },
+  { id: 'demo-company-4', name: 'Atlas Logistics', price: 1800 },
+] as const
+
+type Company = (typeof COMPANIES)[number]
+
+const PEOPLE = [
+  'Pavlo Volkov',
+  'Iryna Zhukova',
+  'Liliia Karpova',
+  'Oleh Martynov',
+  'Anna Sydorova',
+  'Taras Bondar',
+  'Marta Koval',
+  'Denys Hryshko',
+  'Olena Rudenko',
+  'Yurii Savchenko',
+  'Kateryna Moroz',
+]
+
+const DIRECTIONS = ['consultation', 'group', 'webinar', 'training'] as const
+
+// "month:half:company" -> when it was marked issued, or null once unmarked.
+const marks = new Map<string, string | null>()
+
+const monthStart = (month: string): DateTime =>
+  DateTime.fromFormat(month, 'yyyy-MM', { zone: 'utc' })
+
+/** The day of `month` the demo has reached: today in it, or its last day once it is over. */
+function reachedDay(month: string): number {
+  const start = monthStart(month)
+  const today = DateTime.utc()
+  if (today.hasSame(start, 'month')) return today.day
+  // A month the viewer is already in while UTC is not: its first day.
+  return start > today ? 1 : (start.daysInMonth ?? 28)
+}
+
+function periodDays(month: string, half: FinanceHalf): [first: number, last: number] {
+  return half === 1 ? [1, 15] : [16, monthStart(month).daysInMonth ?? 28]
+}
+
+function periodStatus(month: string, half: FinanceHalf): FinanceInvoiceStatus {
+  const back = demoMonthsBack(month)
+  if (back > 0) return 'due'
+  return half === 1 && reachedDay(month) > 15 ? 'due' : 'open'
+}
+
+/** Whether this closed half is the latest one: some of its invoices still wait. */
+function isLatestClosed(month: string, half: FinanceHalf): boolean {
+  const back = demoMonthsBack(month)
+  const secondHalfRuns = DateTime.utc().day > 15
+  return secondHalfRuns ? back === 0 && half === 1 : back === 1 && half === 2
+}
+
+/** Billable sessions of each company in the period, in the order of COMPANIES. */
+function sessionsByCompany(month: string, half: FinanceHalf): number[] {
+  const monthly = demoMonthFigures(month)?.b2bSessions ?? 0
+  const secondStarted = reachedDay(month) >= 16
+  const first = secondStarted ? Math.ceil(monthly / 2) : monthly
+  const total = half === 1 ? first : monthly - first
+  const paired = Math.round(total * 0.2)
+  const third = Math.round(total * 0.17)
+  return [total - 2 * paired - third, paired, third, paired]
+}
+
+function invoiceRow(
+  company: Company,
+  index: number,
+  sessions: number,
+  month: string,
+  half: FinanceHalf,
+): FinanceInvoiceRow {
+  let status = periodStatus(month, half)
+  let issuedAt: string | null = null
+  if (status === 'due' && !(isLatestClosed(month, half) && index < 2)) {
+    const [, last] = periodDays(month, half)
+    const planned = monthStart(month).set({ day: last, hour: 12 }).plus({ days: 2 })
+    status = 'issued'
+    issuedAt = DateTime.min(planned, DateTime.utc()).toISO()
+  }
+  const mark = marks.get(`${month}:${half}:${company.id}`)
+  if (mark !== undefined) {
+    status = mark === null ? 'due' : 'issued'
+    issuedAt = mark
+  }
+  return {
+    company_id: company.id,
+    company_name: company.name,
+    sessions,
+    price_state: 'single',
+    unit_price_cents: company.price * 100,
+    amount_cents: sessions * company.price * 100,
+    status,
+    issued_at: issuedAt,
+  }
+}
+
+function rows(month: string, half: FinanceHalf): FinanceInvoiceRow[] {
+  const sessions = sessionsByCompany(month, half)
+  return COMPANIES.flatMap((company, index) => {
+    const count = sessions[index] ?? 0
+    return count > 0 ? [invoiceRow(company, index, count, month, half)] : []
+  })
+}
+
+/** The invented invoices of one half of a month. */
+export function demoInvoices(month: string, half: FinanceHalf): FinanceInvoices {
+  const [first, last] = periodDays(month, half)
+  const day = (n: number): string => monthStart(month).set({ day: n }).toFormat('yyyy-MM-dd')
+  const items = rows(month, half)
+  return {
+    month,
+    half,
+    period_start: day(first),
+    period_end: day(last),
+    currency: DEMO_CURRENCY,
+    items,
+    total_sessions: items.reduce((total, row) => total + row.sessions, 0),
+    total_amount_cents: items.reduce((total, row) => total + (row.amount_cents ?? 0), 0),
+  }
+}
+
+function outcomeAt(index: number): FinanceSessionOutcome {
+  if (index % 16 === 0) return 'late_cancel'
+  return index % 31 === 12 ? 'no_show' : 'attended'
+}
+
+function lines(
+  company: Company,
+  month: string,
+  half: FinanceHalf,
+  count: number,
+): FinanceInvoiceLine[] {
+  const [first, last] = periodDays(month, half)
+  // Only days that have passed: nothing is attended in the future.
+  const reached = Math.max(first, Math.min(last, reachedDay(month) - 1))
+  const days = reached - first + 1
+  const shift = COMPANIES.indexOf(company)
+  return Array.from({ length: count }, (_, i) => {
+    const direction = DIRECTIONS[(i * 3 + shift) % DIRECTIONS.length] ?? 'consultation'
+    const day = reached - Math.floor((i * days) / count)
+    return {
+      booking_id: `${company.id}-${month}-${half}-${i}`,
+      practice_id: `demo-practice-${direction}`,
+      practice_title: t(`console.finance.demo.directions.${direction}`),
+      scheduled_at: monthStart(month)
+        .set({ day, hour: 15 - (i % 8) })
+        .toISO() as string,
+      member_name: PEOPLE[(i * 5 + shift) % PEOPLE.length] ?? '',
+      outcome: outcomeAt(i),
+      price_cents: company.price * 100,
+    }
+  })
+}
+
+/** The invented invoice of one company, with its sessions. */
+export function demoInvoice(
+  companyId: string,
+  month: string,
+  half: FinanceHalf,
+): FinanceInvoiceDetail {
+  const company = COMPANIES.find((c) => c.id === companyId)
+  const row = rows(month, half).find((r) => r.company_id === companyId)
+  if (!company || !row) throw new Error('finance demo: no such invoice')
+  const sessions = lines(company, month, half, row.sessions)
+  const counted = (outcome: FinanceSessionOutcome): number =>
+    sessions.filter((line) => line.outcome === outcome).length
+  return {
+    ...row,
+    month,
+    half,
+    currency: DEMO_CURRENCY,
+    counts: {
+      attended: counted('attended'),
+      late_cancel: counted('late_cancel'),
+      no_show: counted('no_show'),
+    },
+    lines: sessions,
+  }
+}
+
+/** Set or take back the "issued" mark, for as long as the page lives. */
+export function demoSetIssued(
+  companyId: string,
+  month: string,
+  half: FinanceHalf,
+  issued: boolean,
+): FinanceInvoiceRow {
+  marks.set(`${month}:${half}:${companyId}`, issued ? DateTime.utc().toISO() : null)
+  const row = rows(month, half).find((r) => r.company_id === companyId)
+  if (!row) throw new Error('finance demo: no such invoice')
+  return row
+}

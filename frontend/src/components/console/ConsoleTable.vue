@@ -8,7 +8,9 @@
   that identify a row; a cell shows `row[key]` as text unless the screen fills it through the
   `cell-<key>` slot. With `clickable` a row is a focusable control that
   emits `row-click` (mouse, or Enter / Space on the focused row); `selected`
-  marks the row whose detail is open next to the table.
+  marks the row whose detail is open next to the table. `footer` is one more
+  row under them (the totals): filled through the same cell slots, never a
+  control, and gone with the rows.
 
   Slots: `cell-<key>` ({ row }), `empty` (no rows).
 -->
@@ -52,6 +54,23 @@
         <slot :name="`cell-${col.key}`" :row="row">{{ row[col.key] ?? '' }}</slot>
       </div>
     </div>
+    <div
+      v-if="footer && rows.length > 0"
+      class="console-table__row console-table__row--footer"
+      role="row"
+      data-testid="console-table-footer"
+    >
+      <div
+        v-for="col in columns"
+        :key="col.key"
+        class="console-table__cell"
+        :class="cellClass(col)"
+        :style="cellStyle(col)"
+        role="cell"
+      >
+        <slot :name="`cell-${col.key}`" :row="footer">{{ footer[col.key] ?? '' }}</slot>
+      </div>
+    </div>
     <div v-if="rows.length === 0" class="console-table__empty">
       <slot name="empty" />
     </div>
@@ -88,6 +107,8 @@ const props = defineProps<{
   label?: string | undefined
   /** Rows are controls that emit row-click. */
   clickable?: boolean
+  /** The totals row under the rows. */
+  footer?: Row | undefined
 }>()
 
 const key = computed(() => props.rowKey ?? 'id')
@@ -137,6 +158,10 @@ function cellStyle(col: ConsoleTableColumn): Record<string, string> | undefined 
   background: var(--velo-bg-subtle);
   font-size: var(--velo-fs-12);
   color: var(--velo-text-primary);
+}
+
+.console-table__row--footer {
+  font-weight: var(--velo-fw-medium);
 }
 
 .console-table__row--clickable {

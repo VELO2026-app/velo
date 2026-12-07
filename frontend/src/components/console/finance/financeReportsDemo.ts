@@ -7,7 +7,9 @@
 // backend: it owns every total, share and change, the way the real API will.
 // The amounts are invented, in hryvnia kopiykas; the current month repeats the
 // proportions of the design frame. It lives with the console screens because
-// it names the directions from the console's lazy catalog (admin.json).
+// it names the directions from the console's lazy catalog (admin.json). The
+// invoice and accrual demos split the same months (demoMonthFigures), so the
+// three screens agree with each other.
 // Delete this file when the API ships.
 // =============================================================================
 
@@ -20,7 +22,8 @@ import type {
   FinanceRevenueFigures,
 } from '@/api/financeReports'
 
-const CURRENCY = 'UAH'
+/** The currency of every invented amount. */
+export const DEMO_CURRENCY = 'UAH'
 
 const DIRECTIONS = ['consultation', 'group', 'webinar', 'training'] as const
 
@@ -94,6 +97,46 @@ function figures(now: Totals, before: Totals, whole: number): FinanceRevenueFigu
 
 const NOTHING: Totals = { sessions: 0, revenue: 0 }
 
+const monthStart = (requested: string): DateTime =>
+  DateTime.fromFormat(requested, 'yyyy-MM', { zone: 'utc' })
+
+/**
+ * How many months before the current one `requested` is. The screen asks in the
+ * viewer's time zone, which can be a month ahead of UTC for a few hours: that
+ * month is the current one too.
+ */
+export function demoMonthsBack(requested: string): number {
+  const current = DateTime.utc().startOf('month')
+  return Math.max(0, Math.round(current.diff(monthStart(requested), 'months').months))
+}
+
+/** The parts of a month the other finance demos split. */
+export interface DemoMonthFigures {
+  /** Sessions of the companies' employees. */
+  b2bSessions: number
+  /** What the companies owe for them, whole hryvnia. */
+  b2bRevenue: number
+  /** Billable sessions of the month. */
+  sessions: number
+  /** Of those, late cancellations and no-shows. */
+  late: number
+  /** The masters' fees, whole hryvnia. */
+  fees: number
+}
+
+/** The invented figures of a month; undefined -- the month is empty. */
+export function demoMonthFigures(requested: string): DemoMonthFigures | undefined {
+  const m = MONTHS[demoMonthsBack(requested)]
+  if (!m) return undefined
+  return {
+    b2bSessions: m.b2b[0],
+    b2bRevenue: m.b2b[1],
+    sessions: sum([m.b2b, ...b2cCells(m)]).sessions,
+    late: m.late,
+    fees: m.fees,
+  }
+}
+
 /**
  * The invented report of a month: the current month and the five before it have
  * figures, any other month is empty.
@@ -101,11 +144,8 @@ const NOTHING: Totals = { sessions: 0, revenue: 0 }
  * @param requested - `YYYY-MM`
  */
 export function demoMonthReport(requested: string): FinanceMonthReport {
-  const asked = DateTime.fromFormat(requested, 'yyyy-MM', { zone: 'utc' })
-  const current = DateTime.utc().startOf('month')
-  // The screen asks in the viewer's time zone, which can be a month ahead of
-  // UTC for a few hours: that month is the current one too.
-  const back = Math.max(0, Math.round(current.diff(asked, 'months').months))
+  const asked = monthStart(requested)
+  const back = demoMonthsBack(requested)
   const at = (offset: number): DemoMonth | undefined => MONTHS[back + offset]
 
   const series: FinanceMonthPoint[] = [5, 4, 3, 2, 1, 0].map((offset) => ({
@@ -120,7 +160,7 @@ export function demoMonthReport(requested: string): FinanceMonthReport {
   const margin = marginOf(now)
   const base = {
     month: requested,
-    currency: CURRENCY,
+    currency: DEMO_CURRENCY,
     revenue_cents: revenue * 100,
     revenue_change_pct: change(revenue, revenueOf(before)),
     margin_cents: margin * 100,
