@@ -16,8 +16,13 @@ import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
 const FORMAT = 'yyyy-MM'
 
-/** The month a console screen shows, kept in the `month` query parameter. */
-export function useUrlMonth() {
+/**
+ * The month a console screen shows, kept in the `month` query parameter.
+ *
+ * @param dropOnStep - query parameters that belong to the month left behind
+ *   (a page of its list)
+ */
+export function useUrlMonth(dropOnStep: readonly string[] = []) {
   const route = useRoute()
   const router = useRouter()
   const timeZone = useViewerTimezone()
@@ -37,8 +42,9 @@ export function useUrlMonth() {
   /** Move by whole months. The current month leaves the URL. */
   function step(months: number): void {
     const next = DateTime.fromFormat(month.value, FORMAT).plus({ months }).toFormat(FORMAT)
+    const dropped = Object.fromEntries(dropOnStep.map((key) => [key, undefined]))
     void router.replace({
-      query: { ...route.query, month: next === currentMonth() ? undefined : next },
+      query: { ...route.query, ...dropped, month: next === currentMonth() ? undefined : next },
     })
   }
 

@@ -12,7 +12,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FEATURE_NAMES } from './features'
 
@@ -68,8 +68,10 @@ const {
   normalizeDecl,
   planCells,
   skinLeaks,
+  ADMIN_DEMO_MARKER,
   tokenDecls,
 } = matrixModule as unknown as {
+  ADMIN_DEMO_MARKER: string
   assetCountFails(entries: FactsEntry[]): string[]
   fanInFails(cellNames: string[], entries: FactsEntry[]): string[]
   fontPreloadProblems(
@@ -283,6 +285,14 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
   it('a cell carrying the finance demo fails, named (FE-353)', () => {
     const fails = withFact('golden/full', { demo: true })
     expect(fails).toEqual(['golden/full: the finance demo figures are in a normal build'])
+  })
+
+  it('the roles demo still carries the string its probe looks for (FE-270)', () => {
+    const demo = readFileSync(
+      resolve(process.cwd(), 'src/components/console/settings/adminAccessDemo.ts'),
+      'utf8',
+    )
+    expect(demo).toContain(ADMIN_DEMO_MARKER)
   })
 
   it('core carrying an ai chunk fails, named (c)', () => {

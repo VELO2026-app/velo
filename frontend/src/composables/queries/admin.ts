@@ -25,6 +25,8 @@
 //     "issued" mark, the masters' accruals;
 //   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
 //     demo builds only likewise);
+//   - roles, the admin team and the action journal (api/adminAccess.ts: demo
+//     builds only likewise);
 //   - the prices and rates (api/financePrices.ts) and the schools and
 //     companies with their people (api/adminCompanies.ts), demo builds only
 //     likewise;
@@ -98,6 +100,14 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
+import {
+  getAdminAudit,
+  getAdminRoles,
+  getAdminTeam,
+  getMyAdminAccess,
+  type AuditQuery,
+  type MyAdminAccess,
+} from '@/api/adminAccess'
 import {
   getCompanyPrice,
   getFinancePrices,
@@ -445,6 +455,17 @@ export const ADMIN_INVALIDATES = {
    * of it (the history needs BE-256), so no held list or counter goes stale.
    */
   sendAnnouncement: [],
+  /**
+   * A role's level changed (api/adminAccess.ts; demo builds only): the matrix,
+   * the viewer's own levels (the menu reads them) and the journal.
+   */
+  setRoleAccess: [adminKeys.roles(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** A role added: the matrix and the journal. */
+  createRole: [adminKeys.roles(), adminKeys.auditAll()],
+  /** A member given another role: the team, the viewer's levels, the journal. */
+  setMemberRole: [adminKeys.team(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** The console looked at as another role (demo only): the viewer's levels. */
+  previewRole: [adminKeys.myAccess()],
 } as const satisfies Record<string, readonly EntryKey[]>
 
 /** Name of an admin mutation that has a row in `ADMIN_INVALIDATES`. */
@@ -1511,3 +1532,49 @@ export function setSupportTicket(queryCache: QueryCache, ticket: AdminSupportTic
 export function hasSupportTicket(queryCache: QueryCache, ticketId: string): boolean {
   return queryCache.getQueryData(adminKeys.supportTicket(ticketId)) !== undefined
 }
+
+// =============================================================================
+// Settings: roles, the admin team, the action journal (api/adminAccess.ts,
+// FE-270). Only a demo build has a source.
+// =============================================================================
+
+/** Query options for the signed-in admin's role and levels. */
+export const adminMyAccessQuery = defineQueryOptions(() => ({
+  key: adminKeys.myAccess(),
+  query: getMyAdminAccess,
+}))
+
+/**
+ * The signed-in admin's role and levels outside a screen (the router guard).
+ * Held data answers at once; a failed first request leaves it undefined.
+ *
+ * @param queryCache - the Colada cache (the app's own by default)
+ */
+export async function loadMyAdminAccess(
+  queryCache: QueryCache = useQueryCache(),
+): Promise<MyAdminAccess | undefined> {
+  const entry = queryCache.ensure(adminMyAccessQuery())
+  await queryCache.refresh(entry).catch(() => {})
+  return queryCache.getQueryData<MyAdminAccess>(adminKeys.myAccess())
+}
+
+/** Query options for the admin roles with their levels. */
+export const adminRolesQuery = defineQueryOptions(() => ({
+  key: adminKeys.roles(),
+  query: getAdminRoles,
+  staleTime: 0,
+}))
+
+/** Query options for the admin team. */
+export const adminTeamQuery = defineQueryOptions(() => ({
+  key: adminKeys.team(),
+  query: getAdminTeam,
+  staleTime: 0,
+}))
+
+/** Query options for one page of the action journal. */
+export const adminAuditQuery = defineQueryOptions((params: AuditQuery) => ({
+  key: adminKeys.audit(params),
+  query: () => getAdminAudit(params),
+  staleTime: 0,
+}))

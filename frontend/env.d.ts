@@ -28,8 +28,9 @@ interface ImportMetaEnv {
   readonly VITE_DEFAULT_LOCALE?: string
   readonly VITE_LOCALES?: string
   readonly VITE_FEATURES?: string
-  // 'true' makes a demo build of the console's finance reports (FE-353): invented figures, for a
-  // test stand only. The Dockerfile declares no such ARG, so the deploy machine cannot set it.
+  // 'true' makes a demo build of the console: finance reports (FE-353), booking outcomes (FE-358),
+  // admin roles and journal (FE-270). Invented data, for a test stand only. The Dockerfile declares
+  // no such ARG, so the deploy machine cannot set it.
   readonly VITE_FINANCE_DEMO?: string
 }
 
@@ -50,7 +51,7 @@ declare const __VELO_FEATURE_AI__: boolean
 declare const __VELO_FEATURE_FLAGS__: string
 
 // FE-353: true only in a demo build (VITE_FINANCE_DEMO=true). A literal, so a normal build drops
-// the demo figures together with their lazy chunk. Read directly, not through a helper, wherever
+// the demo data together with its lazy chunks. Read directly, not through a helper, wherever
 // the dead branch must be cut.
 declare const __FINANCE_DEMO__: boolean
 

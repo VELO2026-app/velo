@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { consoleModuleOf, groupHasCaption } from '@/utils/console/modules'
+import {
+  CONSOLE_MODULES,
+  consoleModuleOf,
+  groupHasCaption,
+  type ModuleAccess,
+} from '@/utils/console/modules'
 import { consoleNavGroups } from '@/utils/console/nav'
 import { consoleRoutes } from '@/router/routes/console'
 
@@ -48,6 +53,19 @@ describe('consoleNavGroups', () => {
     ])
     // The group goes with its only module.
     expect(groups.map((g) => g.key)).not.toContain('money')
+  })
+
+  it('drops the modules the role may not open, and a group left empty', () => {
+    const access = Object.fromEntries(CONSOLE_MODULES.map((m) => [m.key, 'none'])) as ModuleAccess
+    access.dashboard = 'view'
+    access.support = 'manage'
+
+    const groups = consoleNavGroups(() => true, access)
+
+    expect(groups.map((g) => [g.key, g.modules.map((m) => m.key)])).toEqual([
+      ['overview', ['dashboard']],
+      ['requests', ['support']],
+    ])
   })
 
   it('drops the module of an option the instance does not have', () => {

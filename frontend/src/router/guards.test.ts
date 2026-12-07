@@ -84,6 +84,13 @@ vi.mock('@/composables/queries/master', () => ({
   cachedMasterProfile: () => ({ ...masterProfileState }),
 }))
 
+// The permission guard (FE-270) has its own tests (consolePermissions.test.ts);
+// here only whether and when the access guard asks it.
+const permissionVerdict = vi.fn()
+vi.mock('@/router/consolePermissions', () => ({
+  consolePermissionGuard: (to: { name: unknown }) => permissionVerdict(to.name),
+}))
+
 function setAuthUser(overrides: Partial<UserResponse> & Record<string, unknown> = {}): void {
   const store = useAuthStore()
   store.token = 'tok'
@@ -112,6 +119,7 @@ describe('router/guards', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   describe('roleRedirect', () => {
@@ -704,6 +712,40 @@ describe('router/guards', () => {
       loginDestination.value = '/admin/masters?status=pending'
 
       expect(await go(router, '/')).toBe('/admin/masters?status=pending')
+    })
+
+    it.each([
+      ['a normal build never asks the permissions', false, 'admin', '/admin/finance', 0],
+      ['a demo build lets them redirect an admin', true, 'admin', '/admin/no-access', 1],
+      ['a demo build asks them only past the role check', true, 'user', '/user/dashboard', 0],
+    ] as const)('%s', async (_name, demo, role, landed, asked) => {
+      vi.stubGlobal('__FINANCE_DEMO__', demo)
+      permissionVerdict.mockReset()
+      permissionVerdict.mockImplementation((name: unknown) =>
+        name === 'console-finance' ? { path: '/admin/no-access' } : true,
+      )
+      setAuthUser({ role })
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/user/dashboard', component: Stub },
+          {
+            path: '/admin',
+            component: Stub,
+            meta: { requires: 'admin-role' },
+            children: [
+              { path: 'finance', name: 'console-finance', component: Stub },
+              { path: 'no-access', name: 'console-no-access', component: Stub },
+            ],
+          },
+        ],
+      })
+      installAccessGuard(router)
+
+      expect(await go(router, '/admin/finance')).toBe(landed)
+      expect(permissionVerdict.mock.calls.filter(([n]) => n === 'console-finance')).toHaveLength(
+        asked,
+      )
     })
 
     it('the parent role requirement runs first: a user never reaches the status check', async () => {

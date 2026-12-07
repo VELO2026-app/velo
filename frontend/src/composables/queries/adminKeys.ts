@@ -13,6 +13,8 @@
 // of their own, and a user-zone mutation never reaches them.
 // =============================================================================
 
+import type { AuditQuery } from '@/api/adminAccess'
+
 /** Query-key factory for the admin zone. */
 export const adminKeys = {
   /** Prefix of every admin key. */
@@ -52,6 +54,16 @@ export const adminKeys = {
     ['admin', 'practice', practiceId, 'attendance'] as const,
   /** The outcomes of a finished practice's bookings (api/practiceOutcomes.ts). Under the practice's prefix. */
   practiceOutcomes: (practiceId: string) => ['admin', 'practice', practiceId, 'outcomes'] as const,
+  /** The signed-in admin's role and levels (api/adminAccess.ts; demo builds only). */
+  myAccess: () => ['admin', 'access', 'me'] as const,
+  /** The admin roles and their levels (api/adminAccess.ts). */
+  roles: () => ['admin', 'access', 'roles'] as const,
+  /** The admin team (api/adminAccess.ts). */
+  team: () => ['admin', 'access', 'team'] as const,
+  /** One page of the action journal under its filters (api/adminAccess.ts). */
+  audit: (query: AuditQuery) => ['admin', 'audit', { ...query }] as const,
+  /** Prefix of every journal page. */
+  auditAll: () => ['admin', 'audit'] as const,
   /** `GET /admin/taxonomy` -- the method catalog with its inactive items (the catalog editor). */
   taxonomy: () => ['admin', 'taxonomy'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */

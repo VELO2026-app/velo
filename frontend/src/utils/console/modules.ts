@@ -7,9 +7,10 @@
 // have (an instance option is off) is not in the menu at all -- Finance
 // is the payments option's admin surface (promo codes, payouts) unless the
 // build has the finance reports (consoleModuleOption), Schools the
-// schools option's. Role
-// permissions join the same filter later (one predicate per module); until
-// the backend has roles, the admin role sees every module.
+// schools option's. The permissions of the admin's role join the same filter
+// (consoleModuleVisible, FE-270). The backend has no roles yet, so only a demo
+// build has levels to filter by (api/adminAccess.ts); elsewhere the admin
+// role sees every module.
 //
 // Another instance (a skin) changes only the look through tokens; a
 // different set of items comes from instance options, never from the skin
@@ -56,6 +57,13 @@ export interface ConsoleModule {
   readonly badge?: ConsoleBadgeSource
 }
 
+/** How much of a module an admin role may use, from nothing to everything
+ *  (BE-252; api/adminAccess.ts carries the proposed contract). */
+export type AccessLevel = 'none' | 'view' | 'manage'
+
+/** A role's level in every module. */
+export type ModuleAccess = Record<ConsoleModuleKey, AccessLevel>
+
 /** Where the console lives (FE-272: the admin zone; /console until then). */
 export const CONSOLE_BASE = '/admin'
 
@@ -85,12 +93,42 @@ export function consoleModuleOption(module: ConsoleModule): OptionName | undefin
   return module.option
 }
 
+/**
+ * Whether the admin's role may open a module: any level but `none`.
+ *
+ * @param access - the role's levels; null where no permissions exist (then
+ *   every module is allowed)
+ * @param key - the module
+ */
+export function consoleAllows(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
+  return access === null || access[key] !== 'none'
+}
+
+/**
+ * Whether a module is in the menu: the instance has its option and the role
+ * may open it.
+ *
+ * @param module - the module
+ * @param optionEnabled - whether an instance option is on
+ * @param access - the role's levels, or null (consoleAllows)
+ */
+export function consoleModuleVisible(
+  module: ConsoleModule,
+  optionEnabled: (option: OptionName) => boolean,
+  access: ModuleAccess | null,
+): boolean {
+  const option = consoleModuleOption(module)
+  if (option !== undefined && !optionEnabled(option)) return false
+  return consoleAllows(access, module.key)
+}
+
 /** A console route name: a module's screen or a screen inside a module. */
 export type ConsoleRouteName =
   | `console-${ConsoleModuleKey}`
   | 'console-masters-detail'
   | 'console-practices-detail'
   | 'console-schools-detail'
+  | 'console-no-access'
 
 /** The route name of a module's main screen. */
 export function consoleRouteName<K extends ConsoleModuleKey>(key: K): `console-${K}` {

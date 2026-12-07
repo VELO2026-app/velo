@@ -3,7 +3,8 @@
 // =============================================================================
 //
 // The modules of modules.ts with their icons, grouped for the menu and
-// filtered for this instance. Loaded with the console shell only.
+// filtered for this instance and the admin's role. Loaded with the console
+// shell only.
 // =============================================================================
 
 import type { Component } from 'vue'
@@ -24,10 +25,11 @@ import {
 import type { OptionName } from '@/platform/instance'
 import {
   CONSOLE_MODULES,
-  consoleModuleOption,
+  consoleModuleVisible,
   type ConsoleGroupKey,
   type ConsoleModule,
   type ConsoleModuleKey,
+  type ModuleAccess,
 } from '@/utils/console/modules'
 
 /** The menu icon of each module. */
@@ -65,14 +67,16 @@ export interface ConsoleNavGroup {
  *
  * @param optionEnabled - whether an instance option is on (the instance
  *   config in the app, a stub in tests)
+ * @param access - the levels of the admin's role; null -- no permissions
+ *   exist, every module of the instance is shown
  */
 export function consoleNavGroups(
   optionEnabled: (option: OptionName) => boolean,
+  access: ModuleAccess | null = null,
 ): ConsoleNavGroup[] {
   const groups: ConsoleNavGroup[] = []
   for (const module of CONSOLE_MODULES) {
-    const option = consoleModuleOption(module)
-    if (option !== undefined && !optionEnabled(option)) continue
+    if (!consoleModuleVisible(module, optionEnabled, access)) continue
     const item: ConsoleNavItem = { ...module, icon: CONSOLE_ICONS[module.key] }
     const last = groups.at(-1)
     if (last?.key === module.group) {

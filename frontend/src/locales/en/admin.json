@@ -316,6 +316,98 @@
       "title": "This section is moving to the web version",
       "soon": "This section will come in a later version."
     },
+    "settings": {
+      "tabs": {
+        "label": "Settings sections",
+        "roles": "Roles and rights",
+        "team": "Team",
+        "journal": "Action log"
+      },
+      "levels": {
+        "none": "—",
+        "view": "View",
+        "manage": "Manage"
+      },
+      "noAccessWord": "No access",
+      "roles": {
+        "note": "A module without rights is hidden from the menu and the dashboard; a direct link opens \"No access\".",
+        "previewAs": "View as",
+        "newRole": "New role",
+        "matrix": "Role rights by module",
+        "module": "Module",
+        "cell": "Role \"{role}\", module \"{module}\"",
+        "loadFailed": "Couldn't load the roles",
+        "saveFailed": "Couldn't save the rights"
+      },
+      "createRole": {
+        "title": "New role",
+        "name": "Name",
+        "cancel": "Cancel",
+        "submit": "Add",
+        "required": "Enter a name",
+        "taken": "A role with this name already exists",
+        "done": "Role added",
+        "failed": "Couldn't add the role"
+      },
+      "team": {
+        "table": "Admin team",
+        "member": "Member",
+        "role": "Role",
+        "roleOf": "Role of {name}",
+        "empty": "Nobody is in the team yet",
+        "saved": "Role changed",
+        "saveFailed": "Couldn't change the role",
+        "loadFailed": "Couldn't load the team"
+      },
+      "journal": {
+        "table": "Action log",
+        "search": "Object",
+        "searchLabel": "Search by object",
+        "when": "When",
+        "who": "Who",
+        "action": "Action",
+        "module": "Module",
+        "allPeople": "All members",
+        "allModules": "All modules",
+        "prevMonth": "Previous month",
+        "nextMonth": "Next month",
+        "empty": "No entries",
+        "loadFailed": "Couldn't load the log",
+        "actions": {
+          "ticket_replied": "Ticket answered",
+          "rate_changed": "Rate changed",
+          "withdrawal_approved": "Payout approved",
+          "report_dismissed": "Complaint dismissed",
+          "report_resolved": "Complaint resolved",
+          "profile_verified": "Profile verified",
+          "role_assigned": "Role given",
+          "role_access_changed": "Role rights changed",
+          "role_created": "Role added",
+          "announcement_sent": "Announcement sent"
+        }
+      },
+      "demo": {
+        "badge": "Demo data",
+        "viewing": "Demo: the admin as the \"{role}\" role",
+        "back": "Back to the owner",
+        "switchFailed": "Couldn't switch the role",
+        "roles": {
+          "owner": "Owner",
+          "admin": "Administrator",
+          "moderator": "Moderator",
+          "support": "Support",
+          "finance": "Finance"
+        },
+        "viewOnly": "\"View\" only limits Settings so far: in other modules the buttons still work."
+      }
+    },
+    "noAccess": {
+      "title": "No access",
+      "module": "The \"{role}\" role has no rights to the \"{module}\" module.",
+      "generic": "Your role has no rights to this section.",
+      "ask": "Ask the owner for access.",
+      "open": "Open \"{module}\""
+    },
     "stub": {
       "title": "Open the admin on a tablet or a computer",
       "telegram": "The admin does not open in Telegram. Open the link in a browser on a tablet or a computer.",
@@ -714,6 +806,10 @@
           "practice": "Practice",
           "booked": "Booked"
         }
+      },
+      "noBlocks": {
+        "title": "Nothing here yet",
+        "hint": "Your role has no access to the dashboard's blocks. Its modules are in the menu."
       }
     },
     "analytics": {
