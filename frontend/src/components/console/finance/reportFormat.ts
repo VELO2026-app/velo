@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- how the finance report writes money, changes and months
+// VELO Frontend -- how the finance reports write money, changes and periods
 // =============================================================================
 //
 // Formatting only. Every figure arrives ready from the data layer
@@ -55,6 +55,21 @@ export function formatMonth(month: string, locale: string = getLocale()): string
 /** A month under a chart column: the first three letters of its name. */
 export function formatMonthShort(month: string, locale: string = getLocale()): string {
   return monthOf(month).toFormat('LLLL', { locale }).slice(0, 3)
+}
+
+/**
+ * A billing period as words: "1-15 November", in the locale's order and case.
+ *
+ * @param start - first day, `YYYY-MM-DD`
+ * @param end - last day, `YYYY-MM-DD`
+ */
+export function formatPeriod(start: string, end: string, locale: string = getLocale()): string {
+  const day = (date: string): Date => DateTime.fromISO(date, { zone: 'utc' }).toJSDate()
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).formatRange(day(start), day(end))
 }
 
 /** The number (1-12) of the month before `month`. */
