@@ -59,8 +59,10 @@ describe('VPaginationDots interactive (FE-300)', () => {
     if (!node) throw new Error('no slider')
     return node
   }
-  const press = (el: HTMLElement, key: string): void => {
-    slider(el).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  const press = (el: HTMLElement, key: string): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    slider(el).dispatchEvent(event)
+    return event
   }
   /** happy-dom has no layout: give each dot a box, 20px apart, and tap at `clientX`. */
   const tap = (el: HTMLElement, clientX: number): void => {
@@ -92,14 +94,15 @@ describe('VPaginationDots interactive (FE-300)', () => {
     const onSelect = vi.fn()
     const el = mount({ total: 3, active: 1, interactive: true, label: 'Slides' }, onSelect)
 
-    for (const key of ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'End', 'Home']) {
-      press(el, key)
-    }
+    const keys = ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'End', 'Home']
+    const pressed = keys.map((key) => press(el, key))
     expect(onSelect.mock.calls.map((c) => c[0])).toEqual([2, 2, 0, 0, 2, 0])
+    // A key of the slider is its own: the page does not also scroll on it.
+    expect(pressed.filter((event) => !event.defaultPrevented)).toEqual([])
 
     onSelect.mockClear()
     const first = mount({ total: 3, active: 0, interactive: true, label: 'Slides' }, onSelect)
-    press(first, 'ArrowLeft')
+    expect(press(first, 'ArrowLeft').defaultPrevented).toBe(true)
     expect(onSelect).not.toHaveBeenCalled()
   })
 

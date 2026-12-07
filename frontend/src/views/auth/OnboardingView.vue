@@ -376,6 +376,8 @@ async function finish(): Promise<void> {
 }
 
 .onboarding__skip {
+  /* The button keeps its size: the 44px tap target is an invisible layer. */
+  position: relative;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -383,6 +385,12 @@ async function finish(): Promise<void> {
   font-size: var(--velo-fs-16);
   color: var(--velo-text-primary);
   padding: var(--space-1) var(--space-2);
+}
+
+.onboarding__skip::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--velo-size-44)) / 2)) 0;
 }
 
 .onboarding__body {
