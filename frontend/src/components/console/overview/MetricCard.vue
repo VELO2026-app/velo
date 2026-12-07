@@ -3,7 +3,8 @@
 
   One engagement metric of the analytics: its name, the rate and the change
   against the period before. The card is a toggle: the pressed one is the
-  metric whose breakdown is open under the row.
+  metric whose breakdown is open under the row. The default slot goes under
+  the change (the metric's trend, where the screen has one).
 -->
 
 <template>
@@ -18,6 +19,7 @@
     <span class="metric-card__label">{{ label }}</span>
     <span class="metric-card__rate" data-testid="metric-rate">{{ rateText }}</span>
     <DeltaLine :value="delta" unit="points" :failed="deltaFailed" />
+    <slot />
   </button>
 </template>
 

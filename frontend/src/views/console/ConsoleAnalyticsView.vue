@@ -10,9 +10,12 @@
   engagement block links into. The deltas come from `GET /admin/stats/overview`
   for the same window. The metric, the period and the offset live in the URL
   (`?metric=feedback&period=month&offset=-1`), so a reload and the dashboard's
-  links keep them. The participant path and the table by direction need
-  BE-255; the other tabs of the design (audience, masters, practices) have no
-  data yet, and the Excel export needs BE-251.
+  links keep them. The other tabs of the design (audience, masters,
+  practices) have no data yet, and the Excel export needs BE-251.
+
+  The trend on each card, the participant path and the table by direction need
+  BE-255: a demo build has a source of them (FE-271, api/adminCharts.ts) and
+  shows them, marked "demo data"; a normal build is as described above.
 -->
 
 <template>
@@ -22,6 +25,9 @@
     testid="console-analytics"
   >
     <PeriodBar :period="periodWindow.period" :offset="periodWindow.offset" @change="setWindow" />
+    <ConsoleBadge v-if="charts" tone="warning" data-testid="charts-demo-badge">{{
+      t('console.analytics.charts.demo')
+    }}</ConsoleBadge>
 
     <div class="analytics__metrics" role="group" :aria-label="t('console.analytics.metricsLabel')">
       <MetricCard
@@ -34,7 +40,15 @@
         :delta-failed="deltaFailed"
         :selected="m.key === metric"
         @select="setMetric(m.key)"
-      />
+      >
+        <component
+          :is="charts.sparkline"
+          v-if="charts?.state.data"
+          :points="charts.state.data.trend[m.key]"
+          :label="trendLabel(charts.state.data.trend[m.key])"
+          :format="formatRate"
+        />
+      </MetricCard>
     </div>
 
     <ConsoleCard :title="openTitle">
@@ -49,6 +63,15 @@
       </OverviewEmpty>
       <MetricDetail v-else-if="detail" :detail="detail" />
     </ConsoleCard>
+
+    <component
+      :is="charts.section"
+      v-if="charts"
+      :charts="charts.state.data"
+      :loading="charts.state.loading"
+      :error="charts.state.error"
+      @retry="charts.state.retry"
+    />
   </ConsolePage>
 </template>
 
@@ -65,7 +88,13 @@ import MetricCard from '@/components/console/overview/MetricCard.vue'
 import MetricDetail from '@/components/console/overview/MetricDetail.vue'
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import PeriodBar from '@/components/console/overview/PeriodBar.vue'
-import { engagementLabel, overviewRateOf } from '@/components/console/overview/engagement'
+import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
+import {
+  engagementLabel,
+  formatRate,
+  overviewRateOf,
+} from '@/components/console/overview/engagement'
+import { useAnalyticsCharts } from '@/components/console/overview/useAnalyticsCharts'
 import {
   ENGAGEMENT_METRICS,
   type EngagementMetricKey,
@@ -141,6 +170,14 @@ const cards = computed(() =>
     delta: overviewRateOf(overviewFigures.data.value, key).delta,
   })),
 )
+
+// The series behind the charts; null in a build with no source of them.
+const charts = useAnalyticsCharts(() => periodWindow.value)
+
+/** The trend of a card in words: its values, oldest first. */
+function trendLabel(points: readonly number[]): string {
+  return t('console.analytics.charts.trend', { values: points.map(formatRate).join(', ') })
+}
 
 // The open metric's state and answer.
 const open = computed(() => states[metric.value])

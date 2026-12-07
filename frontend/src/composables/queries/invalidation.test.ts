@@ -52,10 +52,12 @@ const SAMPLE = {
     offset: 0,
   }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
+  adminCatalogExtras: adminKeys.catalogExtras() as EntryKey,
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
   adminSchools: adminKeys.schools() as EntryKey,
   adminSchoolCard: adminKeys.consoleSchool('c1') as EntryKey,
+  adminSentAnnouncements: adminKeys.sentAnnouncements(1) as EntryKey,
   adminFinancePrices: adminKeys.financePrices() as EntryKey,
   adminMasterRate: adminKeys.financeMasterRate('m1') as EntryKey,
   adminMasterInvites: adminKeys.masterInvites(1) as EntryKey,
@@ -154,7 +156,8 @@ describe('INVALIDATES', () => {
 
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
-  changeTaxonomy: ['adminTaxonomy'],
+  changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras'],
+  saveDirectionExtras: ['adminCatalogExtras'],
   correctOutcome: ['adminPractice'],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],
@@ -180,6 +183,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'schools',
     'schoolLists',
     'adminTaxonomy',
+    'adminCatalogExtras',
     'masterPublic',
   ],
   rejectMaster: ['adminMasters', 'adminMaster', 'adminStats'],
@@ -211,6 +215,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMasters',
     'adminMaster',
     'adminTaxonomy',
+    'adminCatalogExtras',
     'masterPublic',
   ],
   rejectMethodChange: ['adminMethodRequests', 'adminStats'],
@@ -228,7 +233,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTicketTaker: ['adminSupportTickets'],
   replySupport: [],
   retryTranslation: [],
-  sendAnnouncement: [],
+  sendAnnouncement: ['adminSentAnnouncements'],
   setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice', 'adminCompanyInvoices'],
   setPrice: [
     'adminFinancePrices',

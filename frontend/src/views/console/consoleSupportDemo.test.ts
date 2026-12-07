@@ -270,7 +270,7 @@ describe('a demo build', () => {
     expect(testid('context-demo-badge')).not.toBeNull()
   })
 
-  it('reads the appeals again on a return, and not the users', async () => {
+  it('reads the appeals and the role again on a return', async () => {
     await mount()
     await vi.waitFor(() => expect(text('context-tickets')).toBe('1'))
     const users = getUsersList.mock.calls.length
@@ -280,7 +280,7 @@ describe('a demo build', () => {
     })
     await useQueryCache(pinia).invalidateQueries({ key: adminKeys.supportUserContext('u1') })
     await vi.waitFor(() => expect(text('context-tickets')).toBe('2'))
-    expect(getUsersList).toHaveBeenCalledTimes(users)
+    expect(getUsersList.mock.calls.length).toBeGreaterThan(users)
   })
 
   it('leaves payments out where the instance has none', async () => {

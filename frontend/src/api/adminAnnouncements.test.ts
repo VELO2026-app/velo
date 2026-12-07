@@ -11,11 +11,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getAnnouncementReach,
+  getSentAnnouncements,
   sendConsoleAnnouncement,
   sendTestAnnouncement,
   type ConsoleAnnouncement,
 } from '@/api/adminAnnouncements'
 import { getConsoleSchool, getConsoleSchools } from '@/api/adminCompanies'
+import * as taxonomy from '@/api/taxonomy'
 
 const ANNOUNCEMENT: ConsoleAnnouncement = {
   audience: 'all',
@@ -36,6 +38,7 @@ describe('a normal build', () => {
       getAnnouncementReach(ANNOUNCEMENT),
       sendConsoleAnnouncement(ANNOUNCEMENT, null),
       sendTestAnnouncement(ANNOUNCEMENT),
+      getSentAnnouncements(10, 0),
     ]
 
     for (const call of calls) await expect(call).rejects.toThrow('no data source')
@@ -85,5 +88,47 @@ describe('the demo', () => {
     await expect(
       sendConsoleAnnouncement(ANNOUNCEMENT, '2026-12-08T11:59:00Z'),
     ).rejects.toMatchObject({ status: 409, code: 'schedule_in_past' })
+  })
+
+  it('lists what was sent, the latest first, and not what was only scheduled', async () => {
+    const before = await getSentAnnouncements(50, 0)
+
+    await sendConsoleAnnouncement({ ...ANNOUNCEMENT, title: 'Sent now' }, null)
+    await sendConsoleAnnouncement({ ...ANNOUNCEMENT, title: 'For later' }, '2099-01-01T12:00:00Z')
+
+    const after = await getSentAnnouncements(50, 0)
+    expect(after.total).toBe(before.total + 1)
+    expect(after.items[0]).toMatchObject({
+      title: 'Sent now',
+      audience: 'all',
+      audience_name: null,
+      channels: ['in_app'],
+    })
+    expect(after.items[0]?.recipients).toBe((await getAnnouncementReach(ANNOUNCEMENT)).recipients)
+    expect(after.items.map((item) => item.title)).not.toContain('For later')
+  })
+
+  it('pages the history', async () => {
+    const all = await getSentAnnouncements(50, 0)
+    const second = await getSentAnnouncements(2, 2)
+    expect(second.total).toBe(all.total)
+    expect(second.items.map((item) => item.id)).toEqual(all.items.slice(2, 4).map((i) => i.id))
+  })
+
+  it('names the direction from the catalog, and none while the catalog cannot be read', async () => {
+    const catalog = vi.spyOn(taxonomy, 'getFullTaxonomy').mockResolvedValue({
+      directions: [
+        { id: 'd_1', value: 'custom_1', label: 'Breathing', display_order: 1, is_active: true },
+      ],
+    } as Awaited<ReturnType<typeof taxonomy.getFullTaxonomy>>)
+    await sendConsoleAnnouncement(
+      { ...ANNOUNCEMENT, audience: 'direction', direction_id: 'd_1' },
+      null,
+    )
+    expect((await getSentAnnouncements(1, 0)).items[0]?.audience_name).toBe('Breathing')
+
+    catalog.mockRejectedValue(new Error('down'))
+    expect((await getSentAnnouncements(1, 0)).items[0]?.audience_name).toBeNull()
+    catalog.mockRestore()
   })
 })

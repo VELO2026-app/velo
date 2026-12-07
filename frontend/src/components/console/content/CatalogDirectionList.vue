@@ -1,8 +1,9 @@
 <!--
   VELO Frontend -- CatalogDirectionList (FE-262, slice 3)
 
-  The directions of the catalog: a card with a list (name, count of styles,
-  a mark on a hidden one), an "Add" button and its one-line form. Picking a
+  The directions of the catalog: a card with a list (name, count of styles
+  and, where the screen has them, of practices, a mark on a hidden one), an
+  "Add" button and its one-line form. Picking a
   direction is an event; the screen owns which one is open. A new direction
   is opened right after it is created. `compact` lays the list out as a
   wrapping row of pills, for the narrow screen where the open direction sits
@@ -61,9 +62,7 @@
           <span v-if="!dir.is_active" class="catalog-list__meta">{{
             t('console.catalog.hidden')
           }}</span>
-          <span class="catalog-list__meta">{{
-            t('console.catalog.stylesCount', dir.styles?.length ?? 0)
-          }}</span>
+          <span class="catalog-list__meta">{{ countsOf(dir) }}</span>
         </button>
       </li>
     </ul>
@@ -101,9 +100,19 @@ const props = withDefaults(
     selectedId?: string | undefined
     /** Pills in a wrapping row instead of a column (the narrow screen). */
     compact?: boolean
+    /** Practices per direction id (BE-261); null in a build without the counts. */
+    practiceCounts?: ReadonlyMap<string, number> | null
   }>(),
-  { selectedId: undefined, compact: false },
+  { selectedId: undefined, compact: false, practiceCounts: null },
 )
+
+/** "6 styles", with the practices of the direction where they are known. */
+function countsOf(dir: TaxonomyDirectionItem): string {
+  const styles = t('console.catalog.stylesCount', dir.styles?.length ?? 0)
+  const practices = props.practiceCounts?.get(dir.id)
+  if (practices === undefined) return styles
+  return `${styles} · ${t('console.catalog.practicesCount', practices)}`
+}
 
 const emit = defineEmits<{
   /** A direction was picked, or created. */

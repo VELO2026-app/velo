@@ -50,9 +50,16 @@ export const LOOKUP_TTL_MS = 5 * 60_000
 
 /** Facts about the rows of a list, found by id (lookupById). */
 export interface Lookup<Value> {
-  /** What is known about these ids; null -- the list has no such row. */
-  find: (ids: readonly string[]) => Promise<ReadonlyMap<string, Value | null>>
-  /** Drop everything held (tests). */
+  /**
+   * What is known about these ids; null -- the list has no such row. The answer
+   * is the caller's own: nothing held later changes it. `fresh` reads the list
+   * again for them, for a fact that must not be minutes old.
+   */
+  find: (
+    ids: readonly string[],
+    options?: { fresh?: boolean },
+  ) => Promise<ReadonlyMap<string, Value | null>>
+  /** Drop everything held; a read already running keeps nothing either. */
   forget: () => void
 }
 
@@ -69,30 +76,45 @@ export function lookupById<Row extends { id: string }, Value>(
   read: (limit: number, offset: number) => Promise<{ items: Row[]; total: number }>,
   pick: (row: Row) => Value,
 ): Lookup<Value> {
-  const held = new Map<string, Value | null>()
+  let held = new Map<string, Value | null>()
   let since = Date.now()
 
   function forget(): void {
-    held.clear()
+    // A new map, not an emptied one: a read still running writes into the old.
+    held = new Map()
     since = Date.now()
   }
 
-  async function find(ids: readonly string[]): Promise<ReadonlyMap<string, Value | null>> {
+  async function find(
+    ids: readonly string[],
+    { fresh = false }: { fresh?: boolean } = {},
+  ): Promise<ReadonlyMap<string, Value | null>> {
     if (Date.now() - since >= LOOKUP_TTL_MS) forget()
-    const missing = new Set(ids.filter((id) => !held.has(id)))
+    const into = held
+    const found = new Map<string, Value | null>()
+    const missing = new Set<string>()
+    for (const id of ids) {
+      const known = into.get(id)
+      if (fresh || known === undefined) missing.add(id)
+      else found.set(id, known)
+    }
     let offset = 0
     for (let page = 0; page < MAX_PAGES && missing.size > 0; page++) {
       const slice = await read(PAGE, offset)
       for (const row of slice.items) {
-        held.set(row.id, pick(row))
-        missing.delete(row.id)
+        const value = pick(row)
+        into.set(row.id, value)
+        if (missing.delete(row.id)) found.set(row.id, value)
       }
       offset += slice.items.length
       if (slice.items.length === 0 || offset >= slice.total) break
     }
     // Not in the list at all (a deleted account): held too, not asked again.
-    for (const id of missing) held.set(id, null)
-    return held
+    for (const id of missing) {
+      into.set(id, null)
+      found.set(id, null)
+    }
+    return found
   }
 
   return { find, forget }

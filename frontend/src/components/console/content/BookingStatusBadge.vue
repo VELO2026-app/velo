@@ -2,7 +2,7 @@
   VELO Frontend -- BookingStatusBadge (FE-262)
 
   The status of one booking as a badge: confirmed, attended, no_show,
-  pending. A status the screen does not know is shown as it came.
+  pending, cancelled. A status the screen does not know is shown as it came.
 -->
 
 <template>
@@ -27,9 +27,10 @@ const TONES = {
   attended: 'success',
   no_show: 'error',
   pending: 'warning',
+  cancelled: 'muted',
 } as const satisfies Record<string, ConsoleTone>
 
-/** A booking status the API sends for a live (not cancelled) booking. */
+/** A booking status the screen has a word for. */
 type BookingStatus = keyof typeof TONES
 
 function isBookingStatus(status: string): status is BookingStatus {

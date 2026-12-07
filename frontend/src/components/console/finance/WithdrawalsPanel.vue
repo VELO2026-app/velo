@@ -11,6 +11,10 @@
   the URL. The answer has no master name (BE-226), no available balance and no
   master handle: the first column shows the name on the payout account, or a
   dash. Verdicts are `POST /admin/withdrawals/{id}/approve|reject`.
+
+  A demo build has the master's name (FE-271, api/adminWithdrawalNames.ts):
+  the first column is then the master, with the name on the account under it
+  when it differs. The approval recap still names the account's holder.
 -->
 
 <template>
@@ -41,7 +45,10 @@
         >
           <template #cell-master="{ row }">
             <span class="withdrawals__stack">
-              <span class="withdrawals__strong">{{ holder(row) || '—' }}</span>
+              <span class="withdrawals__strong">{{ row.master_name || holder(row) || '—' }}</span>
+              <span v-if="otherHolder(row)" class="withdrawals__sub">
+                {{ t('console.finance.withdrawals.holderLine', { name: otherHolder(row) }) }}
+              </span>
               <span v-if="medium" class="withdrawals__sub">{{ methodLabel(row) }}</span>
               <span v-if="narrow" class="withdrawals__sub">{{ stamp(row.created_at) }}</span>
             </span>
@@ -118,7 +125,7 @@
       :fee="target ? money(target, target.fee_cents) : ''"
       :net="target ? net(target) : ''"
       :bank="target ? methodLabel(target) : ''"
-      :master="target ? holder(target) || '—' : ''"
+      :master="target ? holder(target) || target.master_name || '—' : ''"
       :master-label="t('console.finance.withdrawals.columns.recipient')"
       :loading="approving"
       @confirm="onApprove"
@@ -156,7 +163,8 @@ import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { useUrlPage } from '@/composables/console/useUrlPage'
 import { approveWithdrawal, rejectWithdrawal } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
-import type { AdminWithdrawalResponse, WithdrawalStatus } from '@/api/admin'
+import type { WithdrawalStatus } from '@/api/admin'
+import type { MasterWithdrawal } from '@/api/adminWithdrawalNames'
 import {
   ADMIN_INVALIDATES,
   ADMIN_WITHDRAWALS_PAGE_SIZE,
@@ -177,7 +185,7 @@ const toast = useToast()
 const zone = useViewerTimezone()
 
 /** A payout request as the table row holds it (a plain record, the table's row type). */
-type WithdrawalRow = { [K in keyof AdminWithdrawalResponse]: AdminWithdrawalResponse[K] }
+type WithdrawalRow = { [K in keyof MasterWithdrawal]: MasterWithdrawal[K] }
 
 const STATUSES: readonly [WithdrawalStatus, ...WithdrawalStatus[]] = [
   'pending',
@@ -243,7 +251,12 @@ const statusOptions = computed<SegmentOption[]>(() =>
 //    amount under the amount; below 1200 px the date moves under the name. --
 const { narrow, medium } = useConsoleWidth()
 const columns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'master', label: t('console.finance.withdrawals.columns.recipient') },
+  {
+    key: 'master',
+    label: rows.value.some((row) => row.master_name)
+      ? t('console.finance.withdrawals.columns.master')
+      : t('console.finance.withdrawals.columns.recipient'),
+  },
   {
     key: 'amount',
     label: t('console.finance.withdrawals.columns.amount'),
@@ -289,6 +302,11 @@ function methodLabel(row: WithdrawalRow): string {
 }
 function holder(row: WithdrawalRow): string {
   return payoutHolder(row.payout_details)
+}
+/** The account's holder, where the row already names a different master. */
+function otherHolder(row: WithdrawalRow): string {
+  const name = holder(row)
+  return row.master_name && name !== row.master_name ? name : ''
 }
 function decidedAt(row: WithdrawalRow): string {
   const at = row.status === 'approved' ? row.approved_at : row.rejected_at

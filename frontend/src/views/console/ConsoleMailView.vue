@@ -4,9 +4,10 @@
   The mail module of the web console: the form of a new announcement
   (AnnouncementForm) and, beside it, the card of the sent ones.
 
-  The sent ones are not there: the server keeps no row of an announcement,
-  and `GET /admin/announcements` needs BE-256. The card says so (an empty
-  state, no fake rows) until the history exists.
+  The server keeps no row of an announcement, and `GET /admin/announcements`
+  needs BE-256: the card says so (an empty state, no fake rows) until the
+  history exists. A demo build (FE-271) shows SentAnnouncements in its place,
+  invented announcements marked as such.
 -->
 
 <template>
@@ -17,7 +18,12 @@
   >
     <div class="mail">
       <AnnouncementForm />
-      <ConsoleCard :title="t('console.mail.history.title')" data-testid="announcement-history">
+      <component :is="History" v-if="History" />
+      <ConsoleCard
+        v-else
+        :title="t('console.mail.history.title')"
+        data-testid="announcement-history"
+      >
         <OverviewEmpty
           :title="t('console.mail.history.emptyTitle')"
           :description="t('console.mail.history.emptyBody')"
@@ -33,6 +39,9 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import AnnouncementForm from '@/components/console/mail/AnnouncementForm.vue'
+import { announcementHistory } from '@/components/console/mail/announcementViews'
+
+const History = announcementHistory()
 </script>
 
 <style scoped>

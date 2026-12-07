@@ -8,8 +8,9 @@
 // channels (the comms profile routes `system.announcement` itself), no button,
 // no schedule and no test send. The types below are the frontend's proposal and
 // are not part of generated.ts. The audience values the API has today keep
-// their names, so a normal announcement stays what it was. When the backend
-// ships the rest, the functions here become HTTP requests.
+// their names, so a normal announcement stays what it was. Nor is there a list
+// of the sent ones (BE-256). When the backend ships the rest, the functions
+// here become HTTP requests.
 //
 // Until then only a demo build answers (VITE_FINANCE_DEMO=true at build time):
 // invented counts from a lazy module that a normal build does not contain, and
@@ -64,6 +65,30 @@ export interface AnnouncementReach {
   recipients: number
 }
 
+/** One announcement that went out (BE-256, proposed). */
+export interface SentAnnouncement {
+  id: string
+  title: string
+  audience: AnnouncementAudience
+  /** The company's or the direction's name; null -- none, or it is gone. */
+  audience_name: string | null
+  channels: AnnouncementChannel[]
+  /** How many people got it. */
+  recipients: number
+  /** The admin who sent it. */
+  sent_by_name: string
+  /** ISO 8601. */
+  sent_at: string
+}
+
+/** One page of the sent announcements, the latest first. */
+export interface SentAnnouncementsPage {
+  items: SentAnnouncement[]
+  total: number
+  limit: number
+  offset: number
+}
+
 /** A normal build has no source of these. */
 function noSource(): never {
   throw new Error('announcements: this build has no data source')
@@ -100,6 +125,18 @@ export async function sendTestAnnouncement(content: AnnouncementContent): Promis
   if (__FINANCE_DEMO__) {
     const { demoSendTest } = await import('@/components/console/mail/announcementDemo')
     return demoSendTest(content)
+  }
+  return noSource()
+}
+
+/** `GET /admin/announcements?limit=&offset=` (proposed, BE-256): what was sent. */
+export async function getSentAnnouncements(
+  limit: number,
+  offset: number,
+): Promise<SentAnnouncementsPage> {
+  if (__FINANCE_DEMO__) {
+    const { demoSentAnnouncements } = await import('@/components/console/mail/announcementDemo')
+    return demoSentAnnouncements(limit, offset)
   }
   return noSource()
 }

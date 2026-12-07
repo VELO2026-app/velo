@@ -16,6 +16,10 @@
   What the API cannot give is not here: the margin (BE-250), the revenue by
   weeks and by direction, the sparklines (BE-255).
 
+  A demo build ends with the weekly series of BE-255 (FE-271,
+  api/adminCharts.ts), marked "demo data": the money of the last twelve weeks,
+  for a role that may see it, and the lines of the activity.
+
   A block of a module the admin's role may not open is not shown (FE-270;
   roles exist in a demo build only): the queues, the revenue, practices, users
   and masters figures, the engagement and the day. With none of them left the
@@ -115,6 +119,18 @@
       />
       <TodayCard v-if="allows('practices')" />
     </div>
+
+    <!-- The weekly series (a demo build): their own window, the last weeks. -->
+    <component
+      :is="charts.section"
+      v-if="charts?.state.shown"
+      :charts="charts.state.data"
+      :loading="charts.state.loading"
+      :error="charts.state.error"
+      :money="charts.state.money"
+      :series="charts.state.series"
+      @retry="charts.state.retry"
+    />
   </ConsolePage>
 </template>
 
@@ -133,6 +149,7 @@ import FigureTile from '@/components/console/overview/FigureTile.vue'
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import PeriodBar from '@/components/console/overview/PeriodBar.vue'
 import TodayCard from '@/components/console/overview/TodayCard.vue'
+import { useDashboardCharts } from '@/components/console/overview/useDashboardCharts'
 import { engagementLabel, overviewRateOf } from '@/components/console/overview/engagement'
 import { ENGAGEMENT_METRICS, type EngagementRow } from '@/components/console/overview/types'
 import { useAttentionQueues } from '@/composables/console/useAttentionQueues'
@@ -149,6 +166,9 @@ const figuresTitleId = useId()
 const { allows } = useConsoleAccess()
 
 const { queues, failed: queuesFailed, reload: reloadQueues } = useAttentionQueues()
+
+// The weekly series; null in a build with no source of them.
+const charts = useDashboardCharts()
 
 // The window the figures answer lives in the URL; the stepper moves it, a
 // switch of the granularity goes back to the current one (PeriodBar).
