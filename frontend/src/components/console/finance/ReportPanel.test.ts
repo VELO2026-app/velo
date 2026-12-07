@@ -213,6 +213,24 @@ describe('ReportPanel', () => {
     expect(classes).toEqual(['up', 'flat', 'down', 'flat', 'up', 'up'])
   })
 
+  it.each([
+    [111_00, 'finance-report__margin--gain'],
+    [-111_00, 'finance-report__margin--loss'],
+    [0, null],
+  ])('colours the margin by its sign (%s)', async (margin_cents, tone) => {
+    vi.mocked(reportsApi.getFinanceMonthReport).mockResolvedValue(report({ margin_cents }))
+    await mount()
+
+    // The tile's amount, then the label and the amount of the table's margin row.
+    const marks = [
+      host?.querySelector('[data-testid="report-tile-margin"] .finance-report__value'),
+      ...Array.from(host?.querySelectorAll('.finance-report__cell--margin') ?? []).filter((cell) =>
+        cell.textContent?.trim(),
+      ),
+    ].map((el) => /finance-report__margin--\w+/.exec(el?.className ?? '')?.[0] ?? null)
+    expect(marks).toEqual([tone, tone, tone])
+  })
+
   it('January compares with December', async () => {
     await mount('/admin/finance?month=2026-01')
 
@@ -252,19 +270,19 @@ describe('ReportPanel', () => {
       await mount('/admin/finance?tab=report')
 
       expect(askedMonths()).toEqual(['2026-11'])
-      expect(text(el('month-name'))).toBe('Ноябрь 2026')
-      expect(el<HTMLButtonElement>('month-next').disabled).toBe(true)
+      expect(text(el('period-range'))).toBe('Ноябрь 2026')
+      expect(el<HTMLButtonElement>('stepper-next').disabled).toBe(true)
 
-      el('month-prev').click()
+      el('stepper-prev').click()
       await flush()
       expect(router.currentRoute.value.query).toEqual({ tab: 'report', month: '2026-10' })
       expect(askedMonths()).toEqual(['2026-11', '2026-10'])
-      expect(el<HTMLButtonElement>('month-next').disabled).toBe(false)
+      expect(el<HTMLButtonElement>('stepper-next').disabled).toBe(false)
 
-      el('month-next').click()
+      el('stepper-next').click()
       await flush()
       expect(router.currentRoute.value.query).toEqual({ tab: 'report' })
-      expect(text(el('month-name'))).toBe('Ноябрь 2026')
+      expect(text(el('period-range'))).toBe('Ноябрь 2026')
     })
 
     it('opens the month of a kept link', async () => {

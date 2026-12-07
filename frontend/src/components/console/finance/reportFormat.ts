@@ -40,7 +40,8 @@ export function formatChange(percent: number): string {
   return `${sign}${Math.abs(percent)}%`
 }
 
-function capitalize(text: string): string {
+/** The first letter in upper case: a month name or a phrase that opens a header. */
+export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 

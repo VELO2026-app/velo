@@ -16,15 +16,6 @@ describe('consoleNavGroups', () => {
     expect(groups.find((g) => g.key === 'money')?.modules.map((m) => m.key)).toEqual(['finance'])
   })
 
-  it('the Finance route drops the payments requirement in that build only', () => {
-    const financeMeta = () =>
-      consoleRoutes()[0]?.children?.find((r) => r.name === 'console-finance')?.meta
-
-    expect(financeMeta()).toEqual({ option: 'payments' })
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    expect(financeMeta()).toEqual({})
-  })
-
   it('lists every module in menu groups when every instance option is on', () => {
     const groups = consoleNavGroups(() => true)
 
@@ -85,5 +76,20 @@ describe('groupHasCaption', () => {
   it('gives every group a caption except the overview', () => {
     expect(groupHasCaption('overview')).toBe(false)
     expect(groupHasCaption('people')).toBe(true)
+  })
+})
+
+describe('consoleRoutes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('the Finance route drops the payments requirement in that build only', () => {
+    const financeMeta = () =>
+      consoleRoutes()[0]?.children?.find((r) => r.name === 'console-finance')?.meta
+
+    expect(financeMeta()).toEqual({ option: 'payments' })
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    expect(financeMeta()).toEqual({})
   })
 })
