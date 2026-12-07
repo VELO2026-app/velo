@@ -71,8 +71,9 @@ const { value: tab, set: setTab } = useUrlChoice('tab', TABS, [
   'page',
 ])
 
-const { manages } = useConsoleAccess()
-const canManage = computed(() => manages('settings'))
+const { access, manages } = useConsoleAccess()
+// Rights and the team are changed here: no controls until the levels are known.
+const canManage = computed(() => access.value !== null && manages('settings'))
 
 const team = useQuery(adminTeamQuery)
 const tabOptions = computed<SegmentOption[]>(() =>

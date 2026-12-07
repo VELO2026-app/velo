@@ -220,6 +220,17 @@ describe('ConsoleSettingsView', () => {
     expect(button('Убрать', host ?? undefined)).toBeUndefined()
   })
 
+  it('draws no controls while the levels of the role are not known', async () => {
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockRejectedValue(new Error('down'))
+
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(rows()).toHaveLength(5))
+
+    expect(select('Роль участника Marko Dubenko')).toBeNull()
+    expect(button('Добавить участника')).toBeUndefined()
+    expect(button('Убрать', host ?? undefined)).toBeUndefined()
+  })
+
   it('keeps the journal filters in the URL; each of them goes back to page 1', async () => {
     await mount('/admin/settings?tab=journal&page=2')
     const summary = (): string => text(host?.querySelector('[data-testid="console-pager-summary"]'))

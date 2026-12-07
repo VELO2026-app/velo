@@ -3,17 +3,22 @@
 // =============================================================================
 //
 // The menu and the dashboard read the levels here and hide the modules at
-// `none`; a screen draws its controls only where the role may `manage`, and
-// money outside Finance only for a role that has Finance. The build literal
-// guards the query: only a demo build has levels (api/adminAccess.ts), so
-// elsewhere everything is allowed, nothing is asked and the demo banner does
-// not exist.
+// `none`; a screen hides its actions at `view` (`manages`) and shows money
+// outside Finance only to a role that has Finance (`seesMoney`). The build
+// literal guards the query: only a demo build has levels (api/adminAccess.ts),
+// so elsewhere everything is allowed, nothing is asked and the demo banner
+// does not exist.
 // =============================================================================
 
 import { computed, defineAsyncComponent, type Component, type ComputedRef } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { adminMyAccessQuery } from '@/composables/queries/admin'
-import { consoleAllows, type ConsoleModuleKey, type ModuleAccess } from '@/utils/console/modules'
+import {
+  consoleAllows,
+  consoleManages,
+  type ConsoleModuleKey,
+  type ModuleAccess,
+} from '@/utils/console/modules'
 
 /** The signed-in admin's access as a screen reads it. */
 export interface ConsoleAccessState {
@@ -23,11 +28,7 @@ export interface ConsoleAccessState {
   roleName: ComputedRef<string | null>
   /** Whether the role may open a module (everything while the levels are unknown). */
   allows: (key: ConsoleModuleKey) => boolean
-  /**
-   * Whether the role may change things in a module: `manage`, not `view`
-   * (nothing while the levels are unknown). A screen without it keeps its
-   * data and leaves out its controls.
-   */
+  /** Whether the role may act in a module (everything while the levels are unknown). */
   manages: (key: ConsoleModuleKey) => boolean
   /**
    * Whether money may be shown outside Finance: the role has the Finance
@@ -46,7 +47,7 @@ export function useConsoleAccess(): ConsoleAccessState {
       access,
       roleName: computed(() => query.data.value?.role.name ?? null),
       allows: (key) => consoleAllows(access.value, key),
-      manages: (key) => access.value?.[key] === 'manage',
+      manages: (key) => consoleManages(access.value, key),
       seesMoney: computed(() => access.value !== null && consoleAllows(access.value, 'finance')),
     }
   }
