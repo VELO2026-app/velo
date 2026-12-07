@@ -6,7 +6,8 @@
 // literal, so a normal build does not carry this file. It stands in for the
 // backend of BE-254: the rows are the real ones, filtered here. Two facts the
 // admin lists do not carry are invented from the row id -- a master's school
-// and a practice's format. Delete this file when the API ships.
+// (one of the schools of the console's schools demo, FE-357) and a practice's
+// format. Delete this file when the API ships.
 // =============================================================================
 
 import { DateTime } from 'luxon'
@@ -37,21 +38,19 @@ import {
   seedOf,
   textMatches,
 } from '@/components/console/demo/demoData'
+import { demoSchools } from '@/components/console/finance/financeCompaniesDemo'
 import { parseMethods } from '@/utils/methodTaxonomy'
 
-/** Invented school names; every third master has no school. */
-const SCHOOLS: readonly FilterChoice[] = [
-  { id: `${DEMO_EXTRA}school-1`, name: 'Lighthouse' },
-  { id: `${DEMO_EXTRA}school-2`, name: 'Riverside' },
-]
-
-function schoolOf(masterId: string): FilterChoice | undefined {
-  return SCHOOLS[seedOf(masterId) % (SCHOOLS.length + 1)]
+/** The invented schools of the demo, the same the schools table lists. */
+export function demoSchoolChoices(): FilterChoice[] {
+  const { items } = demoSchools({ kind: 'school', limit: 100, offset: 0 })
+  return items.map(({ id, name }) => ({ id, name }))
 }
 
-/** The invented schools of the demo. */
-export function demoSchoolChoices(): FilterChoice[] {
-  return [...SCHOOLS]
+/** One of the demo schools for a master, or none. */
+function schoolOf(masterId: string): FilterChoice | undefined {
+  const schools = demoSchoolChoices()
+  return schools[seedOf(`${DEMO_EXTRA}${masterId}`) % (schools.length + 1)]
 }
 
 /** The invented format of a practice. */

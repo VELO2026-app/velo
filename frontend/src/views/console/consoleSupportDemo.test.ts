@@ -20,6 +20,11 @@ import ConsoleSupportView from '@/views/console/ConsoleSupportView.vue'
 import * as supportApi from '@/api/support'
 import * as extrasApi from '@/api/supportExtras'
 import type { AdminSupportTicket, SupportStats } from '@/api/support'
+// The lazy pieces of a demo build, loaded up front: a wait must not include
+// their first transform.
+import '@/components/console/demo/SupportMonthExtras.vue'
+import '@/components/console/demo/TicketUserContext.vue'
+import '@/components/console/requests/supportDemo'
 
 vi.mock('@/api/support', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/support')>()),

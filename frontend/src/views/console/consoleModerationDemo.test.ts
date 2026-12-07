@@ -21,6 +21,10 @@ import MethodChangeEvidence from '@/components/console/demo/MethodChangeEvidence
 import * as adminApi from '@/api/admin'
 import type { MethodChangeWithEvidence } from '@/api/adminModeration'
 import type { AdminMethodChangeItem, ReportResponse, UserResponse } from '@/api/types'
+// The lazy pieces of a demo build, loaded up front: a wait must not include
+// their first transform.
+import '@/components/console/demo/ReportReasonFilter.vue'
+import '@/components/console/requests/moderationDemo'
 
 vi.mock('@/api/admin')
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {

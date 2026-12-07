@@ -138,14 +138,14 @@ describe('demoSearchMasters', () => {
 
   it('names a school on the rows, and none where the master has none', async () => {
     const page = await demoSearchMasters('verified', { q: '', direction: '', school: '' }, 50, 0)
-    expect(page.items.map((m) => m.school_name)).toEqual([null, 'Lighthouse', 'Riverside'])
+    expect(page.items.map((m) => m.school_name)).toEqual(['Windward', null, 'Quiet Room'])
     expect(vi.mocked(adminApi.getMastersList).mock.calls).toEqual([['verified', 50, 0]])
   })
 
   it('narrows by direction and school together', async () => {
     const page = await demoSearchMasters(
       undefined,
-      { q: '', direction: 'meditation', school: 'demo-extra-school-2' },
+      { q: '', direction: 'meditation', school: 'demo-school-1' },
       50,
       0,
     )

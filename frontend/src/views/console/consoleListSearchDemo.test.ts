@@ -20,6 +20,12 @@ import ConsoleMastersView from '@/views/console/people/ConsoleMastersView.vue'
 import ConsolePracticesView from '@/views/console/ConsolePracticesView.vue'
 import * as adminApi from '@/api/admin'
 import type { AdminMasterListItem, AdminPracticeListItem, UserResponse } from '@/api/types'
+// The lazy pieces of a demo build, loaded up front: a wait must not include
+// their first transform.
+import '@/components/console/demo/MasterFilterBar.vue'
+import '@/components/console/demo/PracticeFilterBar.vue'
+import '@/components/console/demo/UserFilterBar.vue'
+import '@/components/console/people/listSearchDemo'
 
 vi.mock('@/api/admin')
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
@@ -83,7 +89,7 @@ const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =
   }) as AdminPracticeListItem
 
 const USERS = [user({}), user({ id: 'u2', first_name: 'Anna', last_name: 'Lebedeva' })]
-// m1 gets no school of the demo, m2 gets the first one.
+// The demo gives m1 a school and m2 none.
 const MASTERS = [master({}), master({ id: 'm2', first_name: 'Boris', last_name: 'Orlov' })]
 const PRACTICES = [
   practice({ id: 'p2', title: 'Quiet hour', master_name: 'Boris Orlov' }),
@@ -238,9 +244,9 @@ describe('a demo build', () => {
   it('names the school of a master and filters by it', async () => {
     await mount(ConsoleMastersView, '/list')
     await expectRows('Anna', 'Boris')
-    expect(testid('master-school')?.textContent).toBe('Lighthouse')
-    await choose('school', 'demo-extra-school-1')
-    await expectRows('Boris')
+    expect(testid('master-school')?.textContent).toBe('Windward')
+    await choose('school', 'demo-school-4')
+    await expectRows('Anna')
   })
 
   it('names the format of a practice and counts every tab', async () => {
