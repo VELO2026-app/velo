@@ -418,6 +418,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { onDocumentEvent, offDocumentEvent, activeHTMLElement } from '@/platform/dom'
+import { host } from '@/platform/host'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useLoadingHold } from '@/composables/useLoadingHold'
 import { useChatScroll } from '@/composables/useChatScroll'
@@ -753,6 +754,7 @@ onBeforeUnmount(() => {
   // [owner pass] keep-bottom teardown, same lifecycle as the rest.
   composerResizeObserver?.disconnect()
   composerResizeObserver = null
+  if (clearanceFrame) host.cancelAnimationFrame(clearanceFrame)
 })
 
 function openFilter(): void {
@@ -1000,7 +1002,7 @@ onMounted(async () => {
   attachComposerResize()
   refreshComposerClearance()
   // FE-70: consume the dashboard's compose intent once the idle geometry has
-  // settled, so the focus-driven shift is the only thing that happens next.
+  // settled, so the keyboard's shift is the only thing that happens next.
   consumeComposeIntent()
 })
 
@@ -1020,7 +1022,7 @@ const chatScroll = useChatScroll({
   // Geometry shifted (keyboard rides the root's height): re-measure the
   // composer clearance -- the pill is anchored to the root's bottom edge, so
   // its top moves with every height change of the screen itself.
-  onResize: () => refreshComposerClearance(),
+  onResize: () => scheduleComposerClearance(),
   // Holding the bottom means the reader is back at "today": a saved mid-history
   // offset no longer describes where they are, so a return must not restore it.
   onRepin: () => {
@@ -1074,11 +1076,16 @@ function refreshComposerClearance(): void {
   if (needed > 0) composerClearance.value = needed
 }
 
-let composerResizeObserver: ResizeObserver | null = null
+// The two observers (the pill's below, the feed body's in useChatScroll) never
+// write the clearance from their own callback: it is the body's bottom padding,
+// so the write would resize an observed element inside the same delivery, which
+// is the "ResizeObserver loop" error (FE-362). They ask for the next frame.
+let clearanceFrame = 0
 
-function attachComposerResize(): void {
-  if (composerResizeObserver || !composerEl.value) return
-  composerResizeObserver = new ResizeObserver(() => {
+function scheduleComposerClearance(): void {
+  if (clearanceFrame) return
+  clearanceFrame = host.requestAnimationFrame(() => {
+    clearanceFrame = 0
     const before = composerClearance.value
     refreshComposerClearance()
     if (
@@ -1090,6 +1097,13 @@ function attachComposerResize(): void {
       void nextTick().then(scrollToBottom)
     }
   })
+}
+
+let composerResizeObserver: ResizeObserver | null = null
+
+function attachComposerResize(): void {
+  if (composerResizeObserver || !composerEl.value) return
+  composerResizeObserver = new ResizeObserver(scheduleComposerClearance)
   composerResizeObserver.observe(composerEl.value)
 }
 

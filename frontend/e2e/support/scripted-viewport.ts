@@ -9,14 +9,22 @@
  * in that order and at that moment.
  */
 import type { Page } from '@playwright/test'
-import type { CrashAllowance } from './allowance'
 
 /** The three numbers a spec scripts; everything else is read from the real viewport. */
 export type ScriptedViewport = Partial<Record<'height' | 'scale' | 'offsetTop', number>>
 
-/** Replace `window.visualViewport` with a scriptable one, before the app reads it. */
+/**
+ * Replace `window.visualViewport` with a scriptable one, before the app reads it, and count the
+ * "ResizeObserver loop" errors (see {@link resizeObserverLoops}): WebKit throws them at the crash
+ * detector too, Chromium only fires the window's `error` event.
+ */
 export async function scriptVisualViewport(page: Page): Promise<void> {
   await page.addInitScript(() => {
+    const seen = window as unknown as { __resizeObserverLoops: number }
+    seen.__resizeObserverLoops = 0
+    window.addEventListener('error', (event) => {
+      if (event.message.includes('ResizeObserver loop')) seen.__resizeObserverLoops += 1
+    })
     const real = window.visualViewport
     if (!real) throw new Error('this browser has no visualViewport')
     const fake = new EventTarget()
@@ -48,19 +56,9 @@ export async function setVisualViewport(page: Page, next: ScriptedViewport): Pro
   )
 }
 
-/**
- * The crash detector's allowance for a scripted keyboard in WebKit (the on-demand run; Chromium
- * reports none): pass it to `crashes.allow` in a spec that opens the keyboard on the diary.
- *
- * The keyboard shrinks the feed body, its ResizeObserver rewrites the composer clearance
- * (DiaryFeedView: refreshComposerClearance), and the body's padding changes one observer pass too
- * late, which WebKit reports as an uncaught "ResizeObserver loop" exception. It predates FE-351:
- * the old code does the same when the field is focused before the keyboard comes, which is what a
- * real device does. Only this text, only in WebKit.
- */
-export const KEYBOARD_RESIZE_OBSERVER_LOOP: CrashAllowance = {
-  reason:
-    'known: DiaryFeedView rewrites the composer clearance inside the ResizeObserver of the feed body, so WebKit reports a loop when the keyboard opens or shuts (FE-351 tail)',
-  browsers: ['webkit'],
-  errors: [/^: ResizeObserver loop completed with undelivered notifications\.$/],
+/** How many "ResizeObserver loop" errors the page has seen since {@link scriptVisualViewport}. */
+export async function resizeObserverLoops(page: Page): Promise<number> {
+  return page.evaluate(
+    () => (window as unknown as { __resizeObserverLoops: number }).__resizeObserverLoops,
+  )
 }
