@@ -13,16 +13,15 @@
       lives in the URL (`?period=month&offset=-1`, the analytics reads the same);
     - today: the upcoming practices (TodayCard), a block of its own: it does not
       wait for the period's figures and does not follow the stepper.
-  What the API cannot give is not here: the revenue by weeks and the
-  sparklines (BE-255).
+  What the API cannot give is not here: the revenue by weeks and the lines of
+  the activity (BE-255). A demo build has a source of them (FE-271,
+  api/adminCharts.ts) and shows them under the figures, marked "demo data": the
+  money of the last twelve weeks, for a role that may see it, and the
+  activity.
 
   The money blocks (FE-371) -- the margin, the revenue by direction and the
   masters of the month -- are on invented data: a demo build only
   (overview/dashboardMoney.ts), and only for a role with the Finance module.
-
-  A demo build ends with the weekly series of BE-255 (FE-271,
-  api/adminCharts.ts), marked "demo data": the money of the last twelve weeks,
-  for a role that may see it, and the lines of the activity.
 
   A block of a module the admin's role may not open is not shown (FE-270;
   roles exist in a demo build only): the queues, the revenue, practices, users
@@ -109,6 +108,18 @@
       </div>
     </section>
 
+    <!-- The weekly series (a demo build): their own window, the last weeks. -->
+    <component
+      :is="charts.section"
+      v-if="charts?.state.shown"
+      :charts="charts.state.data"
+      :loading="charts.state.loading"
+      :error="charts.state.error"
+      :money="charts.state.money"
+      :series="charts.state.series"
+      @retry="charts.state.retry"
+    />
+
     <div v-if="money && tiles.margin" class="dashboard__money">
       <component :is="money.DirectionsCard" :month="reportMonth" />
       <component :is="money.TopMastersCard" :month="reportMonth" />
@@ -130,18 +141,6 @@
       />
       <TodayCard v-if="allows('practices')" />
     </div>
-
-    <!-- The weekly series (a demo build): their own window, the last weeks. -->
-    <component
-      :is="charts.section"
-      v-if="charts?.state.shown"
-      :charts="charts.state.data"
-      :loading="charts.state.loading"
-      :error="charts.state.error"
-      :money="charts.state.money"
-      :series="charts.state.series"
-      @retry="charts.state.retry"
-    />
   </ConsolePage>
 </template>
 
