@@ -15,7 +15,7 @@
 
 <template>
   <div class="price-editor" data-testid="price-editor">
-    <form class="price-editor__form" novalidate @submit.prevent="submit">
+    <form v-if="!readonly" class="price-editor__form" novalidate @submit.prevent="submit">
       <VInput
         :model-value="amount"
         kind="decimal"
@@ -77,6 +77,8 @@ const props = defineProps<{
   target: PriceTarget
   /** Label of the amount field. */
   amountLabel: string
+  /** Show the value and its history without the form. */
+  readonly?: boolean
 }>()
 
 const toast = useToast()
