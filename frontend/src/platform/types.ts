@@ -64,12 +64,13 @@ export interface Platform {
    * the strips under the keyboard's rounded top corners fall OUTSIDE the
    * WebView -- no in-page layer can paint there (device-confirmed); only this
    * native surface shows. `true` switches it to the keyboard variant token
-   * (--velo-tg-bg-kbd), `false` restores the rest token (--velo-tg-bg).
+   * (--velo-tg-bg-keyboard), `false` restores the rest token (--velo-tg-bg).
+   * Called by useViewportGeometry as the keyboard opens and shuts (FE-346).
    *
    * Telegram: WebApp.setBackgroundColor(token).
    * Standalone: no-op (a browser tab owns its whole surface).
    */
-  setKeyboardSurface(dark: boolean): void
+  setKeyboardSurface(open: boolean): void
 
   /**
    * Trigger haptic feedback.

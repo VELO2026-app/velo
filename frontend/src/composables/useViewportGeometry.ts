@@ -8,7 +8,8 @@ import {
   setRootStyleProperty,
   toggleRootClass,
 } from '@/platform/dom'
-import { onMounted, onBeforeUnmount, ref, readonly } from 'vue'
+import { onMounted, onBeforeUnmount, ref, readonly, watch } from 'vue'
+import { platform } from '@/platform'
 import { getTmaViewport } from '@/platform/tma-viewport'
 import { onRouteChange } from '@/router/routeEvents'
 import { KEYBOARD_VIEWPORT_THRESHOLD } from '@/utils/constants'
@@ -89,6 +90,12 @@ const NAV_SUPPRESS_MS = 350
 // iOS's late focus-scroll restore, which can land well after the keyboard is
 // visually gone (the "old above-keyboard view flashes back" report).
 const KEYBOARD_CLOSE_SETTLE_MS = 700
+
+// [FE-346] How long the keyboard colour stays on the host's surface after the keyboard is
+// reported shut: `keyboardOpen` drops at the START of the fold, with the keyboard still on
+// screen. Longer than the close hold, so the hold's own re-check (a keyboard that only
+// changed its height) cancels the restore before it runs.
+const SURFACE_RESTORE_MS = KEYBOARD_CLOSE_SETTLE_MS + 100
 
 // PROMPT №663: settle window (ms) before trusting a post-rotation reading as
 // the new rest baseline -- same VALUE and REASON as
@@ -305,11 +312,32 @@ function resetState(): void {
 }
 
 /**
+ * [FE-346] The host's native surface follows the keyboard
+ * (`platform.setKeyboardSurface`): the keyboard colour while it is up, the rest
+ * colour once it has left the screen.
+ */
+function followKeyboardOnHostSurface(): void {
+  let restoreTimer = 0
+  watch(_keyboardOpen, (open) => {
+    host.clearTimeout(restoreTimer)
+    if (open) platform.setKeyboardSurface(true)
+    else {
+      restoreTimer = host.setTimeout(() => platform.setKeyboardSurface(false), SURFACE_RESTORE_MS)
+    }
+  })
+  onBeforeUnmount(() => {
+    host.clearTimeout(restoreTimer)
+    platform.setKeyboardSurface(false)
+  })
+}
+
+/**
  * Mount ONCE from App.vue (the always-mounted root) -- the single
  * visualViewport listener for live keyboard/viewport state. See the file
  * header for what this replaces.
  */
 export function useViewportGeometry(): void {
+  followKeyboardOnHostSurface()
   const vv = typeof host !== 'undefined' ? host.visualViewport : null
   let rafId = 0
   let stopAfterEach: (() => void) | null = null
