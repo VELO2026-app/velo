@@ -32,6 +32,14 @@ export const TICKET_PERIODS: readonly { key: TicketPeriod; days: number }[] = [
 /** The rating filter values in the order of the menu: stars low to high, then "no rating". */
 export const TICKET_RATINGS: readonly SupportRatingFilter[] = ['1', '2', '3', '4', '5', 'none']
 
+/** The closed statuses the chips offer, in the order of the close menu. */
+export const CLOSED_STATUSES: readonly SupportTicketStatus[] = [
+  'resolved',
+  'rejected',
+  'duplicate',
+  'spam',
+]
+
 /** The query parameters the filters use. */
 export const TICKET_FILTER_PARAMS = ['cat', 'rating', 'period'] as const
 

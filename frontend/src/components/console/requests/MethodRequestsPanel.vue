@@ -15,7 +15,8 @@
   list and the moderation badge at once; then the queue, the badge, the
   master and the catalog read again.
 
-  Not in the API, so not on screen: the master's comment and attachments.
+  The master's comment and attachment are not in the API: only a demo build
+  shows them (api/adminModeration.ts, FE-271).
 -->
 
 <template>
@@ -74,6 +75,8 @@
             </div>
           </section>
         </div>
+
+        <component :is="evidence" v-if="evidence" :item="item" />
 
         <div class="methods__actions">
           <VButton
@@ -175,8 +178,10 @@ import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
 import { formatRelative, masterDisplayName } from '@/utils/adminHelpers'
 import { methodDisplayLabel, parseMethods } from '@/utils/methodTaxonomy'
+import { methodEvidence } from '@/components/console/demo/useModerationExtras'
 
 const toast = useToast()
+const evidence = methodEvidence()
 
 // The pending requests, page by page (Pinia Colada, composables/queries/
 // admin.ts); the taxonomy catalog loads with the first page, so a method
