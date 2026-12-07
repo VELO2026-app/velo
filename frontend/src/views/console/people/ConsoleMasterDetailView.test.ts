@@ -23,7 +23,7 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMasterDetailView from '@/views/console/people/ConsoleMasterDetailView.vue'
 import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
-import { CONSOLE_MODULES, type AccessLevel, type ModuleAccess } from '@/utils/console/modules'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import * as taxonomyApi from '@/api/taxonomy'
 import * as pricesApi from '@/api/financePrices'
 import { ApiResponseError } from '@/api/client'
@@ -741,24 +741,13 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     root?.querySelector<HTMLElement>('[data-testid="master-rate-card"]') ?? null
   const editor = () => rateCard()?.querySelector('[data-testid="price-editor"]')
 
-  /** The viewer's role: everything managed, Finance at the given level (FE-368). */
-  function viewer(finance: AccessLevel): void {
-    const access = Object.fromEntries(
-      CONSOLE_MODULES.map((m) => [m.key, m.key === 'finance' ? finance : 'manage']),
-    ) as ModuleAccess
-    vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
-      role: { id: 'r1', name: 'Role one', is_owner: false },
-      access,
-    })
-  }
-
   beforeEach(() => {
     vi.mocked(pricesApi.getMasterRate)
       .mockReset()
       .mockResolvedValue({ currency: 'PLN', current: null, history: [] })
     // A demo build asks for the role's levels. Answered here: loading the demo
     // behind them inside a wait for the card would time out on a busy machine.
-    viewer('manage')
+    mockRoleLevels()
   })
 
   it('is not on the card in a normal build', async () => {
@@ -831,9 +820,10 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
 
   it('is not shown, nor asked for, to a role without Finance', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    viewer('none')
+    mockRoleLevels({ finance: 'none' })
     serve(master({ master_status: 'verified' }))
     await mount()
+    await roleLevelsReceived()
     await vi.dynamicImportSettled()
 
     expect(rateCard()).toBeNull()
@@ -842,7 +832,7 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
 
   it('is shown to a role that may only view Finance', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    viewer('view')
+    mockRoleLevels({ finance: 'view' })
     serve(master({ master_status: 'verified' }))
     await mount()
 

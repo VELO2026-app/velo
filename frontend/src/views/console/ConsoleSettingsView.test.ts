@@ -18,6 +18,7 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleSettingsView from '@/views/console/ConsoleSettingsView.vue'
 import * as accessApi from '@/api/adminAccess'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { __resetAdminDemoForTest } from '@/components/console/settings/adminAccessDemo'
 import { applyInstanceConfig, OPTION_NAMES } from '@/platform/instance'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
@@ -221,10 +222,29 @@ describe('ConsoleSettingsView', () => {
   })
 
   it('draws no controls while the levels of the role are not known', async () => {
-    vi.spyOn(accessApi, 'getMyAdminAccess').mockRejectedValue(new Error('down'))
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(() =>
+      Promise.reject(new Error('down')),
+    )
 
     await mount('/admin/settings?tab=team')
     await vi.waitFor(() => expect(rows()).toHaveLength(5))
+
+    expect(select('Роль участника Marko Dubenko')).toBeNull()
+    expect(button('Добавить участника')).toBeUndefined()
+    expect(button('Убрать', host ?? undefined)).toBeUndefined()
+  })
+
+  it.each<[string, unknown]>([
+    ['empty', ''],
+    ['missing', undefined],
+    ['unknown to this build', 'owner'],
+  ])('draws no controls when the settings level is %s', async (_level, settings) => {
+    mockRoleLevels({ settings })
+
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(rows()).toHaveLength(5))
+    await roleLevelsReceived()
+    await nextTick()
 
     expect(select('Роль участника Marko Dubenko')).toBeNull()
     expect(button('Добавить участника')).toBeUndefined()

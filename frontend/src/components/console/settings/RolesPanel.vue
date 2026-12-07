@@ -282,7 +282,6 @@ async function onViewAs(roleId: string): Promise<void> {
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  min-height: var(--velo-size-32);
   padding: 0;
   border: 0;
   background: none;

@@ -94,26 +94,27 @@ export function consoleModuleOption(module: ConsoleModule): OptionName | undefin
 }
 
 /**
- * Whether the admin's role may open a module: any level but `none`.
+ * Whether the admin's role may open a module: its level is `view` or
+ * `manage`. A level that is missing, empty or not one of the two closes it.
  *
- * @param access - the role's levels; null where no permissions exist (then
- *   every module is allowed)
+ * @param access - the role's levels; null while they are not received or where
+ *   no permissions exist (then every module is allowed)
  * @param key - the module
  */
 export function consoleAllows(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
-  return access === null || access[key] !== 'none'
+  return access === null || access[key] === 'view' || access[key] === 'manage'
 }
 
 /**
- * Whether the admin's role may act in a module, not only look at it: it may
- * open it and its level is not `view`. Unknown levels and a module they do
- * not name answer as consoleAllows does.
+ * Whether the admin's role may act in a module, not only look at it: its level
+ * is `manage`. Any other value, a missing or unknown one too, does not.
  *
- * @param access - the role's levels; null where no permissions exist
+ * @param access - the role's levels; null while they are not received or where
+ *   no permissions exist (then every module is managed)
  * @param key - the module
  */
 export function consoleManages(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
-  return consoleAllows(access, key) && access?.[key] !== 'view'
+  return access === null || access[key] === 'manage'
 }
 
 /**

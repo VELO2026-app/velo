@@ -153,7 +153,7 @@ watch(asked, (value) => {
 })
 
 const creating = ref(false)
-const { seesMoney } = useConsoleAccess()
+const { maySeeMoney } = useConsoleAccess()
 
 const query = useQuery(() =>
   consoleCompaniesPageQuery({ tab: tab.value, search: asked.value, page: page.value }),
@@ -189,7 +189,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     align: 'end',
     secondary: true,
   },
-  ...(query.data.value?.finance_visible && seesMoney.value
+  ...(maySeeMoney(query.data.value?.finance_visible)
     ? [{ key: 'price', label: t('console.companies.price'), width: 100, align: 'end' as const }]
     : []),
   { key: 'status', label: t('console.schools.columns.status'), width: 130 },

@@ -4,7 +4,7 @@
 //
 // The menu and the dashboard read the levels here and hide the modules at
 // `none`; a screen hides its actions at `view` (`manages`) and shows money
-// outside Finance only to a role that has Finance (`seesMoney`). The build
+// outside Finance only to a role that has Finance (`maySeeMoney`). The build
 // literal guards the query: only a demo build has levels (api/adminAccess.ts),
 // so elsewhere everything is allowed, nothing is asked and the demo banner
 // does not exist.
@@ -31,11 +31,12 @@ export interface ConsoleAccessState {
   /** Whether the role may act in a module (everything while the levels are unknown). */
   manages: (key: ConsoleModuleKey) => boolean
   /**
-   * Whether money may be shown outside Finance: the role has the Finance
-   * module. Unlike `allows`, unknown levels show none: a figure shown by
-   * mistake cannot be taken back.
+   * Whether a record's money may be shown outside Finance: the record says so
+   * (`finance_visible`) and the role has the Finance module. Unlike `allows`,
+   * levels not received yet show none: a figure shown by mistake cannot be
+   * taken back.
    */
-  seesMoney: ComputedRef<boolean>
+  maySeeMoney: (financeVisible: boolean | undefined) => boolean
 }
 
 /** The levels of the signed-in admin's role. */
@@ -48,7 +49,8 @@ export function useConsoleAccess(): ConsoleAccessState {
       roleName: computed(() => query.data.value?.role.name ?? null),
       allows: (key) => consoleAllows(access.value, key),
       manages: (key) => consoleManages(access.value, key),
-      seesMoney: computed(() => access.value !== null && consoleAllows(access.value, 'finance')),
+      maySeeMoney: (visible) =>
+        visible === true && access.value !== null && consoleAllows(access.value, 'finance'),
     }
   }
   return {
@@ -56,7 +58,7 @@ export function useConsoleAccess(): ConsoleAccessState {
     roleName: computed(() => null),
     allows: () => true,
     manages: () => true,
-    seesMoney: computed(() => true),
+    maySeeMoney: (visible) => visible === true,
   }
 }
 

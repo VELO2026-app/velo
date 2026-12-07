@@ -129,7 +129,10 @@ import ConsolePage from '@/components/console/ConsolePage.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
-import { masterRateCard, useMasterMoney } from '@/components/console/finance/financeDemoViews'
+import {
+  masterRateCard,
+  useMasterMoneyVisible,
+} from '@/components/console/finance/financeDemoViews'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import {
   DASH,
@@ -152,7 +155,7 @@ import { CONSOLE_BASE } from '@/utils/console/modules'
 // The payout balance is the payments option's: without it the stat is not there.
 const paymentsEnabled = consoleHasPayments()
 const rateCard = masterRateCard()
-const showsMoney = useMasterMoney()
+const showsMoney = useMasterMoneyVisible()
 
 const route = useRoute()
 const router = useRouter()

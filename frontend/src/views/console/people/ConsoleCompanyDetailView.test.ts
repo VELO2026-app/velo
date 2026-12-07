@@ -22,8 +22,7 @@ import { ApiResponseError } from '@/api/client'
 import * as companiesApi from '@/api/adminCompanies'
 import type { CompanyEmployee, ConsoleSchoolDetail } from '@/api/adminCompanies'
 import * as pricesApi from '@/api/financePrices'
-import * as accessApi from '@/api/adminAccess'
-import { CONSOLE_MODULES, type AccessLevel, type ModuleAccess } from '@/utils/console/modules'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('@/api/adminCompanies')
@@ -275,29 +274,32 @@ describe('ConsoleCompanyDetailView', () => {
   })
 
   it('shows no money to an admin who may not see it, and asks for none', async () => {
+    // The card says no although the role has Finance.
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels()
     card = company({ finance_visible: false })
     await mount()
+    await roleLevelsReceived()
 
     expect(section('company-money')).toBeNull()
     expect(pricesApi.getCompanyPrice).not.toHaveBeenCalled()
     expect(companiesApi.getCompanyInvoiceHistory).not.toHaveBeenCalled()
   })
 
-  it.each<[AccessLevel, boolean]>([
-    ['none', false],
-    ['view', true],
-  ])('a role with Finance at "%s" sees the money: %s', async (finance, seen) => {
+  it.each<[string, boolean, unknown]>([
+    ['"view"', true, 'view'],
+    ['"manage"', true, 'manage'],
+    ['"none"', false, 'none'],
+    ['empty', false, ''],
+    ['missing', false, undefined],
+    ['unknown to this build', false, 'owner'],
+  ])('a role whose Finance level is %s sees the money: %s', async (_level, seen, finance) => {
     // Roles exist in a demo build only (FE-368).
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    const access = Object.fromEntries(
-      CONSOLE_MODULES.map((m) => [m.key, m.key === 'finance' ? finance : 'manage']),
-    ) as ModuleAccess
-    vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
-      role: { id: 'r1', name: 'Role one', is_owner: false },
-      access,
-    })
+    mockRoleLevels({ finance })
 
     await mount()
+    await roleLevelsReceived()
 
     expect(section('company-money') !== null).toBe(seen)
     expect(vi.mocked(pricesApi.getCompanyPrice).mock.calls.length > 0).toBe(seen)

@@ -163,10 +163,8 @@ onFailedRequest(query, (e) => {
 })
 
 const isCompany = computed(() => school.value?.kind === 'company')
-const { seesMoney } = useConsoleAccess()
-const showMoney = computed(
-  () => isCompany.value && school.value?.finance_visible === true && seesMoney.value,
-)
+const { maySeeMoney } = useConsoleAccess()
+const showMoney = computed(() => isCompany.value && maySeeMoney(school.value?.finance_visible))
 const crumbs = computed(() => `${t('console.groups.people')} · ${t('console.modules.schools')}`)
 
 const { tab, tabModel } = useUrlTab(['overview', 'employees'])
