@@ -40,9 +40,8 @@
   money flow; the other bucket = the complement (announcements and every
   future kind with no bucket of its own) -- the vocabulary grows, so
   prefixes, not an enum. The first bucket is the default. A client-side
-  view filter over the ONE loaded page; the track is SCROLLABLE (the user
-  slider's owner recipe): four content-sized tabs, the last one reached by
-  a horizontal swipe.
+  view filter over the ONE loaded page; all four tabs are seen at once, with
+  no sideways swipe (FE-345, VSegmentTrack fit -- the same as the user's).
 
   PAGINATION: still deliberately absent. `next_cursor` arrives on every
   response and is not used -- one page (comms default limit 20) is what the
@@ -93,7 +92,7 @@
         v-model="filter"
         :options="FILTER_OPTIONS"
         variant="tabs"
-        scrollable
+        fit
         class="master-inbox__filter"
         :aria-label="t('masterScreens.masterInbox.typeFilter.label')"
       />

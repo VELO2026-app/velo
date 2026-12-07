@@ -30,9 +30,8 @@
   waitlist.* = practice life; the "other" bucket (i18n:common.other) = the
   complement (finance and every
   future kind with no tab of its own) -- the vocabulary grows, so prefixes,
-  not an enum. The track is SCROLLABLE (owner ask): four tabs do not squeeze
-  into equal segments, they stay content-sized and the last one is reached
-  by a horizontal swipe (VSegmentTrack scrollable).
+  not an enum. All four tabs are seen at once, sized by their labels, with no
+  sideways swipe (FE-345, VSegmentTrack fit).
 
   Route: /user/notifications (name: 'user-inbox') -- deliberately NOT
   'user-notifications': that name is already the preference screen at
@@ -80,7 +79,7 @@
           v-model="filter"
           :options="FILTER_OPTIONS"
           variant="tabs"
-          scrollable
+          fit
           class="user-inbox__filter"
           :aria-label="t('user.screens.userInbox.typeFilter.label')"
         />

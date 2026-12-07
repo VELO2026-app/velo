@@ -23,7 +23,6 @@ const OPTIONS = [
 function mount(props: {
   modelValue: string
   variant?: 'toggle' | 'tabs'
-  scrollable?: boolean
   'onUpdate:modelValue'?: (v: string) => void
 }): HTMLElement {
   host = document.createElement('div')
