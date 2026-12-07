@@ -1,17 +1,23 @@
 // =============================================================================
-// VELO Frontend -- what the admin's role may see in the console (FE-270)
+// VELO Frontend -- what the admin's role may see and change (FE-270, FE-368)
 // =============================================================================
 //
 // The menu and the dashboard read the levels here and hide the modules at
-// `none`. The build literal guards the query: only a demo build has levels
-// (api/adminAccess.ts), so elsewhere everything is allowed, nothing is asked
-// and the demo banner does not exist.
+// `none`; a screen hides its actions at `view` (`manages`). The build
+// literal guards the query: only a demo build has levels (api/adminAccess.ts),
+// so elsewhere everything is allowed, nothing is asked and the demo banner
+// does not exist.
 // =============================================================================
 
 import { computed, defineAsyncComponent, type Component, type ComputedRef } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { adminMyAccessQuery } from '@/composables/queries/admin'
-import { consoleAllows, type ConsoleModuleKey, type ModuleAccess } from '@/utils/console/modules'
+import {
+  consoleAllows,
+  consoleManages,
+  type ConsoleModuleKey,
+  type ModuleAccess,
+} from '@/utils/console/modules'
 
 /** The signed-in admin's access as a screen reads it. */
 export interface ConsoleAccessState {
@@ -19,8 +25,17 @@ export interface ConsoleAccessState {
   access: ComputedRef<ModuleAccess | null>
   /** The role's name; null where no roles exist. */
   roleName: ComputedRef<string | null>
+  /**
+   * Whether a record's money may be shown outside Finance: the record says so
+   * (`finance_visible`) and the role has the Finance module. Unlike `allows`,
+   * levels not received yet show none: a figure shown by mistake cannot be
+   * taken back.
+   */
+  maySeeMoney: (financeVisible: boolean | undefined) => boolean
   /** Whether the role may open a module (everything while the levels are unknown). */
   allows: (key: ConsoleModuleKey) => boolean
+  /** Whether the role may act in a module (everything while the levels are unknown). */
+  manages: (key: ConsoleModuleKey) => boolean
 }
 
 /** The levels of the signed-in admin's role. */
@@ -31,13 +46,18 @@ export function useConsoleAccess(): ConsoleAccessState {
     return {
       access,
       roleName: computed(() => query.data.value?.role.name ?? null),
+      maySeeMoney: (visible) =>
+        visible === true && access.value !== null && consoleAllows(access.value, 'finance'),
       allows: (key) => consoleAllows(access.value, key),
+      manages: (key) => consoleManages(access.value, key),
     }
   }
   return {
     access: computed(() => null),
     roleName: computed(() => null),
+    maySeeMoney: (visible) => visible === true,
     allows: () => true,
+    manages: () => true,
   }
 }
 

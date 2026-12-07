@@ -46,6 +46,14 @@ export function countText(n: number | null | undefined): string {
   return n === null || n === undefined ? DASH : String(n)
 }
 
+/** A month (`YYYY-MM`) by its name alone, as a column header or a tile writes it. */
+export function monthName(month: string): string {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString(getLocale(), {
+    month: 'long',
+    timeZone: 'UTC',
+  })
+}
+
 /** A payout balance in euro cents as a cell shows it, or a dash when the server has none. */
 export function payoutText(cents: number | null | undefined): string {
   return cents === null || cents === undefined ? DASH : formatMoney(cents, 'EUR', getLocale(), true)

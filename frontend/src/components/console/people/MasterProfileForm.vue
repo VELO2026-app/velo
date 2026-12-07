@@ -166,6 +166,7 @@
         :editing="editingMethods"
         :saving="savingMethods"
         :error="methodsError"
+        :readonly="readonly"
         @start="startMethods"
         @cancel="cancelMethods"
         @save="saveMethods"
@@ -256,6 +257,8 @@ import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 const props = defineProps<{
   /** The master as the detail endpoint answered. */
   master: AdminMasterDetail
+  /** Show the fields without their editors (a role that only views). */
+  readonly?: boolean
 }>()
 
 const toast = useToast()
@@ -383,8 +386,8 @@ function cancelField(): void {
 }
 
 /** Whether a row's editor is open, and the save state every row shares. */
-function rowBind(field: ProfileField): { editing: boolean; saving: boolean } {
-  return { editing: editing.value === field, saving: savingField.value }
+function rowBind(field: ProfileField): { editing: boolean; saving: boolean; readonly: boolean } {
+  return { editing: editing.value === field, saving: savingField.value, readonly: props.readonly }
 }
 
 function toggleDraft(list: string[], value: string): void {

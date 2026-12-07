@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CONSOLE_MODULES,
+  consoleManages,
   consoleModuleOf,
   groupHasCaption,
+  knownLevels,
   type ModuleAccess,
 } from '@/utils/console/modules'
 import { consoleNavGroups } from '@/utils/console/nav'
@@ -78,6 +80,21 @@ describe('consoleNavGroups', () => {
   })
 })
 
+describe('consoleManages', () => {
+  const levels = (mail?: string) => (mail ? { mail } : {}) as ModuleAccess
+
+  it.each([
+    ['no levels', null, true],
+    ['manage', levels('manage'), true],
+    ['view', levels('view'), false],
+    ['none', levels('none'), false],
+    ['a module the levels do not name', levels(), false],
+    ['a level the console does not know', levels('edit'), false],
+  ])('answers for %s', (_case, access, expected) => {
+    expect(consoleManages(access, 'mail')).toBe(expected)
+  })
+})
+
 describe('consoleModuleOf', () => {
   it.each([
     ['console-masters', 'masters'],
@@ -109,5 +126,23 @@ describe('consoleRoutes', () => {
     expect(financeMeta()).toEqual({ option: 'payments' })
     vi.stubGlobal('__FINANCE_DEMO__', true)
     expect(financeMeta()).toEqual({})
+  })
+})
+
+describe('knownLevels', () => {
+  const nothing = Object.fromEntries(CONSOLE_MODULES.map((m) => [m.key, 'none']))
+
+  it('keeps view and manage; anything else, or nothing, reads as none', () => {
+    const read = knownLevels({
+      dashboard: 'manage',
+      masters: 'view',
+      users: 'none',
+      schools: '',
+      practices: 'edit',
+      catalog: null,
+    })
+
+    expect(read).toEqual({ ...nothing, dashboard: 'manage', masters: 'view' })
+    expect(knownLevels(undefined)).toEqual(nothing)
   })
 })

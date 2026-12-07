@@ -29,7 +29,13 @@
       </div>
       <template v-else>
         <div class="field-row__value"><slot /></div>
-        <button type="button" class="field-row__pen" :aria-label="editLabel" @click="emit('start')">
+        <button
+          v-if="!readonly"
+          type="button"
+          class="field-row__pen"
+          :aria-label="editLabel"
+          @click="emit('start')"
+        >
           <IconPen :size="18" />
         </button>
       </template>
@@ -54,8 +60,10 @@ withDefaults(
     saving?: boolean
     /** Error text under the editor controls; empty hides it. */
     error?: string
+    /** The value is only shown: no pen. */
+    readonly?: boolean
   }>(),
-  { saving: false, error: '' },
+  { saving: false, error: '', readonly: false },
 )
 
 const emit = defineEmits<{

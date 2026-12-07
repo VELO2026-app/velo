@@ -105,6 +105,18 @@ export function consoleAllows(access: ModuleAccess | null, key: ConsoleModuleKey
 }
 
 /**
+ * Whether the admin's role may act in a module, not only look at it. With
+ * levels at hand only `manage` acts: a module they do not name and a level
+ * the console does not know do not. With no levels at all (null) it may.
+ *
+ * @param access - the role's levels; null where no permissions exist
+ * @param key - the module
+ */
+export function consoleManages(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
+  return access === null || access[key] === 'manage'
+}
+
+/**
  * Whether a module is in the menu: the instance has its option and the role
  * may open it.
  *
@@ -150,4 +162,22 @@ export function consoleModuleOf(routeName: unknown): ConsoleModuleKey | null {
   const rest = routeName.slice('console-'.length)
   const found = CONSOLE_MODULES.find((m) => rest === m.key || rest.startsWith(`${m.key}-`))
   return found?.key ?? null
+}
+
+/**
+ * The levels as they arrived, made safe to act on: a module the answer leaves
+ * out, and a level other than `view` or `manage`, read as `none`. So an answer
+ * this build does not understand opens nothing and shows no money.
+ *
+ * @param received - the levels of the answer, or nothing at all
+ */
+export function knownLevels(
+  received: Partial<Record<ConsoleModuleKey, unknown>> | null | undefined,
+): ModuleAccess {
+  return Object.fromEntries(
+    CONSOLE_MODULES.map(({ key }) => {
+      const level = received?.[key]
+      return [key, level === 'view' || level === 'manage' ? level : 'none']
+    }),
+  ) as ModuleAccess
 }
