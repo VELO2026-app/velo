@@ -19,6 +19,7 @@
 
 import type { RouteLocationNormalized, Router } from 'vue-router'
 import { ensureCatalogs, type ZoneCatalog } from '@/locales'
+import { dropWarmupChunkError } from '@/platform/chunk-reload'
 
 type MatchedRoute = Pick<RouteLocationNormalized, 'matched'>
 
@@ -40,7 +41,7 @@ export function installRouteCatalogs(router: Router): void {
   router.beforeEach((to) => {
     const zones = routeCatalogs(to)
     // A failure surfaces in beforeResolve below, on the awaited call.
-    if (zones.length > 0) ensureCatalogs(zones).catch(() => undefined)
+    if (zones.length > 0) ensureCatalogs(zones).catch(dropWarmupChunkError)
   })
   router.beforeResolve(async (to) => {
     const zones = routeCatalogs(to)

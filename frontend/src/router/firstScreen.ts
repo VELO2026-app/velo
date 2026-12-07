@@ -24,6 +24,7 @@
 import type { Router } from 'vue-router'
 import { TAB_DATA_WARMERS } from '@/router/dataPrefetch'
 import { viewportSettled } from '@/platform/telegram-sdk'
+import { dropWarmupChunkError } from '@/platform/chunk-reload'
 
 /** The longest the splash waits for the first screen's data after auth. */
 export const FIRST_SCREEN_DATA_CAP_MS = 1000
@@ -52,7 +53,7 @@ export async function firstScreenReady(
   }
   const path = router.currentRoute.value.path
   const warm = TAB_DATA_WARMERS[path]
-  const tasks: Promise<unknown>[] = [viewportSettled(), warmShell(path).catch(() => undefined)]
-  if (warm) tasks.push(warm().catch(() => undefined))
+  const tasks: Promise<unknown>[] = [viewportSettled(), warmShell(path).catch(dropWarmupChunkError)]
+  if (warm) tasks.push(warm().catch(dropWarmupChunkError))
   await Promise.race([Promise.all(tasks), delay(cap)])
 }

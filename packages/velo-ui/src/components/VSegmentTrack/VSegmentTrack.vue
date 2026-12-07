@@ -82,7 +82,10 @@ withDefaults(
     /** Shape: compact auto-width pills ('toggle') or full-width segments ('tabs'). */
     variant?: 'toggle' | 'tabs'
     /** Four or more tabs that must all be seen at once: content-sized segments
-     *  share the track, with a smaller label, instead of equal segments. */
+     *  share the track, with a smaller label, instead of equal segments. Meant
+     *  for `variant="tabs"`. The parent must give the track a width: its size
+     *  container no longer takes one from the labels, so in a shrink-to-fit box
+     *  (a flex row item, an `auto` grid column, an inline-block) it collapses. */
     fit?: boolean
     ariaLabel?: string
   }>(),

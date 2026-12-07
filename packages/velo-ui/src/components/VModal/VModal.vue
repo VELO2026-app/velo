@@ -282,8 +282,10 @@ onUnmounted(() => {
   inset: calc(-1 * var(--velo-gap-6));
 }
 
+/* A tint, not --velo-border: a skin may draw borders in its text colour, and
+   the × would then vanish into its own disc (FE-361). */
 .v-modal__close:hover {
-  background: var(--velo-border);
+  background: var(--velo-glass-blue-15);
   color: var(--velo-text-primary);
 }
 

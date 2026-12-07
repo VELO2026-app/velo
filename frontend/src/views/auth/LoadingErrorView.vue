@@ -8,6 +8,8 @@
   The user sees a recoverable error with a retry button (full reload)
   instead of landing on /user/dashboard with null role and broken state.
 
+  App.vue shows it too when the first screen's code did not load (FE-362).
+
   Route: /auth-error (name: 'auth-error')
   No auth guard -- must be reachable before auth completes.
 -->
@@ -23,23 +25,31 @@
         {{ t('auth.loadFailedText') }}
       </p>
 
-      <VButton variant="primary" size="lg" block @click="onRetry">{{ t('common.retry') }}</VButton>
+      <VButton variant="primary" size="lg" block :loading="retrying" @click="onRetry">
+        {{ t('common.retry') }}
+      </VButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import { t } from '@/locales'
-import { host } from '@/platform/host'
+import { reloadFresh } from '@/platform/chunk-reload'
 import { VButton } from '@/components/ui'
+
+const retrying = ref(false)
 
 /**
  * Full page reload re-runs initAuth() from scratch.
  * This is intentional -- we don't call initAuth() directly here
  * because the platform SDK state may be partially initialized.
+ * The build's files are asked for again first (FE-362): WebKit would
+ * otherwise answer the new page with the failure it remembers.
  */
 function onRetry(): void {
-  host.location.reload()
+  retrying.value = true
+  void reloadFresh()
 }
 </script>
 

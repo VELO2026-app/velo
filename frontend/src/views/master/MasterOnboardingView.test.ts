@@ -130,6 +130,15 @@ describe('MasterOnboardingView', () => {
     expect(activeDotIndex()).toBe(0)
   })
 
+  it('a drag the browser takes back is not a swipe', async () => {
+    mount()
+    await flush()
+
+    await swipe(slide(), 300, 150, { cancels: true })
+
+    expect(activeDotIndex()).toBe(0)
+  })
+
   it('only the last slide shows the button «Завершить» (DSGN-45)', async () => {
     mount()
     await flush()

@@ -15,7 +15,7 @@ import { expect, test } from './support/test'
 import { mockApi } from './support/api'
 import { mockSignedIn, seedSession } from './support/fixtures'
 import {
-  KEYBOARD_RESIZE_OBSERVER_LOOP,
+  resizeObserverLoops,
   scriptVisualViewport,
   setVisualViewport,
 } from './support/scripted-viewport'
@@ -42,7 +42,7 @@ async function composerOverhang(page: Page): Promise<{ below: number; above: num
 }
 
 test.describe('the diary composer with the keyboard open (FE-339)', () => {
-  test.beforeEach(({ crashes }) => crashes.allow(KEYBOARD_RESIZE_OBSERVER_LOOP))
+  test.afterEach(async ({ page }) => expect(await resizeObserverLoops(page)).toBe(0))
 
   // The mobile build drops the keyboard state on a route change (K3f): open the diary directly.
   for (const [scale, label] of [

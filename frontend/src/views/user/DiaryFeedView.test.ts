@@ -90,7 +90,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, reactive, ref, type App, type Ref } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
@@ -331,6 +331,20 @@ function buttonIn(root: ParentNode, text: string): HTMLButtonElement | undefined
 /** The "..." kebab. Its items only exist in the DOM while the panel is open. */
 function openKebab(): void {
   host?.querySelector<HTMLButtonElement>('.v-menu__trigger')?.click()
+}
+
+/** Fired by hand, like the IntersectionObserver above (FE-362). */
+class FiringResizeObserver {
+  static all: FiringResizeObserver[] = []
+  targets: Element[] = []
+  constructor(readonly callback: () => void) {
+    FiringResizeObserver.all.push(this)
+  }
+  observe(el: Element): void {
+    this.targets.push(el)
+  }
+  unobserve(): void {}
+  disconnect(): void {}
 }
 
 beforeEach(() => {
@@ -1465,6 +1479,39 @@ describe('DiaryFeedView', () => {
 // - The date-range half of DiaryFilterModal (its calendar grid, tz-correct
 //   bounds): that modal's own logic, and the screen only forwards the payload.
 // =============================================================================
+
+describe('DiaryFeedView -- composer clearance and the ResizeObserver (FE-362)', () => {
+  it('both observers ask for one next frame, again after it ran; leaving drops the request', async () => {
+    vi.stubGlobal('ResizeObserver', FiringResizeObserver)
+    FiringResizeObserver.all = []
+    mount()
+    await flush()
+    const mine = FiringResizeObserver.all.filter((o) =>
+      o.targets.some((el) => el.matches('.diary-feed__body, .diary-feed__composer')),
+    )
+    expect(mine).toHaveLength(2)
+    const frames: FrameRequestCallback[] = []
+    const request = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback) => frames.push(callback))
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame')
+    onTestFinished(() => {
+      request.mockRestore()
+      cancel.mockRestore()
+    })
+
+    for (const observer of mine) observer.callback()
+    expect(request).toHaveBeenCalledTimes(1)
+
+    frames.forEach((frame) => frame(0))
+    mine.forEach((observer) => observer.callback())
+    expect(request).toHaveBeenCalledTimes(2)
+
+    app?.unmount()
+    app = null
+    expect(cancel).toHaveBeenCalledWith(2)
+  })
+})
 
 // -- Optimistic entries (owner decision: optimistic composer) ------------------
 describe('DiaryFeedView -- optimistic entries', () => {
