@@ -7,7 +7,7 @@
 // `vite:preloadError`, then rejects with the same error.
 // =============================================================================
 
-import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import { chunkNavigation, installChunkReload, type ChunkPage } from '@/platform/chunk-reload'
@@ -62,7 +62,12 @@ let page: {
 }
 let router: Router
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 beforeEach(() => {
+  vi.useFakeTimers()
   sessionStorage.clear()
   pageReload.mockClear()
   chunkNavigation('done')
@@ -99,7 +104,7 @@ beforeEach(() => {
 
 /** Let the failure's deferred reload decision and the server's answer run. */
 async function settle(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve))
+  await vi.advanceTimersByTimeAsync(0)
 }
 
 describe('a navigation inside the app', () => {
@@ -156,6 +161,18 @@ describe('a navigation inside the app', () => {
     expect(router.currentRoute.value.path).toBe('/home')
   })
 
+  it('server silent: the app stays, and a later failure of this screen is heard again', async () => {
+    page.answers.mockResolvedValue(false)
+    await expect(router.push('/diary')).rejects.toThrow()
+    await settle()
+
+    // A lazy component of the screen the person stayed on.
+    await lostChunk().catch(() => undefined)
+    await settle()
+
+    expect(pageReload).toHaveBeenCalledTimes(1)
+  })
+
   it('the person went elsewhere while the server was asked: the old answer is dropped', async () => {
     let answer: (value: boolean) => void = () => undefined
     page.answers.mockReturnValue(new Promise((resolve) => (answer = resolve)))
@@ -168,6 +185,24 @@ describe('a navigation inside the app', () => {
 
     expect(page.open).not.toHaveBeenCalled()
     expect(unreachableNavigations.value).toBe(0)
+  })
+
+  it('the server answers while a newer navigation loads: that one is still under way', async () => {
+    let answer: (value: boolean) => void = () => undefined
+    page.answers.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await expect(router.push('/diary')).rejects.toThrow()
+    const newer = router.push('/slow')
+    await settle()
+
+    answer(true)
+    await settle()
+    // Its failures are still its own to decide.
+    await lostChunk().catch(() => undefined)
+    await settle()
+    expect(pageReload).not.toHaveBeenCalled()
+
+    slow.open()
+    await newer
   })
 
   it('an error that is no chunk failure is left alone', async () => {
@@ -250,12 +285,101 @@ describe('a route of two lazy screens (a zone shell and the screen inside it)', 
   })
 })
 
+describe('an older navigation fails while a newer one loads', () => {
+  it('does not end the newer one', async () => {
+    await router.push('/home')
+    const older = router.push('/slow').catch(() => 'failed')
+    await settle()
+    const newer = router.push('/zone/screen')
+    await settle()
+
+    slow.fail()
+    await older
+    // The newer one's own, or anybody's: it waits for the newer one's end.
+    await lostChunk().catch(() => undefined)
+    await settle()
+    expect(pageReload).not.toHaveBeenCalled()
+
+    shell.open()
+    inner.open()
+    await newer
+  })
+})
+
+describe('the screen the person is on is asked for again', () => {
+  beforeEach(async () => {
+    await router.push('/home')
+  })
+
+  it('while another loads: that one is abandoned, and does not open when it fails', async () => {
+    const first = router.push('/slow').catch(() => 'failed')
+    await settle()
+    await router.push('/home')
+
+    // Still under way: an unrelated failure waits, as during any navigation.
+    await lostChunk().catch(() => undefined)
+    await settle()
+    expect(pageReload).not.toHaveBeenCalled()
+
+    slow.fail()
+    await first
+    await settle()
+
+    expect(page.answers).not.toHaveBeenCalled()
+    expect(page.open).not.toHaveBeenCalled()
+    // Over: what waited belonged to it, what fails from now on does not.
+    await lostChunk().catch(() => undefined)
+    await settle()
+    expect(pageReload).toHaveBeenCalledTimes(1)
+  })
+
+  it('while another loads, which then succeeds: it is cancelled and the end is seen', async () => {
+    const first = router.push('/slow')
+    await settle()
+    await router.push('/home')
+    slow.open()
+    await first
+    await settle()
+
+    await lostChunk().catch(() => undefined)
+    await settle()
+
+    expect(pageReload).toHaveBeenCalledTimes(1)
+  })
+
+  it('while the server is asked: the answer for the abandoned screen is dropped', async () => {
+    let answer: (value: boolean) => void = () => undefined
+    page.answers.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await expect(router.push('/diary')).rejects.toThrow()
+
+    await router.push('/home')
+    answer(true)
+    await settle()
+
+    expect(page.open).not.toHaveBeenCalled()
+    await lostChunk().catch(() => undefined)
+    await settle()
+    expect(pageReload).toHaveBeenCalledTimes(1)
+  })
+
+  it('by a guard that redirects back to it: the redirected navigation is over', async () => {
+    router.beforeEach((to) => (to.path === '/other' ? '/home' : true))
+
+    await router.push('/other')
+    await lostChunk().catch(() => undefined)
+    await settle()
+
+    expect(pageReload).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the first navigation of a page', () => {
   it('reloads the page once, without asking the server first', async () => {
     await expect(router.push('/diary')).rejects.toThrow()
     await settle()
 
     expect(page.reloadOnce).toHaveBeenCalledTimes(1)
+    expect(page.answers).not.toHaveBeenCalled()
     expect(page.open).not.toHaveBeenCalled()
     expect(pageReload).not.toHaveBeenCalled()
     expect(firstScreenFailed.value).toBe(false)

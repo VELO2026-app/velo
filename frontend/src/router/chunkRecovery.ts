@@ -43,23 +43,35 @@ export const unreachableNavigations = ref(0)
  * other hooks: its beforeEach must see a navigation as soon as it starts.
  */
 export function installChunkRecovery(router: Router, page: ChunkPage = hostChunkPage): void {
-  /** Where the newest navigation goes; what an older one does late is dropped. */
+  /** The navigation under way (the last to pass beforeEach). */
+  let running: RouteLocationNormalized | null = null
+  /** Where the person asked to be last; what an older request does late is dropped. */
   let latest: RouteLocationNormalized | null = null
   router.beforeEach((to) => {
-    latest = to
+    running = latest = to
     chunkNavigation('running')
   })
-  router.afterEach((_to, _from, failure) => {
+  router.afterEach((to, _from, failure) => {
     if (!failure) firstScreenFailed.value = false
-    // Cancelled by a newer navigation: that one is still running.
-    if (!isNavigationFailure(failure, NavigationFailureType.cancelled)) chunkNavigation('done')
+    // The screen the person is on, asked for again: no beforeEach ran for it,
+    // and whatever is still under way is abandoned.
+    const again = isNavigationFailure(failure, NavigationFailureType.duplicated)
+    if (again) latest = to
+    // Only the running one's end counts (a cancelled older one is not it); a
+    // guard that redirects back to the current screen ends it as `again` too.
+    if (to === running || (again && to.redirectedFrom)) chunkNavigation('done')
   })
   router.onError((error, to, from) => {
     const lostChunk = takeChunkError(error)
-    // The person has gone elsewhere since.
-    if (to !== latest) return
+    // An older navigation than the running one: that one decides.
+    if (to !== running) return
+    // What has failed so far is this navigation's own.
     chunkNavigation(lostChunk ? 'failed' : 'done')
     if (!lostChunk) return
+    if (to !== latest) {
+      chunkNavigation('done')
+      return
+    }
     if (from === START_LOCATION) {
       if (!page.reloadOnce()) firstScreenFailed.value = true
       return
@@ -68,14 +80,23 @@ export function installChunkRecovery(router: Router, page: ChunkPage = hostChunk
   })
 
   async function openAsNewPage(to: RouteLocationNormalized): Promise<void> {
+    if (await leaveFor(to)) return
+    // Staying: failures of the screen the person is on are heard again.
+    if (to === running) chunkNavigation('done')
+  }
+
+  /** Open `to` as a new page; false when the app stays. */
+  async function leaveFor(to: RouteLocationNormalized): Promise<boolean> {
     const href = router.resolve(to.fullPath).href
     const answers = await page.answers(href)
-    if (to !== latest) return
+    if (to !== latest) return false
     if (!answers) {
       unreachableNavigations.value += 1
-      return
+      return false
     }
     await page.refresh()
-    if (to === latest) page.open(href)
+    if (to !== latest) return false
+    page.open(href)
+    return true
   }
 }

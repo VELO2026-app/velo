@@ -26,7 +26,9 @@
 //   the router   -> loads the screen that was asked for as a new page
 //                   (router/chunkRecovery.ts);
 //   a warm-up    -> nothing: nobody asked for the screen yet, and its
-//                   navigation recovers when somebody does;
+//                   navigation recovers when somebody does. One exception: a
+//                   failed style sheet is left to "anybody else"
+//                   (dropWarmupChunkError);
 //   anybody else -> nobody takes it, and the page is reloaded here (the app
 //                   module, a lazy component, a catalog on a language switch),
 //                   at most once per RELOAD_WINDOW_MS.

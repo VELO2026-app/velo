@@ -90,7 +90,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, reactive, ref, type App, type Ref } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
@@ -1480,7 +1480,6 @@ describe('DiaryFeedView', () => {
 //   bounds): that modal's own logic, and the screen only forwards the payload.
 // =============================================================================
 
-// -- Optimistic entries (owner decision: optimistic composer) ------------------
 describe('DiaryFeedView -- composer clearance and the ResizeObserver (FE-362)', () => {
   it('both observers ask for one next frame, again after it ran; leaving drops the request', async () => {
     vi.stubGlobal('ResizeObserver', FiringResizeObserver)
@@ -1496,6 +1495,10 @@ describe('DiaryFeedView -- composer clearance and the ResizeObserver (FE-362)', 
       .spyOn(window, 'requestAnimationFrame')
       .mockImplementation((callback) => frames.push(callback))
     const cancel = vi.spyOn(window, 'cancelAnimationFrame')
+    onTestFinished(() => {
+      request.mockRestore()
+      cancel.mockRestore()
+    })
 
     for (const observer of mine) observer.callback()
     expect(request).toHaveBeenCalledTimes(1)
@@ -1507,11 +1510,10 @@ describe('DiaryFeedView -- composer clearance and the ResizeObserver (FE-362)', 
     app?.unmount()
     app = null
     expect(cancel).toHaveBeenCalledWith(2)
-    request.mockRestore()
-    cancel.mockRestore()
   })
 })
 
+// -- Optimistic entries (owner decision: optimistic composer) ------------------
 describe('DiaryFeedView -- optimistic entries', () => {
   function rowsWithState(state: string): HTMLElement[] {
     return Array.from(
