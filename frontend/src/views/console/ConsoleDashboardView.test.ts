@@ -310,6 +310,17 @@ describe('ConsoleDashboardView: a role that may not open every module', () => {
     expect(host?.querySelector('[data-testid="period-range"]')).toBeNull()
     expect(adminApi.getAdminStatsOverview).not.toHaveBeenCalled()
     expect(host?.querySelector('.dashboard__lower')).toBeNull()
+    expect(host?.querySelector('[data-testid="dashboard-no-blocks"]')).toBeNull()
+  })
+
+  it('says there is nothing to show to a role with the dashboard alone', async () => {
+    roleWith('dashboard')
+    await mount('/admin/dashboard', () => loadMyAdminAccess())
+
+    expect(host?.querySelector('[data-testid="dashboard-no-blocks"]')?.textContent).toContain(
+      'Здесь пока пусто',
+    )
+    expect(adminApi.getAdminStatsOverview).not.toHaveBeenCalled()
   })
 
   it('gives the analytics alone their window and engagement, with no queue and no tile', async () => {
@@ -322,6 +333,7 @@ describe('ConsoleDashboardView: a role that may not open every module', () => {
     expect(host?.querySelector('.dashboard__tiles')).toBeNull()
     expect(host?.querySelector('[data-testid="engagement-card"]')).not.toBeNull()
     expect(host?.querySelector('[data-testid="today-card"]')).toBeNull()
+    expect(host?.querySelector('[data-testid="dashboard-no-blocks"]')).toBeNull()
   })
 
   it('gives the practices alone their figure and the day, without the engagement', async () => {

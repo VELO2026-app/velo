@@ -667,7 +667,7 @@ export function installAccessGuard(router: Router): void {
       const required = await requirementsGuard(to, from)
       if (required !== true) return required
       const { consolePermissionGuard } = await import('@/router/consolePermissions')
-      return consolePermissionGuard(to)
+      return consolePermissionGuard(to, from)
     }
 
     return requirementsGuard(to, from)

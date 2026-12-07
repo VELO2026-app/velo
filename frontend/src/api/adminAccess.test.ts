@@ -53,6 +53,7 @@ describe('admin access demo', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     sessionStorage.clear()
   })
 
@@ -62,9 +63,33 @@ describe('admin access demo', () => {
     expect(new Set(Object.values(mine.access))).toEqual(new Set(['manage']))
 
     const admin = (await api.getAdminRoles()).find((r) => r.id === 'demo-role-admin')
-    expect(admin?.access.finance).toBe('none')
-    expect(admin?.access.settings).toBe('none')
-    expect(admin?.access.masters).toBe('manage')
+    // BE-252: everything but finance and rights.
+    const notManaged = Object.entries(admin?.access ?? {}).filter(([, level]) => level !== 'manage')
+    expect(notManaged).toEqual([
+      ['finance', 'none'],
+      ['settings', 'none'],
+    ])
+  })
+
+  it('names the preset role only once the console catalog is in', async () => {
+    const locales = await import('@/locales')
+    let merged = (): void => {}
+    const catalog = vi.spyOn(locales, 'ensureCatalogs').mockReturnValue(
+      new Promise<void>((resolve) => {
+        merged = resolve
+      }),
+    )
+    let answered = false
+    const asked = api.getMyAdminAccess().then(() => {
+      answered = true
+    })
+    await vi.dynamicImportSettled()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(answered).toBe(false)
+
+    merged()
+    await asked
+    expect(catalog).toHaveBeenCalledWith(['admin'])
   })
 
   it('looks at the console as a role until told otherwise, also after a reload', async () => {

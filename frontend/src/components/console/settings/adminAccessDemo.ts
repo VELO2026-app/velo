@@ -44,7 +44,7 @@ interface StoredRole {
 interface StoredMember {
   user_id: string
   name: string
-  username: string
+  username: string | null
   role_id: string
 }
 
@@ -75,7 +75,8 @@ const everything = (): ModuleAccess =>
   Object.fromEntries(CONSOLE_MODULES.map((m) => [m.key, 'manage'])) as ModuleAccess
 
 // BE-252 names the five presets; the levels follow the design's matrix, with
-// its four money rows read as the one finance module.
+// its four money rows read as the one finance module. The administrator is
+// BE-252's "everything but finance and rights", where the design differs.
 function seedRoles(): StoredRole[] {
   const preset = (key: Preset, levels: ModuleAccess): StoredRole => ({
     id: `demo-role-${key}`,
@@ -89,7 +90,6 @@ function seedRoles(): StoredRole[] {
       ...everything(),
       finance: 'none',
       settings: 'none',
-      analytics: 'view',
     }),
     preset(
       'moderator',
@@ -122,16 +122,17 @@ function seedRoles(): StoredRole[] {
 const seedTeam = (): StoredMember[] =>
   (
     [
-      ['Alina Vyshnia', 'demo_alina', 'owner'],
-      ['Marko Dubenko', 'demo_marko', 'admin'],
-      ['Lesia Hnatiuk', 'demo_lesia', 'moderator'],
-      ['Taras Koval', 'demo_taras', 'support'],
-      ['Vira Oliinyk', 'demo_vira', 'finance'],
+      ['Alina Vyshnia', 'owner'],
+      ['Marko Dubenko', 'admin'],
+      ['Lesia Hnatiuk', 'moderator'],
+      ['Taras Koval', 'support'],
+      ['Vira Oliinyk', 'finance'],
     ] as const
-  ).map(([name, username, preset], i) => ({
+  ).map(([name, preset], i) => ({
     user_id: `demo-admin-${i + 1}`,
     name,
-    username,
+    // No handles: an invented one may belong to somebody.
+    username: null,
     role_id: `demo-role-${preset}`,
   }))
 

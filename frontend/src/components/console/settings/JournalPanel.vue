@@ -178,20 +178,20 @@ const actorOptions = computed(() => [
   { value: ALL, label: t('console.settings.journal.allPeople') },
   ...(team.data.value ?? []).map((m) => ({ value: m.user_id, label: m.name })),
 ])
-const moduleOptions = [
+const moduleOptions = computed(() => [
   { value: ALL, label: t('console.settings.journal.allModules') },
   ...CONSOLE_MODULES.filter((m) => consoleModuleVisible(m, isOptionEnabled, null)).map((m) => ({
     value: m.key,
     label: t(`console.modules.${m.key}`),
   })),
-]
+])
 
-const columns: ConsoleTableColumn[] = [
+const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'when', label: t('console.settings.journal.when'), width: 130 },
   { key: 'who', label: t('console.settings.journal.who'), width: 220 },
   { key: 'action', label: t('console.settings.journal.action') },
   { key: 'module', label: t('console.settings.journal.module'), width: 170, secondary: true },
-]
+])
 
 const isAction = (value: string): value is AuditAction =>
   (AUDIT_ACTIONS as readonly string[]).includes(value)

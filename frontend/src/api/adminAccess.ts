@@ -15,6 +15,7 @@
 // the console draws: the server keeps checking the admin role alone.
 // =============================================================================
 
+import { ensureCatalogs } from '@/locales'
 import type { AccessLevel, ConsoleModuleKey, ModuleAccess } from '@/utils/console/modules'
 
 export type { AccessLevel, ModuleAccess }
@@ -106,7 +107,13 @@ const NO_SOURCE = 'admin access: this build has no data source'
 export async function getMyAdminAccess(): Promise<MyAdminAccess> {
   // The literal guards the import: a normal build drops the demo chunk.
   if (__FINANCE_DEMO__) {
-    const { demoMyAccess } = await import('@/components/console/settings/adminAccessDemo')
+    // The router asks before the route has merged the console's catalog
+    // (router/catalogs.ts holds only beforeResolve) and the demo names its
+    // preset roles from it: without the wait the raw key stays in the cache.
+    const [{ demoMyAccess }] = await Promise.all([
+      import('@/components/console/settings/adminAccessDemo'),
+      ensureCatalogs(['admin']),
+    ])
     return demoMyAccess()
   }
   throw new Error(NO_SOURCE)

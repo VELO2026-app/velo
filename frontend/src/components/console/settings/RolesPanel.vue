@@ -119,8 +119,11 @@ onFailedRequest(query, (error) => {
 
 // The rows are the instance's modules; the role's own levels do not hide one
 // here -- the matrix is where the levels are set.
-const rows = CONSOLE_MODULES.filter((m) => consoleModuleVisible(m, isOptionEnabled, null)).map(
-  (m) => ({ id: m.key, label: t(`console.modules.${m.key}`) }),
+const rows = computed(() =>
+  CONSOLE_MODULES.filter((m) => consoleModuleVisible(m, isOptionEnabled, null)).map((m) => ({
+    id: m.key,
+    label: t(`console.modules.${m.key}`),
+  })),
 )
 
 const MODULE_WIDTH = 190

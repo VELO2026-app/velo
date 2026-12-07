@@ -320,6 +320,19 @@ describe('ConsoleSettingsView', () => {
     expect(need(cell('Поддержка', 'Рассылки')).value).toBe('none')
   })
 
+  it('shows a username only where there is one', async () => {
+    const team = await accessApi.getAdminTeam()
+    vi.spyOn(accessApi, 'getAdminTeam').mockResolvedValue(
+      team.map((member, i) => (i === 0 ? { ...member, username: 'abc' } : member)),
+    )
+
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(rows()).toHaveLength(5))
+
+    expect(rows()[0]).toContain('@abc')
+    expect(rows().slice(1).join(' ')).not.toContain('@')
+  })
+
   it('puts a member back on a refused role change', async () => {
     const answer = held()
     vi.spyOn(accessApi, 'setAdminMemberRole').mockImplementation(async () => {

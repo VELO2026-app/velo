@@ -119,6 +119,7 @@ describe('router/guards', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   describe('roleRedirect', () => {
@@ -745,7 +746,6 @@ describe('router/guards', () => {
       expect(permissionVerdict.mock.calls.filter(([n]) => n === 'console-finance')).toHaveLength(
         asked,
       )
-      vi.unstubAllGlobals()
     })
 
     it('the parent role requirement runs first: a user never reaches the status check', async () => {

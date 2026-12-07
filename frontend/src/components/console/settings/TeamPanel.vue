@@ -91,10 +91,10 @@ onFailedRequest(team, (error) => {
   if (team.data.value !== undefined) tell(error)
 })
 
-const columns: ConsoleTableColumn[] = [
+const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'member', label: t('console.settings.team.member') },
   { key: 'role', label: t('console.settings.team.role'), width: 240 },
-]
+])
 const rows = computed(() =>
   (team.data.value ?? []).map((member) => ({
     id: member.user_id,

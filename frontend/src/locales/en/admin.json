@@ -397,7 +397,8 @@
           "moderator": "Moderator",
           "support": "Support",
           "finance": "Finance"
-        }
+        },
+        "viewOnly": "\"View\" only limits Settings so far: in other modules the buttons still work."
       }
     },
     "noAccess": {
@@ -805,6 +806,10 @@
           "practice": "Practice",
           "booked": "Booked"
         }
+      },
+      "noBlocks": {
+        "title": "Nothing here yet",
+        "hint": "Your role has no access to the dashboard's blocks. Its modules are in the menu."
       }
     },
     "analytics": {

@@ -18,11 +18,20 @@
 
   A block of a module the admin's role may not open is not shown (FE-270;
   roles exist in a demo build only): the queues, the revenue, practices, users
-  and masters figures, the engagement and the day.
+  and masters figures, the engagement and the day. With none of them left the
+  page says so.
 -->
 
 <template>
   <ConsolePage :title="t('console.modules.dashboard')" testid="console-dashboard">
+    <ConsoleCard v-if="nothingShown">
+      <OverviewEmpty
+        :title="t('console.dashboard.noBlocks.title')"
+        :description="t('console.dashboard.noBlocks.hint')"
+        data-testid="dashboard-no-blocks"
+      />
+    </ConsoleCard>
+
     <ConsoleCard
       v-if="queues.length > 0"
       :title="t('console.dashboard.attention.title')"
@@ -157,6 +166,9 @@ const tiles = computed(() => ({
 // The row fills its width with the tiles it has.
 const tileCount = computed(() => Object.values(tiles.value).filter(Boolean).length)
 const figuresShown = computed(() => tileCount.value > 0 || allows('analytics'))
+// A role may open the dashboard and nothing it shows (the day goes with the
+// practices figure, the engagement with the analytics' window).
+const nothingShown = computed(() => queues.value.length === 0 && !figuresShown.value)
 
 // One entry per window. The previous window's numbers never stand in for the
 // one asked for (adminFigures): the loader shows until it answers; a failed
