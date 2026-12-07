@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { createRouter, createWebHistory } from 'vue-router'
+import { installChunkRecovery } from '@/router/chunkRecovery'
 import { installViewTransitions } from '@/router/viewTransition'
 import { installTabPrefetch } from '@/router/prefetch'
 import { installDataPrefetch } from '@/router/dataPrefetch'
@@ -46,6 +47,9 @@ const router = createRouter({
   ],
 })
 
+// FE-362: first of all -- it must see every navigation as it starts, and it
+// recovers the ones whose screen did not load.
+installChunkRecovery(router)
 // Installed BEFORE the access guard: guards run in registration order, so a
 // deep link into a zone starts its catalog fetch during the auth wait.
 installRouteCatalogs(router)

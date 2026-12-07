@@ -33,9 +33,10 @@ import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import App from '@/App.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useEscapeLayer } from '@/components/ui'
-import { clearLocaleHint, getLocale, readLocaleHint, setLocale } from '@/locales'
+import { clearLocaleHint, getLocale, readLocaleHint, setLocale, t } from '@/locales'
 import { loginDestination, loginNotice } from '@/composables/useAuth'
 import { applyInstanceConfig } from '@/platform/instance'
+import { firstScreenFailed, unreachableNavigations } from '@/router/chunkRecovery'
 import type { UserResponse } from '@/api/types'
 
 // FE-157 s2: the boot must not warm the other locales (App.vue used to load
@@ -108,6 +109,13 @@ vi.mock('@/composables/useAuth', async () => {
     loginDestination: vueRef(null),
   }
 })
+
+// FE-362: the error screen's retry reloads the page; the test only watches it.
+const reloadFresh = vi.hoisted(() => vi.fn<() => Promise<void>>())
+vi.mock('@/platform/chunk-reload', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/chunk-reload')>()),
+  reloadFresh,
+}))
 
 // The first-screen gate delegates to the real one unless a test makes it throw.
 let firstScreenError: Error | null = null
@@ -194,6 +202,9 @@ beforeEach(() => {
   initAuth.mockReset()
   schoolInviteStartParam = false
   firstScreenError = null
+  firstScreenFailed.value = false
+  unreachableNavigations.value = 0
+  reloadFresh.mockClear()
   // Default: a clean auth init -- the promise resolves AFTER flipping
   // readiness, mirroring initAuth()'s own ordering.
   initAuth.mockImplementation(async () => {
@@ -450,6 +461,47 @@ describe('App entry gate (FE-39)', () => {
 
     expect(w.find('.auth-error').exists()).toBe(true)
     expect(w.find('.login').exists()).toBe(false)
+  })
+
+  it('FE-362: the first screen did not load: "try again" over the splash, and Retry reloads', async () => {
+    // The gate still waiting for a navigation that already failed: no stage yet.
+    initAuth.mockImplementation(() => {
+      ready.value = true
+      return new Promise<void>(() => {})
+    })
+    setAuthUser()
+    const w = await mountGate()
+    expect(w.find('.loading').exists()).toBe(true)
+
+    firstScreenFailed.value = true
+    await flushPromises()
+    const retry = w.find('.auth-error button')
+    expect(retry.exists()).toBe(true)
+    await retry.trigger('click')
+
+    expect(reloadFresh).toHaveBeenCalledTimes(1)
+    expect(retry.attributes('disabled')).toBeDefined()
+  })
+
+  it('FE-362: a failed first screen does not stand between a visitor and the sign-in', async () => {
+    firstScreenFailed.value = true
+    const w = await mountGate()
+    await flushPromises()
+
+    expect(w.find('.login').exists()).toBe(true)
+    expect(w.find('.auth-error').exists()).toBe(false)
+  })
+
+  it('FE-362: a screen that could not be fetched, server silent: the app stays and says so', async () => {
+    setAuthUser()
+    const w = await mountGate()
+    await flushPromises()
+
+    unreachableNavigations.value += 1
+    await flushPromises()
+
+    expect(document.body.textContent).toContain(t('common.connProblem'))
+    expect(w.find('.route-stub').exists()).toBe(true)
   })
 
   it('first-screen gate throws: the "try again" screen, not an endless splash', async () => {

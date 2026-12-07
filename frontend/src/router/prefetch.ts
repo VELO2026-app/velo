@@ -6,14 +6,16 @@
 // its chunk before the View Transition could even start -- a visible "dead"
 // beat on a cold Telegram webview. Once the app is idle after the first
 // screen, warm the chunks of the CURRENT zone's tabs (user / master),
-// so a tab switch only has to render. Once per zone; a failed import is
-// harmless (the router retries on the real navigation).
+// so a tab switch only has to render. Once per zone; a failed import is left
+// to the real navigation: it retries, and recovers with a new page where the
+// browser will not retry (router/chunkRecovery.ts, FE-362).
 // =============================================================================
 
 import type { Router, RouteRecordNormalized } from 'vue-router'
 import { MASTER_TABS, USER_TABS, type TabItem } from '@/router/tabs'
 import { whenIdle } from '@/platform/dom'
 import { warmTabData } from '@/router/dataPrefetch'
+import { dropWarmupChunkError } from '@/platform/chunk-reload'
 
 // The admin zone is the web console (FE-272): its menu is not a tab bar.
 const ZONES: readonly (readonly TabItem[])[] = [USER_TABS, MASTER_TABS]
@@ -41,7 +43,12 @@ export function warmRoute(router: Router, path: string): void {
   if (warmedPaths.has(path)) return
   warmedPaths.add(path)
   for (const record of router.resolve(path).matched) {
-    for (const load of lazyLoaders(record)) void load().catch(() => warmedPaths.delete(path))
+    for (const load of lazyLoaders(record)) {
+      void load().catch((error: unknown) => {
+        dropWarmupChunkError(error)
+        warmedPaths.delete(path)
+      })
+    }
   }
 }
 
