@@ -398,7 +398,7 @@
           "support": "Support",
           "finance": "Finance"
         },
-        "viewOnly": "\"View\" only limits Settings so far: in other modules the buttons still work."
+        "viewOnly": "\"View\" only limits Settings and Announcements so far: in other modules the buttons still work."
       }
     },
     "noAccess": {
@@ -884,7 +884,71 @@
         "emptyTitle": "History will appear later",
         "emptyBody": "The server does not keep sent announcements yet, so there is no list to show."
       },
-      "sendUnknown": "The server did not answer; the announcement may have gone out. Do not send it again until you are sure."
+      "sendUnknown": "The server did not answer; the announcement may have gone out. Do not send it again until you are sure.",
+      "extras": {
+        "demoNote": "Demo: the announcement is sent to nobody.",
+        "viewOnly": "Your role can only view this module: you cannot write or send announcements.",
+        "audience": {
+          "company": "A company",
+          "direction": "A direction"
+        },
+        "company": "Company",
+        "companyPlaceholder": "Pick a company",
+        "direction": "Direction",
+        "directionPlaceholder": "Pick a direction",
+        "listFailed": "Failed to load the list",
+        "retry": "Retry",
+        "pickCompany": "Pick a company to see how many get it",
+        "pickDirection": "Pick a direction to see how many get it",
+        "pickChannel": "Turn a channel on to see how many get it",
+        "counting": "Counting recipients…",
+        "countFailed": "Failed to count the recipients",
+        "nobody": "Nobody to send to: there are no recipients",
+        "reach": {
+          "participants": "{n} participant will get it | {n} participants will get it",
+          "masters": "{n} master will get it | {n} masters will get it",
+          "employees": "{n} employee will get it | {n} employees will get it"
+        },
+        "channels": {
+          "label": "Channels",
+          "telegram": "Telegram",
+          "in_app": "In the app"
+        },
+        "button": {
+          "label": "Button (optional)",
+          "text": "Button label",
+          "url": "Link",
+          "urlPlaceholder": "/… or https://…"
+        },
+        "schedule": "Schedule",
+        "test": "Test to myself",
+        "errors": {
+          "countUnknown": "The number of recipients is not known yet",
+          "companyRequired": "Pick a company",
+          "directionRequired": "Pick a direction",
+          "channelRequired": "Pick at least one channel",
+          "buttonTextRequired": "Label the button",
+          "buttonUrlRequired": "Give the button a link",
+          "buttonUrlInvalid": "A link starts with “/” or “https://”"
+        },
+        "toCompany": "the company “{name}”",
+        "toDirection": "the direction “{name}”",
+        "confirm": "To: {to}. {reach}. An announcement cannot be recalled once sent.",
+        "scheduleModal": {
+          "title": "When to send?",
+          "when": "Date and time",
+          "hint": "Time by the clock of this computer.",
+          "cancel": "Cancel",
+          "submit": "Schedule",
+          "required": "Give a date and time",
+          "past": "That time has passed"
+        },
+        "scheduled": "Announcement scheduled: {when}",
+        "scheduleFailed": "Failed to schedule the announcement",
+        "scheduleUnknown": "The server did not answer; the announcement may have been scheduled. Do not schedule it again until you are sure.",
+        "tested": "The test announcement was sent to you",
+        "testFailed": "Failed to send the test"
+      }
     },
     "finance": {
       "tabs": {

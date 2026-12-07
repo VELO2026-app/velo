@@ -105,6 +105,18 @@ export function consoleAllows(access: ModuleAccess | null, key: ConsoleModuleKey
 }
 
 /**
+ * Whether the admin's role may act in a module, not only look at it. With
+ * levels at hand only `manage` acts: a module they do not name and a level
+ * the console does not know do not. With no levels at all (null) it may.
+ *
+ * @param access - the role's levels; null where no permissions exist
+ * @param key - the module
+ */
+export function consoleManages(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
+  return access === null || access[key] === 'manage'
+}
+
+/**
  * Whether a module is in the menu: the instance has its option and the role
  * may open it.
  *

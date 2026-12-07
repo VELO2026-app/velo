@@ -14,10 +14,14 @@
     - the send asks the admin to confirm, naming who will receive it.
   A failure keeps the form as it was. An answer that never came (a timeout,
   no network) or a 5xx says the announcement may have gone out.
+
+  A demo build (FE-367) shows AnnouncementDemoForm in its place: the fuller
+  form on invented data, which sends nothing.
 -->
 
 <template>
-  <ConsoleCard :title="t('console.mail.newTitle')" data-testid="announcement-form">
+  <component :is="DemoForm" v-if="DemoForm" />
+  <ConsoleCard v-else :title="t('console.mail.newTitle')" data-testid="announcement-form">
     <form class="announcement" novalidate @submit.prevent="requestSend">
       <div class="announcement__field">
         <span class="announcement__caption">{{ t('console.mail.audience.label') }}</span>
@@ -30,29 +34,15 @@
         />
       </div>
 
-      <VInput
-        v-model="title"
-        :label="t('console.mail.titleLabel')"
-        :error="titleError"
-        :maxlength="TITLE_MAX"
+      <AnnouncementTextFields
+        :title="title"
+        :body="body"
+        :title-error="titleError"
+        :body-error="bodyError"
         :disabled="sending"
-        @update:model-value="titleError = ''"
+        @update:title="setTitle"
+        @update:body="setBody"
       />
-
-      <div class="announcement__field">
-        <VTextarea
-          v-model="body"
-          :label="t('console.mail.bodyLabel')"
-          :error="bodyError"
-          :rows="8"
-          :maxlength="BODY_MAX"
-          :disabled="sending"
-          @update:model-value="bodyError = ''"
-        />
-        <span class="announcement__counter" data-testid="announcement-counter">{{
-          t('console.mail.counter', { count: body.length, max: BODY_MAX })
-        }}</span>
-      </div>
 
       <div class="announcement__actions">
         <VButton type="submit" :loading="sending" data-testid="announcement-send">
@@ -77,18 +67,17 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
-import { VButton, VConfirmDialog, VInput, VSegment, VTextarea } from '@/components/ui'
+import { VButton, VConfirmDialog, VSegment } from '@/components/ui'
 import type { SegmentOption } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
-import { ApiResponseError } from '@/api/client'
+import AnnouncementTextFields from '@/components/console/mail/AnnouncementTextFields.vue'
+import { sendFailureText } from '@/components/console/mail/announcementFields'
+import { announcementDemoForm } from '@/components/console/mail/announcementViews'
 import { sendAnnouncement, type AnnouncementRequest } from '@/api/admin'
 import { useAdminMutation } from '@/composables/queries/admin'
-import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 
-/** The limits of `AnnouncementRequest` on the server (`min_length=1`, `max_length`). */
-const TITLE_MAX = 200
-const BODY_MAX = 2000
+const DemoForm = announcementDemoForm()
 
 type Audience = NonNullable<AnnouncementRequest['audience']>
 const AUDIENCES: readonly Audience[] = ['all', 'masters']
@@ -120,6 +109,16 @@ function setAudience(value: string): void {
   if (next !== undefined) audience.value = next
 }
 
+function setTitle(value: string): void {
+  title.value = value
+  titleError.value = ''
+}
+
+function setBody(value: string): void {
+  body.value = value
+  bodyError.value = ''
+}
+
 /** The send button and Enter in the title: check the input, then ask to confirm. */
 function requestSend(): void {
   // The guard comes first: while a send is in flight or the confirmation is
@@ -149,14 +148,7 @@ async function send(): Promise<void> {
     title.value = ''
     body.value = ''
   } catch (error) {
-    // A refusal (4xx) says nothing went out. A 5xx -- a gateway that gave up
-    // after the request reached the server -- and no answer at all (a timeout,
-    // no network) leave it open: the announcement may have gone out.
-    toast.error(
-      error instanceof ApiResponseError && error.status < 500
-        ? extractApiError(error, t('console.mail.sendFailed'))
-        : t('console.mail.sendUnknown'),
-    )
+    toast.error(sendFailureText(error, t('console.mail.sendFailed'), t('console.mail.sendUnknown')))
   } finally {
     sending.value = false
     confirming.value = false
@@ -171,19 +163,6 @@ async function send(): Promise<void> {
   gap: var(--space-4);
 }
 
-/* The kit's textarea is a borderless plate with a large label (made for the
-   photo background); on the white card it takes the field look ConsoleCard
-   gives an input: a small label and a light border. An error keeps its own. */
-.announcement :deep(.v-textarea__label) {
-  font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
-}
-
-.announcement :deep(.v-textarea:not(.v-textarea--error) .v-textarea__field:not(:focus)) {
-  border-color: var(--velo-border-light);
-  font-size: var(--velo-fs-16);
-}
-
 .announcement__field {
   display: flex;
   flex-direction: column;
@@ -191,12 +170,6 @@ async function send(): Promise<void> {
 }
 
 .announcement__caption {
-  font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
-}
-
-.announcement__counter {
-  align-self: flex-end;
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CONSOLE_MODULES,
+  consoleManages,
   consoleModuleOf,
   groupHasCaption,
   type ModuleAccess,
@@ -75,6 +76,21 @@ describe('consoleNavGroups', () => {
       'masters',
       'users',
     ])
+  })
+})
+
+describe('consoleManages', () => {
+  const levels = (mail?: string) => (mail ? { mail } : {}) as ModuleAccess
+
+  it.each([
+    ['no levels', null, true],
+    ['manage', levels('manage'), true],
+    ['view', levels('view'), false],
+    ['none', levels('none'), false],
+    ['a module the levels do not name', levels(), false],
+    ['a level the console does not know', levels('edit'), false],
+  ])('answers for %s', (_case, access, expected) => {
+    expect(consoleManages(access, 'mail')).toBe(expected)
   })
 })
 
