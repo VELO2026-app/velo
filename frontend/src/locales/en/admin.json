@@ -873,7 +873,8 @@
         "invoices": "To invoice",
         "accruals": "Master fees",
         "withdrawals": "Payouts",
-        "promos": "Promo codes"
+        "promos": "Promo codes",
+        "prices": "Prices and rates"
       },
       "withdrawals": {
         "statusLabel": "Payout status",
@@ -1117,7 +1118,7 @@
           "accrued": "Accrued this month",
           "masters": "{n} master | {n} masters",
           "payable": "Payable sessions",
-          "split": "attended {attended} · cancellations and no-shows {late}",
+          "allMasters": "across all masters",
           "average": "Average rate",
           "perSession": "per session",
           "paid": "Paid out",
@@ -1130,6 +1131,166 @@
         },
         "empty": "No fees this month",
         "info": "Fees are counted from sessions and rates, not from payments."
+      },
+      "prices": {
+        "fromDate": "A new value applies from the chosen date; the values before it stay as they were.",
+        "editor": {
+          "from": "Applies from",
+          "save": "Save",
+          "none": "Not set yet",
+          "now": "Now {amount}, since {date}",
+          "since": "from {date}",
+          "period": "Period",
+          "amount": "Amount",
+          "by": "Changed by",
+          "history": "History of changes",
+          "badAmount": "An amount above zero, two decimals at most",
+          "unchanged": "This value is already set",
+          "tooLarge": "No more than {amount}",
+          "noDate": "Choose a date",
+          "saved": "Saved",
+          "closed": "The value cannot be changed from this day. Pick a later one",
+          "saveFailed": "Could not save"
+        },
+        "private": {
+          "title": "Private consultation",
+          "amount": "Consultation price",
+          "note": "For consultations only. For other formats the master sets the price."
+        },
+        "companies": {
+          "title": "Company prices",
+          "all": "All companies",
+          "change": "Change the price: {name}",
+          "empty": "No companies yet",
+          "company": "Company",
+          "price": "Per session",
+          "since": "Since"
+        },
+        "rates": {
+          "title": "Master rates",
+          "all": "All masters",
+          "default": "Default rate",
+          "own": "A master's own rate is set on their card.",
+          "now": "Now: {list}.",
+          "atRate": "{n} master at {rate} | {n} masters at {rate}"
+        },
+        "rule": {
+          "title": "Cancellations and no-shows",
+          "late_cancel_billable": "A late cancellation is billed",
+          "no_show_billable": "A no-show is billed",
+          "master_paid_late_cancel": "The master is paid for a late cancellation",
+          "master_paid_no_show": "The master is paid for a no-show",
+          "pending": "This rule is still being settled",
+          "threshold": "A cancellation is late within",
+          "hours": "h",
+          "save": "Save the rule",
+          "badThreshold": "A whole number of hours from 1 to {max}",
+          "saved": "The rule is saved",
+          "saveFailed": "Could not save the rule"
+        },
+        "periods": {
+          "title": "Periods and currency",
+          "report": "Report",
+          "month": "by calendar month",
+          "invoices": "Company invoices",
+          "halves": "1–15 and the 16th to the end of the month",
+          "currency": "Currency",
+          "commission": "Platform commission"
+        },
+        "master": {
+          "title": "Master's rate",
+          "amount": "Rate per session"
+        }
+      }
+    },
+    "companies": {
+      "add": "Add a company",
+      "search": "Name or curator",
+      "empty": "Nothing found",
+      "note": "A company is a school with requisites, employees, a session price and invoices.",
+      "price": "Session price",
+      "curatorMaster": "master",
+      "kind": {
+        "school": "school",
+        "company": "company · B2B"
+      },
+      "tabs": {
+        "all": "All",
+        "school": "Schools",
+        "company": "Companies",
+        "frozen": "Frozen"
+      },
+      "form": {
+        "createTitle": "New company",
+        "editTitle": "Company requisites",
+        "name": "Name",
+        "curator": "Curator",
+        "curatorPlaceholder": "Choose a person",
+        "contractNumber": "Contract number",
+        "contractDate": "Contract date",
+        "save": "Save",
+        "create": "Add",
+        "cancel": "Cancel",
+        "noName": "Enter a name",
+        "noCurator": "Choose a curator",
+        "badEmail": "Check the email address",
+        "saved": "The requisites are saved",
+        "created": "The company is added",
+        "nameTaken": "This name is already taken",
+        "failed": "Could not save"
+      },
+      "card": {
+        "back": "Back",
+        "notFound": "Not found",
+        "notFoundHint": "The link may be out of date.",
+        "overview": "Overview",
+        "employees": "Employees",
+        "requisites": "Requisites",
+        "edit": "Edit",
+        "to": {
+          "school": "Make it a school",
+          "company": "Make it a company"
+        },
+        "retype": {
+          "school": "Make “{name}” a school?",
+          "company": "Make “{name}” a company?"
+        },
+        "retyped": "The type is changed",
+        "retypeFailed": "Could not change the type",
+        "type": "Type",
+        "curator": "Curator",
+        "contact": "Contact email",
+        "contract": "Contract",
+        "masters": "Masters",
+        "students": "Members",
+        "employeesValue": "{total} · {active} active",
+        "price": "Session price",
+        "priceAmount": "Price per session",
+        "invoices": "Half-month invoices",
+        "allInvoices": "All invoices",
+        "noInvoices": "No invoices yet",
+        "columns": {
+          "period": "Period",
+          "sessions": "Sessions",
+          "amount": "Amount",
+          "status": "Status"
+        }
+      },
+      "employees": {
+        "pick": "Choose a person",
+        "add": "Add",
+        "loadFailed": "Could not load the employees",
+        "name": "Employee",
+        "added": "Added",
+        "remove": "Remove",
+        "removeName": "Remove from the company: {name}",
+        "removeConfirm": "Remove “{name}” from the company?",
+        "empty": "No employees yet",
+        "addedToast": "The employee is added",
+        "already": "This person is already in the company",
+        "addFailed": "Could not add",
+        "removedToast": "The employee is removed",
+        "removeFailed": "Could not remove"
       }
     }
   }

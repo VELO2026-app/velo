@@ -127,6 +127,7 @@ export type ConsoleRouteName =
   | `console-${ConsoleModuleKey}`
   | 'console-masters-detail'
   | 'console-practices-detail'
+  | 'console-schools-detail'
   | 'console-no-access'
 
 /** The route name of a module's main screen. */

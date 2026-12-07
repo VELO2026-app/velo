@@ -55,7 +55,7 @@
             <template #cell-company="{ row }">
               <span class="finance-invoices__company">
                 <span>{{ row.company }}</span>
-                <ConsoleBadge v-if="medium && row.status" :tone="STATUS_TONES[row.status]">
+                <ConsoleBadge v-if="medium && row.status" :tone="INVOICE_STATUS_TONES[row.status]">
                   {{ t(`console.finance.invoices.status.${row.status}`) }}
                 </ConsoleBadge>
               </span>
@@ -64,7 +64,7 @@
               <span class="finance-invoices__amount">{{ row.amount }}</span>
             </template>
             <template #cell-status="{ row }">
-              <ConsoleBadge v-if="row.status" :tone="STATUS_TONES[row.status]">
+              <ConsoleBadge v-if="row.status" :tone="INVOICE_STATUS_TONES[row.status]">
                 {{ t(`console.finance.invoices.status.${row.status}`) }}
               </ConsoleBadge>
             </template>
@@ -116,6 +116,7 @@ import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
 import InvoiceCard from '@/components/console/finance/InvoiceCard.vue'
+import { INVOICE_STATUS_TONES } from '@/components/console/finance/invoiceStatus'
 import { formatPeriod, formatReportMoney } from '@/components/console/finance/reportFormat'
 import { useSplitLayout } from '@/components/console/requests/useSplitLayout'
 import type { FinanceHalf, FinanceInvoiceRow, FinanceInvoiceStatus } from '@/api/financeReports'
@@ -126,14 +127,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
-import type { ConsoleTone } from '@/utils/console/tone'
 import { formatCount } from '@/utils/format'
-
-const STATUS_TONES: Record<FinanceInvoiceStatus, ConsoleTone> = {
-  open: 'muted',
-  due: 'warning',
-  issued: 'success',
-}
 
 /** One table row: a company, or the totals under them. */
 interface CompanyRow extends Record<string, unknown> {

@@ -156,10 +156,7 @@ const tiles = computed<FinanceTile[]>(() => {
       id: 'payable',
       label: t('console.finance.accruals.tiles.payable'),
       value: formatCount(totals.payable_sessions),
-      note: t('console.finance.accruals.tiles.split', {
-        attended: formatCount(totals.attended),
-        late: formatCount(totals.late_cancel_and_no_show),
-      }),
+      note: t('console.finance.accruals.tiles.allMasters'),
     },
     {
       id: 'average',
@@ -206,7 +203,7 @@ const footer = computed<AccrualTableRow | undefined>(() => {
   }
 })
 
-// On a tablet the two columns that make up "payable" go; the tile keeps their sums.
+// On a tablet the two columns of session outcomes go; "payable" stays.
 const columns = computed<ConsoleTableColumn[]>(() => {
   const label = (key: string): string => t(`console.finance.accruals.columns.${key}`)
   const number = (key: string, width: number) => ({
