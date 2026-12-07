@@ -741,10 +741,24 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     root?.querySelector<HTMLElement>('[data-testid="master-rate-card"]') ?? null
   const editor = () => rateCard()?.querySelector('[data-testid="price-editor"]')
 
+  /** The viewer's role: everything managed, Finance at the given level (FE-368). */
+  function viewer(finance: AccessLevel): void {
+    const access = Object.fromEntries(
+      CONSOLE_MODULES.map((m) => [m.key, m.key === 'finance' ? finance : 'manage']),
+    ) as ModuleAccess
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
+      role: { id: 'r1', name: 'Role one', is_owner: false },
+      access,
+    })
+  }
+
   beforeEach(() => {
     vi.mocked(pricesApi.getMasterRate)
       .mockReset()
       .mockResolvedValue({ currency: 'PLN', current: null, history: [] })
+    // A demo build asks for the role's levels. Answered here: loading the demo
+    // behind them inside a wait for the card would time out on a busy machine.
+    viewer('manage')
   })
 
   it('is not on the card in a normal build', async () => {
@@ -814,17 +828,6 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     expect(rateCard()).toBeNull()
     expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
   })
-
-  /** The viewer's role: everything managed, Finance at the given level (FE-368). */
-  function viewer(finance: AccessLevel): void {
-    const access = Object.fromEntries(
-      CONSOLE_MODULES.map((m) => [m.key, m.key === 'finance' ? finance : 'manage']),
-    ) as ModuleAccess
-    vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
-      role: { id: 'r1', name: 'Role one', is_owner: false },
-      access,
-    })
-  }
 
   it('is not shown, nor asked for, to a role without Finance', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
