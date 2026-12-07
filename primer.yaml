@@ -211,7 +211,7 @@ packages:
     # goodo-brand v0.7.0 (2.6) reach a velo v1.0.0 that built 2.4, and the
     # build on the box refused it. The upper bound moves with SKIN_CONTRACT;
     # tests/test_primer_env.py holds the two equal.
-    contract: ">=2,<2.7"
+    contract: ">=2,<2.8"
     apply: build
     # A passport with no skin builds the frontend as this repository has it,
     # the neutral core with no brand (FE-230, FE-231: the name "App", grey

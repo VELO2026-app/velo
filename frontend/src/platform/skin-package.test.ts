@@ -418,6 +418,23 @@ describe('badge weight, text line height and item gap (contract 2.5, FE-298, FE-
   })
 })
 
+describe('the surface under the keyboard (contract 2.7, FE-346)', () => {
+  const withKeyboardColor = (contract: string): string =>
+    problemsWithTokens(contract, {
+      velo: { tg: { bg: { $value: '#8EE2C6', keyboard: { $value: '#BFCFE7' } } } },
+    })
+
+  it('a 2.7 package sets velo.tg.bg.keyboard next to velo.tg.bg', () => {
+    expect(withKeyboardColor('2.7')).toBe('')
+  })
+
+  it('a 2.6 package may not: a 2.6 reader refuses the token as unknown; velo.tg.bg stays free', () => {
+    expect(withKeyboardColor('2.6')).toBe(
+      'tokens: velo.tg.bg.keyboard needs contract "2.7" or later, got "2.6"',
+    )
+  })
+})
+
 describe('the weight of headings and buttons (FE-278)', () => {
   const headingWeightOf = (weights: Record<string, unknown>): number | null =>
     loadSkinPackage(
@@ -649,7 +666,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.6"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.7"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 
