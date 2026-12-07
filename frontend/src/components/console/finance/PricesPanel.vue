@@ -9,6 +9,9 @@
   A company's price is changed on its card; the row's pen leads there, and with
   it the "all companies" link, only where the instance has the schools module.
 
+  A role that only views Finance (FE-371) reads the prices and their history:
+  no form, no pen, and the billing rule does not move.
+
   Everything arrives ready from the data layer (api/financePrices.ts).
   Background refetch keeps the screen; a failed one is told once.
 -->
@@ -30,6 +33,7 @@
       <div class="finance-prices__column">
         <ConsoleCard :title="t('console.finance.prices.private.title')" data-testid="prices-b2c">
           <PriceEditor
+            :readonly="!canManage"
             :priced="prices.b2c_consultation"
             :target="{ kind: 'b2c_consultation' }"
             :amount-label="t('console.finance.prices.private.amount')"
@@ -72,6 +76,7 @@
             </ConsoleCardLink>
           </template>
           <PriceEditor
+            :readonly="!canManage"
             :priced="prices.default_master_rate"
             :target="{ kind: 'default_master_rate' }"
             :amount-label="t('console.finance.prices.rates.default')"
@@ -81,7 +86,7 @@
       </div>
 
       <div class="finance-prices__column">
-        <BillableRuleCard :rule="prices.rule" />
+        <BillableRuleCard :rule="prices.rule" :readonly="!canManage" />
         <ConsoleCard
           :title="t('console.finance.prices.periods.title')"
           data-testid="prices-periods"
@@ -114,6 +119,7 @@ import { formatDay } from '@/components/console/finance/financeFormat'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { DASH } from '@/components/console/people/peopleTable'
 import { IconPen } from '@/components/icons'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { adminFigures, adminFinancePricesQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -123,6 +129,11 @@ const toast = useToast()
 
 // The company cards live in the schools module.
 const hasSchools = isOptionEnabled('schools')
+
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('finance'))
+// The pen opens the card where the price is changed: it takes managing both.
+const canOpenToChange = computed(() => hasSchools && canManage.value && manages('schools'))
 
 const {
   data: prices,
@@ -154,7 +165,7 @@ const columns = computed<ConsoleTableColumn[]>(() => {
     { key: 'company', label: label('company') },
     { key: 'price', label: label('price'), width: 110, align: 'end' },
     { key: 'since', label: label('since'), width: 96 },
-    ...(hasSchools ? [{ key: 'open', label: '', width: 32 }] : []),
+    ...(canOpenToChange.value ? [{ key: 'open', label: '', width: 32 }] : []),
   ]
 })
 

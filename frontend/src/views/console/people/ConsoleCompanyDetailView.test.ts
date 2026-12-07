@@ -24,6 +24,7 @@ import type { CompanyEmployee, ConsoleSchoolDetail } from '@/api/adminCompanies'
 import * as pricesApi from '@/api/financePrices'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { useAuthStore } from '@/stores/auth'
+import { loadMyAdminAccess } from '@/composables/queries/admin'
 
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/financePrices')
@@ -76,7 +77,10 @@ async function flush(): Promise<void> {
   for (let n = 0; n < 6; n++) await nextTick()
 }
 
-async function mount(url = '/admin/schools/c1'): Promise<void> {
+async function mount(
+  url = '/admin/schools/c1',
+  beforeMount?: () => Promise<unknown>,
+): Promise<void> {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -103,6 +107,7 @@ async function mount(url = '/admin/schools/c1'): Promise<void> {
     .use(router)
     .use(pinia)
     .use(PiniaColada, coladaOptions)
+  if (beforeMount) await app.runWithContext(beforeMount)
   app.mount(host)
   const cache = app.runWithContext(() => useQueryCache())
   // What a window focus does: ask again over what is already shown.
@@ -623,5 +628,36 @@ describe('CompanyMoney', () => {
 
     expect(section('company-price')?.querySelector('form')).toBeTruthy()
     expect(rowTexts('company-invoices')).toHaveLength(2)
+  })
+})
+
+// FE-371: a role that only views the schools reads the card and changes nothing.
+describe.each(['manage', 'view'] as const)('a company card at the schools level "%s"', (level) => {
+  const may = level === 'manage'
+
+  /** The card as the router shows it: the role is read before the screen. */
+  async function open(url?: string): Promise<void> {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ schools: level })
+    await mount(url, () => loadMyAdminAccess())
+  }
+
+  it(`offers the changes of the requisites and the price: ${may}`, async () => {
+    await open()
+
+    expect(badges().includes('Только просмотр')).toBe(!may)
+    expect(text(section('company-requisites')).includes('Изменить')).toBe(may)
+    expect(section('company-retype') !== null).toBe(may)
+    expect(section('company-price')).not.toBeNull()
+    expect(section('company-price')?.querySelector('form') !== null).toBe(may)
+  })
+
+  it(`offers the changes of the people: ${may}`, async () => {
+    await open('/admin/schools/c1?tab=employees')
+
+    expect(rowTexts('company-employees')).toHaveLength(20)
+    expect(section('company-employees')?.querySelector('form') !== null).toBe(may)
+    expect(text(section('company-employees')).includes('Убрать')).toBe(may)
+    expect(vi.mocked(companiesApi.getCompanyCandidates).mock.calls.length > 0).toBe(may)
   })
 })

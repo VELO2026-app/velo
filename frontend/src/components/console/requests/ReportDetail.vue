@@ -76,7 +76,7 @@
       <p class="report-detail__reason" data-testid="report-reason">{{ decodedReason }}</p>
     </section>
 
-    <template v-if="report.status === 'pending'">
+    <template v-if="report.status === 'pending' && canManage">
       <VTextarea
         v-model="note"
         :label="t('console.moderation.decision')"
@@ -95,7 +95,11 @@
       </div>
     </template>
 
-    <section v-else class="report-detail__verdict" data-testid="report-verdict">
+    <section
+      v-else-if="report.status !== 'pending'"
+      class="report-detail__verdict"
+      data-testid="report-verdict"
+    >
       <p v-if="report.resolved_at" class="report-detail__sub">
         {{ t('adminScreens.adminReportDetail.processed') }}:
         {{ formatDateTime(report.resolved_at) }}
@@ -116,6 +120,7 @@ import { VButton, VTextarea } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import { reportTitle } from '@/components/console/requests/reportTitle'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { dismissReport, resolveReport } from '@/api/admin'
 import type { NamedReport } from '@/api/adminModeration'
 import { useAdminMutation } from '@/composables/queries/admin'
@@ -141,6 +146,9 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const toast = useToast()
+// A role that only views Moderation (demo builds) reads the complaint: no verdict.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('moderation'))
 
 const note = ref('')
 const noteError = ref('')

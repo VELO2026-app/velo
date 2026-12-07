@@ -68,11 +68,13 @@ const {
   normalizeDecl,
   planCells,
   skinLeaks,
+  DASHBOARD_DEMO_MARKER,
   ADMIN_DEMO_MARKER,
   ANNOUNCEMENT_DEMO_MARKER,
   PRACTICE_DEMO_MARKER,
   tokenDecls,
 } = matrixModule as unknown as {
+  DASHBOARD_DEMO_MARKER: string
   ADMIN_DEMO_MARKER: string
   ANNOUNCEMENT_DEMO_MARKER: string
   PRACTICE_DEMO_MARKER: string
@@ -290,6 +292,17 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     const fails = withFact('golden/full', { demo: true })
     expect(fails).toEqual(['golden/full: the finance demo figures are in a normal build'])
   })
+
+  it.each(['MarginTile.vue', 'DirectionsCard.vue', 'TopMastersCard.vue'])(
+    'the dashboard money block %s still carries the string its probe looks for (FE-371)',
+    (file) => {
+      const source = readFileSync(
+        resolve(process.cwd(), 'src/components/console/overview', file),
+        'utf8',
+      )
+      expect(source).toContain(DASHBOARD_DEMO_MARKER)
+    },
+  )
 
   it('the roles demo still carries the string its probe looks for (FE-270)', () => {
     const demo = readFileSync(

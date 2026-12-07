@@ -29,6 +29,7 @@ import PromosPanel from '@/components/console/finance/PromosPanel.vue'
 import * as adminApi from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import type { AdminPromoResponse } from '@/api/admin'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
 
@@ -288,6 +289,8 @@ afterEach(() => {
   app = null
   host = null
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   // A closed window leaks past unmount (see dialog()): the next test must not meet it.
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
 })
@@ -928,6 +931,120 @@ describe('PromosPanel', () => {
       expect(codes()[0]).toBe('WELCOME')
     })
   })
+
+  describe('the first day, a demo build (FE-371)', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      mockRoleLevels()
+    })
+
+    async function openForm(): Promise<void> {
+      await mount()
+      await roleLevelsReceived()
+      button('Создать промокод').click()
+      await flush()
+      fill('Код', 'WELCOME')
+    }
+    const submit = async (): Promise<void> => {
+      button('Создать промокод', dialog()).click()
+      await flush()
+    }
+
+    it("sends the first day from its first moment in the viewer's zone", async () => {
+      await openForm()
+      fill('Действует с', '2027-03-01')
+      fill('Действует до', '2027-03-01')
+      await submit()
+
+      const body = vi.mocked(adminApi.createCompanyPromo).mock.calls[0]?.[0]
+      // UTC+14: 1 March begins on 28 February.
+      expect(body?.valid_from).toBe('2027-02-28T10:00:00.000Z')
+      expect(body?.valid_until).toBe('2027-03-01T09:59:59.999Z')
+    })
+
+    it('sends no first day when none is given', async () => {
+      await openForm()
+      await submit()
+
+      expect(adminApi.createCompanyPromo).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(adminApi.createCompanyPromo).mock.calls[0]?.[0]).not.toHaveProperty(
+        'valid_from',
+      )
+    })
+
+    it('refuses a first day in the past, and drops the error once mended', async () => {
+      await openForm()
+      fill('Действует с', '2026-11-25')
+      await submit()
+
+      expect(adminApi.createCompanyPromo).not.toHaveBeenCalled()
+      expect(shownErrors()).toEqual(['Дата не может быть в прошлом'])
+
+      fill('Действует с', '2026-11-26')
+      await flush()
+      expect(shownErrors()).toEqual([])
+    })
+
+    it('refuses a last day before the first, whichever of the two mends it', async () => {
+      await openForm()
+      fill('Действует с', '2027-03-02')
+      fill('Действует до', '2027-03-01')
+      await submit()
+
+      expect(adminApi.createCompanyPromo).not.toHaveBeenCalled()
+      expect(shownErrors()).toEqual(['Последний день раньше первого'])
+
+      fill('Действует с', '2027-03-01')
+      await flush()
+      expect(shownErrors()).toEqual([])
+    })
+
+    it('counts a first day alone as unsaved work', async () => {
+      await mount()
+      await roleLevelsReceived()
+      button('Создать промокод').click()
+      await flush()
+      fill('Действует с', '2027-03-01')
+      button('Отмена', dialog()).click()
+      await flush()
+
+      expect(() => button('Сбросить', dialog())).not.toThrow()
+    })
+
+    it('says when a code with a start ahead begins, and lets it be deactivated', async () => {
+      server = [promo('p_s', { code: 'SOON', valid_from: '2026-12-01T00:00:00Z' })]
+      await mount()
+      await roleLevelsReceived()
+
+      expect(at(tableRows(), 0)).toContain('С 01.12.2026')
+      expect(() => button('Деактивировать промокод SOON')).not.toThrow()
+    })
+  })
+
+  it('asks for no first day in a normal build (FE-371)', async () => {
+    await mount()
+    button('Создать промокод').click()
+    await flush()
+
+    expect(() => field('Действует с')).toThrow()
+  })
+
+  // FE-371: a role that only views Finance changes nothing here.
+  it.each([false, true])(
+    'offers neither a creation nor a deactivation to a role that only views Finance (narrow: %s)',
+    async (narrow) => {
+      width.narrow = narrow
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      mockRoleLevels({ finance: 'view' })
+      await mount()
+      await roleLevelsReceived()
+      await flush()
+
+      expect(codes()).toEqual(['WINTER25', 'ANNA50'])
+      expect(() => button('Создать промокод')).toThrow()
+      expect(() => button(/^Деактивировать/)).toThrow()
+    },
+  )
 
   describe('load failures', () => {
     it('a failed first load shows the error and Retry recovers', async () => {

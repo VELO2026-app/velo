@@ -2,7 +2,8 @@
   VELO Frontend -- MasterPracticesTab (FE-369)
 
   The "practices" tab of a master's card: every practice of this master, newest
-  first. A row opens the practice for a role that has the Practices module.
+  first; a row opens the practice. The tab exists only for a role that may open
+  the Practices module (useMasterCardExtras), so nothing here asks about it.
 
   The practices are the instance's own; the API has no filter by master yet
   (BE-254), so a demo build picks them by the master's name as the list writes
@@ -23,7 +24,7 @@
       :columns="columns"
       :rows="rows"
       :label="t('console.masters.cardTabs.practices')"
-      :clickable="allows('practices')"
+      clickable
       @row-click="open"
     >
       <template #cell-title="{ row }">
@@ -57,7 +58,6 @@ import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/Cons
 import CapacityBar from '@/components/console/content/CapacityBar.vue'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import type { AdminMasterDetail } from '@/api/admin'
-import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf } from '@/composables/console/useRouteListState'
 import { useClampedPage } from '@/composables/console/useUrlPage'
 import {
@@ -78,7 +78,6 @@ const props = defineProps<{
 
 const router = useRouter()
 const toast = useToast()
-const { allows } = useConsoleAccess()
 
 // The name the practices list carries (backend: the profile's, else the first).
 const name = computed(() => props.master.display_name || props.master.first_name || '')

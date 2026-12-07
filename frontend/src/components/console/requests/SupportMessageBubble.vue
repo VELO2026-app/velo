@@ -81,6 +81,8 @@ const props = defineProps<{
   showOriginal: boolean
   retrying: boolean
   time: string
+  /** The reader acts on nothing: a failed translation is not asked again. */
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -112,7 +114,7 @@ const markLabel = computed<string>(() => {
 /** Only a person's translated message has an original to show. */
 const canToggle = computed<boolean>(() => props.fromPerson && state.value === 'ready')
 const canRetry = computed<boolean>(
-  () => translationOn && props.message.translation?.retryable === true,
+  () => !props.readonly && translationOn && props.message.translation?.retryable === true,
 )
 
 const shownText = computed<string>(() =>

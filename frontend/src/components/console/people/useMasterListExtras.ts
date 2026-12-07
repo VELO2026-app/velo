@@ -52,8 +52,9 @@ export function useMasterFigures(masters: () => readonly AdminMasterListItem[]) 
     onFailedRequest(sessions, tell)
     onFailedRequest(rates, tell)
     return {
-      /** Whether money is shown at all: the answer and the role. */
-      money: computed(() => maySeeMoney(rates.data.value?.finance_visible ?? true)),
+      /** Whether money is shown at all: the answer and the role. No answer yet,
+       *  or a failed one, shows none. */
+      money: computed(() => maySeeMoney(rates.data.value?.finance_visible)),
       /** The header of the sessions column, naming the month. */
       sessionsLabel: computed(() =>
         t('console.masters.figures.sessions', {

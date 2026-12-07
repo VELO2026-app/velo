@@ -2,8 +2,9 @@
   VELO Frontend -- TicketUserContext (FE-271)
 
   What the support console knows about the person who wrote: role, practices,
-  the next booking, payments (only with the payments option) and the number of
-  appeals. Demo builds only (api/supportExtras.ts, BE-259).
+  the next booking, payments (only with the payments option, and only for a
+  role that may see money) and the number of appeals. Demo builds only
+  (api/supportExtras.ts, BE-259).
 -->
 
 <template>
@@ -38,6 +39,7 @@ import { DASH } from '@/components/console/people/peopleTable'
 import type { UserRole } from '@/api/types'
 import { adminFigures, adminSupportUserContextQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { consoleHasPayments } from '@/utils/console/options'
@@ -50,6 +52,7 @@ const props = defineProps<{
 
 const toast = useToast()
 const viewerTz = useViewerTimezone()
+const { maySeeMoney } = useConsoleAccess()
 
 const {
   data: context,
@@ -81,7 +84,7 @@ const facts = computed(() => {
         ? formatDate(person.next_practice_at, viewerTz.value)
         : t('console.support.user.noNext'),
     },
-    ...(consoleHasPayments()
+    ...(consoleHasPayments() && maySeeMoney(true)
       ? [{ key: 'paid', value: formatMoney(person.paid_cents, person.currency, undefined, true) }]
       : []),
     { key: 'tickets', value: String(person.tickets_count) },

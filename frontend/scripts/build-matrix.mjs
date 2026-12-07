@@ -108,6 +108,12 @@ export const DEMO_MARKER = 'console.finance.demo.directions.'
  *  (src/components/console/content/practiceOutcomesDemo.ts, FE-358). */
 export const OUTCOMES_DEMO_MARKER = 'demo-booking-'
 
+/** The same probe for the money blocks of the dashboard, carried by each of
+ *  them (MarginTile, DirectionsCard, TopMastersCard in
+ *  src/components/console/overview, FE-371): any one of them in a normal build
+ *  fails. */
+export const DASHBOARD_DEMO_MARKER = 'demo-dashboard-money'
+
 /** The same probe for the invented prices and companies demo
  *  (src/components/console/finance/financeCompaniesDemo.ts, FE-356). */
 export const COMPANIES_DEMO_MARKER = 'demo-price:'
@@ -629,6 +635,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     demo: [
       DEMO_MARKER,
       OUTCOMES_DEMO_MARKER,
+      DASHBOARD_DEMO_MARKER,
       COMPANIES_DEMO_MARKER,
       ADMIN_DEMO_MARKER,
       EXTRAS_DEMO_MARKER,

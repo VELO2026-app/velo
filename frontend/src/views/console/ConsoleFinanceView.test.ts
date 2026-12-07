@@ -29,6 +29,7 @@ import ConsoleFinanceView from '@/views/console/ConsoleFinanceView.vue'
 import { applyInstanceConfig } from '@/platform/instance'
 import * as adminApi from '@/api/admin'
 import type { AdminWithdrawalResponse } from '@/api/admin'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
 
@@ -138,6 +139,7 @@ afterEach(() => {
   host?.remove()
   app = null
   host = null
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   applyInstanceConfig(null)
 })
@@ -294,5 +296,18 @@ describe('ConsoleFinanceView', () => {
 
       expect(panel()).toBe('withdrawals')
     })
+  })
+})
+
+// FE-371: the screen says when the role may only read.
+describe.each(['manage', 'view'] as const)('ConsoleFinanceView at the level "%s"', (level) => {
+  it('marks the screen for a role that only views Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: level })
+    await mount('/admin/finance?tab=promos')
+    await roleLevelsReceived()
+    await flush()
+
+    expect(host?.querySelector('[data-testid="view-only"]') !== null).toBe(level === 'view')
   })
 })

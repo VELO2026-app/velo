@@ -4,7 +4,9 @@
   Which sessions are charged for and which the master is paid for: switches and
   the late-cancellation threshold. One Save button sends the whole rule, so a
   switch changes nothing on its own. An unchanged form follows a background
-  refetch; an edited one keeps the edits.
+  refetch; an edited one keeps the edits. Read-only (a role that only views
+  Finance): the switches and the threshold show the rule and do not move, and
+  there is no Save.
 -->
 
 <template>
@@ -18,7 +20,7 @@
       </div>
       <VSwitch
         :model-value="draft[key]"
-        :disabled="saving"
+        :disabled="saving || readonly"
         :aria-label="t(`console.finance.prices.rule.${key}`)"
         :data-testid="`rule-${key}`"
         @update:model-value="(value: boolean) => (draft[key] = value)"
@@ -31,12 +33,13 @@
         kind="numeric"
         :label="t('console.finance.prices.rule.threshold')"
         :error="thresholdError"
-        :disabled="saving"
+        :disabled="saving || readonly"
       >
         <template #suffix>{{ t('console.finance.prices.rule.hours') }}</template>
       </VInput>
     </div>
     <VButton
+      v-if="!readonly"
       class="billable-rule__save"
       variant="primary"
       size="sm"
@@ -62,6 +65,8 @@ import { useToast } from '@/composables/useToast'
 const props = defineProps<{
   /** The rule as the server has it. */
   rule: BillableRule
+  /** Show the rule without the means to change it. */
+  readonly?: boolean
 }>()
 
 const SWITCHES = [
