@@ -125,6 +125,12 @@ const viewportMock = vi.hoisted(() => ({
 vi.mock('@/platform/tma-viewport', () => ({
   getTmaViewport: () => viewportMock,
 }))
+// FE-346: the real Telegram adapter behind the seam, so the colour assertions below read the
+// very string WebApp.setBackgroundColor receives. Without window.Telegram its calls no-op.
+vi.mock('@/platform', async () => ({
+  platform: (await vi.importActual<typeof import('@/platform/telegram')>('@/platform/telegram'))
+    .telegramPlatform,
+}))
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -650,5 +656,86 @@ describe('useViewportGeometry() integration', () => {
         el.remove()
       },
     )
+  })
+})
+
+// -- FE-346: Telegram's own surface shows behind the keyboard's rounded corners. The two
+// tokens carry Goodo's values here; what is asserted is the string the SDK gets.
+describe('[FE-346] the colour under the keyboard', () => {
+  const REST = '#8ee2c6'
+  const UNDER_KEYBOARD = '#bfcfe7'
+  const setBackgroundColor = vi.fn()
+
+  async function keyboardAt(visibleHeightPx: number): Promise<void> {
+    setBrowserViewport(800, visibleHeightPx)
+    vvListeners.resize?.()
+    await flush()
+  }
+  const sent = (): unknown[] => setBackgroundColor.mock.calls.map(([color]) => color)
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    vvListeners = {}
+    mockVv = null
+    viewportMock.isMounted.mockReset().mockReturnValue(false)
+    // An earlier test leaves the root "panned" (FE-7): the close pin loop would then
+    // re-publish the viewport and hide which timer ends the keyboard state.
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+    setBackgroundColor.mockReset()
+    vi.stubGlobal('Telegram', { WebApp: { setBackgroundColor } })
+    document.documentElement.style.setProperty('--velo-tg-bg', REST)
+    document.documentElement.style.setProperty('--velo-tg-bg-keyboard', UNDER_KEYBOARD)
+    setBrowserViewport(800, 800)
+    mount()
+    await flush()
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    document.documentElement.style.removeProperty('--velo-tg-bg')
+    document.documentElement.style.removeProperty('--velo-tg-bg-keyboard')
+  })
+
+  it('open sends the keyboard colour; the rest colour returns only after the keyboard has folded', async () => {
+    expect(sent()).toEqual([])
+
+    await keyboardAt(450)
+    expect(sent()).toEqual([UNDER_KEYBOARD])
+
+    // Reported shut at the start of the fold: the keyboard is still on screen.
+    await keyboardAt(800)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(sent()).toEqual([UNDER_KEYBOARD])
+
+    await vi.advanceTimersByTimeAsync(600)
+    expect(sent()).toEqual([UNDER_KEYBOARD, REST])
+  })
+
+  it('a keyboard that only changes its height never gets the rest colour', async () => {
+    await keyboardAt(400)
+    // A shorter keyboard (emoji to letters): the height rises, which reads as a close at first.
+    await keyboardAt(450)
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(keyboardOpen.value).toBe(true)
+    expect(sent()).not.toContain(REST)
+    expect(sent().at(-1)).toBe(UNDER_KEYBOARD)
+  })
+
+  it('unmount puts the rest colour back at once and leaves no pending restore', async () => {
+    await keyboardAt(450)
+    await keyboardAt(800)
+
+    app?.unmount()
+    app = null
+    expect(sent()).toEqual([UNDER_KEYBOARD, REST])
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(sent()).toEqual([UNDER_KEYBOARD, REST])
   })
 })

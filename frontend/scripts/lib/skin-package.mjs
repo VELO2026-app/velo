@@ -96,8 +96,10 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.5 (FE-298, FE-299): the package may set velo.fw.label, velo.lh.tight
  *      and velo.gap.10.
  *  2.6 (FE-303): the brand record may carry `layouts` (a layout mode per family
- *      of screens). */
-export const SKIN_CONTRACT = '2.6'
+ *      of screens).
+ *  2.7 (FE-346): the package may set velo.tg.bg.keyboard (the colour under the
+ *      open keyboard). */
+export const SKIN_CONTRACT = '2.7'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -115,6 +117,7 @@ const TOKEN_MINORS = [
   { prefix: 'velo.fw.label', minor: 5 }, // FE-298: badge and label weight
   { prefix: 'velo.lh.', minor: 5 }, // FE-298: line height of the text roles
   { prefix: 'velo.gap.10', minor: 5 }, // FE-299: the item gap of the grid
+  { prefix: 'velo.tg.bg.keyboard', minor: 7 }, // FE-346: the surface under the keyboard
 ]
 /** The custom property that holds the weight of headings, header titles and
  *  buttons (FE-278): the one place to choose medium or bold. */
