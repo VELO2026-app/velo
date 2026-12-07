@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CONSOLE_MODULES,
-  consoleAllows,
   consoleManages,
   consoleModuleOf,
+  consoleAllows,
   groupHasCaption,
   type ModuleAccess,
 } from '@/utils/console/modules'
@@ -80,21 +80,18 @@ describe('consoleNavGroups', () => {
   })
 })
 
-describe('consoleAllows and consoleManages', () => {
-  const levels = (mail?: string) => (mail === undefined ? {} : { mail }) as ModuleAccess
+describe('consoleManages', () => {
+  const levels = (mail?: string) => (mail ? { mail } : {}) as ModuleAccess
 
-  // The case, the role's levels, whether it may open the module, whether it may act.
   it.each([
-    ['levels not received', null, true, true],
-    ['manage', levels('manage'), true, true],
-    ['view', levels('view'), true, false],
-    ['none', levels('none'), false, false],
-    ['a module the levels do not name', levels(), false, false],
-    ['an empty level', levels(''), false, false],
-    ['a level this build does not know', levels('owner'), false, false],
-  ])('answers for %s', (_case, access, allowed, managed) => {
-    expect(consoleAllows(access, 'mail')).toBe(allowed)
-    expect(consoleManages(access, 'mail')).toBe(managed)
+    ['no levels', null, true],
+    ['manage', levels('manage'), true],
+    ['view', levels('view'), false],
+    ['none', levels('none'), false],
+    ['a module the levels do not name', levels(), false],
+    ['a level the console does not know', levels('edit'), false],
+  ])('answers for %s', (_case, access, expected) => {
+    expect(consoleManages(access, 'mail')).toBe(expected)
   })
 })
 
@@ -129,5 +126,21 @@ describe('consoleRoutes', () => {
     expect(financeMeta()).toEqual({ option: 'payments' })
     vi.stubGlobal('__FINANCE_DEMO__', true)
     expect(financeMeta()).toEqual({})
+  })
+})
+
+describe('consoleAllows', () => {
+  const levels = (mail?: string) => (mail === undefined ? {} : { mail }) as ModuleAccess
+
+  it.each([
+    ['levels not received', null, true],
+    ['manage', levels('manage'), true],
+    ['view', levels('view'), true],
+    ['none', levels('none'), false],
+    ['a module the levels do not name', levels(), false],
+    ['an empty level', levels(''), false],
+    ['a level the console does not know', levels('edit'), false],
+  ])('answers for %s', (_case, access, expected) => {
+    expect(consoleAllows(access, 'mail')).toBe(expected)
   })
 })

@@ -106,11 +106,11 @@ export function consoleAllows(access: ModuleAccess | null, key: ConsoleModuleKey
 }
 
 /**
- * Whether the admin's role may act in a module, not only look at it: its level
- * is `manage`. Any other value, a missing or unknown one too, does not.
+ * Whether the admin's role may act in a module, not only look at it. With
+ * levels at hand only `manage` acts: a module they do not name and a level
+ * the console does not know do not. With no levels at all (null) it may.
  *
- * @param access - the role's levels; null while they are not received or where
- *   no permissions exist (then every module is managed)
+ * @param access - the role's levels; null where no permissions exist
  * @param key - the module
  */
 export function consoleManages(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
