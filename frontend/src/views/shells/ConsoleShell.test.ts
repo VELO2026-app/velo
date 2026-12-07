@@ -21,6 +21,7 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import { loadMyAdminAccess } from '@/composables/queries/admin'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleShell from '@/views/shells/ConsoleShell.vue'
+import * as accessApi from '@/api/adminAccess'
 import * as adminApi from '@/api/admin'
 import type { AdminStatsResponse } from '@/api/types'
 import { useUiStore } from '@/stores/ui'
@@ -252,6 +253,24 @@ describe('ConsoleShell: the payouts counter', () => {
     await mount('console-dashboard', () => loadMyAdminAccess())
 
     expect(byTestId('console-nav-finance')).toBeNull()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+  })
+
+  // The menu shows every module until the levels say otherwise; the number of
+  // payouts waits for them, as money does (maySeeMoney).
+  it.each([
+    ['are not received yet', () => new Promise<never>(() => {})],
+    ['could not be read', () => Promise.reject(new Error('down'))],
+  ])('shows and asks for none while the levels %s', async (_when, answer) => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(answer)
+    await mount('console-dashboard')
+    // The dashboard's queue shares the entry and may have filled it.
+    useQueryCache().setQueryData(adminKeys.withdrawalsPending(), 4)
+    await flush()
+
+    expect(byTestId('console-nav-finance')).not.toBeNull()
+    expect(countOn('finance')).toBeNull()
     expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
   })
 })

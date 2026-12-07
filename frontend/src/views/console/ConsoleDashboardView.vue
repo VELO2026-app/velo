@@ -26,7 +26,8 @@
   A block of a module the admin's role may not open is not shown (FE-270;
   roles exist in a demo build only): the queues, the revenue, practices, users
   and masters figures, the engagement and the day. With none of them left the
-  page says so.
+  page says so. The revenue is money: unlike the rest it also waits for the
+  levels, and is not shown when they could not be read (maySeeMoney).
 -->
 
 <template>
@@ -174,7 +175,7 @@ import { formatCount, formatMoney } from '@/utils/format'
 
 const toast = useToast()
 const figuresTitleId = useId()
-const { allows } = useConsoleAccess()
+const { allows, maySeeMoney } = useConsoleAccess()
 
 const { queues, failed: queuesFailed, reload: reloadQueues } = useAttentionQueues()
 
@@ -193,7 +194,7 @@ const reportMonth = computed(() => money?.month.value ?? '')
 // Each tile is also its module's, and the engagement is the analytics'.
 const paymentsEnabled = consoleHasPayments()
 const tiles = computed(() => ({
-  revenue: paymentsEnabled && allows('finance'),
+  revenue: paymentsEnabled && maySeeMoney(true),
   practices: allows('practices'),
   users: allows('users'),
   masters: allows('masters'),

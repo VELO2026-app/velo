@@ -23,6 +23,7 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 import ConsoleDashboardView from '@/views/console/ConsoleDashboardView.vue'
 import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
+import { mockRoleLevels } from '@/composables/console/useConsoleAccess.testing'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
 import * as supportApi from '@/api/support'
 import type { AdminSupportTicket } from '@/api/support'
@@ -447,6 +448,31 @@ describe('ConsoleDashboardView: needs attention', () => {
 
     expect(queueCount('payouts')).toBe('4')
     expect(queue('payouts').getAttribute('href')).toBe('/admin/finance?tab=withdrawals')
+  })
+})
+
+// The revenue is money: unlike the other blocks it waits for the levels.
+describe('ConsoleDashboardView: the revenue and the levels of the role', () => {
+  const revenue = (): string | undefined => tiles().find((tile) => tile.startsWith('Выручка'))
+
+  it.each([
+    ['are not received yet', () => new Promise<never>(() => {})],
+    ['could not be read', () => Promise.reject(new Error('down'))],
+  ])('shows none while the levels %s, the other figures stay', async (_when, answer) => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(answer)
+    await mount()
+
+    expect(tiles().some((tile) => tile.startsWith('Практики'))).toBe(true)
+    expect(revenue()).toBeUndefined()
+  })
+
+  it('shows it to a role with Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels()
+    await mount('/admin/dashboard', () => loadMyAdminAccess())
+
+    expect(revenue()).toContain('18420,00€')
   })
 })
 
