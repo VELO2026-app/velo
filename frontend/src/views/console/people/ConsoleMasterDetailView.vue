@@ -14,9 +14,11 @@
 
   DATA IS REAL: GET /admin/masters/{id}, always fetched (no instant paint
   from the list). Not on the backend yet, so not here: sessions and rating,
-  accrued and paid totals, the per-session rate, the "publishes without
-  moderation" right, the master's practices and finance tabs, history and
-  documents.
+  accrued and paid totals, the "publishes without moderation" right, the
+  master's practices and finance tabs, history and documents. The rate per
+  session (FE-356) is on a demo build only, on invented data, and marked so;
+  an admin who may not see money (`finance_visible`) gets no rate card and no
+  request for the rate.
 
   A verdict (verify, reject) leaves for the "under review" tab, the queue the
   admin works through; a revoke stays and the card shows the new status.
@@ -104,6 +106,11 @@
           </p>
         </ConsoleCard>
         <MasterProfileForm :master="master" />
+        <component
+          :is="rateCard"
+          v-if="rateCard && isVerified && masterMoneyVisible(master)"
+          :master-id="master.id"
+        />
         <MasterRightsCard v-if="isVerified" :master="master" />
       </div>
     </div>
@@ -122,6 +129,7 @@ import ConsolePage from '@/components/console/ConsolePage.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
+import { masterMoneyVisible, masterRateCard } from '@/components/console/finance/financeDemoViews'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import {
   DASH,
@@ -143,6 +151,7 @@ import { CONSOLE_BASE } from '@/utils/console/modules'
 
 // The payout balance is the payments option's: without it the stat is not there.
 const paymentsEnabled = consoleHasPayments()
+const rateCard = masterRateCard()
 
 const route = useRoute()
 const router = useRouter()

@@ -76,3 +76,13 @@ export function formatPeriod(start: string, end: string, locale: string = getLoc
 export function previousMonthNumber(month: string): number {
   return monthOf(month).minus({ months: 1 }).month
 }
+
+/** The sign of a currency as the amounts are written, from the data's ISO 4217 code. */
+export function currencySign(currency: string, locale: string = getLocale()): string {
+  const parts = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'narrowSymbol',
+  }).formatToParts(0)
+  return parts.find((part) => part.type === 'currency')?.value ?? currency
+}
