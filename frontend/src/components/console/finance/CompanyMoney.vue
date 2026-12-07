@@ -156,7 +156,8 @@ const columns = computed<ConsoleTableColumn[]>(() => {
     { key: 'period', label: label('period') },
     { key: 'sessions', label: label('sessions'), width: 80, align: 'end', secondary: true },
     { key: 'amount', label: label('amount'), width: 110, align: 'end' },
-    { key: 'status', label: label('status'), width: 120 },
+    // Wide enough for the longest status badge.
+    { key: 'status', label: label('status'), width: 144 },
   ]
 })
 

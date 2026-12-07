@@ -187,7 +187,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     secondary: true,
   },
   ...(query.data.value?.finance_visible
-    ? [{ key: 'price', label: t('console.companies.price'), width: 120, align: 'end' as const }]
+    ? [{ key: 'price', label: t('console.companies.price'), width: 100, align: 'end' as const }]
     : []),
   { key: 'status', label: t('console.schools.columns.status'), width: 130 },
 ])

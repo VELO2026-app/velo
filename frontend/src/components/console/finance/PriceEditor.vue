@@ -225,7 +225,6 @@ async function submit(): Promise<void> {
 .price-editor__submit {
   display: flex;
   flex-direction: column;
-  margin-left: auto;
 }
 
 .price-editor__spacer {
