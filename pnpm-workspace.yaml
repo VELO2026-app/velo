@@ -29,6 +29,12 @@ minimumReleaseAgeExclude:
   # turns 14 days old (published 2026-10-30; matures 2026-11-13). Exact version,
   # not the package name. Remove this entry after 2026-11-13 (FE-171).
   - '@pinia/colada@1.4.9'
+  # FE-360: the fix for GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and
+  # GHSA-w3gc-668g-rf8f -- Windows command injection through cross-spawn, a
+  # transitive of eslint. Published 2026-11-28; the diff against 7.0.6 was read:
+  # it only touches the Windows branch and adds no install script. Remove this
+  # entry after 2026-12-12.
+  - cross-spawn@7.1.1
 
 # pnpm settings (pnpm >= 10 reads config from this file, not package.json).
 # Dependency build-script allowlist; packages not listed stay unexecuted.
@@ -59,6 +65,21 @@ allowBuilds:
 #   tslib 2.9.1 (2026-10-30)                  -> 2.8.1, drop after 2026-11-13
 #   (@vue/language-core, vue-component-meta 3.3.14 matured 2026-11-12: dropped, FE-171.)
 #
+# FE-360, security: the patched lines are a major ahead of what these parents
+# declare, and no release of a parent inside its own consumer's range declares
+# them (checked 2026-12-07). Scoped to the parent, so a new dependent still shows
+# up as an alert. Drop a line when its parent declares the patched range itself.
+#   glob < 14.0.6 (GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c, GHSA-3g3m-2fjr-6pw4):
+#     workbox-build 7.4.1 (the PWA precache) declares ^11, js-beautify 2.0.3
+#     (@vue/test-utils) declares ^13.
+#   minimatch < 11.0.8 (GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249): editorconfig 3
+#     (js-beautify declares ^3) and the typescript-estree 8.56 that
+#     eslint-plugin-tsdoc 0.5.4 pins declare ^10.
+#   NOT overridden: typedoc 0.28.20 (the latest) keeps minimatch 10, so those two
+#     alerts stay open. It calls Minimatch#matchOne, which 11 no longer has: with
+#     11 `pnpm run docs` crashes. No patched 10.x exists. Its patterns are our own
+#     typedoc.json; it runs by hand, not in CI or in the image.
+#
 # A single postcss copy (FE-157 follow-up, Vue 3.5.44 PR #81). The vue
 # compiler (@vue/compiler-sfc) pulls the newest postcss while stylelint's own
 # ^8.5.26 stays on the older locked one; postcss-html then follows the newer
@@ -71,3 +92,7 @@ overrides:
   '@napi-rs/wasm-runtime': 1.2.6
   tslib: 2.8.1
   postcss: ^8.5.32
+  'workbox-build>glob': ^14.0.6
+  'js-beautify>glob': ^14.0.6
+  'editorconfig>minimatch': ^11.0.8
+  '@typescript-eslint/typescript-estree@~8.56.0>minimatch': ^11.0.8
