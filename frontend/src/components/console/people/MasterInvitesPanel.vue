@@ -137,10 +137,10 @@ const rows = computed(() =>
 )
 
 const columns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'link', label: t('console.masters.invites.link'), width: 110 },
+  { key: 'link', label: t('console.masters.invites.link'), width: 90 },
   { key: 'by', label: t('console.masters.invites.by') },
   { key: 'at', label: t('console.masters.invites.at'), width: 110, secondary: true },
-  { key: 'status', label: t('console.masters.columns.status'), width: 280 },
+  { key: 'status', label: t('console.masters.columns.status'), width: 240 },
   { key: 'action', label: '', width: 120, align: 'end' },
 ])
 
