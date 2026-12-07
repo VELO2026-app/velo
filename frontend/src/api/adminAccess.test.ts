@@ -32,6 +32,11 @@ describe('admin access without a data source (a normal build)', () => {
       () => api.setAdminRoleAccess('r', 'mail', 'view'),
       () => api.getAdminTeam(),
       () => api.setAdminMemberRole('u', 'r'),
+      () => api.renameAdminRole('r', 'x'),
+      () => api.deleteAdminRole('r'),
+      () => api.getAdminCandidates(),
+      () => api.addAdminMember('u', 'r'),
+      () => api.removeAdminMember('u'),
       () => api.getAdminAudit({ ...MONTH, ...PAGE }),
     ]
     for (const call of calls) await expect(call()).rejects.toThrow('no data source')
@@ -133,6 +138,106 @@ describe('admin access demo', () => {
     const [latest] = (await api.getAdminAudit({ ...MONTH, ...PAGE })).items
     expect(latest?.action).toBe('role_assigned')
     expect(latest?.object).toContain(admin?.name)
+  })
+
+  // The preset role names come from the console's catalog, which the console
+  // has loaded before any of these calls; getMyAdminAccess loads it here.
+  const named = () => api.getMyAdminAccess()
+
+  /** The newest journal entry. */
+  const latest = async () => (await api.getAdminAudit({ ...MONTH, ...PAGE })).items[0]
+
+  it('renames a role but not the owner, to a name no other role has', async () => {
+    await named()
+    await expect(api.renameAdminRole('demo-role-owner', 'Boss')).rejects.toThrow()
+    await expect(api.renameAdminRole('demo-role-support', ' модератор ')).rejects.toThrow()
+
+    const renamed = await api.renameAdminRole('demo-role-support', ' Helpdesk ')
+    expect(renamed.name).toBe('Helpdesk')
+    // Its own name in another case is no clash.
+    expect((await api.renameAdminRole('demo-role-support', 'helpdesk')).name).toBe('helpdesk')
+    const reloaded = await load()
+    expect((await reloaded.getAdminRoles()).map((r) => r.name)).toContain('helpdesk')
+    expect((await latest())?.action).toBe('role_renamed')
+    expect((await latest())?.object).toBe('Helpdesk → helpdesk')
+  })
+
+  it('deletes a role nobody holds, never the owner role, and gives its number away to nobody', async () => {
+    const first = await api.createAdminRole('Auditor')
+    const second = await api.createAdminRole('Guest')
+    // The owner role is refused as the owner's, not merely as one somebody holds.
+    await expect(api.deleteAdminRole('demo-role-owner')).rejects.toThrow('owner role')
+    await expect(api.deleteAdminRole('demo-role-support')).rejects.toThrow('held')
+
+    await api.deleteAdminRole(first.id)
+    const ids = (await api.getAdminRoles()).map((r) => r.id)
+    expect(ids).not.toContain(first.id)
+    expect(ids).toContain('demo-role-support')
+    expect((await latest())?.action).toBe('role_deleted')
+    expect((await latest())?.object).toBe('Auditor')
+    const third = await api.createAdminRole('Intern')
+    expect(third.id).not.toBe(second.id)
+  })
+
+  it('adds somebody outside the team, never as the owner, and offers them no more', async () => {
+    const [candidate] = await api.getAdminCandidates()
+    const id = candidate?.user_id ?? ''
+    await expect(api.addAdminMember(id, 'demo-role-owner')).rejects.toThrow()
+    await expect(api.addAdminMember('demo-admin-2', 'demo-role-support')).rejects.toThrow()
+
+    const added = await api.addAdminMember(id, 'demo-role-support')
+
+    expect(added.role_id).toBe('demo-role-support')
+    expect((await api.getAdminTeam()).map((m) => m.user_id)).toContain(id)
+    expect((await api.getAdminCandidates()).map((c) => c.user_id)).not.toContain(id)
+    expect((await latest())?.action).toBe('member_added')
+    expect((await latest())?.object).toContain(candidate?.name)
+  })
+
+  it('removes a member but not the owner, and the journal still names who left', async () => {
+    await named()
+    await expect(api.removeAdminMember('demo-admin-1')).rejects.toThrow()
+    await expect(api.removeAdminMember('nobody')).rejects.toThrow()
+
+    // demo-admin-4 holds "support" and has actions in the journal.
+    await api.removeAdminMember('demo-admin-4')
+    const reloaded = await load()
+    await reloaded.getMyAdminAccess()
+
+    expect((await reloaded.getAdminTeam()).map((m) => m.user_id)).not.toContain('demo-admin-4')
+    expect((await reloaded.getAdminCandidates()).map((c) => c.user_id)).toContain('demo-admin-4')
+    // The role they left with may go now; their past actions keep both words.
+    await reloaded.deleteAdminRole('demo-role-support')
+    const theirs = await reloaded.getAdminAudit({ ...MONTH, ...PAGE, actor_id: 'demo-admin-4' })
+    expect(theirs.total).toBeGreaterThan(0)
+    expect(theirs.items[0]?.actor).toMatchObject({
+      name: 'Taras Koval',
+      role_name: 'Поддержка',
+    })
+
+    // Back in the team, the journal names the role of today; gone again, the
+    // role of the second leaving.
+    const theirRole = async () =>
+      (await reloaded.getAdminAudit({ ...MONTH, ...PAGE, actor_id: 'demo-admin-4' })).items[0]
+        ?.actor.role_name
+    await reloaded.addAdminMember('demo-admin-4', 'demo-role-moderator')
+    expect(await theirRole()).toBe('Модератор')
+    await reloaded.removeAdminMember('demo-admin-4')
+    expect(await theirRole()).toBe('Модератор')
+  })
+
+  it('reads a state stored before the team could change', async () => {
+    await api.getAdminTeam()
+    await api.setAdminRoleAccess('demo-role-support', 'mail', 'view')
+    const key = 'velo-demo-admin-access'
+    const stored = JSON.parse(sessionStorage.getItem(key) ?? '{}') as Record<string, unknown>
+    delete stored.former
+    sessionStorage.setItem(key, JSON.stringify(stored))
+    const reloaded = await load()
+
+    await reloaded.removeAdminMember('demo-admin-4')
+
+    expect((await reloaded.getAdminAudit({ ...MONTH, ...PAGE })).total).toBeGreaterThan(0)
   })
 
   it('filters the journal by period, person, module and object, newest first, in pages', async () => {

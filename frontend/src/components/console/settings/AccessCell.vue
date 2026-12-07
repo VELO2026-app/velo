@@ -67,7 +67,6 @@ function onChange(event: Event): void {
 .access-cell {
   display: inline-flex;
   align-items: center;
-  min-height: var(--velo-size-32);
   padding: 0 var(--space-3);
   border-radius: var(--velo-radius-pill);
   background: transparent;
@@ -92,7 +91,6 @@ function onChange(event: Event): void {
 }
 
 .access-cell__select {
-  min-height: var(--velo-size-32);
   padding: 0 var(--space-3);
   border: var(--velo-border-width) solid var(--velo-control-border);
   border-radius: var(--velo-radius-pill);

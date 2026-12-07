@@ -321,6 +321,7 @@
         "label": "Settings sections",
         "roles": "Roles and rights",
         "team": "Team",
+        "instance": "Instance",
         "journal": "Action log"
       },
       "levels": {
@@ -337,7 +338,8 @@
         "module": "Module",
         "cell": "Role \"{role}\", module \"{module}\"",
         "loadFailed": "Couldn't load the roles",
-        "saveFailed": "Couldn't save the rights"
+        "saveFailed": "Couldn't save the rights",
+        "edit": "{role}: edit the role"
       },
       "createRole": {
         "title": "New role",
@@ -349,6 +351,17 @@
         "done": "Role added",
         "failed": "Couldn't add the role"
       },
+      "editRole": {
+        "title": "Role",
+        "save": "Save",
+        "delete": "Delete role",
+        "held": "Members with this role: {count}. Give them another one before deleting it.",
+        "deleteConfirm": "Delete the role \"{role}\"? It cannot be undone.",
+        "renamed": "Role renamed",
+        "renameFailed": "Couldn't rename the role",
+        "deleted": "Role deleted",
+        "deleteFailed": "Couldn't delete the role"
+      },
       "team": {
         "table": "Admin team",
         "member": "Member",
@@ -357,7 +370,79 @@
         "empty": "Nobody is in the team yet",
         "saved": "Role changed",
         "saveFailed": "Couldn't change the role",
-        "loadFailed": "Couldn't load the team"
+        "loadFailed": "Couldn't load the team",
+        "add": "Add member",
+        "remove": "Remove",
+        "removeName": "Remove: {name}",
+        "removeConfirm": "Remove {name} from the team? The admin access goes, the account stays.",
+        "removed": "Member removed",
+        "removeFailed": "Couldn't remove the member"
+      },
+      "addMember": {
+        "title": "New member",
+        "person": "User",
+        "pickPerson": "Pick a user",
+        "pickRole": "Pick a role",
+        "note": "The member gets into the admin with the rights of the chosen role.",
+        "nobody": "Nobody to add: everybody is in the team already.",
+        "noPerson": "Pick a user",
+        "noRole": "Pick a role",
+        "done": "Member added",
+        "failed": "Couldn't add the member",
+        "loadFailed": "Couldn't load the users"
+      },
+      "instance": {
+        "note": "These are set when the instance is rolled out and do not change here.",
+        "general": "General",
+        "name": "Name",
+        "bot": "Telegram bot",
+        "defaultLanguage": "Default language",
+        "languages": "Languages",
+        "supportEmail": "Support email",
+        "timezone": "Time zone",
+        "currency": "Currency",
+        "noSource": "A dash ({dash}): the app does not receive this value.",
+        "options": "Instance options",
+        "on": "On",
+        "off": "Off",
+        "option": {
+          "payments": {
+            "title": "Payments",
+            "hint": "In-app payment, payouts to masters"
+          },
+          "schools": {
+            "title": "Schools",
+            "hint": "Masters join into schools"
+          },
+          "mcp": {
+            "title": "MCP",
+            "hint": "AI assistants connected to an account"
+          },
+          "zoom": {
+            "title": "Zoom",
+            "hint": "Practice meetings in Zoom"
+          },
+          "telegram": {
+            "title": "Telegram",
+            "hint": "The bot and the Telegram sign-in"
+          },
+          "llm": {
+            "title": "AI features",
+            "hint": "Voice input, translation and summaries"
+          },
+          "login_email": {
+            "title": "Email sign-in",
+            "hint": "Email and password instead of Telegram"
+          },
+          "email": {
+            "title": "Letters",
+            "hint": "Notifications by email"
+          },
+          "email_open": {
+            "title": "\"Open\" link in letters",
+            "hint": "From a letter into the app"
+          }
+        }
       },
       "journal": {
         "table": "Action log",
@@ -383,6 +468,10 @@
           "role_assigned": "Role given",
           "role_access_changed": "Role rights changed",
           "role_created": "Role added",
+          "role_renamed": "Role renamed",
+          "role_deleted": "Role deleted",
+          "member_added": "Member added",
+          "member_removed": "Member removed",
           "announcement_sent": "Announcement sent"
         }
       },

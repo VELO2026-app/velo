@@ -5,7 +5,8 @@
   companies in one table (Figma "People / schools and companies / 1440"), tabs
   by type and for the frozen ones, a search by name or curator, and the form of
   a new company. A row opens the card of the school or company. The price of a
-  session is there only for an admin who may see money.
+  session is there only for an admin who may see money (`finance_visible` and a
+  role that has Finance).
 
   DATA IS INVENTED until the API exists (api/adminCompanies.ts), and the page
   says so. A normal build has the real, read-only table instead
@@ -126,6 +127,7 @@ import {
   type ConsoleSchoolsTab,
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useToast } from '@/composables/useToast'
@@ -151,6 +153,7 @@ watch(asked, (value) => {
 })
 
 const creating = ref(false)
+const { maySeeMoney } = useConsoleAccess()
 
 const query = useQuery(() =>
   consoleCompaniesPageQuery({ tab: tab.value, search: asked.value, page: page.value }),
@@ -186,7 +189,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     align: 'end',
     secondary: true,
   },
-  ...(query.data.value?.finance_visible
+  ...(maySeeMoney(query.data.value?.finance_visible)
     ? [{ key: 'price', label: t('console.companies.price'), width: 100, align: 'end' as const }]
     : []),
   { key: 'status', label: t('console.schools.columns.status'), width: 130 },
