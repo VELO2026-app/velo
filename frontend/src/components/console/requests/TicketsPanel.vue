@@ -3,10 +3,10 @@
 
   The tickets tabs of the support screen: a list of tickets on the left and
   the open one (TicketDetail) next to it. Three scopes over one list API:
-  `open` -- tickets still open; `mine` -- the open ones this admin holds (the
-  API has no "held by" filter, so they are picked from the open pages loaded
-  so far); `closed` -- one closing status at a time (resolved by default),
-  chosen with the chips over the list. Category, rating and period filter all
+  `open` -- tickets still open; `mine` -- the open ones this admin holds,
+  picked from the open pages loaded so far (a demo build asks the server,
+  `claimed_by_me`, FE-271); `closed` -- one closing status at a time
+  (resolved by default), chosen with the chips over the list. Category, rating and period filter all
   three (TicketFilters).
 
   The open ticket and the filters ride the URL (`?ticket=`, `?cat=`,
@@ -140,6 +140,7 @@ import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import TicketDetail from '@/components/console/requests/TicketDetail.vue'
 import TicketFilters from '@/components/console/requests/TicketFilters.vue'
 import {
+  CLOSED_STATUSES,
   filterFromQuery,
   filterToQuery,
   isFiltered,
@@ -149,6 +150,7 @@ import {
 import { takerLabel } from '@/components/console/requests/ticketTaker'
 import { useSplitLayout } from '@/components/console/requests/useSplitLayout'
 import { useUrlSelection } from '@/composables/console/useUrlSelection'
+import { mineByServer } from '@/components/console/demo/useSupportExtras'
 import type { AdminSupportTicket, SupportTicketStatus } from '@/api/support'
 import { adminSupportTicketsQuery, usePagedListFailures } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
@@ -168,14 +170,6 @@ const props = defineProps<{
   scope: 'open' | 'mine' | 'closed'
 }>()
 
-/** The closed statuses the chips offer, in the order of the close menu. */
-const CLOSED_STATUSES: readonly SupportTicketStatus[] = [
-  'resolved',
-  'rejected',
-  'duplicate',
-  'spam',
-]
-
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -186,15 +180,17 @@ const myId = computed(() => authStore.user?.id ?? '')
 
 const filter = computed<TicketFilter>(() => filterFromQuery(route.query))
 
-const ticketsQuery = useInfiniteQuery(() =>
-  adminSupportTicketsQuery(
-    ticketQueryOf(
-      props.scope === 'closed' ? closedStatus.value : 'open',
-      filter.value,
-      authStore.user?.timezone,
-    ),
-  ),
-)
+const byServer = mineByServer()
+const ticketsQuery = useInfiniteQuery(() => {
+  const query = ticketQueryOf(
+    props.scope === 'closed' ? closedStatus.value : 'open',
+    filter.value,
+    authStore.user?.timezone,
+  )
+  return adminSupportTicketsQuery(
+    byServer && props.scope === 'mine' ? { ...query, claimedByMe: true } : query,
+  )
+})
 const items = computed<AdminSupportTicket[]>(
   () => ticketsQuery.data.value?.pages.flatMap((page) => page.tickets) ?? [],
 )
@@ -206,9 +202,8 @@ const shown = computed<AdminSupportTicket[]>(() =>
 )
 const emptyText = computed(() => {
   if (isFiltered(filter.value)) return t('adminScreens.adminReports.filterNoHits')
-  return props.scope === 'mine'
-    ? t('console.support.emptyMine')
-    : t('adminScreens.adminSupport.empty.text')
+  if (props.scope !== 'mine') return t('adminScreens.adminSupport.empty.text')
+  return byServer ? t('console.support.emptyMineAll') : t('console.support.emptyMine')
 })
 const { loading, failed: error } = screenQueryState(ticketsQuery)
 const hasMore = ticketsQuery.hasNextPage

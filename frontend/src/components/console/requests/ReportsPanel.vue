@@ -13,12 +13,17 @@
   infinite query, one entry per status; every failed request is told once.
 
   The search field of the mockup is not here: the API has no text search.
+  A filter by the complaint's reason and the names of both sides have no API
+  either: only a demo build has them (api/adminModeration.ts, FE-271), the
+  reason in the URL (`?reason=`).
 -->
 
 <template>
   <ConsoleSplit :list-width="layout.listWidth(400, 320)" :pane="layout.pane.value">
     <template #list>
       <ConsoleCard class="reports-list" data-testid="reports-list">
+        <component :is="reasonFilter.bar" v-if="reasonFilter" />
+
         <div v-if="mode === 'decided'" class="reports-list__chips">
           <RequestChip
             v-for="s in DECIDED_STATUSES"
@@ -50,11 +55,7 @@
           v-else-if="items.length === 0"
           icon="success"
           :title="t('adminScreens.adminReports.empty.title')"
-          :description="
-            mode === 'pending'
-              ? t('console.moderation.emptyPending')
-              : t('console.moderation.emptyDecided')
-          "
+          :description="emptyText"
         />
 
         <template v-else>
@@ -131,7 +132,9 @@ import ReportDetail from '@/components/console/requests/ReportDetail.vue'
 import { reportTitle } from '@/components/console/requests/reportTitle'
 import { useSplitLayout } from '@/components/console/requests/useSplitLayout'
 import { useUrlSelection } from '@/composables/console/useUrlSelection'
-import type { ReportResponse, ReportStatusFilter } from '@/api/admin'
+import type { ReportStatusFilter } from '@/api/admin'
+import type { NamedReport } from '@/api/adminModeration'
+import { useReportReasonFilter } from '@/components/console/demo/useModerationExtras'
 import {
   adminReportQuery,
   adminReportsQuery,
@@ -160,10 +163,21 @@ const status = computed<ReportStatusFilter>(() =>
   props.mode === 'pending' ? 'pending' : decidedStatus.value,
 )
 
+const reasonFilter = useReportReasonFilter()
 const reportsQuery = useInfiniteQuery(() =>
-  adminReportsQuery({ status: status.value, enabled: true }),
+  adminReportsQuery({
+    status: status.value,
+    enabled: true,
+    category: reasonFilter?.category.value ?? '',
+  }),
 )
-const items = computed<ReportResponse[]>(
+const emptyText = computed(() => {
+  if (reasonFilter?.category.value) return t('adminScreens.adminReports.filterNoHits')
+  return props.mode === 'pending'
+    ? t('console.moderation.emptyPending')
+    : t('console.moderation.emptyDecided')
+})
+const items = computed<NamedReport[]>(
   () => reportsQuery.data.value?.pages.flatMap((page) => page.items) ?? [],
 )
 const { loading, failed: error } = screenQueryState(reportsQuery)
@@ -204,13 +218,13 @@ const lookup = useQuery(() =>
     enabled: selectedId.value !== null && listed.value === null && listAnswered.value,
   }),
 )
-const report = computed<ReportResponse | null>(() => listed.value ?? lookup.data.value ?? null)
+const report = computed<NamedReport | null>(() => listed.value ?? lookup.data.value ?? null)
 const lookingUp = computed(
   () =>
     selectedId.value !== null && report.value === null && lookup.asyncStatus.value === 'loading',
 )
 
-function select(item: ReportResponse): void {
+function select(item: NamedReport): void {
   reportInUrl.select(item.id)
 }
 
