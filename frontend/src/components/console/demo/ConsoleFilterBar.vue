@@ -5,7 +5,8 @@
   optional date range, "reset" while something is set, and the "demo data"
   mark -- these filters have no API yet (api/adminListSearch.ts). The values
   are the caller's (it keeps them in the URL); the search text is emitted
-  after a pause in typing.
+  after a pause in typing. The default slot is a control of the screen's own at
+  the end of the row (the practices' list / calendar switch).
 -->
 
 <template>
@@ -52,6 +53,9 @@
     <ConsoleBadge tone="warning" data-testid="filters-demo-badge">
       {{ t('console.finance.demo.badge') }}
     </ConsoleBadge>
+    <div v-if="$slots.default" class="console-filters__end">
+      <slot />
+    </div>
   </div>
 </template>
 
@@ -136,6 +140,10 @@ useDebouncedSearch(
 
 .console-filters__select {
   width: 240px;
+}
+
+.console-filters__end {
+  margin-left: auto;
 }
 
 .console-filters__range {

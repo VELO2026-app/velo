@@ -8,7 +8,7 @@
 //   masters:   ?q= &direction= &school_id=     rows carry `school_name`
 //   users:     ?q= &registered_from=
 //   practices: ?q= &direction= &master_id= &practice_type= &date_from= &date_to=
-//              rows carry `practice_type`
+//              rows carry `practice_type` and the facts of api/adminPracticeExtras.ts
 // BE-254 also asks `q` to match a phone and a @username: master rows would need
 // `phone` and `username`, user rows `username`. The lists carry neither today,
 // so the demo matches names, emails and Telegram ids (and a user's phone).
@@ -21,6 +21,7 @@
 // =============================================================================
 
 import type { AdminPracticeScope } from '@/api/admin'
+import type { PracticeExtras } from '@/api/adminPracticeExtras'
 import type {
   AdminMasterListItem,
   AdminPracticeListItem,
@@ -78,7 +79,8 @@ export interface FilterChoice {
 export type SearchedMaster = AdminMasterListItem & { school_name: string | null }
 
 /** A practices row as the search answers it. */
-export type SearchedPractice = AdminPracticeListItem & { practice_type: PracticeFormat }
+export type SearchedPractice = AdminPracticeListItem &
+  PracticeExtras & { practice_type: PracticeFormat }
 
 /** One page of a searched list. */
 export interface SearchedPage<T> {

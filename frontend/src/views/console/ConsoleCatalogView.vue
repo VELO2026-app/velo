@@ -14,7 +14,8 @@
   reads (the practice forms, the method pickers). Nothing is deleted: the API
   has no delete, a direction or a style is hidden instead. The API has no
   icon, description or per-style usage counts: the screen shows what the
-  answer carries.
+  answer carries. A role that only views the catalog (FE-370) reads it without
+  the controls that write.
 -->
 
 <template>
@@ -24,6 +25,12 @@
     :fill="!narrow"
     testid="console-catalog"
   >
+    <template v-if="!canManage" #title-extra>
+      <ConsoleBadge data-testid="catalog-view-only">{{
+        t('console.catalog.viewOnly')
+      }}</ConsoleBadge>
+    </template>
+
     <ConsoleLoading v-if="loading" data-testid="catalog-loading" />
     <VEmptyState
       v-else-if="failed"
@@ -37,23 +44,35 @@
     <div v-else-if="narrow" class="console-catalog__stack" data-testid="catalog-stacked">
       <CatalogDirectionList
         compact
+        :can-manage="canManage"
         :directions="directions"
         :selected-id="selected?.id"
         @select="selectedId = $event"
       />
-      <CatalogDirectionPanel v-if="selected" :key="selected.id" :direction="selected" />
+      <CatalogDirectionPanel
+        v-if="selected"
+        :key="selected.id"
+        :can-manage="canManage"
+        :direction="selected"
+      />
     </div>
 
     <ConsoleSplit v-else :list-width="medium ? 300 : 400">
       <template #list>
         <CatalogDirectionList
+          :can-manage="canManage"
           :directions="directions"
           :selected-id="selected?.id"
           @select="selectedId = $event"
         />
       </template>
       <template #detail>
-        <CatalogDirectionPanel v-if="selected" :key="selected.id" :direction="selected" />
+        <CatalogDirectionPanel
+          v-if="selected"
+          :key="selected.id"
+          :can-manage="canManage"
+          :direction="selected"
+        />
       </template>
     </ConsoleSplit>
   </ConsolePage>
@@ -64,18 +83,22 @@ import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton, VEmptyState } from '@/components/ui'
+import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import CatalogDirectionList from '@/components/console/content/CatalogDirectionList.vue'
 import CatalogDirectionPanel from '@/components/console/content/CatalogDirectionPanel.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { adminTaxonomyQuery, onFailedRequest } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
 const { narrow, medium } = useConsoleWidth()
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('catalog'))
 
 const catalog = useQuery(adminTaxonomyQuery)
 const directions = computed(() => catalog.data.value ?? [])

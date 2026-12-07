@@ -5,7 +5,8 @@
   (Figma "Practice / card, participants / 1440"): the counts, then the table
   with the client (company or private), the outcome (the cancellation notice
   and a correction under it) and whether the session is charged for, filtered
-  by that flag. An administrator corrects an outcome with a reason.
+  by that flag. An administrator corrects an outcome with a reason; a role that
+  only views the practices (FE-370) has no such button.
 
   Everything arrives ready from the data layer (api/practiceOutcomes.ts); the
   panel only writes it. Only a demo build mounts it today.
@@ -86,7 +87,7 @@
     </ConsoleCard>
 
     <OutcomeCorrectionModal
-      :entry="editing"
+      :entry="canCorrect ? editing : null"
       :loading="saving"
       @submit="save"
       @close="editing = null"
@@ -106,6 +107,7 @@ import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/Cons
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
 import OutcomeCorrectionModal from '@/components/console/content/OutcomeCorrectionModal.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import {
   setPracticeOutcome,
   type BookingOutcome,
@@ -137,6 +139,8 @@ const TONES: Record<BookingOutcome, ConsoleTone> = {
 }
 
 const toast = useToast()
+const { manages } = useConsoleAccess()
+const canCorrect = computed(() => manages('practices'))
 
 const tiles = computed(() => {
   const counts = props.outcomes.outcome_counts
@@ -179,7 +183,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'outcome', label: t('console.practices.detail.outcomes.columns.outcome'), width: 168 },
   { key: 'billable', label: t('console.practices.detail.outcomes.columns.billable'), width: 64 },
   // No header text: each button names its participant.
-  { key: 'actions', label: '', width: 36, align: 'end' },
+  ...(canCorrect.value ? [{ key: 'actions', label: '', width: 36, align: 'end' as const }] : []),
 ])
 
 /** "3 h before the start", in the largest unit that reads well. */

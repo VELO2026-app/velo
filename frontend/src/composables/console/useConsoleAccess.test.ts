@@ -17,4 +17,13 @@ describe('useConsoleAccess in a build without levels', () => {
     expect(allows('mail')).toBe(true)
     expect(manages('mail')).toBe(true)
   })
+
+  // The money of a build without levels is the server's call alone.
+  it('shows money exactly where the server does', () => {
+    const { maySeeMoney } = useConsoleAccess()
+
+    expect(maySeeMoney(true)).toBe(true)
+    expect(maySeeMoney(false)).toBe(false)
+    expect(maySeeMoney(undefined)).toBe(false)
+  })
 })

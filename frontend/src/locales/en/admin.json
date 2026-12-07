@@ -398,7 +398,7 @@
           "support": "Support",
           "finance": "Finance"
         },
-        "viewOnly": "\"View\" only limits Settings and Announcements so far: in other modules the buttons still work."
+        "viewOnly": "\"View\" only limits Settings, Practices, the Catalog and Announcements so far: in other modules the buttons still work."
       }
     },
     "noAccess": {
@@ -435,7 +435,9 @@
         "when": "When",
         "practice": "Practice",
         "master": "Master",
-        "booked": "Booked"
+        "booked": "Booked",
+        "format": "Format",
+        "price": "Price"
       },
       "empty": "No practices here yet",
       "loadFailed": "Failed to load the practices",
@@ -446,7 +448,8 @@
         "tabsLabel": "Practice sections",
         "tabs": {
           "participants": "Participants",
-          "zoom": "Zoom attendance"
+          "zoom": "Zoom attendance",
+          "reviews": "Reviews"
         },
         "state": {
           "upcoming": "Upcoming",
@@ -477,7 +480,9 @@
           "duration": "Duration",
           "master": "Master",
           "direction": "Direction",
-          "seats": "Seats"
+          "seats": "Seats",
+          "format": "Format",
+          "price": "Price"
         },
         "zoom": {
           "title": "Zoom meeting",
@@ -574,8 +579,31 @@
             "title": "Outcomes and billing",
             "text": "A late cancellation is less than {hours} h before the start. The outcome is set after the end; an administrator can correct it."
           }
+        },
+        "reviews": {
+          "title": "Reviews",
+          "empty": "No reviews yet",
+          "loadFailed": "Failed to load the reviews"
         }
-      }
+      },
+      "venue": {
+        "zoom": "Zoom",
+        "online": "Online",
+        "offline": "In person"
+      },
+      "view": {
+        "label": "How to show the practices",
+        "list": "List",
+        "calendar": "Calendar"
+      },
+      "calendar": {
+        "previous": "Previous week",
+        "next": "Next week",
+        "thisWeek": "This week",
+        "empty": "No practices this week",
+        "truncated": "Showing {shown} of {total}: narrow the filters"
+      },
+      "viewOnly": "View only"
     },
     "catalog": {
       "title": "Directions and styles",
@@ -611,7 +639,8 @@
         "added": "Style added",
         "addFailed": "Failed to add the style"
       },
-      "note": "A direction or a style is never deleted: hide it instead. Masters keep the methods they already chose."
+      "note": "A direction or a style is never deleted: hide it instead. Masters keep the methods they already chose.",
+      "viewOnly": "View only"
     },
     "moderation": {
       "tabs": {
@@ -1395,8 +1424,8 @@
       },
       "master": "Master",
       "anyMaster": "All masters",
-      "format": "Format",
-      "anyFormat": "All formats",
+      "format": "Practice type",
+      "anyFormat": "All types",
       "formats": {
         "live": "Group",
         "series": "Series",

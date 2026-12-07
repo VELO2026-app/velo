@@ -213,6 +213,13 @@ describe('a demo build', () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
   })
 
+  it('adds no control of its own to the end of a filter row without one', async () => {
+    await mount(ConsoleUsersView, '/list')
+    await vi.waitFor(() => expect(testid('filters-demo-badge')).not.toBeNull())
+
+    expect(document.querySelector('.console-filters__end')).toBeNull()
+  })
+
   it('marks the filters as demo data', async () => {
     await mount(ConsoleUsersView, '/list')
     await vi.waitFor(() => expect(testid('filters-demo-badge')).not.toBeNull())

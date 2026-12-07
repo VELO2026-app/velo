@@ -48,6 +48,8 @@ export const adminKeys = {
   practicesCount: (scope: string) => ['admin', 'practices', { scope, count: true }] as const,
   /** The masters the practices filter offers. Under the practices prefix. */
   practiceMasters: () => ['admin', 'practices', { masterChoices: true }] as const,
+  /** One week of the practices calendar under the filters. Under the practices prefix. */
+  practicesWeek: (filters: object) => ['admin', 'practices', { week: filters }] as const,
   /** Prefix of every platform practices list. */
   practicesAll: () => ['admin', 'practices'] as const,
   /** `GET /admin/practices/{id}` -- one practice with its roster. */
@@ -62,6 +64,11 @@ export const adminKeys = {
     ['admin', 'practice', practiceId, 'attendance'] as const,
   /** The outcomes of a finished practice's bookings (api/practiceOutcomes.ts). Under the practice's prefix. */
   practiceOutcomes: (practiceId: string) => ['admin', 'practice', practiceId, 'outcomes'] as const,
+  /** The price, format and client of a practice (api/adminPracticeExtras.ts). Under the practice's prefix. */
+  practiceExtras: (practiceId: string) => ['admin', 'practice', practiceId, 'extras'] as const,
+  /** One page of a practice's reviews (api/adminPracticeExtras.ts). Under the practice's prefix. */
+  practiceReviews: (practiceId: string, page: number) =>
+    ['admin', 'practice', practiceId, 'reviews', page] as const,
   /** The signed-in admin's role and levels (api/adminAccess.ts; demo builds only). */
   myAccess: () => ['admin', 'access', 'me'] as const,
   /** The admin roles and their levels (api/adminAccess.ts). */

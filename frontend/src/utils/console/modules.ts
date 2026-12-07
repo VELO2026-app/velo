@@ -163,3 +163,21 @@ export function consoleModuleOf(routeName: unknown): ConsoleModuleKey | null {
   const found = CONSOLE_MODULES.find((m) => rest === m.key || rest.startsWith(`${m.key}-`))
   return found?.key ?? null
 }
+
+/**
+ * The levels as they arrived, made safe to act on: a module the answer leaves
+ * out, and a level other than `view` or `manage`, read as `none`. So an answer
+ * this build does not understand opens nothing and shows no money.
+ *
+ * @param received - the levels of the answer, or nothing at all
+ */
+export function knownLevels(
+  received: Partial<Record<ConsoleModuleKey, unknown>> | null | undefined,
+): ModuleAccess {
+  return Object.fromEntries(
+    CONSOLE_MODULES.map(({ key }) => {
+      const level = received?.[key]
+      return [key, level === 'view' || level === 'manage' ? level : 'none']
+    }),
+  ) as ModuleAccess
+}

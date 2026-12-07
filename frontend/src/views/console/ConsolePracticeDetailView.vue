@@ -18,6 +18,11 @@
   them instead of the live roster, cancelled bookings included, marked "demo
   data". A normal build has no such source: the panel and the demo are not in
   it, and the screen is as described above.
+
+  A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): the
+  format with the B2B mark and, for a role that may see money, the price among
+  the practice's data, and a "reviews" tab on a finished practice. A role that
+  only views the practices cannot correct an outcome, and the title says so.
 -->
 
 <template>
@@ -32,8 +37,14 @@
           ? t('console.practices.detail.state.past')
           : t('console.practices.detail.state.upcoming')
       }}</ConsoleBadge>
-      <ConsoleBadge v-if="outcomesOpen" tone="warning" data-testid="practice-demo-badge">{{
-        t('console.finance.demo.badge')
+      <ConsoleBadge
+        v-if="outcomesOpen || reviewsOpen"
+        tone="warning"
+        data-testid="practice-demo-badge"
+        >{{ t('console.finance.demo.badge') }}</ConsoleBadge
+      >
+      <ConsoleBadge v-if="outcomesOpen && !manages('practices')" data-testid="practice-view-only">{{
+        t('console.practices.viewOnly')
       }}</ConsoleBadge>
     </template>
     <template #actions>
@@ -148,6 +159,19 @@
           </ConsoleTable>
         </ConsoleCard>
 
+        <component
+          :is="extras.reviewsPanel"
+          v-else-if="extras && tab === 'reviews'"
+          :reviews="extras.reviews.data"
+          :loading="extras.reviews.loading"
+          :error="extras.reviews.error"
+          :page="extras.reviews.page"
+          :page-size="extras.pageSize"
+          :timezone="practice.timezone"
+          @update:page="setReviewsPage"
+          @retry="extras.reviews.retry"
+        />
+
         <template v-else>
           <!-- No answer and no failure yet: the loader, also in the tick before the request starts. -->
           <ConsoleLoading v-if="!zoom && !zoomFailed" data-testid="zoom-loading" />
@@ -250,6 +274,12 @@
 
       <aside class="practice-detail__side">
         <ConsoleCard :title="t('console.practices.detail.about.title')">
+          <!-- The format and the price below are invented. -->
+          <template v-if="extras" #header-right>
+            <ConsoleBadge tone="warning" data-testid="about-demo-badge">{{
+              t('console.finance.demo.badge')
+            }}</ConsoleBadge>
+          </template>
           <dl class="practice-detail__facts">
             <div class="practice-detail__fact">
               <dt>{{ t('console.practices.detail.about.when') }}</dt>
@@ -269,6 +299,24 @@
               <dt>{{ t('console.practices.detail.about.direction') }}</dt>
               <dd>{{ directionLabel(practice.direction) }}</dd>
             </div>
+            <template v-if="extras">
+              <div class="practice-detail__fact">
+                <dt>{{ t('console.practices.detail.about.format') }}</dt>
+                <dd data-testid="about-format">
+                  <component
+                    :is="extras.badges"
+                    v-if="extras.facts.data"
+                    :venue="extras.facts.data.venue"
+                    :segment="extras.facts.data.segment"
+                  />
+                  <template v-else>—</template>
+                </dd>
+              </div>
+              <div v-if="extras.facts.price !== null" class="practice-detail__fact">
+                <dt>{{ t('console.practices.detail.about.price') }}</dt>
+                <dd data-testid="about-price">{{ extras.facts.price }}</dd>
+              </div>
+            </template>
             <div class="practice-detail__fact">
               <dt>{{ t('console.practices.detail.about.seats') }}</dt>
               <dd>{{ practice.capacity ?? '∞' }}</dd>
@@ -309,7 +357,9 @@ import BookingStatusBadge from '@/components/console/content/BookingStatusBadge.
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
+import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
 import { usePracticeOutcomes } from '@/components/console/content/usePracticeOutcomes'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { ApiResponseError } from '@/api/client'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import {
@@ -336,7 +386,7 @@ const router = useRouter()
 const toast = useToast()
 const practiceId = routeParam(route, 'id')
 
-type Tab = 'participants' | 'zoom'
+type Tab = 'participants' | 'zoom' | 'reviews'
 const tab = ref<Tab>('participants')
 
 const practiceQuery = useQuery(() => adminPracticeQuery(practiceId))
@@ -389,6 +439,10 @@ const isPast = computed(() => practice.value?.status === 'past')
 const outcomes = usePracticeOutcomes(practiceId, () => isPast.value)
 // The demo mark goes with the tab that shows the invented bookings.
 const outcomesOpen = computed(() => !!outcomes?.state.shown && tab.value === 'participants')
+// The price, format and reviews; null in a build with no source of them.
+const extras = usePracticeExtras(practiceId, () => isPast.value)
+const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')
+const { manages } = useConsoleAccess()
 
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
 const roster = computed(() => (practice.value?.roster ?? []).map((entry) => ({ ...entry })))
@@ -415,7 +469,20 @@ const tabOptions = computed<SegmentOption[]>(() => [
   ...(isOptionEnabled('zoom')
     ? [{ value: 'zoom', label: t('console.practices.detail.tabs.zoom') }]
     : []),
+  // Only a finished practice has reviews.
+  ...(extras?.reviews.shown
+    ? [{ value: 'reviews', label: reviewsLabel(extras.reviews.total) }]
+    : []),
 ])
+
+function setReviewsPage(next: number): void {
+  if (extras) extras.reviews.page = next
+}
+
+function reviewsLabel(count: number | undefined): string {
+  const label = t('console.practices.detail.tabs.reviews')
+  return count === undefined ? label : `${label} · ${formatCount(count)}`
+}
 
 const rosterColumns = computed<ConsoleTableColumn[]>(() => [
   { key: 'name', label: t('console.practices.detail.participants.name') },

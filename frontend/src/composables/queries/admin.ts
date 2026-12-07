@@ -25,6 +25,8 @@
 //     "issued" mark, the masters' accruals;
 //   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
 //     demo builds only likewise);
+//   - the price, format, calendar week and reviews of the practices
+//     (api/adminPracticeExtras.ts: demo builds only likewise);
 //   - roles, the admin team and the action journal (api/adminAccess.ts: demo
 //     builds only likewise);
 //   - the prices and rates (api/financePrices.ts) and the schools and
@@ -105,6 +107,7 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
+import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
   getAdminAudit,
   getAdminRoles,
@@ -113,6 +116,7 @@ import {
   type AuditQuery,
   type MyAdminAccess,
 } from '@/api/adminAccess'
+import { knownLevels } from '@/utils/console/modules'
 import {
   getCompanyPrice,
   getFinancePrices,
@@ -139,6 +143,7 @@ import {
   searchUsers,
   type MasterFilters,
   type PracticeFilters,
+  type SearchedPractice,
   type UserFilters,
 } from '@/api/adminListSearch'
 import { getMethodChangesWithEvidence, getNamedReport, searchReports } from '@/api/adminModeration'
@@ -912,6 +917,34 @@ export const consolePracticeMastersQuery = defineQueryOptions(() => ({
   staleTime: 0,
 }))
 
+/** The practices of one week the calendar reads at most; past it, it says so. */
+export const ADMIN_WEEK_CAP = 500
+
+/**
+ * Query options for every practice of one week that matches the filters, for
+ * the calendar (demo builds only). `filters.from` and `filters.to` are the
+ * week's first and last day; `total` past `items.length` -- the read stopped at
+ * ADMIN_WEEK_CAP.
+ */
+export const consolePracticesWeekQuery = defineQueryOptions((filters: PracticeFilters) => ({
+  key: adminKeys.practicesWeek(filters),
+  query: async () => {
+    // With the days set the search never asks for the unfiltered page.
+    const unfiltered = () => loadPracticesPage('all', 1)
+    const items: SearchedPractice[] = []
+    let total: number
+    do {
+      // 100: the largest page the admin lists allow.
+      const slice = await searchPractices('all', filters, 100, items.length, unfiltered)
+      total = slice.total
+      if (slice.items.length === 0) break
+      items.push(...slice.items)
+    } while (items.length < Math.min(total, ADMIN_WEEK_CAP))
+    return { items, total }
+  },
+  staleTime: 0,
+}))
+
 /** The practices of today the dashboard's "Today" lists at most; past it the count reads "N+". */
 export const ADMIN_TODAY_CAP = 100
 
@@ -1067,6 +1100,30 @@ export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string
   query: () => getPracticeOutcomes(practiceId),
   staleTime: 0,
 }))
+
+/** Query options for a practice's price, format and client (demo builds only). */
+export const adminPracticeExtrasQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceExtras(practiceId),
+  query: () => getPracticeExtras(practiceId),
+  staleTime: 0,
+}))
+
+/** Reviews per page of a practice's reviews tab. */
+export const ADMIN_REVIEWS_PAGE_SIZE = 20
+
+/** Query options for one page (1-based) of a practice's reviews (demo builds only). */
+export const adminPracticeReviewsQuery = defineQueryOptions(
+  ({ practiceId, page }: { practiceId: string; page: number }) => ({
+    key: adminKeys.practiceReviews(practiceId, page),
+    query: () =>
+      getAdminPracticeReviews(
+        practiceId,
+        ADMIN_REVIEWS_PAGE_SIZE,
+        (page - 1) * ADMIN_REVIEWS_PAGE_SIZE,
+      ),
+    staleTime: 0,
+  }),
+)
 
 // =============================================================================
 // Users and masters
@@ -1742,10 +1799,16 @@ export function hasSupportTicket(queryCache: QueryCache, ticketId: string): bool
 // FE-270). Only a demo build has a source.
 // =============================================================================
 
-/** Query options for the signed-in admin's role and levels. */
+/**
+ * Query options for the signed-in admin's role and levels. The levels are made
+ * safe where they arrive: the screens and the route guard read this entry.
+ */
 export const adminMyAccessQuery = defineQueryOptions(() => ({
   key: adminKeys.myAccess(),
-  query: getMyAdminAccess,
+  query: async (): Promise<MyAdminAccess> => {
+    const mine = await getMyAdminAccess()
+    return { ...mine, access: knownLevels(mine.access) }
+  },
 }))
 
 /**

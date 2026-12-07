@@ -125,6 +125,12 @@ export const ADMIN_DEMO_MARKER = 'demo-admin-'
  *  (AnnouncementDemoForm.vue): either one in a normal build fails (FE-367). */
 export const ANNOUNCEMENT_DEMO_MARKER = 'demo-announcement:'
 
+/** The same probe for the invented price, format and reviews of a practice and
+ *  the pieces that show them (src/components/console/content/
+ *  practiceExtrasDemo.ts, PracticesCalendar.vue, PracticeReviewsPanel.vue,
+ *  PracticeVenueBadges.vue; FE-370). */
+export const PRACTICE_DEMO_MARKER = 'demo-practice:'
+
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
  *  (BE-182 left `ai`) -- a skin repaints the whole product, whatever the
@@ -627,6 +633,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
       ADMIN_DEMO_MARKER,
       EXTRAS_DEMO_MARKER,
       ANNOUNCEMENT_DEMO_MARKER,
+      PRACTICE_DEMO_MARKER,
     ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [
