@@ -1,8 +1,30 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { consoleModuleOf, groupHasCaption } from '@/utils/console/modules'
 import { consoleNavGroups } from '@/utils/console/nav'
+import { consoleRoutes } from '@/router/routes/console'
 
 describe('consoleNavGroups', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps Finance without the payments option in a build with the finance reports', () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+
+    const groups = consoleNavGroups((option) => option !== 'payments')
+
+    expect(groups.find((g) => g.key === 'money')?.modules.map((m) => m.key)).toEqual(['finance'])
+  })
+
+  it('the Finance route drops the payments requirement in that build only', () => {
+    const financeMeta = () =>
+      consoleRoutes()[0]?.children?.find((r) => r.name === 'console-finance')?.meta
+
+    expect(financeMeta()).toEqual({ option: 'payments' })
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    expect(financeMeta()).toEqual({})
+  })
+
   it('lists every module in menu groups when every instance option is on', () => {
     const groups = consoleNavGroups(() => true)
 

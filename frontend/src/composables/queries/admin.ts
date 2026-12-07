@@ -20,6 +20,8 @@
 //     page, the method-change queue.
 //   - the metric drill-ins and the revenue: the dashboard's window queries,
 //     read through adminFigures;
+//   - the finance report of a month (api/financeReports.ts: demo builds
+//     only until the report API exists);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -82,6 +84,7 @@ import {
   type UserResponse,
 } from '@/api/admin'
 import { getAdminSchools } from '@/api/schools'
+import { getFinanceMonthReport } from '@/api/financeReports'
 import {
   getAdminSupportMessages,
   getAdminTicket,
@@ -609,6 +612,16 @@ export const adminPendingWithdrawalsQuery = defineQueryOptions((enabled: boolean
   query: async (): Promise<number> => (await getAdminWithdrawals('pending', 1, 0)).total,
   staleTime: 0,
   enabled,
+}))
+
+/**
+ * Query options for the finance report of one month (api/financeReports.ts):
+ * today only a demo build answers it.
+ */
+export const adminFinanceReportQuery = defineQueryOptions((month: string) => ({
+  key: adminKeys.financeReport(month),
+  query: () => getFinanceMonthReport(month),
+  staleTime: 0,
 }))
 
 /** Practices per page of the web console's practices table. */

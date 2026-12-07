@@ -4,8 +4,10 @@
 //
 // The Finance module of the web console is two tabs over what the API has
 // today: the payout queue and the promo codes. An instance without the
-// payments option never reaches the screen: the menu and the router drop the
-// module (utils/console/modules.test.ts, router/routes.test.ts). The tables
+// payments option never reaches the screen of a normal build: the menu and the
+// router drop the module (utils/console/modules.test.ts, router/routes.test.ts).
+// A demo build (FE-353) adds the month report and keeps the module without
+// payments. The tables
 // themselves are tested with their panels (components/console/finance/*.test.ts);
 // this file proves what the screen owns: which tabs exist, which one opens,
 // that the tab rides the URL and that the number on the payout tab is the
@@ -23,6 +25,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleFinanceView from '@/views/console/ConsoleFinanceView.vue'
+import { applyInstanceConfig } from '@/platform/instance'
 import * as adminApi from '@/api/admin'
 import type { AdminWithdrawalResponse } from '@/api/admin'
 
@@ -98,7 +101,11 @@ function moduleTab(label: string): HTMLButtonElement {
   if (!found) throw new Error(`no tab ${label}`)
   return found
 }
-function panel(): 'withdrawals' | 'promos' | null {
+function demoBadge(): string | null {
+  return host?.querySelector('[data-testid="finance-demo-badge"]')?.textContent?.trim() ?? null
+}
+function panel(): 'report' | 'withdrawals' | 'promos' | null {
+  if (host?.querySelector('[data-testid="finance-report"]')) return 'report'
   if (host?.querySelector('[data-testid="finance-withdrawals"]')) return 'withdrawals'
   if (host?.querySelector('[data-testid="finance-promos"]')) return 'promos'
   return null
@@ -127,9 +134,46 @@ afterEach(() => {
   host?.remove()
   app = null
   host = null
+  vi.unstubAllGlobals()
+  applyInstanceConfig(null)
 })
 
 describe('ConsoleFinanceView', () => {
+  describe('the month report', () => {
+    it('does not exist in a normal build, whatever the URL asks', async () => {
+      await mount('/admin/finance?tab=report')
+
+      expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды'])
+      expect(panel()).toBe('withdrawals')
+      expect(demoBadge()).toBeNull()
+    })
+
+    it('opens first in a demo build, marked as demo data; the mark goes with it', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      await mount()
+
+      expect(moduleTabs()).toEqual(['Отчёт за месяц', 'Выплаты · 3', 'Промокоды'])
+      expect(panel()).toBe('report')
+      expect(demoBadge()).toBe('Демо-данные')
+
+      moduleTab('Выплаты').click()
+      await flush()
+      expect(panel()).toBe('withdrawals')
+      expect(demoBadge()).toBeNull()
+    })
+
+    it('stands alone on an instance without payments: no tabs, no payout request', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      applyInstanceConfig({ options: { payments: 'false' } })
+      await mount('/admin/finance?tab=withdrawals')
+
+      expect(moduleTabs()).toEqual([])
+      expect(panel()).toBe('report')
+      expect(demoBadge()).toBe('Демо-данные')
+      expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+    })
+  })
+
   describe('the tabs', () => {
     it('has the payout tab, with the count awaiting a verdict, and the promo tab; the payouts open first', async () => {
       await mount()

@@ -58,7 +58,9 @@ export default defineConfig({
   // Route gates in router/index.ts read the __VELO_FEATURE_*__ literals;
   // without this define they would be bare undeclared identifiers under
   // vitest (vitest.config does NOT inherit vite.config).
-  define: featureDefines(undefined),
+  // FE-353: the finance demo is off, as in a normal build; a test of the demo build stubs the
+  // global (Vitest sets defines as globals).
+  define: { ...featureDefines(undefined), __FINANCE_DEMO__: 'false' },
 
   resolve: {
     // array form: the exact keys must win before the '@' prefix

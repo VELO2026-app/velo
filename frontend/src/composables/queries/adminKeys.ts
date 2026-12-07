@@ -100,6 +100,8 @@ export const adminKeys = {
   reportAll: () => ['admin', 'report'] as const,
   /** `GET /admin/reports/{id}` -- one report (a deep link; the list hands its row otherwise). */
   report: (reportId: string) => ['admin', 'report', reportId] as const,
+  /** The finance report of one month (`YYYY-MM`; api/financeReports.ts, FE-353). */
+  financeReport: (month: string) => ['admin', 'financeReport', month] as const,
   /** `GET /admin/withdrawals` -- every payout request, every page loaded so far. */
   withdrawals: () => ['admin', 'withdrawals'] as const,
   /**
