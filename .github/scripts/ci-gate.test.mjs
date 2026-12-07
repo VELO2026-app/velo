@@ -2,11 +2,11 @@
 // =============================================================================
 // VELO CI -- the gate waits for every job of ci.yml (FE-222)
 //
-// `CI — gate` is the one status of ci.yml the deploy-machine ruleset
-// requires (docs/ci/deploy-machine-ruleset.md). A job missing from its
+// `CI — gate` is the one status of ci.yml on the required list of
+// deploy-machine (docs/ci/deploy-machine-ruleset.md). A job missing from its
 // `needs` is a job whose red merges anyway, and nothing else would notice:
 // this test fails instead. Also pins what the gate itself must be -- run
-// always, under its fixed name -- since the ruleset names it.
+// always, under its fixed name -- since the list names it.
 //
 // Run by the scope job of ci.yml next to the classifier's test.
 // Locally: node --test .github/scripts/ci-gate.test.mjs
@@ -61,7 +61,7 @@ test('the gate needs every other job of ci.yml', () => {
   assert.deepEqual(needsOf(gate.body).sort(), others.sort())
 })
 
-test('the gate runs always, under the name the ruleset requires', () => {
+test('the gate runs always, under its required name', () => {
   const gate = jobs().find((j) => j.key === 'gate')
   assert.ok(gate.body.includes('    name: CI — gate'))
   assert.ok(gate.body.includes('    if: always()'))
