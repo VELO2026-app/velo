@@ -52,17 +52,19 @@ function point(target: Element, type: string, x: number): void {
  * @param target - The slide.
  * @param fromX - Where the finger goes down.
  * @param toX - Where it comes up.
- * @param leaves - The pointer leaves the slide in between (a mouse dragged outside).
+ * @param options - What happens in between: `leaves`, the pointer leaves the slide (a mouse
+ *   dragged outside); `cancels`, the browser takes the gesture back (a scroll, a system swipe).
  */
 export async function swipe(
   target: Element | null,
   fromX: number,
   toX: number,
-  { leaves = false }: { leaves?: boolean } = {},
+  { leaves = false, cancels = false }: { leaves?: boolean; cancels?: boolean } = {},
 ): Promise<void> {
   if (!target) throw new Error('nothing to swipe on')
   point(target, 'pointerdown', fromX)
   if (leaves) target.dispatchEvent(new Event('pointerleave'))
+  if (cancels) target.dispatchEvent(new Event('pointercancel'))
   point(target, 'pointerup', toX)
   await flush()
 }
