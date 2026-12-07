@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // =============================================================================
-// VELO CI -- every required status of deploy-machine answers on every PR, and
-// answers a failure with a failure (FE-222)
+// VELO CI -- every required status of deploy-machine is there on every PR
+// (FE-222)
 //
 // docs/ci/deploy-machine-ruleset-gate.json names the required statuses by
 // their exact job names; the ruleset and the release button read that list. A
@@ -12,18 +12,22 @@
 //   - the job gets a matrix (its name then carries the cell);
 //   - the job becomes a call of a reusable workflow (`uses:` -- it reports as
 //     "caller / job" when it runs and as "caller" when skipped);
-//   - the job has `needs` and its `if:` is not exactly `always()` (a failure
-//     upstream skips it, and GitHub takes "skipped" for success);
-//   - its workflow does not run on pull_request, writes it in a form not read
-//     here (`pull_request: { ... }`, other indentation), or filters it by
-//     `paths`, `paths-ignore`, `branches-ignore`, a branch list without
-//     deploy-machine, or `types` without opened, synchronize and reopened
-//     (some PRs then never start it). Both lists are written inline.
-// The docs point here instead of repeating this list. It also pins who may
-// bypass the ruleset.
+//   - the job has `needs` and its `if:` is not `always()` alone (a failure
+//     upstream skips it, and GitHub takes "skipped" for success); a longer
+//     condition, `always() && ...`, is refused too;
+//   - its workflow has no `pull_request:` block read here (an inline `on:`,
+//     `pull_request: { ... }`, other indentation), or filters it by `paths`,
+//     `paths-ignore`, `branches-ignore`, `branches` without deploy-machine or
+//     with a `!` pattern, or `types` without opened, synchronize and reopened
+//     (some PRs then never start it). `branches` and `types` are read as
+//     inline lists only.
+// It does not check what a job does with a failure: whether a job under
+// `always()` reads the results it needs, and `continue-on-error`, are left to
+// review. The docs point here instead of repeating this list. It also holds
+// who may bypass the ruleset.
 //
-// A job skipped by its own `if:` is fine: GitHub reports it as "skipped"
-// under the same static name, and "skipped" satisfies a required status.
+// A job without `needs` that its own `if:` skips is fine: GitHub reports it
+// as "skipped" under the same static name, and that satisfies the status.
 //
 // Run by the scope job of ci.yml next to ci-gate.test.mjs.
 // Locally: node --test .github/scripts/ruleset-checks.test.mjs
@@ -46,7 +50,11 @@ const ruleOf = (type) => ruleset.rules.find((r) => r.type === type)
 const required = ruleOf('required_status_checks').parameters.required_status_checks
 
 const unquote = (text) => text.trim().replace(/^(["'])(.*)\1$/, '$2')
-const uncomment = (text) => text.replace(/(^|\s)#.*$/, '').trim()
+// A `#` starts a comment, except inside a quoted value or list item.
+const uncomment = (text) =>
+  text.replace(/(?<=^\s*|[[,]\s*)("[^"]*"|'[^']*')|(^|\s)#.*$/g, (_, quoted) => quoted ?? '').trim()
+const keyAt = (indent) => new RegExp(`^ {${indent}}(["']?)([A-Za-z0-9_-]+)\\1:(.*)$`)
+const [TWO_SPACE_KEY, FOUR_SPACE_KEY] = [keyAt(2), keyAt(4)]
 /** `[a, 'b'] # why` -> ['a', 'b']; a block list or a scalar -> []. */
 const inlineList = (value) => (/^\[(.*)\]$/.exec(uncomment(value))?.[1] ?? '').split(',').map(unquote)
 
@@ -56,8 +64,9 @@ function block(lines, key) {
   if (start < 0) return null
   const out = []
   for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line)) break
+    // Comments first: one in column 0 does not end the block.
     if (/^\s*#/.test(line) || !line.trim()) continue
+    if (/^\S/.test(line)) break
     out.push(line)
   }
   return out
@@ -68,7 +77,7 @@ function children(lines) {
   const found = new Map()
   let current = null
   for (const line of lines) {
-    const key = /^ {2}(["']?)([A-Za-z0-9_-]+)\1:(.*)$/.exec(line)
+    const key = TWO_SPACE_KEY.exec(line)
     if (key) {
       current = [uncomment(key[3])].filter(Boolean)
       found.set(key[2], current)
@@ -79,7 +88,7 @@ function children(lines) {
 
 /** The four-space keys of a job or an event: key -> the rest of its line. */
 function keysOf(lines) {
-  const found = lines.map((l) => /^ {4}(["']?)([A-Za-z_-]+)\1:(.*)$/.exec(l)).filter(Boolean)
+  const found = lines.map((l) => FOUR_SPACE_KEY.exec(l)).filter(Boolean)
   return new Map(found.map((m) => [m[2], m[3].trim()]))
 }
 
@@ -89,7 +98,7 @@ function readWorkflow(file, text) {
     const own = keysOf(body)
     return {
       key,
-      name: own.has('name') ? unquote(own.get('name')) : undefined,
+      name: own.has('name') ? unquote(uncomment(own.get('name'))) : undefined,
       matrix: own.has('strategy'),
       call: own.has('uses'),
       needs: own.has('needs'),
@@ -117,7 +126,7 @@ function problemsOf(context, workflows) {
 
   const pr = w.on.get('pull_request')
   if (!pr) {
-    say('the workflow does not run on pull_request')
+    say('no `pull_request:` block this reader knows')
     return problems
   }
   if (pr.length && !/^ {4}\S/.test(pr[0])) {
@@ -128,9 +137,16 @@ function problemsOf(context, workflows) {
   for (const filter of ['paths', 'paths-ignore', 'branches-ignore']) {
     if (own.has(filter)) say(`pull_request has \`${filter}\`, some PRs never start it`)
   }
-  // Whole entries, not a substring: `deploy-machine-v2` is another branch.
-  if (own.has('branches') && !inlineList(own.get('branches')).includes('deploy-machine')) {
-    say('pull_request branches miss deploy-machine (inline list expected)')
+  if (own.has('branches')) {
+    const branches = inlineList(own.get('branches'))
+    // Whole entries, not a substring: `deploy-machine-v2` is another branch.
+    if (!branches.includes('deploy-machine')) {
+      say('pull_request branches miss deploy-machine (inline list expected)')
+    }
+    // GitHub reads the patterns in order: a later `!` takes a branch out.
+    if (branches.some((b) => b.startsWith('!'))) {
+      say('pull_request branches have a `!` pattern, which can take deploy-machine out')
+    }
   }
   if (own.has('types')) {
     const types = inlineList(own.get('types'))
@@ -157,14 +173,58 @@ test('the ruleset requires CI — gate, merge commits only, from GitHub Actions'
   assert.deepEqual(ruleset.conditions.ref_name.include, ['refs/heads/deploy-machine'])
 })
 
+// -- who may bypass the ruleset -----------------------------------------------
+
+const BACKEND = 26777248 // inzoddwetrust, delivers by direct push (BE-285)
+const FRONT_AGENTS = 40345316 // sstark21, an admin of the repository
+
+const isBackend = (a) => a.actor_type === 'User' && a.actor_id === BACKEND
+const isMachine = (a) => a.actor_type === 'DeployKey'
+
+/** What is wrong with a bypass list: too wide, or too narrow to deliver. */
+function bypassProblems(actors) {
+  const problems = []
+  for (const a of actors) {
+    const who = `${a.actor_type} ${a.actor_id}`
+    const own = a.actor_type === 'User' && a.actor_id === FRONT_AGENTS
+    if (own || a.actor_type === 'RepositoryRole' || a.actor_type === 'Team') {
+      problems.push(`${who}: reaches the front agents`)
+    }
+    // Every mode but pull_request (an omitted one is `always`) lets a push past.
+    if (a.bypass_mode !== 'pull_request' && !isBackend(a) && !isMachine(a)) {
+      problems.push(`${who}: may push past the rules`)
+    }
+  }
+  const always = actors.filter((a) => a.bypass_mode === 'always')
+  if (!always.some(isBackend)) problems.push('the backend has no `always`: its push is rejected')
+  if (!always.some(isMachine)) problems.push('the deploy machine cannot push its types')
+  return problems
+}
+
 test('the backend pushes past the ruleset, the front agents do not', () => {
-  // The backend delivers by direct push (BE-285). The front agents act as an
-  // admin of the repository, so no bypass may come with the admin role.
-  assert.deepEqual(ruleset.bypass_actors, [
-    { actor_id: 26777248, actor_type: 'User', bypass_mode: 'always' }, // inzoddwetrust
-    { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'pull_request' },
-    { actor_id: null, actor_type: 'DeployKey', bypass_mode: 'always' }, // the deploy machine
-  ])
+  assert.deepEqual(bypassProblems(ruleset.bypass_actors), [])
+})
+
+test('the bypass guard holds the property, not one list', () => {
+  const backend = { actor_id: BACKEND, actor_type: 'User', bypass_mode: 'always' }
+  const machine = { actor_id: null, actor_type: 'DeployKey', bypass_mode: 'always' }
+  const owner = { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'pull_request' }
+  const another = { actor_id: 7, actor_type: 'User', bypass_mode: 'pull_request' }
+  assert.deepEqual(bypassProblems([machine, owner, another, backend]), [])
+  const refused = [
+    [/front agents/, [backend, machine, { ...another, actor_type: 'RepositoryRole' }]],
+    [/front agents/, [backend, machine, { ...another, actor_type: 'Team' }]],
+    [/front agents/, [backend, machine, { ...another, actor_id: FRONT_AGENTS }]],
+    [/push past/, [backend, machine, { ...owner, bypass_mode: 'always' }]],
+    [/push past/, [backend, machine, { ...owner, bypass_mode: 'exempt' }]],
+    [/push past/, [backend, machine, { actor_id: 7, actor_type: 'User' }]],
+    [/backend has no/, [machine]],
+    [/backend has no/, [{ ...backend, bypass_mode: 'pull_request' }, machine]],
+    [/deploy machine/, [backend]],
+  ]
+  for (const [why, actors] of refused) {
+    assert.match(bypassProblems(actors).join('\n'), why, JSON.stringify(actors))
+  }
 })
 
 for (const { context } of required) {
@@ -186,6 +246,8 @@ test('the guard passes the forms in which every PR gets its answer', () => {
     [`${PR}    branches: [deploy-machine]\n`],
     [`${PR}    branches: [test, 'deploy-machine'] # the trunk\n`],
     [`${PR}    types: [opened, synchronize, reopened, labeled] # labels\n`],
+    [`${PR}    branches: ['release #1', deploy-machine]\n`],
+    [PR, '  job:\n    name: the check # why\n'],
     [PR, `${JOB}    if: github.actor != 'x'\n`],
     [PR, `${JOB}    needs: [a]\n    if: always()\n`],
     [PR, `${JOB}    needs: a\n    if: \${{ always() }} # even after a failure\n`],
@@ -197,20 +259,25 @@ test('the guard refuses each form that loses the answer', () => {
   const forms = [
     [/found 0/, PR, '  job:\n    name: renamed\n'],
     [/found 2/, PR, `${JOB}  twin:\n    name: the check\n`],
+    [/found 2/, PR, `${JOB}  twin:\n    name: the check # twin\n`],
+    [/found 2/, PR, `${JOB}# a note\n  twin:\n    name: the check\n`],
     [/matrix/, PR, `${JOB}    strategy:\n      matrix:\n        x: [1]\n`],
     [/caller/, PR, `${JOB}    uses: ./.github/workflows/x.yml\n`],
     [/upstream/, PR, `${JOB}    needs: [a]\n`],
     [/upstream/, PR, `${JOB}    needs: a\n    if: success() # not always()\n`],
-    [/does not run/, '  push:\n'],
+    [/no `pull_request:`/, '  push:\n'],
+    [/no `pull_request:`/, '  pull_request_target:\n'],
     [/four-space/, '  pull_request: { paths: [backend/**] }\n'],
     [/four-space/, `${PR}      paths:\n        - backend/**\n`],
     [/`paths`/, `${PR}    paths:\n      - backend/**\n`],
+    [/`paths`/, `${PR}# a note\n    paths:\n      - backend/**\n`],
     [/`paths-ignore`/, `${PR}    'paths-ignore': [docs/**]\n`],
     [/`branches-ignore`/, `${PR}    branches-ignore: [x]\n`],
     [/branches miss/, `${PR}    branches: [test] # deploy-machine\n`],
     [/branches miss/, `${PR}    branches: [test, deploy-machine-v2]\n`],
     [/branches miss/, `${PR}    branches: [test, old/deploy-machine]\n`],
     [/branches miss/, `${PR}    branches:\n      - deploy-machine\n`],
+    [/`!` pattern/, `${PR}    branches: [deploy-machine, '!deploy-machine']\n`],
     [/types miss synchronize/, `${PR}    types: [opened, reopened]\n`],
     [/types miss opened/, `${PR}    types: [labeled] # opened, synchronize, reopened\n`],
   ]

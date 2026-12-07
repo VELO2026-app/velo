@@ -28,7 +28,7 @@
 
 Это держит тест `.github/scripts/ruleset-checks.test.mjs` (джоб `scope`): для каждой проверки из [`deploy-machine-ruleset-gate.json`](deploy-machine-ruleset-gate.json) он ищет ровно один джоб с таким именем и проверяет, что тот ответит на любом PR. Что именно роняет тест, перечислено в его шапке.
 
-**Проверено на настоящих PR.** 27.11, PR #234 (BE-259, BE-260; только `backend/**`, 3 файла): `CI — gate`, `bundle budget guard`, `visual — verdict`, `commit subjects` — `pass`; фронтовые джобы `ci.yml` — `skipping`; в «Expected» ничего нет. 20.11 (#162): только бэк (#165), только docs (#166), красный формат (#167, гейт красный `not green: lint, format`).
+**Проверено на настоящих PR.** 27.11, PR #234 (BE-259, BE-260; только `backend/**`, 3 файла): `CI — gate`, `bundle budget guard`, `visual — verdict`, `commit subjects` — `pass`; фронтовые джобы `ci.yml` — `skipping`; в «Expected» ничего нет. 20.11 (#162): только бэк (#165), только docs (#166), красный формат (#167, гейт красный `not green: lint, format`). `pridem check -- …` и сьюта бэка обязательны с 29.11 (BE-239), на PR только с бэком их не наблюдали: после BE-285 бэк PR не открывает, и с тех пор таких PR не заводили. Что обе проверки на нём появятся, держит тест: фильтра путей у них нет.
 
 ### Почему не отдельные джобы
 
@@ -67,8 +67,8 @@
 
 - `pull_request` — изменения идут через PR, одобрение не требуется (`required_approving_review_count: 0`), разрешён только merge-коммит (`allowed_merge_methods: ["merge"]`, как в настройках репозитория).
 - `required_status_checks` — `CI — gate`, `bundle budget guard`, `visual — verdict` (FE-234), `commit subjects` (FE-226), `pridem check -- the repository as the deploy machine reads it` и `backend -- pytest (full suite, backend image)` (BE-239) от GitHub Actions (`integration_id: 15368`: проверку с тем же именем от другого приложения GitHub не засчитает). `strict_required_status_checks_policy: false` — ветке PR не обязательно быть на вершине `deploy-machine`. Оркестратор и так делает update-branch перед мержем, а строгий режим выстраивал бы все мержи в очередь.
-- `bypass_actors` (список держит тест `.github/scripts/ruleset-checks.test.mjs`):
-  - `inzoddwetrust` (`User` 26777248) в режиме `always`: бэк пушит напрямую (BE-285, раздел ниже);
+- `bypass_actors` (свойства списка держит тест `.github/scripts/ruleset-checks.test.mjs`):
+  - `inzoddwetrust` (`User` 26777248) в режиме `always`: бэк пушит напрямую (BE-285, раздел ниже). Режима «только пуш» у GitHub нет. `always` снимает для этой учётки и правило PR, и обязательные проверки: она сможет влить и красный PR фронта;
   - владельцы организации (`OrganizationAdmin`, сейчас это `VeloApp2026`) в режиме `pull_request`. Они могут влить PR с красной проверкой, явно отметив обход в кнопке мержа (это пишется в журнал), но напрямую пушить не могут;
   - deploy key (`DeployKey`, `always`). Машина на сервере роли test при расхождении типов коммитит `generated.ts` от имени `velo-types` (`primer.yaml`, `types.commit_as`) поверх выкаченного коммита и обычным push отправляет его в ветку сервера ключом записи (`pridem/steps/types.py`, DM-63). Без этого исключения push отклонится, и шаг `types` останется несделанным (`incomplete`).
 
@@ -77,7 +77,7 @@
 ### До включения B
 
 1. Прямое слово владельца: B отложен его решением 07.12.
-2. Согласие Zodd: после B прямые пуши бэка идут через личный обход участника `inzoddwetrust`.
+2. Согласие Zodd. Прямые пуши бэка после B идут через личный обход участника `inzoddwetrust` в режиме `always`. Этот же режим позволяет участнику влить красный PR фронта: режима «только пуш» у GitHub нет.
 
 Роли Repository admin (`RepositoryRole` 5) в обходе нет намеренно. `sstark21` — админ, под ним ходят агенты фронта: такой обход дал бы им влить красный PR (`gh pr merge --admin`).
 
@@ -131,6 +131,7 @@ gh api --method PUT repos/VELO2026-app/velo/rulesets/<ID> -f enforcement=disable
 1. Черновой PR из ветки фронта с намеренно красным джобом (например, сломать формат одного файла). В кнопке мержа — «Required statuses must pass». `gh pr merge` от `sstark21` должен отказать, с `--admin` тоже. Закрыть PR, удалить ветку.
 2. PR только с `docs/**`: `CI — gate`, `bundle budget guard`, `visual — verdict`, `commit subjects` и `pridem check -- …` зелёные за минуту; `backend -- pytest …` зелёный без сьюты (в summary: «not run»); мерж доступен.
 3. Прямой `git push` в `deploy-machine` от `sstark21` отклоняется, от `inzoddwetrust` проходит.
+4. Если открыт PR только с `backend/**` (фронт такие не создаёт без указания владельца): все шесть проверок отвечают, сьюта бэка идёт, фронтовые джобы `ci.yml` — `skipping`.
 
 ## Что действует в работе
 
