@@ -6,8 +6,9 @@
 // today: the payout queue and the promo codes. An instance without the
 // payments option never reaches the screen of a normal build: the menu and the
 // router drop the module (utils/console/modules.test.ts, router/routes.test.ts).
-// A demo build (FE-353) adds the month report and keeps the module without
-// payments. The tables
+// A demo build (FE-353) adds the three reports -- the month report, the company
+// invoices, the master accruals -- and keeps the module without payments. The
+// tables
 // themselves are tested with their panels (components/console/finance/*.test.ts);
 // this file proves what the screen owns: which tabs exist, which one opens,
 // that the tab rides the URL and that the number on the payout tab is the
@@ -104,12 +105,11 @@ function moduleTab(label: string): HTMLButtonElement {
 function demoBadge(): string | null {
   return host?.querySelector('[data-testid="finance-demo-badge"]')?.textContent?.trim() ?? null
 }
-function panel(): 'report' | 'withdrawals' | 'promos' | null {
-  if (host?.querySelector('[data-testid="finance-report"]')) return 'report'
-  if (host?.querySelector('[data-testid="finance-withdrawals"]')) return 'withdrawals'
-  if (host?.querySelector('[data-testid="finance-promos"]')) return 'promos'
-  return null
+const PANELS = ['report', 'invoices', 'accruals', 'withdrawals', 'promos'] as const
+function panel(): (typeof PANELS)[number] | null {
+  return PANELS.find((name) => host?.querySelector(`[data-testid="finance-${name}"]`)) ?? null
 }
+const REPORT_TABS = ['Отчёт за месяц', 'К выставлению', 'Начисления мастерам']
 
 let pending: AdminWithdrawalResponse[]
 
@@ -139,22 +139,35 @@ afterEach(() => {
 })
 
 describe('ConsoleFinanceView', () => {
-  describe('the month report', () => {
-    it('does not exist in a normal build, whatever the URL asks', async () => {
-      await mount('/admin/finance?tab=report')
+  describe('the reports', () => {
+    it.each(['report', 'invoices', 'accruals'])(
+      'do not exist in a normal build, whatever the URL asks (%s)',
+      async (asked) => {
+        await mount(`/admin/finance?tab=${asked}`)
 
-      expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды'])
-      expect(panel()).toBe('withdrawals')
-      expect(demoBadge()).toBeNull()
-    })
+        expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды'])
+        expect(panel()).toBe('withdrawals')
+        expect(demoBadge()).toBeNull()
+      },
+    )
 
     it('opens first in a demo build, marked as demo data; the mark goes with it', async () => {
       vi.stubGlobal('__FINANCE_DEMO__', true)
       await mount()
 
-      expect(moduleTabs()).toEqual(['Отчёт за месяц', 'Выплаты · 3', 'Промокоды'])
+      expect(moduleTabs()).toEqual([...REPORT_TABS, 'Выплаты · 3', 'Промокоды'])
       expect(panel()).toBe('report')
       expect(demoBadge()).toBe('Демо-данные')
+
+      for (const [tab, name] of [
+        ['К выставлению', 'invoices'],
+        ['Начисления мастерам', 'accruals'],
+      ] as const) {
+        moduleTab(tab).click()
+        await flush()
+        expect(panel()).toBe(name)
+        expect(demoBadge()).toBe('Демо-данные')
+      }
 
       moduleTab('Выплаты').click()
       await flush()
@@ -162,12 +175,46 @@ describe('ConsoleFinanceView', () => {
       expect(demoBadge()).toBeNull()
     })
 
-    it('stands alone on an instance without payments: no tabs, no payout request', async () => {
+    it('are views of one month: it stays across their tabs, the open company does not', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      await mount('/admin/finance?tab=invoices&month=2026-01&half=2&company=demo-company-2')
+
+      moduleTab('Начисления мастерам').click()
+      await flush()
+
+      expect(router.currentRoute.value.query).toEqual({
+        tab: 'accruals',
+        month: '2026-01',
+        half: '2',
+      })
+    })
+
+    it.each([
+      [true, true, true],
+      [false, true, false],
+      [true, false, false],
+    ])(
+      'the row of tabs scrolls only when it cannot fit (narrow %s, demo %s)',
+      async (narrow, demo, scrolls) => {
+        vi.stubGlobal('__FINANCE_DEMO__', demo)
+        vi.stubGlobal('matchMedia', () => ({
+          matches: narrow,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }))
+        await mount()
+
+        const row = host?.querySelector('.console-page__tabs [role="tablist"]')
+        expect(row?.hasAttribute('data-velo-scrollable')).toBe(scrolls)
+      },
+    )
+
+    it('stand alone on an instance without payments: three tabs, no payout request', async () => {
       vi.stubGlobal('__FINANCE_DEMO__', true)
       applyInstanceConfig({ options: { payments: 'false' } })
       await mount('/admin/finance?tab=withdrawals')
 
-      expect(moduleTabs()).toEqual([])
+      expect(moduleTabs()).toEqual(REPORT_TABS)
       expect(panel()).toBe('report')
       expect(demoBadge()).toBe('Демо-данные')
       expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
