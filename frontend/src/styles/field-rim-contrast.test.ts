@@ -28,10 +28,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-
-// variables.css is read from disk off the project root vitest runs from (vite's
-// ?raw glob hands CSS back empty under the css:false pipeline).
-const variablesCss = readFileSync(resolve(process.cwd(), 'src/styles/variables.css'), 'utf8')
+import { colorOf, contrast, tokenValue } from './color.test.fixture'
 
 const kit = (name: string): string =>
   readFileSync(
@@ -49,12 +46,6 @@ function stripCssComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '')
 }
 
-/** Raw declared value of a custom property ("" when absent). */
-function tokenValue(name: string): string {
-  const match = stripCssComments(variablesCss).match(new RegExp(`${name}:\\s*([^;]+);`))
-  return match?.[1]?.trim() ?? ''
-}
-
 /** Body of the rule that STARTS with `selector` ("" when there is none): the first rule of a
  *  style block counts too, so the opening `<style>` tag is a start like a closing brace. */
 function cssRule(src: string, selector: string): string {
@@ -65,51 +56,10 @@ function cssRule(src: string, selector: string): string {
   return match?.[1] ?? ''
 }
 
-// -- Color math (WCAG 2.x relative luminance) -----------------------------------
-
-type Rgb = [number, number, number]
-
-function hex(value: string): Rgb {
-  const m = value.match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/)
-  if (!m) throw new Error(`unsupported color: ${value}`)
-  return [parseInt(m[1] ?? '', 16), parseInt(m[2] ?? '', 16), parseInt(m[3] ?? '', 16)]
-}
-
-/** A token's color: a #rrggbb literal, an alias var(--x), or an srgb mix of two of those. */
-function color(value: string): Rgb {
-  const v = value.trim()
-  const alias = v.match(/^var\((--[\w-]+)\)$/)
-  if (alias?.[1]) return color(tokenValue(alias[1]))
-  const mix = v.match(
-    /^color-mix\(\s*in srgb,\s*(var\(--[\w-]+\)|#[0-9a-fA-F]{6})\s+(\d+)%,\s*(var\(--[\w-]+\)|#[0-9a-fA-F]{6})\s*\)$/,
-  )
-  if (!mix) return hex(v)
-  const [, first = '', share = '0', second = ''] = mix
-  const a = color(first)
-  const b = color(second)
-  const p = Number(share) / 100
-  const channel = (i: 0 | 1 | 2): number => Math.round(a[i] * p + b[i] * (1 - p))
-  return [channel(0), channel(1), channel(2)]
-}
-
-function luminance([r, g, b]: Rgb): number {
-  const lin = (c: number) => {
-    const s = c / 255
-    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
-  }
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-}
-
-function contrast(a: Rgb, b: Rgb): number {
-  const hi = Math.max(luminance(a), luminance(b))
-  const lo = Math.min(luminance(a), luminance(b))
-  return (hi + 0.05) / (lo + 0.05)
-}
-
-const plate = color(tokenValue('--velo-bg-card-solid'))
-const rim = color(tokenValue('--velo-border-input-rest'))
-const cardRim = color(tokenValue('--velo-border-input-on-card'))
-const ring = color(tokenValue('--velo-border-input-ring'))
+const plate = colorOf(tokenValue('--velo-bg-card-solid'))
+const rim = colorOf(tokenValue('--velo-border-input-rest'))
+const cardRim = colorOf(tokenValue('--velo-border-input-on-card'))
+const ring = colorOf(tokenValue('--velo-border-input-ring'))
 
 describe('field rim and focus ring on the core palette (FE-249)', () => {
   it('the rim clears 3:1 against the white plate', () => {

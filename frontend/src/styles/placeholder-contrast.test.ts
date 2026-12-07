@@ -29,12 +29,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-
-// variables.css cannot come through vite's ?raw glob: vitest's css:false
-// pipeline hands CSS module ids back EMPTY (measured), and happy-dom rewrites
-// import.meta.url to an http scheme -- so the token canon is read from disk
-// off the project root vitest runs from.
-const variablesCss = readFileSync(resolve(process.cwd(), 'src/styles/variables.css'), 'utf8')
+import { colorOf, contrast, tokenValue, type Rgb } from './color.test.fixture'
 
 const raw = import.meta.glob<string>(['/src/views/user/ExternalActivityCreateView.vue'], {
   query: '?raw',
@@ -57,61 +52,12 @@ function stripCssComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '')
 }
 
-/** Raw declared value of a custom property ("" when absent). */
-function tokenValue(src: string, name: string): string {
-  const match = stripCssComments(src).match(new RegExp(`${name}:\\s*([^;]+);`))
-  return match?.[1]?.trim() ?? ''
-}
-
 /** Body of a CSS rule ("" when the selector does not exist). */
 function cssRule(src: string, selector: string): string {
   const match = stripCssComments(src).match(
     new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`),
   )
   return match?.[1] ?? ''
-}
-
-// -- Color math (WCAG 2.x relative luminance; the formulas №679 measured with) --
-
-type Rgb = [number, number, number]
-
-function parseColor(value: string, bg: Rgb): Rgb {
-  const solid = value.match(/^#([0-9a-fA-F]{6})$/)?.[1]
-  if (solid) {
-    return [
-      parseInt(solid.slice(0, 2), 16),
-      parseInt(solid.slice(2, 4), 16),
-      parseInt(solid.slice(4, 6), 16),
-    ]
-  }
-  const rgba = value.match(
-    /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/,
-  )
-  if (rgba) {
-    // Alpha composites over the field surface -- how №679 measured the tokens.
-    const [r, g, b, a = '1'] = rgba.slice(1) as [string, string, string, string?]
-    const alpha = Number(a)
-    return [
-      Number(r) * alpha + bg[0] * (1 - alpha),
-      Number(g) * alpha + bg[1] * (1 - alpha),
-      Number(b) * alpha + bg[2] * (1 - alpha),
-    ]
-  }
-  throw new Error(`unsupported color literal: ${value}`)
-}
-
-function luminance([r, g, b]: Rgb): number {
-  const lin = (c: number) => {
-    const s = c / 255
-    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
-  }
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-}
-
-function contrast(a: Rgb, b: Rgb): number {
-  const hi = Math.max(luminance(a), luminance(b))
-  const lo = Math.min(luminance(a), luminance(b))
-  return (hi + 0.05) / (lo + 0.05)
 }
 
 /** HSL lightness in percent. */
@@ -121,16 +67,18 @@ function lightness([r, g, b]: Rgb): number {
 
 // -- The tokens this contract balances -------------------------------------------
 
-const card = parseColor(tokenValue(variablesCss, '--velo-bg-card-solid'), [255, 255, 255])
-const placeholderGlobal = parseColor(tokenValue(variablesCss, '--velo-text-placeholder'), card)
-const placeholderFaint = parseColor(tokenValue(variablesCss, '--velo-text-placeholder-faint'), card)
-const textMuted = parseColor(tokenValue(variablesCss, '--velo-text-muted'), card)
+const card = colorOf(tokenValue('--velo-bg-card-solid'))
+// Alpha composites over the field surface -- how №679 measured the tokens.
+const onCard = (name: string): Rgb => colorOf(tokenValue(name), { over: card })
+const placeholderGlobal = onCard('--velo-text-placeholder')
+const placeholderFaint = onCard('--velo-text-placeholder-faint')
+const textMuted = onCard('--velo-text-muted')
 
 describe('placeholder token contract (FE-79 / PROMPT №679)', () => {
   it('the harness reads the canon: every token and rule this suite pins exists', () => {
     // A gate that cannot fire is decoration (token-law's rule): fail loudly
     // on a rename/misspelling instead of silently testing nothing.
-    expect(variablesCss).toMatch(/--velo-text-placeholder-faint:/)
+    expect(tokenValue('--velo-text-placeholder-faint')).not.toBe('')
     expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 2)
     expect(createView).toContain('ea__picker--empty')
     expect(vTextarea).toContain('v-textarea__field')
