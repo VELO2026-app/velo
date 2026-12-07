@@ -15,11 +15,16 @@
       wait for the period's figures and does not follow the stepper.
   What the API cannot give is not here: the margin (BE-250), the revenue by
   weeks and by direction, the sparklines (BE-255).
+
+  A block of a module the admin's role may not open is not shown (FE-270;
+  roles exist in a demo build only): the queues, the revenue, practices, users
+  and masters figures, the engagement and the day.
 -->
 
 <template>
   <ConsolePage :title="t('console.modules.dashboard')" testid="console-dashboard">
     <ConsoleCard
+      v-if="queues.length > 0"
       :title="t('console.dashboard.attention.title')"
       :note="t('console.dashboard.attention.note')"
     >
@@ -30,7 +35,7 @@
       <AttentionQueues :queues="queues" />
     </ConsoleCard>
 
-    <section class="dashboard__section" :aria-labelledby="figuresTitleId">
+    <section v-if="figuresShown" class="dashboard__section" :aria-labelledby="figuresTitleId">
       <div class="dashboard__bar">
         <h2 :id="figuresTitleId" class="dashboard__title">
           {{ t('console.dashboard.figures.title') }}
@@ -53,24 +58,31 @@
           t('common.retry')
         }}</VButton>
       </OverviewEmpty>
-      <div v-else class="dashboard__tiles" :style="{ '--dashboard-tiles': tileCount }">
+      <div
+        v-else-if="tileCount > 0"
+        class="dashboard__tiles"
+        :style="{ '--dashboard-tiles': tileCount }"
+      >
         <FigureTile
-          v-if="paymentsEnabled"
+          v-if="tiles.revenue"
           :label="t('console.dashboard.figures.revenue')"
           :value="revenueText"
           :delta="overview?.revenue_delta_pct"
         />
         <FigureTile
+          v-if="tiles.practices"
           :label="t('console.dashboard.figures.practices')"
           :value="countText(overview?.practices_count)"
           :delta="overview?.practices_delta_pct"
         />
         <FigureTile
+          v-if="tiles.users"
           :label="t('console.dashboard.figures.newUsers')"
           :value="countText(overview?.new_users)"
           :delta="overview?.new_users_delta_pct"
         />
         <FigureTile
+          v-if="tiles.masters"
           :label="t('console.dashboard.figures.newMasters')"
           :value="countText(overview?.new_masters)"
           :delta="overview?.new_masters_delta_pct"
@@ -80,14 +92,19 @@
 
     <!-- Each block keeps its own states: the rates follow the window above, the
          day does not. -->
-    <div class="dashboard__lower">
+    <div
+      v-if="allows('analytics') || allows('practices')"
+      class="dashboard__lower"
+      :class="{ 'dashboard__lower--single': !(allows('analytics') && allows('practices')) }"
+    >
       <EngagementCard
+        v-if="allows('analytics')"
         :rows="engagementRows"
         :loading="figures.loading.value"
         :error="figures.error.value"
         @retry="figures.retry"
       />
-      <TodayCard />
+      <TodayCard v-if="allows('practices')" />
     </div>
   </ConsolePage>
 </template>
@@ -110,6 +127,7 @@ import TodayCard from '@/components/console/overview/TodayCard.vue'
 import { engagementLabel, overviewRateOf } from '@/components/console/overview/engagement'
 import { ENGAGEMENT_METRICS, type EngagementRow } from '@/components/console/overview/types'
 import { useAttentionQueues } from '@/composables/console/useAttentionQueues'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { periodToQuery, useConsolePeriod } from '@/composables/console/useConsolePeriod'
 import { adminFigures, adminOverviewQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -119,6 +137,7 @@ import { formatCount, formatMoney } from '@/utils/format'
 
 const toast = useToast()
 const figuresTitleId = useId()
+const { allows } = useConsoleAccess()
 
 const { queues, failed: queuesFailed, reload: reloadQueues } = useAttentionQueues()
 
@@ -126,11 +145,24 @@ const { queues, failed: queuesFailed, reload: reloadQueues } = useAttentionQueue
 // switch of the granularity goes back to the current one (PeriodBar).
 const { periodWindow, setWindow } = useConsolePeriod()
 
+// The revenue figure is the payments option's: without it the tile is not there.
+// Each tile is also its module's, and the engagement is the analytics'.
+const paymentsEnabled = consoleHasPayments()
+const tiles = computed(() => ({
+  revenue: paymentsEnabled && allows('finance'),
+  practices: allows('practices'),
+  users: allows('users'),
+  masters: allows('masters'),
+}))
+// The row fills its width with the tiles it has.
+const tileCount = computed(() => Object.values(tiles.value).filter(Boolean).length)
+const figuresShown = computed(() => tileCount.value > 0 || allows('analytics'))
+
 // One entry per window. The previous window's numbers never stand in for the
 // one asked for (adminFigures): the loader shows until it answers; a failed
 // refetch over figures shown is told once.
 const figures = adminFigures(
-  useQuery(() => adminOverviewQuery(periodWindow.value)),
+  useQuery(() => ({ ...adminOverviewQuery(periodWindow.value), enabled: figuresShown.value })),
   (error) => toast.error(extractApiError(error, t('console.dashboard.figures.loadFailed'))),
 )
 const overview = computed(() => figures.data.value)
@@ -138,11 +170,6 @@ const overview = computed(() => figures.data.value)
 function countText(count: number | undefined): string {
   return count === undefined ? '—' : formatCount(count)
 }
-// The revenue figure is the payments option's: without it the tile is not there.
-const paymentsEnabled = consoleHasPayments()
-// Four tiles with the revenue one, three without: the row fills its width.
-const tileCount = paymentsEnabled ? 4 : 3
-
 const revenueText = computed(() =>
   overview.value === null
     ? '—'
@@ -210,6 +237,11 @@ const engagementRows = computed<EngagementRow[]>(() =>
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: var(--space-4);
   align-items: start;
+}
+
+/* A role that may open one of the two modules: its block takes the row. */
+.dashboard__lower--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Under 1100 px the content is about 700 px wide: two figures a row, and the

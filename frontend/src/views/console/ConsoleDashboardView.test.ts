@@ -19,8 +19,11 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { loadMyAdminAccess } from '@/composables/queries/admin'
 import ConsoleDashboardView from '@/views/console/ConsoleDashboardView.vue'
 import * as adminApi from '@/api/admin'
+import * as accessApi from '@/api/adminAccess'
+import { CONSOLE_MODULES } from '@/utils/console/modules'
 import * as supportApi from '@/api/support'
 import type { AdminSupportTicket } from '@/api/support'
 import type {
@@ -122,7 +125,14 @@ const MODULE_ROUTES = [
   'practices',
 ] as const
 
-async function mount(url = '/admin/dashboard'): Promise<HTMLElement> {
+/**
+ * @param beforeMount - what the router does before the screen mounts (a demo
+ *   build's guard reads the role there)
+ */
+async function mount(
+  url = '/admin/dashboard',
+  beforeMount?: () => Promise<unknown>,
+): Promise<HTMLElement> {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -149,6 +159,7 @@ async function mount(url = '/admin/dashboard'): Promise<HTMLElement> {
     .use(router)
     .use(pinia)
     .use(PiniaColada, coladaOptions)
+  if (beforeMount) await app.runWithContext(beforeMount)
   app.mount(host)
   await flush()
   return host
@@ -255,6 +266,72 @@ afterEach(() => {
   app = null
   host = null
   vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+// FE-270: roles exist in a demo build only; without them every block is there
+// (the tests above).
+describe('ConsoleDashboardView: a role that may not open every module', () => {
+  /** A demo build whose admin may view the named modules only. */
+  function roleWith(...open: string[]): void {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockResolvedValue({
+      role: { id: 'r', name: 'Moderator', is_owner: false },
+      access: Object.fromEntries(
+        CONSOLE_MODULES.map((m) => [m.key, open.includes(m.key) ? 'view' : 'none']),
+      ) as accessApi.ModuleAccess,
+    })
+  }
+
+  it('shows no block of a closed module and asks nothing for its queue', async () => {
+    roleWith('dashboard', 'masters', 'moderation')
+    await mount('/admin/dashboard', () => loadMyAdminAccess())
+
+    expect(queueCount('verifications')).toBe('2')
+    expect(queueCount('complaints')).toBe('3')
+    expect(host?.querySelector('[data-testid="attention-tickets"]')).toBeNull()
+    expect(host?.querySelector('[data-testid="attention-payouts"]')).toBeNull()
+    expect(supportApi.listAdminTickets).not.toHaveBeenCalled()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+    // The new masters figure alone: no revenue, practices or users.
+    expect(tiles()).toHaveLength(1)
+    expect(tiles()[0]).toContain('3')
+    expect(host?.querySelector('[data-testid="engagement-card"]')).toBeNull()
+    expect(host?.querySelector('[data-testid="today-card"]')).toBeNull()
+    expect(adminApi.getAdminPractices).not.toHaveBeenCalled()
+  })
+
+  it('has no figures section and asks no window for a role without any of its modules', async () => {
+    roleWith('dashboard', 'support')
+    await mount('/admin/dashboard', () => loadMyAdminAccess())
+
+    expect(queueCount('tickets')).toBe('5')
+    expect(host?.querySelector('[data-testid="period-range"]')).toBeNull()
+    expect(adminApi.getAdminStatsOverview).not.toHaveBeenCalled()
+    expect(host?.querySelector('.dashboard__lower')).toBeNull()
+  })
+
+  it('gives the analytics alone their window and engagement, with no queue and no tile', async () => {
+    roleWith('dashboard', 'analytics')
+    await mount('/admin/dashboard', () => loadMyAdminAccess())
+
+    expect(host?.querySelector('[data-testid^="attention-"]')).toBeNull()
+    expect(host?.textContent).not.toContain('Требует внимания')
+    expect(host?.querySelector('[data-testid="period-range"]')).not.toBeNull()
+    expect(host?.querySelector('.dashboard__tiles')).toBeNull()
+    expect(host?.querySelector('[data-testid="engagement-card"]')).not.toBeNull()
+    expect(host?.querySelector('[data-testid="today-card"]')).toBeNull()
+  })
+
+  it('gives the practices alone their figure and the day, without the engagement', async () => {
+    roleWith('dashboard', 'practices')
+    await mount('/admin/dashboard', () => loadMyAdminAccess())
+
+    expect(tiles()).toHaveLength(1)
+    expect(host?.querySelector('[data-testid="engagement-card"]')).toBeNull()
+    expect(host?.querySelector('[data-testid="today-card"]')).not.toBeNull()
+  })
 })
 
 describe('ConsoleDashboardView: needs attention', () => {

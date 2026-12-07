@@ -114,6 +114,17 @@ export function consoleRoutes(): RouteRecordRaw[] {
           name: 'console-practices-detail',
           component: screen('console-practices-detail'),
         },
+        // FE-270: where a link into a module the role may not open lands. The
+        // roles exist in a demo build only (router/consolePermissions.ts).
+        ...(__FINANCE_DEMO__
+          ? [
+              {
+                path: 'no-access',
+                name: 'console-no-access',
+                component: screen('console-no-access'),
+              },
+            ]
+          : []),
         ...LEGACY_ADMIN,
         {
           path: '',

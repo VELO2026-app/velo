@@ -2,7 +2,8 @@
   VELO Frontend -- ConsoleSidebar (FE-262)
 
   The web console's left menu: the instance mark, the module groups
-  (utils/console/nav.ts -- only the modules this instance has), and at the
+  (utils/console/nav.ts -- only the modules this instance has and the admin's
+  role may open), and at the
   bottom the way back to the user mode and who is signed in. Masters and Moderation carry the live
   counters of the admin stats query (queries/admin.ts); a
   failed load says so once per run of failures.
@@ -69,7 +70,7 @@
         <VAvatar :name="meName" :url="meAvatar" size="sm" />
         <div class="console-sidebar__me-text console-sidebar__wide-only">
           <span class="console-sidebar__me-name">{{ meName }}</span>
-          <span class="console-sidebar__me-role">{{ t('console.role') }}</span>
+          <span class="console-sidebar__me-role">{{ roleName ?? t('console.role') }}</span>
         </div>
       </div>
     </div>
@@ -82,6 +83,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { VAvatar, VeloLogo } from '@/components/ui'
 import { IconUserMode } from '@/components/icons'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { onFailedRequest, useAdminStats } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -102,7 +104,8 @@ const auth = useAuthStore()
 const uiStore = useUiStore()
 const toast = useToast()
 
-const groups = consoleNavGroups(isOptionEnabled)
+const { access, roleName } = useConsoleAccess()
+const groups = computed(() => consoleNavGroups(isOptionEnabled, access.value))
 const active = computed(() => consoleModuleOf(route.name))
 
 const adminStats = useAdminStats()
