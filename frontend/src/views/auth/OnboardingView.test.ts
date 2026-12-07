@@ -319,6 +319,15 @@ describe('OnboardingView', () => {
       expect(text()).toContain('Найдите свою практику')
     })
 
+    it('a drag the browser takes back is not a swipe', async () => {
+      mount()
+      await flush()
+
+      await swipe(host?.querySelector('.onboarding__body') ?? null, 300, 150, { cancels: true })
+
+      expect(text()).toContain('Найдите свою практику')
+    })
+
     it('on a form step a swipe does nothing: the date wheel owns the gesture', async () => {
       mount()
       await flush()
