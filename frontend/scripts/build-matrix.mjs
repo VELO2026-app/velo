@@ -120,6 +120,11 @@ export const EXTRAS_DEMO_MARKER = 'demo-extra-'
  *  (src/components/console/settings/adminAccessDemo.ts, FE-270). */
 export const ADMIN_DEMO_MARKER = 'demo-admin-'
 
+/** The same probe for the announcement form's demo, carried both by its data
+ *  (src/components/console/mail/announcementDemo.ts) and by the form itself
+ *  (AnnouncementDemoForm.vue): either one in a normal build fails (FE-367). */
+export const ANNOUNCEMENT_DEMO_MARKER = 'demo-announcement:'
+
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
  *  (BE-182 left `ai`) -- a skin repaints the whole product, whatever the
@@ -621,6 +626,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
       COMPANIES_DEMO_MARKER,
       ADMIN_DEMO_MARKER,
       EXTRAS_DEMO_MARKER,
+      ANNOUNCEMENT_DEMO_MARKER,
     ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [

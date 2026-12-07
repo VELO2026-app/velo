@@ -35,6 +35,8 @@
 //     builds only likewise);
 //   - what the console shows about a master beyond the API
 //     (api/adminMasterExtras.ts: demo builds only likewise);
+//   - what the announcement form of a demo build asks for: the companies it
+//     can go to and the count of recipients (api/adminAnnouncements.ts);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -140,6 +142,7 @@ import {
   type ConsoleSchoolsList,
   type SchoolKind,
 } from '@/api/adminCompanies'
+import { getAnnouncementReach, type AnnouncementTarget } from '@/api/adminAnnouncements'
 import {
   getPracticeMasterChoices,
   getSchoolChoices,
@@ -205,9 +208,24 @@ interface RequestState {
  * every return to the app (Colada refetches on focus and reconnect), every
  * screen reading the same entry and every retry asks again -- the screen
  * already shows the failure (an error rung, "—"), the admin was told once.
+ *
+ * @param query - the query to watch
+ * @param tell - what to do with a failure
+ * @param subject - for a query whose key changes while the screen is open: what
+ *   is asked for now. Another subject is another request, so its failure is
+ *   told whatever the previous one did.
  */
-export function onFailedRequest(query: RequestState, tell: (error: unknown) => void): void {
+export function onFailedRequest(
+  query: RequestState,
+  tell: (error: unknown) => void,
+  subject?: () => string,
+): void {
   let failing = false
+  if (subject) {
+    watch(subject, () => {
+      failing = false
+    })
+  }
   watch(query.asyncStatus, (now, before) => {
     if (before !== 'loading' || now !== 'idle') return
     const error = query.error.value
@@ -1402,6 +1420,35 @@ export const consoleCompanyInvoicesQuery = defineQueryOptions((id: string) => ({
   query: () => getCompanyInvoiceHistory(id),
   staleTime: 0,
 }))
+
+/**
+ * Query options for the companies an announcement can go to: the active ones,
+ * the first hundred of them.
+ */
+export const announcementCompaniesQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.announcementCompanies(),
+  query: async () => {
+    const page = await getConsoleSchools({
+      kind: 'company',
+      is_active: true,
+      limit: 100,
+      offset: 0,
+    })
+    return page.items
+  },
+  staleTime: 0,
+  enabled,
+}))
+
+/** Query options for how many people one target of an announcement reaches. */
+export const announcementReachQuery = defineQueryOptions(
+  ({ target, enabled }: { target: AnnouncementTarget; enabled: boolean }) => ({
+    key: adminKeys.announcementReach(target),
+    query: () => getAnnouncementReach(target),
+    staleTime: 0,
+    enabled,
+  }),
+)
 
 /** Requests per page of `GET /admin/masters/method-change-requests`. */
 export const ADMIN_METHOD_REQUESTS_PAGE_SIZE = 20
