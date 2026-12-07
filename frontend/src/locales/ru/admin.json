@@ -903,6 +903,7 @@
         "schedule": "Запланировать",
         "test": "Тест себе",
         "errors": {
+          "countUnknown": "Число получателей ещё неизвестно",
           "companyRequired": "Выберите компанию",
           "directionRequired": "Выберите направление",
           "channelRequired": "Выберите хотя бы один канал",
@@ -910,12 +911,9 @@
           "buttonUrlRequired": "Укажите ссылку кнопки",
           "buttonUrlInvalid": "Ссылка начинается с «/» или с «https://»"
         },
-        "toCompany": "компания «{name}»",
-        "toDirection": "направление «{name}»",
-        "confirm": {
-          "to": "Кому: {to}.",
-          "irreversible": "Отозвать объявление после отправки нельзя."
-        },
+        "toCompany": "компании «{name}»",
+        "toDirection": "направлению «{name}»",
+        "confirm": "Кому: {to}. {reach}. Отозвать объявление после отправки нельзя.",
         "scheduleModal": {
           "title": "Когда отправить?",
           "when": "Дата и время",

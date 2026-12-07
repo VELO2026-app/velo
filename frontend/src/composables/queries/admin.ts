@@ -180,9 +180,24 @@ interface RequestState {
  * every return to the app (Colada refetches on focus and reconnect), every
  * screen reading the same entry and every retry asks again -- the screen
  * already shows the failure (an error rung, "—"), the admin was told once.
+ *
+ * @param query - the query to watch
+ * @param tell - what to do with a failure
+ * @param subject - for a query whose key changes while the screen is open: what
+ *   is asked for now. Another subject is another request, so its failure is
+ *   told whatever the previous one did.
  */
-export function onFailedRequest(query: RequestState, tell: (error: unknown) => void): void {
+export function onFailedRequest(
+  query: RequestState,
+  tell: (error: unknown) => void,
+  subject?: () => string,
+): void {
   let failing = false
+  if (subject) {
+    watch(subject, () => {
+      failing = false
+    })
+  }
   watch(query.asyncStatus, (now, before) => {
     if (before !== 'loading' || now !== 'idle') return
     const error = query.error.value

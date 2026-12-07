@@ -69,9 +69,11 @@ const {
   planCells,
   skinLeaks,
   ADMIN_DEMO_MARKER,
+  ANNOUNCEMENT_DEMO_MARKER,
   tokenDecls,
 } = matrixModule as unknown as {
   ADMIN_DEMO_MARKER: string
+  ANNOUNCEMENT_DEMO_MARKER: string
   assetCountFails(entries: FactsEntry[]): string[]
   fanInFails(cellNames: string[], entries: FactsEntry[]): string[]
   fontPreloadProblems(
@@ -294,6 +296,17 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     )
     expect(demo).toContain(ADMIN_DEMO_MARKER)
   })
+
+  it.each(['announcementDemo.ts', 'AnnouncementDemoForm.vue'])(
+    'the announcement demo still carries the string its probe looks for in %s (FE-367)',
+    (file) => {
+      const source = readFileSync(
+        resolve(process.cwd(), 'src/components/console/mail', file),
+        'utf8',
+      )
+      expect(source).toContain(ANNOUNCEMENT_DEMO_MARKER)
+    },
+  )
 
   it('core carrying an ai chunk fails, named (c)', () => {
     const fails = withFact('golden/core', { chunks: { ai: ['AiConnectionsView-9f.js'] } })

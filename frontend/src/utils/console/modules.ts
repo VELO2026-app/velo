@@ -105,6 +105,18 @@ export function consoleAllows(access: ModuleAccess | null, key: ConsoleModuleKey
 }
 
 /**
+ * Whether the admin's role may act in a module, not only look at it: it may
+ * open it and its level is not `view`. Unknown levels and a module they do
+ * not name answer as consoleAllows does.
+ *
+ * @param access - the role's levels; null where no permissions exist
+ * @param key - the module
+ */
+export function consoleManages(access: ModuleAccess | null, key: ConsoleModuleKey): boolean {
+  return consoleAllows(access, key) && access?.[key] !== 'view'
+}
+
+/**
  * Whether a module is in the menu: the instance has its option and the role
  * may open it.
  *

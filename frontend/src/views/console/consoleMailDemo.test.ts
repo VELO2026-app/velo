@@ -6,8 +6,9 @@
 // recipients, the channels, the button, the schedule and the test send, the
 // guards against a second send and the view-only role. The seams mocked are the
 // data layer of the form (@/api/adminAnnouncements), the companies and the
-// method catalog it picks from, and the role's levels; the invented answers are api/adminAnnouncements.test.ts. The
-// plain form of a normal build is ConsoleMailView.test.ts.
+// method catalog it picks from, and the role's levels. The invented answers
+// are api/adminAnnouncements.test.ts; the plain form of a normal build is
+// ConsoleMailView.test.ts.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -245,7 +246,9 @@ describe('the announcement form of a demo build', () => {
   })
 
   it('keeps the form while the levels are unknown: a failed request is not a verdict', async () => {
-    vi.mocked(accessApi.getMyAdminAccess).mockRejectedValue(new Error('network'))
+    vi.mocked(accessApi.getMyAdminAccess).mockImplementation(() =>
+      Promise.reject(new Error('network')),
+    )
 
     await mountDemo()
 
@@ -287,7 +290,7 @@ describe('the announcement form of a demo build', () => {
     expect(reachLine()).toBe('Получат 12 сотрудников')
     await submit()
     expect(dialogText()).toBe(
-      'Кому: компания «Northwind». Получат 12 сотрудников. Отозвать объявление после отправки нельзя.',
+      'Кому: компании «Northwind». Получат 12 сотрудников. Отозвать объявление после отправки нельзя.',
     )
 
     await confirm()
@@ -299,6 +302,25 @@ describe('the announcement form of a demo build', () => {
     expect(toastSuccess).toHaveBeenCalledWith('Объявление отправлено')
     expect(field(card(), 'Заголовок').value).toBe('')
     expect(field(card(), 'Текст').value).toBe('')
+  })
+
+  it('takes the reason away with the pick itself, not with the count that follows', async () => {
+    await mountDemo()
+    await fill()
+    await press('Компании')
+    await submit()
+    expect(errors()).toEqual(['Выберите компанию'])
+
+    await press('Направлению')
+    expect(errors()).toEqual([])
+
+    await press('Компании')
+    await submit()
+    vi.mocked(announcementsApi.getAnnouncementReach).mockImplementation(() => new Promise(() => {}))
+    await select('c_1')
+
+    expect(reachLine()).toBe('Считаем получателей…')
+    expect(errors()).toEqual([])
   })
 
   it('offers the active directions of the catalog and counts the one picked', async () => {
@@ -352,6 +374,34 @@ describe('the announcement form of a demo build', () => {
     expect(reachLine()).toBe('Некому отправлять: получателей нет')
     expect(errors()).toEqual(['Некому отправлять: получателей нет'])
     expect(dialog()).toBeNull()
+
+    counts.all = 5
+    await refetch()
+    expect(errors()).toEqual([])
+    await submit()
+    expect(dialogText()).toContain('Получат 5 участников')
+  })
+
+  it('neither sends nor schedules while the number of recipients is unknown', async () => {
+    let answer: () => void = () => {}
+    vi.mocked(announcementsApi.getAnnouncementReach).mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve({ recipients: 7 }))),
+    )
+    await mountDemo()
+    await fill()
+
+    await submit()
+    await press('Запланировать')
+
+    expect(errors()).toEqual(['Число получателей ещё неизвестно'])
+    expect(dialog()).toBeNull()
+    expect(scheduleForm()).toBeNull()
+
+    answer()
+    await flush()
+    expect(errors()).toEqual([])
+    await submit()
+    expect(dialogText()).toContain('Получат 7 участников')
   })
 
   it('takes a button only with both a label and a link the app can follow', async () => {
@@ -408,8 +458,8 @@ describe('the announcement form of a demo build', () => {
     })
 
     it('keeps the window when the server says the time has passed', async () => {
-      vi.mocked(announcementsApi.sendConsoleAnnouncement).mockRejectedValue(
-        new ApiResponseError(409, 'late', 'schedule_in_past'),
+      vi.mocked(announcementsApi.sendConsoleAnnouncement).mockImplementation(() =>
+        Promise.reject(new ApiResponseError(409, 'late', 'schedule_in_past')),
       )
       await mountDemo()
       await fill()
@@ -423,7 +473,9 @@ describe('the announcement form of a demo build', () => {
     })
 
     it('closes the window on an unknown outcome and warns against a second try', async () => {
-      vi.mocked(announcementsApi.sendConsoleAnnouncement).mockRejectedValue(new Error('network'))
+      vi.mocked(announcementsApi.sendConsoleAnnouncement).mockImplementation(() =>
+        Promise.reject(new Error('network')),
+      )
       await mountDemo()
       await fill()
       await press('Запланировать')
@@ -467,6 +519,10 @@ describe('the announcement form of a demo build', () => {
 
       expect(errors()).toEqual(['Введите заголовок', 'Введите текст'])
       expect(scheduleForm()).toBeNull()
+
+      await fill()
+      await press('Запланировать')
+      expect(scheduleForm()).not.toBeNull()
     })
   })
 
@@ -498,6 +554,10 @@ describe('the announcement form of a demo build', () => {
 
       expect(errors()).toEqual(['Введите заголовок', 'Введите текст'])
       expect(announcementsApi.sendTestAnnouncement).not.toHaveBeenCalled()
+
+      await fill()
+      await press('Тест себе')
+      expect(announcementsApi.sendTestAnnouncement).toHaveBeenCalledTimes(1)
     })
 
     it('does not go while the confirmation of a send is up', async () => {
@@ -509,6 +569,10 @@ describe('the announcement form of a demo build', () => {
 
       expect(announcementsApi.sendTestAnnouncement).not.toHaveBeenCalled()
       expect(dialog()).not.toBeNull()
+
+      await press('Не отправлять', dialog() ?? document.body)
+      await press('Тест себе')
+      expect(announcementsApi.sendTestAnnouncement).toHaveBeenCalledTimes(1)
     })
 
     it('holds every other press while it is in flight', async () => {
@@ -535,7 +599,9 @@ describe('the announcement form of a demo build', () => {
     })
 
     it('tells a failure', async () => {
-      vi.mocked(announcementsApi.sendTestAnnouncement).mockRejectedValue(new Error('network'))
+      vi.mocked(announcementsApi.sendTestAnnouncement).mockImplementation(() =>
+        Promise.reject(new Error('network')),
+      )
       await mountDemo()
       await fill()
 
@@ -572,9 +638,27 @@ describe('the announcement form of a demo build', () => {
 
   it('keeps the count through a failed refresh and tells it once', async () => {
     await mountDemo()
-    vi.mocked(announcementsApi.getAnnouncementReach).mockRejectedValue(new Error('down'))
+    vi.mocked(announcementsApi.getAnnouncementReach).mockImplementation(() =>
+      Promise.reject(new Error('down')),
+    )
 
     await refetch()
+    await refetch()
+
+    expect(reachLine()).toBe('Получат 1362 участника')
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('Не удалось посчитать получателей')
+  })
+
+  it('tells the failed refresh of an audience whatever another one did', async () => {
+    await mountDemo()
+    vi.mocked(announcementsApi.getAnnouncementReach).mockImplementation(() =>
+      Promise.reject(new Error('down')),
+    )
+    // Never read for the masters: the line says so, nothing stale is shown.
+    await press('Мастерам')
+    expect(toastError).not.toHaveBeenCalled()
+
+    await press('Всем участникам')
     await refetch()
 
     expect(reachLine()).toBe('Получат 1362 участника')
@@ -586,6 +670,10 @@ describe('the announcement form of a demo build', () => {
     await mountDemo()
     expect(reachLine()).toBe('Не удалось посчитать получателей Повторить')
     expect(toastError).not.toHaveBeenCalled()
+    await fill()
+    await submit()
+    expect(errors()).toEqual(['Число получателей ещё неизвестно'])
+    expect(dialog()).toBeNull()
 
     await press('Повторить')
 

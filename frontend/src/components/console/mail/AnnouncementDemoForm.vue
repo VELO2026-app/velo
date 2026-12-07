@@ -17,7 +17,12 @@
 -->
 
 <template>
-  <ConsoleCard :title="t('console.mail.newTitle')" data-testid="announcement-form">
+  <!-- data-demo: the build matrix looks for this string (scripts/build-matrix.mjs). -->
+  <ConsoleCard
+    :title="t('console.mail.newTitle')"
+    data-testid="announcement-form"
+    data-demo="demo-announcement:form"
+  >
     <template #header-right>
       <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
     </template>
@@ -189,16 +194,13 @@ const testMutation = useAdminMutation('sendAnnouncement', (content: Announcement
   sendTestAnnouncement(content),
 )
 
-const confirmMessage = computed(() => {
-  const count = audience.recipients.value
-  return [
-    t('console.mail.extras.confirm.to', { to: audience.name.value }),
-    count === null ? '' : `${audience.reachText.value}.`,
-    t('console.mail.extras.confirm.irreversible'),
-  ]
-    .filter((part) => part !== '')
-    .join(' ')
-})
+/** The confirmation opens only with a known count (the audience's check). */
+const confirmMessage = computed(() =>
+  t('console.mail.extras.confirm', {
+    to: audience.name.value,
+    reach: audience.reachText.value,
+  }),
+)
 
 function setTitle(value: string): void {
   title.value = value

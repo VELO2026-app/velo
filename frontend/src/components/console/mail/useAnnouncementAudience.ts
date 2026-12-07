@@ -8,10 +8,10 @@
 // companies source (api/adminCompanies.ts); the directions are the active ones
 // of the real method catalog. The count is asked again with every change and on
 // every return to the window; a failed refresh keeps the count on screen and is
-// told once.
+// told once for each target. Nothing is sent while the count is unknown.
 // =============================================================================
 
-import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { t } from '@/locales'
 import type {
@@ -131,15 +131,23 @@ export function useAnnouncementAudience(
     }),
   )
   const reachState = screenQueryState(reachQuery)
-  onFailedRequest(reachQuery, (e) => {
-    if (reachQuery.data.value !== undefined) {
-      toast.error(extractApiError(e, t('console.mail.extras.countFailed')))
-    }
-  })
+  onFailedRequest(
+    reachQuery,
+    (e) => {
+      if (reachQuery.data.value !== undefined) {
+        toast.error(extractApiError(e, t('console.mail.extras.countFailed')))
+      }
+    },
+    () => JSON.stringify(target.value),
+  )
 
   const recipients = computed(() =>
     target.value === null ? null : (reachQuery.data.value?.recipients ?? null),
   )
+  // What was said about the count no longer holds once the count changes.
+  watch(recipients, () => {
+    error.value = ''
+  })
 
   const reachText = computed(() => {
     if (channels.value.length === 0) return t('console.mail.extras.pickChannel')
@@ -193,6 +201,8 @@ export function useAnnouncementAudience(
       error.value = t('console.mail.extras.errors.companyRequired')
     } else if (audience.value === 'direction' && !directionId.value) {
       error.value = t('console.mail.extras.errors.directionRequired')
+    } else if (target.value !== null && recipients.value === null) {
+      error.value = t('console.mail.extras.errors.countUnknown')
     } else if (recipients.value === 0) {
       error.value = t('console.mail.extras.nobody')
     } else {

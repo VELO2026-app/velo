@@ -903,6 +903,7 @@
         "schedule": "Запланувати",
         "test": "Тест собі",
         "errors": {
+          "countUnknown": "Кількість отримувачів ще невідома",
           "companyRequired": "Оберіть компанію",
           "directionRequired": "Оберіть напрямок",
           "channelRequired": "Оберіть хоча б один канал",
@@ -910,12 +911,9 @@
           "buttonUrlRequired": "Вкажіть посилання кнопки",
           "buttonUrlInvalid": "Посилання починається з «/» або з «https://»"
         },
-        "toCompany": "компанія «{name}»",
-        "toDirection": "напрямок «{name}»",
-        "confirm": {
-          "to": "Кому: {to}.",
-          "irreversible": "Відкликати оголошення після надсилання не можна."
-        },
+        "toCompany": "компанії «{name}»",
+        "toDirection": "напрямку «{name}»",
+        "confirm": "Кому: {to}. {reach}. Відкликати оголошення після надсилання не можна.",
         "scheduleModal": {
           "title": "Коли надіслати?",
           "when": "Дата й час",

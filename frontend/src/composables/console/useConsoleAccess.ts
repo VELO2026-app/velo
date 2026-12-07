@@ -3,15 +3,21 @@
 // =============================================================================
 //
 // The menu and the dashboard read the levels here and hide the modules at
-// `none`; a screen hides its actions at `view` (`manages`). The build literal guards the query: only a demo build has levels
-// (api/adminAccess.ts), so elsewhere everything is allowed, nothing is asked
-// and the demo banner does not exist.
+// `none`; a screen hides its actions at `view` (`manages`). The build
+// literal guards the query: only a demo build has levels (api/adminAccess.ts),
+// so elsewhere everything is allowed, nothing is asked and the demo banner
+// does not exist.
 // =============================================================================
 
 import { computed, defineAsyncComponent, type Component, type ComputedRef } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { adminMyAccessQuery } from '@/composables/queries/admin'
-import { consoleAllows, type ConsoleModuleKey, type ModuleAccess } from '@/utils/console/modules'
+import {
+  consoleAllows,
+  consoleManages,
+  type ConsoleModuleKey,
+  type ModuleAccess,
+} from '@/utils/console/modules'
 
 /** The signed-in admin's access as a screen reads it. */
 export interface ConsoleAccessState {
@@ -34,7 +40,7 @@ export function useConsoleAccess(): ConsoleAccessState {
       access,
       roleName: computed(() => query.data.value?.role.name ?? null),
       allows: (key) => consoleAllows(access.value, key),
-      manages: (key) => access.value === null || access.value[key] === 'manage',
+      manages: (key) => consoleManages(access.value, key),
     }
   }
   return {

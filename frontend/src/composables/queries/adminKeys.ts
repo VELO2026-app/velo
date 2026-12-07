@@ -14,6 +14,7 @@
 // =============================================================================
 
 import type { AuditQuery } from '@/api/adminAccess'
+import type { AnnouncementTarget } from '@/api/adminAnnouncements'
 
 /** Query-key factory for the admin zone. */
 export const adminKeys = {
@@ -83,7 +84,8 @@ export const adminKeys = {
   /** The companies an announcement can go to. Under the schools prefix (FE-367). */
   announcementCompanies: () => ['admin', 'schools', 'announcement'] as const,
   /** How many people one target of an announcement reaches (api/adminAnnouncements.ts). */
-  announcementReach: (target: object) => ['admin', 'announcementReach', target] as const,
+  announcementReach: (target: AnnouncementTarget) =>
+    ['admin', 'announcementReach', target] as const,
   /** Prefix of every price and rate (api/financePrices.ts, FE-356). */
   financePricesAll: () => ['admin', 'financePrices'] as const,
   /** Everything the "prices and rates" screen shows. */

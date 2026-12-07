@@ -903,6 +903,7 @@
         "schedule": "Schedule",
         "test": "Test to myself",
         "errors": {
+          "countUnknown": "The number of recipients is not known yet",
           "companyRequired": "Pick a company",
           "directionRequired": "Pick a direction",
           "channelRequired": "Pick at least one channel",
@@ -912,10 +913,7 @@
         },
         "toCompany": "the company “{name}”",
         "toDirection": "the direction “{name}”",
-        "confirm": {
-          "to": "To: {to}.",
-          "irreversible": "An announcement cannot be recalled once sent."
-        },
+        "confirm": "To: {to}. {reach}. An announcement cannot be recalled once sent.",
         "scheduleModal": {
           "title": "When to send?",
           "when": "Date and time",
