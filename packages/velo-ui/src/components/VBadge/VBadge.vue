@@ -49,6 +49,9 @@ withDefaults(
   font-size: var(--velo-fs-14);
   /* The badge role's weight (FE-298): 400 in the core, a skin may raise it. */
   font-weight: var(--velo-fw-label);
+  /* No fallback on purpose (FE-376): unset in the core, so the declaration
+     drops and the badge keeps its parent's line height; Goodo sets 1.111. */
+  line-height: var(--velo-lh-control);
   border-radius: var(--velo-radius-badge);
   white-space: nowrap;
 }

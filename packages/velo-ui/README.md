@@ -113,6 +113,7 @@
 --velo-fs-32
 --velo-fw-heading          # VButton label weight (FE-278)
 --velo-fw-label            # VBadge weight (FE-298)
+--velo-lh-control          # VButton and VBadge line height, unset in the core (FE-376)
 --velo-lh-tight            # VMenuRow label line height (FE-300)
 --velo-gap-11
 --velo-gap-2

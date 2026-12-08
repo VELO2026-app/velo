@@ -546,9 +546,14 @@
      golden skin sets its own (Medium 500, Bold 700 -- FE-278). */
   --velo-fw-medium: 600; /* headings, buttons, titles */
   --velo-fw-heading: var(--velo-fw-medium); /* headings, buttons: medium or bold here */
-  --velo-fw-label: 400; /* badge and label weight (core 400, Goodo 600) */
+  --velo-fw-label: 400; /* badge and label weight (core 400, Goodo 700) */
+  --velo-fw-body: 400; /* body and caption role weight (core 400, Goodo 500) */
   --velo-fw-bold: 700; /* strong accents */
   --velo-lh-tight: 1.3; /* headings, text roles (core 1.3, Goodo 1.111) */
+  /* Line height of buttons and badges (VButton, VBadge; FE-376). `initial` keeps the token
+     unset: a button keeps the browser's `normal`, a badge keeps its parent's. A skin sets one
+     number for both (Goodo 1.111). */
+  --velo-lh-control: initial;
   /* Component-size ramp — values reused across >=2 distinct components (avatars,
      icon circles, round + field controls). Value-named because each is cross-ROLE
      (e.g. 46 = avatar AND icon AND control), so a semantic name would mislead. */
@@ -699,8 +704,9 @@
 
   /* Typography scale (owner decision 2026-11-01): ONE predictable ramp,
      --velo-fs-N where N = px in the golden theme. Steps: 8 (micro: only
-     inside fixed <=20px circles/pills) / 10 / 12 / 14 / 16 / 18 / 20 / 22 /
-     24 / 28 / 32 / 48. A new size takes the NEAREST step (<=1px off); never
+     inside fixed <=20px circles/pills) / 10 / 12 / 14 / 15 / 16 / 17 / 18 /
+     20 / 22 / 24 / 28 / 32 / 48. 15 and 17 are the Button and Card title roles
+     (owner, 8.12, DSGN-48). A new size takes the NEAREST step (<=1px off); never
      add a step without the owner. The bare --text-* names are aliases of
      this ramp (removed in step 4b). The aliases --velo-fs-11/13/25 were
      deleted in Gen-2 (FE-150). */
@@ -708,7 +714,9 @@
   --velo-fs-10: 10px;
   --velo-fs-12: 12px;
   --velo-fs-14: 14px;
+  --velo-fs-15: 15px;
   --velo-fs-16: 16px;
+  --velo-fs-17: 17px;
   --velo-fs-18: 18px;
   --velo-fs-20: 20px;
   --velo-fs-22: 22px;
@@ -716,6 +724,9 @@
   --velo-fs-28: 28px;
   --velo-fs-32: 32px;
   --velo-fs-48: 48px;
+  /* The Zoom and Check-in labels of the two dashboards (FE-376): a skin picks its own
+     step (the golden design 20, Goodo 15). */
+  --velo-fs-dashboard-action: var(--velo-fs-14);
 
   /* Diary entry scale (owner 2026-11-01): everything BETWEEN the date
      separators in the diary (DiaryTimeline rows, DiaryList items, the
@@ -766,12 +777,12 @@
    *                    <-> velo.telegram.header / background / keyboard
    *                    (read by NAME via getComputedStyle -- renaming them
    *                    is a breaking platform change, not a retheme)
-   *   typography       --velo-fs-8..48 <-> velo.font.size.*; family via
+   *   typography       --velo-fs-8..48 <-> velo.fs.*; family via
    *                    --font-body (bare, frozen) -- a skin swaps the family
    *                    through its self-hosted fonts (FE-131) + this token
    *                    SIZE ALIASES (2026-11-01): the bare --text-* size
    *                    names are aliases of --velo-fs-*, so a skin
-   *                    overriding velo.font.size.* rethemes them too (step
+   *                    overriding velo.fs.* rethemes them too (step
    *                    4b removes the bare names).
    *                    weights --velo-fw-medium/bold/heading <-> velo.fw.*
    *                    (FE-278): the emphasis steps (core 600/700) and the one
@@ -783,6 +794,11 @@
    *                    the core keeps today's look (400 / 1.3), a skin sets its own.
    *                    the grid gaps --velo-gap-10/15/25 <-> velo.gap.* (FE-299; the
    *                    10 is new in contract 2.5): item, title-to-content, block.
+   *                    Contract 2.8 (FE-376): the weight of the body and caption roles
+   *                    --velo-fw-body <-> velo.fw.body, the line height of buttons and
+   *                    badges --velo-lh-control <-> velo.lh.control, the steps
+   *                    --velo-fs-15/17 and the dashboards' action label
+   *                    --velo-fs-dashboard-action <-> velo.fs.dashboard.action.
    *   radius           --velo-radius-* <-> velo.radius.*
    *   depth            --velo-shadow-glow(-sm)/glass/toast/switch/field-*,
    *                    --velo-write-shadow-*, --velo-effect-focus-glass

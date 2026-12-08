@@ -15,7 +15,7 @@
 
 ### Роли текста
 
-Размер, вес и межстрочный интервал текста берутся классом роли `.velo-type-<роль>` из `src/styles/global.css` (десять ролей макета «Типографика Goodo»: title, heading, card-title, button-submit, button, action-small, badge, label, body, caption), а не пишутся руками. Таблица «роль → токены» и округление кеглей 17→18, 15→14 — в комментарии над классами; тест `src/styles/type-roles.test.ts` держит её. Скин меняет вид ролей тремя токенами: `--velo-fw-heading`, `--velo-fw-label`, `--velo-lh-tight`.
+Размер, вес и межстрочный интервал текста берутся классом роли `.velo-type-<роль>` из `src/styles/global.css` (десять ролей макета «Типографика Goodo»: title, heading, card-title, button-submit, button, action-small, badge, label, body, caption), а не пишутся руками. Таблица «роль → токены» — в комментарии над классами (значения DSGN-48: card-title 17, button 15); тест `src/styles/type-roles.test.ts` держит её. Скин меняет вид ролей четырьмя токенами: `--velo-fw-heading`, `--velo-fw-label`, `--velo-fw-body`, `--velo-lh-tight`. Кнопки и бейджи кита берут межстрочный интервал из `--velo-lh-control` (в ядре не задан), подписи кнопок Zoom и Check-in на двух главных — размер из `--velo-fs-dashboard-action` (ядро 14, gold 20, Goodo 15).
 
 ### Сетка Goodo
 

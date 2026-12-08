@@ -963,11 +963,12 @@ onMounted(() => {
   text-align: center;
 }
 
-/* Card action buttons: the Button role of the design (14, bold step; it was 20);
-   secondary action is a light glass fill (blue-200 @ .15) — far more transparent
-   than the default secondary. The Zoom fill stays as it is (FE-300). */
+/* Card action buttons: their label size is the skin's (FE-376: core 14, the golden
+   design 20, Goodo 15, its Button role); secondary action is a light glass fill
+   (blue-200 @ .15) — far more transparent than the default secondary. The Zoom fill
+   stays as it is (FE-300). */
 .master-dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-14);
+  font-size: var(--velo-fs-dashboard-action);
   /* The design's dashboard button is 53 high (the kit's md is 50). */
   min-height: var(--velo-size-53);
 }

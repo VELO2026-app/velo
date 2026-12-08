@@ -815,10 +815,11 @@ onUnmounted(pause)
   text-align: center;
 }
 
-/* Zoom / Check-in buttons: the Button role of the design (14, bold step; the label was 20)
-   without changing the base VButton size variants. The Zoom fill stays (FE-300). */
+/* Zoom / Check-in buttons: their label size is the skin's (FE-376: core 14, the golden
+   design 20, Goodo 15, its Button role), without changing the base VButton size variants.
+   The Zoom fill stays (FE-300). */
 .dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-14);
+  font-size: var(--velo-fs-dashboard-action);
   /* The design's dashboard button is 53 high (the kit's md is 50). */
   min-height: var(--velo-size-53);
 }
