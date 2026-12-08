@@ -156,7 +156,7 @@ export function deletePayout(): Promise<void> {
  * Create a withdrawal request. Returns 201 on success.
  *
  * @param amount_cents - Freezes amount_cents from available balance until
- *   admin decision. Minimum amount: 5000 cents (EUR 50.00).
+ *   admin decision. The minimum is the profile's min_withdrawal_cents.
  *
  * @throws ApiResponseError -- 400 when payout details are not configured
  *   first.
