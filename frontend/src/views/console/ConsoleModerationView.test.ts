@@ -27,9 +27,15 @@ import type { AdminMethodChangeItem, ReportResponse } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
-vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
-  return { ...actual, primeMethodTaxonomyCatalog: vi.fn().mockResolvedValue(undefined) }
+// The catalog the method requests are read against (FE-374). "Therapy" is not
+// in it, so it stays a method of the master's own.
+vi.mock('@/api/taxonomy', async () => {
+  const { catalogOf } = await import('@/utils/taxonomy.test.fixture')
+  const catalog = catalogOf(
+    ['meditation', 'Медитация', [['sound', 'Звуковая медитация']]],
+    ['breathwork', 'Дыхательные практики'],
+  )
+  return { getActiveTaxonomy: vi.fn(async () => catalog) }
 })
 
 const env = vi.hoisted(() => ({ single: false }))
@@ -373,8 +379,8 @@ describe('ConsoleModerationView: method changes', () => {
   })
 
   it('shows the stored methods in the live locale, a custom one verbatim', async () => {
-    // The stored strings are the ru storage canon (FE-275); the catalog is cold
-    // (primeMethodTaxonomyCatalog is stubbed), so "Therapy" is not matched.
+    // The stored strings are the ru storage canon (FE-275); "Therapy" is not a
+    // catalog row, so it is not matched.
     server.requests = [
       request({
         current_methods: ['Медитация — Звуковая медитация'],

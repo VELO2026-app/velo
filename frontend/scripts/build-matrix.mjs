@@ -98,11 +98,12 @@ export const MODULE_CHUNKS = {
   ai: [/AiSummary/, /AiConnections/],
 }
 
-/** A string only the finance demo carries (src/components/console/finance/
- *  financeReportsDemo.ts, FE-353): invented money must never be in a build
- *  the matrix makes. A content probe, not a chunk name -- a static import
- *  would fold the demo into another chunk. */
-export const DEMO_MARKER = 'console.finance.demo.directions.'
+/** Strings only the finance demos carry (src/components/console/finance/
+ *  financeReportsDemo.ts, financeAccrualsDemo.ts, financeInvoicesDemo.ts,
+ *  FE-353), one per module: invented money must never be in a build the matrix
+ *  makes. A content probe, not a chunk name -- a static import would fold a
+ *  demo into another chunk. */
+export const FINANCE_DEMO_MARKERS = ['demo-finance:', 'demo-master-', 'demo-company-']
 
 /** The same probe for the invented bookings of the practice outcomes demo
  *  (src/components/console/content/practiceOutcomesDemo.ts, FE-358). */
@@ -628,7 +629,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
     demo: [
-      DEMO_MARKER,
+      ...FINANCE_DEMO_MARKERS,
       OUTCOMES_DEMO_MARKER,
       DASHBOARD_DEMO_MARKER,
       COMPANIES_DEMO_MARKER,

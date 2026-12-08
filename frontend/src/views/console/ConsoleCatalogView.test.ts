@@ -179,7 +179,6 @@ beforeEach(() => {
   vi.mocked(taxonomyApi.getFullTaxonomy)
     .mockReset()
     .mockImplementation(async () => ({ directions: catalog }))
-  vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue({ directions: [] })
   vi.mocked(taxonomyApi.createTaxonomyDirection).mockReset()
   vi.mocked(taxonomyApi.createTaxonomyStyle).mockReset()
   vi.mocked(taxonomyApi.updateTaxonomyDirection).mockReset()
@@ -363,7 +362,7 @@ describe('ConsoleCatalogView', () => {
   })
 
   describe('a direction', () => {
-    it('is added last with a valid machine slug, selected, and the app taxonomy is refreshed', async () => {
+    it('is added last with a valid machine slug, and selected', async () => {
       const created = direction({ id: 'dir_new', label: 'Звук', source: 'custom' })
       vi.mocked(taxonomyApi.createTaxonomyDirection).mockImplementation(async () => {
         catalog = [...catalog, created]
@@ -382,8 +381,6 @@ describe('ConsoleCatalogView', () => {
       // The list is the refetched catalog; the new direction is the open one.
       expect(directionItems()).toHaveLength(4)
       expect(selectedDirection()).toBe('Звук')
-      // The practice forms and method pickers read the active catalog: reloaded.
-      await vi.waitFor(() => expect(taxonomyApi.getActiveTaxonomy).toHaveBeenCalled())
       expect(toastSuccess).toHaveBeenCalledWith('Направление добавлено')
       expect(host?.querySelector('[data-testid="direction-add-row"]')).toBeNull()
     })

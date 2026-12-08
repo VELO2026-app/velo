@@ -64,12 +64,10 @@
 // (velo-idiom §11) cannot bite. If a price field is ever added to this form,
 // this paragraph stops being true.
 //
-// THE TAXONOMY CATALOG IS SEAMED AT ensureTaxonomyCatalog(), not at the network.
-// It rides a module-level cache that lives for the whole test FILE
-// (utils/methodTaxonomy.ts:109,169-178) -- letting the real one run would make
-// test N's options depend on whether test N-1 warmed it, which is exactly the
-// order dependence the banner would then have to declare. Mocked to null, every
-// test gets the hardcoded DIRECTION_OPTIONS fallback (practiceOptions.ts:268-271).
+// THE TAXONOMY CATALOG IS SEAMED AT useTaxonomyCatalog(), like the master's
+// queries: it is a dependency here. serveCatalog() sets what the screen reads
+// and applies the rows to utils/methodTaxonomy, as the real query does (that
+// wiring has its own test, composables/queries/taxonomy.test.ts).
 //
 // NO ORDER DEPENDENCE. Declaration order is execution order, but nothing here
 // relies on it.
@@ -77,13 +75,16 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createApp, nextTick, reactive, type App } from 'vue'
+import { computed, createApp, nextTick, reactive, type App } from 'vue'
 import EditPracticeView from '@/views/master/EditPracticeView.vue'
 import * as practicesApi from '@/api/practices'
 import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
 import { ApiResponseError } from '@/api/client'
+import type { TaxonomyListResponse } from '@/api/taxonomy'
 import type { MasterProfileResponse, PracticeResponse, UpdatePracticeRequest } from '@/api/types'
+import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
+import { catalogOf, TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 
 vi.mock('@/api/practices')
 // P5 port (PROMPT №606): the audience's specific-groups kind
@@ -96,14 +97,27 @@ vi.mock('@/api/groups')
 // FE-24 (GT P5): the schools fetch for the fourth option -- same reason.
 vi.mock('@/api/schools')
 
-// Seamed at the helper, not at @/api/taxonomy: the real one caches for the whole
-// file (see the banner). Resolving null = catalog cold -> hardcoded fallback.
-vi.mock('@/utils/methodTaxonomy', async () => {
-  const actual =
-    await vi.importActual<typeof import('@/utils/methodTaxonomy')>('@/utils/methodTaxonomy')
-  return { ...actual, ensureTaxonomyCatalog: vi.fn() }
-})
-import { ensureTaxonomyCatalog } from '@/utils/methodTaxonomy'
+// The catalog the screen reads (see the banner); serveCatalog() fills it.
+const catalogState = reactive<{
+  catalog: TaxonomyListResponse | null
+  loading: boolean
+  failed: boolean
+}>({ catalog: null, loading: false, failed: false })
+const reloadCatalog = vi.fn()
+vi.mock('@/composables/queries/taxonomy', () => ({
+  // Real computeds: the template unwraps refs, not look-alikes.
+  useTaxonomyCatalog: () => ({
+    catalog: computed(() => catalogState.catalog),
+    loading: computed(() => catalogState.loading),
+    failed: computed(() => catalogState.failed),
+    reload: () => reloadCatalog(),
+  }),
+}))
+
+function serveCatalog(catalog: TaxonomyListResponse): void {
+  applyTaxonomyCatalog(catalog)
+  Object.assign(catalogState, { catalog, loading: false, failed: false })
+}
 
 const push = vi.fn()
 const back = vi.fn()
@@ -223,8 +237,7 @@ function mountCached(p: PracticeResponse): HTMLElement {
 
 // onMounted's network branch awaits getPractice() then re-renders; the deepest
 // chain in the file is cancel(): await cancelPractice -> await myPracticesChanged
-// -> push -> re-render, and the fire-and-forget ensureTaxonomyCatalog().then()
-// lands somewhere alongside it. Four awaits plus the paint; six leaves margin.
+// -> push -> re-render. Three awaits plus the paint; six leaves margin.
 // (velo-idiom §3: count YOUR chain, do not copy a number. This one is counted.)
 async function flush(): Promise<void> {
   for (let i = 0; i < 6; i++) await nextTick()
@@ -232,6 +245,13 @@ async function flush(): Promise<void> {
 
 function text(): string {
   return host?.textContent ?? ''
+}
+
+/** The field errors on show: a closed row keeps its last text for the animation. */
+function openErrors(): string[] {
+  return Array.from(host?.querySelectorAll('.v-field-error--open') ?? []).map(
+    (el) => el.textContent?.trim() ?? '',
+  )
 }
 
 function button(label: string): HTMLButtonElement | undefined {
@@ -263,6 +283,11 @@ function selectByLabel(label: string): HTMLSelectElement | undefined {
     (w) => w.querySelector('.v-select__label')?.textContent?.trim() === label,
   )
   return wrapper?.querySelector<HTMLSelectElement>('select.v-select__field') ?? undefined
+}
+
+/** The option labels a labelled select offers, in order. */
+function offered(label: string): (string | undefined)[] {
+  return Array.from(selectByLabel(label)?.options ?? []).map((o) => o.textContent?.trim())
 }
 
 function choose(el: HTMLSelectElement | undefined, value: string): void {
@@ -347,7 +372,8 @@ beforeEach(() => {
   masterState.profileFailed = false
   reloadProfile.mockReset()
   routeParams.id = 'p1'
-  vi.mocked(ensureTaxonomyCatalog).mockReset().mockResolvedValue(null)
+  serveCatalog(TEST_CATALOG)
+  reloadCatalog.mockReset()
   vi.mocked(practicesApi.getPractice).mockReset().mockResolvedValue(practice())
   vi.mocked(practicesApi.updatePractice).mockReset().mockResolvedValue(practice())
   // Owner Q15 (PROMPT №613): default to "nobody stranded" so every
@@ -583,7 +609,7 @@ describe('EditPracticeView', () => {
   })
 
   describe('Направление/Вид: confirmed-methods parity with CreatePracticeView (A4 V3, PROMPT №571)', () => {
-    it('offers NOTHING (not the whole catalogue) while the master profile has not loaded yet', async () => {
+    it('offers nothing but the saved direction (not the whole catalogue) while the master profile has not loaded yet', async () => {
       // Mirrors CreatePracticeView's identical test (PROMPT №556, OWNER-2).
       // Before this fix, EditPracticeView's directionOptions was
       // catalogDirectionOptions(catalog.value) unconditionally -- it never
@@ -594,12 +620,7 @@ describe('EditPracticeView', () => {
       mountCached(practice())
       await flush()
 
-      const opts = Array.from(selectByLabel('Направление')?.options ?? []).map((o) =>
-        o.textContent?.trim(),
-      )
-      expect(opts).not.toContain('Йога')
-      expect(opts).not.toContain('Медитация')
-      expect(opts).toHaveLength(0)
+      expect(offered('Направление')).toEqual(['Йога'])
     })
 
     it('a failed profile read is an error with «Повторить» in place of the direction picker, not an empty one; Retry asks the profile again (FE-256)', async () => {
@@ -710,22 +731,255 @@ describe('EditPracticeView', () => {
           master_id: 'm2',
           master_name: 'Пётр Романов',
           master_methods: ['Медитация', 'Медитация — Медитация молчания'],
+          direction: 'meditation',
+          style: 'silence',
         }),
       )
       mount()
       await flush()
 
-      const opts = Array.from(selectByLabel('Направление')?.options ?? []).map((o) =>
-        o.textContent?.trim(),
-      )
-      expect(opts).toContain('Медитация')
       // The editor's own confirmed direction is NOT offered: the backend
       // would refuse it on save (it is not the owner's).
-      expect(opts).not.toContain('Йога')
-      // The saved direction (the practice fixture's 'yoga') is not the
-      // owner's either, so the dependent style select offers nothing and
-      // stays hidden -- the same posture a narrowed own profile produces.
+      expect(offered('Направление')).toEqual(['Медитация'])
+      expect(offered('Вид практики')).toEqual(['Медитация молчания'])
+    })
+  })
+
+  describe('the stored pair and the catalog (FE-374)', () => {
+    const MASTER = { methods: ['Йога', 'Йога — Хатха-йога', 'Медитация'] } as MasterProfileResponse
+    const RETIRED_DIRECTION =
+      'Это направление отключено в справочнике. Можно оставить его или выбрать другое.'
+    const RETIRED_STYLE = 'Этот вид отключён в справочнике. Можно оставить его или выбрать другой.'
+
+    async function saveTitle(): Promise<UpdatePracticeRequest> {
+      await editTitle()
+      button('Сохранить')?.click()
+      await flush()
+      return sentBody()
+    }
+
+    beforeEach(() => {
+      masterState.profile = MASTER
+    })
+
+    it('a switched-off direction stays selected, says so, and an unrelated save does not send it', async () => {
+      serveCatalog(catalogOf(['meditation', 'Медитация']))
+      mountCached(practice())
+      await flush()
+
+      expect(selectByLabel('Направление')?.value).toBe('yoga')
+      expect(offered('Направление')).toEqual(['Медитация', 'Йога (отключено)'])
+      expect(text()).toContain(RETIRED_DIRECTION)
+      // The direction's note speaks for its style too.
+      expect(selectByLabel('Вид практики')?.value).toBe('hatha')
+      expect(text()).not.toContain(RETIRED_STYLE)
+
+      const body = await saveTitle()
+      expect(body).not.toHaveProperty('direction')
+      expect(body).not.toHaveProperty('style')
+    })
+
+    it('leaving a switched-off direction sends the new one with an empty style', async () => {
+      serveCatalog(catalogOf(['meditation', 'Медитация']))
+      mountCached(practice())
+      await flush()
+
+      choose(selectByLabel('Направление'), 'meditation')
+      await flush()
+
+      expect(text()).not.toContain(RETIRED_DIRECTION)
+      // The stored style belongs to the stored direction alone.
       expect(selectByLabel('Вид практики')).toBeUndefined()
+      const body = await saveTitle()
+      expect(body.direction).toBe('meditation')
+      expect(body.style).toBeNull()
+    })
+
+    it('going back to the stored direction restores its stored style, and nothing is sent', async () => {
+      serveCatalog(catalogOf(['meditation', 'Медитация']))
+      mountCached(practice())
+      await flush()
+
+      choose(selectByLabel('Направление'), 'meditation')
+      await flush()
+      choose(selectByLabel('Направление'), 'yoga')
+      await flush()
+
+      expect(selectByLabel('Вид практики')?.value).toBe('hatha')
+      const body = await saveTitle()
+      expect(body).not.toHaveProperty('direction')
+      expect(body).not.toHaveProperty('style')
+    })
+
+    it('a stored pair the master no longer holds stays on offer, and is not called switched off', async () => {
+      masterState.profile = { methods: ['Медитация'] } as MasterProfileResponse
+      mountCached(practice())
+      await flush()
+
+      expect(offered('Направление')).toEqual(['Медитация', 'Йога'])
+      expect(offered('Вид практики')).toEqual(['Хатха-йога'])
+      expect(text()).not.toContain(RETIRED_DIRECTION)
+      expect(text()).not.toContain(RETIRED_STYLE)
+      expect(await saveTitle()).not.toHaveProperty('style')
+    })
+
+    it('a newly picked style switched off while the form is open gives way to the stored one', async () => {
+      masterState.profile = {
+        methods: ['Йога — Хатха-йога', 'Йога — Кундалини-йога'],
+      } as MasterProfileResponse
+      mountCached(practice())
+      await flush()
+      choose(selectByLabel('Вид практики'), 'kundalini')
+      await flush()
+
+      serveCatalog(catalogOf(['yoga', 'Йога', [['hatha', 'Хатха-йога']]]))
+      await flush()
+
+      expect(selectByLabel('Вид практики')?.value).toBe('hatha')
+      expect(await saveTitle()).not.toHaveProperty('style')
+    })
+
+    it('a switched-off style stays selected, says so, and an unrelated save does not send it', async () => {
+      serveCatalog(catalogOf(['yoga', 'Йога', [['kundalini', 'Кундалини-йога']]]))
+      mountCached(practice())
+      await flush()
+
+      expect(selectByLabel('Вид практики')?.value).toBe('hatha')
+      expect(offered('Вид практики')).toEqual(['Хатха-йога (отключено)'])
+      expect(text()).toContain(RETIRED_STYLE)
+      expect(text()).not.toContain(RETIRED_DIRECTION)
+
+      const body = await saveTitle()
+      expect(body).not.toHaveProperty('direction')
+      expect(body).not.toHaveProperty('style')
+    })
+
+    it('a removed custom direction is named in words, never by its raw value', async () => {
+      serveCatalog(catalogOf(['meditation', 'Медитация']))
+      mountCached(practice({ direction: 'custom-7f3a', style: 'custom-9b1c' }))
+      await flush()
+
+      expect(offered('Направление')).toContain('Другое направление (отключено)')
+      expect(offered('Вид практики')).toEqual(['Другой вид (отключено)'])
+      expect(text()).not.toContain('custom-')
+    })
+
+    it('an empty catalog keeps the stored pair and says the catalog is empty', async () => {
+      serveCatalog(catalogOf())
+      mountCached(practice())
+      await flush()
+
+      expect(offered('Направление')).toEqual(['Йога (отключено)'])
+      expect(text()).toContain('В справочнике пока нет направлений.')
+      expect(text()).not.toContain(RETIRED_DIRECTION)
+      expect(await saveTitle()).not.toHaveProperty('direction')
+    })
+
+    it('a practice without a direction saves without one', async () => {
+      mountCached(practice({ direction: null, style: null }))
+      await flush()
+
+      expect(selectByLabel('Направление')?.value).toBe('')
+      const body = await saveTitle()
+      expect(body.title).toBe('Новое имя')
+      expect(body).not.toHaveProperty('direction')
+      expect(body).not.toHaveProperty('style')
+    })
+
+    it('while the catalog loads the picker is locked on the stored direction, and calls nothing switched off', async () => {
+      Object.assign(catalogState, { catalog: null, loading: true })
+      mountCached(practice())
+      await flush()
+
+      expect(selectByLabel('Направление')?.disabled).toBe(true)
+      expect(selectByLabel('Направление')?.value).toBe('yoga')
+      expect(offered('Направление')).toEqual(['Йога'])
+      expect(text()).not.toContain('отключено')
+
+      serveCatalog(TEST_CATALOG)
+      await flush()
+      expect(selectByLabel('Направление')?.disabled).toBe(false)
+      expect(selectByLabel('Вид практики')?.value).toBe('hatha')
+    })
+
+    it('a failed catalog is an error with «Повторить»; the other fields still save, and Retry asks again', async () => {
+      Object.assign(catalogState, { catalog: null, failed: true })
+      mountCached(practice())
+      await flush()
+
+      expect(selectByLabel('Направление')).toBeUndefined()
+      expect(selectByLabel('Вид практики')).toBeUndefined()
+      expect(text()).toContain('Ошибка загрузки')
+      const body = await saveTitle()
+      expect(body.title).toBe('Новое имя')
+      expect(body).not.toHaveProperty('direction')
+
+      reloadCatalog.mockImplementation(() => serveCatalog(TEST_CATALOG))
+      button('Повторить')?.click()
+      await flush()
+
+      expect(reloadCatalog).toHaveBeenCalledTimes(1)
+      expect(reloadProfile).not.toHaveBeenCalled()
+      expect(selectByLabel('Направление')?.value).toBe('yoga')
+    })
+
+    it.each([
+      [
+        'direction',
+        "direction 'meditation' is not an active direction of the catalog (GET /api/v1/taxonomy lists them) [request_id: r1]",
+        'Это направление больше недоступно. Выберите другое.',
+      ],
+      [
+        'style',
+        "style for direction 'meditation' must be one of ['presence'], got 'silence' [request_id: r1]",
+        'Этот вид больше недоступен для выбранного направления.',
+      ],
+    ])(
+      "the backend's %s refusal reads at its field, not as a toast, and the catalog is asked again",
+      async (_field, detail, shown) => {
+        vi.mocked(practicesApi.updatePractice).mockRejectedValue(
+          new ApiResponseError(400, detail, 'bad_request'),
+        )
+        mountCached(practice())
+        await flush()
+        choose(selectByLabel('Направление'), 'meditation')
+        await flush()
+
+        button('Сохранить')?.click()
+        await flush()
+
+        expect(openErrors()).toContain(shown)
+        expect(text()).not.toContain('active direction')
+        expect(toastError).not.toHaveBeenCalled()
+        expect(toastSuccess).not.toHaveBeenCalled()
+        expect(reloadCatalog).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('a refusal after the audience warning closes the warning, so the field can be read', async () => {
+      vi.mocked(practicesApi.previewAudienceChange).mockResolvedValue({ stranded_count: 2 })
+      vi.mocked(practicesApi.updatePractice).mockRejectedValue(
+        new ApiResponseError(
+          400,
+          "direction 'meditation' is not an active direction of the catalog",
+          'bad_request',
+        ),
+      )
+      mountCached(practice({ audience_kind: 'public' }))
+      await flush()
+      button('Все ученики')?.click()
+      choose(selectByLabel('Направление'), 'meditation')
+      await flush()
+      button('Сохранить')?.click()
+      await flush()
+
+      confirmDialogConfirm('Сохранить всё равно')?.click()
+      await flush()
+
+      expect(openErrors()).toContain('Это направление больше недоступно. Выберите другое.')
+      const overlay = confirmDialogConfirm('Сохранить всё равно')?.closest('.v-modal__overlay')
+      // A closed VModal stays parked with its leave classes under happy-dom.
+      expect(overlay == null || overlay.className.includes('leave')).toBe(true)
     })
   })
 

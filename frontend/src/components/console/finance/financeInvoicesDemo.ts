@@ -50,7 +50,8 @@ const PEOPLE = [
   'Kateryna Moroz',
 ]
 
-const DIRECTIONS = ['consultation', 'group', 'webinar', 'training'] as const
+// Invented practice titles (i18n:console.finance.demo.practices).
+const PRACTICES = ['morning', 'evening', 'review', 'workshop'] as const
 
 // "month:half:company" -> when it was marked issued, or null once unmarked.
 const marks = new Map<string, string | null>()
@@ -169,12 +170,12 @@ function lines(
   const days = reached - first + 1
   const shift = DEMO_COMPANIES.indexOf(company)
   return Array.from({ length: count }, (_, i) => {
-    const direction = DIRECTIONS[(i * 3 + shift) % DIRECTIONS.length] ?? 'consultation'
+    const practice = PRACTICES[(i * 3 + shift) % PRACTICES.length] ?? 'morning'
     const day = reached - Math.floor((i * days) / count)
     return {
       booking_id: `${company.id}-${month}-${half}-${i}`,
-      practice_id: `demo-practice-${direction}`,
-      practice_title: t(`console.finance.demo.directions.${direction}`),
+      practice_id: `demo-practice-${practice}`,
+      practice_title: t(`console.finance.demo.practices.${practice}`),
       scheduled_at: monthStart(month)
         .set({ day, hour: 15 - (i % 8) })
         .toISO() as string,

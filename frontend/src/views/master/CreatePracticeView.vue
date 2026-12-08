@@ -163,35 +163,25 @@
             :error="errors.title"
           />
 
-          <!-- Direction = discipline (meditation/yoga/…). The field label is
-             the in-field placeholder.
-             Options catalog-first (T2 stage 2) -- see directionOptions. -->
-          <!-- The confirmed methods could not be read (the master's own profile, or
-               the target master's): an empty picker would read as "no direction
-               allowed" (FE-256). -->
-          <template v-if="methodsFailed">
-            <LoadErrorState @retry="retryMethods" />
-            <!-- Submit stays refused without a direction; say so where the picker was. -->
-            <VFieldError id="err-direction" :message="errors.direction" />
-          </template>
-          <VSelect
-            v-else
-            v-model="form.direction"
-            :placeholder="t('masterScreens.createPractice.fields.direction')"
-            :options="directionOptions"
-            :error="errors.direction"
-            @update:modelValue="onDirectionChange"
+          <!-- Direction = discipline, style = its practice style, both from the
+             server catalog, filtered to the confirmed methods. -->
+          <PracticeTaxonomyFields
+            v-model:direction="form.direction"
+            v-model:style="form.style"
+            :direction-name="t('masterScreens.createPractice.fields.direction')"
+            :style-name="t('masterScreens.createPractice.stylePlaceholder')"
+            :direction-options="directionOptions"
+            :style-options="styleOptions"
+            :direction-error="errors.direction || refusals.direction"
+            :style-error="refusals.style"
+            :direction-hint="directionHint"
+            :style-hint="styleHint"
+            :loading="catalogLoading"
+            :failed="pickersFailed"
+            @direction-picked="onDirectionChange"
+            @style-picked="onStyleChange"
+            @retry="retryPickers"
           />
-
-          <!-- Practice style = style. Shown only when the direction has styles
-             (Q4=A: no explicit "no style" option, unselected = null, optional). -->
-          <div v-if="styleOptions.length > 0">
-            <VSelect
-              v-model="form.style"
-              :placeholder="t('masterScreens.createPractice.stylePlaceholder')"
-              :options="styleOptions"
-            />
-          </div>
 
           <!-- Difficulty = difficulty (local masculine-gender labels, Q1=B). -->
           <VSelect
@@ -511,6 +501,7 @@ import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import UseTemplateBlock from '@/components/shared/UseTemplateBlock.vue'
 import Banner from '@/components/shared/Banner.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
 import { DURATION_OPTIONS } from '@/utils/practiceOptions'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { useFormDraft } from '@/composables/useFormDraft'
@@ -741,39 +732,50 @@ watch(selectedMasterId, (id) => {
   else delegatedMethodsLoadId.value += 1 // drop any in-flight reply
 })
 
-// FE-256: whose methods the pickers wait for -- the caller's own profile, or the
-// targeted master's -- and the read that retries that exact source.
-const methodsFailed = computed(
-  () => profileFailed.value || (targetsForeignMaster.value && delegatedMethodsFailed.value),
-)
-function retryMethods(): void {
-  if (profileFailed.value) void reloadProfile()
-  if (!targetsForeignMaster.value || !delegatedMethodsFailed.value) return
-  if (selectedMasterId.value) void loadDelegatedMethods(selectedMasterId.value)
-  else if (delegatedMaster.value) void lookupDelegatedMaster(delegatedMaster.value.id)
-}
-
 // T21-6 (PROMPT №546) / FE-92: the pickers offer the confirmed methods of
 // WHOEVER the practice is for -- the caller's own profile methods, or, while
 // a foreign master is targeted, HIS (delegatedMethods; null until loaded ->
 // no options). Offering the caller's set for another master is the
 // submit-time 400 (direction_not_confirmed / style_not_confirmed) the
 // filter exists to prevent, and hiding a direction the master himself holds
-// would block a create the backend would accept.
-const { confirmedMethods, directionOptions, styleOptions, onDirectionChange } =
-  usePracticeTaxonomyOptions(form, () =>
-    targetsForeignMaster.value ? delegatedMethods.value : masterProfile.value?.methods,
-  )
+// would block a create the backend would accept. A pick the set no longer
+// allows (the target changed, a draft was restored) is cleared by the
+// composable. The catalog it reads carries the CALLER's private rows only, so
+// another master's own direction is not offered.
+const {
+  confirmedMethods,
+  directionOptions,
+  styleOptions,
+  directionHint,
+  styleHint,
+  refusals,
+  catalogLoading,
+  catalogFailed,
+  reloadCatalog,
+  onDirectionChange,
+  onStyleChange,
+  clearRefusals,
+  takeRefusal,
+} = usePracticeTaxonomyOptions(form, () =>
+  targetsForeignMaster.value ? delegatedMethods.value : masterProfile.value?.methods,
+)
 
-// A change of whose methods the pickers offer must not silently keep a pick
-// the new set refuses -- the backend would reject exactly that on submit.
-// Same rule as applyTemplate's template copy (PROMPT №556): a still-confirmed
-// pick survives, anything else is cleared so the caller re-picks from the
-// live, filtered list. Also fires on the caller's own profile load, where
-// the form is still empty and this is a no-op.
-watch(confirmedMethods, (confirmed) => {
-  if (confirmed) Object.assign(form, keepConfirmedPick(confirmed, form.direction, form.style))
-})
+// FE-256: what the pickers wait for -- the catalog, and whose methods (the
+// caller's own profile, or the targeted master's) -- and the read that retries
+// exactly what failed.
+const pickersFailed = computed(
+  () =>
+    catalogFailed.value ||
+    profileFailed.value ||
+    (targetsForeignMaster.value && delegatedMethodsFailed.value),
+)
+function retryPickers(): void {
+  if (catalogFailed.value) void reloadCatalog()
+  if (profileFailed.value) void reloadProfile()
+  if (!targetsForeignMaster.value || !delegatedMethodsFailed.value) return
+  if (selectedMasterId.value) void loadDelegatedMethods(selectedMasterId.value)
+  else if (delegatedMaster.value) void lookupDelegatedMaster(delegatedMaster.value.id)
+}
 
 // T24-24 (PROMPT №639): the students audience reads
 // t('masterScreens.createPractice.audience.allMyStudents') on THIS screen
@@ -989,6 +991,7 @@ async function submit(): Promise<void> {
     return
   }
   submitting.value = true
+  clearRefusals()
 
   try {
     // FE-92: for another master the school is ALWAYS sent (the practice
@@ -1003,7 +1006,11 @@ async function submit(): Promise<void> {
           : payload,
       )
     } catch (e) {
-      toast.error(practiceSaveErrorText(e, t('masterScreens.createPractice.toast.createFailed')))
+      // A catalog refusal reads next to its field, not as a toast.
+      if (takeRefusal(e)) await revealFirstFieldError()
+      else {
+        toast.error(practiceSaveErrorText(e, t('masterScreens.createPractice.toast.createFailed')))
+      }
       return
     }
 

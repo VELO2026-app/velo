@@ -77,7 +77,6 @@ import { t } from '@/locales'
 import { computed } from 'vue'
 import { IconCalendar, IconClock, IconGroup, IconRepeat } from '@/components/icons'
 import { DIRECTION_ICON, DIRECTION_ICON_FALLBACK } from '@/utils/displayHelpers'
-import type { PracticeDirection } from '@/api/types'
 
 // tz-i18n 2.2b: difficulty label via shared.heroCard.*.
 
@@ -99,8 +98,8 @@ const props = withDefaults(
     /** Optional recurrence label (e.g. a weekday list, i18n:display.recurrenceDaily,
      *  i18n:practice.regular). Omit to hide. */
     recurrence?: string | null
-    /** Content direction (taxonomy) -- taxonomy values (PracticeDirection)
-     *  pick the dedicated hero glyph; unknown/absent falls back to default. */
+    /** Content direction (catalog value) -- one with its own artwork picks
+     *  the dedicated hero glyph; anything else falls back to default. */
     direction?: string | null | undefined
     /** Filled-dot count for difficulty (0 hides the block). */
     difficultyDots?: number
@@ -124,9 +123,7 @@ const props = withDefaults(
 // booked & booking-detail screens that don't pass it, or a freshly added
 // backend direction without its own icon) renders the fallback glyph.
 const iconComponent = computed(
-  () =>
-    (props.direction && DIRECTION_ICON[props.direction as PracticeDirection]) ||
-    DIRECTION_ICON_FALLBACK,
+  () => (props.direction && DIRECTION_ICON[props.direction]) || DIRECTION_ICON_FALLBACK,
 )
 </script>
 

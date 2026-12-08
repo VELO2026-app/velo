@@ -93,7 +93,7 @@ import { useAdminMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
-import { parseMethods } from '@/utils/methodTaxonomy'
+import { ensureTaxonomyKnown, newDirectionCandidates } from '@/utils/methodTaxonomy'
 
 const props = defineProps<{
   /** The pending master. */
@@ -184,15 +184,22 @@ const promoteMessage = computed((): string => {
   })
 })
 
-function onVerify(): void {
+async function onVerify(): Promise<void> {
   if (busy.value) return
-  const parsed = parseMethods(props.master.methods ?? [])
-  if (parsed.customEnabled && parsed.custom.length) {
-    promoteLabels.value = parsed.custom
+  verifying.value = true
+  const known = await ensureTaxonomyKnown()
+  verifying.value = false
+  if (!known) {
+    toast.error(t('adminScreens.adminCommon.catalogUnavailable'))
+    return
+  }
+  const labels = newDirectionCandidates(props.master.methods ?? [])
+  if (labels.length) {
+    promoteLabels.value = labels
     showPromote.value = true
     return
   }
-  void doVerify()
+  await doVerify()
 }
 
 async function doVerify(promote?: string[], masterOnly?: string[]): Promise<void> {

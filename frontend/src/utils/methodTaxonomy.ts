@@ -1,13 +1,18 @@
 // =============================================================================
-// VELO Frontend -- Method taxonomy seed/parse helper (batch L, FOUNDATION-2)
+// VELO Frontend -- Method taxonomy parse helper (batch L, FOUNDATION-2)
 // =============================================================================
 //
 // Converts between the STORED flat `methods: string[]` (the "Direction —
 // Style" vocabulary the master apply-wizard emits) and the two-level picker's
 // selection state (MethodTaxonomyPicker / MasterApplyView). Single source for
-// both the flatten (selection -> string[]) and the seed/parse (string[] ->
+// both the flatten (selection -> string[]) and the parse (string[] ->
 // selection) sides, so the create wizard, the edit-profile picker and the
 // pending-request display all round-trip through the SAME logic.
+//
+// FE-374: the server catalog (`GET /api/v1/taxonomy`) is the only list of
+// directions and styles. A stored string is recognized by the catalog alone;
+// until a catalog has been applied nothing is recognized and every string
+// stays what it is. composables/queries/taxonomy.ts loads it for screens.
 //
 // DECISION Q3 = A (SURFACE-UNMATCHED, operator-reversed 2026-07-13, PROMPT
 // №391 — was Q3=B DROP-UNMATCHED, PROMPT №349): any stored string that does
@@ -20,57 +25,40 @@
 // (pending-request card AND the live methods box after admin approval),
 // which read as data loss even though none had actually occurred server-side.
 //
-// customText carries the surfaced value(s). The picker UI only ever edits
-// ONE custom string at a time (a single own-variant toggle + text input),
-// so flattenMethods only ever emits 0 or 1 unmatched entry in normal use —
-// but parseMethods defensively handles the (should-not-happen) case of
-// multiple unmatched strings by joining them with ", " rather than dropping
-// all but one, so no text is ever lost even from unexpected/legacy data.
-// Round-trip for MATCHED strings remains lossless (set-preserving; order
-// normalises to the taxonomy encounter order); round-trip for the custom
-// variant is lossless for the single-string case and text-preserving (not
-// structure-preserving) for the multi-string edge case.
+// customText carries the surfaced value(s). The picker UI edits ONE custom
+// string (a single own-variant toggle + text input), so several unmatched
+// strings -- own methods, or rows an admin has since switched off -- show
+// joined with ", ". While that text is not edited, flattenMethods emits each
+// of them as its own entry again.
 //
 // The flatten side is byte-identical to the wizard's previous inline
-// `allMethods` (same directionLabel map, same STYLE_LABEL, same « — »
-// separator = space + U+2014 em dash + space, same custom-variant handling).
+// `allMethods` (same « — » separator = space + U+2014 em dash + space, same
+// custom-variant handling).
 // =============================================================================
 
 import { ref, shallowRef } from 'vue'
-import type { PracticeDirection } from '@/api/types'
 import i18n from '@/locales'
-// Storage-canon seed: the SERVER catalog's labels are the canon; the ru seed
-// catalogs cover a cold cache (the historic storage vocabulary).
 import {
-  ruDirectionSeed,
-  ruDirectionValueByLabel,
-  ruStyleSeed,
-  ruStyleValueByLabel,
-} from '@/utils/taxonomySeed'
-import {
-  DIRECTION_OPTIONS,
   directionDisplayLabel,
-  seedDirectionLabel,
-  stylesForDirection,
   hasStyleLabel,
+  seedDirectionLabel,
   styleLabel,
 } from '@/utils/practiceOptions'
 import { getActiveTaxonomy, type TaxonomyListResponse } from '@/api/taxonomy'
 
-// tz-i18n: the hardcoded labels above are LIVE getters (active locale), so
-// this module splits LABEL by purpose:
-//   display  -- directionLabel/resolveStyleLabel: active locale, hardcoded
-//               keys first, server catalog second, raw value last;
-//   canonical-- canonicalDirectionLabel/canonicalStyleLabel: the STORAGE
-//               canon for flattenMethods ("Direction — Style" keeps
-//               composing from the server catalog's labels, or the ru seed
-//               when the cache is cold) -- a non-ru UI never forks the
-//               stored vocabulary.
+// tz-i18n: this module splits LABEL by purpose:
+//   display  -- directionLabel/resolveStyleLabel: active locale, translation
+//               keys first (wording only, not a list of what exists), server
+//               catalog second, a neutral phrase last -- never a raw value;
+//   canonical-- the STORAGE canon of flattenMethods: "Direction — Style" is
+//               composed from the server catalog's labels, so a non-ru UI
+//               never forks the stored vocabulary.
 
 /** The two-level picker's selection state. Mirrors the fields the wizard held
  *  inline (selectedDirections / selectedStyles / otherMethod*). */
 export interface MethodSelection {
-  directions: PracticeDirection[]
+  /** Catalog direction values. */
+  directions: string[]
   /** `direction value -> chosen style values` (only for directions with styles). */
   styles: Record<string, string[]>
   customEnabled: boolean
@@ -86,209 +74,128 @@ export interface MethodSelection {
  *  byte-for-byte so the stored payload is unchanged. */
 const SEP = ' — '
 
-// -- R5-stage-4 catalog cache (bug 2 fix, PROMPT №405; made reactive PROMPT
-// №503 commit 1) -------------------------------------------------------------
-//
-// parseMethods/flattenMethods matched ONLY the hardcoded maps above -- a
-// value auto-promoted into the DB catalog (admin approves a master's
-// own-variant submission (i18n:methodPicker.custom) with the add-to-catalog
-// action, i18n:adminScreens.adminMasterReview.addToCatalog) was NEVER
-// recognized as matched, so it stayed rendered as unmatched/custom forever
-// even after
-// promotion (MethodTaxonomyPicker.vue's own header comment predicted exactly
-// this divergence). Lazy module-level cache, consulted IN ADDITION TO the
-// hardcoded maps above, never replacing them -- on fetch failure the cache
-// stays as its last good state (null on first failure) and matching falls
-// back to the hardcoded maps only, same offline/error contract api/taxonomy.ts
-// documents for its own consumers.
-//
-// shallowRef, not plain `let` (PROMPT №503): the bug-2/bug-5 fixes closed
-// "which screens remember to prime()" but left every consumer that resolves
-// through these maps invisible to Vue's dependency tracking -- a computed()
-// built on parseMethods/flattenMethods/directionLabel never re-ran just
-// because the cache warmed later, so a value parsed cold (before prime()
-// resolved) stayed cold for the rest of the session. Reading `.value` inside
-// a computed's getter registers it as a normal reactive dependency, same as
-// any other ref, regardless of which module declared it.
-const catalogDirectionValueByLabel = shallowRef<Record<string, string> | null>(null)
-const catalogDirectionLabelByValue = shallowRef<Record<string, string> | null>(null)
-const catalogStyleValueByLabel = shallowRef<Record<string, Record<string, string>> | null>(null)
-// Style value -> label, per direction (reverse of catalogStyleValueByLabel).
-// Added for bug 5 leak 2 (PROMPT №408): flattenMethods' style branch only ever
-// consulted the hardcoded STYLE_LABEL, so a catalog-only style (created in
-// the console's catalog editor, or auto-promoted) flattened straight to its raw slug --
-// the direction-side analogue of catalogDirectionLabelByValue below, which
-// the bug 2 fix already added for directions but never mirrored for styles.
-const catalogStyleLabelByValue = shallowRef<Record<string, Record<string, string>> | null>(null)
+/** How several unmatched strings share the one custom input. */
+const CUSTOM_JOINER = ', '
 
-// Bumped once per applyTaxonomyCatalog() call (PROMPT №503 commit 2). The maps
-// above being reactive fixes computed()-based consumers automatically, but a
-// plain watch() keyed on its own source (e.g. MethodTaxonomyPicker's modelValue
-// watcher) does NOT re-run just because a ref it happens to read inside the
-// callback changed -- it only re-runs when ITS OWN watched source changes.
-// Exposing an explicit version counter lets such a watcher add it as a second
-// source, so it can force exactly one reparse per catalog update without
-// weakening the anti-echo-loop guard that reparse would otherwise need.
-/** Bumped on every catalog apply, so non-reactive consumers can re-run on updates. */
+// -- The applied catalog -----------------------------------------------------
+//
+// shallowRef, not plain `let` (PROMPT №503): a computed() built on
+// parseMethods/flattenMethods/directionLabel must re-run when the catalog
+// arrives or changes. Reading `.value` inside a computed's getter registers it
+// as a normal reactive dependency, regardless of which module declared it.
+// Maps, not objects: a stored string like "constructor" must not find an
+// inherited key.
+
+interface CatalogIndex {
+  directionValueByLabel: ReadonlyMap<string, string>
+  directionLabelByValue: ReadonlyMap<string, string>
+  /** `direction value -> (style label -> style value)`. */
+  styleValueByLabel: ReadonlyMap<string, ReadonlyMap<string, string>>
+  /** `direction value -> (style value -> style label)`. */
+  styleLabelByValue: ReadonlyMap<string, ReadonlyMap<string, string>>
+}
+
+const catalogIndex = shallowRef<CatalogIndex | null>(null)
+// What the applied catalog was built from, to tell a changed answer from a
+// repeated one.
+let appliedRows = ''
+
+// The reactive index fixes computed()-based consumers, but a plain watch()
+// keyed on its own source (MethodTaxonomyPicker's modelValue watcher) does not
+// re-run because a ref read inside its callback changed. The counter lets it
+// add the catalog as a second source (PROMPT №503 commit 2).
+/** Bumped when the applied catalog changes, so watch()ers can re-run once per change. */
 export const taxonomyCatalogVersion = ref(0)
 
-// Raw catalog response, alongside the derived label maps above. Populated by
-// applyTaxonomyCatalog() too (whoever primes the label maps also primes this),
-// so ANY screen that has already warmed the cache -- via this module's own
-// ensureTaxonomyCatalog() below, or via MethodTaxonomyPicker/EditProfileView/
-// admin screens calling applyTaxonomyCatalog()/primeMethodTaxonomyCatalog() --
-// makes the full catalog available for building OPTION LISTS (not just label
-// lookups) with zero extra network call (T2 stage 2, 2026-07-15: CreatePractice-
-// View / EditPracticeView / CalendarFilterModal need the actual direction/style
-// rows to render as selectable options, not just a value->label map).
-let cachedCatalog: TaxonomyListResponse | null = null
-
 /**
- * Populate the module-level catalog cache from an already-fetched taxonomy
- * response, without fetching it again. Pulled out of primeMethodTaxonomyCatalog
- * so a caller that already has the catalog (MethodTaxonomyPicker fetches its
- * own copy for the options it renders) can feed the SAME cache directly,
- * instead of every screen having to remember a separate prime call (bug 5
- * leak 1, PROMPT №408) -- see MethodTaxonomyPicker.vue's onMounted.
+ * Make an already-fetched catalog the one stored strings are matched against.
+ *
+ * @remarks An answer equal to the applied one changes nothing: the catalog is
+ * asked for again on every return to the app, and a version bump makes the
+ * picker reparse what the master is typing.
  */
 export function applyTaxonomyCatalog(catalog: TaxonomyListResponse): void {
-  const directionValueByLabel: Record<string, string> = {}
-  const directionLabelByValue: Record<string, string> = {}
-  const styleValueByLabel: Record<string, Record<string, string>> = {}
-  const styleLabelByValue: Record<string, Record<string, string>> = {}
+  const rows = JSON.stringify(catalog.directions)
+  if (rows === appliedRows) return
+  const directionValueByLabel = new Map<string, string>()
+  const directionLabelByValue = new Map<string, string>()
+  const styleValueByLabel = new Map<string, ReadonlyMap<string, string>>()
+  const styleLabelByValue = new Map<string, ReadonlyMap<string, string>>()
   for (const dir of catalog.directions) {
-    directionValueByLabel[dir.label] = dir.value
-    directionLabelByValue[dir.value] = dir.label
+    directionValueByLabel.set(dir.label, dir.value)
+    directionLabelByValue.set(dir.value, dir.label)
     const styles = dir.styles ?? []
-    if (styles.length > 0) {
-      styleValueByLabel[dir.value] = Object.fromEntries(styles.map((s) => [s.label, s.value]))
-      styleLabelByValue[dir.value] = Object.fromEntries(styles.map((s) => [s.value, s.label]))
-    }
+    styleValueByLabel.set(dir.value, new Map(styles.map((s) => [s.label, s.value])))
+    styleLabelByValue.set(dir.value, new Map(styles.map((s) => [s.value, s.label])))
   }
-  catalogDirectionValueByLabel.value = directionValueByLabel
-  catalogDirectionLabelByValue.value = directionLabelByValue
-  catalogStyleValueByLabel.value = styleValueByLabel
-  catalogStyleLabelByValue.value = styleLabelByValue
-  cachedCatalog = catalog
+  appliedRows = rows
+  catalogIndex.value = {
+    directionValueByLabel,
+    directionLabelByValue,
+    styleValueByLabel,
+    styleLabelByValue,
+  }
   taxonomyCatalogVersion.value++
 }
 
 /**
- * Fetch the active taxonomy catalog and prime the module-level cache used by
- * parseMethods/flattenMethods/directionLabel. Call once per screen, on entry,
- * BEFORE the screen's own data becomes visible (e.g. alongside the screen's
- * primary data fetch in Promise.all) so the first parse already sees a warm
- * cache instead of flashing "custom" for a promoted value. Idempotent --
- * safe to call multiple times or from multiple screens (shared module state).
+ * Make sure a catalog is applied before a decision that depends on it.
+ *
+ * @returns False when none is applied and it cannot be read: nothing would be
+ * recognized, so every stored string would look like a new one.
  */
-export async function primeMethodTaxonomyCatalog(): Promise<void> {
-  try {
-    const catalog = await getActiveTaxonomy()
-    applyTaxonomyCatalog(catalog)
-  } catch {
-    // Offline/error -- leave whatever the cache already held (null on a
-    // first-ever failure); parseMethods/flattenMethods fall back to the
-    // hardcoded maps only, same as before this fix existed.
-  }
+export async function ensureTaxonomyKnown(): Promise<boolean> {
+  if (!catalogIndex.value) await primeMethodTaxonomyCatalog()
+  return catalogIndex.value !== null
 }
 
 /**
- * Return the already-warm catalog with NO network call if any screen this
- * session already primed it (MethodTaxonomyPicker, EditProfileView, the admin
- * master screens, or a prior call to this same function) -- "close the flash,
- * not just shrink it" (operator, T2 stage 2). Otherwise fetches once, primes
- * the shared cache (so later callers/screens ride it too), and returns it.
+ * Fetch the active catalog and apply it, for code with no screen to hold a
+ * query (the admin catalog mutations).
  *
- * @returns Null on a failed fetch -- never throws; same offline/error contract
- *  as primeMethodTaxonomyCatalog(), callers fall back to their own hardcoded
- *  options.
+ * @remarks Never throws: on a failed fetch the applied catalog stays as it was.
  */
-export async function ensureTaxonomyCatalog(): Promise<TaxonomyListResponse | null> {
-  if (cachedCatalog) return cachedCatalog
+export async function primeMethodTaxonomyCatalog(): Promise<void> {
   try {
-    const catalog = await getActiveTaxonomy()
-    applyTaxonomyCatalog(catalog)
-    return catalog
+    applyTaxonomyCatalog(await getActiveTaxonomy())
   } catch {
-    return null
+    // The next screen that reads the catalog asks again.
   }
 }
 
-/** `Label -> value` for a stored string: the server catalog FIRST (its labels
- *  are the stored canon -- a non-ru UI parses stored ru strings through it),
- *  then the live hardcoded labels (so a same-locale round-trip works with a
- *  cold cache), then the ru seed -- the storage canon itself. The live labels
- *  are the ACTIVE locale's, an instance overlay may re-word them (a texts
- *  package that says "sessions" for "practices"), and a stored string is
- *  never re-written to match: with a cold catalog only the seed still knows
- *  it. A seed label counts only for a value the live options list. */
-function resolveLabel(
-  label: string,
-  viaCatalog: string | undefined,
-  live: readonly { label: string; value: string }[],
-  seed: ReadonlyMap<string, string>,
-): string | undefined {
-  if (viaCatalog) return viaCatalog
-  const viaLive = live.find((o) => o.label === label)
-  if (viaLive) return viaLive.value
-  const viaSeed = seed.get(label)
-  return live.some((o) => o.value === viaSeed) ? viaSeed : undefined
-}
+// -- Display ------------------------------------------------------------------
 
-/** `Direction label -> value` (resolveLabel's chain). A catalog-only value is
- *  not a member of the closed PracticeDirection union -- the cast mirrors the
- *  SAME tolerance MethodTaxonomyPicker.vue's catalog-first options list
- *  already applies. */
-function resolveDirectionValue(label: string): PracticeDirection | undefined {
-  return resolveLabel(
-    label,
-    catalogDirectionValueByLabel.value?.[label],
-    DIRECTION_OPTIONS,
-    ruDirectionValueByLabel,
-  ) as PracticeDirection | undefined
-}
-
-/** `Style label -> value` under a resolved direction (resolveLabel's chain). */
-function resolveStyleValue(dirValue: PracticeDirection, label: string): string | undefined {
-  return resolveLabel(
-    label,
-    catalogStyleValueByLabel.value?.[dirValue]?.[label],
-    stylesForDirection(dirValue),
-    ruStyleValueByLabel,
+/** `style value -> label` under a direction, for DISPLAY: the translation key
+ *  first (live locale), the server catalog second, a neutral phrase last --
+ *  a style the catalog no longer lists must not read as its raw slug. */
+export function resolveStyleLabel(dirValue: string, styleValue: string): string {
+  if (hasStyleLabel(styleValue)) return styleLabel(styleValue)
+  return (
+    catalogIndex.value?.styleLabelByValue.get(dirValue)?.get(styleValue) ??
+    i18n.global.t('practice.taxonomy.otherStyle')
   )
 }
 
-/** `Style value -> label` under a direction, for DISPLAY: the hardcoded key
- *  first (live locale), the server catalog second, the raw value last.
- *  Exported (T21-10, PROMPT №546): an admin master card
- *  had no catalog-aware style helper available and hand-rolled a
- *  hardcoded-only version (STYLE_LABEL[st] ?? st) -- a catalog-only style
- *  (e.g. under a promoted custom direction) fell through to its raw slug,
- *  unlike directionLabel (already exported) which the same card uses
- *  correctly for the direction half of each chip. */
-export function resolveStyleLabel(dirValue: string, styleValue: string): string {
-  if (hasStyleLabel(styleValue)) return styleLabel(styleValue)
-  return catalogStyleLabelByValue.value?.[dirValue]?.[styleValue] ?? styleValue
-}
-
-/** `direction value -> label` for DISPLAY: hardcoded key (live locale) first,
- *  server catalog second (its label, in the live locale when the ru seed
- *  names it: directionDisplayLabel), raw value last. */
+/** `direction value -> label` for DISPLAY: the translation key (live locale)
+ *  first, the server catalog second (its label, in the live locale when the ru
+ *  seed names it: directionDisplayLabel), a neutral phrase last -- a direction
+ *  the catalog no longer lists must not read as its raw slug. */
 export function directionLabel(dir: string): string {
   if (i18n.global.te(`display.direction.${dir}`, 'ru')) {
     return i18n.global.t(`display.direction.${dir}`)
   }
-  const catalogLabel = catalogDirectionLabelByValue.value?.[dir]
-  return catalogLabel === undefined ? dir : directionDisplayLabel(dir, catalogLabel)
+  const label = catalogIndex.value?.directionLabelByValue.get(dir)
+  return label === undefined
+    ? i18n.global.t('practice.taxonomy.otherDirection')
+    : directionDisplayLabel(dir, label)
 }
 
 /**
  * A stored string no direction took (parseMethods' custom variant) for
- * DISPLAY. With a cold catalog (not loaded yet, a failed load, a hidden
- * direction) a bare direction label the ru seed names -- the promoted
- * "Therapy" of a master's own method (i18n:display.direction.therapy) -- is
- * not matched, so it surfaces as custom; its live wording is still known by
- * the label. Any other text stays verbatim: it is the master's own.
+ * DISPLAY. Without a catalog that lists it, a bare direction label the ru seed
+ * names -- the promoted "Therapy" of a master's own method
+ * (i18n:display.direction.therapy) -- still has a live wording. Any other text
+ * stays verbatim: it is the master's own.
  */
 export function customMethodLabel(text: string): string {
   return seedDirectionLabel(text)
@@ -297,10 +204,10 @@ export function customMethodLabel(text: string): string {
 /**
  * One STORED method string for DISPLAY in the live locale: "Direction —
  * Style" with both halves through the display labels, a bare direction
- * through its label. A string the taxonomy does not know (a custom own
- * variant, legacy text) stays verbatim -- nothing vanishes -- but for a bare
- * label the seed names (customMethodLabel). DISPLAY-ONLY: the stored string
- * itself is never re-written to the live words.
+ * through its label. A string the catalog does not know (a custom own
+ * variant, legacy text, a switched-off row) stays verbatim -- nothing
+ * vanishes -- but for a bare label the seed names (customMethodLabel).
+ * DISPLAY-ONLY: the stored string itself is never re-written to the live words.
  */
 export function methodDisplayLabel(stored: string): string {
   const parsed = parseMethods([stored])
@@ -311,44 +218,61 @@ export function methodDisplayLabel(stored: string): string {
   return style === undefined ? dirText : `${dirText}${SEP}${resolveStyleLabel(dir, style)}`
 }
 
-/** `direction value -> label` for STORAGE (flattenMethods): the server
- *  catalog's label is the canon, the ru seed covers a cold cache (the
- *  historic storage vocabulary), the raw value is the last resort. */
-function canonicalDirectionLabel(dir: string): string {
-  return catalogDirectionLabelByValue.value?.[dir] ?? ruDirectionSeed[dir] ?? dir
+// -- Approval -----------------------------------------------------------------
+
+/**
+ * The strings of a master's methods an admin's approval may offer as NEW
+ * catalog directions.
+ *
+ * @remarks A "Direction — Style" pair is never one: unmatched, it names a row
+ * that has been switched off or renamed, and promoting it would add a direction
+ * named after the pair. A bare label of a switched-off direction is harmless:
+ * the backend adds no second direction with the same label.
+ */
+export function newDirectionCandidates(methods: string[]): string[] {
+  return parseMethods(methods).custom.filter((text) => !text.includes(SEP))
 }
 
-/** `style value -> label` for STORAGE under a direction (same canon chain). */
-function canonicalStyleLabel(dirValue: string, styleValue: string): string {
-  return (
-    catalogStyleLabelByValue.value?.[dirValue]?.[styleValue] ??
-    ruStyleSeed[styleValue] ??
-    styleValue
-  )
-}
+// -- Storage ------------------------------------------------------------------
 
 /**
  * Flatten a selection into the stored `methods: string[]`. A direction with
  * chosen styles emits one "Direction — Style" pair per style; a direction
  * with no chosen style emits the bare direction label; the custom variant is
- * emitted verbatim (trimmed). Byte-identical to the wizard's previous inline
- * `allMethods`.
+ * emitted verbatim (trimmed), or -- several unmatched strings nobody edited --
+ * entry by entry as it was stored.
  */
 export function flattenMethods(sel: MethodSelection): string[] {
   const result: string[] = []
+  const index = catalogIndex.value
   for (const dir of sel.directions) {
-    const label = canonicalDirectionLabel(dir)
+    const label = index?.directionLabelByValue.get(dir) ?? dir
     const styles = sel.styles[dir] ?? []
     if (styles.length > 0) {
-      for (const st of styles) result.push(`${label}${SEP}${canonicalStyleLabel(dir, st)}`)
+      for (const st of styles) {
+        result.push(`${label}${SEP}${index?.styleLabelByValue.get(dir)?.get(st) ?? st}`)
+      }
     } else {
       result.push(label)
     }
   }
-  if (sel.customEnabled && sel.customText.trim()) {
-    result.push(sel.customText.trim())
+  const text = sel.customEnabled ? sel.customText.trim() : ''
+  if (text) {
+    if (text === sel.custom.join(CUSTOM_JOINER)) result.push(...sel.custom)
+    else result.push(text)
   }
   return result
+}
+
+/** How parseMethods reads a stored string. */
+export interface ParseMethodsOptions {
+  /**
+   * Also take a catalog VALUE where a label is expected ("yoga — hatha").
+   * Masters written straight against the API store values, and the backend
+   * confirms a practice for either form; set it where the question is "what
+   * may this master hold a practice in".
+   */
+  acceptValues?: boolean
 }
 
 /**
@@ -358,15 +282,25 @@ export function flattenMethods(sel: MethodSelection): string[] {
  * it to be treated as a direction+style pair; a bare entry must match a known
  * direction label. Anything else (including a « — » entry where either half
  * doesn't match) is surfaced verbatim as the custom variant instead of being
- * dropped — see the module header for why, and for how multiple unmatched
- * strings are handled (joined, not truncated to one).
+ * dropped — see the module header.
  */
-export function parseMethods(methods: string[]): MethodSelection {
-  const directions: PracticeDirection[] = []
+export function parseMethods(
+  methods: string[],
+  options: ParseMethodsOptions = {},
+): MethodSelection {
+  const index = catalogIndex.value
+  const directions: string[] = []
   const styles: Record<string, string[]> = {}
   const unmatched: string[] = []
 
-  const addDirection = (d: PracticeDirection): void => {
+  const directionValue = (text: string): string | undefined =>
+    index?.directionValueByLabel.get(text) ??
+    (options.acceptValues && index?.directionLabelByValue.has(text) ? text : undefined)
+  const styleValue = (dir: string, text: string): string | undefined =>
+    index?.styleValueByLabel.get(dir)?.get(text) ??
+    (options.acceptValues && index?.styleLabelByValue.get(dir)?.has(text) ? text : undefined)
+
+  const addDirection = (d: string): void => {
     if (!directions.includes(d)) directions.push(d)
   }
 
@@ -376,26 +310,24 @@ export function parseMethods(methods: string[]): MethodSelection {
 
     const sepIdx = s.indexOf(SEP)
     if (sepIdx !== -1) {
-      // "Direction — Style": both halves must map to the taxonomy.
-      const dirLabel = s.slice(0, sepIdx)
-      const styleLabel = s.slice(sepIdx + SEP.length)
-      const dirValue = resolveDirectionValue(dirLabel)
-      const styleValue = dirValue ? resolveStyleValue(dirValue, styleLabel) : undefined
-      if (!dirValue || !styleValue) {
+      // "Direction — Style": both halves must map to the catalog.
+      const dir = directionValue(s.slice(0, sepIdx))
+      const style = dir ? styleValue(dir, s.slice(sepIdx + SEP.length)) : undefined
+      if (!dir || !style) {
         unmatched.push(s)
         continue
       }
-      addDirection(dirValue)
-      const list = styles[dirValue] ?? (styles[dirValue] = [])
-      if (!list.includes(styleValue)) list.push(styleValue)
+      addDirection(dir)
+      const list = styles[dir] ?? (styles[dir] = [])
+      if (!list.includes(style)) list.push(style)
     } else {
-      // Bare direction label (no style) -- or, if it doesn't match, custom text.
-      const dirValue = resolveDirectionValue(s)
-      if (!dirValue) {
+      // Bare direction (no style) -- or, if it doesn't match, custom text.
+      const dir = directionValue(s)
+      if (!dir) {
         unmatched.push(s)
         continue
       }
-      addDirection(dirValue)
+      addDirection(dir)
     }
   }
 
@@ -403,7 +335,7 @@ export function parseMethods(methods: string[]): MethodSelection {
     directions,
     styles,
     customEnabled: unmatched.length > 0,
-    customText: unmatched.join(', '),
+    customText: unmatched.join(CUSTOM_JOINER),
     custom: [...unmatched],
   }
 }

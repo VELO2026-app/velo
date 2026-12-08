@@ -1,19 +1,29 @@
 // =============================================================================
 // VELO Frontend -- stored method strings vs re-worded direction labels (FE-261)
 // =============================================================================
-// A stored `methods` string is the ru storage canon (the seed label of the
-// direction), whatever language the screen shows. The labels parseMethods can
-// read from the active locale change: a texts package re-words them (Goodo
-// says "sessions" for "practices"), a non-ru UI shows its own words. With the
-// taxonomy catalog cold -- a chip screen never loads it -- the ru seed is the
-// only vocabulary that still knows the stored string. This file never primes
-// the catalog, and its overlay lives for the whole file: keep the cases
-// independent of order.
+// A stored `methods` string is the ru storage canon (the catalog label of the
+// direction), whatever language the screen shows. The words on screen change:
+// a texts package re-words them (Goodo says "sessions" for "practices"), a
+// non-ru UI shows its own. The stored string must still resolve against the
+// catalog, and a save must write the catalog label, not the screen's word.
+// The overlay lives for the whole file: keep the cases independent of order.
 // =============================================================================
 
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { applyInstanceOverrides, setLocale } from '@/locales'
-import { directionLabel, flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
+import {
+  applyTaxonomyCatalog,
+  directionLabel,
+  flattenMethods,
+  parseMethods,
+} from '@/utils/methodTaxonomy'
+import { catalogOf } from '@/utils/taxonomy.test.fixture'
+
+beforeAll(() => {
+  applyTaxonomyCatalog(
+    catalogOf(['breathwork', 'Дыхательные практики'], ['yoga', 'Йога', [['hatha', 'Хатха-йога']]]),
+  )
+})
 
 describe('a texts package re-words a direction', () => {
   beforeAll(() => {
@@ -35,7 +45,7 @@ describe('a texts package re-words a direction', () => {
   })
 })
 
-describe('a non-ru UI with a cold catalog', () => {
+describe('a non-ru UI', () => {
   afterEach(async () => {
     await setLocale('ru')
   })

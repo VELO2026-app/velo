@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { setLocale } from '@/locales'
+import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
+import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import {
   DASH,
   accountLines,
@@ -97,7 +99,8 @@ describe('methodChips', () => {
     await setLocale('ru')
   })
 
-  it('reads a bare direction the seed names in the live locale, with no catalog', async () => {
+  it('splits a catalog pair, and reads a bare direction the seed names, in the live locale', async () => {
+    applyTaxonomyCatalog(catalogOf(['yoga', 'Йога', [['hatha', 'Хатха-йога']]]))
     await setLocale('uk')
 
     expect(methodChips({ methods: ['Терапия'] })).toEqual([{ label: 'Терапія', muted: false }])

@@ -30,6 +30,14 @@ import '@/components/console/content/PracticeReviewsPanel.vue'
 import '@/components/console/content/PracticeB2bMark.vue'
 
 vi.mock('@/api/admin')
+// The directions are the server catalog's (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
+  return {
+    getActiveTaxonomy: vi.fn(async () => catalog),
+    getFullTaxonomy: vi.fn(async () => catalog),
+  }
+})
 vi.mock('@/api/adminPracticeExtras')
 vi.mock('@/api/practiceOutcomes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/practiceOutcomes')>()),

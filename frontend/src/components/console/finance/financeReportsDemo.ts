@@ -6,16 +6,18 @@
 // literal, so a normal build does not carry this file. It stands in for the
 // backend: it owns every total, share and change, the way the real API will.
 // The amounts are invented, in hryvnia kopiykas; the current month repeats the
-// proportions of the design frame. It lives with the console screens because
-// it names the directions from the console's lazy catalog (admin.json). The
-// invoice and accrual demos split the same months (demoMonthFigures), so the
-// three screens agree with each other.
+// proportions of the design frame. The directions are the instance's own
+// (demoDirections): the demo lists none. The invoice and accrual demos split
+// the same months (demoMonthFigures), so the three screens agree with each
+// other.
 // Delete this file when the API ships.
 // =============================================================================
 
+import { t } from '@/locales'
 import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
-import { t } from '@/locales'
+import { getActiveTaxonomy } from '@/api/taxonomy'
+import { directionDisplayLabel, type DirectionOption } from '@/utils/practiceOptions'
 import type {
   FinanceDirectionLine,
   FinanceMonthPoint,
@@ -23,16 +25,13 @@ import type {
   FinanceRevenueFigures,
 } from '@/api/financeReports'
 
-const DIRECTIONS = ['consultation', 'group', 'webinar', 'training'] as const
-
-type DirectionCode = (typeof DIRECTIONS)[number]
-
 /** Sessions and revenue in whole hryvnia of one line in one month. */
 type Cell = readonly [sessions: number, revenue: number]
 
 interface DemoMonth {
   b2b: Cell
-  b2c: Record<DirectionCode, Cell>
+  /** The private clients' revenue, one cell per direction the demo can name. */
+  b2c: readonly Cell[]
   late: number
   fees: number
 }
@@ -49,14 +48,29 @@ const MONTHS: readonly DemoMonth[] = [
 
 function month(
   b2b: Cell,
-  consultation: Cell,
-  group: Cell,
-  webinar: Cell,
-  training: Cell,
+  first: Cell,
+  second: Cell,
+  third: Cell,
+  fourth: Cell,
   late: number,
   fees: number,
 ): DemoMonth {
-  return { b2b, b2c: { consultation, group, webinar, training }, late, fees }
+  return { b2b, b2c: [first, second, third, fourth], late, fees }
+}
+
+/** How many direction lines the invented figures can fill. */
+const DIRECTION_LINES = 4
+
+/** The id of the line for the figures a short catalog has no direction for. */
+const REST_LINE = 'demo-finance:rest'
+
+/** The directions the demo splits its figures by: the first of the instance's catalog. */
+export async function demoDirections(): Promise<DirectionOption[]> {
+  const { directions } = await getActiveTaxonomy()
+  return directions.slice(0, DIRECTION_LINES).map((d) => ({
+    value: d.value,
+    label: directionDisplayLabel(d.value, d.label),
+  }))
 }
 
 interface Totals {
@@ -74,15 +88,15 @@ function sum(cells: readonly Cell[]): Totals {
   )
 }
 
-const b2cCells = (m: DemoMonth): Cell[] => DIRECTIONS.map((code) => m.b2c[code])
-const revenueOf = (m: DemoMonth | undefined): number =>
-  m ? sum([m.b2b, ...b2cCells(m)]).revenue : 0
+const revenueOf = (m: DemoMonth | undefined): number => (m ? sum([m.b2b, ...m.b2c]).revenue : 0)
 const marginOf = (m: DemoMonth | undefined): number => (m ? revenueOf(m) - m.fees : 0)
 
 const percent = (part: number, whole: number): number | null =>
   whole === 0 ? null : Math.round((part / whole) * 100)
 const change = (now: number, before: number): number | null =>
   before === 0 ? null : Math.round(((now - before) / before) * 100)
+
+const NOTHING: Totals = { sessions: 0, revenue: 0 }
 
 function figures(now: Totals, before: Totals, whole: number): FinanceRevenueFigures {
   return {
@@ -93,7 +107,32 @@ function figures(now: Totals, before: Totals, whole: number): FinanceRevenueFigu
   }
 }
 
-const NOTHING: Totals = { sessions: 0, revenue: 0 }
+/**
+ * The direction lines of a month's private clients: one per direction, and one
+ * more for what a catalog shorter than the figures has no direction for, so the
+ * lines always add up to the segment.
+ */
+function directionLines(
+  named: DirectionOption[],
+  now: DemoMonth,
+  before: DemoMonth | undefined,
+  whole: number,
+): FinanceDirectionLine[] {
+  const spans = named.map(({ value, label }, i) => ({ value, label, from: i, to: i + 1 }))
+  if (named.length < DIRECTION_LINES) {
+    const label = t('practice.taxonomy.otherDirection')
+    spans.push({ value: REST_LINE, label, from: named.length, to: DIRECTION_LINES })
+  }
+  return spans.map(({ value, label, from, to }) => ({
+    direction: value,
+    label,
+    ...figures(
+      sum(now.b2c.slice(from, to)),
+      before ? sum(before.b2c.slice(from, to)) : NOTHING,
+      whole,
+    ),
+  }))
+}
 
 const monthStart = (requested: string): DateTime =>
   DateTime.fromFormat(requested, 'yyyy-MM', { zone: 'utc' })
@@ -129,7 +168,7 @@ export function demoMonthFigures(requested: string): DemoMonthFigures | undefine
   return {
     b2bSessions: m.b2b[0],
     b2bRevenue: m.b2b[1],
-    sessions: sum([m.b2b, ...b2cCells(m)]).sessions,
+    sessions: sum([m.b2b, ...m.b2c]).sessions,
     late: m.late,
     fees: m.fees,
   }
@@ -141,7 +180,7 @@ export function demoMonthFigures(requested: string): DemoMonthFigures | undefine
  *
  * @param requested - `YYYY-MM`
  */
-export function demoMonthReport(requested: string): FinanceMonthReport {
+export async function demoMonthReport(requested: string): Promise<FinanceMonthReport> {
   const asked = monthStart(requested)
   const back = demoMonthsBack(requested)
   const at = (offset: number): DemoMonth | undefined => MONTHS[back + offset]
@@ -177,11 +216,7 @@ export function demoMonthReport(requested: string): FinanceMonthReport {
     }
   }
 
-  const directions: FinanceDirectionLine[] = DIRECTIONS.map((code) => ({
-    direction: code,
-    label: t(`console.finance.demo.directions.${code}`),
-    ...figures(sum([now.b2c[code]]), before ? sum([before.b2c[code]]) : NOTHING, revenue),
-  }))
+  const directions = directionLines(await demoDirections(), now, before, revenue)
 
   return {
     ...base,
@@ -193,11 +228,11 @@ export function demoMonthReport(requested: string): FinanceMonthReport {
       },
       {
         segment: 'b2c',
-        ...figures(sum(b2cCells(now)), before ? sum(b2cCells(before)) : NOTHING, revenue),
+        ...figures(sum(now.b2c), before ? sum(before.b2c) : NOTHING, revenue),
         directions,
       },
     ],
-    billable_sessions: sum([now.b2b, ...b2cCells(now)]).sessions,
+    billable_sessions: sum([now.b2b, ...now.b2c]).sessions,
     late_cancel_and_no_show_sessions: now.late,
     master_costs_cents: now.fees * 100,
     master_costs_share_pct: percent(now.fees, revenue),

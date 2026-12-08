@@ -69,7 +69,7 @@ import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatWhen } from '@/utils/console/date'
-import { directionLabel } from '@/utils/methodTaxonomy'
+import { useDirectionName } from '@/components/console/content/useDirectionName'
 
 const props = defineProps<{
   /** The master. */
@@ -78,6 +78,7 @@ const props = defineProps<{
 
 const router = useRouter()
 const toast = useToast()
+const directionName = useDirectionName()
 
 // The name the practices list carries (backend: the profile's, else the first).
 const name = computed(() => props.master.display_name || props.master.first_name || '')
@@ -97,7 +98,7 @@ const rows = computed(() =>
     id: p.id,
     when: formatWhen(p.scheduled_at, p.timezone),
     title: p.title,
-    direction: p.direction ? directionLabel(p.direction) : '',
+    direction: p.direction ? directionName(p.direction) : '',
     booked: p.booked,
     capacity: p.capacity,
   })),

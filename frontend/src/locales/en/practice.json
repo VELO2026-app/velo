@@ -96,6 +96,17 @@
       "mens": "Men's circle",
       "sharing": "Sharing circle"
     },
+    "taxonomy": {
+      "otherDirection": "Other direction",
+      "otherStyle": "Other style",
+      "retiredOption": "{name} (switched off)",
+      "retiredDirectionHint": "This direction is switched off in the catalog. You can keep it or choose another one.",
+      "retiredStyleHint": "This style is switched off in the catalog. You can keep it or choose another one.",
+      "noneAvailable": "None of the confirmed methods is an active direction.",
+      "catalogEmpty": "The catalog has no directions yet.",
+      "directionRefused": "This direction is no longer available. Choose another one.",
+      "styleRefused": "This style is no longer available for the chosen direction."
+    },
     "loadFailed": "Failed to load the practice",
     "customVariant": "Specify your own",
     "participantsShort": "{n} participant | {n} participants"

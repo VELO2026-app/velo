@@ -79,6 +79,11 @@ vi.mock('@/api/masters')
 vi.mock('@/api/practices')
 vi.mock('@/api/chats')
 vi.mock('@/api/schools')
+// The method chips are recognized by the server catalog (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG } = await import('@/utils/taxonomy.test.fixture')
+  return { getActiveTaxonomy: vi.fn(async () => TEST_CATALOG) }
+})
 
 const back = vi.fn()
 const push = vi.fn()
@@ -173,6 +178,12 @@ function unmount(): void {
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 5; i++) await nextTick()
+}
+
+function typeMessage(field: HTMLTextAreaElement | null | undefined, text: string): void {
+  if (!field) throw new Error('the composer has no text field')
+  field.value = text
+  field.dispatchEvent(new Event('input'))
 }
 
 function loader(): HTMLElement | null {
@@ -354,8 +365,7 @@ describe('MasterPublicView', () => {
       expect(document.body.textContent).toContain('Отправить')
       const modal = liveModal()
       const field = modal?.querySelector<HTMLTextAreaElement>('.send-msg textarea')
-      field!.value = 'Привет'
-      field!.dispatchEvent(new Event('input'))
+      typeMessage(field, 'Привет')
       await flush()
 
       modalButton('Отправить')?.click()
@@ -689,7 +699,7 @@ describe('MasterPublicView', () => {
       const retry = Array.from(upcomingSection()?.querySelectorAll('button') ?? []).find((b) =>
         b.textContent?.includes('Повторить'),
       )
-      retry!.click()
+      retry?.click()
       await flush()
 
       expect(practiceCards()).toHaveLength(1)
@@ -780,7 +790,7 @@ describe('MasterPublicView', () => {
         host?.querySelectorAll<HTMLButtonElement>('.master-public__nav') ?? [],
       ).find((b) => b.textContent?.includes('Предстоящие практики'))
       expect(nav).not.toBeNull()
-      nav!.click()
+      nav?.click()
 
       expect(push).toHaveBeenCalledWith({
         name: 'user-calendar-master',
@@ -798,7 +808,7 @@ describe('MasterPublicView', () => {
       const nav = Array.from(
         host?.querySelectorAll<HTMLButtonElement>('.master-public__nav') ?? [],
       ).find((b) => b.textContent?.includes('Предстоящие практики'))
-      nav!.click()
+      nav?.click()
 
       expect(push).toHaveBeenCalledWith({
         name: 'user-calendar-master',
@@ -879,7 +889,7 @@ describe('MasterPublicView', () => {
       const analyticsAcc = Array.from(content()?.querySelectorAll('.v-accordion') ?? []).find(
         (acc) => acc.querySelector('.v-accordion__title')?.textContent?.includes('Аналитика'),
       )
-      analyticsAcc!.querySelector<HTMLButtonElement>('.v-accordion__header')!.click()
+      analyticsAcc?.querySelector<HTMLButtonElement>('.v-accordion__header')?.click()
       await nextTick()
 
       expect(content()?.textContent).toContain('после подключения данных')
@@ -903,7 +913,7 @@ describe('MasterPublicView', () => {
       expect(cta).not.toBeNull()
       expect(cta?.textContent).toContain('Создать практику')
 
-      cta!.click()
+      cta?.click()
       expect(push).toHaveBeenCalledWith({
         name: 'master-practice-new',
         // FE-92: the school travels with the master (BE-102 needs it).
@@ -978,8 +988,7 @@ describe('MasterPublicView', () => {
       await flush()
 
       const field = liveModal()?.querySelector<HTMLTextAreaElement>('.send-msg textarea')
-      field!.value = 'Привет'
-      field!.dispatchEvent(new Event('input'))
+      typeMessage(field, 'Привет')
       await flush()
 
       modalButton('Отправить')?.click()
@@ -1006,8 +1015,7 @@ describe('MasterPublicView', () => {
       await flush()
 
       const field = liveModal()?.querySelector<HTMLTextAreaElement>('.send-msg textarea')
-      field!.value = 'Привет'
-      field!.dispatchEvent(new Event('input'))
+      typeMessage(field, 'Привет')
       await flush()
 
       modalButton('Отправить')?.click()

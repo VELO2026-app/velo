@@ -312,7 +312,7 @@
             </div>
             <div v-if="practice.direction" class="practice-detail__fact">
               <dt>{{ t('console.practices.detail.about.direction') }}</dt>
-              <dd>{{ directionLabel(practice.direction) }}</dd>
+              <dd>{{ directionName(practice.direction) }}</dd>
             </div>
             <template v-if="extras">
               <div v-if="extras.facts.data?.segment === 'b2b'" class="practice-detail__fact">
@@ -383,7 +383,7 @@ import { CONSOLE_BASE } from '@/utils/console/modules'
 import { labelOrRaw } from '@/utils/console/labelOrRaw'
 import type { ConsoleTone } from '@/utils/console/tone'
 import { formatCount } from '@/utils/format'
-import { directionLabel } from '@/utils/methodTaxonomy'
+import { useDirectionName } from '@/components/console/content/useDirectionName'
 import { ZOOM_MEETING_TONES, isZoomMeetingStatus } from '@/utils/zoomMeetingStatus'
 
 /** The practices list, with or without its query: where a way back may lead. */
@@ -392,6 +392,7 @@ const LIST_PATH = new RegExp(`^${CONSOLE_BASE}/practices(\\?|$)`)
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const directionName = useDirectionName()
 const practiceId = routeParam(route, 'id')
 
 type Tab = 'participants' | 'zoom' | 'reviews'

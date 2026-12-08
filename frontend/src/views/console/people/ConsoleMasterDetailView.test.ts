@@ -8,8 +8,8 @@
 // master, then the profile editor (one path for eight fields, one for the
 // directions), then the load states. Real Pinia + Pinia Colada and a real
 // router; @/api/admin is the mocked boundary. The method picker and the
-// catalog fall back to the hardcoded taxonomy (the catalog fetch is mocked to
-// fail), so a label outside it reads as a custom method.
+// approval read the server catalog (FE-374), mocked below: a label outside it
+// reads as a custom method.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -25,6 +25,8 @@ import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import * as taxonomyApi from '@/api/taxonomy'
+import { ensureTaxonomyKnown } from '@/utils/methodTaxonomy'
+import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import * as pricesApi from '@/api/financePrices'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
@@ -39,12 +41,12 @@ vi.mock('@/platform/instance', async (importOriginal) => ({
   isOptionEnabled: (name: string) => (name === 'payments' ? options.payments : true),
 }))
 vi.mock('@/api/taxonomy')
-vi.mock('@/api/financePrices')
-
+// The real function, watched: one test makes the catalog unreadable.
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
-  return { ...actual, primeMethodTaxonomyCatalog: vi.fn().mockResolvedValue(undefined) }
+  return { ...actual, ensureTaxonomyKnown: vi.fn(actual.ensureTaxonomyKnown) }
 })
+vi.mock('@/api/financePrices')
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -62,7 +64,7 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     role: 'master',
     is_active: true,
     master_status: 'pending',
-    methods: ['Медитация'], // a bare direction of the hardcoded taxonomy
+    methods: ['Медитация'], // a bare direction of the catalog
     practices_count: 3,
     students_count: 40,
     schools_count: 0,
@@ -175,8 +177,7 @@ beforeEach(() => {
   vi.mocked(adminApi.setMasterSchoolRight).mockReset()
   vi.mocked(adminApi.getRevokePreview).mockReset().mockResolvedValue(advisory())
   vi.mocked(adminApi.revokeMaster).mockReset()
-  // The catalog never loads: parseMethods and the picker use the hardcoded maps.
-  vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockRejectedValue(new Error('offline'))
+  vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
 })
 
 afterEach(async () => {
@@ -191,9 +192,9 @@ afterEach(async () => {
 })
 
 describe('ConsoleMasterDetailView: the methods of the card', () => {
-  it('words a single method the seed names in the live locale, with the catalog cold (FE-275)', async () => {
-    // The catalog never loads (beforeEach): parseMethods does not know "Therapy",
-    // so it surfaces as the custom variant -- in the header chips and the readonly picker.
+  it('words a single method the seed names in the live locale, though no catalog row holds it (FE-275)', async () => {
+    // The catalog (beforeEach) has no "Therapy", so it surfaces as the custom
+    // variant -- in the header chips and the readonly picker.
     serve(master({ methods: ['Терапия'] }))
     await setLocale('uk')
     await mount(false)
@@ -233,6 +234,24 @@ describe('ConsoleMasterDetailView: the verdict on a pending application', () => 
     )
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('console-masters'))
     expect(router.currentRoute.value.query).toEqual({ tab: 'pending' })
+    expect(dialog()).toBeNull()
+  })
+
+  it('without the catalog nothing is verified, and the admin is told why (FE-374)', async () => {
+    vi.mocked(ensureTaxonomyKnown).mockResolvedValueOnce(false)
+    await mount()
+
+    inside(
+      root?.querySelector('[data-testid="master-review-card"]') ?? undefined,
+      'Одобрить',
+    )?.click()
+
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        'Не удалось загрузить справочник направлений. Повторите попытку.',
+      ),
+    )
+    expect(adminApi.verifyMaster).not.toHaveBeenCalled()
     expect(dialog()).toBeNull()
   })
 

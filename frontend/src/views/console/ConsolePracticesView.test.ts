@@ -21,10 +21,20 @@ import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsolePracticesView from '@/views/console/ConsolePracticesView.vue'
 import * as adminApi from '@/api/admin'
+import * as taxonomyApi from '@/api/taxonomy'
+import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import { ApiResponseError } from '@/api/client'
 import type { AdminPracticeListItem } from '@/api/types'
 
 vi.mock('@/api/admin')
+// The directions are the server catalog's (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
+  return {
+    getActiveTaxonomy: vi.fn(async () => catalog),
+    getFullTaxonomy: vi.fn(async () => catalog),
+  }
+})
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -161,6 +171,22 @@ afterEach(() => {
 })
 
 describe('ConsolePracticesView', () => {
+  it('names a switched-off direction by the full catalog, never by its raw value (FE-374)', async () => {
+    // The admin catalog holds switched-off rows too; the active one would not.
+    vi.mocked(taxonomyApi.getFullTaxonomy).mockResolvedValueOnce(
+      catalogOf(['custom_gong0001', 'Гонг-медитация']),
+    )
+    server.upcoming = [
+      practice({ id: 'p_old', direction: 'custom_gong0001' }),
+      practice({ id: 'p_lost', direction: 'custom_lost0002', title: 'Круг' }),
+    ]
+    await mount()
+
+    await vi.waitFor(() => expect(host?.textContent).toContain('Гонг-медитация'))
+    expect(host?.textContent).toContain('Другое направление')
+    expect(host?.textContent).not.toContain('custom_')
+  })
+
   it('shows the nearest upcoming practices first: when, practice, master, seats', async () => {
     // The backend lists newest first: the far one comes before the near one.
     server.upcoming = [

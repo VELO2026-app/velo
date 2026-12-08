@@ -244,12 +244,9 @@ import { formatDateShort } from '@/utils/format'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { useRememberedCount } from '@/composables/useRememberedCount'
 import { DIFFICULTY_LABEL, DURATION_BUCKET_LABEL, TIME_OF_DAY_LABEL } from '@/utils/displayHelpers'
-// T2 stage 2 (2026-07-15): direction chip label goes through directionLabel()
-// (hardcoded first, catalog second, raw value last resort), NOT the strict
-// DIRECTION_LABEL[Record<PracticeDirection,string>] -- a catalog-only
-// direction (CalendarFilterModal now offers one) is not a member of that
-// closed union and would render as undefined. Warmed by CalendarFilterModal's
-// own onMounted catalog fetch (this view's direct child, mounted alongside).
+// A direction chip is named by directionLabel(): the app's wording, else the
+// server catalog's label, else a neutral phrase. The catalog is loaded by
+// CalendarFilterModal (this view's direct child, mounted alongside).
 import { directionLabel } from '@/utils/methodTaxonomy'
 import type { PracticeResponse } from '@/api/types'
 import type { CalendarFacetFilters } from '@/stores/calendar'

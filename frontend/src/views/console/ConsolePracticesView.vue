@@ -139,12 +139,13 @@ import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatCount, formatMoney } from '@/utils/format'
-import { directionLabel } from '@/utils/methodTaxonomy'
+import { useDirectionName } from '@/components/console/content/useDirectionName'
 import { usePracticeSearch } from '@/components/console/demo/usePracticeSearch'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const directionName = useDirectionName()
 
 const SCOPES: readonly AdminPracticeScope[] = ['upcoming', 'past', 'all']
 
@@ -278,7 +279,7 @@ function subline(row: {
   practice_type?: PracticeFormat
 }): string {
   return [
-    row.direction ? directionLabel(row.direction) : null,
+    row.direction ? directionName(row.direction) : null,
     row.practice_type ? t(`console.search.formats.${row.practice_type}`) : null,
     narrow.value ? row.master_name : null,
   ]

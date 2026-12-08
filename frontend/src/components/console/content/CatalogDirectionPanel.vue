@@ -104,7 +104,6 @@ import { useToast } from '@/composables/useToast'
 import { directionDisplayLabel } from '@/utils/practiceOptions'
 import { directionLabel } from '@/utils/methodTaxonomy'
 import { DIRECTION_ICON, DIRECTION_ICON_FALLBACK } from '@/utils/displayHelpers'
-import type { PracticeDirection } from '@/api/types'
 import type { DirectionExtras, DirectionExtrasPatch, StyleUsage } from '@/api/adminCatalogExtras'
 import {
   updateTaxonomyDirection,
@@ -169,7 +168,7 @@ const iconOptions = computed(() => [
 ])
 const artwork = computed(() => {
   const value = icon.value === OWN_ICON ? props.direction.value : icon.value
-  return DIRECTION_ICON[value as PracticeDirection] ?? DIRECTION_ICON_FALLBACK
+  return DIRECTION_ICON[value] ?? DIRECTION_ICON_FALLBACK
 })
 const extrasPatch = computed<DirectionExtrasPatch>(() => {
   const patch: DirectionExtrasPatch = {}

@@ -20,19 +20,14 @@
 
 import { describe, it, expect } from 'vitest'
 import { computed, nextTick } from 'vue'
-import {
-  parseMethods,
-  directionLabel,
-  applyTaxonomyCatalog,
-  taxonomyCatalogVersion,
-} from '@/utils/methodTaxonomy'
+import { parseMethods, directionLabel, applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
 
 describe('methodTaxonomy cache reactivity (PROMPT №503 commit 1)', () => {
   it('a computed() built on directionLabel re-resolves once the catalog warms, with no manual re-trigger', async () => {
     const label = computed(() => directionLabel('custom_reactivity01'))
 
-    // Cold: nothing has primed this value yet -- falls back to the raw slug.
-    expect(label.value).toBe('custom_reactivity01')
+    // Cold: nothing has primed this value yet -- a neutral phrase, not the slug.
+    expect(label.value).toBe('Другое направление')
 
     applyTaxonomyCatalog({
       directions: [
@@ -77,13 +72,5 @@ describe('methodTaxonomy cache reactivity (PROMPT №503 commit 1)', () => {
 
     expect(selection.value.customEnabled).toBe(false)
     expect(selection.value.directions).toEqual(['custom_reactivity02'])
-  })
-
-  it('taxonomyCatalogVersion increments exactly once per applyTaxonomyCatalog() call', () => {
-    const before = taxonomyCatalogVersion.value
-    applyTaxonomyCatalog({ directions: [] })
-    expect(taxonomyCatalogVersion.value).toBe(before + 1)
-    applyTaxonomyCatalog({ directions: [] })
-    expect(taxonomyCatalogVersion.value).toBe(before + 2)
   })
 })

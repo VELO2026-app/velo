@@ -24,11 +24,19 @@ import { coladaOptions } from '@/composables/queries/setup'
 import MethodRequestsPanel from '@/components/console/requests/MethodRequestsPanel.vue'
 import * as adminApi from '@/api/admin'
 import type { AdminMethodChangeItem, MethodChangeActionResponse } from '@/api/admin'
+import { ensureTaxonomyKnown } from '@/utils/methodTaxonomy'
 
 vi.mock('@/api/admin')
+// The catalog the approval matches the proposed methods against (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG } = await import('@/utils/taxonomy.test.fixture')
+  return { getActiveTaxonomy: vi.fn(async () => TEST_CATALOG) }
+})
+
+// The real function, watched: one test makes the catalog unreadable.
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
-  return { ...actual, primeMethodTaxonomyCatalog: vi.fn().mockResolvedValue(undefined) }
+  return { ...actual, ensureTaxonomyKnown: vi.fn(actual.ensureTaxonomyKnown) }
 })
 
 const toastError = vi.fn()
@@ -184,6 +192,41 @@ afterEach(() => {
   host = null
   // A closed window leaks past unmount (see dialog()): the next test must not meet it.
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
+})
+
+describe('MethodRequestsPanel: approving (FE-374)', () => {
+  it('without the catalog nothing is approved, and the admin is told why', async () => {
+    // Every stored method would look like a new one, and be added to the catalog.
+    vi.mocked(ensureTaxonomyKnown).mockResolvedValueOnce(false)
+    await mount()
+
+    button('Одобрить', card(0)).click()
+    await flush()
+
+    expect(adminApi.approveMethodChange).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledWith(
+      'Не удалось загрузить справочник направлений. Повторите попытку.',
+    )
+    expect(button('Одобрить', card(0)).disabled).toBe(false)
+  })
+
+  it('does not offer a «direction — style» pair as a new direction: it is a switched-off row', async () => {
+    vi.mocked(adminApi.getMethodChangeRequests).mockImplementation(async (limit = 20) => {
+      const [first] = queue()
+      const items = [{ ...first, proposed_methods: ['Медитация', 'Йога — Снятый вид'] }]
+      return { items: items as AdminMethodChangeItem[], total: 1, limit, offset: 0 }
+    })
+    vi.mocked(adminApi.approveMethodChange).mockResolvedValue({
+      user_id: 'm_anna',
+      status: 'approved',
+    })
+    await mount()
+
+    button('Одобрить', card(0)).click()
+    await flush()
+
+    expect(adminApi.approveMethodChange).toHaveBeenCalledWith('m_anna', undefined, undefined)
+  })
 })
 
 describe('MethodRequestsPanel: leaving the refusal window (FE-333)', () => {
