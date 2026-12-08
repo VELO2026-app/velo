@@ -368,7 +368,7 @@ function toUserMode(): void {
 }
 
 /* A laptop window is about 780px tall once the browser chrome is out: the
-   twelve modules, the captions and the footer must all show without
+   eleven modules, the captions and the footer must all show without
    scrolling the menu (an item below the fold is not found). The menu gets
    denser as the window gets lower, three steps. Last in the file, so it wins
    over the icon rail's sizes. */

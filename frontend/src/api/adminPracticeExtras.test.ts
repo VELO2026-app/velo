@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- price, format and reviews of a practice (FE-370)
+// VELO Frontend -- price, client and reviews of a practice (FE-370)
 // =============================================================================
 //
 // api/adminPracticeExtras.ts has a source only in a demo build: a normal build
@@ -53,7 +53,6 @@ describe('a demo build', () => {
     const facts = await Promise.all(IDS.map((id) => getPracticeExtras(id)))
 
     expect(await Promise.all(IDS.map((id) => getPracticeExtras(id)))).toEqual(facts)
-    expect(new Set(facts.map((f) => f.venue))).toEqual(new Set(['online', 'offline']))
     expect(new Set(facts.map((f) => f.segment))).toEqual(new Set(['b2b', 'b2c']))
     expect(new Set(facts.filter((f) => f.segment === 'b2c').map((f) => f.price_cents))).toEqual(
       new Set([0, 10_000, 20_000, 30_000]),

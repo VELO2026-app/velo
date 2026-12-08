@@ -44,7 +44,7 @@ const SAMPLE = {
   adminMyAccess: adminKeys.myAccess() as EntryKey,
   adminRoles: adminKeys.roles() as EntryKey,
   adminTeam: adminKeys.team() as EntryKey,
-  adminTeamCandidates: adminKeys.teamCandidates() as EntryKey,
+  adminTeamCandidates: adminKeys.teamCandidates('mel') as EntryKey,
   adminAudit: adminKeys.audit({
     from: '2026-11-01',
     to: '2026-12-01',
@@ -58,7 +58,6 @@ const SAMPLE = {
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
   adminSchools: adminKeys.schools() as EntryKey,
   adminSchoolCard: adminKeys.consoleSchool('c1') as EntryKey,
-  adminSentAnnouncements: adminKeys.sentAnnouncements(1) as EntryKey,
   adminFinancePrices: adminKeys.financePrices() as EntryKey,
   adminMasterRate: adminKeys.financeMasterRate('m1') as EntryKey,
   adminMasterInvites: adminKeys.masterInvites(1) as EntryKey,
@@ -236,7 +235,6 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTicketTaker: ['adminSupportTickets'],
   replySupport: [],
   retryTranslation: [],
-  sendAnnouncement: ['adminSentAnnouncements'],
   setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice', 'adminCompanyInvoices'],
   setPrice: [
     'adminFinancePrices',

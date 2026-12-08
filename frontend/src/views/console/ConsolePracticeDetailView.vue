@@ -11,7 +11,7 @@
   `GET /admin/practices/{id}/zoom-attendance` (per-booking minutes and the
   rows Zoom could not match to a participant). Both are Colada queries
   (composables/queries/admin.ts). The API has no late-cancellation mark, no
-  price, no format and no reviews: the screen shows what the answers carry.
+  price and no reviews: the screen shows what the answers carry.
 
   A demo build (FE-358) has a source of booking outcomes
   (api/practiceOutcomes.ts): on a finished practice the participants tab shows
@@ -25,8 +25,8 @@
   already.
 
   A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): the
-  format with the B2B mark and, for a role that may see money, the price among
-  the practice's data, and a "reviews" tab on a finished practice. A role that
+  B2B mark of a company's session and, for a role that may see money, the price
+  among the practice's data, and a "reviews" tab on a finished practice. A role that
   only views the practices cannot correct an outcome, and the title says so.
 -->
 
@@ -289,8 +289,8 @@
 
       <aside class="practice-detail__side">
         <ConsoleCard :title="t('console.practices.detail.about.title')">
-          <!-- The format and the price below are invented. -->
-          <template v-if="extras" #header-right>
+          <!-- The client and the price below are invented. -->
+          <template v-if="inventedFacts" #header-right>
             <ConsoleBadge tone="warning" data-testid="about-demo-badge">{{
               t('console.finance.demo.badge')
             }}</ConsoleBadge>
@@ -315,17 +315,9 @@
               <dd>{{ directionName(practice.direction) }}</dd>
             </div>
             <template v-if="extras">
-              <div class="practice-detail__fact">
-                <dt>{{ t('console.practices.detail.about.format') }}</dt>
-                <dd data-testid="about-format">
-                  <component
-                    :is="extras.badges"
-                    v-if="extras.facts.data"
-                    :venue="extras.facts.data.venue"
-                    :segment="extras.facts.data.segment"
-                  />
-                  <template v-else>—</template>
-                </dd>
+              <div v-if="extras.facts.data?.segment === 'b2b'" class="practice-detail__fact">
+                <dt>{{ t('console.practices.detail.about.client') }}</dt>
+                <dd data-testid="about-client"><component :is="extras.b2bMark" /></dd>
               </div>
               <div v-if="extras.facts.price !== null" class="practice-detail__fact">
                 <dt>{{ t('console.practices.detail.about.price') }}</dt>
@@ -466,8 +458,12 @@ const cancellations = usePracticeCancellations(
   practiceId,
   () => practice.value !== null && cancellationsOpen.value,
 )
-// The price, format and reviews; null in a build with no source of them.
+// The price, client and reviews; null in a build with no source of them.
 const extras = usePracticeExtras(practiceId, () => isPast.value)
+// The "about" card says "demo data" only while an invented fact is on it.
+const inventedFacts = computed(
+  () => !!extras && (extras.facts.price !== null || extras.facts.data?.segment === 'b2b'),
+)
 const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')
 const { manages } = useConsoleAccess()
 

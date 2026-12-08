@@ -29,7 +29,7 @@ import type { AdminPracticeDetailResponse } from '@/api/types'
 import '@/components/console/content/CancelledBookings.vue'
 import '@/components/console/content/PracticeOutcomesPanel.vue'
 import '@/components/console/content/PracticeReviewsPanel.vue'
-import '@/components/console/content/PracticeVenueBadges.vue'
+import '@/components/console/content/PracticeB2bMark.vue'
 
 vi.mock('@/api/admin')
 // The directions are the server catalog's (FE-374).

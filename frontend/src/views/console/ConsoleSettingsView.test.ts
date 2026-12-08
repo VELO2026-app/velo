@@ -120,7 +120,7 @@ describe('ConsoleSettingsView', () => {
       'Поддержка',
       'Финансист',
     ])
-    expect(select(cell('Владелец', 'Рассылки'))).toBeNull()
+    expect(select(cell('Владелец', 'Аналитика'))).toBeNull()
     expect(need(cell('Администратор', 'Мастера')).value).toBe('manage')
     expect(need(cell('Администратор', 'Финансы')).value).toBe('none')
   })
@@ -136,18 +136,20 @@ describe('ConsoleSettingsView', () => {
       return real(...args)
     })
     await mount()
-    await vi.waitFor(() => expect(select(cell('Поддержка', 'Рассылки'))).not.toBeNull())
+    await vi.waitFor(() => expect(select(cell('Поддержка', 'Аналитика'))).not.toBeNull())
 
-    choose(cell('Поддержка', 'Рассылки'), 'view')
-    await vi.waitFor(() => expect(need(cell('Поддержка', 'Рассылки')).disabled).toBe(true))
+    choose(cell('Поддержка', 'Аналитика'), 'view')
+    await vi.waitFor(() => expect(need(cell('Поддержка', 'Аналитика')).disabled).toBe(true))
     // The choice stays on screen while it is saved.
-    expect(need(cell('Поддержка', 'Рассылки')).value).toBe('view')
+    expect(need(cell('Поддержка', 'Аналитика')).value).toBe('view')
     release()
-    await vi.waitFor(() => expect(need(cell('Поддержка', 'Рассылки')).disabled).toBe(false))
-    expect(need(cell('Поддержка', 'Рассылки')).value).toBe('view')
+    await vi.waitFor(() => expect(need(cell('Поддержка', 'Аналитика')).disabled).toBe(false))
+    expect(need(cell('Поддержка', 'Аналитика')).value).toBe('view')
 
     tab('Журнал действий').click()
-    await vi.waitFor(() => expect(rows()[0]).toContain('Изменены права роли: Поддержка · Рассылки'))
+    await vi.waitFor(() =>
+      expect(rows()[0]).toContain('Изменены права роли: Поддержка · Аналитика'),
+    )
   })
 
   it('adds a role as a new column; an empty or a taken name is said at the field', async () => {
@@ -348,15 +350,15 @@ describe('ConsoleSettingsView', () => {
       throw new Error('unreachable')
     })
     await mount()
-    await vi.waitFor(() => expect(select(cell('Поддержка', 'Рассылки'))).not.toBeNull())
+    await vi.waitFor(() => expect(select(cell('Поддержка', 'Аналитика'))).not.toBeNull())
 
-    choose(cell('Поддержка', 'Рассылки'), 'manage')
+    choose(cell('Поддержка', 'Аналитика'), 'manage')
     await vi.waitFor(() => expect(need(cell('Модератор', 'Каталог')).disabled).toBe(true))
     answer.fail()
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
     await vi.waitFor(() => expect(need(cell('Модератор', 'Каталог')).disabled).toBe(false))
-    expect(need(cell('Поддержка', 'Рассылки')).value).toBe('none')
+    expect(need(cell('Поддержка', 'Аналитика')).value).toBe('none')
   })
 
   it('shows a username only where there is one', async () => {
@@ -709,9 +711,28 @@ describe('ConsoleSettingsView', () => {
     el.value = value
     el.dispatchEvent(new Event('change'))
   }
-  async function openAdd(): Promise<void> {
+  const searchField = (): HTMLInputElement => {
+    const field = document.body.querySelector<HTMLInputElement>('form input[type="search"]')
+    if (!field) throw new Error('no search field')
+    return field
+  }
+  function search(value: string): void {
+    searchField().value = value
+    searchField().dispatchEvent(new Event('input'))
+  }
+  const offered = (): string[] =>
+    Array.from(pickers()[0]?.options ?? [])
+      .filter((option) => option.value !== '')
+      .map(text)
+  async function openEmptyAdd(): Promise<void> {
     await vi.waitFor(() => expect(button('Добавить участника')).toBeDefined())
     button('Добавить участника')?.click()
+    await vi.waitFor(() => expect(pickers()).toHaveLength(2))
+  }
+  /** Open the form and search for everybody outside the team. */
+  async function openAdd(): Promise<void> {
+    await openEmptyAdd()
+    search('@example.com')
     await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Bohdan Melnyk'))
   }
 
@@ -752,10 +773,87 @@ describe('ConsoleSettingsView', () => {
     await vi.waitFor(() => expect(pickers()).toHaveLength(0))
 
     // The next opening starts clean and offers the person no more.
-    button('Добавить участника')?.click()
+    await openEmptyAdd()
+    search('@example.com')
     await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Iryna Savchuk'))
     await vi.waitFor(() => expect(pickers()[0]?.textContent).not.toContain('Bohdan Melnyk'))
     expect(pickers().map((el) => el.value)).toEqual(['', ''])
+  })
+
+  it('offers nobody until two characters are typed, and asks for them trimmed', async () => {
+    const asked = vi.spyOn(accessApi, 'getAdminCandidates')
+    const hint = 'Введите хотя бы два символа'
+    await mount('/admin/settings?tab=team')
+    await openEmptyAdd()
+    expect(offered()).toEqual([])
+    expect(text(document.body)).toContain(hint)
+
+    // One letter among spaces, with the pause after it run out.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    search('  s ')
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+    expect(asked).not.toHaveBeenCalled()
+
+    search('  sa ')
+    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Iryna Savchuk')]))
+    expect(asked).toHaveBeenCalledWith('sa')
+
+    // Cut back to a letter not typed before, so the query still holds the longer
+    // search's answer: it must not be offered.
+    search('i')
+    await vi.waitFor(() => expect(text(document.body)).toContain(hint))
+    expect(offered()).toEqual([])
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+
+  it('forgets a pick the search hides, and keeps one it still shows', async () => {
+    const add = vi.spyOn(accessApi, 'addAdminMember')
+    await mount('/admin/settings?tab=team')
+    await openAdd()
+    search('700000009')
+    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Solomiia')]))
+
+    pick(0, 'demo-admin-new-4')
+    pick(1, 'demo-role-support')
+    // A pick the next answer still has stays, also while that answer is on its way.
+    search('70000000')
+    await vi.waitFor(() => expect(offered()).toHaveLength(4))
+    expect(pickers()[0]?.value).toBe('demo-admin-new-4')
+
+    search('nobody at all')
+    await vi.waitFor(() => expect(text(document.body)).toContain('Никого не нашли.'))
+    submitForm()
+    await settled()
+    expect(add).not.toHaveBeenCalled()
+    expect(pickers()[0]?.value).toBe('')
+
+    // Enter in the search must not submit. happy-dom submits no form on Enter,
+    // so the prevented default is what there is to see.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+    searchField().dispatchEvent(enter)
+    expect(enter.defaultPrevented).toBe(true)
+
+    // The next opening starts with an empty search.
+    button('Отмена')?.click()
+    await vi.waitFor(() => expect(button('Сбросить')).toBeDefined())
+    button('Сбросить')?.click()
+    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
+    await openEmptyAdd()
+    expect(searchField().value).toBe('')
+    expect(offered()).toEqual([])
+  })
+
+  it('offers adding to the owner alone, whatever else may manage the settings', async () => {
+    const role = await accessApi.createAdminRole('Кадровик')
+    await accessApi.setAdminRoleAccess(role.id, 'settings', 'manage')
+    await accessApi.previewAdminRole(role.id)
+
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(select('Роль участника Marko Dubenko')).not.toBeNull())
+
+    expect(button('Убрать', host ?? undefined)).toBeDefined()
+    expect(button('Добавить участника')).toBeUndefined()
   })
 
   it('asks before a filled member form goes, and keeps it over a refusal', async () => {
@@ -787,23 +885,17 @@ describe('ConsoleSettingsView', () => {
     expect(pickers()[0]?.value).toBe('demo-admin-new-1')
   })
 
-  it('says when the people to add did not load, and when there is nobody left', async () => {
+  it('says when the people to add did not load, not that nobody was found', async () => {
     const candidates = vi
       .spyOn(accessApi, 'getAdminCandidates')
       .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValue([])
     await mount('/admin/settings?tab=team')
-    await vi.waitFor(() => expect(button('Добавить участника')).toBeDefined())
-    expect(candidates).not.toHaveBeenCalled()
+    await openEmptyAdd()
+    search('mel')
 
-    button('Добавить участника')?.click()
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
-    expect(text(document.body)).not.toContain('Добавить некого')
-    button('Отмена')?.click()
-    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
-
-    button('Добавить участника')?.click()
-    await vi.waitFor(() => expect(text(document.body)).toContain('Добавить некого'))
+    expect(candidates).toHaveBeenCalledTimes(1)
+    expect(text(document.body)).not.toContain('Никого не нашли.')
   })
 
   it('removes a member after asking; the owner has no such button', async () => {

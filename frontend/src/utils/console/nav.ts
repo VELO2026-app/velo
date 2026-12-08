@@ -16,7 +16,6 @@ import {
   IconHome,
   IconList,
   IconLock,
-  IconMessages,
   IconSchool,
   IconSupport,
   IconUsers,
@@ -44,7 +43,6 @@ export const CONSOLE_ICONS: Record<ConsoleModuleKey, Component> = {
   support: IconSupport,
   finance: IconFinance,
   analytics: IconAnalytics,
-  mail: IconMessages,
   settings: IconLock,
 }
 

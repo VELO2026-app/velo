@@ -70,13 +70,11 @@ const {
   skinLeaks,
   DASHBOARD_DEMO_MARKER,
   ADMIN_DEMO_MARKER,
-  ANNOUNCEMENT_DEMO_MARKER,
   PRACTICE_DEMO_MARKER,
   tokenDecls,
 } = matrixModule as unknown as {
   DASHBOARD_DEMO_MARKER: string
   ADMIN_DEMO_MARKER: string
-  ANNOUNCEMENT_DEMO_MARKER: string
   PRACTICE_DEMO_MARKER: string
   assetCountFails(entries: FactsEntry[]): string[]
   fanInFails(cellNames: string[], entries: FactsEntry[]): string[]
@@ -312,22 +310,11 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     expect(demo).toContain(ADMIN_DEMO_MARKER)
   })
 
-  it.each(['announcementDemo.ts', 'AnnouncementDemoForm.vue'])(
-    'the announcement demo still carries the string its probe looks for in %s (FE-367)',
-    (file) => {
-      const source = readFileSync(
-        resolve(process.cwd(), 'src/components/console/mail', file),
-        'utf8',
-      )
-      expect(source).toContain(ANNOUNCEMENT_DEMO_MARKER)
-    },
-  )
-
   it.each([
     'practiceExtrasDemo.ts',
     'PracticesCalendar.vue',
     'PracticeReviewsPanel.vue',
-    'PracticeVenueBadges.vue',
+    'PracticeB2bMark.vue',
   ])('the practice demo still carries the string its probe looks for in %s (FE-370)', (file) => {
     const source = readFileSync(
       resolve(process.cwd(), 'src/components/console/content', file),
