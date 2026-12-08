@@ -13,22 +13,18 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { setLocale } from '@/locales'
 import { applyTaxonomyCatalog, methodDisplayLabel } from '@/utils/methodTaxonomy'
+import { catalogOf } from '@/utils/taxonomy.test.fixture'
 
-/** A promoted direction (random slug) the ru seed names by its label. */
 beforeAll(() => {
-  applyTaxonomyCatalog({
-    directions: [
-      {
-        id: 'd1',
-        value: 'custom_n8xq7g2q',
-        label: 'Терапия',
-        display_order: 10,
-        is_active: true,
-        source: 'custom',
-        styles: [],
-      },
-    ],
-  })
+  applyTaxonomyCatalog(
+    catalogOf(
+      ['meditation', 'Медитация', [['sound', 'Звуковая медитация']]],
+      ['yoga', 'Йога', [['hatha', 'Хатха-йога']]],
+      ['breathwork', 'Дыхательные практики'],
+      // A promoted direction (random slug) the ru seed names by its label.
+      ['custom_n8xq7g2q', 'Терапия'],
+    ),
+  )
 })
 
 afterEach(async () => {

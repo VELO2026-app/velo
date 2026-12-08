@@ -9,7 +9,6 @@
 // =============================================================================
 
 import type {
-  PracticeDirection,
   PracticeDifficulty,
   DurationBucket,
   TimeOfDay,
@@ -74,55 +73,19 @@ export const MOOD_SCALE_FILLS: Record<MoodScaleKey, string> = {
 }
 
 // ---------------------------------------------------------------------------
-// Calendar taxonomy (direction / difficulty) + feed buckets
+// Direction artwork, difficulty + feed buckets
 // ---------------------------------------------------------------------------
 //
-// Labels for the Calendar filter UI and practice detail. Values MUST match
-// the backend allowed lists / filter literals. Single source of truth --
-// do not duplicate these strings in components.
+// Labels and artwork for the Calendar filter UI and practice detail. Values
+// MUST match the backend allowed lists / filter literals. Single source of
+// truth -- do not duplicate these strings in components. Direction names come
+// from utils/methodTaxonomy (directionLabel).
 
-/** Catalog label per practice direction (lazy getters, resolved per read). */
-export const DIRECTION_LABEL: Record<PracticeDirection, string> = {
-  get meditation(): string {
-    return t('display.direction.meditation')
-  },
-  get yoga(): string {
-    return t('display.direction.yoga')
-  },
-  get breathwork(): string {
-    return t('display.direction.breathwork')
-  },
-  get somatic(): string {
-    return t('display.direction.somatic')
-  },
-  get tantra(): string {
-    return t('display.direction.tantra')
-  },
-  get circles(): string {
-    return t('display.direction.circles')
-  },
-  get sound_healing(): string {
-    return t('display.direction.sound_healing')
-  },
-  get art(): string {
-    return t('display.direction.art')
-  },
-  get narrative(): string {
-    return t('display.direction.narrative')
-  },
-  get movement(): string {
-    return t('display.direction.movement')
-  },
-}
-
-// Direction -> icon component for the practice hero card.
-// Partial (not Record) ON PURPOSE: PracticeDirection is hand-maintained in
-// api/types.ts and matches the future backend list — but until backend B-2
-// lands (handoff §9), some directions still can't be created by masters.
-// A new direction added here without its own icon would fall through to
-// DIRECTION_ICON_FALLBACK instead of failing vue-tsc.
-/** Icon component per practice direction; unmapped directions use DIRECTION_ICON_FALLBACK. */
-export const DIRECTION_ICON: Partial<Record<PracticeDirection, Component>> = {
+// Direction -> icon component for the practice hero card. Artwork by catalog
+// value, not a list of directions: what exists comes from the server catalog,
+// and a value with no artwork here takes DIRECTION_ICON_FALLBACK.
+/** Icon component per direction value; unmapped directions use DIRECTION_ICON_FALLBACK. */
+export const DIRECTION_ICON: Readonly<Partial<Record<string, Component>>> = {
   meditation: IconMeditation,
   yoga: IconYoga,
   breathwork: IconBreathwork,
@@ -171,11 +134,7 @@ export function practiceIconFor(p: {
   /** Kept for backwards compatibility — ignored after B-1 (2026-05-28). */
   title?: string | null | undefined
 }): Component {
-  const dir = p.direction as PracticeDirection | undefined
-  if (dir && DIRECTION_ICON[dir]) {
-    return DIRECTION_ICON[dir]
-  }
-  return DIRECTION_ICON_FALLBACK
+  return (p.direction ? DIRECTION_ICON[p.direction] : undefined) ?? DIRECTION_ICON_FALLBACK
 }
 
 /** Catalog label per practice difficulty. */

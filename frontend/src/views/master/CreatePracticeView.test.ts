@@ -68,12 +68,10 @@
 // the ru U+00A0 trap (velo-idiom §11) cannot bite. If the paid option is ever
 // restored to this form, this paragraph stops being true.
 //
-// THE TAXONOMY CATALOG IS SEAMED AT ensureTaxonomyCatalog(), not at the network:
-// the real one rides a module-level cache that lives for the whole test FILE
-// (utils/methodTaxonomy.ts), so letting it run would make test N's direction
-// options depend on whether test N-1 warmed it -- exactly the order dependence
-// this banner would then have to declare. Mocked to null, every test gets the
-// hardcoded DIRECTION_OPTIONS fallback (practiceOptions.ts:268-271).
+// THE TAXONOMY CATALOG IS SEAMED AT useTaxonomyCatalog(), like the master's
+// queries: it is a dependency here. serveCatalog() sets what the screen reads
+// and applies the rows to utils/methodTaxonomy, as the real query does (that
+// wiring has its own test, composables/queries/taxonomy.test.ts).
 //
 // NO ORDER DEPENDENCE. Declaration order is execution order, but nothing here
 // relies on it. localStorage is cleared per test (the draft autosave, :597).
@@ -81,13 +79,16 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createApp, nextTick, reactive, type App } from 'vue'
+import { computed, createApp, nextTick, reactive, type App } from 'vue'
 import CreatePracticeView from '@/views/master/CreatePracticeView.vue'
 import * as practicesApi from '@/api/practices'
 import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
 import * as mastersApi from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
+import type { TaxonomyListResponse } from '@/api/taxonomy'
+import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
+import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import type {
   CreatePracticeRequest,
   MasterProfileResponse,
@@ -112,14 +113,42 @@ vi.mock('@/api/schools')
 // mount -- mocked wholesale like the other api modules.
 vi.mock('@/api/masters')
 
-// Seamed at the helper, not at @/api/taxonomy: the real one caches for the whole
-// file (see the banner). Resolving null = catalog cold -> hardcoded fallback.
-vi.mock('@/utils/methodTaxonomy', async () => {
-  const actual =
-    await vi.importActual<typeof import('@/utils/methodTaxonomy')>('@/utils/methodTaxonomy')
-  return { ...actual, ensureTaxonomyCatalog: vi.fn() }
-})
-import { ensureTaxonomyCatalog } from '@/utils/methodTaxonomy'
+// The catalog the screen reads (see the banner); serveCatalog() fills it.
+const catalogState = reactive<{
+  catalog: TaxonomyListResponse | null
+  loading: boolean
+  failed: boolean
+}>({ catalog: null, loading: false, failed: false })
+const reloadCatalog = vi.fn()
+vi.mock('@/composables/queries/taxonomy', () => ({
+  // Real computeds: the template unwraps refs, not look-alikes.
+  useTaxonomyCatalog: () => ({
+    catalog: computed(() => catalogState.catalog),
+    loading: computed(() => catalogState.loading),
+    failed: computed(() => catalogState.failed),
+    reload: () => reloadCatalog(),
+  }),
+}))
+
+function serveCatalog(catalog: TaxonomyListResponse): void {
+  applyTaxonomyCatalog(catalog)
+  Object.assign(catalogState, { catalog, loading: false, failed: false })
+}
+
+// The rows the fixtures' methods name (the profile in beforeEach).
+const CATALOG = catalogOf(
+  ['meditation', 'Медитация', [['silence', 'Медитация молчания']]],
+  [
+    'yoga',
+    'Йога',
+    [
+      ['hatha', 'Хатха-йога'],
+      ['kundalini', 'Кундалини-йога'],
+    ],
+  ],
+  ['breathwork', 'Дыхательные практики'],
+  ['circles', 'Круги', [['womens', 'Женский круг']]],
+)
 
 const push = vi.fn()
 const back = vi.fn()
@@ -268,8 +297,7 @@ function mount(): HTMLElement {
   return host
 }
 
-// The mount kicks off ensureTaxonomyCatalog().then(...) -- one await plus the
-// re-render. The DEEPEST chain in the file is submit(): await createPractice ->
+// The DEEPEST chain in the file is submit(): await createPractice ->
 // await updatePractice -> the fire-and-forget myPracticesChanged()
 // continuation -> the finally's submitting=false -> the paint. Four awaits plus
 // the paint = five; six leaves margin. (velo-idiom §3: count YOUR chain, do not
@@ -281,6 +309,13 @@ async function flush(): Promise<void> {
 
 function text(): string {
   return host?.textContent ?? ''
+}
+
+/** The field errors on show: a closed row keeps its last text for the animation. */
+function openErrors(): string[] {
+  return Array.from(host?.querySelectorAll('.v-field-error--open') ?? []).map(
+    (el) => el.textContent?.trim() ?? '',
+  )
 }
 
 function button(label: string): HTMLButtonElement | undefined {
@@ -309,6 +344,13 @@ function typeInto(el: HTMLInputElement | HTMLTextAreaElement | null, value: stri
 function selectByPlaceholder(placeholder: string): HTMLSelectElement | undefined {
   return Array.from(host?.querySelectorAll<HTMLSelectElement>('select.v-select__field') ?? []).find(
     (s) => s.options[0]?.textContent?.trim() === placeholder,
+  )
+}
+
+/** The direction picker's option labels, its placeholder included. */
+function offeredDirections(): (string | undefined)[] {
+  return Array.from(selectByPlaceholder('Направление практики')?.options ?? []).map((o) =>
+    o.textContent?.trim(),
   )
 }
 
@@ -451,7 +493,8 @@ beforeEach(() => {
   reloadProfile.mockReset()
   refetchList.mockReset()
   authState.user = { id: 'u1', timezone: 'Europe/Moscow' } as Partial<UserResponse>
-  vi.mocked(ensureTaxonomyCatalog).mockReset().mockResolvedValue(null)
+  serveCatalog(CATALOG)
+  reloadCatalog.mockReset()
   // PROMPT №559: status:'draft' -- matches the REAL backend (create_practice
   // always creates as draft; only the follow-up publish PATCH makes it
   // 'scheduled'). Left at the shared factory's default 'scheduled' this
@@ -518,18 +561,18 @@ afterEach(() => {
 
 describe('CreatePracticeView', () => {
   describe('the form renders before anything has loaded', () => {
-    it('offers the whole form immediately -- there is no data to wait for', async () => {
+    it('offers the whole form immediately, even while the catalog is still on its way', async () => {
       // Unlike its sibling EditPracticeView there is no record to fetch, so this
       // screen has no loading/error/empty ladder at all: an in-flight (or
       // outright failing) template list must never gate the form, because the
       // master can compose a practice without ever having made one.
-      vi.mocked(ensureTaxonomyCatalog).mockReturnValue(new Promise(() => {}))
+      Object.assign(catalogState, { catalog: null, loading: true })
       mount()
       await flush()
 
       expect(inputByPlaceholder('Название')).not.toBeNull()
       expect(button('Создать практику')).toBeDefined()
-      expect(selectByPlaceholder('Направление практики')).toBeDefined()
+      expect(selectByPlaceholder('Загружаем…')?.disabled).toBe(true)
     })
 
     it('offers NOTHING (not the full catalog) while the master profile has not loaded yet (PROMPT №556, OWNER-2 fix)', async () => {
@@ -555,10 +598,9 @@ describe('CreatePracticeView', () => {
     })
 
     it("narrows to the master's own confirmed methods once the profile has loaded (T21-6, PROMPT №546)", async () => {
-      // Same cold catalog as above (ensureTaxonomyCatalog mocked to null) --
-      // the filter is driven by MasterProfileResponse.methods, resolved via
-      // parseMethods against the hardcoded DIRECTION_OPTIONS fallback, not by
-      // the taxonomy catalog. A master confirmed for the yoga method
+      // The catalog lists every direction; MasterProfileResponse.methods,
+      // resolved against it by parseMethods, narrows the picker. A master
+      // confirmed for the yoga method
       // (i18n:display.direction.yoga) only must never
       // be offered meditation (i18n:display.direction.meditation)
       // from the create-practice picker (T21-6): that
@@ -576,7 +618,7 @@ describe('CreatePracticeView', () => {
     })
 
     it('«Вид практики» appears only for a direction that HAS styles', async () => {
-      // :97 -- catalogStylesForDirection returns [] for breathwork et al. A
+      // catalogStylesForDirection returns [] for breathwork. A
       // permanently empty style select would read as a broken required field.
       mount()
       await flush()
@@ -694,6 +736,152 @@ describe('CreatePracticeView', () => {
           o.textContent?.trim(),
         ),
       ).toEqual(['Направление практики'])
+    })
+  })
+
+  describe('the direction catalog (FE-374)', () => {
+    it('offers the catalog rows in their order, by the server label', async () => {
+      masterState.profile = {
+        methods: ['Йога', 'Авторская практика'],
+      } as MasterProfileResponse
+      serveCatalog(catalogOf(['custom-1', 'Авторская практика'], ['yoga', 'Йога']))
+      mount()
+      await flush()
+
+      expect(offeredDirections()).toEqual(['Направление практики', 'Авторская практика', 'Йога'])
+    })
+
+    it('a failed catalog is an error with «Повторить», the submit says why, and Retry brings the picker', async () => {
+      Object.assign(catalogState, { catalog: null, failed: true })
+      mount()
+      await flush()
+
+      expect(selectByPlaceholder('Направление практики')).toBeUndefined()
+      expect(text()).toContain('Ошибка загрузки')
+      typeInto(inputByPlaceholder('Название'), 'Утренняя практика')
+      submitForm()
+      await flush()
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+      expect(text()).toContain('Выберите направление')
+
+      reloadCatalog.mockImplementation(() => serveCatalog(CATALOG))
+      button('Повторить')?.click()
+      await flush()
+
+      expect(reloadCatalog).toHaveBeenCalledTimes(1)
+      expect(reloadProfile).not.toHaveBeenCalled()
+      expect(offeredDirections()).toContain('Йога')
+    })
+
+    it('an empty catalog says so and refuses the submit', async () => {
+      serveCatalog(catalogOf())
+      mount()
+      await flush()
+
+      expect(offeredDirections()).toEqual(['Направление практики'])
+      expect(text()).toContain('В справочнике пока нет направлений.')
+      submitForm()
+      await flush()
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+    })
+
+    it('says so when none of the confirmed methods is an active direction', async () => {
+      serveCatalog(catalogOf(['dance', 'Танец']))
+      mount()
+      await flush()
+
+      expect(text()).toContain('Среди подтверждённых методов нет активных направлений.')
+    })
+
+    it('a direction switched off while the form is open leaves the form', async () => {
+      mount()
+      await flush()
+      choose(selectByPlaceholder('Направление практики'), 'yoga')
+      await flush()
+      choose(selectByPlaceholder('Вид практики'), 'hatha')
+      await flush()
+
+      serveCatalog(catalogOf(['breathwork', 'Дыхательные практики']))
+      await flush()
+
+      expect(selectByPlaceholder('Направление практики')?.value).toBe('')
+      expect(selectByPlaceholder('Вид практики')).toBeUndefined()
+    })
+
+    it.each([
+      [
+        "direction 'yoga' is not an active direction of the catalog (GET /api/v1/taxonomy lists them) [request_id: r1]",
+        'Это направление больше недоступно. Выберите другое.',
+      ],
+      [
+        "direction 'yoga' does not admit a style; got 'hatha' [request_id: r1]",
+        'Этот вид больше недоступен для выбранного направления.',
+      ],
+    ])(
+      "the backend's catalog refusal reads at its field, not as a toast: %s",
+      async (detail, shown) => {
+        vi.mocked(practicesApi.createPractice).mockRejectedValue(
+          new ApiResponseError(400, detail, 'bad_request'),
+        )
+        mount()
+        await flush()
+        await fillMinimalForm()
+
+        submitForm()
+        await flush()
+
+        expect(openErrors()).toContain(shown)
+        expect(toastError).not.toHaveBeenCalled()
+        expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+        expect(reloadCatalog).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('picking another style forgets the style refusal', async () => {
+      masterState.profile = {
+        methods: ['Йога — Хатха-йога', 'Йога — Кундалини-йога'],
+      } as MasterProfileResponse
+      vi.mocked(practicesApi.createPractice).mockRejectedValue(
+        new ApiResponseError(
+          400,
+          "style for direction 'yoga' must be one of ['kundalini'], got 'hatha'",
+          'bad_request',
+        ),
+      )
+      mount()
+      await flush()
+      await fillMinimalForm()
+      choose(selectByPlaceholder('Вид практики'), 'hatha')
+      await flush()
+      submitForm()
+      await flush()
+      expect(openErrors()).toContain('Этот вид больше недоступен для выбранного направления.')
+
+      choose(selectByPlaceholder('Вид практики'), 'kundalini')
+      await flush()
+
+      expect(openErrors()).toEqual([])
+    })
+
+    it('picking another direction forgets the refusal', async () => {
+      vi.mocked(practicesApi.createPractice).mockRejectedValue(
+        new ApiResponseError(
+          400,
+          "direction 'yoga' is not an active direction of the catalog",
+          'bad_request',
+        ),
+      )
+      mount()
+      await flush()
+      await fillMinimalForm()
+      submitForm()
+      await flush()
+      expect(openErrors()).toContain('Это направление больше недоступно. Выберите другое.')
+
+      choose(selectByPlaceholder('Направление практики'), 'breathwork')
+      await flush()
+
+      expect(openErrors()).toEqual([])
     })
   })
 

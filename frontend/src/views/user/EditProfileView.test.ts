@@ -28,17 +28,10 @@
 //     Pattern C warning).
 //   A FOURTH module needs mocking for a reason neither the operator's recon
 //   nor the light recon named: the real (unstubbed, per velo-idiom §2) child
-//   MethodTaxonomyPicker fetches its OWN taxonomy catalog on mount
-//   (MethodTaxonomyPicker.vue:117,181, @/api/taxonomy's getActiveTaxonomy) --
-//   completely independent of this screen's own primeMethodTaxonomyCatalog()
-//   call (.vue:357), which hits the SAME function. Mocked to REJECT rather
-//   than given a matching catalog fixture: both call sites already fall back
-//   to the identical hardcoded DIRECTION_OPTIONS/STYLE_OPTIONS_BY_DIRECTION
-//   on a failed fetch (methodTaxonomy.ts's own header comment: "the catalog's
-//   seed is byte-identical to those consts, so this is safe today"), so a
-//   rejection is the SAME real code path in production (offline) and removes
-//   any risk of a hand-built catalog fixture silently drifting from the
-//   hardcoded list the picker's chips actually render by label.
+//   MethodTaxonomyPicker reads the catalog itself (@/api/taxonomy's
+//   getActiveTaxonomy through composables/queries/taxonomy). Its chips are the
+//   server's rows and nothing else (FE-374), so the mock answers a small
+//   catalog.
 //
 // A REAL FINDING, not fixed here (see the report): the file's own header
 // comment (.vue:13-14,19,28) documents a Phone field with detailed
@@ -99,15 +92,14 @@ import EditProfileView from '@/views/user/EditProfileView.vue'
 import * as mastersApi from '@/api/masters'
 import * as usersApi from '@/api/users'
 import * as taxonomyApi from '@/api/taxonomy'
+import { catalogOf, TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import { ApiResponseError } from '@/api/client'
 import type { MasterProfileResponse, MethodChangeRequest, UserResponse } from '@/api/types'
 
 vi.mock('@/api/masters')
 vi.mock('@/api/users')
-// Rejected -- both this screen's primeMethodTaxonomyCatalog() and the child
-// MethodTaxonomyPicker's own fetch fall back to the SAME hardcoded taxonomy
-// on failure (see banner). Real offline code path, not a shortcut.
+// The catalog the methods picker reads (see banner).
 vi.mock('@/api/taxonomy')
 
 const push = vi.fn()
@@ -206,9 +198,8 @@ function mount(): HTMLElement {
 }
 
 // COUNTED, not copied (velo-idiom §3). For a master, the profile query loads
-// on mount (Colada) and onMounted primes the taxonomy catalog in parallel,
-// AND the child MethodTaxonomyPicker mounts its OWN getActiveTaxonomy() fetch
-// independently. None awaited by the caller. A refetch through the Colada
+// on mount (Colada) and the child MethodTaxonomyPicker reads the catalog in
+// parallel. Neither is awaited by the caller. A refetch through the Colada
 // cache after a submit takes a few more microtasks than a bare call, so the
 // flush ends on a macrotask -- over-counting is harmless, under fails loudly.
 async function flush(): Promise<void> {
@@ -337,9 +328,7 @@ beforeEach(() => {
   vi.mocked(mastersApi.getMyMasterProfile).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(mastersApi.submitMethodChangeRequest).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(mastersApi.updateMasterLanguages).mockReset().mockResolvedValue(masterProfile())
-  vi.mocked(taxonomyApi.getActiveTaxonomy)
-    .mockReset()
-    .mockRejectedValue(new Error('offline in test'))
+  vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
 
   useAuthStore().user = user()
 
@@ -619,9 +608,7 @@ describe('EditProfileView', () => {
       expect(methodsSubmitBtn()?.disabled).toBe(true)
 
       // Real DOM interaction with the REAL (unstubbed) child picker -- adds a
-      // second direction. Falls back to the hardcoded DIRECTION_OPTIONS
-      // (getActiveTaxonomy mocked to reject, see banner), so the yoga
-      // direction is a real chip.
+      // second direction from the mocked catalog (see banner).
       methodChip('Йога')?.click()
       await flush()
 
@@ -634,6 +621,28 @@ describe('EditProfileView', () => {
       expect(toastInfo).toHaveBeenCalledWith('Запрос на смену методов отправлен на проверку')
       // .vue:292 -- refetch so the pending badge appears on the fresh profile.
       expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
+    })
+
+    it('a catalog that changes under the screen keeps what the master has picked (FE-374)', async () => {
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ methods: ['Медитация'], method_change_request: null }),
+      )
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+      methodChip('Йога')?.click()
+      await flush()
+
+      // The app comes back to the foreground and the catalog has a new row.
+      vi.mocked(taxonomyApi.getActiveTaxonomy).mockResolvedValue(
+        catalogOf(['meditation', 'Медитация'], ['yoga', 'Йога'], ['dance', 'Танец']),
+      )
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(methodChip('Танец')).toBeDefined())
+      await flush()
+
+      expect(methodChip('Йога')?.className).toContain('v-chip--active')
+      expect(methodsSubmitBtn()?.disabled).toBe(false)
     })
 
     it('submit error: ApiResponseError falls back to the generic message (unmapped code); generic error falls back too (SC-05)', async () => {

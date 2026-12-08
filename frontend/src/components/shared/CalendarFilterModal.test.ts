@@ -2,28 +2,24 @@
 // VELO Frontend -- CalendarFilterModal Unit Tests (T2 stage 2, 2026-07-15)
 // =============================================================================
 //
-// Integration-level proof (mirrors MethodTaxonomyPicker.test.ts's pattern:
-// dependency-free SFC mount via createApp + happy-dom, no @vue/test-utils,
-// no stores/router needed by this component) that the catalog-first wiring
-// actually renders: a value in neither source (offline/error fallback) still
-// shows the hardcoded chips rather than an empty list, and a catalog-only
-// direction appears as a selectable chip whose picking reveals its
-// catalog-only style as a chip too.
+// The direction and style chips are the server catalog and nothing else
+// (FE-374): loading, failed and empty are states of their own, and a filter
+// already on stays on show when the catalog does not list it, so it can be
+// cleared.
 //
-// ORDER-DEPENDENT BY DESIGN (mirrors methodTaxonomy.test.ts's own
-// convention): the fetch-failure/fallback case runs FIRST, before any
-// successful prime -- ensureTaxonomyCatalog()'s module-level cache is
-// session-lifetime (shared across tests within this file), so a later test
-// would otherwise just observe an already-warm cache instead of a genuinely
-// cold/failed one. Declaration order = execution order (no shuffle
-// configured) -- do not reorder these two tests relative to each other.
+// Dependency-free SFC mount (createApp + happy-dom, no @vue/test-utils), the
+// real Pinia and Pinia Colada, only the API mocked.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
+import { createPinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
 import CalendarFilterModal from '@/components/shared/CalendarFilterModal.vue'
 import { getActiveTaxonomy } from '@/api/taxonomy'
+import { coladaOptions } from '@/composables/queries/setup'
+import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import type { CalendarFacetFilters } from '@/stores/calendar'
 
 vi.mock('@/api/taxonomy', async () => {
@@ -31,103 +27,106 @@ vi.mock('@/api/taxonomy', async () => {
   return { ...actual, getActiveTaxonomy: vi.fn() }
 })
 
+const CATALOG = catalogOf(['therapy', 'Терапия', [['grounding', 'Заземление']]])
+
 let app: App | null = null
 let host: HTMLElement | null = null
+const applied = vi.fn<(filters: CalendarFacetFilters) => void>()
 
-function mount(onApply: (filters: CalendarFacetFilters) => void): void {
+function mount(filters: CalendarFacetFilters = {}): void {
   host = document.createElement('div')
   document.body.appendChild(host)
   app = createApp(CalendarFilterModal, {
     open: true,
-    filters: {},
-    onApply,
+    filters,
+    onApply: applied,
     onClose: () => {},
-  }).use(createTestI18n())
+  })
+    .use(createPinia())
+    .use(PiniaColada, coladaOptions)
+    .use(createTestI18n())
   app.mount(host)
 }
 
 // VModal teleports its content to <body> (Teleport to="body"), so chips live
 // outside the `host` div entirely -- query document.body, not the mount root.
-function chipButtons(): HTMLButtonElement[] {
-  return Array.from(document.body.querySelectorAll('button'))
+function findChip(label: string): HTMLButtonElement | undefined {
+  return Array.from(document.body.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === label,
+  )
 }
 
-function findChip(label: string): HTMLButtonElement | undefined {
-  return chipButtons().find((b) => b.textContent?.trim() === label)
+function body(): string {
+  return document.body.textContent ?? ''
 }
+
+beforeEach(() => {
+  vi.mocked(getActiveTaxonomy).mockReset()
+  applied.mockReset()
+})
 
 afterEach(() => {
   app?.unmount()
   host?.remove()
   app = null
   host = null
-  vi.clearAllMocks()
+  document.body.querySelectorAll('.v-modal__overlay').forEach((el) => el.remove())
 })
 
-describe('CalendarFilterModal (cold cache, fetch failure -- must run first)', () => {
-  it('falls back to the hardcoded direction chips on a failed catalog fetch (never an empty list)', async () => {
-    vi.mocked(getActiveTaxonomy).mockRejectedValueOnce(new Error('network error'))
+describe('CalendarFilterModal -- direction and style chips', () => {
+  it('offers the catalog directions, and picking one reveals its styles', async () => {
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
+    mount()
+    expect(findChip('Терапия')).toBeUndefined()
+    await vi.waitFor(() => expect(findChip('Терапия')).toBeDefined())
 
-    mount(() => {})
-    await nextTick()
-    await nextTick()
-    await nextTick()
-
-    // A hardcoded direction (config-only path unchanged).
-    expect(findChip('Медитация')).toBeTruthy()
-  })
-})
-
-describe('CalendarFilterModal (catalog-first direction/style chips)', () => {
-  it('offers a catalog-only direction, and picking it reveals its catalog-only style', async () => {
-    vi.mocked(getActiveTaxonomy).mockResolvedValueOnce({
-      directions: [
-        {
-          id: 'd1',
-          value: 'therapy',
-          label: 'Терапия',
-          display_order: 0,
-          is_active: true,
-          source: 'custom',
-          styles: [
-            {
-              id: 's1',
-              direction_id: 'd1',
-              value: 'grounding',
-              label: 'Заземление',
-              display_order: 0,
-              is_active: true,
-              source: 'custom',
-            },
-          ],
-        },
-      ],
-    })
-
-    let applied: CalendarFacetFilters | null = null
-    mount((f) => {
-      applied = f
-    })
-    // Flush the onMounted async catalog fetch + its .then continuation.
-    await nextTick()
-    await nextTick()
+    findChip('Терапия')?.click()
     await nextTick()
 
-    const therapyChip = findChip('Терапия')
-    expect(therapyChip).toBeTruthy()
-
-    therapyChip!.click()
-    await nextTick()
-
-    expect(applied).toEqual({
+    expect(applied).toHaveBeenLastCalledWith({
       direction: ['therapy'],
       difficulty: undefined,
       style: undefined,
       duration_bucket: undefined,
       time_of_day: undefined,
     })
+    expect(findChip('Заземление')).toBeDefined()
+  })
 
-    // Style section for the selected direction now shows the catalog-only style.
-    expect(findChip('Заземление')).toBeTruthy()
+  it('a failed catalog is an error with «Повторить», not an empty row of chips', async () => {
+    vi.mocked(getActiveTaxonomy).mockRejectedValueOnce(new Error('network error'))
+    mount()
+    await vi.waitFor(() => expect(body()).toContain('Ошибка загрузки'))
+
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
+    findChip('Повторить')?.click()
+
+    await vi.waitFor(() => expect(findChip('Терапия')).toBeDefined())
+    expect(body()).not.toContain('Ошибка загрузки')
+  })
+
+  it('an empty catalog says so', async () => {
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(catalogOf())
+    mount()
+
+    await vi.waitFor(() => expect(body()).toContain('В справочнике пока нет направлений.'))
+  })
+
+  it('a filter the catalog no longer lists stays on show, named, and can be cleared', async () => {
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
+    mount({ direction: ['custom_gone0001'], style: ['custom_gone0002'] })
+    await vi.waitFor(() => expect(findChip('Терапия')).toBeDefined())
+
+    expect(findChip('Другое направление')?.className).toContain('v-chip--active')
+    expect(findChip('Другой вид')?.className).toContain('v-chip--active')
+    expect(body()).not.toContain('custom_gone')
+
+    findChip('Другое направление')?.click()
+    await nextTick()
+
+    expect(applied).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: undefined, style: undefined }),
+    )
+    expect(findChip('Другое направление')).toBeUndefined()
   })
 })

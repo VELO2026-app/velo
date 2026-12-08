@@ -2,15 +2,14 @@
 // Used by CreatePracticeView and EditPracticeView to avoid duplication (W-2).
 //
 // tz-i18n: every label resolves at ACCESS time (getters over the catalogs) --
-// no locale text lives in this module. Values stay canonical codes; the
-// STORED method strings (the "direction — style" pair composed of the server
-// catalog's labels) keep the server catalog's labels as their canon
-// (methodTaxonomy.ts consults the catalog FIRST, the live hardcoded labels
-// second, the ru seed third), so a non-ru UI parses stored ru data via the
-// catalog, or via the ru seed while the catalog is cold; a string none of
-// them knows stays visible as the custom variant, never lost -- Q3=A.
+// no locale text lives in this module. Values stay canonical codes.
+//
+// FE-374: directions and styles are NOT listed here or anywhere else in the
+// app. They come from the server catalog (`GET /api/v1/taxonomy`,
+// composables/queries/taxonomy.ts); this module only turns its rows into
+// picker options and picks the wording of a row.
 
-import type { PracticeDirection, PracticeAudienceKind } from '@/api/types'
+import type { PracticeAudienceKind } from '@/api/types'
 import type { TaxonomyListResponse } from '@/api/taxonomy'
 import i18n from '@/locales'
 import { ruDirectionValueByLabel } from '@/utils/taxonomySeed'
@@ -232,83 +231,9 @@ export const TIMEZONE_OPTIONS: { label: string; value: string }[] = TIMEZONE_CIT
   .sort((a, b) => a._offset - b._offset)
   .map(({ label, value }) => ({ label, value }))
 
-// -- Calendar taxonomy options (front-first, 10 directions, 2026-05-28) --
-// direction / difficulty are required Practice fields (stored in
-// data.taxonomy on the backend). Values MUST match the future backend
-// allowed list once B-2 lands (handoff §9). See api/types.ts for the
-// matching literal union and the migration plan.
-// Shared by the master create/edit forms and the Calendar filter UI.
-
-/** One direction choice of the shared taxonomy pickers (label plus canonical value). */
-export interface DirectionOption {
-  label: string
-  value: PracticeDirection
-}
-
-// Labels reuse the display.direction.* keys (same words as the card display).
-/** Direction options shared by the practice forms and the Calendar filter. */
-export const DIRECTION_OPTIONS: DirectionOption[] = [
-  {
-    value: 'meditation',
-    get label(): string {
-      return t('display.direction.meditation')
-    },
-  },
-  {
-    value: 'yoga',
-    get label(): string {
-      return t('display.direction.yoga')
-    },
-  },
-  {
-    value: 'breathwork',
-    get label(): string {
-      return t('display.direction.breathwork')
-    },
-  },
-  {
-    value: 'somatic',
-    get label(): string {
-      return t('display.direction.somatic')
-    },
-  },
-  {
-    value: 'tantra',
-    get label(): string {
-      return t('display.direction.tantra')
-    },
-  },
-  {
-    value: 'circles',
-    get label(): string {
-      return t('display.direction.circles')
-    },
-  },
-  {
-    value: 'sound_healing',
-    get label(): string {
-      return t('display.direction.sound_healing')
-    },
-  },
-  {
-    value: 'art',
-    get label(): string {
-      return t('display.direction.art')
-    },
-  },
-  {
-    value: 'narrative',
-    get label(): string {
-      return t('display.direction.narrative')
-    },
-  },
-  {
-    value: 'movement',
-    get label(): string {
-      return t('display.direction.movement')
-    },
-  },
-]
+// -- Difficulty -----------------------------------------------------------------
+// difficulty is a required Practice field (data.taxonomy on the backend) with a
+// fixed backend scale, unlike direction / style below.
 
 /** Difficulty options shared by the practice forms and the Calendar filter. */
 export const DIFFICULTY_OPTIONS: { label: string; value: string }[] = [
@@ -332,155 +257,37 @@ export const DIFFICULTY_OPTIONS: { label: string; value: string }[] = [
   },
 ]
 
+// -- Direction / style options from the server catalog -------------------------
+
+/** One direction choice of the shared taxonomy pickers (label plus catalog value). */
+export interface DirectionOption {
+  label: string
+  value: string
+}
+
 /** One style choice of a direction's style picker. */
 export interface StyleOption {
   label: string
   value: string
 }
 
-// Style -> direction map. ONLY directions that have styles are keyed.
-// Other directions (breathwork / somatic / tantra / sound_healing / art /
-// narrative / movement) have NO styles — code branches must hide the style
-// selector when STYLE_OPTIONS_BY_DIRECTION[direction] is undefined.
-// Mirrors the future backend practice_allowed_styles with direction scoping
-// (handoff §9 B-2).
-/** Styles per direction; directions without styles are absent, so the style selector hides. */
-export const STYLE_OPTIONS_BY_DIRECTION: Partial<Record<PracticeDirection, StyleOption[]>> = {
-  meditation: [
-    {
-      value: 'silence',
-      get label(): string {
-        return t('practice.styles.silence')
-      },
-    },
-    {
-      value: 'presence',
-      get label(): string {
-        return t('practice.styles.presence')
-      },
-    },
-    {
-      value: 'sound',
-      get label(): string {
-        return t('practice.styles.sound')
-      },
-    },
-    {
-      value: 'taoist',
-      get label(): string {
-        return t('practice.styles.taoist')
-      },
-    },
-  ],
-  yoga: [
-    {
-      value: 'nidra',
-      get label(): string {
-        return t('practice.styles.nidra')
-      },
-    },
-    {
-      value: 'yin',
-      get label(): string {
-        return t('practice.styles.yin')
-      },
-    },
-    {
-      value: 'hatha',
-      get label(): string {
-        return t('practice.styles.hatha')
-      },
-    },
-    {
-      value: 'vinyasa',
-      get label(): string {
-        return t('practice.styles.vinyasa')
-      },
-    },
-    {
-      value: 'kundalini',
-      get label(): string {
-        return t('practice.styles.kundalini')
-      },
-    },
-    {
-      value: 'ashtanga',
-      get label(): string {
-        return t('practice.styles.ashtanga')
-      },
-    },
-  ],
-  circles: [
-    {
-      value: 'womens',
-      get label(): string {
-        return t('practice.styles.womens')
-      },
-    },
-    {
-      value: 'mens',
-      get label(): string {
-        return t('practice.styles.mens')
-      },
-    },
-    {
-      value: 'sharing',
-      get label(): string {
-        return t('practice.styles.sharing')
-      },
-    },
-  ],
-}
-
-/**
- * The style options for a given direction.
- *
- * @returns The style options for the direction, or `[]` when the direction
- *  has no styles.
- */
-export function stylesForDirection(direction: PracticeDirection | undefined | null): StyleOption[] {
-  if (!direction) return []
-  return STYLE_OPTIONS_BY_DIRECTION[direction] ?? []
-}
-
 /** `Flat style value -> localized label` (live).
  *
  * @returns The localized label; an unknown value returns the raw key path --
- *  callers must fall back to the raw value themselves when the taxonomy may
- *  not know it. */
+ *  ask hasStyleLabel() first. */
 export function styleLabel(styleValue: string): string {
   return t(`practice.styles.${styleValue}`)
 }
 
-/** Whether the hardcoded taxonomy knows this style value. */
+/** Whether the app has its own wording for this style value. */
 export function hasStyleLabel(styleValue: string): boolean {
   return i18n.global.te(`practice.styles.${styleValue}`, 'ru')
 }
 
-// -- Catalog-first options (T2 stage 2, 2026-07-15) -------------------------
-//
-// The backend now accepts a direction/style from the DB catalog OR this
-// module's hardcoded lists (union, batch T2 stage 1). These two functions are
-// the frontend's other half: build the OPTIONS a picker actually offers,
-// catalog-first, falling back to the hardcoded consts above when the catalog
-// is cold (not yet fetched) or unreachable (offline/error) -- same
-// offline/error contract api/taxonomy.ts documents for its own consumers, so
-// a failed fetch degrades to today's list, never to an empty picker.
-// Callers fetch/cache the catalog themselves (methodTaxonomy.ts's
-// ensureTaxonomyCatalog(), which "rides" the same shared cache
-// MethodTaxonomyPicker/EditProfileView/admin screens already warm) and pass
-// the result in -- these two functions are pure, no fetching of their own.
-//
-// A catalog row's `value` is NOT a member of the closed PracticeDirection
-// union -- the cast mirrors the SAME tolerance MethodTaxonomyPicker.vue's own
-// catalog-first options list already applies (`allDirectionOptions()`,
-// `d.value as PracticeDirection`). Contained here and in that one other spot;
-// PracticeDirection itself is NOT widened.
-
-/** DISPLAY label for a catalog direction row: the live-locale seed label for
- *  the known taxonomy, the server's own label otherwise. The DB catalog
+/** DISPLAY label for a catalog direction row: the live-locale wording when the
+ *  app has one for the value, the server's own label otherwise. The DB catalog
  *  serves ONE label per row -- the ru storage canon (tz-i18n §3.1 item 1) --
- *  so on a non-ru UI the known directions would render Russian without this
+ *  so on a non-ru UI the seeded directions would render Russian without this
  *  mapping. A catalog-only addition (an own method the admin approved into the
  *  catalog) carries a RANDOM slug (`custom_<8 hex>`), so its value finds no key;
  *  its label may still be one the ru seed names (i18n:display.direction.therapy),
@@ -489,8 +296,7 @@ export function hasStyleLabel(styleValue: string): boolean {
  *  (BE-165). DISPLAY-ONLY: flattenMethods keeps composing the stored "direction
  *  — style" canon from the server labels, so storage never forks. */
 export function directionDisplayLabel(value: string, catalogLabel: string): string {
-  const known = DIRECTION_OPTIONS.find((o) => o.value === value)
-  if (known) return known.label
+  if (i18n.global.te(`display.direction.${value}`, 'ru')) return t(`display.direction.${value}`)
   return seedDirectionLabel(catalogLabel)
 }
 
@@ -498,8 +304,7 @@ export function directionDisplayLabel(value: string, catalogLabel: string): stri
  *  the ru seed names the label (i18n:display.direction.therapy), the label
  *  itself otherwise. The one place a label finds its key, for a catalog row
  *  with a random slug (directionDisplayLabel) and for a stored string no
- *  direction took while the catalog is cold or does not list it
- *  (methodTaxonomy.ts: customMethodLabel). */
+ *  direction took (methodTaxonomy.ts: customMethodLabel). */
 export function seedDirectionLabel(label: string): string {
   const seedKey = ruDirectionValueByLabel.get(label.trim())
   return seedKey === undefined ? label : t(`display.direction.${seedKey}`)
@@ -511,37 +316,27 @@ export function styleDisplayLabel(value: string, catalogLabel: string): string {
   return hasStyleLabel(value) ? styleLabel(value) : catalogLabel
 }
 
-/** Direction options, catalog-first with a fallback to the hardcoded
- *  DIRECTION_OPTIONS when the catalog is cold or unreachable. Labels resolve
- *  through directionDisplayLabel: live locale for the known taxonomy, the
- *  server's ru canon label for catalog-only rows. */
+/** The catalog's directions as picker options, in the server's order.
+ *
+ * @returns `[]` while the catalog is unknown -- never a built-in substitute. */
 export function catalogDirectionOptions(catalog: TaxonomyListResponse | null): DirectionOption[] {
-  if (!catalog) return DIRECTION_OPTIONS
-  return catalog.directions.map((d) => ({
-    value: d.value as PracticeDirection,
+  return (catalog?.directions ?? []).map((d) => ({
+    value: d.value,
     label: directionDisplayLabel(d.value, d.label),
   }))
 }
 
-/** Styles for one direction, catalog-first with a fallback to the hardcoded
- *  stylesForDirection() when the catalog is cold or unreachable. Labels
- *  resolve through styleDisplayLabel.
+/** The styles of one catalog direction as picker options, in the server's order.
  *
- * @returns `[]` rather than falling back when the catalog IS warm but the
- *  direction isn't found in it (should not happen -- the catalog is a
- *  superset of the hardcoded directions), mirroring
- *  MethodTaxonomyPicker.vue's own catalogStylesForDirection(). */
+ * @returns `[]` while the catalog is unknown, for no direction, and for a
+ *  direction the catalog does not list or lists without styles. */
 export function catalogStylesForDirection(
   catalog: TaxonomyListResponse | null,
   direction: string | undefined | null,
 ): StyleOption[] {
-  if (!direction) return []
-  if (!catalog) return stylesForDirection(direction as PracticeDirection)
-  const entry = catalog.directions.find((d) => d.value === direction)
-  return entry
-    ? (entry.styles ?? []).map((s) => ({
-        value: s.value,
-        label: styleDisplayLabel(s.value, s.label),
-      }))
-    : []
+  const entry = catalog?.directions.find((d) => d.value === direction)
+  return (entry?.styles ?? []).map((s) => ({
+    value: s.value,
+    label: styleDisplayLabel(s.value, s.label),
+  }))
 }

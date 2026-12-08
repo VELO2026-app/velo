@@ -32,6 +32,14 @@ import type { AdminWithdrawalResponse } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
+// The directions are the server catalog's (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
+  return {
+    getActiveTaxonomy: vi.fn(async () => catalog),
+    getFullTaxonomy: vi.fn(async () => catalog),
+  }
+})
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({

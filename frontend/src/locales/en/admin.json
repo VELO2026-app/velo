@@ -266,6 +266,7 @@
       "roleUser": "User"
     },
     "adminCommon": {
+      "catalogUnavailable": "Could not load the direction catalog. Try again.",
       "methodSingle": "The method \"{label}\" is not in the catalog — add it for all masters?",
       "methodPlural": "The methods {labels} are not in the catalog — add them for all masters?"
     },
@@ -1341,11 +1342,11 @@
       },
       "demo": {
         "badge": "Demo data",
-        "directions": {
-          "consultation": "Consultations",
-          "group": "Group practices",
-          "webinar": "Webinars",
-          "training": "Trainings"
+        "practices": {
+          "morning": "Morning practice",
+          "evening": "Evening practice",
+          "review": "Case review",
+          "workshop": "Workshop"
         }
       },
       "report": {

@@ -6,10 +6,13 @@
 // the direction word, a bare direction, the degenerate style==direction, and
 // the honest fallbacks (custom text, legacy bare style string). Icon identity
 // is asserted by component reference — the same barrel imports the view uses.
+// The strings are recognized by the server catalog (FE-374), applied below.
 // =============================================================================
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
 import { methodChipFor, shortStyleLabel } from '@/utils/methodChips'
+import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
+import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import {
   IconBreathwork,
   IconCircles,
@@ -17,6 +20,24 @@ import {
   IconMeditation,
   IconYoga,
 } from '@/components/icons'
+
+beforeAll(() => {
+  applyTaxonomyCatalog(
+    catalogOf(
+      ['meditation', 'Медитация', [['silence', 'Медитация молчания']]],
+      [
+        'yoga',
+        'Йога',
+        [
+          ['kundalini', 'Кундалини-йога'],
+          ['vinyasa', 'Виньяса'],
+        ],
+      ],
+      ['breathwork', 'Дыхательные практики'],
+      ['circles', 'Круги', [['womens', 'Женский круг']]],
+    ),
+  )
+})
 
 describe('methodChipFor -- stored string -> icon + short label', () => {
   it('«Медитация — Медитация молчания»: direction word stripped from the style', () => {

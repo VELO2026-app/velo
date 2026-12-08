@@ -4,21 +4,24 @@
 //
 // DEMO ONLY. Reached from api/financeReports.ts behind the __FINANCE_DEMO__
 // literal, so a normal build does not carry this file. It stands in for the
-// backend: it owns every count and sum. Masters and rates are invented; a
-// month's accruals add up to the fees and the sessions of the month report
-// (financeReportsDemo.ts). Delete this file when the API ships.
+// backend: it owns every count and sum. Masters and rates are invented; their
+// directions are the instance's own (demoDirections). A month's accruals add up
+// to the fees and the sessions of the month report (financeReportsDemo.ts).
+// Delete this file when the API ships.
 // =============================================================================
 
 import { INSTANCE } from '@/platform/instance'
-import { t } from '@/locales'
-import { demoMonthFigures, demoMonthsBack } from '@/components/console/finance/financeReportsDemo'
+import {
+  demoDirections,
+  demoMonthFigures,
+  demoMonthsBack,
+} from '@/components/console/finance/financeReportsDemo'
 import type { FinanceAccrualRow, FinanceAccruals, FinancePayoutStatus } from '@/api/financeReports'
-
-type DirectionCode = 'consultation' | 'group' | 'webinar' | 'training'
 
 interface DemoMaster {
   name: string
-  methods: DirectionCode[]
+  /** Which of demoDirections() the master holds, by position. */
+  directions: number[]
   /** Share of the month's sessions. */
   weight: number
   /** Whole hryvnia per session; null -- the rate changed during the month. */
@@ -30,14 +33,14 @@ interface DemoMaster {
 // The one master with a changed rate takes what is left of the month's fees, so
 // the sum is the report's figure to the kopiyka.
 const MASTERS: readonly DemoMaster[] = [
-  master('Anna Lebedeva', ['consultation', 'group'], 78, 1100, 'paid'),
-  master('Mariia Sokolova', ['group'], 66, 1050, 'partial'),
-  master('Ihor Petrov', ['consultation'], 60, 1000, 'due'),
-  master('Oleh Kim', ['webinar'], 54, 1000, 'due'),
-  master('Svitlana Rybak', ['training', 'webinar'], 48, 950, 'paid'),
-  master('Dmytro Hnatiuk', ['consultation'], 40, 1050, 'paid'),
-  master('Halyna Melnyk', ['group', 'training'], 36, 900, 'due'),
-  master('Roman Shevchuk', ['consultation', 'webinar'], 30, null, 'due'),
+  master('Anna Lebedeva', [0, 1], 78, 1100, 'paid'),
+  master('Mariia Sokolova', [1], 66, 1050, 'partial'),
+  master('Ihor Petrov', [0], 60, 1000, 'due'),
+  master('Oleh Kim', [2], 54, 1000, 'due'),
+  master('Svitlana Rybak', [3, 2], 48, 950, 'paid'),
+  master('Dmytro Hnatiuk', [0], 40, 1050, 'paid'),
+  master('Halyna Melnyk', [1, 3], 36, 900, 'due'),
+  master('Roman Shevchuk', [0, 2], 30, null, 'due'),
 ]
 
 /** The invented rates, whole hryvnia, one per master paid at a single rate. */
@@ -47,12 +50,12 @@ export const DEMO_MASTER_RATES: readonly number[] = MASTERS.flatMap((m) =>
 
 function master(
   name: string,
-  methods: DirectionCode[],
+  directions: number[],
   weight: number,
   rate: number | null,
   payout: FinancePayoutStatus,
 ): DemoMaster {
-  return { name, methods, weight, rate, payout }
+  return { name, directions, weight, rate, payout }
 }
 
 /** `total` split by the masters' weights into whole parts that add up to it. */
@@ -68,13 +71,20 @@ function split(total: number): number[] {
   })
 }
 
+/** The names at the master's positions; a shorter catalog wraps around. */
+function namesOf(positions: number[], named: { label: string }[]): string[] {
+  const names = positions.flatMap((i) => named[i % named.length]?.label ?? [])
+  return [...new Set(names)]
+}
+
 function paidOf(status: FinancePayoutStatus, accrued: number): number {
   if (status === 'paid') return accrued
   return status === 'partial' ? Math.round(accrued / 2) : 0
 }
 
 /** The invented accruals of a month; a month with no figures is empty. */
-export function demoAccruals(month: string): FinanceAccruals {
+export async function demoAccruals(month: string): Promise<FinanceAccruals> {
+  const named = await demoDirections()
   const figures = demoMonthFigures(month)
   const payable = split(figures?.sessions ?? 0)
   const late = split(figures?.late ?? 0)
@@ -92,7 +102,7 @@ export function demoAccruals(month: string): FinanceAccruals {
         return {
           master_id: `demo-master-${i + 1}`,
           name: m.name,
-          methods: m.methods.map((code) => t(`console.finance.demo.directions.${code}`)),
+          methods: namesOf(m.directions, named),
           attended: sessions - missed,
           late_cancel_and_no_show: missed,
           payable_sessions: sessions,

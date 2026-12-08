@@ -143,7 +143,7 @@ frontend/
 │   │   ├── displayHelpers.ts  -- MOOD_*/RATING_*/PRACTICE_TYPE_* + DIRECTION/DIFFICULTY/DURATION_BUCKET/TIME_OF_DAY (Calendar)
 │   │   ├── adminHelpers.ts    -- Хелперы форматирования для admin-вью
 │   │   ├── commission.ts      -- COMMISSION_RATE константа
-│   │   └── practiceOptions.ts -- DURATION_OPTIONS, TIMEZONE_OPTIONS, DIRECTION_OPTIONS, DIFFICULTY_OPTIONS
+│   │   └── practiceOptions.ts -- DURATION_OPTIONS, TIMEZONE_OPTIONS, DIFFICULTY_OPTIONS; направления и виды -- из GET /taxonomy
 │   │
 │   └── views/
 │       ├── auth/              -- LoadingView, LoadingErrorView, TelegramStubView, TelegramLoginView, BotAccessHint, WelcomeView, OnboardingView
@@ -494,11 +494,11 @@ hero — `VAvatar xl`. Единый паттерн вызова `:url="avatarUrl
 переоткрыв тот разговор.
 
 **Иконка hero практики — по `direction`, не по типу.** `PracticeHeroCard` выбирает иконку
-через `DIRECTION_ICON: Partial<Record<PracticeDirection, Component>>` (meditation/yoga/breathwork)
+через `DIRECTION_ICON: Partial<Record<string, Component>>` — картинки для известных значений,
+а не список направлений: направления задаёт справочник бэка (`GET /api/v1/taxonomy`, FE-374).
 
-- `DIRECTION_ICON_FALLBACK = IconMeditation`. **Partial + fallback намеренно:** бэк будет
-  расширять список направлений (somatic/womens_circle/mens_circle/tantra/kundalini, TD-CAL-DIRECTIONS-EXPAND) —
-  новые значения не сломают `vue-tsc` до появления иконки, просто получат fallback.
+- `DIRECTION_ICON_FALLBACK = IconMeditation`. **Partial + fallback намеренно:** направление,
+  заведённое в справочнике, живёт без своей иконки и получает fallback.
   `IconYoga` сейчас — Claude-плейсхолдер (TD-CAL-ICON-YOGA).
 
 **Иконки — контракт DS.** Рейтинг/сердце — DS-иконки-компоненты: чистый
@@ -621,12 +621,15 @@ PRACTICE_TYPE_EMOJI: Record<string, string>
 PRACTICE_TYPE_LABEL: Record<string, string>
 
 // Calendar taxonomy + feed buckets (Calendar iteration)
-DIRECTION_LABEL: Record<PracticeDirection, string>      -- meditation→Медитация, yoga→Йога, breathwork→Дыхательные практики
 DIFFICULTY_LABEL: Record<PracticeDifficulty, string>    -- beginner→Начальная, medium→Средняя, high→Высокая
 DIFFICULTY_DOTS: Record<PracticeDifficulty, number>     -- beginner→1, medium→2, high→3 (индикатор ●●○ на детали)
 DURATION_BUCKET_LABEL: Record<DurationBucket, string>   -- short→«До 1 часа», long→«1 час и больше»
 TIME_OF_DAY_LABEL: Record<TimeOfDay, string>            -- night→Ночь, morning→Утро, day→День, evening→Вечер
 ```
+
+Подписей направлений и видов здесь нет: имя берётся из справочника бэка
+(`utils/methodTaxonomy.ts`: `directionLabel`, `resolveStyleLabel`; в консоли —
+`components/console/content/useDirectionName.ts`).
 
 ### 5.2. currency.ts
 

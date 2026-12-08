@@ -148,6 +148,11 @@ vi.mock('@/composables/queries/schools', async (importOriginal) => ({
 
 // -- REC-1 (PROMPT №620): recording link fetch + external-open, both mocked --
 const getBookingRecording = vi.fn()
+// The directions are the server catalog's (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
+  return { getActiveTaxonomy: vi.fn(async () => catalog) }
+})
 vi.mock('@/api/bookings', () => ({
   getBookingRecording: (...args: Parameters<typeof getBookingRecording>) =>
     getBookingRecording(...args),

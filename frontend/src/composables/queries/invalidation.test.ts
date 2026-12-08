@@ -53,6 +53,7 @@ const SAMPLE = {
   }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
   adminCatalogExtras: adminKeys.catalogExtras() as EntryKey,
+  taxonomy: keys.taxonomy.active() as EntryKey,
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
   adminSchools: adminKeys.schools() as EntryKey,
@@ -156,7 +157,7 @@ describe('INVALIDATES', () => {
 
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
-  changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras'],
+  changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras', 'taxonomy'],
   saveDirectionExtras: ['adminCatalogExtras'],
   correctOutcome: ['adminPractice'],
   createPromo: ['adminPromosPage'],
@@ -184,6 +185,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'schoolLists',
     'adminTaxonomy',
     'adminCatalogExtras',
+    'taxonomy',
     'masterPublic',
   ],
   rejectMaster: ['adminMasters', 'adminMaster', 'adminStats'],
@@ -216,6 +218,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMaster',
     'adminTaxonomy',
     'adminCatalogExtras',
+    'taxonomy',
     'masterPublic',
   ],
   rejectMethodChange: ['adminMethodRequests', 'adminStats'],

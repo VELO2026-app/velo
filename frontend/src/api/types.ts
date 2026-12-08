@@ -302,35 +302,11 @@ export type { PracticeType, PracticeStatus } from './generated'
 /** Statuses a client may PATCH a practice into -- deliberately narrower than the reported PracticeStatus. */
 export type PracticeStatusTransition = 'scheduled' | 'deleted'
 
-// -- Calendar taxonomy facets (match backend data.taxonomy values) --
-// Mirror of settings.practice_allowed_directions in backend/app/core/config.py.
-// Keep in sync when the backend list is extended. NOT a generated.ts
-// re-export candidate: the backend serves `direction` as a bare `string`
-// (verified in generated.ts's CreatePracticeRequest/UpdatePracticeRequest --
-// no closed union exists there to point at), so this hand-copy is the only
-// place any type safety exists for this field at all.
-//
-// FRONT-FIRST (2026-05-28): the 10 keys below reflect the final taxonomy
-// agreed with the operator. The backend currently accepts the OLD 8 keys
-// (meditation/yoga/breathwork/somatic/tantra/womens_circle/mens_circle/
-// kundalini); see handoff §9 task B-2 for the matching backend rollout
-// (extend practice_allowed_directions, migrate womens_circle/mens_circle
-// -> circles + style, migrate kundalini -> yoga + style=kundalini). The
-// frontend commit MUST wait for the backend deploy.
-/** Practice direction taxonomy facets, hand-copied because the backend serves direction as a bare string. */
-export type PracticeDirection =
-  | 'meditation'
-  | 'yoga'
-  | 'breathwork'
-  | 'somatic'
-  | 'tantra'
-  | 'circles'
-  | 'sound_healing'
-  | 'art'
-  | 'narrative'
-  | 'movement'
-// Same reasoning as PracticeDirection above: backend serves `difficulty` as
-// a bare `string`, no generated union to re-point at.
+// -- Calendar facets (match backend data.taxonomy values) --
+// Direction and style are plain strings: they are values of the server catalog
+// (`GET /taxonomy`), and the app lists none of them (FE-374).
+// The backend serves `difficulty` as a bare `string`, no generated union to
+// re-point at.
 /** Practice difficulty facets, narrowed from a bare backend string for type safety. */
 export type PracticeDifficulty = 'beginner' | 'medium' | 'high'
 // -- Calendar feed buckets (match backend filter literals) -- these are
@@ -412,7 +388,7 @@ export interface PracticeFilters {
   // Multi-select: OR within the facet, sent as repeated query params.
   practice_type?: PracticeType[] | undefined
   // Calendar facets (all optional). Multi-select facets are arrays.
-  direction?: PracticeDirection[] | undefined
+  direction?: string[] | undefined
   difficulty?: PracticeDifficulty[] | undefined
   // F-8 (2026-05-29): style is now multi-select chips, sent as an array
   // (same as direction/difficulty). Backend B-4 accepts list[str] and

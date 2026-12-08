@@ -235,7 +235,7 @@
 
 <script setup lang="ts">
 import { t, getLocale } from '@/locales'
-import { computed, reactive, ref, onMounted, nextTick, watch } from 'vue'
+import { computed, reactive, ref, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import {
@@ -259,7 +259,7 @@ import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
 import { LANGUAGES } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
-import { flattenMethods, parseMethods, primeMethodTaxonomyCatalog } from '@/utils/methodTaxonomy'
+import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import type { UserUpdate } from '@/api/types'
 
@@ -301,10 +301,10 @@ const METHOD_CHANGE_NOTE =
 // The master's current live methods (from the profile).
 const currentMethods = computed((): string[] => masterProfile.value?.methods ?? [])
 
-// Normalised current = the live methods run through the two-level taxonomy
-// (drop-unmatched, Q3). This is the baseline the picker seeds to and that
+// Normalised current = the live methods run through the two-level picker's
+// parse and back. This is the baseline the picker seeds to and that
 // `methodsChanged` compares against — so opening the screen shows «no change»
-// even when the stored set contained strings outside the taxonomy.
+// even when the stored set contains strings outside the catalog.
 const normalizedCurrent = computed((): string[] =>
   flattenMethods(parseMethods(currentMethods.value)),
 )
@@ -320,10 +320,12 @@ const methodRejectReason = computed((): string =>
 // Local editable selection, seeded from the current methods and re-synced
 // whenever the profile (re)loads.
 const selectedMethods = ref<string[]>([])
+// Keyed on the contents: the catalog arriving re-runs the parse, and an equal
+// result must not throw away what the master has picked since.
 watch(
-  normalizedCurrent,
-  (next) => {
-    selectedMethods.value = [...next]
+  () => JSON.stringify(normalizedCurrent.value),
+  () => {
+    selectedMethods.value = [...normalizedCurrent.value]
   },
   { immediate: true },
 )
@@ -395,13 +397,6 @@ async function onSaveLanguages(): Promise<void> {
     savingLanguages.value = false
   }
 }
-
-// The master profile loads itself (above). Bug 2 fix (PROMPT №405): prime
-// the taxonomy catalog cache in parallel so a promoted custom method already
-// resolves to a plain chip on first render instead of flashing "custom".
-onMounted(() => {
-  if (isMaster.value) void primeMethodTaxonomyCatalog()
-})
 
 const displayName = computed(() => {
   const u = user.value

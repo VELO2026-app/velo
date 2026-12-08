@@ -17,7 +17,7 @@
 // =============================================================================
 
 import { describe, it, expect } from 'vitest'
-import { effectScope, nextTick } from 'vue'
+import { effectScope, nextTick, type EffectScope } from 'vue'
 import { t } from '@/locales'
 import {
   emptyPracticeForm,
@@ -102,12 +102,19 @@ describe('validatePracticeForm', () => {
   })
 })
 
+/** `scope.run` of a scope that is still active: it always returns what `fn` made. */
+function runIn<T>(scope: EffectScope, fn: () => T): T {
+  const made = scope.run(fn)
+  if (made === undefined) throw new Error('the effect scope is stopped')
+  return made
+}
+
 describe('usePracticeForm: errors after a failed validate()', () => {
   it('a fixed field loses its own error at once; the others stay', async () => {
     const scope = effectScope()
-    const { form, errors, validate } = scope.run(() =>
+    const { form, errors, validate } = runIn(scope, () =>
       usePracticeForm(emptyPracticeForm('Europe/Moscow'), () => ({ checkFuture: true, now: NOW })),
-    )!
+    )
     expect(validate()).toBe(false)
     expect(errors.title).toBe(msg.enterTitle())
 
@@ -121,9 +128,9 @@ describe('usePracticeForm: errors after a failed validate()', () => {
 
   it('editing never ADDS an error, before or after a failed validate()', async () => {
     const scope = effectScope()
-    const { form, errors, validate } = scope.run(() =>
+    const { form, errors, validate } = runIn(scope, () =>
       usePracticeForm(filled(), () => ({ checkFuture: true, now: NOW })),
-    )!
+    )
     form.title = ''
     await nextTick()
     expect(errors.title).toBe('')
@@ -158,6 +165,20 @@ describe('toPracticePatch: only what changed, coupled fields in pairs', () => {
     expect(toPracticePatch({ ...base, is_free: true }, base, false)).toEqual({
       is_free: true,
       price_cents: 0,
+    })
+  })
+
+  it('a new direction takes the style with it, even one that reads the same (FE-374)', () => {
+    // The backend validates a direction sent alone as "no style" and keeps the
+    // stored one, which may not belong to the new direction.
+    const styled = { ...base, style: 'silence' }
+    expect(toPracticePatch({ ...styled, direction: 'meditation' }, styled, false)).toEqual({
+      direction: 'meditation',
+      style: 'silence',
+    })
+    expect(toPracticePatch({ ...base, direction: 'meditation' }, base, false)).toEqual({
+      direction: 'meditation',
+      style: null,
     })
   })
 

@@ -316,9 +316,10 @@ export const ADMIN_INVALIDATES = {
   /**
    * `POST /admin/taxonomy/directions`, `POST /admin/taxonomy/directions/{id}/styles`,
    * `PATCH /admin/taxonomy/directions/{id}`, `PATCH /admin/taxonomy/styles/{id}`:
-   * an item added, renamed, switched off or on -- the catalog editor's tree.
+   * an item added, renamed, switched off or on -- the catalog editor's tree
+   * and the active catalog the rest of the app reads (./taxonomy.ts).
    */
-  changeTaxonomy: [adminKeys.taxonomy()],
+  changeTaxonomy: [adminKeys.taxonomy(), keys.taxonomy.root()],
   /** A direction's icon or description (api/adminCatalogExtras.ts, BE-261). */
   saveDirectionExtras: [adminKeys.catalogExtras()],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
@@ -370,6 +371,7 @@ export const ADMIN_INVALIDATES = {
     adminKeys.schools(),
     keys.schools.root(),
     adminKeys.taxonomy(),
+    keys.taxonomy.root(),
     keys.masters.publicAll(),
   ],
   /** `POST /admin/masters/{id}/reject`: the application turns rejected -- the list, the detail, the badge. */
@@ -423,6 +425,7 @@ export const ADMIN_INVALIDATES = {
     adminKeys.masters(),
     adminKeys.masterAll(),
     adminKeys.taxonomy(),
+    keys.taxonomy.root(),
     keys.masters.publicAll(),
   ],
   /** `POST /admin/masters/{id}/method-change-request/reject`: the request leaves the queue and its badge. */
@@ -1055,11 +1058,11 @@ export const adminCatalogExtrasQuery = defineQueryOptions(() => ({
 }))
 
 /**
- * Load the taxonomy catalog into utils/methodTaxonomy's module cache. Imported
- * on demand: a static import would list its chunk in the preload of every
- * admin route (this module is shared by all of them), and that preload map
- * ships in the startup chunk. Never rejects: a failed load leaves the cache
- * as it was (the hardcoded maps stand in, utils/methodTaxonomy).
+ * Load the active catalog into utils/methodTaxonomy, before a screen parses
+ * stored method strings. Imported on demand: a static import would list its
+ * chunk in the preload of every admin route (this module is shared by all of
+ * them), and that preload map ships in the startup chunk. Never rejects: a
+ * failed load leaves what was applied before.
  */
 async function primeTaxonomy(): Promise<void> {
   try {
@@ -1070,18 +1073,9 @@ async function primeTaxonomy(): Promise<void> {
   }
 }
 
-/**
- * A write to the method catalog (ADMIN_INVALIDATES.changeTaxonomy).
- *
- * @remarks
- * Legacy: the active catalog the rest of the app reads (the calendar filter,
- * the practice forms, the method pickers) is utils/methodTaxonomy's module
- * cache, not a Colada entry, so the row cannot reach it -- it is loaded again
- * here, next to the invalidation (./invalidation.ts header). The line leaves
- * when that cache moves to Colada.
- */
+/** A write to the method catalog (ADMIN_INVALIDATES.changeTaxonomy). */
 export function useTaxonomyMutation<TVars, TData>(mutation: (vars: TVars) => Promise<TData>) {
-  return useAdminMutation('changeTaxonomy', mutation, { write: () => void primeTaxonomy() })
+  return useAdminMutation('changeTaxonomy', mutation)
 }
 
 /** Query options for the full method catalog, inactive items included (`GET /admin/taxonomy`). */

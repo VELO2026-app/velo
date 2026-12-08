@@ -127,6 +127,13 @@ export const keys = {
     members: (groupId: string, search: string) =>
       ['groups', 'members', { groupId, search }] as const,
   },
+  /** The direction / style catalog (composables/queries/taxonomy.ts). */
+  taxonomy: {
+    /** Prefix of every catalog key. */
+    root: () => ['taxonomy'] as const,
+    /** `GET /taxonomy` -- the active rows, the signed-in master's private ones included. */
+    active: () => ['taxonomy', 'active'] as const,
+  },
   /** The user-zone bell. */
   notifications: {
     /** Prefix of every notification key. */

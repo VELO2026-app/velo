@@ -33,12 +33,12 @@ import '@/components/console/content/PracticesCalendar.vue'
 import '@/components/console/people/listSearchDemo'
 
 vi.mock('@/api/admin')
-vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
+// The directions are the server catalog's (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
   return {
-    ...actual,
-    primeMethodTaxonomyCatalog: vi.fn().mockResolvedValue(undefined),
-    ensureTaxonomyCatalog: vi.fn().mockResolvedValue({ directions: [] }),
+    getActiveTaxonomy: vi.fn(async () => catalog),
+    getFullTaxonomy: vi.fn(async () => catalog),
   }
 })
 

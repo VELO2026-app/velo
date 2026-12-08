@@ -7,13 +7,29 @@
 // profile's methods section (i18n:user.screens.masterPublic.methodsSection;
 // utils/methodChips.ts): direction icon + SHORT label,
 // the embedded direction word stripped, unknown strings verbatim under the
-// neutral fallback glyph.
+// neutral fallback glyph. The card reads the catalog (FE-374), which is what
+// recognizes the strings.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { createApp, defineComponent, h, nextTick, type App } from 'vue'
+import { createApp, defineComponent, h, type App } from 'vue'
+import { createPinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
 import MasterCard from '@/components/shared/MasterCard.vue'
+import { coladaOptions } from '@/composables/queries/setup'
+
+vi.mock('@/api/taxonomy', async () => {
+  const { catalogOf } = await import('@/utils/taxonomy.test.fixture')
+  return {
+    getActiveTaxonomy: vi.fn(async () =>
+      catalogOf(
+        ['meditation', 'Медитация', [['silence', 'Медитация молчания']]],
+        ['yoga', 'Йога', [['kundalini', 'Кундалини-йога']]],
+      ),
+    ),
+  }
+})
 
 const push = vi.fn()
 vi.mock('vue-router', () => ({
@@ -40,11 +56,15 @@ async function mountCard(methods: string[] | null): Promise<HTMLElement> {
         })
     },
   })
-  app = createApp(Wrapper).use(createTestI18n())
+  app = createApp(Wrapper).use(createPinia()).use(PiniaColada, coladaOptions).use(createTestI18n())
   app.mount(host)
-  await nextTick()
-  await nextTick()
+  // The catalog's answer and the re-render after it.
+  await flushPromises()
   return host
+}
+
+async function flushPromises(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 function pillTexts(root: HTMLElement): string[] {
