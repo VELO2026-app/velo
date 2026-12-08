@@ -98,8 +98,10 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.6 (FE-303): the brand record may carry `layouts` (a layout mode per family
  *      of screens).
  *  2.7 (FE-346): the package may set velo.tg.bg.keyboard (the colour under the
- *      open keyboard). */
-export const SKIN_CONTRACT = '2.7'
+ *      open keyboard).
+ *  2.8 (FE-376): the package may set velo.fw.body, velo.lh.control, velo.fs.15,
+ *      velo.fs.17, velo.dashboard.action.fs and velo.badge.padding.y. */
+export const SKIN_CONTRACT = '2.8'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -118,6 +120,12 @@ const TOKEN_MINORS = [
   { prefix: 'velo.lh.', minor: 5 }, // FE-298: line height of the text roles
   { prefix: 'velo.gap.10', minor: 5 }, // FE-299: the item gap of the grid
   { prefix: 'velo.tg.bg.keyboard', minor: 7 }, // FE-346: the surface under the keyboard
+  { prefix: 'velo.fw.body', minor: 8 }, // FE-376: body and caption role weight
+  { prefix: 'velo.lh.control', minor: 8 }, // FE-376: line height of buttons and badges
+  { prefix: 'velo.fs.15', minor: 8 }, // FE-376: the Button role step
+  { prefix: 'velo.fs.17', minor: 8 }, // FE-376: the Card title role step
+  { prefix: 'velo.dashboard.action.fs', minor: 8 }, // FE-376: the dashboards' action label
+  { prefix: 'velo.badge.padding.y', minor: 8 }, // FE-376: the badge's top and bottom padding
 ]
 /** The custom property that holds the weight of headings, header titles and
  *  buttons (FE-278): the one place to choose medium or bold. */

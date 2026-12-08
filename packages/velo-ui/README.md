@@ -82,6 +82,7 @@
 --z-sticky                  # VMenu trigger stacking (P8 batch 4)
 --z-toast                   # VToast layer (P8 batch 6)
 # --- semantic / component tokens (batch A FE-117 + batch B FE-140 + P6b FE-145) ---
+--velo-badge-padding-y     # VBadge top and bottom padding (FE-376)
 --velo-bg-card-solid
 --velo-bg-subtle
 --velo-blue-100            # *legacy-ramp (VBadge/VTag blue variant)
@@ -113,6 +114,7 @@
 --velo-fs-32
 --velo-fw-heading          # VButton label weight (FE-278)
 --velo-fw-label            # VBadge weight (FE-298)
+--velo-lh-control          # VButton and VBadge line height, unset in the core (FE-376)
 --velo-lh-tight            # VMenuRow label line height (FE-300)
 --velo-gap-11
 --velo-gap-2

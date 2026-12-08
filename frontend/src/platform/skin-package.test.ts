@@ -435,6 +435,45 @@ describe('the surface under the keyboard (contract 2.7, FE-346)', () => {
   })
 })
 
+describe('text role tokens and the badge padding (contract 2.8, FE-376)', () => {
+  const withTokens = (contract: string): string =>
+    problemsWithTokens(contract, {
+      velo: {
+        fw: { body: { $value: 500 } },
+        lh: { control: { $value: 1.111 } },
+        fs: { '15': { $value: '15px' }, '17': { $value: '17px' } },
+        dashboard: { action: { fs: { $value: '{velo.fs.15}' } } },
+        badge: { padding: { y: { $value: '5.7px' } } },
+      },
+    })
+
+  it('a 2.8 package sets the six tokens, the dashboard label as a reference to a step', () => {
+    expect(withTokens('2.8')).toBe('')
+  })
+
+  it('a 2.7 package may not: a 2.7 reader refuses all six as unknown, so the package must say 2.8', () => {
+    const refused = [
+      'velo.badge.padding.y',
+      'velo.dashboard.action.fs',
+      'velo.fs.15',
+      'velo.fs.17',
+      'velo.fw.body',
+      'velo.lh.control',
+    ]
+    expect(withTokens('2.7').split('\n').sort()).toEqual(
+      refused.map((path) => `tokens: ${path} needs contract "2.8" or later, got "2.7"`),
+    )
+  })
+
+  it('a 2.4 package keeps the older size steps: the new rules match their own paths only', () => {
+    // velo-brand v0.4.1 declares contract 2.4 and sets velo.fs.8 ... velo.fs.48.
+    const steps = Object.fromEntries(
+      ['8', '10', '12', '14', '16', '18', '20', '48'].map((s) => [s, { $value: `${s}px` }]),
+    )
+    expect(problemsWithTokens('2.4', { velo: { fs: steps } })).toBe('')
+  })
+})
+
 describe('the weight of headings and buttons (FE-278)', () => {
   const headingWeightOf = (weights: Record<string, unknown>): number | null =>
     loadSkinPackage(
@@ -666,7 +705,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.7"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.8"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 

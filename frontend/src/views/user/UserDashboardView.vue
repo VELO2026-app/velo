@@ -784,7 +784,9 @@ onUnmounted(pause)
 
 .dashboard__practice-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Halves that never grow with the label (FE-376): at the golden 20 px a long one takes the
+     button's padding on a 320 px screen instead of pushing the row off the screen. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   /* [FE-300] The design's item gap: 10 between the buttons and from the card. */
   gap: var(--velo-gap-10);
   margin-top: var(--velo-gap-10);
@@ -815,10 +817,11 @@ onUnmounted(pause)
   text-align: center;
 }
 
-/* Zoom / Check-in buttons: the Button role of the design (14, bold step; the label was 20)
-   without changing the base VButton size variants. The Zoom fill stays (FE-300). */
+/* Zoom / Check-in buttons: their label size is the skin's (FE-376: core 14, the golden
+   design 20, Goodo 15, its Button role), without changing the base VButton size variants.
+   The Zoom fill stays (FE-300). */
 .dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-14);
+  font-size: var(--velo-dashboard-action-fs);
   /* The design's dashboard button is 53 high (the kit's md is 50). */
   min-height: var(--velo-size-53);
 }

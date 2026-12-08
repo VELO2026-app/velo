@@ -82,6 +82,10 @@ const normalizedSize = computed(() => (props.size === 'lg' ? 'md' : props.size))
   /* Button labels a touch heavier (operator 2026-06-17): the heading step
      (--velo-fw-heading), the same weight as the headings. */
   font-weight: var(--velo-fw-heading);
+  /* A skin may set it (FE-376, Goodo 1.111); unset in the core, so the button
+     keeps the browser's `normal`. The heights below are minimums, not line
+     boxes, so a button stays as high as it was. */
+  line-height: var(--velo-lh-control, normal);
   border: 1px solid var(--velo-glass-border);
   cursor: pointer;
   /* Explicit list, never `all`: a state change (disabled -> enabled, a skin

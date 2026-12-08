@@ -950,7 +950,9 @@ onMounted(() => {
    .velo-items--column in the template, 10 px between its items. */
 .master-dashboard__practice-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Halves that never grow with the label (FE-376): at the golden 20 px a long one takes the
+     button's padding on a 320 px screen instead of pushing the row off the screen. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--velo-gap-10);
   /* [FE-300] The buttons span the rail, 163 each with the 10 between them (the
      design's final dashboard); the side inset of the old design is gone. */
@@ -963,11 +965,12 @@ onMounted(() => {
   text-align: center;
 }
 
-/* Card action buttons: the Button role of the design (14, bold step; it was 20);
-   secondary action is a light glass fill (blue-200 @ .15) — far more transparent
-   than the default secondary. The Zoom fill stays as it is (FE-300). */
+/* Card action buttons: their label size is the skin's (FE-376: core 14, the golden
+   design 20, Goodo 15, its Button role); secondary action is a light glass fill
+   (blue-200 @ .15) — far more transparent than the default secondary. The Zoom fill
+   stays as it is (FE-300). */
 .master-dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-14);
+  font-size: var(--velo-dashboard-action-fs);
   /* The design's dashboard button is 53 high (the kit's md is 50). */
   min-height: var(--velo-size-53);
 }
