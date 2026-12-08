@@ -367,7 +367,10 @@
       "id": "4349:88216",
       "page": "Gold · Приложение",
       "name": "Screen / root / Старт · браузер",
-      "sources": ["frontend/src/views/auth/TelegramLoginView.vue"]
+      "sources": [
+        "frontend/src/views/auth/WebStubView.vue",
+        "frontend/src/views/auth/TelegramLoginView.vue"
+      ]
     },
     {
       "key": "sheet:root:Telegram",
