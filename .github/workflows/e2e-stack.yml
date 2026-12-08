@@ -28,7 +28,8 @@
 # package of the cell for the layout sweep. A `@synthetic-alt` cell (FE-341)
 # is the synthetic package with the `alt` layouts, and sweeps the diary routes
 # only.
-# Telegram: a fake bot token and the comms stub; Stripe: the stub of SERVER_ROLE=test;
+# Telegram: a fake bot token and the comms stub; top-up: refused (no payment
+# service until velpay, BE-296);
 # Zoom: no stub since BE-192, so a meeting create at seed time fails against zoom.us
 # with the invented keys of ci.env (the practice is seeded without a link) -- the
 # pollers are off, nothing else calls out.

@@ -35,6 +35,8 @@ function school(overrides: Partial<AdminSchoolListItem> = {}): AdminSchoolListIt
     masters_count: 3,
     students_count: 214,
     is_active: true,
+    // BE-247: a school's closed flag joined the admin item.
+    is_closed: false,
     created_at: '2026-03-12T10:00:00Z',
     ...overrides,
   }

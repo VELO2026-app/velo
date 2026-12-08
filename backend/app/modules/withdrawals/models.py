@@ -11,7 +11,7 @@
 #      - Snapshots payout_details from MasterProfile.data.payout.
 #
 #   2. Admin approves or rejects (POST /admin/withdrawals/{id}/approve|reject).
-#      - Approve: debit frozen, credit company fee, create Payment(OUT).
+#      - Approve: debit frozen, credit company fee; the row records the payout.
 #      - Reject: unfreeze (frozen -> available reversal).
 #
 # AMOUNT CONVENTION (TD-033):

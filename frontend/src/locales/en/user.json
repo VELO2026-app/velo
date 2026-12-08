@@ -767,26 +767,13 @@
           "toastSaveFailed": "Failed to save the language"
         }
       },
-      "topupCancel": {
-        "title": "Payment cancelled",
-        "text": "Your balance has not changed. You can try again.",
-        "retry": "Try again"
-      },
-      "topupSuccess": {
-        "title": "The balance has been topped up!",
-        "balanceLabel": "Your current balance:",
-        "topupAgain": "Top up again"
-      },
       "topup": {
         "title": "Top up the balance",
         "balanceLabel": "Your balance",
         "amount": {
-          "title": "Choose an amount",
-          "min": "The minimum amount is €1",
-          "max": "The maximum amount is €500"
+          "title": "Choose an amount"
         },
         "error": {
-          "invalidUrl": "Invalid payment system URL",
           "paymentFailed": "Failed to create the payment"
         },
         "otherAmount": "Another amount",

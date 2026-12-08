@@ -4,7 +4,7 @@ flowchart TB
     subgraph "STEP 1: Registration"
         REG[User registers for practice]
         CHECK{Has enough<br/>balance?}
-        TOPUP[Top up balance<br/>via Stripe]
+        TOPUP[Top up balance<br/>via velpay, by its contract]
 
         TRANS1[Double-Entry Transaction]
         UL1[user_ledger: -50<br/>reason: purchase:practice=456]
@@ -35,10 +35,7 @@ flowchart TB
         TRANS3[Withdrawal Transaction]
         ML4[master_ledger: -100<br/>reason: withdrawal:payment=789]
         CL2[company_ledger: +2<br/>type: withdrawal_fee]
-        PAY1[payment: pending<br/>direction: out<br/>amount = $98]
-
-        ADMIN[Admin confirms payout]
-        PAY2[payment: confirmed]
+        ADMIN[Admin approves:<br/>withdrawal approved, payout = $98]
         PAYOUT[Manual bank transfer $98]
 
         RESULT3[Master Balance:<br/>available -= $100]
@@ -82,11 +79,9 @@ flowchart TB
 
     TRANS3 --> ML4
     TRANS3 --> CL2
-    TRANS3 --> PAY1
+    TRANS3 --> ADMIN
 
-    PAY1 --> ADMIN
-    ADMIN --> PAY2
-    PAY2 --> PAYOUT
+    ADMIN --> PAYOUT
 
     ML4 --> RESULT3
     CL2 --> RESULT3

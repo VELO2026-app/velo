@@ -49,6 +49,10 @@ class AdminSchoolListItem(BaseModel):
     masters_count: int
     students_count: int
     is_active: bool
+    # BE-247: a closed school isolates its students -- they see and book
+    # the school's own practices only (practices/audience_service.py,
+    # closed_school_clause). Set by PATCH /admin/schools/{id}.
+    is_closed: bool
     created_at: datetime
 
 
@@ -59,3 +63,23 @@ class PaginatedAdminSchoolsResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class SetSchoolClosedRequest(BaseModel):
+    """PATCH /admin/schools/{id} (BE-247): close or open a school."""
+
+    is_closed: bool
+
+
+class SetSchoolClosedResponse(BaseModel):
+    """The school as it is now, and what closing it leaves behind.
+
+    bookings_outside -- the confirmed, future bookings the school's students
+    hold on practices outside this school. Closing does not cancel them (a
+    booking already held stays, policy B); from now on the students can make
+    no new ones outside the school. The admin sees the number at the moment
+    of the decision rather than discovering it later. 0 when opening.
+    """
+
+    school: AdminSchoolListItem
+    bookings_outside: int

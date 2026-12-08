@@ -67,7 +67,6 @@ from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import (
     CompanyLedger,
     MasterLedger,
-    Payment,
     Purchase,
     UserLedger,
 )
@@ -143,8 +142,8 @@ async def _settle_band_users(
         address (ck_users_password_needs_email, BE-271).
 
     The caller deletes the rows that reference users first: of the tables
-    that point at users, user_ledger, master_ledger, payments and
-    purchases RESTRICT the delete, the rest CASCADE or SET NULL."""
+    that point at users, user_ledger, master_ledger and purchases
+    RESTRICT the delete, the rest CASCADE or SET NULL."""
     band = _band_users_clause(ranges)
     await session.execute(
         delete(User).where(band, User.telegram_id.is_(None))
@@ -464,16 +463,12 @@ async def full_cleanup_range(
     # -----------------------------------------------------------------------
     # 7. master_ledger  FK -> users.id (RESTRICT), practices.id (SET NULL)
     # 8. user_ledger    FK -> users.id (RESTRICT)
-    # 9. payments       FK -> users.id (RESTRICT)
     # -----------------------------------------------------------------------
     await session.execute(
         delete(MasterLedger).where(MasterLedger.user_id.in_(user_ids_subq))
     )
     await session.execute(
         delete(UserLedger).where(UserLedger.user_id.in_(user_ids_subq))
-    )
-    await session.execute(
-        delete(Payment).where(Payment.user_id.in_(user_ids_subq))
     )
 
     # -----------------------------------------------------------------------

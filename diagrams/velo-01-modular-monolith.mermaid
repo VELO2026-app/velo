@@ -10,7 +10,7 @@ graph TB
                 MASTERS[masters<br/>Master Profiles]
                 PRACTICES[practices<br/>CRUD Practices]
                 BOOKINGS[bookings<br/>Bookings, Waitlist]
-                PAYMENTS[payments<br/>Ledgers, Stripe]
+                PAYMENTS[payments<br/>Ledgers, Purchases]
                 NOTIF[notifications<br/>Telegram Bot]
                 DIARY[diary<br/>Check-ins, Feedbacks]
                 ADMIN[admin<br/>Verification, Moderation]
@@ -20,7 +20,6 @@ graph TB
         end
 
         subgraph "External Services"
-            STRIPE[Stripe<br/>Payments]
             TELEGRAM[Telegram Bot API<br/>Notifications]
             WEBAPP[Telegram WebApp<br/>Frontend]
         end
@@ -56,7 +55,6 @@ graph TB
     CORE --> POSTGRES
     CORE --> REDIS
 
-    PAYMENTS --> STRIPE
     NOTIF --> TELEGRAM
 
     %% Styling
@@ -65,7 +63,7 @@ graph TB
     classDef infra fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
 
     class AUTH,USERS,MASTERS,PRACTICES,BOOKINGS,PAYMENTS,NOTIF,DIARY,ADMIN module
-    class STRIPE,TELEGRAM,WEBAPP external
+    class TELEGRAM,WEBAPP external
     class POSTGRES,REDIS infra
 
     %% Notes

@@ -16,7 +16,6 @@ from sqlalchemy import update, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.modules.payments.models import Payment, PaymentDirection, PaymentStatus
 from app.modules.users.models import User, UserRole
 from tests.helpers import (
     auth_headers,
@@ -37,7 +36,7 @@ ADMIN_WITHDRAWALS_URL = "/api/v1/admin/withdrawals"
 
 # ---------------------------------------------------------------------------
 # Cleanup (dependency order: audit -> company_ledger -> master_ledger ->
-#   payments -> withdrawals -> master_profiles -> reset users -> delete users)
+#   withdrawals -> master_profiles -> reset users -> delete users)
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
@@ -217,7 +216,14 @@ async def test_approve_double_entry_balanced(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """After approve: SUM(master_ledger + company_ledger) + Payment(OUT) = 0."""
+    """After approve: SUM(master_ledger + company_ledger) for the approval
+    = -(amount - fee), and the approved withdrawal row records that payout.
+
+    Until BE-296 the payout was also copied into a Payment(OUT) row, and the
+    test held "ledgers + Payment(OUT) = 0". That held while the copy existed;
+    BE-296 dropped `payments` (nothing read the copy), so the payout's record
+    is the withdrawal row alone, and the sum is checked against it.
+    """
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
     admin = await _make_admin(client, db_session)
@@ -253,17 +259,30 @@ async def test_approve_double_entry_balanced(
     )).one()
     assert fee_row.total == settings.withdrawal_fee_cents
 
-    # Verify: Payment(OUT) exists.
-    pmt_row = (await db_session.execute(
+    # Verify: the withdrawal row records the payout (amount - fee), and the
+    # ledger entries of the approval sum to minus that payout.
+    w_row = (await db_session.execute(
         text(
-            "SELECT direction, amount_cents, status FROM payments "
-            "WHERE user_id = :uid AND direction = 'out'"
+            "SELECT status, amount_cents, fee_cents FROM withdrawals "
+            "WHERE id = :wid"
         ),
-        {"uid": master["user_id"]},
+        {"wid": withdrawal_id},
     )).one()
-    assert pmt_row.direction == "out"
-    assert pmt_row.amount_cents == 5000 - settings.withdrawal_fee_cents
-    assert pmt_row.status == "confirmed"
+    assert w_row.status == "approved"
+    assert w_row.amount_cents == 5000
+    assert w_row.fee_cents == settings.withdrawal_fee_cents
+    payout = w_row.amount_cents - w_row.fee_cents
+    sum_row = (await db_session.execute(
+        text(
+            "SELECT "
+            "  (SELECT COALESCE(SUM(amount_cents), 0) FROM master_ledger "
+            "   WHERE reason = :reason) + "
+            "  (SELECT COALESCE(SUM(amount_cents), 0) FROM company_ledger "
+            "   WHERE reason = :reason) AS total"
+        ),
+        {"reason": f"withdrawal_approved:{withdrawal_id}"},
+    )).one()
+    assert sum_row.total == -payout
 
 
 @pytest.mark.asyncio

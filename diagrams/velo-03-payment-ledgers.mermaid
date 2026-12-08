@@ -8,7 +8,7 @@ erDiagram
         uuid user_id FK
         decimal amount "positive or negative"
         enum status "pending|done|cancelled"
-        string reason "payment:123, purchase:practice=456"
+        string reason "purchase:practice=456, refund:..."
         text notes
         timestamp created_at
     }
@@ -32,20 +32,6 @@ erDiagram
         enum status "pending|done|cancelled"
         string reason
         timestamp created_at
-    }
-
-    PAYMENT {
-        uuid id PK
-        uuid user_id FK
-        enum direction "in|out"
-        int amount_cents
-        string currency
-        enum status "pending|confirmed|failed|refunded"
-        string stripe_session_id
-        string stripe_payment_intent_id
-        jsonb metadata
-        timestamp created_at
-        timestamp confirmed_at
     }
 
     PURCHASE {
@@ -93,7 +79,6 @@ erDiagram
     USER ||--o{ USER_LEDGER : "balance transactions"
     USER ||--o{ MASTER_LEDGER : "master earnings"
     USER ||--|| MASTER_PROFILE : "has profile"
-    USER ||--o{ PAYMENT : "external payments"
     USER ||--o{ PURCHASE : "purchases"
 
     PRACTICE ||--o{ MASTER_LEDGER : "frozen until completed"
@@ -105,7 +90,7 @@ erDiagram
     %% Notes
     %% ───────────────────────────────────────────────────────────────
 
-    NOTE1["Golden Rule: SUM(user_ledger + master_ledger + company_ledger) = 0"]
+    NOTE1["Golden Rule: SUM(user_ledger + master_ledger + company_ledger) = 0, less approved withdrawal payouts"]
     NOTE2["User.balance_user = SUM(user_ledger WHERE status='done')"]
     NOTE3["MasterProfile.frozen_amount = SUM(master_ledger WHERE frozen=true AND status='done')"]
     NOTE4["MasterProfile.available_amount = SUM(master_ledger WHERE frozen=false AND status='done')"]

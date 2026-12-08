@@ -320,8 +320,6 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
       'user-reflection',
       'user-timezone',
       'user-topup',
-      'user-topup-cancel',
-      'user-topup-success',
     ],
     detail: '#ffffff on #627a9c',
     skins: ['gold'],

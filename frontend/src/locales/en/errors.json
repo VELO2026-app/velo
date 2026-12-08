@@ -50,6 +50,7 @@
     "delivery_window_empty": "The delivery start and end times cannot be the same",
     "channel_unavailable": "You have no address on this channel, so it cannot be switched",
     "payments_unavailable": "Paid practices are not available on this platform — make the practice free",
+    "no_payment_service": "Top-up is not available yet — no payment service is working",
     "unauthorized": "Your session has expired — log in again",
     "not_found": "The requested resource was not found",
     "forbidden": "The action is not available",

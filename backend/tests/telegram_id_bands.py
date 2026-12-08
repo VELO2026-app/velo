@@ -280,8 +280,6 @@ BLIND_ZONE: dict[str, CleanupRecord | None] = {
     "test_master_public.py": CleanupRecord(56500, 56599, False),
     "test_masters.py": CleanupRecord(55000, 55999, False),
     "test_normalize_master_methods.py": CleanupRecord(99900, 99909, False),
-    "test_payments_stripe_integration.py": None,
-    "test_payments_topup.py": None,
     "test_practice_capacity_waitlist.py": CleanupRecord(89620, 89639, False),
     "test_practice_parent_ownership.py": CleanupRecord(89640, 89659, False),
     "test_practice_taxonomy_union.py": CleanupRecord(99500, 99599, False),

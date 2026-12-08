@@ -47,11 +47,17 @@ def test_the_types_velo_sends_none_of() -> None:
     """prompt.leave_review waits for a decision; login.email_code is comms'
     own letter (comms v4.4, part A). account.email_changed was the third
     until BE-276 sent it (auth/email_login.verify_complete) and took its
-    line out, as this test said it would."""
+    line out, as this test said it would.
+
+    wallet.topup_confirmed joined in BE-296: its only sender was the Stripe
+    path (Stripe and the stub left velo whole). The set without it was right
+    while Stripe credited; the credit by a velpay fact sends the type again
+    and takes this line out."""
     silent = {t for t, r in CONTRACT.items() if r.get("emitted") is False}
     assert silent == {
         "prompt.leave_review",
         "login.email_code",
+        "wallet.topup_confirmed",
     }
 
 

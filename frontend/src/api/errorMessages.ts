@@ -137,6 +137,9 @@ export const ERROR_CODES = [
   // FE-151: 409 on a practice becoming paid (created paid, or edited from
   // free to paid) while the instance's «payments» option is off (BE-182).
   'payments_unavailable',
+  // BE-296: 503 on every top-up until velpay is connected -- Stripe and the
+  // stub left velo, no payment service works on any server.
+  'no_payment_service',
   'unauthorized',
   'not_found',
   'forbidden',

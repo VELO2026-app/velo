@@ -43,7 +43,9 @@
 #
 # `emitted: false` -- declared in the profile, sent by no code of velo:
 # prompt.leave_review (waits for a decision; its variables are what its
-# template read), login.email_code (comms sends it).
+# template read), login.email_code (comms sends it), wallet.topup_confirmed
+# (its sender left with Stripe, BE-296; the credit by a velpay fact sends
+# it again).
 #
 # THE TYPES. Every type of the profile routed to a channel a person reads
 # (in_app, telegram, email) -- exactly those, no more (tests/
@@ -117,6 +119,7 @@ types:
     words: core
     variables: [amount, balance]
     from_comms: {email: [open_link, button_text]}
+    emitted: false
   wallet.withdrawal_approved:
     words: core
     variables: [amount]

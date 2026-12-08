@@ -1006,8 +1006,8 @@ async def auto_finalize_practice(
 
     Used by the lifecycle worker for practices whose scheduled end has passed
     (the master no longer closes practices by hand). There is no User and
-    no ownership check (the actor is the system, mirroring how the Stripe
-    webhook acts: actor_type="system", actor_id=None). Authorization is
+    no ownership check (the actor is the system: actor_type="system",
+    actor_id=None). Authorization is
     intentionally absent -- this function must never be exposed via an
     HTTP route.
 
@@ -1042,8 +1042,8 @@ async def auto_start_practice(
 
     Called by the lifecycle worker (autofinalize.py START phase). There is no
     User and no ownership check -- the actor is the system, mirroring
-    auto_finalize_practice and the Stripe webhook (actor_type="system",
-    actor_id=None). Authorization is intentionally absent -- this function must
+    auto_finalize_practice (actor_type="system", actor_id=None).
+    Authorization is intentionally absent -- this function must
     never be exposed via an HTTP route.
 
     Loads + locks the practice and verifies it is still `scheduled` and its

@@ -205,8 +205,6 @@ export const SWEEP: Record<string, SweepRow> = {
   'user-ai-connections': { path: '/user/profile/ai-connections', roles: S },
   'user-ai-summary': { path: '/user/ai-summary', roles: S },
   'user-topup': { path: '/user/topup', roles: S },
-  'user-topup-success': { path: '/user/topup/success', roles: S },
-  'user-topup-cancel': { path: '/user/topup/cancel', roles: S },
 
   // --- master zone (mira) --------------------------------------------------------
   'master-dashboard': { path: '/master/dashboard', roles: M },

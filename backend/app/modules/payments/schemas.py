@@ -4,9 +4,7 @@
 #
 # Pydantic schemas for payment (topup) and purchase endpoints.
 #
-# TopupRequest:                   amount_cents from user.
-# TopupResponse:                  Stripe checkout URL + payment ID.
-# PaymentResponse:                full payment record representation.
+# TopupRequest:                   amount_cents from user (refused, see router).
 # PurchaseRequest:                optional promo_code for purchase (Batch 4).
 # PurchaseResponse:               purchase details with financial info.
 # PurchaseWithPracticeResponse:   purchase + PracticeSummary (for list views).
@@ -20,44 +18,20 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.config import settings
 from app.modules.practices.schemas import PracticeSummary
 
 
 class TopupRequest(BaseModel):
-    """POST /api/v1/payments/topup -- request body."""
+    """POST /api/v1/payments/topup -- request body.
+
+    No bounds beyond "more than zero": top-up limits come from velpay per
+    payment channel, not from velo.
+    """
 
     amount_cents: int = Field(
-        ge=settings.min_topup_cents,
-        le=settings.max_topup_cents,
-        description="Amount to top up in EUR cents.",
+        gt=0,
+        description="Amount to top up in minor units of the currency.",
     )
-
-
-class TopupResponse(BaseModel):
-    """POST /api/v1/payments/topup -- response body."""
-
-    payment_id: UUID
-    checkout_url: str
-    amount_cents: int
-    currency: str
-
-
-class PaymentResponse(BaseModel):
-    """Full payment record representation."""
-
-    id: UUID
-    user_id: UUID
-    direction: str
-    amount_cents: int
-    currency: str
-    status: str
-    stripe_session_id: str | None
-    stripe_payment_intent_id: str | None
-    created_at: datetime
-    confirmed_at: datetime | None
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 # -- Purchase (Phase 6.4, updated Phase 6.7 Batch 4) ------------------------

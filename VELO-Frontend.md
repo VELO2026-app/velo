@@ -190,8 +190,6 @@ frontend/
 /user/checkin/:practiceId   → CheckinView
 /user/feedback/:practiceId  → FeedbackView
 /user/topup                 → TopupView
-/user/topup/success         → TopupSuccessView
-/user/topup/cancel          → TopupCancelView
 
 -- Master -- (MasterShell, beforeEnter roleGuard('master'))
 /master/dashboard           → MasterDashboardView   [masterNoProfileGuard, v1.11] (+ пост-апрув онбординг-overlay §3.8)
