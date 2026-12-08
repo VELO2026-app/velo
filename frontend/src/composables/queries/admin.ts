@@ -37,8 +37,6 @@
 //     builds only likewise);
 //   - what the console shows about a master beyond the API
 //     (api/adminMasterExtras.ts: demo builds only likewise);
-//   - what the announcement form of a demo build asks for: the companies it
-//     can go to and the count of recipients (api/adminAnnouncements.ts);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -112,11 +110,13 @@ import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
+  CANDIDATE_QUERY_MIN,
   getAdminAudit,
   getAdminCandidates,
   getAdminRoles,
   getAdminTeam,
   getMyAdminAccess,
+  type AdminCandidate,
   type AuditQuery,
   type MyAdminAccess,
 } from '@/api/adminAccess'
@@ -147,11 +147,6 @@ import {
   type ConsoleSchoolsList,
   type SchoolKind,
 } from '@/api/adminCompanies'
-import {
-  getAnnouncementReach,
-  getSentAnnouncements,
-  type AnnouncementTarget,
-} from '@/api/adminAnnouncements'
 import {
   getPracticeMasterChoices,
   getSchoolChoices,
@@ -316,9 +311,10 @@ export const ADMIN_INVALIDATES = {
   /**
    * `POST /admin/taxonomy/directions`, `POST /admin/taxonomy/directions/{id}/styles`,
    * `PATCH /admin/taxonomy/directions/{id}`, `PATCH /admin/taxonomy/styles/{id}`:
-   * an item added, renamed, switched off or on -- the catalog editor's tree.
+   * an item added, renamed, switched off or on -- the catalog editor's tree
+   * and the active catalog the rest of the app reads (./taxonomy.ts).
    */
-  changeTaxonomy: [adminKeys.taxonomy()],
+  changeTaxonomy: [adminKeys.taxonomy(), keys.taxonomy.root()],
   /** A direction's icon or description (api/adminCatalogExtras.ts, BE-261). */
   saveDirectionExtras: [adminKeys.catalogExtras()],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
@@ -370,6 +366,7 @@ export const ADMIN_INVALIDATES = {
     adminKeys.schools(),
     keys.schools.root(),
     adminKeys.taxonomy(),
+    keys.taxonomy.root(),
     keys.masters.publicAll(),
   ],
   /** `POST /admin/masters/{id}/reject`: the application turns rejected -- the list, the detail, the badge. */
@@ -423,6 +420,7 @@ export const ADMIN_INVALIDATES = {
     adminKeys.masters(),
     adminKeys.masterAll(),
     adminKeys.taxonomy(),
+    keys.taxonomy.root(),
     keys.masters.publicAll(),
   ],
   /** `POST /admin/masters/{id}/method-change-request/reject`: the request leaves the queue and its badge. */
@@ -514,11 +512,6 @@ export const ADMIN_INVALIDATES = {
    */
   retryTranslation: [],
   /**
-   * `POST /admin/announcements`: handed to comms. The server stores no row of
-   * it yet (BE-256), so only a demo build holds a history to go stale.
-   */
-  sendAnnouncement: [adminKeys.sentAnnouncementsAll()],
-  /**
    * A role's level changed (api/adminAccess.ts; demo builds only): the matrix,
    * the viewer's own levels (the menu reads them) and the journal.
    */
@@ -532,7 +525,7 @@ export const ADMIN_INVALIDATES = {
   /** A member given another role: the team, the viewer's levels, the journal. */
   setMemberRole: [adminKeys.team(), adminKeys.myAccess(), adminKeys.auditAll()],
   /** A member added or removed: the team, who can still be added, the journal. */
-  changeTeam: [adminKeys.team(), adminKeys.teamCandidates(), adminKeys.auditAll()],
+  changeTeam: [adminKeys.team(), adminKeys.teamCandidatesAll(), adminKeys.auditAll()],
   /** The console looked at as another role (demo only): the viewer's levels. */
   previewRole: [adminKeys.myAccess()],
 } as const satisfies Record<string, readonly EntryKey[]>
@@ -1055,11 +1048,11 @@ export const adminCatalogExtrasQuery = defineQueryOptions(() => ({
 }))
 
 /**
- * Load the taxonomy catalog into utils/methodTaxonomy's module cache. Imported
- * on demand: a static import would list its chunk in the preload of every
- * admin route (this module is shared by all of them), and that preload map
- * ships in the startup chunk. Never rejects: a failed load leaves the cache
- * as it was (the hardcoded maps stand in, utils/methodTaxonomy).
+ * Load the active catalog into utils/methodTaxonomy, before a screen parses
+ * stored method strings. Imported on demand: a static import would list its
+ * chunk in the preload of every admin route (this module is shared by all of
+ * them), and that preload map ships in the startup chunk. Never rejects: a
+ * failed load leaves what was applied before.
  */
 async function primeTaxonomy(): Promise<void> {
   try {
@@ -1070,18 +1063,9 @@ async function primeTaxonomy(): Promise<void> {
   }
 }
 
-/**
- * A write to the method catalog (ADMIN_INVALIDATES.changeTaxonomy).
- *
- * @remarks
- * Legacy: the active catalog the rest of the app reads (the calendar filter,
- * the practice forms, the method pickers) is utils/methodTaxonomy's module
- * cache, not a Colada entry, so the row cannot reach it -- it is loaded again
- * here, next to the invalidation (./invalidation.ts header). The line leaves
- * when that cache moves to Colada.
- */
+/** A write to the method catalog (ADMIN_INVALIDATES.changeTaxonomy). */
 export function useTaxonomyMutation<TVars, TData>(mutation: (vars: TVars) => Promise<TData>) {
-  return useAdminMutation('changeTaxonomy', mutation, { write: () => void primeTaxonomy() })
+  return useAdminMutation('changeTaxonomy', mutation)
 }
 
 /** Query options for the full method catalog, inactive items included (`GET /admin/taxonomy`). */
@@ -1536,45 +1520,6 @@ export const consoleCompanyInvoicesQuery = defineQueryOptions((id: string) => ({
   staleTime: 0,
 }))
 
-/**
- * Query options for the companies an announcement can go to: the active ones,
- * the first hundred of them.
- */
-export const announcementCompaniesQuery = defineQueryOptions((enabled: boolean) => ({
-  key: adminKeys.announcementCompanies(),
-  query: async () => {
-    const page = await getConsoleSchools({
-      kind: 'company',
-      is_active: true,
-      limit: 100,
-      offset: 0,
-    })
-    return page.items
-  },
-  staleTime: 0,
-  enabled,
-}))
-
-/** Query options for how many people one target of an announcement reaches. */
-export const announcementReachQuery = defineQueryOptions(
-  ({ target, enabled }: { target: AnnouncementTarget; enabled: boolean }) => ({
-    key: adminKeys.announcementReach(target),
-    query: () => getAnnouncementReach(target),
-    staleTime: 0,
-    enabled,
-  }),
-)
-
-/** Sent announcements per page of the history card. */
-export const ADMIN_SENT_PAGE_SIZE = 10
-
-/** Query options for one page (1-based) of the sent announcements (demo builds only). */
-export const adminSentAnnouncementsQuery = defineQueryOptions((page: number) => ({
-  key: adminKeys.sentAnnouncements(page),
-  query: () => getSentAnnouncements(ADMIN_SENT_PAGE_SIZE, (page - 1) * ADMIN_SENT_PAGE_SIZE),
-  staleTime: 0,
-}))
-
 /** Requests per page of `GET /admin/masters/method-change-requests`. */
 export const ADMIN_METHOD_REQUESTS_PAGE_SIZE = 20
 
@@ -2003,13 +1948,19 @@ export const adminTeamQuery = defineQueryOptions(() => ({
   staleTime: 0,
 }))
 
-/** Query options for the people who can be added to the team, read while the form is open. */
-export const adminTeamCandidatesQuery = defineQueryOptions((enabled: boolean) => ({
-  key: adminKeys.teamCandidates(),
-  query: getAdminCandidates,
-  staleTime: 0,
-  enabled,
-}))
+/**
+ * Query options for the people a search for a new team member finds, read while
+ * the form is open. The last answer stays while the next one is read.
+ */
+export const adminTeamCandidatesQuery = defineQueryOptions(
+  ({ q, enabled }: { q: string; enabled: boolean }) => ({
+    key: adminKeys.teamCandidates(q),
+    query: () => getAdminCandidates(q),
+    staleTime: 0,
+    enabled: enabled && q.length >= CANDIDATE_QUERY_MIN,
+    placeholderData: (previous: AdminCandidate[] | undefined) => previous,
+  }),
+)
 
 /** Query options for one page of the action journal. */
 export const adminAuditQuery = defineQueryOptions((params: AuditQuery) => ({

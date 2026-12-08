@@ -35,7 +35,6 @@ export type ConsoleModuleKey =
   | 'support'
   | 'finance'
   | 'analytics'
-  | 'mail'
   | 'settings'
 
 /** A menu group: a run of modules under one caption. */
@@ -82,7 +81,6 @@ export const CONSOLE_MODULES: readonly ConsoleModule[] = [
   { key: 'support', group: 'requests' },
   { key: 'finance', group: 'money', option: 'payments', badge: 'pendingPayouts' },
   { key: 'analytics', group: 'growth' },
-  { key: 'mail', group: 'growth' },
   { key: 'settings', group: 'system' },
 ]
 

@@ -6,7 +6,7 @@
 // all; only a demo build answers, with invented ones. The demo stands in for
 // the backend, so its own figures must hang together, inside a screen and
 // across the three of them. That the demo chunks are absent from a built dist/
-// is the build matrix's check (DEMO_MARKER).
+// is the build matrix's check (FINANCE_DEMO_MARKERS).
 // =============================================================================
 
 import { readdirSync, readFileSync } from 'node:fs'
@@ -21,10 +21,24 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 // @ts-expect-error -- *.mjs modules carry no type information
-import { COMPANIES_DEMO_MARKER, DEMO_MARKER } from '../../scripts/build-matrix.mjs'
+import { COMPANIES_DEMO_MARKER, FINANCE_DEMO_MARKERS } from '../../scripts/build-matrix.mjs'
 import { applyInstanceConfig } from '@/platform/instance'
+import * as taxonomyApi from '@/api/taxonomy'
+import { catalogOf, type DirectionRow } from '@/utils/taxonomy.test.fixture'
+
+// The demos name their directions from the instance's catalog (FE-374).
+vi.mock('@/api/taxonomy')
+
+const ROWS: DirectionRow[] = [
+  ['meditation', 'Медитация'],
+  ['yoga', 'Йога'],
+  ['breathwork', 'Дыхательные практики'],
+  ['circles', 'Круги'],
+  ['dance', 'Танец'],
+]
 
 beforeEach(() => {
+  vi.mocked(taxonomyApi.getActiveTaxonomy).mockResolvedValue(catalogOf(...ROWS))
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-15T12:00:00Z'))
 })
@@ -226,6 +240,50 @@ describe('getFinanceMonthReport', () => {
   })
 })
 
+describe("the demos' directions are the instance's own (FE-374)", () => {
+  beforeEach(() => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+  })
+
+  const b2cLines = async () => (await getFinanceMonthReport('2026-11')).segments[1]
+
+  it('the report splits by the first four directions of the catalog', async () => {
+    const b2c = await b2cLines()
+
+    expect(b2c?.directions.map((d) => d.label)).toEqual([
+      'Медитация',
+      'Йога',
+      'Дыхательные практики',
+      'Круги',
+    ])
+  })
+
+  it.each([
+    [2, ['Медитация', 'Йога', 'Другое направление']],
+    [0, ['Другое направление']],
+  ])('a catalog of %d keeps the lines adding up to the segment', async (rows, labels) => {
+    vi.mocked(taxonomyApi.getActiveTaxonomy).mockResolvedValue(catalogOf(...ROWS.slice(0, rows)))
+
+    const b2c = await b2cLines()
+
+    expect(b2c?.directions.map((d) => d.label)).toEqual(labels)
+    expect(total(b2c?.directions.map((d) => d.revenue_cents) ?? [])).toBe(b2c?.revenue_cents)
+    expect(total(b2c?.directions.map((d) => d.sessions) ?? [])).toBe(b2c?.sessions)
+  })
+
+  it.each([
+    [2, ['Медитация', 'Йога']],
+    [0, []],
+  ])('the masters of a catalog of %d hold only its directions', async (rows, labels) => {
+    vi.mocked(taxonomyApi.getActiveTaxonomy).mockResolvedValue(catalogOf(...ROWS.slice(0, rows)))
+
+    const { items } = await getFinanceAccruals('2026-11')
+
+    expect([...new Set(items.flatMap((row) => row.methods))].sort()).toEqual([...labels].sort())
+    for (const row of items) expect(new Set(row.methods).size).toBe(row.methods.length)
+  })
+})
+
 describe('the build matrix probe', () => {
   it('looks for a string every demo module really carries', () => {
     const folder = join(process.cwd(), 'src/components/console/finance')
@@ -238,8 +296,13 @@ describe('the build matrix probe', () => {
       'financeReportsDemo.ts',
     ])
     for (const name of demos) {
-      const marker = name === 'financeCompaniesDemo.ts' ? COMPANIES_DEMO_MARKER : DEMO_MARKER
-      expect(readFileSync(join(folder, name), 'utf8'), name).toContain(marker)
+      const markers: string[] =
+        name === 'financeCompaniesDemo.ts' ? [COMPANIES_DEMO_MARKER] : FINANCE_DEMO_MARKERS
+      const source = readFileSync(join(folder, name), 'utf8')
+      expect(
+        markers.some((m) => source.includes(m)),
+        name,
+      ).toBe(true)
     }
   })
 })

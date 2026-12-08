@@ -44,7 +44,7 @@ const SAMPLE = {
   adminMyAccess: adminKeys.myAccess() as EntryKey,
   adminRoles: adminKeys.roles() as EntryKey,
   adminTeam: adminKeys.team() as EntryKey,
-  adminTeamCandidates: adminKeys.teamCandidates() as EntryKey,
+  adminTeamCandidates: adminKeys.teamCandidates('mel') as EntryKey,
   adminAudit: adminKeys.audit({
     from: '2026-11-01',
     to: '2026-12-01',
@@ -53,11 +53,11 @@ const SAMPLE = {
   }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
   adminCatalogExtras: adminKeys.catalogExtras() as EntryKey,
+  taxonomy: keys.taxonomy.active() as EntryKey,
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
   adminSchools: adminKeys.schools() as EntryKey,
   adminSchoolCard: adminKeys.consoleSchool('c1') as EntryKey,
-  adminSentAnnouncements: adminKeys.sentAnnouncements(1) as EntryKey,
   adminFinancePrices: adminKeys.financePrices() as EntryKey,
   adminMasterRate: adminKeys.financeMasterRate('m1') as EntryKey,
   adminMasterInvites: adminKeys.masterInvites(1) as EntryKey,
@@ -156,7 +156,7 @@ describe('INVALIDATES', () => {
 
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
-  changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras'],
+  changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras', 'taxonomy'],
   saveDirectionExtras: ['adminCatalogExtras'],
   correctOutcome: ['adminPractice'],
   createPromo: ['adminPromosPage'],
@@ -184,6 +184,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'schoolLists',
     'adminTaxonomy',
     'adminCatalogExtras',
+    'taxonomy',
     'masterPublic',
   ],
   rejectMaster: ['adminMasters', 'adminMaster', 'adminStats'],
@@ -216,6 +217,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMaster',
     'adminTaxonomy',
     'adminCatalogExtras',
+    'taxonomy',
     'masterPublic',
   ],
   rejectMethodChange: ['adminMethodRequests', 'adminStats'],
@@ -233,7 +235,6 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTicketTaker: ['adminSupportTickets'],
   replySupport: [],
   retryTranslation: [],
-  sendAnnouncement: ['adminSentAnnouncements'],
   setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice', 'adminCompanyInvoices'],
   setPrice: [
     'adminFinancePrices',

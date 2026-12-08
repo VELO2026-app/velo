@@ -28,14 +28,13 @@ import '@/components/console/demo/UserFilterBar.vue'
 import '@/components/console/people/listSearchDemo'
 
 vi.mock('@/api/admin')
-vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
+// The directions are the server catalog's (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { catalogOf } = await import('@/utils/taxonomy.test.fixture')
+  const catalog = catalogOf(['meditation', 'Meditation'])
   return {
-    ...actual,
-    primeMethodTaxonomyCatalog: vi.fn().mockResolvedValue(undefined),
-    ensureTaxonomyCatalog: vi.fn().mockResolvedValue({
-      directions: [{ value: 'meditation', label: 'Meditation', styles: [] }],
-    }),
+    getActiveTaxonomy: vi.fn(async () => catalog),
+    getFullTaxonomy: vi.fn(async () => catalog),
   }
 })
 vi.mock('@/composables/useToast', () => ({

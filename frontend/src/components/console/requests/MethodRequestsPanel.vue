@@ -178,7 +178,11 @@ import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
 import { formatRelative, masterDisplayName } from '@/utils/adminHelpers'
-import { methodDisplayLabel, parseMethods } from '@/utils/methodTaxonomy'
+import {
+  ensureTaxonomyKnown,
+  methodDisplayLabel,
+  newDirectionCandidates,
+} from '@/utils/methodTaxonomy'
 import { methodEvidence } from '@/components/console/demo/useModerationExtras'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 
@@ -229,8 +233,8 @@ const rejectTarget = ref<AdminMethodChangeItem | null>(null)
 const rejectReason = ref('')
 const rejectError = ref('')
 
-// A proposed method that does not match the taxonomy (parseMethods surfaces
-// it as a custom one) pauses the approval on a confirm: add the label to the
+// A proposed method the catalog does not list (newDirectionCandidates)
+// pauses the approval on a confirm: add the label to the
 // catalog (i18n:adminScreens.adminMethodRequests.addToCatalog), or approve
 // for this master only (i18n:adminScreens.adminMethodRequests.thisMasterOnly).
 // Dismissing the dialog counts as the second -- it always still approves.
@@ -268,15 +272,22 @@ const reject = useAdminMutation(
  * would scope one direction named "A, B" and glue the master's second own
  * method into the first.
  */
-function onApprove(item: AdminMethodChangeItem): void {
+async function onApprove(item: AdminMethodChangeItem): Promise<void> {
   if (busyId.value) return
-  const parsed = parseMethods(item.proposed_methods ?? [])
-  if (parsed.customEnabled && parsed.custom.length) {
-    promoteTarget.value = item
-    promoteLabels.value = parsed.custom
+  busyId.value = item.user_id
+  const known = await ensureTaxonomyKnown()
+  busyId.value = null
+  if (!known) {
+    toast.error(t('adminScreens.adminCommon.catalogUnavailable'))
     return
   }
-  void doApprove(item)
+  const labels = newDirectionCandidates(item.proposed_methods ?? [])
+  if (labels.length) {
+    promoteTarget.value = item
+    promoteLabels.value = labels
+    return
+  }
+  await doApprove(item)
 }
 
 async function doApprove(

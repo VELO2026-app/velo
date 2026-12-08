@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- format, price and calendar of the practices (FE-370)
+// VELO Frontend -- B2B mark, price and calendar of the practices (FE-370)
 // =============================================================================
 //
 // The practices screen of a demo build, and that a normal build shows none of
@@ -28,17 +28,17 @@ import type { AdminPracticeListItem } from '@/api/types'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
 import '@/components/console/demo/PracticeFilterBar.vue'
-import '@/components/console/content/PracticeVenueBadges.vue'
+import '@/components/console/content/PracticeB2bMark.vue'
 import '@/components/console/content/PracticesCalendar.vue'
 import '@/components/console/people/listSearchDemo'
 
 vi.mock('@/api/admin')
-vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
+// The directions are the server catalog's (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
   return {
-    ...actual,
-    primeMethodTaxonomyCatalog: vi.fn().mockResolvedValue(undefined),
-    ensureTaxonomyCatalog: vi.fn().mockResolvedValue({ directions: [] }),
+    getActiveTaxonomy: vi.fn(async () => catalog),
+    getFullTaxonomy: vi.fn(async () => catalog),
   }
 })
 
@@ -47,23 +47,16 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: vi.fn(), info: vi.fn() }),
 }))
 
-const options = vi.hoisted(() => ({ zoom: true }))
-vi.mock('@/platform/instance', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/platform/instance')>()),
-  isOptionEnabled: (name: string) => (name === 'zoom' ? options.zoom : true),
-}))
-
-const width = vi.hoisted(() => ({ narrow: false, medium: false }))
+const width = vi.hoisted(() => ({ narrow: false }))
 vi.mock('@/composables/useConsoleWidth', async () => {
   const { ref } = await import('vue')
-  return { useConsoleWidth: () => ({ narrow: ref(width.narrow), medium: ref(width.medium) }) }
+  return { useConsoleWidth: () => ({ narrow: ref(width.narrow) }) }
 })
 
 /** What the demo invents for a practice, by id; a test sets what it needs. */
 const invented = vi.hoisted(() => ({ of: {} as Record<string, Partial<PracticeExtras>> }))
 vi.mock('@/components/console/content/practiceExtrasDemo', () => ({
   demoPracticeExtras: (id: string): PracticeExtras => ({
-    venue: 'online',
     segment: 'b2c',
     price_cents: 15_000,
     currency: 'UAH',
@@ -186,9 +179,7 @@ const CURRENT = [
 ]
 
 beforeEach(() => {
-  options.zoom = true
   width.narrow = false
-  width.medium = false
   invented.of = {}
   toastError.mockReset()
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -208,7 +199,7 @@ afterEach(() => {
 })
 
 describe('a normal build', () => {
-  it('has no format, price, view switch or calendar, whatever the URL asks', async () => {
+  it('has no price, view switch or calendar, whatever the URL asks', async () => {
     const levels = vi.spyOn(accessApi, 'getMyAdminAccess')
 
     await mount('/admin/practices?view=calendar&scope=all')
@@ -233,55 +224,40 @@ describe('a demo build', () => {
     beforeEach(() => {
       serve(PRACTICES.slice(3, 5))
       invented.of = {
-        late: { venue: 'offline', segment: 'b2b', price_cents: 50_000 },
+        late: { segment: 'b2b', price_cents: 50_000 },
         early: { price_cents: 0 },
       }
     })
 
-    it('names the format, marks a company session and prices each practice', async () => {
+    /** The row's practice cell once the demo's facts are in it. */
+    const marked = () => vi.waitFor(() => expect(text(cell(0, 'Практика'))).toContain('B2B'))
+
+    it('marks a company session under its title and prices each practice', async () => {
       await mount('/admin/practices?scope=all')
 
       await vi.waitFor(() =>
-        expect(headers()).toEqual(['Когда', 'Практика', 'Мастер', 'Формат', 'Записано', 'Цена']),
+        expect(headers()).toEqual(['Когда', 'Практика', 'Мастер', 'Записано', 'Цена']),
       )
-      await vi.waitFor(() => expect(text(cell(0, 'Формат'))).toBe('ОфлайнB2B'))
-      expect(text(cell(1, 'Формат'))).toBe('Zoom')
-      expect(text(cell(0, 'Практика'))).not.toContain('B2B')
+      await marked()
+      expect(text(cell(1, 'Практика'))).not.toContain('B2B')
       expect(text(cell(0, 'Цена'))).toContain('500,00')
       expect(text(cell(1, 'Цена'))).toBe('Бесплатно')
     })
 
-    it('calls an online practice "online" on an instance without Zoom', async () => {
-      options.zoom = false
-
-      await mount('/admin/practices?scope=all')
-
-      await vi.waitFor(() => expect(text(cell(1, 'Формат'))).toBe('Онлайн'))
-    })
-
-    it('moves the format under the title in a narrow window', async () => {
-      width.narrow = true
-
-      await mount('/admin/practices?scope=all')
-
-      await vi.waitFor(() => expect(text(cell(0, 'Практика'))).toContain('ОфлайнB2B'))
-      expect(headers()).toEqual(['Когда', 'Практика', 'Записано', 'Цена'])
-    })
-
     it.each([
-      ['a wide window', false, ['0 0 180px', '0 0 200px', '0 0 152px', '0 0 140px']],
-      ['a window under 1400 px', true, ['0 0 150px', '0 0 170px', '0 0 116px', '0 0 120px']],
-    ])('sizes the columns for %s', async (_name, medium, expected) => {
-      width.medium = medium
+      ['a wide window', false, ['0 0 180px', '0 0 220px', '0 0 160px', '0 0 96px']],
+      ['a window under 1200 px', true, ['0 0 150px', '0 0 120px', '0 0 96px']],
+    ])('sizes the columns for %s, the mark still there', async (_name, narrow, expected) => {
+      width.narrow = narrow
 
       await mount('/admin/practices?scope=all')
 
-      await vi.waitFor(() => expect(headers()).toHaveLength(6))
+      await marked()
+      await vi.waitFor(() => expect(headers()).toContain('Цена'))
       expect(
         all('[role="columnheader"]')
-          .slice(0, 5)
           .map((el) => (el as HTMLElement).style.flex)
-          .filter(Boolean),
+          .filter((flex) => flex.startsWith('0 0')),
       ).toEqual(expected)
     })
 
@@ -303,7 +279,7 @@ describe('a demo build', () => {
       await mount('/admin/practices?scope=all')
       await roleLevelsReceived()
 
-      await vi.waitFor(() => expect(text(cell(1, 'Формат'))).toBe('Zoom'))
+      await marked()
       expect(headers()).not.toContain('Цена')
       expect(text(root)).not.toContain('500,00')
     })
@@ -313,7 +289,7 @@ describe('a demo build', () => {
 
       await mount('/admin/practices?scope=all')
 
-      await vi.waitFor(() => expect(text(cell(1, 'Формат'))).toBe('Zoom'))
+      await marked()
       expect(headers()).not.toContain('Цена')
     })
 
@@ -371,7 +347,8 @@ describe('a demo build', () => {
       const first = text(testid('calendar-practice'))
       expect(first).toContain('07:00 · 3/∞')
       expect(first).toContain('Boris Orlov')
-      expect(first).toContain('ZoomB2B')
+      expect(first).toContain('B2B')
+      expect(all('[data-testid="practice-b2b"]')).toHaveLength(1)
       const today = all('[data-testid="calendar-day"] h3[aria-current="date"]')
       expect(today.map((el) => text(el))).toEqual([expect.stringMatching(/ср.*9/)])
       expect(testid('calendar-today')).toBeNull()
@@ -482,7 +459,7 @@ describe('a demo build', () => {
     })
 
     it('says when it shows only a part of the week', async () => {
-      const row = { ...PRACTICES[4], venue: 'online', segment: 'b2c' } as searchApi.SearchedPractice
+      const row = { ...PRACTICES[4], segment: 'b2c' } as searchApi.SearchedPractice
       vi.spyOn(searchApi, 'searchPractices')
         .mockResolvedValueOnce({ items: [row], total: 7, limit: 100, offset: 0 })
         .mockResolvedValueOnce({ items: [], total: 7, limit: 100, offset: 1 })

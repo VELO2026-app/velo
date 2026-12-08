@@ -344,6 +344,7 @@ import { ref, computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { masterUpcomingQuery, publicMasterQuery } from '@/composables/queries/publicMaster'
 import { screenQueryState } from '@/composables/queries/screenState'
+import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
 import { useRoute, useRouter } from 'vue-router'
 import { optionalRouteParam } from '@/router/routeParam'
 import {
@@ -551,6 +552,10 @@ function onMessageClick(close: () => void): void {
   close()
   composerOpen.value = true
 }
+
+// The method strings are recognized against the catalog; reading it here
+// re-renders the chips once it lands.
+useTaxonomyCatalog()
 
 // FE-61/62: one chip = direction icon + SHORT skill label. The direction word
 // embedded in a style label (a master-data string, e.g. a silence-meditation

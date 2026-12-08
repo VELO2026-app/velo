@@ -10,8 +10,9 @@
   engagement block links into. The deltas come from `GET /admin/stats/overview`
   for the same window. The metric, the period and the offset live in the URL
   (`?metric=feedback&period=month&offset=-1`), so a reload and the dashboard's
-  links keep them. The other tabs of the design (audience, masters,
-  practices) have no data yet, and the Excel export needs BE-251.
+  links keep them. Engagement is the whole module (PM-34): the audience,
+  masters and practices tabs of the design are not planned, and an export
+  belongs to the finance reports only.
 
   The trend on each card, the participant path and the table by direction need
   BE-255: a demo build has a source of them (FE-271, api/adminCharts.ts) and

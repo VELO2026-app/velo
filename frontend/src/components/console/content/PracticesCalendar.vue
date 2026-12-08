@@ -107,7 +107,7 @@
                 }}</span>
                 <span class="practices-calendar__title">{{ practice.title }}</span>
                 <span class="practices-calendar__meta">{{ practice.master_name }}</span>
-                <PracticeVenueBadges :venue="practice.venue" :segment="practice.segment" />
+                <PracticeB2bMark v-if="practice.segment === 'b2b'" />
               </button>
             </li>
           </ul>
@@ -127,7 +127,7 @@ import { VButton, VEmptyState } from '@/components/ui'
 import { IconChevronRight } from '@/components/icons'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
-import PracticeVenueBadges from '@/components/console/content/PracticeVenueBadges.vue'
+import PracticeB2bMark from '@/components/console/content/PracticeB2bMark.vue'
 import { anyFilterSet, practiceFiltersOf } from '@/components/console/demo/listFilters'
 import { consolePracticesWeekQuery, onFailedRequest } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'

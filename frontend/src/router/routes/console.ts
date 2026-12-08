@@ -39,9 +39,11 @@ function screen(name: ConsoleRouteName): () => Promise<{ default: Component }> {
  * bot deep links, bookmarks and old notifications open the console screen
  * that does the same job. The same paths as a console screen
  * (dashboard, masters, masters/:id, users, schools, catalog, practices,
- * practices/:id) need no record here.
+ * practices/:id) need no record here. The address of a console module that is
+ * gone (mail, PM-34) leads to the dashboard.
  */
 const LEGACY_ADMIN: RouteRecordRaw[] = [
+  { path: 'mail', redirect: { name: 'console-dashboard' } },
   { path: 'masters/invite', redirect: { name: 'console-masters' } },
   { path: 'method-requests', redirect: { name: 'console-moderation', query: { tab: 'methods' } } },
   {

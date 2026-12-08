@@ -98,11 +98,12 @@ export const MODULE_CHUNKS = {
   ai: [/AiSummary/, /AiConnections/],
 }
 
-/** A string only the finance demo carries (src/components/console/finance/
- *  financeReportsDemo.ts, FE-353): invented money must never be in a build
- *  the matrix makes. A content probe, not a chunk name -- a static import
- *  would fold the demo into another chunk. */
-export const DEMO_MARKER = 'console.finance.demo.directions.'
+/** Strings only the finance demos carry (src/components/console/finance/
+ *  financeReportsDemo.ts, financeAccrualsDemo.ts, financeInvoicesDemo.ts,
+ *  FE-353), one per module: invented money must never be in a build the matrix
+ *  makes. A content probe, not a chunk name -- a static import would fold a
+ *  demo into another chunk. */
+export const FINANCE_DEMO_MARKERS = ['demo-finance:', 'demo-master-', 'demo-company-']
 
 /** The same probe for the invented bookings of the practice outcomes demo
  *  (src/components/console/content/practiceOutcomesDemo.ts, FE-358). */
@@ -126,15 +127,10 @@ export const EXTRAS_DEMO_MARKER = 'demo-extra-'
  *  (src/components/console/settings/adminAccessDemo.ts, FE-270). */
 export const ADMIN_DEMO_MARKER = 'demo-admin-'
 
-/** The same probe for the announcement form's demo, carried both by its data
- *  (src/components/console/mail/announcementDemo.ts) and by the form itself
- *  (AnnouncementDemoForm.vue): either one in a normal build fails (FE-367). */
-export const ANNOUNCEMENT_DEMO_MARKER = 'demo-announcement:'
-
-/** The same probe for the invented price, format and reviews of a practice and
+/** The same probe for the invented price, B2B mark and reviews of a practice and
  *  the pieces that show them (src/components/console/content/
  *  practiceExtrasDemo.ts, PracticesCalendar.vue, PracticeReviewsPanel.vue,
- *  PracticeVenueBadges.vue; FE-370). */
+ *  PracticeB2bMark.vue; FE-370). */
 export const PRACTICE_DEMO_MARKER = 'demo-practice:'
 
 /** The edition every skin cell is built at: `full` while editions.json has
@@ -633,13 +629,12 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
     demo: [
-      DEMO_MARKER,
+      ...FINANCE_DEMO_MARKERS,
       OUTCOMES_DEMO_MARKER,
       DASHBOARD_DEMO_MARKER,
       COMPANIES_DEMO_MARKER,
       ADMIN_DEMO_MARKER,
       EXTRAS_DEMO_MARKER,
-      ANNOUNCEMENT_DEMO_MARKER,
       PRACTICE_DEMO_MARKER,
     ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(

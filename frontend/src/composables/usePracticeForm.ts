@@ -249,6 +249,11 @@ export interface PracticeFormRules {
    * saves while the list is unknown (FE-256); the PATCH carries no audience then.
    */
   groupsUnread?: boolean
+  /**
+   * The practice was stored without a direction. Edit sets it: the rest of the
+   * record saves without inventing one (the PATCH carries no direction then).
+   */
+  directionOptional?: boolean
 }
 
 function noErrors(): PracticeFormErrors {
@@ -268,7 +273,9 @@ export function validatePracticeForm(
 ): PracticeFormErrors {
   const e = noErrors()
   if (!v.title.trim()) e.title = t('masterScreens.createPractice.validation.enterTitle')
-  if (!v.direction) e.direction = t('masterScreens.createPractice.validation.chooseDirection')
+  if (!v.direction && !rules.directionOptional) {
+    e.direction = t('masterScreens.createPractice.validation.chooseDirection')
+  }
   if (!v.difficulty) e.difficulty = t('masterScreens.createPractice.validation.chooseDifficulty')
   if (!v.date) e.date = t('masterScreens.createPractice.validation.chooseDate')
   if (!v.time) e.time = t('masterScreens.createPractice.validation.chooseTime')
@@ -423,9 +430,11 @@ const PATCH_TEXT_FIELDS = ['description', 'what_to_prepare', 'contraindications'
  * so a stale form cannot overwrite a concurrent edit of a field it never
  * touched. Two people editing the SAME field still race (last write wins):
  * the backend has no version check yet -- see BE-204. Coupled fields travel
- * together: date/time/timezone, is_free/price, and the audience pair (the
- * backend checks each pair as a whole). The school is never sent: it is
- * fixed at creation (BE-74).
+ * together: direction/style, date/time/timezone, is_free/price, and the
+ * audience pair (the backend checks each pair as a whole: a direction sent
+ * alone is validated as "no style"). An unchanged direction or style is not
+ * sent, so a value the catalog has since switched off does not block the save.
+ * The school is never sent: it is fixed at creation (BE-74).
  * @param audienceChanged - Whether the audience differs from the SAVED one;
  *   the edit screen decides it against the practice record.
  * @returns The partial body, null when nothing changed, or undefined when
@@ -438,9 +447,10 @@ export function toPracticePatch(
 ): UpdatePracticeRequest | null | undefined {
   const body: UpdatePracticeRequest = {}
   if (v.title !== base.title) body.title = v.title.trim()
-  if (v.direction !== base.direction) body.direction = v.direction
+  const directionChanged = v.direction !== base.direction
+  if (directionChanged) body.direction = v.direction
   if (v.difficulty !== base.difficulty) body.difficulty = v.difficulty
-  if (v.style !== base.style) body.style = optionalText(v.style)
+  if (directionChanged || v.style !== base.style) body.style = optionalText(v.style)
   for (const key of PATCH_TEXT_FIELDS) if (v[key] !== base[key]) body[key] = optionalText(v[key])
 
   if (scheduleChanged(v, base)) {

@@ -14,7 +14,7 @@
   the meditation card.
 
   Props:
-    direction -- PracticeDirection key (meditation … movement).
+    direction -- the practice's direction value from the server catalog.
     title     -- optional practice title, used as the image alt text.
 
   Usage:
@@ -47,7 +47,8 @@ const props = withDefaults(
   { direction: null, title: null },
 )
 
-// One finished card per top-level direction tag (keys match PracticeDirection).
+// Finished cards by direction value. Artwork, not a list of directions: a value
+// without a card here takes the meditation one.
 const ART: Record<string, string> = {
   meditation,
   yoga,

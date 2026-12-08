@@ -6,8 +6,7 @@
                                               All chip, i18n:common.all)
     - Style (i18n:filters.style)           -- MULTI-select chips, shown ONLY
                                               when the current direction has
-                                              styles (meditation / yoga /
-                                              circles)
+                                              styles
     - Difficulty (i18n:filters.difficulty) -- All + multi-select chips
     - Duration (i18n:filters.duration)     -- All + single-select chips
                                               (duration_bucket)
@@ -24,20 +23,15 @@
        auto-apply path).
 
   Why direction is single-select (2026-05-28): styles are
-  direction-conditional (see utils/practiceOptions STYLE_OPTIONS_BY_DIRECTION),
-  so showing a meaningful style picker requires knowing the single direction.
-  Type CalendarFacetFilters.direction stays as PracticeDirection[] for
+  direction-conditional, so showing a meaningful style picker requires knowing
+  the single direction. CalendarFacetFilters.direction stays an array for
   backend compatibility — we just always send 0 or 1 element.
 
-  T2 stage 2 (2026-07-15): direction/style chips are now catalog-first
-  (catalogDirectionOptions/catalogStylesForDirection, @/utils/practiceOptions),
-  falling back to the hardcoded lists on a cold/failed catalog fetch. Rides
-  the shared cache (methodTaxonomy.ts's ensureTaxonomyCatalog()) -- if
-  another screen already warmed it this session, no extra fetch; otherwise
-  primed here on mount, in parallel with nothing else this modal needs to
-  load, so it's warm well before the user taps the funnel icon that opens it
-  (this component itself mounts as soon as CalendarView does — see that
-  view's template, no v-if wrapping this one).
+  FE-374: direction and style chips are the server catalog
+  (composables/queries/taxonomy) and nothing else. The modal mounts with
+  CalendarView (no v-if there), so the catalog is usually in before the funnel
+  is tapped. A filter that is already on stays on show as a chip even when the
+  catalog no longer lists it, so it can be seen and cleared.
 
   Usage:
     <CalendarFilterModal
@@ -66,7 +60,7 @@
             {{ t('common.all') }}
           </VChip>
           <VChip
-            v-for="opt in DIRECTION_CHIPS"
+            v-for="opt in directionChips"
             :key="opt.value"
             size="md"
             clickable
@@ -76,17 +70,22 @@
             {{ opt.label }}
           </VChip>
         </div>
+        <VLoader v-if="catalogLoading" size="sm" />
+        <LoadErrorState v-else-if="catalogFailed" @retry="reloadCatalog" />
+        <p v-else-if="catalog && catalog.directions.length === 0" class="cal-filter__note">
+          {{ t('practice.taxonomy.catalogEmpty') }}
+        </p>
       </section>
 
       <!-- Practice style (direction-dependent multi-select chips) -->
-      <section v-if="styleOptions.length > 0" class="cal-filter__group">
+      <section v-if="styleChips.length > 0" class="cal-filter__group">
         <h3 class="cal-filter__label">{{ t('filters.style') }}</h3>
         <div class="cal-filter__chips">
           <VChip size="md" clickable :active="draft.style.length === 0" @click="clearStyle">
             {{ t('common.all') }}
           </VChip>
           <VChip
-            v-for="opt in styleOptions"
+            v-for="opt in styleChips"
             :key="opt.value"
             size="md"
             clickable
@@ -185,14 +184,15 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { reactive, watch, computed, onMounted, ref } from 'vue'
-import { VModal, VButton, VChip } from '@/components/ui'
+import { reactive, watch, computed } from 'vue'
+import { VModal, VButton, VChip, VLoader } from '@/components/ui'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
 import { DIFFICULTY_LABEL, TIME_OF_DAY_LABEL } from '@/utils/displayHelpers'
 import { catalogDirectionOptions, catalogStylesForDirection } from '@/utils/practiceOptions'
-import { ensureTaxonomyCatalog } from '@/utils/methodTaxonomy'
-import type { TaxonomyListResponse } from '@/api/taxonomy'
+import { directionLabel, resolveStyleLabel } from '@/utils/methodTaxonomy'
 import type { CalendarFacetFilters } from '@/stores/calendar'
-import type { PracticeDirection, PracticeDifficulty, DurationBucket, TimeOfDay } from '@/api/types'
+import type { PracticeDifficulty, DurationBucket, TimeOfDay } from '@/api/types'
 
 // tz-i18n 2.2a: heading/section labels/all-chips/reset via filters.*/common.*.
 
@@ -207,16 +207,13 @@ const emit = defineEmits<{
 }>()
 
 // -- Chip option lists (label + value), values match the backend literals --
-// direction: catalog-first (T2 stage 2), see the header comment.
-const catalog = ref<TaxonomyListResponse | null>(null)
-
-onMounted(async () => {
-  catalog.value = await ensureTaxonomyCatalog()
-})
-
-const DIRECTION_CHIPS = computed<{ value: PracticeDirection; label: string }[]>(() =>
-  catalogDirectionOptions(catalog.value),
-)
+// direction / style: the server catalog, see the header comment.
+const {
+  catalog,
+  loading: catalogLoading,
+  failed: catalogFailed,
+  reload: reloadCatalog,
+} = useTaxonomyCatalog()
 
 const DIFFICULTY_CHIPS: { value: PracticeDifficulty; label: string }[] = (
   ['beginner', 'medium', 'high'] satisfies PracticeDifficulty[]
@@ -249,7 +246,7 @@ const TIME_CHIPS: { value: TimeOfDay; label: string }[] = (
 // -- Local draft state (single direction; array kept for type compat) --
 // F-8: style now multi-select (array). buildFilters omits empty axes.
 interface Draft {
-  direction: PracticeDirection[]
+  direction: string[]
   difficulty: PracticeDifficulty[]
   style: string[]
   duration_bucket: DurationBucket | undefined
@@ -266,14 +263,27 @@ const draft = reactive<Draft>({
 
 /** Convenience accessor: the single selected direction, or undefined for the
  *  All chip (i18n:common.all). */
-const selectedDirection = computed<PracticeDirection | undefined>(() => draft.direction[0])
+const selectedDirection = computed<string | undefined>(() => draft.direction[0])
 
-/** Style options for the currently selected direction (empty when the All
- *  chip (i18n:common.all) is active or when the direction has no styles).
- *  Catalog-first (T2 stage 2). */
-const styleOptions = computed(() =>
-  catalogStylesForDirection(catalog.value, selectedDirection.value),
-)
+const directionChips = computed(() => {
+  const listed = catalogDirectionOptions(catalog.value)
+  const value = selectedDirection.value
+  if (value === undefined || listed.some((o) => o.value === value)) return listed
+  return [...listed, { value, label: directionLabel(value) }]
+})
+
+/** Style chips of the selected direction (none under the All chip,
+ *  i18n:common.all, or for a direction without styles), plus the styles the
+ *  filter holds that the catalog does not list. */
+const styleChips = computed(() => {
+  const direction = selectedDirection.value
+  if (direction === undefined) return []
+  const listed = catalogStylesForDirection(catalog.value, direction)
+  const extra = draft.style
+    .filter((value) => !listed.some((o) => o.value === value))
+    .map((value) => ({ value, label: resolveStyleLabel(direction, value) }))
+  return [...listed, ...extra]
+})
 
 /** Sync the draft from incoming filters whenever the modal opens. */
 function syncFromProps(): void {
@@ -311,7 +321,7 @@ function applyNow(): void {
 }
 
 // -- Direction (single-select) --
-function setDirection(value: PracticeDirection): void {
+function setDirection(value: string): void {
   if (draft.direction[0] === value) {
     // Tap the active chip again to clear it (acts like the All reset, i18n:common.all).
     draft.direction = []
@@ -419,6 +429,12 @@ function onReset(): void {
 }
 
 /* (filter chips now provided by <VChip size="md" clickable>) */
+
+.cal-filter__note {
+  margin: 0;
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+}
 
 .cal-filter__actions {
   display: flex;

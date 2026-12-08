@@ -1,12 +1,10 @@
 // =============================================================================
-// VELO Frontend -- practiceOptions.ts Unit Tests (catalog-first, T2 stage 2)
+// VELO Frontend -- practiceOptions.ts Unit Tests (catalog options, FE-374)
 // =============================================================================
 //
-// The backend accepts a direction/style from the DB catalog OR the hardcoded
-// lists (T2 stage 1, union). catalogDirectionOptions/catalogStylesForDirection
-// are the frontend's other half: build the OPTIONS a picker offers,
-// catalog-first, falling back to the hardcoded consts when the catalog is
-// cold (null, e.g. offline/error) -- never an empty picker.
+// catalogDirectionOptions / catalogStylesForDirection turn the server catalog
+// into the options a picker offers. There is no list of their own behind them:
+// an unknown catalog offers nothing.
 //
 // Pure functions -- no fetching, no module-level state, no mocking needed.
 // =============================================================================
@@ -17,8 +15,6 @@ import {
   catalogStylesForDirection,
   directionDisplayLabel,
   styleDisplayLabel,
-  DIRECTION_OPTIONS,
-  stylesForDirection,
   audienceOptions,
   formatUtcOffset,
 } from '@/utils/practiceOptions'
@@ -69,18 +65,19 @@ const CATALOG_WITH_CUSTOM_DIRECTION: TaxonomyListResponse = {
 }
 
 describe('catalogDirectionOptions', () => {
-  it('falls back to the hardcoded DIRECTION_OPTIONS when the catalog is cold (null)', () => {
-    expect(catalogDirectionOptions(null)).toEqual(DIRECTION_OPTIONS)
+  it('offers nothing while the catalog is unknown', () => {
+    expect(catalogDirectionOptions(null)).toEqual([])
   })
 
-  it('offers a catalog-only direction not in the hardcoded list', () => {
-    const options = catalogDirectionOptions(CATALOG_WITH_CUSTOM_DIRECTION)
-    expect(options).toContainEqual({ value: 'therapy', label: 'Терапия' })
+  it('offers exactly the catalog rows, in the order the server gives them', () => {
+    expect(catalogDirectionOptions(CATALOG_WITH_CUSTOM_DIRECTION)).toEqual([
+      { value: 'yoga', label: 'Йога' },
+      { value: 'therapy', label: 'Терапия' },
+    ])
   })
 
-  it('still offers the seeded (config-mirroring) directions from the catalog', () => {
-    const options = catalogDirectionOptions(CATALOG_WITH_CUSTOM_DIRECTION)
-    expect(options).toContainEqual({ value: 'yoga', label: 'Йога' })
+  it('offers nothing for an empty catalog', () => {
+    expect(catalogDirectionOptions({ directions: [] })).toEqual([])
   })
 })
 
@@ -91,8 +88,8 @@ describe('catalogStylesForDirection', () => {
     expect(catalogStylesForDirection(CATALOG_WITH_CUSTOM_DIRECTION, '')).toEqual([])
   })
 
-  it('falls back to the hardcoded stylesForDirection() when the catalog is cold (null)', () => {
-    expect(catalogStylesForDirection(null, 'yoga')).toEqual(stylesForDirection('yoga'))
+  it('offers nothing while the catalog is unknown', () => {
+    expect(catalogStylesForDirection(null, 'yoga')).toEqual([])
   })
 
   it('offers a catalog-only style under its catalog-only direction', () => {
@@ -100,15 +97,12 @@ describe('catalogStylesForDirection', () => {
     expect(styles).toEqual([{ value: 'grounding', label: 'Заземление' }])
   })
 
-  it('offers catalog styles for a seeded direction (matches its hardcoded styles today)', () => {
+  it('offers only the styles the catalog lists, not the ones the app can name', () => {
     const styles = catalogStylesForDirection(CATALOG_WITH_CUSTOM_DIRECTION, 'yoga')
     expect(styles).toEqual([{ value: 'hatha', label: 'Хатха-йога' }])
   })
 
-  it('returns [] for a direction warm-catalog does not contain, rather than falling back', () => {
-    // Catalog is warm (not null) but this direction isn't in it -- should not
-    // happen in practice (catalog is a superset), but must degrade to [] --
-    // never to the hardcoded fallback list for an unrelated direction.
+  it('returns [] for a direction the catalog does not list', () => {
     expect(catalogStylesForDirection(CATALOG_WITH_CUSTOM_DIRECTION, 'meditation')).toEqual([])
   })
 })
@@ -187,13 +181,5 @@ describe('formatUtcOffset', () => {
     ['Not/AZone', 'UTC'],
   ])('%s -> %s', (iana, label) => {
     expect(formatUtcOffset(iana, winter)).toBe(label)
-  })
-})
-
-describe('stylesForDirection', () => {
-  it('has no styles for no direction and for a direction without any', () => {
-    expect(stylesForDirection(null)).toEqual([])
-    expect(stylesForDirection(undefined)).toEqual([])
-    expect(stylesForDirection('no-such' as never)).toEqual([])
   })
 })

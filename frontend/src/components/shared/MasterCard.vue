@@ -43,6 +43,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { VTag, VAvatar } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
+import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
 import { methodChipFor } from '@/utils/methodChips'
 
 const props = withDefaults(
@@ -64,6 +65,10 @@ const props = withDefaults(
 
 // Master method tags cycle through three tints (Figma: blue / pink / sand).
 const TAG_VARIANTS = ['blue', 'pink', 'sand'] as const
+
+// The method strings are recognized against the catalog; reading it here
+// re-renders the chips once it lands.
+useTaxonomyCatalog()
 
 // FE-61/63: one chip = direction icon + SHORT skill label; the direction word
 // embedded in a style label is stripped so a pill never says the word twice

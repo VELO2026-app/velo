@@ -14,14 +14,11 @@
 // whole script end to end.
 //
 // CHILD WITH ITS OWN SEAM, SAME EditProfileView TRAP:
-// MethodTaxonomyPicker fetches its OWN taxonomy catalog via getActiveTaxonomy
-// (@/api/taxonomy) on its own onMounted, independent of this screen (which
-// doesn't prime any catalog cache itself -- no primeMethodTaxonomyCatalog
-// import here at all). Mocked to REJECT, same
-// justification as those precedents: the picker falls back to the identical
-// hardcoded taxonomy on failure, so rejection is the real offline path, not
-// a shortcut. Driven via REAL chip clicks below (direction, then style),
-// never by poking `methods.value` directly.
+// MethodTaxonomyPicker reads the catalog itself (getActiveTaxonomy through
+// composables/queries/taxonomy): the chips are the server's rows and nothing
+// else (FE-374), so the mock answers a small catalog. Driven via REAL chip
+// clicks below (direction, then style), never by poking `methods.value`
+// directly.
 //
 // CORRECTION TO THE "localStorage side effects" FRAMING -- READ, NOT ASSUMED:
 // only ONE of the two keys is actually localStorage. `MASTER_APPLIED_KEY`
@@ -100,6 +97,7 @@ import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import MasterApplyView from '@/views/master/MasterApplyView.vue'
 import * as mastersApi from '@/api/masters'
 import * as taxonomyApi from '@/api/taxonomy'
+import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { ApiResponseError } from '@/api/client'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
@@ -322,7 +320,7 @@ beforeEach(() => {
   setActivePinia(pinia)
 
   vi.mocked(mastersApi.applyMaster).mockReset().mockResolvedValue(applyResponse())
-  vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockRejectedValue(new Error('offline'))
+  vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
 
   useAuthStore().user = user()
   vi.mocked(mastersApi.getMyMasterProfile)

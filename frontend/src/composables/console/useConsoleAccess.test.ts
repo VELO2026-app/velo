@@ -14,8 +14,8 @@ describe('useConsoleAccess in a build without levels', () => {
   it('opens every module and lets it be acted in', () => {
     const { allows, manages } = useConsoleAccess()
 
-    expect(allows('mail')).toBe(true)
-    expect(manages('mail')).toBe(true)
+    expect(allows('support')).toBe(true)
+    expect(manages('support')).toBe(true)
   })
 
   // The money of a build without levels is the server's call alone.

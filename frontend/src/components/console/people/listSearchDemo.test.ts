@@ -6,7 +6,7 @@
 // filters them here. @/api/admin is the mocked boundary.
 // =============================================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as adminApi from '@/api/admin'
 import type { AdminMasterListItem, AdminPracticeListItem, UserResponse } from '@/api/types'
 import type { PracticeFilters } from '@/api/adminListSearch'
@@ -21,10 +21,13 @@ import {
   demoSearchPractices,
   demoSearchUsers,
 } from '@/components/console/people/listSearchDemo'
+import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
+import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 
 vi.mock('@/api/admin')
 
-// A master's methods are stored as the labels of the directions.
+// A master's methods are stored as the labels of the directions; the catalog
+// the screen's query loads first (queries/admin.ts) tells which.
 const THERAPY = 'Терапия'
 const MEDITATION = 'Медитация'
 
@@ -77,6 +80,10 @@ const NONE: PracticeFilters = { q: '', direction: '', master: '', format: '', fr
 const noUnfiltered = (): never => {
   throw new Error('the unfiltered page must not be read')
 }
+
+beforeAll(() => {
+  applyTaxonomyCatalog(TEST_CATALOG)
+})
 
 beforeEach(() => {
   vi.mocked(adminApi.getMastersList).mockReset()

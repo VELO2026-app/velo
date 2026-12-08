@@ -205,6 +205,7 @@ describe('route table: the console at /admin answers the old addresses (FE-272)'
     ['/admin/participants', 'console-users', { tab: 'user' }],
     ['/admin/masters/invite', 'console-masters', {}],
     ['/admin/profile', 'console-dashboard', {}],
+    ['/admin/mail', 'console-dashboard', {}],
     ['/admin', 'console-dashboard', {}],
     ['/console', 'console-dashboard', {}],
     ['/console/', 'console-dashboard', {}],

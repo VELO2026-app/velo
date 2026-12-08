@@ -133,26 +133,26 @@
             :error="errors.title"
           />
 
-          <!-- Direction — options catalog-first (T2 stage 2), see CreatePracticeView. -->
-          <LoadErrorState v-if="methodsFailed" @retry="retryMethods" />
-          <VSelect
-            v-else
-            v-model="form.direction"
-            :label="t('masterScreens.editPractice.fields.direction')"
-            :options="directionOptions"
-            :error="errors.direction"
-            @update:modelValue="onDirectionChange"
+          <!-- Direction and style from the server catalog, see CreatePracticeView.
+               The stored pair stays on offer even when it has been switched off. -->
+          <PracticeTaxonomyFields
+            v-model:direction="form.direction"
+            v-model:style="form.style"
+            labelled
+            :direction-name="t('masterScreens.editPractice.fields.direction')"
+            :style-name="t('masterScreens.editPractice.fields.style')"
+            :direction-options="directionOptions"
+            :style-options="styleOptions"
+            :direction-error="errors.direction || refusals.direction"
+            :style-error="refusals.style"
+            :direction-hint="directionHint"
+            :style-hint="styleHint"
+            :loading="catalogLoading"
+            :failed="pickersFailed"
+            @direction-picked="onDirectionChange"
+            @style-picked="onStyleChange"
+            @retry="retryPickers"
           />
-
-          <!-- Practice style — shown only when the direction has styles
-               (Q4=A, mirrors CreatePracticeView: no explicit "no style" option). -->
-          <div v-if="styleOptions.length > 0">
-            <VSelect
-              v-model="form.style"
-              :label="t('masterScreens.editPractice.fields.style')"
-              :options="styleOptions"
-            />
-          </div>
 
           <!-- Date — DS picker (decision V: returned by logic — rescheduling a
                practice is a normal operation; the native type=date was
@@ -382,7 +382,7 @@ import {
 } from '@/components/ui'
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
-import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
 import PracticeSchedulePicker from '@/components/shared/PracticeSchedulePicker.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import { useToast } from '@/composables/useToast'
@@ -503,6 +503,7 @@ const { form, errors, validate } = usePracticeForm(emptyPracticeForm(), (v) => (
   groupsUnread:
     (customGroupsFailed.value || customGroupsLoading.value) &&
     v.audience_kind === (practice.value?.audience_kind ?? 'public'),
+  directionOptional: !practice.value?.direction,
 }))
 
 // BE-74 + FE-92: a school practice's KIND is editable, but only within the
@@ -539,31 +540,48 @@ const isTerminal = computed(
 // CALLER's own practice (GET /masters/me/practices) -- for those the
 // profile fallback reads the same set. A curator therefore never reaches
 // this filter without the owner's methods on the practice.
-const { directionOptions, styleOptions, onDirectionChange } = usePracticeTaxonomyOptions(
+const {
+  directionOptions,
+  styleOptions,
+  directionHint,
+  styleHint,
+  refusals,
+  catalogLoading,
+  catalogFailed,
+  reloadCatalog,
+  onDirectionChange,
+  onStyleChange,
+  clearRefusals,
+  takeRefusal,
+} = usePracticeTaxonomyOptions(
   form,
   () =>
     practice.value?.master_methods?.length
       ? practice.value.master_methods
       : masterProfile.value?.methods,
+  () =>
+    practice.value
+      ? { direction: practice.value.direction ?? '', style: practice.value.style ?? '' }
+      : null,
 )
 
 // FE-256: the options stay closed until the caller's profile has answered
 // (usePracticeTaxonomyOptions), whichever methods they are filtered by; when
-// that read failed, the empty picker would read as "no direction allowed", so
-// the picker gives way to an error with Retry.
-const methodsFailed = computed(() => profileFailed.value)
-function retryMethods(): void {
-  void reloadProfile()
+// that read or the catalog's failed, the empty picker would read as "no
+// direction allowed", so the pickers give way to an error with Retry.
+const pickersFailed = computed(() => catalogFailed.value || profileFailed.value)
+function retryPickers(): void {
+  if (catalogFailed.value) void reloadCatalog()
+  if (profileFailed.value) void reloadProfile()
 }
 
 // -- Populate form from practice --
 function populateForm(p: PracticeResponse): void {
   Object.assign(form, practiceToForm(p), {
-    // Older practices created before the Calendar iteration may have null
-    // facets -> fall back to defaults so the selects always show a valid
-    // option. Difficulty has no field here (set at creation, decision V),
-    // so the fallback is also what keeps the shared validation satisfied.
-    direction: p.direction ?? 'meditation',
+    // Difficulty has no field here (set at creation, decision V), so a
+    // practice stored without one takes a default that keeps the shared
+    // validation satisfied. A practice without a direction stays without one
+    // (rules.directionOptional) until the master picks it.
     difficulty: p.difficulty ?? 'beginner',
   })
   // PracticeResponse carries audience_group_NAMES, not ids (see the field's
@@ -733,6 +751,7 @@ async function commitSave(): Promise<void> {
   if (saving.value) return
   saving.value = true
   confirmDialog.loading = true
+  clearRefusals()
   try {
     const body = baseline ? toPracticePatch(form, baseline, audienceChanged()) : null
     if (body === undefined) {
@@ -756,7 +775,14 @@ async function commitSave(): Promise<void> {
     toast.success(t('ui.saved'))
     await myPracticesChanged(queryCache)
   } catch (e) {
-    toast.error(practiceSaveErrorText(e, t('masterScreens.editPractice.toast.saveFailed')))
+    // A catalog refusal reads next to its field, not as a toast -- and not
+    // behind the audience confirmation that may have sent the save.
+    if (takeRefusal(e)) {
+      confirmDialog.visible = false
+      await revealFirstFieldError()
+    } else {
+      toast.error(practiceSaveErrorText(e, t('masterScreens.editPractice.toast.saveFailed')))
+    }
   } finally {
     saving.value = false
     confirmDialog.loading = false
@@ -901,6 +927,11 @@ async function remove(): Promise<void> {
    (PracticeSchedulePicker, which owns the plate) and the audience block. -- */
 .edit-practice__field {
   margin-bottom: var(--space-4);
+}
+
+/* Each field carries its own 16px below; a field's note goes back under it. */
+.edit-practice :deep(.practice-taxonomy__hint) {
+  margin-top: calc(-1 * var(--space-2));
 }
 
 .edit-practice__field-label {
