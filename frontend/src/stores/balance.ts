@@ -17,6 +17,7 @@ import { INSTANCE } from '@/platform/instance'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import { getLocale } from '@/locales'
 import { formatMoney } from '@/utils/format'
 
 /** The user's balance, read from the auth store's profile, with formatting and refresh. */
@@ -30,12 +31,12 @@ export const useBalanceStore = defineStore('balance', () => {
   const currency = computed(() => INSTANCE.currency)
 
   /**
-   * Formatted balance string, in the instance's currency: "0,00 €" for zero,
-   * "15,00 €" for 1500 minor units (eur, ru).
+   * Formatted balance string, in the instance's currency and the interface
+   * language: "0,00 €" for zero, "15,00 €" for 1500 minor units (eur, ru).
    * Uses allowZero=true so 0 balance shows as currency, not the free label (i18n:common.free).
    */
   const formattedBalance = computed(() =>
-    formatMoney(balanceCents.value, currency.value, 'ru', true),
+    formatMoney(balanceCents.value, currency.value, getLocale(), true),
   )
 
   /**

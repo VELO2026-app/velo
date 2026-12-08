@@ -63,22 +63,22 @@ describe('formatMoney', () => {
     expect(result).toMatch(/5[,.]00/)
   })
 
-  // FE-359: a uah instance writes the sign in every language of the product.
+  // FE-359: either currency of an instance is written with its sign in every
+  // language of the product.
   // Intl groups with U+00A0; written as escapes so the diff shows them.
   it.each([
     ['en', '₴1,600.50'],
-    ['ru', '1 600,50 ₴'],
-    ['uk', '1 600,50 ₴'],
+    ['ru', '1\u00a0600,50\u00a0₴'],
+    ['uk', '1\u00a0600,50\u00a0₴'],
   ])('writes the hryvnia with its sign in %s', (locale, expected) => {
     expect(formatMoney(160050, 'uah', locale)).toBe(expected)
   })
 
-  // The other half: an eur instance reads as before, the code in uk included.
   it.each([
     ['en', '€1,600.50'],
-    ['ru', '1 600,50 €'],
-    ['uk', '1 600,50 EUR'],
-  ])('leaves the euro as it was in %s', (locale, expected) => {
+    ['ru', '1\u00a0600,50\u00a0€'],
+    ['uk', '1\u00a0600,50\u00a0€'],
+  ])('writes the euro with its sign in %s', (locale, expected) => {
     expect(formatMoney(160050, 'eur', locale)).toBe(expected)
   })
 })
