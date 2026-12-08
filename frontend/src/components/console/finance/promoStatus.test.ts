@@ -3,11 +3,10 @@
 // =============================================================================
 //
 // The status column of the promo table: one word per promo, in the order
-// deactivated, used up, past its end date, not started yet (a demo build,
-// FE-371), active.
+// deactivated, used up, past its end date, not started yet, active.
 // =============================================================================
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { promoStatus, type PromoFacts } from '@/components/console/finance/promoStatus'
 
 const NOW = Date.parse('2026-11-25T12:00:00Z')
@@ -24,10 +23,6 @@ function promo(overrides: Partial<PromoFacts> = {}): PromoFacts {
 }
 
 describe('promoStatus', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
   it.each([
     { name: 'a promo in its limits is active', promo: promo(), status: 'active' },
     {
@@ -70,30 +65,27 @@ describe('promoStatus', () => {
       promo: promo({ used_count: 100, valid_until: '2026-01-01T00:00:00Z' }),
       status: 'exhausted',
     },
-  ])('$name', ({ promo, status }) => {
-    expect(promoStatus(promo, NOW)).toBe(status)
-  })
-
-  it.each([
-    { name: 'a start ahead is scheduled', overrides: {}, status: 'scheduled' },
+    {
+      name: 'a start ahead is scheduled',
+      promo: promo({ valid_from: '2026-12-01T00:00:00Z' }),
+      status: 'scheduled',
+    },
+    {
+      name: 'the start reached is active',
+      promo: promo({ valid_from: '2026-11-25T12:00:00Z' }),
+      status: 'active',
+    },
     {
       name: 'deactivated wins over scheduled',
-      overrides: { is_active: false },
+      promo: promo({ is_active: false, valid_from: '2026-12-01T00:00:00Z' }),
       status: 'inactive',
     },
-    { name: 'used up wins over scheduled', overrides: { used_count: 100 }, status: 'exhausted' },
-  ])('in a demo build $name (FE-371)', ({ overrides, status }) => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    const ahead = promo({ valid_from: '2026-12-01T00:00:00Z', ...overrides })
-    expect(promoStatus(ahead, NOW)).toBe(status)
-  })
-
-  it('in a demo build a start reached is active (FE-371)', () => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    expect(promoStatus(promo({ valid_from: '2026-11-25T12:00:00Z' }), NOW)).toBe('active')
-  })
-
-  it('outside a demo build a start ahead reads as before (FE-371)', () => {
-    expect(promoStatus(promo({ valid_from: '2026-12-01T00:00:00Z' }), NOW)).toBe('active')
+    {
+      name: 'used up wins over scheduled',
+      promo: promo({ used_count: 100, valid_from: '2026-12-01T00:00:00Z' }),
+      status: 'exhausted',
+    },
+  ])('$name', ({ promo, status }) => {
+    expect(promoStatus(promo, NOW)).toBe(status)
   })
 })

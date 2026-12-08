@@ -2,15 +2,14 @@
   VELO Frontend -- PromoCreateModal (FE-267)
 
   The form for a company promo code: the code, the discount, an optional use
-  limit and last day, and whether it works for a first purchase only. The
-  company pays for the discount, so this is the admin's own promo (a master's
-  promos are made by the master). Sends `POST /admin/promos`; the server
-  uppercases the code and, with no first day given, starts the promo now. A
-  demo build also asks for the first day (`valid_from`, FE-371): empty --
-  now, otherwise the start of that day in the admin's zone, and the last day
-  may not be before it. Validation shows next to the field; a refusal of the
-  server (a code that already exists, a discount it does not allow) is one
-  toast and the form stays as it was.
+  limit, first and last day, and whether it works for a first purchase only.
+  The company pays for the discount, so this is the admin's own promo (a
+  master's promos are made by the master). Sends `POST /admin/promos`; the
+  server uppercases the code. An empty first day is not sent and the server
+  starts the promo now; a chosen one (`valid_from`) is the start of that day
+  in the admin's zone, and the last day may not be before it. Validation shows
+  next to the field; a refusal of the server (a code that already exists, a
+  discount it does not allow) is one toast and the form stays as it was.
 -->
 
 <template>
@@ -46,9 +45,8 @@
           :error="maxUsesError"
         />
       </div>
-      <div :class="{ 'promo-form__pair': withStart }">
+      <div class="promo-form__pair">
         <VInput
-          v-if="withStart"
           v-model="from"
           type="date"
           :min="today"
@@ -63,7 +61,7 @@
           :error="untilError"
         />
       </div>
-      <p v-if="withStart" class="promo-form__hint">
+      <p class="promo-form__hint">
         {{ t('console.finance.promos.createModal.fromHint') }}
       </p>
       <VCheckbox
@@ -94,7 +92,6 @@ import { ref, watch } from 'vue'
 import { VButton, VCheckbox, VInput, VModal, VSelect } from '@/components/ui'
 import { endOfDayIso, startOfDayIso, todayIn } from '@/components/console/finance/financeFormat'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
-import { consoleFinanceReports } from '@/utils/console/options'
 import { createCompanyPromo } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import type { CreateCompanyPromoRequest } from '@/api/types'
@@ -131,9 +128,6 @@ const DEFAULT_DISCOUNT = String(DISCOUNTS[1])
 
 const CODE_MIN = 3
 const CODE_MAX = 50
-
-/** Whether the form asks for a first day: a demo build only (FE-371). */
-const withStart = consoleFinanceReports() !== null
 
 const code = ref('')
 const discount = ref(DEFAULT_DISCOUNT)
