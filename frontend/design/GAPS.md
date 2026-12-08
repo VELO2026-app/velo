@@ -43,13 +43,17 @@
 
 Проверено 2026-12-03 (FE-311, поиск имён по `frontend/src` и `packages/`): ещё мастера без кода.
 
-- `VAdminTabBar` (`3917:261`): мобильная админка и её tab bar удалены из кода в FE-272. У веб-консоли tab bar нет, меню — `ConsoleSidebar`.
 - `VRatingDistribution` (`3917:373`): в коде нет.
 - `IconMoodLow`, `IconMoodMid`, `IconMoodHigh` (`3917:346`, `3917:341`, `3917:336`): в коде вместо них пять `IconMoodScaleBad/Low/Neutral/Good/Fire`.
-- `ModerationFilterModal`, `SupportTicketsFilterModal` (`3976:5042`, `3976:5084`): компонентов с такими именами нет.
-- `CancelBookingPopup` (`3976:4611`): компонента с таким именем в коде нет (`figma-front-sheets.json` называет файл `shared/CancelBookingPopup.vue`, его нет в `frontend/src`).
+- `CancelBookingPopup` (`3976:4611`): компонента с таким именем в коде нет, в манифесте листов он записан как `name:CancelBookingPopup`.
 
 Удалить эти мастера или оставить с пометкой «Figma-only» — решение владельца (FE-311); до него они остаются в ките.
+
+Перенесены на страницу «Архив» по решению владельца (FE-319, 2026-12-09), секция
+`Archive / Мастера кита без кода (FE-272)` (`4866:22307`); экземпляров у них не было:
+
+- `VAdminTabBar` (`3917:261`): мобильная админка и её tab bar удалены из кода в FE-272. У веб-консоли tab bar нет, меню — `ConsoleSidebar`.
+- `ModerationFilterModal`, `SupportTicketsFilterModal` (`3976:5042`, `3976:5084`): их код удалён вместе с мобильной админкой (FE-272).
 
 ## Миграция на FSS v1 (FE-154), состояние на 2026-11-10
 
