@@ -8,8 +8,9 @@
   counters of the admin stats query (queries/admin.ts); a
   failed load says so once per run of failures. A demo build (FE-371) also
   counts on Finance the payout requests awaiting a verdict, for a role that
-  may open Finance on an instance with payments; its failure is told by the
-  screens that show the queue, not by the menu.
+  may open Finance on an instance with payments, once the role's levels are
+  known (maySeeMoney); its failure is told by the screens that show the
+  queue, not by the menu.
 
   Below 1200px (a tablet, a small laptop) the menu folds to an icon rail:
   captions and labels hide, the name stays as the item's tooltip and
@@ -113,7 +114,7 @@ const auth = useAuthStore()
 const uiStore = useUiStore()
 const toast = useToast()
 
-const { access, roleName, allows } = useConsoleAccess()
+const { access, roleName, maySeeMoney } = useConsoleAccess()
 const groups = computed(() => consoleNavGroups(isOptionEnabled, access.value))
 const active = computed(() => consoleModuleOf(route.name))
 
@@ -121,12 +122,13 @@ const adminStats = useAdminStats()
 const { pendingVerifications, pendingModeration } = adminStats
 // The count of the dashboard's payout queue (one entry for both).
 const payouts = consoleFinanceReports()
-  ? useQuery(() => adminPendingWithdrawalsQuery(consoleHasPayments() && allows('finance')))
+  ? useQuery(() => adminPendingWithdrawalsQuery(consoleHasPayments() && maySeeMoney(true)))
   : null
 const badges = computed<Record<ConsoleBadgeSource, number>>(() => ({
   pendingVerifications: pendingVerifications.value,
   pendingModeration: pendingModeration.value,
-  pendingPayouts: payouts?.data.value ?? 0,
+  // The dashboard's queue fills the same entry: reading it is gated too.
+  pendingPayouts: maySeeMoney(true) ? (payouts?.data.value ?? 0) : 0,
 }))
 onFailedRequest(adminStats.query, (error) =>
   toast.error(extractApiError(error, t('storeErrors.admin.dashboard'))),

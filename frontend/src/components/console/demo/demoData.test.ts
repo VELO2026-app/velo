@@ -110,6 +110,37 @@ describe('lookupById', () => {
     expect(read).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps its answer when everything is dropped while it reads, and holds nothing of it', async () => {
+    const { read, lookup } = list()
+    const asked = lookup.find(['r1', 'r150'])
+    lookup.forget()
+    const found = await asked
+    expect(found.get('r1')).toBe('Name 1')
+    expect(found.get('r150')).toBe('Name 150')
+
+    read.mockClear()
+    await lookup.find(['r1'])
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it("hands out the caller's own answer: dropping later takes nothing from it", async () => {
+    const { lookup } = list()
+    const found = await lookup.find(['r1'])
+    lookup.forget()
+    expect(found.get('r1')).toBe('Name 1')
+  })
+
+  it('reads again for a fact that must be fresh', async () => {
+    const { read, lookup } = list()
+    await lookup.find(['r1'])
+    expect((await lookup.find(['r1'], { fresh: true })).get('r1')).toBe('Name 1')
+    expect(read).toHaveBeenCalledTimes(2)
+
+    // What was read fresh is held like any other.
+    await lookup.find(['r1'])
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
   it('does not take a failed read for a missing row', async () => {
     const { read, lookup } = list()
     read.mockRejectedValueOnce(new Error('down'))

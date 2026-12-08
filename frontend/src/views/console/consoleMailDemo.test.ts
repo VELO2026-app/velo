@@ -196,6 +196,10 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (_announcement, at) => ({ id: 'a_1', scheduled_at: at }))
   vi.mocked(announcementsApi.sendTestAnnouncement).mockReset().mockResolvedValue()
+  // The history beside the form has a file of its own (consoleMailHistoryDemo.test.ts).
+  vi.mocked(announcementsApi.getSentAnnouncements)
+    .mockReset()
+    .mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 })
   vi.mocked(companiesApi.getConsoleSchools)
     .mockReset()
     .mockResolvedValue({

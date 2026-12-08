@@ -108,6 +108,7 @@ import {
   getFinanceMonthReport,
   type FinanceHalf,
 } from '@/api/financeReports'
+import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
@@ -146,7 +147,11 @@ import {
   type ConsoleSchoolsList,
   type SchoolKind,
 } from '@/api/adminCompanies'
-import { getAnnouncementReach, type AnnouncementTarget } from '@/api/adminAnnouncements'
+import {
+  getAnnouncementReach,
+  getSentAnnouncements,
+  type AnnouncementTarget,
+} from '@/api/adminAnnouncements'
 import {
   getPracticeMasterChoices,
   getSchoolChoices,
@@ -171,6 +176,9 @@ import {
   type SupportMessage,
 } from '@/api/support'
 import { getFullTaxonomy } from '@/api/taxonomy'
+import { getCatalogExtras } from '@/api/adminCatalogExtras'
+import { withMasterNames } from '@/api/adminWithdrawalNames'
+import { getAnalyticsCharts, getDashboardCharts } from '@/api/adminCharts'
 import type {
   AdminPracticeListItem,
   AdminStatsOverviewResponse,
@@ -311,6 +319,8 @@ export const ADMIN_INVALIDATES = {
    * an item added, renamed, switched off or on -- the catalog editor's tree.
    */
   changeTaxonomy: [adminKeys.taxonomy()],
+  /** A direction's icon or description (api/adminCatalogExtras.ts, BE-261). */
+  saveDirectionExtras: [adminKeys.catalogExtras()],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
   createPromo: [adminKeys.promoPagesAll()],
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
@@ -504,10 +514,10 @@ export const ADMIN_INVALIDATES = {
    */
   retryTranslation: [],
   /**
-   * `POST /admin/announcements`: handed to comms -- the server stores no row
-   * of it (the history needs BE-256), so no held list or counter goes stale.
+   * `POST /admin/announcements`: handed to comms. The server stores no row of
+   * it yet (BE-256), so only a demo build holds a history to go stale.
    */
-  sendAnnouncement: [],
+  sendAnnouncement: [adminKeys.sentAnnouncementsAll()],
   /**
    * A role's level changed (api/adminAccess.ts; demo builds only): the matrix,
    * the viewer's own levels (the menu reads them) and the journal.
@@ -653,6 +663,28 @@ export const adminOverviewQuery = defineQueryOptions(({ period, offset }: AdminP
   staleTime: 0,
   placeholderData: (previous: AdminStatsOverviewResponse | undefined) => previous,
 }))
+
+/**
+ * Query options for the dashboard's weekly series (api/adminCharts.ts, BE-255):
+ * today only a demo build answers it.
+ */
+export const adminDashboardChartsQuery = defineQueryOptions(() => ({
+  key: adminKeys.dashboardCharts(),
+  query: () => getDashboardCharts(),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the series behind the analytics charts of one window
+ * (api/adminCharts.ts, BE-255): today only a demo build answers it.
+ */
+export const adminAnalyticsChartsQuery = defineQueryOptions(
+  ({ period, offset }: AdminPeriodWindow) => ({
+    key: adminKeys.analyticsCharts(period, offset),
+    query: () => getAnalyticsCharts(period, offset),
+    staleTime: 0,
+  }),
+)
 
 /** Query options for the check-in rate of one window (`GET /admin/metrics/check-in`). */
 export const checkinMetricQuery = defineQueryOptions(({ period, offset }: AdminPeriodWindow) => ({
@@ -1013,6 +1045,16 @@ export const adminTodayPracticesQuery = defineQueryOptions(() => ({
 // list and one practice's oversight detail.
 
 /**
+ * Query options for the icons, descriptions and usage of the catalog
+ * (api/adminCatalogExtras.ts, BE-261): today only a demo build answers it.
+ */
+export const adminCatalogExtrasQuery = defineQueryOptions(() => ({
+  key: adminKeys.catalogExtras(),
+  query: () => getCatalogExtras(),
+  staleTime: 0,
+}))
+
+/**
  * Load the taxonomy catalog into utils/methodTaxonomy's module cache. Imported
  * on demand: a static import would list its chunk in the preload of every
  * admin route (this module is shared by all of them), and that preload map
@@ -1118,6 +1160,16 @@ export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: stri
 export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceOutcomes(practiceId),
   query: () => getPracticeOutcomes(practiceId),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the cancelled bookings of a practice
+ * (api/practiceCancellations.ts, BE-257): today only a demo build answers it.
+ */
+export const adminPracticeCancellationsQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceCancellations(practiceId),
+  query: () => getCancelledBookings(practiceId),
   staleTime: 0,
 }))
 
@@ -1513,6 +1565,16 @@ export const announcementReachQuery = defineQueryOptions(
   }),
 )
 
+/** Sent announcements per page of the history card. */
+export const ADMIN_SENT_PAGE_SIZE = 10
+
+/** Query options for one page (1-based) of the sent announcements (demo builds only). */
+export const adminSentAnnouncementsQuery = defineQueryOptions((page: number) => ({
+  key: adminKeys.sentAnnouncements(page),
+  query: () => getSentAnnouncements(ADMIN_SENT_PAGE_SIZE, (page - 1) * ADMIN_SENT_PAGE_SIZE),
+  staleTime: 0,
+}))
+
 /** Requests per page of `GET /admin/masters/method-change-requests`. */
 export const ADMIN_METHOD_REQUESTS_PAGE_SIZE = 20
 
@@ -1656,11 +1718,13 @@ export const ADMIN_WITHDRAWALS_PAGE_SIZE = 20
 export const adminWithdrawalsPageQuery = defineQueryOptions(
   ({ status, page }: { status: WithdrawalStatus; page: number }) => ({
     key: adminKeys.withdrawalsPage(status, page),
-    query: () =>
-      getAdminWithdrawals(
-        status,
-        ADMIN_WITHDRAWALS_PAGE_SIZE,
-        (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
+    query: async () =>
+      withMasterNames(
+        await getAdminWithdrawals(
+          status,
+          ADMIN_WITHDRAWALS_PAGE_SIZE,
+          (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
+        ),
       ),
     staleTime: 0,
   }),

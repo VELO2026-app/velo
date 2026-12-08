@@ -22,9 +22,12 @@ import ConsoleCatalogView from '@/views/console/ConsoleCatalogView.vue'
 import { setLocale, t } from '@/locales'
 import * as accessApi from '@/api/adminAccess'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as extrasApi from '@/api/adminCatalogExtras'
 import type { TaxonomyDirectionItem, TaxonomyStyleItem } from '@/api/taxonomy'
 
 vi.mock('@/api/taxonomy')
+// A demo build only; what it shows is consoleCatalogExtrasDemo.test.ts.
+vi.mock('@/api/adminCatalogExtras')
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -158,10 +161,9 @@ function styleRows(): string[] {
     host?.querySelectorAll('[role="table"] [data-testid="console-table-row"]') ?? [],
   ).map((row) => {
     const cells = Array.from(row.querySelectorAll('[role="cell"]'))
+    // The switch is looked for in the row: a demo build has columns before it.
     return `${cells[0]?.textContent?.trim()} #${cells[1]?.textContent?.trim()} ${
-      cells[2]?.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true'
-        ? 'on'
-        : 'off'
+      row.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true' ? 'on' : 'off'
     }`
   })
 }
@@ -654,6 +656,7 @@ describe('ConsoleCatalogView', () => {
 describe('ConsoleCatalogView for a role of a demo build', () => {
   beforeEach(() => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.mocked(extrasApi.getCatalogExtras).mockResolvedValue({ directions: [], styles: [] })
   })
 
   afterEach(() => {
@@ -694,7 +697,7 @@ describe('ConsoleCatalogView for a role of a demo build', () => {
     expect(field('Название').disabled).toBe(true)
     expect(field('Порядок в каталоге').disabled).toBe(true)
     expect(switches()).toEqual([true, true, true])
-    expect(columns()).toEqual(['Стиль', 'Порядок', 'Виден'])
+    expect(columns()).toEqual(['Стиль', 'Порядок', 'Практик', 'Мастеров', 'Виден'])
     expect(styleRows()).toEqual(['Випассана #1 on', 'Метта #2 on'])
   })
 
@@ -708,7 +711,7 @@ describe('ConsoleCatalogView for a role of a demo build', () => {
     expect(field('Название').disabled).toBe(false)
     expect(field('Порядок в каталоге').disabled).toBe(false)
     expect(switches()).toEqual([false, false, false])
-    expect(columns()).toHaveLength(4)
+    expect(columns()).toHaveLength(6)
   })
 
   it('takes back what was open when the right to write goes', async () => {

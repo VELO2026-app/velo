@@ -29,6 +29,9 @@ import WithdrawalRejectModal from '@/components/console/finance/WithdrawalReject
 import * as adminApi from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import type { AdminWithdrawalResponse, WithdrawalStatus } from '@/api/admin'
+// A demo build names the masters from a lazy module (WithdrawalsPanelNames.test.ts):
+// loaded up front, so that a wait does not include its first transform.
+import '@/components/console/demo/withdrawalNamesDemo'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')

@@ -561,7 +561,8 @@
           "confirmed": "Booked",
           "attended": "Attended",
           "no_show": "No-show",
-          "pending": "Pending"
+          "pending": "Pending",
+          "cancelled": "Cancelled"
         },
         "about": {
           "title": "About the practice",
@@ -673,6 +674,17 @@
           "title": "Reviews",
           "empty": "No reviews yet",
           "loadFailed": "Failed to load the reviews"
+        },
+        "cancelled": {
+          "title": "Cancelled bookings",
+          "label": "The practice's cancelled bookings",
+          "empty": "Nobody cancelled",
+          "loadFailed": "Could not load the cancelled bookings",
+          "columns": {
+            "name": "Participant",
+            "status": "Status",
+            "when": "Cancelled at"
+          }
         }
       },
       "venue": {
@@ -729,7 +741,19 @@
         "addFailed": "Failed to add the style"
       },
       "note": "A direction or a style is never deleted: hide it instead. Masters keep the methods they already chose.",
-      "viewOnly": "View only"
+      "viewOnly": "View only",
+      "practicesCount": "{n} practice | {n} practices",
+      "extras": {
+        "icon": "Icon",
+        "iconOwn": "The direction's own",
+        "description": "Description for participants",
+        "practices": "Practices",
+        "masters": "Masters",
+        "loadFailed": "Could not load the icons, descriptions and counts"
+      },
+      "demo": {
+        "description": "Practices of “{name}”: how they help and whom they suit."
+      }
     },
     "moderation": {
       "tabs": {
@@ -1012,6 +1036,21 @@
       "noBlocks": {
         "title": "Nothing here yet",
         "hint": "Your role has no access to the dashboard's blocks. Its modules are in the menu."
+      },
+      "weeks": {
+        "period": "the last 12 weeks",
+        "loadFailed": "Could not load the weekly charts",
+        "revenue": "Revenue by week",
+        "revenueLabel": "Payments and master accruals by week",
+        "paid": "Payments",
+        "accrued": "Accrued to masters",
+        "week": "Week of {date}: payments {paid}, accrued to masters {accrued}",
+        "last": "Last week: payments {paid}, accrued to masters {accrued}",
+        "activity": "Activity by week",
+        "sessions": "Sessions held",
+        "participants": "Active participants",
+        "masters": "Active masters",
+        "trend": "By week: {values}"
       }
     },
     "analytics": {
@@ -1035,6 +1074,29 @@
         "returning": "Attended before",
         "top": "Most frequent participants",
         "practices": "{n} practice | {n} practices"
+      },
+      "charts": {
+        "demo": "Charts: demo data",
+        "trend": "By period: {values}",
+        "loadFailed": "Could not load the charts",
+        "journey": {
+          "title": "The participant's path",
+          "opened": "Opened the app",
+          "booked": "Booked a practice",
+          "attended": "Came",
+          "repeated": "Came again",
+          "paid": "Paid"
+        },
+        "directions": {
+          "title": "By direction",
+          "name": "Direction",
+          "practices": "Practices",
+          "checkin": "Check-in",
+          "feedback": "Feedback",
+          "returning": "Return",
+          "score": "Score",
+          "empty": "No directions"
+        }
       }
     },
     "mail": {
@@ -1064,7 +1126,21 @@
       "history": {
         "title": "Sent",
         "emptyTitle": "History will appear later",
-        "emptyBody": "The server does not keep sent announcements yet, so there is no list to show."
+        "emptyBody": "The server does not keep sent announcements yet, so there is no list to show.",
+        "none": "No announcements sent yet",
+        "loadFailed": "Could not load the history",
+        "tableLabel": "Sent announcements",
+        "columns": {
+          "announcement": "Announcement",
+          "reach": "Reach",
+          "when": "When"
+        },
+        "demo": {
+          "promo": "Winter promo codes",
+          "zoom": "The Zoom schedule has changed",
+          "course": "A new breathing course",
+          "survey": "A survey about new formats"
+        }
       },
       "sendUnknown": "The server did not answer; the announcement may have gone out. Do not send it again until you are sure.",
       "extras": {
@@ -1157,7 +1233,8 @@
           "details": "Payout details",
           "requested": "Requested",
           "actions": "Actions",
-          "decision": "Decision"
+          "decision": "Decision",
+          "master": "Master"
         },
         "bank": "Bank",
         "netLine": "To pay out {amount}",
@@ -1190,7 +1267,8 @@
           "required": "State the rejection reason",
           "submit": "Reject the payout",
           "cancel": "Cancel"
-        }
+        },
+        "holderLine": "Recipient: {name}"
       },
       "promos": {
         "filterLabel": "Whose promo codes",

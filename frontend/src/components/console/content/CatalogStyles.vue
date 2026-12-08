@@ -1,8 +1,9 @@
 <!--
   VELO Frontend -- CatalogStyles (FE-262, slice 3)
 
-  The styles of one catalog direction as a table: name, order, a visibility
-  switch and an edit button; an "Add style" button over it opens a one-line
+  The styles of one catalog direction as a table: name, order, (where the
+  screen has them) the practices and masters that use it, a visibility switch
+  and an edit button; an "Add style" button over it opens a one-line
   form. A style is never deleted, only hidden (the API has no delete: masters
   keep the methods they already chose).
 
@@ -56,6 +57,10 @@
         />
         <template v-else>{{ row.display_order }}</template>
       </template>
+      <template #cell-practices="{ row }">{{
+        usage?.get(row.id)?.practices_count ?? '—'
+      }}</template>
+      <template #cell-masters="{ row }">{{ usage?.get(row.id)?.masters_count ?? '—' }}</template>
       <template #cell-is_active="{ row }">
         <VSwitch
           :model-value="row.is_active"
@@ -119,13 +124,19 @@ import {
   type TaxonomyDirectionItem,
   type UpdateTaxonomyItemRequest,
 } from '@/api/taxonomy'
+import type { StyleUsage } from '@/api/adminCatalogExtras'
 
-const props = defineProps<{
-  /** The viewer may change the catalog. */
-  canManage: boolean
-  /** The direction whose styles are shown. */
-  direction: TaxonomyDirectionItem
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** The viewer may change the catalog. */
+    canManage: boolean
+    /** The direction whose styles are shown. */
+    direction: TaxonomyDirectionItem
+    /** Usage per style id (BE-261); null in a build without the counts. */
+    usage?: ReadonlyMap<string, StyleUsage> | null
+  }>(),
+  { usage: null },
+)
 
 const toast = useToast()
 
@@ -147,16 +158,38 @@ function nameOf(row: StyleRow): string {
   return styleDisplayLabel(row.value, row.label)
 }
 
+// With the usage columns the others narrow, so the style's name keeps its room.
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'label', label: t('console.catalog.styles.name') },
-  { key: 'display_order', label: t('console.catalog.styles.order'), width: 110, align: 'end' },
-  { key: 'is_active', label: t('console.catalog.styles.visible'), width: 90 },
+  {
+    key: 'display_order',
+    label: t('console.catalog.styles.order'),
+    width: props.usage ? 80 : 110,
+    align: 'end',
+  },
+  ...(props.usage
+    ? [
+        {
+          key: 'practices',
+          label: t('console.catalog.extras.practices'),
+          width: 80,
+          align: 'end' as const,
+        },
+        {
+          key: 'masters',
+          label: t('console.catalog.extras.masters'),
+          width: 90,
+          align: 'end' as const,
+        },
+      ]
+    : []),
+  { key: 'is_active', label: t('console.catalog.styles.visible'), width: props.usage ? 64 : 90 },
   ...(props.canManage
     ? [
         {
           key: 'actions',
           label: t('console.catalog.styles.actions'),
-          width: 90,
+          width: props.usage ? 80 : 90,
           align: 'end' as const,
         },
       ]

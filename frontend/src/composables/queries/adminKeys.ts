@@ -64,6 +64,9 @@ export const adminKeys = {
     ['admin', 'practice', practiceId, 'attendance'] as const,
   /** The outcomes of a finished practice's bookings (api/practiceOutcomes.ts). Under the practice's prefix. */
   practiceOutcomes: (practiceId: string) => ['admin', 'practice', practiceId, 'outcomes'] as const,
+  /** The cancelled bookings of a practice (api/practiceCancellations.ts). Under the practice's prefix. */
+  practiceCancellations: (practiceId: string) =>
+    ['admin', 'practice', practiceId, 'cancellations'] as const,
   /** The price, format and client of a practice (api/adminPracticeExtras.ts). Under the practice's prefix. */
   practiceExtras: (practiceId: string) => ['admin', 'practice', practiceId, 'extras'] as const,
   /** One page of a practice's reviews (api/adminPracticeExtras.ts). Under the practice's prefix. */
@@ -81,8 +84,15 @@ export const adminKeys = {
   audit: (query: AuditQuery) => ['admin', 'audit', { ...query }] as const,
   /** Prefix of every journal page. */
   auditAll: () => ['admin', 'audit'] as const,
+  /** The dashboard's weekly series (api/adminCharts.ts, BE-255). */
+  dashboardCharts: () => ['admin', 'charts', 'dashboard'] as const,
+  /** The series of the analytics charts of one window (api/adminCharts.ts, BE-255). */
+  analyticsCharts: (period: string, offset: number) =>
+    ['admin', 'charts', 'analytics', { period, offset }] as const,
   /** `GET /admin/taxonomy` -- the method catalog with its inactive items (the catalog editor). */
   taxonomy: () => ['admin', 'taxonomy'] as const,
+  /** The icon, description and usage of the catalog (api/adminCatalogExtras.ts). Under the catalog's prefix. */
+  catalogExtras: () => ['admin', 'taxonomy', 'extras'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
   schools: () => ['admin', 'schools'] as const,
   /** `GET /admin/schools` -- one page of the web console's schools table. Under the schools prefix. */
@@ -102,6 +112,10 @@ export const adminKeys = {
   /** How many people one target of an announcement reaches (api/adminAnnouncements.ts). */
   announcementReach: (target: AnnouncementTarget) =>
     ['admin', 'announcementReach', target] as const,
+  /** Prefix of every page of the sent announcements. */
+  sentAnnouncementsAll: () => ['admin', 'sentAnnouncements'] as const,
+  /** One page of the sent announcements (api/adminAnnouncements.ts, BE-256). */
+  sentAnnouncements: (page: number) => ['admin', 'sentAnnouncements', { page }] as const,
   /** Prefix of every price and rate (api/financePrices.ts, FE-356). */
   financePricesAll: () => ['admin', 'financePrices'] as const,
   /** Everything the "prices and rates" screen shows. */

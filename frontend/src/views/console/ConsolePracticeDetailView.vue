@@ -19,6 +19,11 @@
   data". A normal build has no such source: the panel and the demo are not in
   it, and the screen is as described above.
 
+  A demo build lists the cancelled bookings too (FE-271, BE-257,
+  api/practiceCancellations.ts): under the live roster and under the Zoom
+  attendance. Where the outcomes are on screen, they have the cancellations
+  already.
+
   A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): the
   format with the B2B mark and, for a role that may see money, the price among
   the practice's data, and a "reviews" tab on a finished practice. A role that
@@ -270,6 +275,16 @@
             </ConsoleCard>
           </template>
         </template>
+
+        <component
+          :is="cancellations.panel"
+          v-if="cancellations && cancellationsOpen"
+          :cancelled="cancellations.state.data"
+          :loading="cancellations.state.loading"
+          :error="cancellations.state.error"
+          :timezone="practice.timezone"
+          @retry="cancellations.state.retry"
+        />
       </div>
 
       <aside class="practice-detail__side">
@@ -357,6 +372,7 @@ import BookingStatusBadge from '@/components/console/content/BookingStatusBadge.
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
+import { usePracticeCancellations } from '@/components/console/content/usePracticeCancellations'
 import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
 import { usePracticeOutcomes } from '@/components/console/content/usePracticeOutcomes'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
@@ -439,6 +455,16 @@ const isPast = computed(() => practice.value?.status === 'past')
 const outcomes = usePracticeOutcomes(practiceId, () => isPast.value)
 // The demo mark goes with the tab that shows the invented bookings.
 const outcomesOpen = computed(() => !!outcomes?.state.shown && tab.value === 'participants')
+// The cancelled bookings; null in a build with no source of them. They go with
+// the live roster and the Zoom attendance, not with the outcomes, which list
+// the cancellations themselves.
+const cancellationsOpen = computed(
+  () => tab.value === 'zoom' || (tab.value === 'participants' && !outcomesOpen.value),
+)
+const cancellations = usePracticeCancellations(
+  practiceId,
+  () => practice.value !== null && cancellationsOpen.value,
+)
 // The price, format and reviews; null in a build with no source of them.
 const extras = usePracticeExtras(practiceId, () => isPast.value)
 const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')

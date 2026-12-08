@@ -24,7 +24,8 @@ const DEMO_PRICE_CENTS = 45_000
 /** The person who wrote: real role and appeals, invented practices and money. */
 export async function demoUserContext(userId: string): Promise<SupportUserContext> {
   const [users, tickets] = await Promise.all([
-    demoUsers.find([userId]),
+    // The role is on screen next to the person's words: read again each time.
+    demoUsers.find([userId], { fresh: true }),
     readEveryByCursor(async (cursor) => {
       const page = await listAdminTickets({ limit: 100, ...(cursor ? { cursor } : {}) })
       return { rows: page.tickets, next: page.next_cursor }

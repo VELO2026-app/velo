@@ -13,8 +13,11 @@
       lives in the URL (`?period=month&offset=-1`, the analytics reads the same);
     - today: the upcoming practices (TodayCard), a block of its own: it does not
       wait for the period's figures and does not follow the stepper.
-  What the API cannot give is not here: the revenue by weeks and the
-  sparklines (BE-255).
+  What the API cannot give is not here: the revenue by weeks and the lines of
+  the activity (BE-255). A demo build has a source of them (FE-271,
+  api/adminCharts.ts) and shows them under the figures, marked "demo data": the
+  money of the last twelve weeks, for a role that may see it, and the
+  activity.
 
   The money blocks (FE-371) -- the margin, the revenue by direction and the
   masters of the month -- are on invented data: a demo build only
@@ -23,7 +26,8 @@
   A block of a module the admin's role may not open is not shown (FE-270;
   roles exist in a demo build only): the queues, the revenue, practices, users
   and masters figures, the engagement and the day. With none of them left the
-  page says so.
+  page says so. The revenue is money: unlike the rest it also waits for the
+  levels, and is not shown when they could not be read (maySeeMoney).
 -->
 
 <template>
@@ -105,6 +109,18 @@
       </div>
     </section>
 
+    <!-- The weekly series (a demo build): their own window, the last weeks. -->
+    <component
+      :is="charts.section"
+      v-if="charts?.state.shown"
+      :charts="charts.state.data"
+      :loading="charts.state.loading"
+      :error="charts.state.error"
+      :money="charts.state.money"
+      :series="charts.state.series"
+      @retry="charts.state.retry"
+    />
+
     <div v-if="money && tiles.margin" class="dashboard__money">
       <component :is="money.DirectionsCard" :month="reportMonth" />
       <component :is="money.TopMastersCard" :month="reportMonth" />
@@ -145,6 +161,7 @@ import FigureTile from '@/components/console/overview/FigureTile.vue'
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import PeriodBar from '@/components/console/overview/PeriodBar.vue'
 import TodayCard from '@/components/console/overview/TodayCard.vue'
+import { useDashboardCharts } from '@/components/console/overview/useDashboardCharts'
 import { engagementLabel, overviewRateOf } from '@/components/console/overview/engagement'
 import { ENGAGEMENT_METRICS, type EngagementRow } from '@/components/console/overview/types'
 import { useAttentionQueues } from '@/composables/console/useAttentionQueues'
@@ -158,9 +175,12 @@ import { formatCount, formatMoney } from '@/utils/format'
 
 const toast = useToast()
 const figuresTitleId = useId()
-const { allows } = useConsoleAccess()
+const { allows, maySeeMoney } = useConsoleAccess()
 
 const { queues, failed: queuesFailed, reload: reloadQueues } = useAttentionQueues()
+
+// The weekly series; null in a build with no source of them.
+const charts = useDashboardCharts()
 
 // The window the figures answer lives in the URL; the stepper moves it, a
 // switch of the granularity goes back to the current one (PeriodBar).
@@ -174,7 +194,7 @@ const reportMonth = computed(() => money?.month.value ?? '')
 // Each tile is also its module's, and the engagement is the analytics'.
 const paymentsEnabled = consoleHasPayments()
 const tiles = computed(() => ({
-  revenue: paymentsEnabled && allows('finance'),
+  revenue: paymentsEnabled && maySeeMoney(true),
   practices: allows('practices'),
   users: allows('users'),
   masters: allows('masters'),
