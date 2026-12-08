@@ -196,6 +196,9 @@
   --radius-xl: 100px;
   --radius-full: 9999px;
   --velo-radius-badge: 5px; /* the single radius of card status badges (rect) */
+  /* The badge's top and bottom padding (FE-376): a skin whose badge line is shorter
+     (--velo-lh-control) raises it to keep the badge's height. */
+  --velo-badge-padding-y: var(--space-1);
 
   /* === Shadows ===
    * The elevation ladder (--shadow-sm/md/lg/xl + --velo-effect-elevation-1..3,
@@ -726,7 +729,7 @@
   --velo-fs-48: 48px;
   /* The Zoom and Check-in labels of the two dashboards (FE-376): a skin picks its own
      step (the golden design 20, Goodo 15). */
-  --velo-fs-dashboard-action: var(--velo-fs-14);
+  --velo-dashboard-action-fs: var(--velo-fs-14);
 
   /* Diary entry scale (owner 2026-11-01): everything BETWEEN the date
      separators in the diary (DiaryTimeline rows, DiaryList items, the
@@ -797,8 +800,10 @@
    *                    Contract 2.8 (FE-376): the weight of the body and caption roles
    *                    --velo-fw-body <-> velo.fw.body, the line height of buttons and
    *                    badges --velo-lh-control <-> velo.lh.control, the steps
-   *                    --velo-fs-15/17 and the dashboards' action label
-   *                    --velo-fs-dashboard-action <-> velo.fs.dashboard.action.
+   *                    --velo-fs-15/17, the dashboards' action label
+   *                    --velo-dashboard-action-fs <-> velo.dashboard.action.fs
+   *                    and the badge's top and bottom padding
+   *                    --velo-badge-padding-y <-> velo.badge.padding.y.
    *   radius           --velo-radius-* <-> velo.radius.*
    *   depth            --velo-shadow-glow(-sm)/glass/toast/switch/field-*,
    *                    --velo-write-shadow-*, --velo-effect-focus-glass

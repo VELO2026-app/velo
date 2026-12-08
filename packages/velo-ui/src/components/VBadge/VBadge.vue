@@ -45,7 +45,9 @@ withDefaults(
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1) var(--velo-gap-11);
+  /* The vertical step is the skin's (FE-376): with a shorter line (Goodo,
+     --velo-lh-control) the skin keeps the badge's height here. */
+  padding: var(--velo-badge-padding-y) var(--velo-gap-11);
   font-size: var(--velo-fs-14);
   /* The badge role's weight (FE-298): 400 in the core, a skin may raise it. */
   font-weight: var(--velo-fw-label);

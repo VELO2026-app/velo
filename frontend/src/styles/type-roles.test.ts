@@ -6,7 +6,7 @@
 // the golden skin and the core, and that each place reads the token a skin sets:
 //
 //   1. the skin tokens keep the core's look (fw-label and fw-body 400, lh-tight
-//      1.3, lh-control unset, the dashboard label 14);
+//      1.3, lh-control unset, the dashboard label 14, the badge padding 4 px);
 //   2. the classes and the consumers read the tokens: the heading rule (h1..h6),
 //      the roles, VButton, VBadge and the action buttons of the dashboards.
 //
@@ -65,7 +65,12 @@ describe('the skin tokens of the text roles keep the core look (FE-298)', () => 
   })
 
   it('the dashboard action label is the 14 step in the core', () => {
-    expect(variablesCss).toMatch(/--velo-fs-dashboard-action:\s*var\(--velo-fs-14\);/)
+    expect(variablesCss).toMatch(/--velo-dashboard-action-fs:\s*var\(--velo-fs-14\);/)
+  })
+
+  it('the badge padding is the 4 px step in the core, as the kit always drew it', () => {
+    expect(variablesCss).toMatch(/--velo-badge-padding-y:\s*var\(--space-1\);/)
+    expect(variablesCss).toMatch(/--space-1:\s*4px;/)
   })
 })
 
@@ -78,6 +83,12 @@ describe('the consumers read the tokens (FE-298)', () => {
 
   it('VBadge takes its weight from --velo-fw-label', () => {
     expect(declarationsOf(vBadge, '.v-badge')['font-weight']).toBe('var(--velo-fw-label)')
+  })
+
+  it('VBadge takes its top and bottom padding from the skin token', () => {
+    expect(declarationsOf(vBadge, '.v-badge').padding).toBe(
+      'var(--velo-badge-padding-y) var(--velo-gap-11)',
+    )
   })
 
   it('card title and button take their own steps, 17 and 15 (DSGN-48)', () => {
@@ -115,7 +126,7 @@ describe('the consumers read the tokens (FE-298)', () => {
       [userDashboard, '.dashboard__practice-actions :deep(.v-btn)'],
       [masterDashboard, '.master-dashboard__practice-actions :deep(.v-btn)'],
     ] as const)
-      expect(declarationsOf(sfc, selector)['font-size']).toBe('var(--velo-fs-dashboard-action)')
+      expect(declarationsOf(sfc, selector)['font-size']).toBe('var(--velo-dashboard-action-fs)')
   })
 
   it('a one-line heading clipped by overflow: hidden keeps its own 1.3: the Goodo value cuts descenders', () => {

@@ -970,7 +970,7 @@ onMounted(() => {
    (blue-200 @ .15) — far more transparent than the default secondary. The Zoom fill
    stays as it is (FE-300). */
 .master-dashboard__practice-actions :deep(.v-btn) {
-  font-size: var(--velo-fs-dashboard-action);
+  font-size: var(--velo-dashboard-action-fs);
   /* The design's dashboard button is 53 high (the kit's md is 50). */
   min-height: var(--velo-size-53);
 }
