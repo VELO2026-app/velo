@@ -121,7 +121,7 @@ node frontend/scripts/apply-skin.mjs --remove      # назад к нейтра�
 
 ### Скины: проверка вида
 
-Экран, вид которого зависит от скина, смотри на обоих. В PR строка «Проверено на скинах» (`.github/pull_request_template.md`): `gold` / `alt` / `не влияет`.
+Экран, вид которого зависит от скина, смотри на обоих. В PR строка «Проверено на скинах» (`.github/pull_request_template.md`): `gold` / `goodo` / `не влияет`.
 
 - **Сборка и «Visual» локально.** Пакет — абсолютный путь к `skin/` нужного тега. Из `frontend/`: `node scripts/apply-skin.mjs <пакет>`, `pnpm build`, затем `sh e2e/visual/run.sh <dist-базы> dist` (`docs/agents/e2e.md`); `node scripts/apply-skin.mjs --remove` убирает пакет. Дев-сервер (`vite`) раскладывает токены, но не логотипы, фон и онбординг: вид скина проверяй сборкой.
 - **Стенды владельца** (`~/work/velo-dev`, вне репозитория): `velo-dev` — золотой VELO за туннелем `dev.velo-test.xyz`; `goodo-dev` — локальный стенд Goodo (`goodo-dev-up.sh`, `goodo-dev-status.sh`, `goodo-dev-down.sh`). `velo-dev-skin.sh goodo|velo` переключает, на какой из двух ведёт кнопка меню дев-бота.

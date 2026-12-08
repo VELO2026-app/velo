@@ -1212,8 +1212,8 @@ https-странице, картинка всё равно не отобрази
 ### 4.3. Вывод средств
 
 Флоу: `POST /masters/me/withdraw` (freeze) → admin approve/reject → `MasterLedger(-N frozen)` + `CompanyLedger(+fee)`; выплату записывает сама строка вывода.
-Минимальная сумма: `MIN_WITHDRAWAL_CENTS` (дефолт 5000 = €50).
-Комиссия за вывод: `WITHDRAWAL_FEE_CENTS` (дефолт 200 = €2).
+Минимальная сумма: `MIN_WITHDRAWAL_CENTS` (дефолт 5000 минорных единиц `CURRENCY`).
+Комиссия за вывод: `WITHDRAWAL_FEE_CENTS` (дефолт 200 минорных единиц `CURRENCY`).
 
 CR-01: `MasterProfileResponse` возвращает `min_withdrawal_cents` и `withdrawal_fee_cents` из settings. Фронтенд берёт лимиты из API, не хардкодит.
 
@@ -1301,8 +1301,8 @@ Historical description: a set of checks for detecting data desync, run via
 | `TELEGRAM_BOT_URL` | `""` | URL бота для deep links |
 | `CURRENCY` | нет | Валюта инстанса, параметр паспорта (`params.velo.CURRENCY`): `eur` или `uah`, строчный ISO 4217 (BE-295, `app/core/currency.py`). Без него `Settings` отказывает в старте. Все суммы в минорных единицах этой валюты; у практики своей валюты нет. Деньги, уже записанные в другой валюте, отказывают в старте (`app/core/currency_guard.py`) |
 | `COMMISSION_PERCENT` | `15` | Комиссия платформы (%) |
-| `MIN_WITHDRAWAL_CENTS` | `5000` | Минимальный вывод (€50.00) |
-| `WITHDRAWAL_FEE_CENTS` | `200` | Комиссия за вывод (€2.00) |
+| `MIN_WITHDRAWAL_CENTS` | `5000` | Минимальный вывод, минорные единицы `CURRENCY` (50.00) |
+| `WITHDRAWAL_FEE_CENTS` | `200` | Комиссия за вывод, минорные единицы `CURRENCY` (2.00) |
 | `CANCELLATION_DEADLINE_HOURS` | `24` | Дедлайн бесплатной отмены |
 | `CHECKIN_WINDOW_HOURS` | `24` | За сколько часов до открывается check-in (3 -> 24, запрос заказчика 2026-06-03) |
 | `FEEDBACK_WINDOW_HOURS` | `72` | Сколько часов после практики открыт feedback |

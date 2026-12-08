@@ -11,6 +11,11 @@
 > **BE-296 (2026-12-07):** Stripe, the top-up stub and the `payments` table left velo whole.
 > Top-up is velpay, by its product contract; until it is connected every top-up is refused
 > with `no_payment_service`. The Stripe passages of this document are removed.
+>
+> **BE-295 (note added 2026-12-08):** one currency per instance (`CURRENCY` of the passport,
+> `eur` or `uah`). The `$` amounts below come from the discussion with the customer, not
+> from the product. The withdrawal terms are `MIN_WITHDRAWAL_CENTS` and
+> `WITHDRAWAL_FEE_CENTS`, in minor units of the instance's currency.
 
 ---
 

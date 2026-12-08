@@ -11,6 +11,9 @@
 > Everything else in this ~2900-line document is UNVERIFIED as of this pass — this is a
 > large, versioned, mostly-superseded spec; do not treat any other phase/status marker as
 > current without a direct check.
+>
+> **FE-359 (2026-12-08):** валюта и условия вывода ниже приведены к коду: валюта одна на инстанс
+> (`CURRENCY` паспорта, `eur` или `uah`, BE-295), суммы — минорные единицы этой валюты.
 
 ---
 
@@ -397,7 +400,7 @@ backend/app/
 - `telegram_id` — отдельная колонка (BigInteger, unique, indexed) для быстрого поиска при логине. Правило: ищем по колонке, храним в JSONB
 - `credentials` — JSONB-песочница для данных auth неясной структуры (telegram username, photo, будущие email/password/OAuth)
 - `role` хранится как `String(20)` (не PostgreSQL ENUM) — asyncpg не умеет кастить строки в PG ENUM при server_default. Python-side `UserRole(str, Enum)` валидирует
-- `balance_cents` — `Integer`, default=0, EUR cents (Phase 6.1, TD-033 resolved)
+- `balance_cents` — `Integer`, default=0, минорные единицы валюты инстанса (Phase 6.1, TD-033 resolved)
 - Миксины: `UUIDMixin` (uuid4 app-side), `TimestampMixin` (created_at server_default, updated_at ORM-level onupdate)
 - Все datetime-колонки — `DateTime(timezone=True)` (TIMESTAMP WITH TIME ZONE)
 
@@ -545,8 +548,8 @@ class MasterProfile(Base):
     # data содержит: account, availability, profile, settings, stats
     
     # Balance fields (updated by ledger listeners, Phase 6.2)
-    frozen_cents: Mapped[int] = mapped_column(Integer, default=0)     # EUR cents
-    available_cents: Mapped[int] = mapped_column(Integer, default=0)  # EUR cents
+    frozen_cents: Mapped[int] = mapped_column(Integer, default=0)     # minor units
+    available_cents: Mapped[int] = mapped_column(Integer, default=0)  # minor units
     
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(onupdate=func.now())
@@ -1242,13 +1245,13 @@ Response: {
 ```python
 is_free: Mapped[bool]        # default=True, server_default="true"
 price_cents: Mapped[int]     # default=0, server_default="0", NOT NULL
-currency: Mapped[str]        # String(3), default="EUR", server_default="EUR"
+# no currency column since BE-295: the price is in the instance's currency
 ```
 
 **Результат:**
 ```
 backend/app/modules/practices/
-├── models.py        ← +is_free, price_cents, currency
+├── models.py        ← +is_free, price_cents
 ├── schemas.py       ← +pricing fields + PaginatedPracticesResponse
 ├── service.py       ← +_enforce_pricing() + list_public_practices()
 └── router.py        ← +GET "" public feed (before /{id})
@@ -1262,14 +1265,14 @@ backend/tests/
 
 **Решения, принятые при реализации:**
 
-- **Колонки в Practice** (не отдельная таблица PracticePricing) -- 1:1 = лишний JOIN, цена часть CreatePracticeRequest. Миграция: ALTER TABLE с server_default — безопасно для существующих данных (все → free/0/EUR)
+- **Колонки в Practice** (не отдельная таблица PracticePricing) -- 1:1 = лишний JOIN, цена часть CreatePracticeRequest. Миграция: ALTER TABLE с server_default — безопасно для существующих данных (все → free/0)
 - **price_cents: int, NOT NULL, default=0** (не nullable!) -- nullable ломает SUM/AVG, усложняет сортировку. `is_free=True → price_cents=0` (invariant)
 - **Pricing invariant** (`_enforce_pricing()`):
   - `is_free=True` → price_cents **принудительно** = 0 (даже если клиент прислал 500)
   - `is_free=False` → price_cents **обязательно** > 0, иначе 400
   - Применяется в create и в update (с resolve final values из existing + patch)
-- **Центы, не доллары** -- `price_cents: int` (1500 = €15.00). Совместимо с будущим Phase 6 (balance migration planned, см. TD-033)
-- **currency: "EUR"** -- MVP single currency. `Literal["EUR"]` в schema — расширяемо
+- **Центы, не доллары** -- `price_cents: int` (1500 = 15.00). Совместимо с будущим Phase 6 (balance migration planned, см. TD-033)
+- **Валюта** -- одна на инстанс (BE-295, `settings.currency`), у практики своей нет; в ответе API поле `currency` повторяет валюту инстанса
 - **Public feed** -- только `scheduled` + `live` (`_FEED_STATUSES`). Draft/deleted/completed/cancelled невидимы. Фильтр status ограничен `Literal["scheduled","live"]` — нельзя запросить draft
 - **Router ordering** -- `GET ""` (list) определён **перед** `GET "/{id}"`, чтобы FastAPI не парсил query-строку как UUID
 - **Sort injection protection** -- `sort_by` через `Literal`, не строковая подстановка в SQL
@@ -1661,7 +1664,7 @@ class AuditLog(Base):
 - `CompanyLedger`: UUIDMixin, `amount_cents: int`, `type`, `status`, `reason`, `reference_id: UUID | None`, `created_at`
 
 **Решения, принятые при реализации:**
-- Все суммы в EUR cents (`Integer`), не `Decimal` (TD-033 resolved)
+- Все суммы в минорных единицах валюты инстанса (`Integer`), не `Decimal` (TD-033 resolved)
 - `StrEnum` (P-09), хранение как `String(20)` (не PG ENUM)
 - UUIDMixin для `id`, без TimestampMixin (immutable — только `created_at`, нет `updated_at`)
 - `CompanyLedger.reference_id` — опциональная ссылка на purchase/withdrawal для audit trail
@@ -1911,8 +1914,8 @@ backend/tests/
 **Задачи:**
 - [x] POST /api/v1/masters/me/withdraw — запрос на вывод
 - [x] POST /api/v1/admin/withdrawals/{id}/confirm — подтверждение админом
-- [x] Проверка MIN_WITHDRAWAL_AMOUNT (50 EUR = 5000 cents)
-- [x] Комиссия WITHDRAWAL_FEE (2 EUR = 200 cents)
+- [x] Проверка минимума вывода (`MIN_WITHDRAWAL_CENTS`, дефолт 5000)
+- [x] Комиссия вывода (`WITHDRAWAL_FEE_CENTS`, дефолт 200)
 - [x] `payout: PayoutDetailsResponse | None` в MasterProfileResponse (F7 backend fix)
 - [x] `_make_profile_response()` в masters/router.py — извлекает payout из JSONB data
 - [x] app/modules/payments/models.py — +Withdrawal, WithdrawalStatus
@@ -1930,8 +1933,8 @@ POST  /api/v1/admin/withdrawals/{id}/confirm  -- подтверждение вы
 ```
 
 **Бизнес-правила:**
-- Минимальная сумма: `settings.min_withdrawal_cents` (5000 = €50)
-- Комиссия: `settings.withdrawal_fee_cents` (200 = €2) вычитается из суммы
+- Минимальная сумма: `settings.min_withdrawal_cents` (дефолт 5000 минорных единиц)
+- Комиссия: `settings.withdrawal_fee_cents` (дефолт 200 минорных единиц) вычитается из суммы
 - Создаётся запись в master_ledger: -amount_cents (withdrawal debit)
 - После confirm: company_ledger(withdrawal_fee); выплату записывает сама строка вывода (approved)
 - Статусы: pending → approved → completed / rejected
@@ -2972,7 +2975,7 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
 | ID | Среда | Файл | Проблема | Решение | Статус |
 |----|-------|------|----------|---------|--------|
 | TD-FE-W4 | 🧪 | `MasterProfileView.vue` | `v-show` на форме payout — все DOM-элементы всегда присутствуют; незначительная нагрузка | Заменить на `v-if` если форма не нужна при переходе с анимацией | ⬜ |
-| TD-FE-W6 | 🧪 | `MasterFinanceView.vue` | `MIN_WITHDRAWAL_EUROS=50` и `WITHDRAWAL_FEE_EUROS=2` захардкожены на фронте — рассинхронизируются при изменении `config.py` | Либо GET endpoint, возвращающий лимиты, либо задокументировать как осознанное решение и синхронизировать вручную | ⬜ |
+| TD-FE-W6 | 🧪 | `MasterFinanceView.vue` | Минимум и комиссия вывода были захардкожены на фронте и расходились бы с `config.py` | FE-359: читаются из `min_withdrawal_cents` и `withdrawal_fee_cents` в `MasterProfileResponse` | ✅ |
 | TD-FE-ROLE-SWITCH | 🧪 | `MasterProfileView.vue` / `UserProfileView.vue` | Мастер не имеет точки входа в каталог практик (юзерский интерфейс). `/user/dashboard` редиректит обратно на мастерский, хотя `/user/calendar`, `/user/bookings` и т.д. доступны напрямую | Кнопка «Перейти в интерфейс юзера» в `MasterProfileView`, «Перейти в интерфейс мастера» в `UserProfileView` (только если `role === 'master'`). Режим хранится в Pinia (не sessionStorage), при переключении — редирект на dashboard нужной роли, `beforeEach` уважает выбранный режим | ⬜ |
 
 ### Инфраструктура — перед публичным запуском для российской аудитории 🚀

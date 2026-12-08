@@ -10,6 +10,11 @@
 > сборка получает только `PRIMER_RELEASE` / `PRIMER_COMMIT` / `PRIMER_EDITION`
 > (`tz-whitelabel.md` §1). UI-примитивы — пакет `@velo/ui` (`tz-ui-package.md`).
 
+> **Freshness (2026-12-08, FE-359):** валюта и условия вывода ниже приведены к коду. Валюта одна на
+> инстанс (BE-295, Фронтовый Кодекс §5.2), суммы пишутся через
+> `formatMoney(cents, INSTANCE.currency, getLocale(), …)`, минимум и комиссия вывода
+> приходят из API. Остальной документ этой правкой не проверялся.
+
 > **ИСТОЧНИК ДИЗАЙНА (канон, 2026-06):** Figma выведена из источников **навсегда**.
 > Источник дизайна каждого экрана — присланный оператором **SVG текущего состояния
 > экрана**; всякое UI-значение через DS-токен `--velo-*` / DS-компонент (DS-first).
@@ -172,7 +177,7 @@ velo/                              ← GitHub repo root (уже существу
 │   │   │
 │   │   ├── utils/                 ← Утилиты
 │   │   │   ├── format.ts          ← Форматирование дат, валют, чисел
-│   │   │   ├── currency.ts        ← eurStringToCents(), centsToEurString()
+│   │   │   ├── currency.ts        ← amountStringToCents(), centsToAmountString()
 │   │   │   ├── commission.ts      ← COMMISSION_RATE константа
 │   │   │   ├── practiceOptions.ts ← DURATION_OPTIONS, TIMEZONE_OPTIONS
 │   │   │   ├── validation.ts      ← Общие валидаторы форм
@@ -830,7 +835,7 @@ export const api = {
   - `balance_cents: number`
   - `refresh()` — GET /api/v1/users/me → balance_cents
 - [x] Баланс в UserDashboardView и TopupView
-- [x] `formatMoney(cents, 'EUR', 'ru', true)` — форматирование суммы
+- [x] `formatMoney(cents, INSTANCE.currency, getLocale(), true)` — форматирование суммы
 
 **Зависимость от бэкенда:** GET /api/v1/users/me (Phase 1.4 ✅).
 
@@ -892,7 +897,7 @@ checkout и лимиты суммы удалены вместе со Stripe (BE-
   - Форма: title, description, type, datetime (date+time picker), duration, timezone, max_participants, price
   - POST /api/v1/practices
   - Валидация: дата в будущем, duration в пределах config
-  - `eurStringToCents()` для конвертации суммы
+  - `amountStringToCents()` для конвертации суммы
 - [x] src/views/master/EditPracticeView.vue:
   - PATCH /api/v1/practices/:id
   - State machine: кнопки доступных переходов (draft→scheduled, scheduled→live, live→completed)
@@ -901,8 +906,8 @@ checkout и лимиты суммы удалены вместе со Stripe (BE-
   - Кнопка "Отменить" (scheduled/live → POST /cancel + confirm dialog)
   - Кнопка "Завершить" (live → POST /finalize + confirm dialog)
   - double-submit guard через `anyLoading` computed
-  - `eurStringToCents()` / `centsToEurString()` из `@/utils/currency`
-- [x] src/utils/currency.ts — `eurStringToCents()`, `centsToEurString()` (W-6: safe integer math)
+  - `amountStringToCents()` / `centsToAmountString()` из `@/utils/currency`
+- [x] src/utils/currency.ts — `amountStringToCents()`, `centsToAmountString()` (W-6: safe integer math)
 - [x] src/utils/commission.ts — `COMMISSION_RATE` константа
 - [x] src/utils/practiceOptions.ts — `DURATION_OPTIONS`, `TIMEZONE_OPTIONS`
 
@@ -996,7 +1001,7 @@ checkout и лимиты суммы удалены вместе со Stripe (BE-
   - `getMyWithdrawals(limit, offset)` → GET /me/withdrawals
 - [x] src/views/master/MasterFinanceView.vue:
   - **Баланс:** `available_cents` (зелёный) + `frozen_cents` (серый, только если > 0) из `masterStore.profile`
-  - **Форма вывода** (`v-show`): если `payout === null` — предупреждение + ссылка на `/master/profile`; иначе: input суммы в EUR, кнопка "Всё" (`fillMaxAmount`), hint с минимумом и комиссией, кнопка "Запросить вывод"
+  - **Форма вывода** (`v-show`): если `payout === null` — предупреждение + ссылка на `/master/profile`; иначе: input суммы в валюте инстанса, кнопка "Всё" (`fillMaxAmount`), hint с минимумом и комиссией, кнопка "Запросить вывод"
   - Double-submit guard через `submitting` ref
   - После успеха: `toast.success` + `masterStore.fetchMyProfile(true)` + `reloadHistory()`
   - **История выводов:** `getMyWithdrawals` при маунте, пагинация "Показать ещё" (offset += 20)
@@ -1012,9 +1017,9 @@ checkout и лимиты суммы удалены вместе со Stripe (BE-
 
 **Ключевые паттерны F7:**
 
-- `eurStringToCents()` / `centsToEurString()` из `@/utils/currency` — везде вместо float-арифметики
-- `formatMoney(cents, 'EUR', 'ru', true)` для всех денежных значений
-- `MIN_WITHDRAWAL_EUROS = 50`, `WITHDRAWAL_FEE_EUROS = 2` — зеркалят backend config.py (см. TD-FE-W6)
+- `amountStringToCents()` / `centsToAmountString()` из `@/utils/currency` — везде вместо float-арифметики
+- `formatMoney(cents, INSTANCE.currency, getLocale(), true)` для всех денежных значений
+- Минимум и комиссия вывода — `min_withdrawal_cents` и `withdrawal_fee_cents` профиля мастера; своих констант у фронта нет
 
 **Зависимость от бэкенда:** withdrawals + payout (Phase 6.6 ✅).
 
@@ -1030,8 +1035,8 @@ checkout и лимиты суммы удалены вместе со Stripe (BE-
 
 | ID  | Серьёзность | Проблема                                                           | Фикс                                                        |
 | --- | ----------- | ------------------------------------------------------------------ | ----------------------------------------------------------- |
-| W-1 | MEDIUM      | `parseFloat * 100` в `amountCents` — IEEE-754 float precision trap | `eurStringToCents(amountInput.value)` из `@/utils/currency` |
-| W-2 | LOW         | `fillMaxAmount` делил на 100 вместо `centsToEurString()`           | `centsToEurString(availableCents.value)`                    |
+| W-1 | MEDIUM      | `parseFloat * 100` в `amountCents` — IEEE-754 float precision trap | `amountStringToCents(amountInput.value)` из `@/utils/currency` |
+| W-2 | LOW         | `fillMaxAmount` делил на 100 вместо `centsToAmountString()`           | `centsToAmountString(availableCents.value)`                    |
 | W-3 | LOW         | Хинт "Вы получите" показывал €0,00 при невалидной сумме            | `v-if="amountCents > 0"` на хинте                           |
 
 **Открытые warnings (LOW, tech debt):**
@@ -1040,7 +1045,7 @@ checkout и лимиты суммы удалены вместе со Stripe (BE-
 | --- | ----------- | -------------------------------------------------------------------------------------------------- | ----------------------------- |
 | W-4 | LOW         | `v-show` на форме payout — все элементы всегда в DOM                                               | `MasterProfileView.vue`       |
 | W-5 | LOW         | Backend `payout_details` типизирован как `dict`, а не `PayoutDetailsResponse`                      | `masters/models.py` (backend) |
-| W-6 | LOW         | Хардкод `MIN_WITHDRAWAL_EUROS=50` / `WITHDRAWAL_FEE_EUROS=2` — рассинхрон с бэкендом при изменении | `MasterFinanceView.vue`       |
+| W-6 | LOW         | **Закрыт (FE-359):** минимум и комиссия были захардкожены, теперь приходят из API | `MasterFinanceView.vue`       |
 
 **Открытые suggestions (7 штук, LOW):** задокументированы в review-отчёте, перенесены в tech debt как TD-FE-F7-SUGGESTIONS.
 
@@ -1539,7 +1544,7 @@ DS-first, honest-stub (контрол без бэка = тост «недост�
 
 | ID                   | Среда | Файл                                             | Описание                                                                                                             | Решение                                                                                                               | Статус                                                    |
 | -------------------- | ----- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| TD-FE-W6             | 🧪    | `MasterFinanceView.vue`                          | `MIN_WITHDRAWAL_EUROS=50` и `WITHDRAWAL_FEE_EUROS=2` захардкожены на фронте — рассинхрон с `config.py` при изменении | Получать из нового эндпоинта `GET /api/v1/config` или при необходимости дублировать с явным комментарием об источнике | ⬜                                                        |
+| TD-FE-W6             | 🧪    | `MasterFinanceView.vue`                          | Минимум и комиссия вывода были захардкожены на фронте и расходились бы с `config.py` | FE-359: читаются из `min_withdrawal_cents` и `withdrawal_fee_cents` в `MasterProfileResponse` | ✅                                                        |
 | TD-FE-F7-SUGGESTIONS | 🧪    | `MasterFinanceView.vue`, `MasterProfileView.vue` | 7 suggestions из F7 review (LOW) — UX-улучшения, неблокирующие                                                       | Рассмотреть перед F8                                                                                                  | ✅ (закрыто как осознанное решение — не критично для MVP) |
 
 ### Переключение режима мастер/юзер
@@ -1799,7 +1804,7 @@ function handleResponse(data: PracticeResponse) { ... }
 <span>{{ user.balance_cents / 100 }}€</span>
 
 // ✅ ПРАВИЛЬНО:
-<span>{{ formatMoney(user.balance_cents, 'EUR', 'ru', true) }}</span>
+<span>{{ formatMoney(user.balance_cents, INSTANCE.currency, getLocale(), true) }}</span>
 ```
 
 ### FP-07: Не привязываться к Telegram SDK напрямую
@@ -1836,9 +1841,9 @@ const cents = Math.round(parseFloat(input) * 100);
 const display = (cents / 100).toFixed(2);
 
 // ✅ ПРАВИЛЬНО:
-import { eurStringToCents, centsToEurString } from "@/utils/currency";
-const cents = eurStringToCents(input); // '14.57' → 1457, safe integer math
-const display = centsToEurString(cents); // 1457 → '14.57'
+import { amountStringToCents, centsToAmountString } from "@/utils/currency";
+const cents = amountStringToCents(input); // '14.57' → 1457, safe integer math
+const display = centsToAmountString(cents); // 1457 → '14.57'
 ```
 
 ---
