@@ -1,7 +1,7 @@
 {
   "about": "Mirror sheets of the Figma \"Front\" pages (docs/figma-protocol.md §8). Generated from c2fInventory() in Figma; commits and seals stay in Figma. Read by frontend/scripts/front-sheets.mjs.",
   "file": "IV92js0q2cBHmHmDxB0zxM",
-  "generated": "2026-12-04",
+  "generated": "2026-12-08",
   "sheets": [
     {
       "key": "registry:legacy",
@@ -68,10 +68,10 @@
       "page": "Kit и токены",
       "name": "Component / Forms",
       "sources": [
-        "frontend/src/components/ui/VCheckbox.vue",
-        "frontend/src/components/ui/VFieldError.vue",
-        "frontend/src/components/ui/VRadioGroup.vue",
-        "frontend/src/components/ui/VSelect.vue"
+        "packages/velo-ui/src/components/VCheckbox/VCheckbox.vue",
+        "packages/velo-ui/src/components/VFieldError/VFieldError.vue",
+        "packages/velo-ui/src/components/VRadioGroup/VRadioGroup.vue",
+        "packages/velo-ui/src/components/VSelect/VSelect.vue"
       ]
     },
     {
@@ -174,7 +174,6 @@
         "frontend/src/components/onboarding/OnboardingGoalStep.vue",
         "frontend/src/components/shared/BookingPopup.vue",
         "frontend/src/components/shared/CalendarFilterModal.vue",
-        "frontend/src/components/shared/CancelBookingPopup.vue",
         "frontend/src/components/shared/CancelPracticeDialog.vue",
         "frontend/src/components/shared/ConfirmPaymentModal.vue",
         "frontend/src/components/shared/DiaryBubbleShape.vue",
@@ -191,6 +190,7 @@
         "frontend/src/components/shared/VoiceMicButton.vue",
         "frontend/src/components/shared/VoiceRecordingPanel.vue",
         "frontend/src/components/ui/VBottomSheet.vue",
+        "name:CancelBookingPopup",
         "name:ChatBubble"
       ]
     },
