@@ -410,26 +410,33 @@ async def test_a_hryvnia_instance_records_its_withdrawals_in_hryvnias(
 # ---------------------------------------------------------------------------
 
 
+# The sets read here were the core's (scripts/seed_profiles/15082026.json,
+# 02102026-demo.json) until BE-232 removed that directory: the sets live in
+# the brands' packages now. The claim -- a set naming a currency is refused,
+# and the sets the repository carries name none -- is held on the sets the
+# repository still carries: the tests' own package and the e2e set.
+_FIXTURE_SET = "tests/fixtures/seeds/demo.json"
+
+
 def _clean_set() -> dict:
-    return json.loads((BACKEND / "scripts/seed_profiles/15082026.json").read_text())
+    return json.loads((BACKEND / _FIXTURE_SET).read_text())
 
 
 def test_a_set_naming_a_currency_is_refused() -> None:
     data = _clean_set()
     data["practices"][0]["currency"] = "eur"
-    problems = seed_package.check_set("15082026", data)
+    problems = seed_package.check_set("demo", data)
     assert any("`currency`" in p and "CURRENCY" in p for p in problems), problems
 
 
 @pytest.mark.parametrize(
     "path",
     [
-        "scripts/seed_profiles/15082026.json",
-        "scripts/seed_profiles/02102026-demo.json",
+        _FIXTURE_SET,
         "../frontend/e2e/stack/seed/e2e.json",
     ],
 )
-def test_the_core_sets_name_no_currency(path: str) -> None:
+def test_the_sets_the_repository_carries_name_no_currency(path: str) -> None:
     data = json.loads((BACKEND / path).read_text())
     assert data["practices"], path
     assert seed_package.check_set(Path(path).stem, data) == []

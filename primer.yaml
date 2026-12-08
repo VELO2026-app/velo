@@ -61,16 +61,14 @@ stacks:
     # seed, and a reset of it, outside its roles. Each profile names its
     # directory and its set in all three commands, literally: the machine
     # runs a command as written and puts nothing in (machine v0.1.8).
-    # BE-232: the sets move to the brands' seeds packages (the slot `seeds`
-    # below, at /srv/seeds of the app); `demo` and `loadtest` seed the set of
-    # their name from there. The older profiles name the core's
-    # backend/scripts/seed_profiles/ until their sets reach the brands, and
-    # go then, with seeds_reset_all over them.
+    # BE-232: the sets are the brands' seeds packages (the slot `seeds`
+    # below, at /srv/seeds of the app), not the core's: a profile seeds the
+    # set of its name from there. The core keeps no set.
     # `run` -- seed (`pridem seed velo --profile <n>`); `reset` -- take the
     # profile's data back and seed it again (`--reset --confirm <server>`);
     # `reset_only` -- take it back alone (`--reset-only --confirm <server>`).
     # A reset deletes rows, the bookings of live people on seeded practices
-    # included. backend/tests/test_primer_verbs.py holds the three to one file.
+    # included. backend/tests/test_primer_verbs.py holds the three to one set.
     seeds:
       # The brand's sets (BE-232): the set named like the profile, from the
       # package mounted at /srv/seeds. No package in the passport -> nothing
@@ -83,50 +81,12 @@ stacks:
                                   reset:      python scripts/seed.py --dir /srv/seeds --reset --profile loadtest,
                                   reset_only: python scripts/seed.py --dir /srv/seeds --reset-only --profile loadtest,
                                   when: command, roles: [test, preview] }
-      02102026-demo:            { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 02102026-demo,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 02102026-demo,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 02102026-demo,
-                                  when: command, roles: [test, preview] }
-      02102026-invest_demo_new: { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 02102026-invest_demo_new,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 02102026-invest_demo_new,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 02102026-invest_demo_new,
-                                  when: command, roles: [test, preview] }
-      11102026-loadtest:        { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 11102026-loadtest,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 11102026-loadtest,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 11102026-loadtest,
-                                  when: command, roles: [test, preview] }
-      "15082026":               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 15082026,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 15082026,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 15082026,
-                                  when: command, roles: [test, preview] }
-      23092026-cf-388101:       { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 23092026-cf-388101,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 23092026-cf-388101,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 23092026-cf-388101,
-                                  when: command, roles: [test, preview] }
-      "26082026":               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 26082026,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 26082026,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 26082026,
-                                  when: command, roles: [test, preview] }
-      26082026-1:               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile 26082026-1,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile 26082026-1,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile 26082026-1,
-                                  when: command, roles: [test, preview] }
-      # The key is the machine's name (lower case, DM-78) and the operator
-      # names it: `pridem seed velo --profile fe-54`; the commands name the
-      # file seed_profiles/FE-54.json.
-      fe-54:                    { run:        python scripts/seed.py --dir scripts/seed_profiles --profile FE-54,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile FE-54,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile FE-54,
-                                  when: command, roles: [test, preview] }
-      goodo-demo:               { run:        python scripts/seed.py --dir scripts/seed_profiles --profile goodo-demo,
-                                  reset:      python scripts/seed.py --dir scripts/seed_profiles --reset --profile goodo-demo,
-                                  reset_only: python scripts/seed.py --dir scripts/seed_profiles --reset-only --profile goodo-demo,
-                                  when: command, roles: [test, preview] }
     # `pridem seed velo --reset-all --confirm <server>`: the data of every
-    # profile back, nothing seeded again. The machine allows it on the roles
-    # every profile allows (test, preview); seed.py takes back every file of
-    # seed_profiles/, which are exactly the profiles above.
-    seeds_reset_all: python scripts/seed.py --dir scripts/seed_profiles --reset-all
+    # set of the instance's seeds package back, nothing seeded again. The
+    # machine allows it on the roles every profile allows (test, preview).
+    # A set no longer in the package is not taken back by it: its title
+    # prefix is known to nobody then.
+    seeds_reset_all: python scripts/seed.py --dir /srv/seeds --reset-all
   velo-storage:
     compose: docker-compose.storage.yml
     persistent: true

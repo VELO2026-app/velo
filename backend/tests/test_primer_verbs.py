@@ -4,10 +4,9 @@ The deploy machine runs a verb or a seed by its `run` in the app container
 and passes each name of `args` as one value, in the order listed. The
 machine itself only reads the form; what the commands are is ours. So:
 
-* every seed is one file of scripts/seed_profiles/ -- the core's older
-  sets -- or a generic profile of the brand's seeds package (/srv/seeds,
-  BE-232), and every file of the core is a seed: a profile added without a
-  seed, or a seed whose file is gone, is red here, not on the stand;
+* every seed is a generic profile of the brand's seeds package (/srv/seeds,
+  BE-232) -- the core keeps no set: a profile added, renamed or dropped
+  without its line here is red here, not on the stand;
 * every command names a script that exists in this tree;
 * a verb that deletes is `destructive`; the seeds are reset by the machine's
   `pridem seed ... --reset` (machine v0.1.8), by the commands `reset`,
@@ -36,12 +35,10 @@ from scripts import comms_outbox, seed
 ROOT = Path(__file__).resolve().parents[2]
 PRIMER = ROOT / "primer.yaml"
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-PROFILES = SCRIPTS / "seed_profiles"
 # BE-232: where the brand's seeds package is mounted (primer.yaml, the slot
 # `seeds`), and the generic profiles that seed from it, by set name.
 PACKAGE_DIR = "/srv/seeds"
 GENERIC = ("demo", "loadtest")
-CORE_DIR = "scripts/seed_profiles"
 
 # The machine's name of a seed or a verb (DM-78).
 MACHINE_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -106,25 +103,22 @@ def _spec(directory: str, name: str) -> dict:
 
 
 def test_every_profile_is_a_seed_and_every_seed_a_profile() -> None:
-    """Each file of seed_profiles/ is a seed, and each seed is a file -- or
-    one of the generic profiles of the brand's package -- run on command, and
-    on the roles test and preview only: a profile is demo people and their
-    data (BE-195 part 2). The machine's resets of a seed run on the seed's
-    roles, so NOT_ON_PROD keeps them off prod too.
+    """The seeds are exactly the generic profiles of the brand's package,
+    run on command, and on the roles test and preview only: a profile is
+    demo people and their data (BE-195 part 2). The machine's resets of a
+    seed run on the seed's roles, so NOT_ON_PROD keeps them off prod too.
 
     Was `{run, when, roles}` exactly -- right while the resets were verbs of
     primer.yaml. Machine v0.1.8 resets a seed by the seed's own commands
     `reset` and `reset_only` (BE-194 part 12), so the seed carries them,
     each naming the profile's file literally: the machine puts nothing in.
     Since BE-232 every command also names its directory (--dir, no
-    default): the core's for the older sets, /srv/seeds for the generic
-    profiles of the brand's package."""
-    files = sorted(p.stem for p in PROFILES.glob("*.json"))
-    assert files, f"{PROFILES} holds profiles"
+    default). Its first delivery kept the core's older sets beside the
+    generic profiles, and this test held both; the second removed the core's
+    directory, seed_profiles/, and its profiles whole, so the generic ones
+    are all there is."""
     seeds = _seeds()
-    assert sorted(seeds) == sorted([*(stem.lower() for stem in files), *GENERIC])
-    for stem in files:
-        assert seeds[stem.lower()] == _spec(CORE_DIR, stem), stem
+    assert sorted(seeds) == sorted(GENERIC)
     for name in GENERIC:
         assert seeds[name] == _spec(PACKAGE_DIR, name), name
 
@@ -278,7 +272,7 @@ def test_the_verbs_forms_of_the_outbox_parse() -> None:
     assert (every.event_ids, every.requeue_all) == ([], True)
 
 
-# -- seed.py: the profile is named, and it is a file of seed_profiles/ --------
+# -- seed.py: the profile is named, and it is a set of --dir -------------------
 
 
 @pytest.mark.parametrize(
@@ -288,9 +282,9 @@ def test_the_verbs_forms_of_the_outbox_parse() -> None:
         ["--reset"],
         ["--reset-only"],
         ["--dry-run"],
-        ["--reset-all", "--profile", "15082026"],
+        ["--reset-all", "--profile", "demo"],
         ["--reset-all", "--dry-run"],
-        ["--list", "--profile", "15082026"],
+        ["--list", "--profile", "demo"],
     ],
 )
 def test_the_profile_is_named_or_the_run_stands_alone(argv: list[str]) -> None:
@@ -332,7 +326,7 @@ def _parsed(command: str):
 
 def test_the_commands_of_each_seed_name_its_file_and_a_mode_of_seed_py() -> None:
     """The three commands of a seed, as seed.py itself parses them: each
-    names the seed's one file of seed_profiles/, and each is the mode its
+    names the seed's one set of its --dir, and each is the mode its
     field means -- seed, reset and seed, reset alone. `seeds_reset_all` is
     the mode that takes back every profile and names none.
 
@@ -341,8 +335,7 @@ def test_the_commands_of_each_seed_name_its_file_and_a_mode_of_seed_py() -> None
     machine v0.1.8 (BE-194 part 12) the forms are the commands of
     primer.yaml, so they are read from there: a flag renamed in seed.py, or
     a command naming another profile's file, is red here, not on the box."""
-    files = {p.stem.lower(): (CORE_DIR, p.stem) for p in PROFILES.glob("*.json")}
-    files |= {name: (PACKAGE_DIR, name) for name in GENERIC}
+    files = {name: (PACKAGE_DIR, name) for name in GENERIC}
     seeds = _seeds()
     assert seeds and sorted(seeds) == sorted(files)
     for name, spec in seeds.items():
@@ -356,7 +349,9 @@ def test_the_commands_of_each_seed_name_its_file_and_a_mode_of_seed_py() -> None
             assert (args.dry_run, args.list) == (False, False), (name, field)
     every = _parsed(_primer()["stacks"]["velo"]["seeds_reset_all"])
     assert (every.reset_all, every.profile, every.reset) == (True, None, False)
-    assert str(every.dir) == CORE_DIR
+    # BE-232: the sets of the instance's package -- the core's directory,
+    # which this named until the second delivery, is gone.
+    assert str(every.dir) == PACKAGE_DIR
     assert (every.dry_run, every.list) == (False, False)
 
 

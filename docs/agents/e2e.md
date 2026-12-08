@@ -41,7 +41,7 @@ Sweep дополнительно проверяет, что вместо экр�
 
 ```sh
 sh ~/work/velo-dev/velo-dev-up.sh
-python frontend/e2e/stack/seed_e2e.py && python backend/scripts/set_role.py 607031 A --yes   # один раз; сид -- обёртка: профиль не в seed_profiles/
+python frontend/e2e/stack/seed_e2e.py && python backend/scripts/set_role.py 607031 A --yes   # один раз; сид -- обёртка: набор в своём каталоге frontend/e2e/stack/seed/, обёртка передаёт его seed.py как --dir
 node frontend/scripts/make-test-skin.mjs frontend/public/skin   # синтетический пакет скина, как в CI (FE-230)
 pnpm -C frontend build                                     # сборка для vite preview
 pnpm -C frontend e2e:sweep

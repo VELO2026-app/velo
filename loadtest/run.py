@@ -70,8 +70,10 @@ K6_DIR = HERE / ".bin" / K6_VERSION
 STATE_DIR = HERE / ".state"
 SESSIONS_PATH = STATE_DIR / "sessions.json"
 RESULTS_ROOT = HERE / "results"
-PROFILE_PATH = REPO / "backend" / "scripts" / "seed_profiles" / "11102026-loadtest.json"
-PROFILE_NAME = "11102026-loadtest"
+# BE-232: the test's masters are the set `loadtest` of the velo-brand seeds
+# package (its seeds/ directory, --seeds-dir) -- the core keeps no set. The
+# server seeds the same set: `pridem seed velo --profile loadtest`.
+PROFILE_NAME = "loadtest"
 
 PROBE_MARK = "velo-loadtest-probe"
 PROBE_FORMAT = 1
@@ -363,33 +365,35 @@ def warmup(api: Api, logins: Logins, base_url: str, consts: dict, needed: int) -
 # -- Masters and this run's practices ------------------------------------------
 
 
-def profile_masters() -> dict:
+def profile_masters(seeds_dir: Path) -> dict:
+    path = seeds_dir / f"{PROFILE_NAME}.json"
     try:
-        profile = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
+        profile = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise Refusal(f"Не читается профиль посева {PROFILE_PATH}: {exc}") from exc
+        raise Refusal(f"Не читается набор посева {path}: {exc}") from exc
     return {m["key"]: m["telegram_id"] for m in profile.get("masters", [])}
 
 
 class Practices:
     """Creates this run's practices and cancels every one of them after."""
 
-    def __init__(self, api: Api, run_id: str) -> None:
+    def __init__(self, api: Api, run_id: str, seeds_dir: Path) -> None:
         self.api = api
         self.run_id = run_id
+        self.seeds_dir = seeds_dir
         self.masters: dict = {}     # key -> session token
         self.created: list = []     # (id, master_key, kind)
         self.cancelled: set = set()
 
     def login_masters(self, logins: Logins) -> None:
-        ids = profile_masters()
+        ids = profile_masters(self.seeds_dir)
         for key in [m[0] for m in FEED_MASTERS] + [ARENA_MASTER[0]]:
             if key not in ids:
-                raise Refusal(f"В профиле {PROFILE_NAME} нет мастера '{key}'.")
+                raise Refusal(f"В наборе {PROFILE_NAME} нет мастера '{key}'.")
             body = logins.login(ids[key])
             if body.get("user", {}).get("role") != "master":
                 raise Refusal(
-                    f"Пользователь {ids[key]} не мастер. На сервере один раз: velo seed --profile {PROFILE_NAME}")
+                    f"Пользователь {ids[key]} не мастер. Один раз: pridem seed velo --profile {PROFILE_NAME}")
             self.masters[key] = body["session_token"]
 
     def _create(self, master: str, kind: str, title: str, direction: str, style,
@@ -548,6 +552,9 @@ def main() -> int:
     mode.add_argument("--quick", action="store_true", help="тесты 3, 4, 1 (по умолчанию, ~40 мин)")
     mode.add_argument("--full", action="store_true", help="плюс тест 2 (15 мин) и тест 5 (60 мин)")
     parser.add_argument("--ssh", help="адрес ssh сервера dev, например root@zxcvbnm.beer")
+    parser.add_argument(
+        "--seeds-dir", type=Path, required=True,
+        help="каталог seeds/ рабочей копии velo-brand -- набор loadtest.json берётся оттуда")
     args = parser.parse_args()
     full = bool(args.full)
 
@@ -593,7 +600,7 @@ def main() -> int:
     needed = max(max(consts["break_levels"]), sum(consts["race_cohort"]), sum(consts["start_cohort"]))
     meta["warmup"] = warmup(api, logins, base_url, consts, needed)
 
-    practices = Practices(api, run_id)
+    practices = Practices(api, run_id, args.seeds_dir)
     probe_started = False
     ok = False
     try:

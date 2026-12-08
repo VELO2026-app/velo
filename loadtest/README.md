@@ -58,6 +58,13 @@ cd ~
 git clone https://github.com/VELO2026-app/velo.git velo-loadtest
 ```
 
+Рядом -- набор мастеров теста: пакет посева бренда velo (BE-232), его каталог
+`seeds/`:
+
+```
+git clone https://github.com/VELO2026-app/velo-brand.git
+```
+
 ### 4. Данные теста на сервере (единственная команда на сервере)
 
 Войдите на сервер:
@@ -66,10 +73,11 @@ git clone https://github.com/VELO2026-app/velo.git velo-loadtest
 ssh root@zxcvbnm.beer
 ```
 
-Создайте мастеров теста:
+Создайте мастеров теста -- набор `loadtest` из пакета посева velo-brand
+(BE-232; паспорт инстанса указывает его версию):
 
 ```
-velo seed --profile 11102026-loadtest
+pridem seed velo --profile loadtest
 ```
 
 Ответ кончается строкой `seeded: 11 masters`. Выйдите с сервера:
@@ -101,13 +109,13 @@ git pull
 20 минут на вход 1600 учеников):
 
 ```
-python3 loadtest/run.py --ssh root@zxcvbnm.beer
+python3 loadtest/run.py --ssh root@zxcvbnm.beer --seeds-dir ~/velo-brand/seeds
 ```
 
 Полный прогон — ещё тест 2 (15 минут) и тест 5 (60 минут):
 
 ```
-python3 loadtest/run.py --full --ssh root@zxcvbnm.beer
+python3 loadtest/run.py --full --ssh root@zxcvbnm.beer --seeds-dir ~/velo-brand/seeds
 ```
 
 Программа спросит **токен бота `dev`**. Вставьте его и нажмите Enter — на

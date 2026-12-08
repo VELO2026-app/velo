@@ -8,13 +8,11 @@
 # mounted at /srv/seeds of the app by the slot `seeds` of primer.yaml; the
 # generic profiles there (demo, loadtest) seed the set of that name from it,
 # and the package is checked before a rollout switches to it
-# (`--validate <dir>`, scripts/seed_package.py). The core's own directory,
-# seed_profiles/, still holds the older sets until they reach the brands;
-# their profiles name it (--dir scripts/seed_profiles).
+# (`--validate <dir>`, scripts/seed_package.py). The core keeps no set.
 #
 # USAGE, through the deploy machine (primer.yaml, BE-194 part 12): one seed
 # of the stack `velo` per set; the operator names it by its key in
-# primer.yaml -- the set's name in lower case (fe-54 for FE-54.json):
+# primer.yaml -- the set's name (demo for demo.json):
 #   pridem seed velo --profile <key>                           -- `run`: seed
 #   pridem seed velo --profile <key> --reset --confirm <srv>   -- `reset`: wipe
 #                                                 that profile's data, then seed
@@ -72,9 +70,8 @@
 # silently, because every practice has drifted into the past. Relative offsets
 # mean any profile stays alive whenever it runs.
 #
-# Profile NAMES are still dates (15082026) because they anchor to a specific
-# test/demo protocol, not because the data expires. That is versioning of a
-# scenario, not a timestamp.
+# Set NAMES are roles (demo, loadtest), not dates: the brand's package names
+# a set by what it is for, and a scenario's version is the package's.
 #
 # -----------------------------------------------------------------------------
 # LIVE ACCOUNTS ARE NEVER TOUCHED BY --reset
@@ -1150,8 +1147,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help=(
-            "the directory of the sets: /srv/seeds (the brand's seeds "
-            "package) or scripts/seed_profiles (the core's older sets)"
+            "the directory of the sets: /srv/seeds, the brand's seeds package"
         ),
     )
     parser.add_argument(

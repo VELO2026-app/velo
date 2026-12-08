@@ -23,8 +23,8 @@
 # The velo-dev stand (~/work/velo-dev) does not need this: there it is
 #   python frontend/e2e/stack/seed_e2e.py
 #   python backend/scripts/set_role.py 607031 A --yes
-# (the wrapper because the profile lives in frontend/e2e/stack/seed/, not
-# in backend/scripts/seed_profiles/ where seed.py looks)
+# (the wrapper because the profile lives in frontend/e2e/stack/seed/, a
+# directory of its own that the wrapper hands seed.py as --dir)
 # =============================================================================
 set -eu
 

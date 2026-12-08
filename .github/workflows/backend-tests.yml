@@ -181,7 +181,7 @@ jobs:
           for path in ("/app/app/main.py", "/app/alembic.ini", "/app/logging.json",
                        "/app/migrations/env.py",
                        "/app/migrations/versions", "/app/scripts/seed.py",
-                       "/app/scripts/seed_profiles"):
+                       "/app/scripts/seed_package.py"):
               present(path)
           if os.path.isdir("/app/migrations/versions") and not os.listdir("/app/migrations/versions"):
               bad.append("empty: /app/migrations/versions")
