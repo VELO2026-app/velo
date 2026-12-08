@@ -2,10 +2,12 @@
 # VELO Backend -- Admin Schools Service (P4, GT-9)
 # =============================================================================
 #
-# Read-only oversight of every school on the platform. There is no create,
-# no edit and no delete here by decision (TZ 1, Q-ADMINDEL): a school belongs
-# to its curator, and an admin who could rename or dissolve one would be a
-# second owner nobody agreed to.
+# Oversight of every school on the platform. There is no create, no rename
+# and no delete here by decision (TZ 1, Q-ADMINDEL): a school belongs to its
+# curator, and an admin who could rename or dissolve one would be a second
+# owner nobody agreed to. ONE write, taken on purpose (BE-247, owner
+# 07.12): whether a school is CLOSED -- the platform's decision about a
+# client company, not the curator's about his school (set_school_closed).
 #
 # ON THE DUPLICATED PREDICATE. _verified_profile_exists in
 # app/modules/schools/service.py answers exactly the question
@@ -23,17 +25,22 @@
 
 from uuid import UUID
 
-from sqlalchemy import Select, case, func, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.audit import record_audit
+from app.core.exceptions import NotFoundError
 from app.modules.admin.schools.schemas import (
     AdminSchoolCuratorRef,
     AdminSchoolListItem,
     PaginatedAdminSchoolsResponse,
+    SetSchoolClosedResponse,
 )
+from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.models import MasterProfile
-from app.modules.schools.models import School, SchoolMember
+from app.modules.practices.models import Practice
+from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User
 
@@ -128,6 +135,42 @@ def _base_query() -> Select:
     )
 
 
+async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
+    """The list items of (School, curator) rows, with their counters."""
+    school_ids = [school.id for school, _curator in rows]
+    counts = await _member_counts(school_ids, session)
+    active_ids = set(
+        (
+            await session.execute(
+                select(School.id).where(
+                    School.id.in_(school_ids),
+                    _profile_verified(School.curator_user_id),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        AdminSchoolListItem(
+            id=school.id,
+            name=school.name,
+            curator=AdminSchoolCuratorRef(
+                user_id=curator.id,
+                display_name=display_name(
+                    curator.first_name, curator.last_name
+                ),
+            ),
+            masters_count=counts.get(school.id, (0, 0))[0],
+            students_count=counts.get(school.id, (0, 0))[1],
+            is_active=school.id in active_ids,
+            is_closed=school.is_closed,
+            created_at=school.created_at,
+        )
+        for school, curator in rows
+    ]
+
+
 async def list_schools_for_admin(
     session: AsyncSession,
     *,
@@ -149,44 +192,73 @@ async def list_schools_for_admin(
     rows = (
         await session.execute(_base_query().limit(limit).offset(offset))
     ).all()
-
-    school_ids = [school.id for school, _curator in rows]
-    counts = await _member_counts(school_ids, session)
-
-    active_ids = set(
-        (
-            await session.execute(
-                select(School.id).where(
-                    School.id.in_(school_ids),
-                    _profile_verified(School.curator_user_id),
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-
-    items = [
-        AdminSchoolListItem(
-            id=school.id,
-            name=school.name,
-            curator=AdminSchoolCuratorRef(
-                user_id=curator.id,
-                display_name=display_name(
-                    curator.first_name, curator.last_name
-                ),
-            ),
-            masters_count=counts.get(school.id, (0, 0))[0],
-            students_count=counts.get(school.id, (0, 0))[1],
-            is_active=school.id in active_ids,
-            created_at=school.created_at,
-        )
-        for school, curator in rows
-    ]
-
+    items = await _items(rows, session)
     return PaginatedAdminSchoolsResponse(
         items=items,
         total=total,
         limit=limit,
         offset=offset,
     )
+
+
+async def set_school_closed(
+    school_id: UUID,
+    is_closed: bool,
+    admin: User,
+    session: AsyncSession,
+) -> SetSchoolClosedResponse:
+    """Close or open a school (BE-247). The school row is locked for the
+    write; closing a closed school or opening an open one changes nothing
+    and is not an error.
+
+    bookings_outside counts what closing leaves behind: confirmed, future
+    bookings of this school's students on practices that are not this
+    school's (outside any school, or another school's). They stay -- a
+    booking already held is not taken away (policy B) -- the students just
+    cannot make new ones there.
+    """
+    school = await session.get(School, school_id, with_for_update=True)
+    if school is None:
+        raise NotFoundError("School not found")
+    was_closed = school.is_closed
+    school.is_closed = is_closed
+    await session.flush()
+
+    bookings_outside = 0
+    if is_closed:
+        students = select(SchoolMember.user_id).where(
+            SchoolMember.school_id == school_id,
+            SchoolMember.kind == SchoolMemberKind.STUDENT.value,
+        )
+        bookings_outside = (
+            await session.execute(
+                select(func.count(Booking.id))
+                .join(Practice, Practice.id == Booking.practice_id)
+                .where(
+                    Booking.user_id.in_(students),
+                    Booking.status == BookingStatus.CONFIRMED.value,
+                    Practice.scheduled_at > func.now(),
+                    or_(
+                        Practice.school_id.is_(None),
+                        Practice.school_id != school_id,
+                    ),
+                )
+            )
+        ).scalar_one()
+
+    await record_audit(
+        event="school_closed_set",
+        actor_id=admin.id,
+        actor_type="admin",
+        target_type="school",
+        target_id=school_id,
+        data={
+            "is_closed": is_closed,
+            "was_closed": was_closed,
+            "bookings_outside": bookings_outside,
+        },
+        session=session,
+    )
+    curator = await session.get(User, school.curator_user_id)
+    (item,) = await _items([(school, curator)], session)
+    return SetSchoolClosedResponse(school=item, bookings_outside=bookings_outside)

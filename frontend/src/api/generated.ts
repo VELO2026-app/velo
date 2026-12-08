@@ -251,6 +251,7 @@ export interface AdminSchoolListItem {
   masters_count: number
   students_count: number
   is_active: boolean
+  is_closed: boolean
   created_at: string
 }
 
@@ -2024,6 +2025,17 @@ export interface SessionsClosedResponse {
 /** PATCH /admin/masters/{user_id}/can-create-schools -- request body. GT-15. ONE toggle rather than a grant endpoint and a revoke endpoint: the thing being set is a single boolean, and a pair of verbs would make "grant twice" and "revoke what was never granted" two separate questions to answer instead of one idempotent write. Not routed through a second verification: verify_master goes through _load_pending_profile, which answers 409 on anything that is not pending -- so an already-verified master could never be reached that way, which is precisely the master this endpoint exists for. */
 export interface SetMasterSchoolRightRequest {
   can_create_schools: boolean
+}
+
+/** PATCH /admin/schools/{id} (BE-247): close or open a school. */
+export interface SetSchoolClosedRequest {
+  is_closed: boolean
+}
+
+/** The school as it is now, and what closing it leaves behind. bookings_outside -- the confirmed, future bookings the school's students hold on practices outside this school. Closing does not cancel them (a booking already held stays, policy B); from now on the students can make no new ones outside the school. The admin sees the number at the moment of the decision rather than discovering it later. 0 when opening. */
+export interface SetSchoolClosedResponse {
+  school: AdminSchoolListItem
+  bookings_outside: number
 }
 
 /** PUT /masters/me/students/{student_user_id}/tag. tag: null clears the tag (deletes the master_student row if it would otherwise be empty -- i.e. not blocked either). */

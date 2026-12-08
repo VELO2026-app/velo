@@ -631,6 +631,8 @@ async def get_master_avatar_url(
 async def get_public_master_profile(
     user_id: UUID,
     session: AsyncSession,
+    *,
+    viewer_id: UUID,
 ) -> MasterPublicResponse:
     """Build the user-facing public master profile (S-4).
 
@@ -680,9 +682,17 @@ async def get_public_master_profile(
     # COUNTs on a cold path (profile open) is not worth the overhead.
 
     # -- Live counter: public practices (excludes draft/deleted) --
+    # BE-247: a closed school's student counts only what his closed school
+    # leaves him (closed_school_clause, the one mechanism of
+    # practices/audience_service.py) -- the count must not tell him of
+    # practices he can neither see nor book. For everyone else the clause is
+    # true and the count is what it always was.
+    from app.modules.practices.audience_service import closed_school_clause
+
     practices_count_stmt = select(func.count(Practice.id)).where(
         Practice.master_id == user_id,
         Practice.status.notin_(_NON_COUNTABLE_PRACTICE_STATUSES),
+        closed_school_clause(viewer_id),
     )
     practices_count = (
         await session.execute(practices_count_stmt)
