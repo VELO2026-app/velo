@@ -24,11 +24,9 @@
 // instant. useViewerTimezone is mocked to a FIXED zone -- it reads the auth
 // profile, and an unpinned zone would drift the calendar-date comparison.
 //
-// MIN_WITHDRAWAL_EUROS=50 / WITHDRAWAL_FEE_EUROS=2 mirror backend config
-// (utils/constants.ts:34,37). The tests below use those constants rather than
-// literals ONLY where the arithmetic is the point; the boundary tests hardcode
-// 50 deliberately, so that changing the constant fails loudly here instead of
-// silently agreeing with itself.
+// The withdrawal minimum and fee come with the profile (min_withdrawal_cents,
+// withdrawal_fee_cents). The mock serves the backend's defaults, 50 and 2
+// (backend config.py), unless a test names its own terms.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -67,6 +65,8 @@ interface Profile {
   available_cents: number
   frozen_cents: number
   payout: PayoutDetails | null
+  min_withdrawal_cents?: number
+  withdrawal_fee_cents?: number
 }
 const masterState = reactive<{ profile: Profile | null; failed: boolean; loading: boolean }>({
   profile: null,
@@ -76,7 +76,14 @@ const masterState = reactive<{ profile: Profile | null; failed: boolean; loading
 const reloadProfile = vi.fn()
 vi.mock('@/composables/queries/master', () => ({
   useMasterProfile: () => ({
-    profile: computed(() => masterState.profile),
+    profile: computed(
+      () =>
+        masterState.profile && {
+          min_withdrawal_cents: 5000,
+          withdrawal_fee_cents: 200,
+          ...masterState.profile,
+        },
+    ),
     reload: reloadProfile,
     failed: computed(() => masterState.failed),
     loading: computed(() => masterState.loading),
@@ -355,6 +362,39 @@ describe('MasterFinanceView', () => {
 
       expect(text()).not.toContain('Введите корректную сумму')
       expect(button('Запросить вывод')?.disabled).toBe(true)
+    })
+  })
+
+  describe('the withdrawal terms of the profile', () => {
+    beforeEach(() => {
+      masterState.profile = {
+        available_cents: 100000,
+        frozen_cents: 0,
+        payout: PAYPAL,
+        min_withdrawal_cents: 20000,
+        withdrawal_fee_cents: 500,
+      }
+    })
+
+    it('refuses below ITS minimum and names it', async () => {
+      mount()
+      await flush()
+      typeAmount('199.99')
+      await flush()
+
+      expect(text()).toContain('Минимальная сумма вывода 200,00 €')
+      expect(amountField()?.getAttribute('min')).toBe('200')
+      expect(button('Запросить вывод')?.disabled).toBe(true)
+    })
+
+    it('accepts its minimum and takes ITS fee off the amount', async () => {
+      mount()
+      await flush()
+      typeAmount('200')
+      await flush()
+
+      expect(button('Запросить вывод')?.disabled).toBe(false)
+      expect(text()).toContain('Минимум 200,00 € · Комиссия 5,00 € · Вы получите 195,00 €')
     })
   })
 

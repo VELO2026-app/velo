@@ -224,6 +224,14 @@ describe('PricesPanel', () => {
     expect(text(card('prices-periods'))).toContain('12%')
   })
 
+  it('names the currency as a code is written, not as the instance stores it', async () => {
+    data.currency = 'uah'
+    await mount()
+
+    expect(text(card('prices-periods'))).toContain('UAH')
+    expect(text(card('prices-periods'))).not.toContain('uah')
+  })
+
   it('says nothing of a distribution no master has', async () => {
     data.rate_distribution = []
     await mount()

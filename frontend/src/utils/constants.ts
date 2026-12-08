@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- Shared Constants (NEW-1, TD-FE-W6)
+// VELO Frontend -- Shared Constants (NEW-1)
 // =============================================================================
 //
 // Single source of truth for magic numbers shared across multiple views.
@@ -25,18 +25,6 @@ export const CHECKIN_WINDOW_H = 24
 
 /** Hours after practice ends during which feedback is allowed. */
 export const FEEDBACK_WINDOW_H = 72
-
-// ---------------------------------------------------------------------------
-// Finance constants (TD-FE-W6)
-// Mirror: backend config.py min_withdrawal_cents=5000, withdrawal_fee_cents=200
-// Used by: MasterFinanceView
-// ---------------------------------------------------------------------------
-
-/** Minimum withdrawal amount in euros (backend: min_withdrawal_cents = 5000). */
-export const MIN_WITHDRAWAL_EUROS = 50
-
-/** Platform fee deducted per withdrawal in euros (backend: withdrawal_fee_cents = 200). */
-export const WITHDRAWAL_FEE_EUROS = 2
 
 // ---------------------------------------------------------------------------
 // Voice input (transcription via our own backend) -- ONE condition for every mic

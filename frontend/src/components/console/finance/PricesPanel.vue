@@ -196,7 +196,8 @@ const facts = computed(() => {
   return [
     fact('report', t('console.finance.prices.periods.month')),
     fact('invoices', t('console.finance.prices.periods.halves')),
-    fact('currency', p.currency),
+    // The code as it is written, "UAH": the instance's is lowercase (BE-295).
+    fact('currency', p.currency.toUpperCase()),
     fact('commission', `${p.platform_commission_pct}%`),
   ]
 })

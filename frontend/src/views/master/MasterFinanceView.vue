@@ -25,9 +25,9 @@
   cards) = card storage + card payouts; per-period income /
   ledger (still «—», same gap as Screens 7/12).
 
-  Money: formatMoney(cents, INSTANCE.currency, getLocale(), true). MIN_WITHDRAWAL_EUROS=50,
-  WITHDRAWAL_FEE_EUROS=2 (mirror backend config; major units of the instance's
-  currency -- the names are BE-305's).
+  Money: formatMoney(cents, INSTANCE.currency, getLocale(), true). The minimum
+  and the fee come with the master profile (min_withdrawal_cents,
+  withdrawal_fee_cents; FE-359), in minor units of the instance's currency.
 -->
 
 <template>
@@ -186,7 +186,7 @@
             v-model="amountInput"
             kind="decimal"
             type="number"
-            :min="MIN_WITHDRAWAL_EUROS"
+            :min="minWithdrawalCents / 100"
             step="0.01"
             placeholder="0.00"
             :aria-invalid="!!amountError || undefined"
@@ -199,8 +199,8 @@
         <p v-if="!amountError && amountCents > 0" class="finance-view__hint">
           {{
             t('masterScreens.masterFinance.fields.feeBreakdown', {
-              min: formatMoney(MIN_WITHDRAWAL_EUROS * 100, INSTANCE.currency, getLocale(), true),
-              fee: formatMoney(WITHDRAWAL_FEE_EUROS * 100, INSTANCE.currency, getLocale(), true),
+              min: formatMoney(minWithdrawalCents, INSTANCE.currency, getLocale(), true),
+              fee: formatMoney(feeCents, INSTANCE.currency, getLocale(), true),
               net: formattedNetAmount,
             })
           }}
@@ -307,10 +307,6 @@ import { formatMoney, formatDateShort } from '@/utils/format'
 import { amountStringToCents, centsToAmountString } from '@/utils/currency'
 import type { WithdrawalResponse, WithdrawalStatus, PayoutDetails } from '@/api/types'
 
-// TD-FE-W6: imported from utils/constants -- mirrors backend config.py.
-// min_withdrawal_cents=5000, withdrawal_fee_cents=200.
-import { MIN_WITHDRAWAL_EUROS, WITHDRAWAL_FEE_EUROS } from '@/utils/constants'
-
 /** Items per history page. */
 const LIMIT = 20
 
@@ -333,6 +329,10 @@ const viewerTz = useViewerTimezone()
 const availableCents = computed(() => masterProfile.value?.available_cents ?? 0)
 const frozenCents = computed(() => masterProfile.value?.frozen_cents ?? 0)
 const hasPayout = computed(() => masterProfile.value?.payout != null)
+// The withdrawal terms are the backend's; the amount section that reads them is
+// rendered only with a profile.
+const minWithdrawalCents = computed(() => masterProfile.value?.min_withdrawal_cents ?? 0)
+const feeCents = computed(() => masterProfile.value?.withdrawal_fee_cents ?? 0)
 
 const formattedAvailable = computed(() =>
   formatMoney(availableCents.value, INSTANCE.currency, getLocale(), true),
@@ -548,9 +548,9 @@ const amountError = computed((): string => {
   if (!amountInput.value) return ''
   const cents = amountCents.value
   if (cents <= 0) return t('masterScreens.masterFinance.validation.amountInvalid')
-  if (cents < MIN_WITHDRAWAL_EUROS * 100) {
+  if (cents < minWithdrawalCents.value) {
     return t('masterScreens.masterFinance.minWithdrawal', {
-      amount: formatMoney(MIN_WITHDRAWAL_EUROS * 100, INSTANCE.currency, getLocale(), true),
+      amount: formatMoney(minWithdrawalCents.value, INSTANCE.currency, getLocale(), true),
     })
   }
   if (cents > availableCents.value) {
@@ -563,7 +563,7 @@ const amountError = computed((): string => {
 const formattedNetAmount = computed((): string => {
   const cents = amountCents.value
   if (cents <= 0) return formatMoney(0, INSTANCE.currency, getLocale(), true)
-  const net = Math.max(0, cents - WITHDRAWAL_FEE_EUROS * 100)
+  const net = Math.max(0, cents - feeCents.value)
   return formatMoney(net, INSTANCE.currency, getLocale(), true)
 })
 
