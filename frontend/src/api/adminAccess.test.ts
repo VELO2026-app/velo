@@ -29,12 +29,12 @@ describe('admin access without a data source (a normal build)', () => {
       () => api.previewAdminRole(null),
       () => api.getAdminRoles(),
       () => api.createAdminRole('x'),
-      () => api.setAdminRoleAccess('r', 'mail', 'view'),
+      () => api.setAdminRoleAccess('r', 'analytics', 'view'),
       () => api.getAdminTeam(),
       () => api.setAdminMemberRole('u', 'r'),
       () => api.renameAdminRole('r', 'x'),
       () => api.deleteAdminRole('r'),
-      () => api.getAdminCandidates(),
+      () => api.getAdminCandidates(''),
       () => api.addAdminMember('u', 'r'),
       () => api.removeAdminMember('u'),
       () => api.getAdminAudit({ ...MONTH, ...PAGE }),
@@ -107,12 +107,12 @@ describe('admin access demo', () => {
   })
 
   it('changes a level of a role, never of the owner, and keeps it over a reload', async () => {
-    await expect(api.setAdminRoleAccess('demo-role-owner', 'mail', 'none')).rejects.toThrow()
+    await expect(api.setAdminRoleAccess('demo-role-owner', 'analytics', 'none')).rejects.toThrow()
 
-    await api.setAdminRoleAccess('demo-role-support', 'mail', 'view')
+    await api.setAdminRoleAccess('demo-role-support', 'analytics', 'view')
     const reloaded = await load()
     const support = (await reloaded.getAdminRoles()).find((r) => r.id === 'demo-role-support')
-    expect(support?.access.mail).toBe('view')
+    expect(support?.access.analytics).toBe('view')
     const [latest] = (await reloaded.getAdminAudit({ ...MONTH, ...PAGE })).items
     expect(latest?.action).toBe('role_access_changed')
     expect(latest?.module).toBe('settings')
@@ -180,7 +180,7 @@ describe('admin access demo', () => {
   })
 
   it('adds somebody outside the team, never as the owner, and offers them no more', async () => {
-    const [candidate] = await api.getAdminCandidates()
+    const [candidate] = await api.getAdminCandidates('')
     const id = candidate?.user_id ?? ''
     await expect(api.addAdminMember(id, 'demo-role-owner')).rejects.toThrow()
     await expect(api.addAdminMember('demo-admin-2', 'demo-role-support')).rejects.toThrow()
@@ -189,9 +189,34 @@ describe('admin access demo', () => {
 
     expect(added.role_id).toBe('demo-role-support')
     expect((await api.getAdminTeam()).map((m) => m.user_id)).toContain(id)
-    expect((await api.getAdminCandidates()).map((c) => c.user_id)).not.toContain(id)
+    expect((await api.getAdminCandidates('')).map((c) => c.user_id)).not.toContain(id)
     expect((await latest())?.action).toBe('member_added')
     expect((await latest())?.object).toContain(candidate?.name)
+  })
+
+  it('finds a user outside the team by name, e-mail or Telegram id', async () => {
+    const found = async (q: string) => (await api.getAdminCandidates(q)).map((c) => c.name)
+
+    // The space keeps the address (first.last@...) from matching too.
+    expect(await found('bohdan MELNYK')).toEqual(['Bohdan Melnyk'])
+    expect(await found('iryna.savchuk@example.com')).toEqual(['Iryna Savchuk'])
+    expect(await found('700000008')).toEqual(['Pavlo Hrytsenko'])
+    // A member is not offered, however they are asked for.
+    expect(await found('Marko')).toEqual([])
+  })
+
+  it('takes a new member from the owner alone', async () => {
+    const role = await api.createAdminRole('Hr')
+    await api.setAdminRoleAccess(role.id, 'settings', 'manage')
+    await api.previewAdminRole(role.id)
+
+    await expect(api.addAdminMember('demo-admin-new-1', 'demo-role-support')).rejects.toThrow(
+      'only the owner',
+    )
+
+    await api.previewAdminRole(null)
+    await api.addAdminMember('demo-admin-new-1', 'demo-role-support')
+    expect((await api.getAdminTeam()).map((m) => m.user_id)).toContain('demo-admin-new-1')
   })
 
   it('removes a member but not the owner, and the journal still names who left', async () => {
@@ -205,7 +230,7 @@ describe('admin access demo', () => {
     await reloaded.getMyAdminAccess()
 
     expect((await reloaded.getAdminTeam()).map((m) => m.user_id)).not.toContain('demo-admin-4')
-    expect((await reloaded.getAdminCandidates()).map((c) => c.user_id)).toContain('demo-admin-4')
+    expect((await reloaded.getAdminCandidates('')).map((c) => c.user_id)).toContain('demo-admin-4')
     // The role they left with may go now; their past actions keep both words.
     await reloaded.deleteAdminRole('demo-role-support')
     const theirs = await reloaded.getAdminAudit({ ...MONTH, ...PAGE, actor_id: 'demo-admin-4' })
@@ -228,7 +253,7 @@ describe('admin access demo', () => {
 
   it('reads a state stored before the team could change', async () => {
     await api.getAdminTeam()
-    await api.setAdminRoleAccess('demo-role-support', 'mail', 'view')
+    await api.setAdminRoleAccess('demo-role-support', 'analytics', 'view')
     const key = 'velo-demo-admin-access'
     const stored = JSON.parse(sessionStorage.getItem(key) ?? '{}') as Record<string, unknown>
     delete stored.former

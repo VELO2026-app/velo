@@ -1,9 +1,9 @@
 // =============================================================================
-// VELO Frontend -- price, format and reviews on the practice screen (FE-370)
+// VELO Frontend -- price, client and reviews on the practice screen (FE-370)
 // =============================================================================
 //
 // What ConsolePracticeDetailView needs where the build has a source of these
-// (api/adminPracticeExtras.ts): the queries with their rungs, and the badges
+// (api/adminPracticeExtras.ts): the queries with their rungs, and the B2B mark
 // and the reviews panel loaded on demand. The build literal guards both, so a
 // normal build never asks and carries neither.
 // =============================================================================
@@ -70,8 +70,8 @@ export function usePracticeExtras(practiceId: string, finished: () => boolean) {
     )
 
     return {
-      badges: defineAsyncComponent(
-        () => import('@/components/console/content/PracticeVenueBadges.vue'),
+      b2bMark: defineAsyncComponent(
+        () => import('@/components/console/content/PracticeB2bMark.vue'),
       ),
       reviewsPanel: defineAsyncComponent(
         () => import('@/components/console/content/PracticeReviewsPanel.vue'),

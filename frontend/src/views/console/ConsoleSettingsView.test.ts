@@ -120,7 +120,7 @@ describe('ConsoleSettingsView', () => {
       'Поддержка',
       'Финансист',
     ])
-    expect(select(cell('Владелец', 'Рассылки'))).toBeNull()
+    expect(select(cell('Владелец', 'Аналитика'))).toBeNull()
     expect(need(cell('Администратор', 'Мастера')).value).toBe('manage')
     expect(need(cell('Администратор', 'Финансы')).value).toBe('none')
   })
@@ -136,18 +136,20 @@ describe('ConsoleSettingsView', () => {
       return real(...args)
     })
     await mount()
-    await vi.waitFor(() => expect(select(cell('Поддержка', 'Рассылки'))).not.toBeNull())
+    await vi.waitFor(() => expect(select(cell('Поддержка', 'Аналитика'))).not.toBeNull())
 
-    choose(cell('Поддержка', 'Рассылки'), 'view')
-    await vi.waitFor(() => expect(need(cell('Поддержка', 'Рассылки')).disabled).toBe(true))
+    choose(cell('Поддержка', 'Аналитика'), 'view')
+    await vi.waitFor(() => expect(need(cell('Поддержка', 'Аналитика')).disabled).toBe(true))
     // The choice stays on screen while it is saved.
-    expect(need(cell('Поддержка', 'Рассылки')).value).toBe('view')
+    expect(need(cell('Поддержка', 'Аналитика')).value).toBe('view')
     release()
-    await vi.waitFor(() => expect(need(cell('Поддержка', 'Рассылки')).disabled).toBe(false))
-    expect(need(cell('Поддержка', 'Рассылки')).value).toBe('view')
+    await vi.waitFor(() => expect(need(cell('Поддержка', 'Аналитика')).disabled).toBe(false))
+    expect(need(cell('Поддержка', 'Аналитика')).value).toBe('view')
 
     tab('Журнал действий').click()
-    await vi.waitFor(() => expect(rows()[0]).toContain('Изменены права роли: Поддержка · Рассылки'))
+    await vi.waitFor(() =>
+      expect(rows()[0]).toContain('Изменены права роли: Поддержка · Аналитика'),
+    )
   })
 
   it('adds a role as a new column; an empty or a taken name is said at the field', async () => {
@@ -348,15 +350,15 @@ describe('ConsoleSettingsView', () => {
       throw new Error('unreachable')
     })
     await mount()
-    await vi.waitFor(() => expect(select(cell('Поддержка', 'Рассылки'))).not.toBeNull())
+    await vi.waitFor(() => expect(select(cell('Поддержка', 'Аналитика'))).not.toBeNull())
 
-    choose(cell('Поддержка', 'Рассылки'), 'manage')
+    choose(cell('Поддержка', 'Аналитика'), 'manage')
     await vi.waitFor(() => expect(need(cell('Модератор', 'Каталог')).disabled).toBe(true))
     answer.fail()
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
     await vi.waitFor(() => expect(need(cell('Модератор', 'Каталог')).disabled).toBe(false))
-    expect(need(cell('Поддержка', 'Рассылки')).value).toBe('none')
+    expect(need(cell('Поддержка', 'Аналитика')).value).toBe('none')
   })
 
   it('shows a username only where there is one', async () => {
@@ -529,6 +531,8 @@ describe('ConsoleSettingsView', () => {
       // BE-295: the currency is the passport's now; it was a dash while the
       // app had no source for it.
       Валюта: 'UAH',
+      // The passport has no Zoom here, and no word on what else holds meetings.
+      'Площадка встреч': '—',
     })
     expect(optionRows()).toHaveLength(OPTION_NAMES.length)
     expect(optionRows()[0]).toMatch(/^Платежи.*Включена$/)
@@ -536,6 +540,14 @@ describe('ConsoleSettingsView', () => {
     expect(host?.querySelector('[data-testid="settings-demo-badge"]')).toBeNull()
     const panel = host?.querySelector('[data-testid="instance-options"]')?.parentElement
     expect(panel?.querySelector('button, input, select')).toBeNull()
+  })
+
+  it('names Zoom as the meeting platform of an instance that has it on', async () => {
+    applyInstanceConfig({ options: { zoom: 'true' } })
+
+    await mount('/admin/settings?tab=instance')
+
+    await vi.waitFor(() => expect(facts()['Площадка встреч']).toBe('Zoom'))
   })
 
   it('writes a bot address that is no plain Telegram link as it is', async () => {
@@ -756,6 +768,77 @@ describe('ConsoleSettingsView', () => {
     await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Iryna Savchuk'))
     await vi.waitFor(() => expect(pickers()[0]?.textContent).not.toContain('Bohdan Melnyk'))
     expect(pickers().map((el) => el.value)).toEqual(['', ''])
+  })
+
+  const searchField = (): HTMLInputElement => {
+    const field = document.body.querySelector<HTMLInputElement>('form input[type="search"]')
+    if (!field) throw new Error('no search field')
+    return field
+  }
+  function search(value: string): void {
+    searchField().value = value
+    searchField().dispatchEvent(new Event('input'))
+  }
+  const offered = (): string[] =>
+    Array.from(pickers()[0]?.options ?? [])
+      .filter((option) => option.value !== '')
+      .map(text)
+
+  it('finds a user by name, e-mail or Telegram id and forgets a pick the search hides', async () => {
+    const add = vi.spyOn(accessApi, 'addAdminMember')
+    const asked = vi.spyOn(accessApi, 'getAdminCandidates')
+    await mount('/admin/settings?tab=team')
+    await openAdd()
+    expect(offered()).toContain('Bohdan Melnyk · bohdan.melnyk@example.com')
+    expect(offered()).toHaveLength(4)
+
+    search('  savch ')
+    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Iryna Savchuk')]))
+    expect(asked).toHaveBeenLastCalledWith('savch')
+    search('pavlo.hrytsenko@')
+    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Pavlo')]))
+    search('700000009')
+    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Solomiia')]))
+
+    pick(0, 'demo-admin-new-4')
+    pick(1, 'demo-role-support')
+    // A pick the next answer still has stays, also while that answer is on its way.
+    search('70000000')
+    await vi.waitFor(() => expect(offered()).toHaveLength(4))
+    expect(pickers()[0]?.value).toBe('demo-admin-new-4')
+
+    search('nobody at all')
+    await vi.waitFor(() => expect(text(document.body)).toContain('Никого не нашли.'))
+    submitForm()
+    await settled()
+    expect(add).not.toHaveBeenCalled()
+    expect(pickers()[0]?.value).toBe('')
+
+    // Enter in the search field is not a submit.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+    searchField().dispatchEvent(enter)
+    expect(enter.defaultPrevented).toBe(true)
+
+    // The next opening starts with an empty search.
+    button('Отмена')?.click()
+    await vi.waitFor(() => expect(button('Сбросить')).toBeDefined())
+    button('Сбросить')?.click()
+    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
+    await openAdd()
+    expect(searchField().value).toBe('')
+    expect(offered()).toHaveLength(4)
+  })
+
+  it('offers adding to the owner alone, whatever else may manage the settings', async () => {
+    const role = await accessApi.createAdminRole('Кадровик')
+    await accessApi.setAdminRoleAccess(role.id, 'settings', 'manage')
+    await accessApi.previewAdminRole(role.id)
+
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(select('Роль участника Marko Dubenko')).not.toBeNull())
+
+    expect(button('Убрать', host ?? undefined)).toBeDefined()
+    expect(button('Добавить участника')).toBeUndefined()
   })
 
   it('asks before a filled member form goes, and keeps it over a refusal', async () => {

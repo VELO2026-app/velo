@@ -1,8 +1,8 @@
 <!--
   VELO Frontend -- PracticeFilterBar (FE-271)
 
-  Search and filters of the practices (direction, master, practice type, date
-  range), kept in the URL. In the calendar the week is the range, so the dates
+  Search and filters of the practices (direction, master, date range), kept in
+  the URL. In the calendar the week is the range, so the dates
   are not offered there. Demo builds only (api/adminListSearch.ts).
 -->
 
@@ -20,7 +20,6 @@
         q: undefined,
         dir: undefined,
         master: undefined,
-        format: undefined,
         from: undefined,
         to: undefined,
       })
@@ -34,7 +33,6 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
-import { PRACTICE_FORMATS } from '@/api/adminListSearch'
 import ConsoleFilterBar from '@/components/console/demo/ConsoleFilterBar.vue'
 import { directionChoices } from '@/components/console/demo/directionChoices'
 import { anyFilterSet, practiceFiltersOf } from '@/components/console/demo/listFilters'
@@ -61,18 +59,6 @@ const selects = computed(() => [
     options: [
       { value: '', label: t('console.search.anyMaster') },
       ...(masters.data.value ?? []).map((m) => ({ value: m.id, label: m.name })),
-    ],
-  },
-  {
-    key: 'format',
-    label: t('console.search.format'),
-    value: filters.value.format,
-    options: [
-      { value: '', label: t('console.search.anyFormat') },
-      ...PRACTICE_FORMATS.map((value) => ({
-        value,
-        label: t(`console.search.formats.${value}`),
-      })),
     ],
   },
 ])

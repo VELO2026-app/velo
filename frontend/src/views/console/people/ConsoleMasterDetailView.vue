@@ -14,7 +14,7 @@
 
   DATA IS REAL: GET /admin/masters/{id}, always fetched (no instant paint
   from the list). Not on the backend yet, so not here: rating, writing to the
-  master, the "publishes without moderation" right and documents.
+  master and documents.
 
   A demo build has, on invented data and marked so: the rate per session
   (FE-356), the figures on top of the overview and the tabs practices, finance,

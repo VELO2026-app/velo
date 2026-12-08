@@ -1,17 +1,17 @@
 <!--
   VELO Frontend -- TeamPanel (FE-270, FE-368)
 
-  The "team" tab of the settings: who is in the admin and in which role. A role
-  that may manage the settings adds a person, gives a member another role (at
-  once) and removes one after a confirmation; each lands in the journal. The
-  owner keeps the owner's role, nobody is given it here and the owner cannot be
-  removed, so the instance cannot lose its owner. Removing takes the admin
-  access only: the account stays.
+  The "team" tab of the settings: who is in the admin and in which role. Only
+  the owner adds a person (PM-34). A role that may manage the settings gives a
+  member another role (at once) and removes one after a confirmation; each
+  lands in the journal. The owner keeps the owner's role, nobody is given it
+  here and the owner cannot be removed, so the instance cannot lose its owner.
+  Removing takes the admin access only: the account stays.
 -->
 
 <template>
   <div class="team">
-    <div v-if="canManage" class="team__bar">
+    <div v-if="canManage && isOwner" class="team__bar">
       <VButton size="sm" variant="primary" @click="adding = true">
         {{ t('console.settings.team.add') }}
       </VButton>
@@ -89,6 +89,7 @@ import PersonCell from '@/components/console/people/PersonCell.vue'
 import MemberAddModal from '@/components/console/settings/MemberAddModal.vue'
 import { removeAdminMember, setAdminMemberRole, type AdminTeamMember } from '@/api/adminAccess'
 import {
+  adminMyAccessQuery,
   adminRolesQuery,
   adminTeamQuery,
   onFailedRequest,
@@ -104,6 +105,9 @@ const props = defineProps<{
 }>()
 
 const toast = useToast()
+
+const mine = useQuery(adminMyAccessQuery)
+const isOwner = computed(() => mine.data.value?.role.is_owner === true)
 
 const team = useQuery(adminTeamQuery)
 const roles = useQuery(adminRolesQuery)

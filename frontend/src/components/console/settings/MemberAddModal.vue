@@ -1,10 +1,11 @@
 <!--
   VELO Frontend -- MemberAddModal (FE-368)
 
-  The form that adds a person to the admin team: who, picked from the people
-  the data layer offers, and in which role (any but the owner's). A field left
-  empty is said next to it; a refusal of the server is one toast and the form
-  stays as it was. Leaving a filled form asks first.
+  The form that adds a person to the admin team: who -- any user of the
+  instance, narrowed by a search over name, e-mail and Telegram -- and in which
+  role (any but the owner's). A field left empty is said next to it; a refusal
+  of the server is one toast and the form stays as it was. Leaving a filled
+  form asks first.
 -->
 
 <template>
@@ -16,6 +17,13 @@
   >
     <form class="member-add" novalidate @submit.prevent="onSubmit">
       <h2 class="member-add__title">{{ t('console.settings.addMember.title') }}</h2>
+      <!-- Enter in the search must not submit the form. -->
+      <VInput
+        v-model="draft"
+        type="search"
+        :label="t('console.settings.addMember.search')"
+        @keydown.enter.prevent
+      />
       <VSelect
         v-model="person"
         :label="t('console.settings.addMember.person')"
@@ -32,9 +40,7 @@
         :error="errors.role"
         required
       />
-      <p class="member-add__note">
-        {{ nobody ? t('console.settings.addMember.nobody') : t('console.settings.addMember.note') }}
-      </p>
+      <p class="member-add__note">{{ note }}</p>
       <div class="member-add__actions">
         <VButton type="button" variant="ghost" @click="guard.leave">
           {{ t('console.settings.createRole.cancel') }}
@@ -57,7 +63,7 @@
 import { t } from '@/locales'
 import { computed, reactive, ref, watch } from 'vue'
 import { useQuery } from '@pinia/colada'
-import { VButton, VModal, VSelect } from '@/components/ui'
+import { VButton, VInput, VModal, VSelect } from '@/components/ui'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import { addAdminMember } from '@/api/adminAccess'
 import {
@@ -66,6 +72,7 @@ import {
   useAdminMutation,
 } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
+import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
 
@@ -81,15 +88,33 @@ const emit = defineEmits<{
 
 const toast = useToast()
 
-const candidates = useQuery(() => adminTeamCandidatesQuery(props.open))
+/** The search as typed, and as it is asked once the typing pauses. */
+const draft = ref('')
+const search = ref('')
+useDebouncedSearch(draft, (value) => {
+  search.value = value.trim()
+})
+
+const candidates = useQuery(() =>
+  adminTeamCandidatesQuery({ q: search.value, enabled: props.open }),
+)
 onFailedRequest(candidates, (e) => {
   toast.error(extractApiError(e, t('console.settings.addMember.loadFailed')))
 })
+// A name alone does not tell namesakes apart.
 const people = computed(() =>
-  (candidates.data.value ?? []).map((c) => ({ value: c.user_id, label: c.name })),
+  (candidates.data.value ?? []).map((c) => {
+    const account = c.username ? `@${c.username}` : (c.email ?? c.telegram_id)
+    return { value: c.user_id, label: [c.name, account].filter(Boolean).join(' · ') }
+  }),
 )
-/** The answer came and there is nobody left to add. */
-const nobody = computed(() => candidates.data.value?.length === 0)
+/** What the form does, or that the answer has nobody to offer. */
+const note = computed(() => {
+  if (candidates.data.value?.length !== 0) return t('console.settings.addMember.note')
+  return search.value === ''
+    ? t('console.settings.addMember.nobody')
+    : t('console.settings.addMember.notFound')
+})
 
 const person = ref('')
 const role = ref('')
@@ -100,12 +125,18 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return
+    draft.value = ''
+    search.value = ''
     person.value = ''
     role.value = ''
     errors.person = ''
     errors.role = ''
   },
 )
+// A person the search no longer shows is not one to add.
+watch(people, (shown) => {
+  if (person.value && !shown.some((option) => option.value === person.value)) person.value = ''
+})
 watch(person, () => (errors.person = ''))
 watch(role, () => (errors.role = ''))
 

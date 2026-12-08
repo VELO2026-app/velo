@@ -21,7 +21,6 @@ const placeholder: Loader = () => import('@/views/console/ConsolePlaceholderView
 const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-dashboard': () => import('@/views/console/ConsoleDashboardView.vue'),
   'console-analytics': () => import('@/views/console/ConsoleAnalyticsView.vue'),
-  'console-mail': () => import('@/views/console/ConsoleMailView.vue'),
   'console-masters': () => import('@/views/console/people/ConsoleMastersView.vue'),
   'console-masters-detail': () => import('@/views/console/people/ConsoleMasterDetailView.vue'),
   'console-users': () => import('@/views/console/people/ConsoleUsersView.vue'),

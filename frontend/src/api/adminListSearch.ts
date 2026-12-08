@@ -7,7 +7,7 @@
 // scope only. The frontend's proposal, not part of generated.ts:
 //   masters:   ?q= &direction= &school_id=     rows carry `school_name`
 //   users:     ?q= &registered_from=
-//   practices: ?q= &direction= &master_id= &practice_type= &date_from= &date_to=
+//   practices: ?q= &direction= &master_id= &date_from= &date_to=
 //              rows carry `practice_type` and the facts of api/adminPracticeExtras.ts
 // BE-254 also asks `q` to match a phone and a @username: master rows would need
 // `phone` and `username`, user rows `username`. The lists carry neither today,
@@ -62,7 +62,6 @@ export interface PracticeFilters {
   direction: string
   /** A master id. */
   master: string
-  format: PracticeFormat | ''
   /** First day, `YYYY-MM-DD`, included. */
   from: string
   /** Last day, `YYYY-MM-DD`, included. */

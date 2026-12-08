@@ -9,6 +9,10 @@
   and nothing is asked of the server. The design's time zone has no source in
   the app, so it is a dash; its "save" button and switches are left out -- the
   passport sets these at rollout, not the admin.
+
+  The meeting platform is one for the whole instance (PM-34). The passport only
+  says whether Zoom is on, so without it the platform is a dash: the app is not
+  told what holds the meetings then.
 -->
 
 <template>
@@ -70,6 +74,7 @@ const facts = [
   { key: 'supportEmail', value: SKIN_SUPPORT_EMAIL ?? DASH },
   { key: 'timezone', value: DASH },
   { key: 'currency', value: INSTANCE.currency.toUpperCase() },
+  { key: 'venue', value: isOptionEnabled('zoom') ? 'Zoom' : DASH },
 ]
 const options = OPTION_NAMES.map((name) => ({ name, on: isOptionEnabled(name) }))
 </script>

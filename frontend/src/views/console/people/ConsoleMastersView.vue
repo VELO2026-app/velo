@@ -8,9 +8,10 @@
 
   DATA IS REAL: GET /admin/masters/list?status= one page at a time; the
   counts are one-row requests of the same endpoint. Not on the backend yet,
-  so not here: export and rating. Search and the direction and school filters
-  have no API either: only a demo build offers them (api/adminListSearch.ts,
-  FE-271) and names each master's school under the methods.
+  so not here: rating. Search and the direction and school filters have no API
+  either: only a demo build offers them (api/adminListSearch.ts, FE-271) and
+  names each master's school under the methods. No export: only the finance
+  reports have one (PM-34).
 
   A demo build also has (api/adminMasterExtras.ts, FE-369), on invented data
   and marked so: the columns for the month's sessions and the per-session

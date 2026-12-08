@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- invented price, format and reviews of a practice (FE-370)
+// VELO Frontend -- invented price, client and reviews of a practice (FE-370)
 // =============================================================================
 //
 // DEMO ONLY. Reached from api/adminPracticeExtras.ts and from the list search
@@ -28,11 +28,10 @@ const COMPANY_PRICE = 50_000
 const seed = (fact: string, practiceId: string): number =>
   seedOf(`${DEMO_PRACTICE}${fact}:${practiceId}`)
 
-/** The invented price, format and client of a practice. */
+/** The invented price and client of a practice. */
 export function demoPracticeExtras(practiceId: string): PracticeExtras {
   const company = seed('segment', practiceId) % 5 === 0
   return {
-    venue: seed('venue', practiceId) % 3 === 0 ? 'offline' : 'online',
     segment: company ? 'b2b' : 'b2c',
     price_cents: company
       ? COMPANY_PRICE

@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // What the practices screen needs where the build has a source of searched lists
-// (api/adminListSearch.ts): the filter bar, the format badges and the calendar
+// (api/adminListSearch.ts): the filter bar, the B2B mark and the calendar
 // (FE-370), loaded on demand, and the query of one page under the filters of the
 // URL. It answers null in a normal build; the
 // build literal guards it, so such a build carries neither the bar nor the demo
@@ -33,8 +33,8 @@ export function usePracticeSearch() {
     }
     return {
       bar: defineAsyncComponent(() => import('@/components/console/demo/PracticeFilterBar.vue')),
-      badges: defineAsyncComponent(
-        () => import('@/components/console/content/PracticeVenueBadges.vue'),
+      b2bMark: defineAsyncComponent(
+        () => import('@/components/console/content/PracticeB2bMark.vue'),
       ),
       calendar: defineAsyncComponent(
         () => import('@/components/console/content/PracticesCalendar.vue'),
