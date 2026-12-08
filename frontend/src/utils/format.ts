@@ -56,6 +56,10 @@ const VELO_SHORT_MONTHS: readonly string[] = datesSeed.dates?.shortMonths ?? []
  *
  * S-24: Always uses 2 decimal places for consistency in payment context.
  *
+ * The hryvnia is written with its sign in every language (FE-359): the default
+ * 'symbol' display writes the code in en ("UAH 15.00"). Any other currency
+ * keeps 'symbol', so an instance on it reads as before.
+ *
  * Examples:
  * The app passes INSTANCE.currency (BE-295); the examples are an eur instance.
  *   `formatMoney(1500, 'eur')              -> "15,00 €"`  (in ru locale)
@@ -72,6 +76,7 @@ export function formatMoney(
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency,
+    currencyDisplay: currency.toLowerCase() === 'uah' ? 'narrowSymbol' : 'symbol',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(cents / 100)
