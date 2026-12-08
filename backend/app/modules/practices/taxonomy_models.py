@@ -4,13 +4,11 @@
 #
 # DB-backed catalog of направления (directions) and виды (styles). Governs
 # MASTER METHODS (data.profile.methods) since R5, AND practice-creation
-# taxonomy (Practice.data.taxonomy) since T2 (2026-07-15) -- as a UNION with
-# the static settings.practice_allowed_directions /
-# practice_allowed_styles_by_direction (core/config.py:154-171), never a
-# replace: a value is accepted if it's in EITHER source, so the catalog can
-# only ever widen what's accepted, never narrow it below today's config-only
-# behavior. See practices/service.py: _validate_taxonomy() /
-# _validate_style_choice().
+# taxonomy (Practice.data.taxonomy) since T2 (2026-07-15) -- and, since
+# BE-303, ALONE: the static lists of core/config.py that stood beside it as a
+# union are gone, so the catalog is the one list of directions and styles. A
+# row deactivated here is no longer accepted for a new or edited practice.
+# See practices/service.py: _validate_taxonomy() / _validate_style_choice().
 #
 # PROMPT №394 originally scoped this table to master-methods-only "to keep the
 # blast radius small" -- that was an explicit DEFERRAL, not a permanent

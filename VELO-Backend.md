@@ -795,8 +795,10 @@ Practice получил JSONB-колонку `data` (миграция `b2c3d4e5f
 - **Response:** `practice_to_response()` читает из `data.taxonomy` и поднимает в
   top-level optional поля `direction|style|difficulty` (None, если песочница пуста).
   Поля опциональны, т.к. практики, созданные до итерации, имеют пустой `data`.
-- **Допустимые значения** (`practice_allowed_directions/difficulties`) и
-  `practice_style_max_length` — в `config.py` (NO-LITERALS), валидируются `@field_validator`.
+- **Допустимые значения.** Направление и стиль -- только активный справочник `practice_directions` /
+  `practice_styles` (админ, `admin/taxonomy`; BE-303: списков в `config.py` больше нет), проверка -- в
+  сервисе (`_validate_taxonomy`). Сложность (`practice_allowed_difficulties`) и `practice_style_max_length` --
+  в `config.py` (NO-LITERALS).
 
 Тесты: `tests/test_practices.py` (раздел Calendar) — хранение таксономии (create/update-merge),
 фильтры фида (каждый + комбинированный AND), флаги is_booked/is_paid.

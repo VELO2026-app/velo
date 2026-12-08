@@ -2,9 +2,11 @@
 # Test: Practice taxonomy -- config+catalog UNION validation (T2, 2026-07-15)
 # =============================================================================
 #
-# T2 unifies the two direction/style SSOTs: POST/PATCH /api/v1/practices now
-# accept a value that is in settings.practice_allowed_* (config) OR the active
-# DB catalog (practice_directions / practice_styles) -- union, never replace.
+# T2 unified the two direction/style SSOTs as a UNION (config OR the active
+# DB catalog); BE-303 took the config half out: POST/PATCH /api/v1/practices
+# accept a value of the active catalog (practice_directions /
+# practice_styles) alone. The seeded catalog holds what the config lists
+# held, so the "config" pairs below still pass -- as catalog rows.
 # See practices/service.py: _validate_taxonomy() / _validate_style_choice().
 #
 # Covers:
@@ -12,11 +14,10 @@
 #   - a catalog-only style under its direction is accepted (create + update,
 #     including the PATCH branch where direction changes in the same request)
 #   - a value in neither source is still REJECTED -- the guard still guards
-#   - the config-only path is unchanged (pure-config pair still 201/200)
-#   - the fallback: a catalog read failure degrades to "not found" -- it can
-#     NEVER reject an already-config-valid value (checked first, unconditio-
-#     nally, with zero DB access), and it never lets an unrelated exception
-#     escape past the union check
+#   - a seeded pair (once the config list's) still creates (201/200)
+#   - BE-303: a catalog read failure is an ERROR that escapes -- the catalog
+#     is the only check now, and a silent "not found" on a database error
+#     would refuse a valid practice as a 400
 #   - GET /api/v1/practices feed filter (T2 follow-up, 2026-07-15): direction/
 #     style are NOT membership-validated there at all (practices/router.py) --
 #     a filter is a query, not a security boundary, so a catalog-only value
@@ -40,7 +41,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BadRequestError
 from app.modules.practices.service import (
     _catalog_styles_for_direction,
     _direction_in_catalog,
@@ -49,7 +49,12 @@ from app.modules.practices.service import (
 )
 from app.modules.practices.taxonomy_models import TaxonomyDirection, TaxonomyStyle
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user, switch_self_to_master
+from tests.helpers import (
+    auth_headers,
+    full_cleanup_range,
+    login_user,
+    switch_self_to_master,
+)
 
 PRACTICES_URL = "/api/v1/practices"
 APPLY_URL = "/api/v1/masters/apply"
@@ -212,10 +217,11 @@ async def _create_and_publish(
 # Config-only path unchanged (sanity baseline)
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
-async def test_create_config_only_pair_unchanged(
+async def test_create_seeded_pair_creates(
     client: AsyncClient, db_session: AsyncSession,
 ) -> None:
-    """A pure-config direction+style pair still creates fine post-refactor."""
+    """A seeded catalog pair (BE-303: once also in the config list, which is
+    gone) creates fine."""
     auth = await _make_verified_master(client, db_session)
     resp = await client.post(
         PRACTICES_URL,
@@ -411,41 +417,42 @@ async def test_update_direction_in_neither_rejected(
 # whose .execute() raises, standing in for an unreadable/broken catalog).
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
-async def test_config_valid_pair_survives_broken_catalog_session() -> None:
-    """A config-valid direction+style never touches the DB at all, so a
-    broken catalog session can't affect it -- config is checked first,
-    unconditionally, for direction AND (independently) for style."""
+async def test_a_broken_catalog_session_is_an_error_for_any_pair() -> None:
+    """BE-303: the catalog is the only check. A pair the config list once
+    held used to pass without touching the DB (config first); now every
+    pair asks the catalog, and an unreadable catalog is the exception it
+    is -- not a pass, not a 400."""
     broken_session = AsyncMock()
     broken_session.execute.side_effect = RuntimeError("catalog unreachable")
 
-    # Must not raise -- and broken_session.execute must never be called.
-    await _validate_taxonomy("meditation", "silence", broken_session)
-    broken_session.execute.assert_not_called()
+    with pytest.raises(RuntimeError, match="catalog unreachable"):
+        await _validate_taxonomy("meditation", "silence", broken_session)
+    broken_session.execute.assert_called()
 
 
 @pytest.mark.asyncio
-async def test_catalog_only_direction_degrades_to_rejected_on_read_failure() -> None:
-    """A config-miss direction that would need the catalog degrades to
-    BadRequestError (not the underlying exception) when the catalog is
-    unreadable -- the same outcome as an empty/missing catalog row."""
+async def test_a_catalog_read_failure_escapes_for_a_direction() -> None:
+    """It degraded to False and a BadRequestError (400) while the config
+    list stood in front of it; BE-303 made it the only path, and a silent
+    "no" on a database error would refuse a valid practice."""
     broken_session = AsyncMock()
     broken_session.execute.side_effect = RuntimeError("catalog unreachable")
 
-    assert await _direction_in_catalog("zz_test_whatever", broken_session) is False
-    with pytest.raises(BadRequestError):
+    with pytest.raises(RuntimeError, match="catalog unreachable"):
+        await _direction_in_catalog("zz_test_whatever", broken_session)
+    with pytest.raises(RuntimeError, match="catalog unreachable"):
         await _validate_taxonomy("zz_test_whatever", None, broken_session)
 
 
 @pytest.mark.asyncio
-async def test_catalog_only_style_degrades_to_rejected_on_read_failure() -> None:
-    """Same degrade-safety for the style axis: a config-miss style whose
-    catalog lookup errors is rejected, not propagated."""
+async def test_a_catalog_read_failure_escapes_for_a_style() -> None:
+    """Same for the style axis (it returned an empty set, then a 400)."""
     broken_session = AsyncMock()
     broken_session.execute.side_effect = RuntimeError("catalog unreachable")
 
-    styles = await _catalog_styles_for_direction("yoga", broken_session)
-    assert styles == set()
-    with pytest.raises(BadRequestError):
+    with pytest.raises(RuntimeError, match="catalog unreachable"):
+        await _catalog_styles_for_direction("yoga", broken_session)
+    with pytest.raises(RuntimeError, match="catalog unreachable"):
         await _validate_style_choice("yoga", "zz_test_whatever", broken_session)
 
 
@@ -548,10 +555,11 @@ async def test_feed_filter_style_in_neither_source_is_empty_not_422(
 
 
 @pytest.mark.asyncio
-async def test_feed_filter_config_only_path_unchanged(
+async def test_feed_filter_seeded_pair_unchanged(
     client: AsyncClient, db_session: AsyncSession,
 ) -> None:
-    """Sanity: a pure-config direction+style filter still works exactly as
+    """Sanity: a seeded direction+style filter (BE-303: once the config
+    list's) still works exactly as
     before -- dropping the membership check doesn't touch the happy path
     (already broadly covered by test_practices.py's filter suite, unmodified;
     this is the T2-scoped confirmation)."""

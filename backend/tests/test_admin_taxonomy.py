@@ -111,7 +111,8 @@ async def test_taxonomy_list_returns_seed(
     data = resp.json()
 
     directions = {d["value"]: d for d in data["directions"]}
-    # All 10 seeded directions present (core/config.py practice_allowed_directions).
+    # All 10 seeded directions present (the migration's seed; BE-303: the
+    # catalog is the one list, core/config.py keeps no copy).
     assert len(directions) >= 10
     for value in (
         "meditation", "yoga", "breathwork", "somatic", "tantra",

@@ -29,19 +29,15 @@
 #   - UpdatePracticeRequest: all three optional (partial PATCH); validated if sent.
 #   - PracticeResponse: surfaced as top-level fields; the service extracts them
 #     from data.taxonomy in practice_to_response().
-#   Allowed values + the style length cap live in config.py. direction / style
-#   are validated (in the service, see VALIDATION above) against the UNION of
-#   config and the active DB catalog (T2, 2026-07-15); difficulty has no
-#   catalog table and stays config-only:
-#     settings.practice_allowed_directions           (direction, config half)
+#   direction / style are validated (in the service, see VALIDATION above)
+#   against the active DB catalog alone (BE-303: practice_directions /
+#   practice_styles); difficulty has no catalog table and stays config-only:
 #     settings.practice_allowed_difficulties         (difficulty, config-only)
-#     settings.practice_allowed_styles_by_direction  (style, config half; taxonomy v2, 2026-05-28)
 #     settings.practice_style_max_length
 #
 # NO-LITERALS policy:
 #   All magic strings and magic numbers are sourced from settings:
 #     settings.practice_allowed_types        -- practice_type values
-#     settings.practice_allowed_directions    -- direction values
 #     settings.practice_allowed_difficulties  -- difficulty values
 #     settings.practice_style_max_length      -- style Field limit
 #     settings.practice_title_max_length      -- title Field limit

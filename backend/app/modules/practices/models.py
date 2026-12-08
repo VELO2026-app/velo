@@ -11,7 +11,8 @@
 #
 #   data.taxonomy -- catalog facets used by the Calendar filter:
 #     {
-#       "direction":  "meditation" | "yoga" | "breathwork",  # PracticeDirection
+#       "direction":  "meditation" | "yoga" | ...,  # practice_directions
+#                     .value (BE-303)
 #       "style":      str | null,                            # free-form, e.g. "Кундалини йога"
 #       "difficulty": "beginner" | "medium" | "high"         # PracticeDifficulty
 #     }
@@ -65,29 +66,6 @@ class PracticeStatus(enum.StrEnum):
     COMPLETED = "completed"
     CANCELLED = "cancelled"
     DELETED = "deleted"  # Phase 4.2: soft delete for drafts
-
-
-class PracticeDirection(enum.StrEnum):
-    """Content direction of a practice -- the Calendar "Направление" facet.
-
-    Stored inside data.taxonomy.direction (JSONB schema-on-read sandbox)
-    — NOT a column. Extending this enum does not change the DB schema.
-    Distinct from PracticeType, which is the session *format*.
-
-    Keep in sync with settings.practice_allowed_directions and the
-    frontend PracticeDirection literal union (api/types.ts).
-    """
-
-    MEDITATION = "meditation"
-    YOGA = "yoga"
-    BREATHWORK = "breathwork"
-    SOMATIC = "somatic"
-    TANTRA = "tantra"
-    CIRCLES = "circles"
-    SOUND_HEALING = "sound_healing"
-    ART = "art"
-    NARRATIVE = "narrative"
-    MOVEMENT = "movement"
 
 
 class PracticeDifficulty(enum.StrEnum):
