@@ -174,6 +174,12 @@ COPY .github/workflows/ci.yml .github/workflows/backend-tests.yml /.github/workf
 # the contracts the frontend reads (tests/test_primer_env.py). Code of the
 # frontend, no value.
 COPY frontend/nginx.conf frontend/Dockerfile /frontend/
+# BE-295: the instance's currency reaches the frontend's /config.json
+# (tests/test_primer_env.py), and the e2e stand's seed set is one of the
+# core's sets that name no currency (tests/test_be295_instance_currency.py).
+# Code and data of the frontend, no value.
+COPY frontend/nginx/config.json.template /frontend/nginx/
+COPY frontend/e2e/stack/seed/e2e.json /frontend/e2e/stack/seed/
 COPY frontend/scripts/lib/texts-package.mjs frontend/scripts/lib/skin-package.mjs /frontend/scripts/lib/
 # BE-194 part 11: where the frontend's build reads the skin -- vite's
 # publicDir and the skin directory under it (tests/test_primer_env.py).

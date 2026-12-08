@@ -130,6 +130,8 @@ jobs:
               primer.yaml | primer.lock | \
               .github/workflows/backend-tests.yml | \
               frontend/nginx.conf | frontend/Dockerfile | \
+              frontend/nginx/config.json.template | \
+              frontend/e2e/stack/seed/e2e.json | \
               frontend/scripts/lib/texts-package.mjs | \
               frontend/scripts/lib/skin-package.mjs | \
               frontend/vite.config.ts | frontend/src/platform/skin.ts | \
@@ -191,6 +193,8 @@ jobs:
                        "/docker-compose.storage.yml", "/comms-profile/types.yaml",
                        "/contracts/comms-texts.yaml",
                        "/frontend/nginx.conf", "/frontend/Dockerfile",
+                       "/frontend/nginx/config.json.template",
+                       "/frontend/e2e/stack/seed/e2e.json",
                        "/frontend/scripts/lib/texts-package.mjs",
                        "/frontend/scripts/lib/skin-package.mjs",
                        "/frontend/vite.config.ts", "/frontend/src/platform/skin.ts",
