@@ -167,7 +167,8 @@ onBeforeUnmount(() => {
   resize: none;
 }
 
-/* The placeholder is the Heading role of the design (Manrope Bold, SemiBold here); what is typed stays regular. */
+/* The placeholder is the Heading role of the design, so it takes the skin's heading weight; what is typed
+   stays regular. */
 .voice-comment :deep(.v-textarea__field)::placeholder {
   font-weight: var(--velo-fw-heading);
 }
