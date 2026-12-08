@@ -888,6 +888,7 @@ describe('PromosPanel', () => {
       await openForm()
       fill('Код', 'DRAFT')
       fill('Скидка', '75')
+      fill('Действует с', '2027-03-01')
       button('Отмена', dialog()).click()
       await flush()
       button('Сбросить', dialog()).click()
@@ -897,6 +898,7 @@ describe('PromosPanel', () => {
 
       expect((field('Код') as HTMLInputElement).value).toBe('')
       expect((field('Скидка') as HTMLSelectElement).value).toBe('25')
+      expect((field('Действует с') as HTMLInputElement).value).toBe('')
     })
 
     it.each([
@@ -932,15 +934,9 @@ describe('PromosPanel', () => {
     })
   })
 
-  describe('the first day, a demo build (FE-371)', () => {
-    beforeEach(() => {
-      vi.stubGlobal('__FINANCE_DEMO__', true)
-      mockRoleLevels()
-    })
-
+  describe('the first day (FE-371, FE-373)', () => {
     async function openForm(): Promise<void> {
       await mount()
-      await roleLevelsReceived()
       button('Создать промокод').click()
       await flush()
       fill('Код', 'WELCOME')
@@ -1001,7 +997,6 @@ describe('PromosPanel', () => {
 
     it('counts a first day alone as unsaved work', async () => {
       await mount()
-      await roleLevelsReceived()
       button('Создать промокод').click()
       await flush()
       fill('Действует с', '2027-03-01')
@@ -1014,19 +1009,10 @@ describe('PromosPanel', () => {
     it('says when a code with a start ahead begins, and lets it be deactivated', async () => {
       server = [promo('p_s', { code: 'SOON', valid_from: '2026-12-01T00:00:00Z' })]
       await mount()
-      await roleLevelsReceived()
 
       expect(at(tableRows(), 0)).toContain('С 01.12.2026')
       expect(() => button('Деактивировать промокод SOON')).not.toThrow()
     })
-  })
-
-  it('asks for no first day in a normal build (FE-371)', async () => {
-    await mount()
-    button('Создать промокод').click()
-    await flush()
-
-    expect(() => field('Действует с')).toThrow()
   })
 
   // FE-371: a role that only views Finance changes nothing here.
