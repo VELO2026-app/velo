@@ -38,7 +38,7 @@ backend/app/
     ├── masters/    # Master profiles, verification
     ├── practices/  # CRUD, pricing
     ├── bookings/   # Reservations, waitlist
-    ├── payments/   # Double-entry ledgers, Stripe
+    ├── payments/   # Double-entry ledgers, purchases
     └── ...
 ```
 

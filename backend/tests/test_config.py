@@ -123,15 +123,6 @@ def test_a_domain_that_is_not_a_host_is_refused(
         build_settings(monkeypatch, **{name: value})
 
 
-@pytest.mark.parametrize(
-    ("role", "stub"), [("test", True), ("preview", True), ("prod", False)]
-)
-def test_the_stripe_stub_follows_the_role(
-    monkeypatch: pytest.MonkeyPatch, role: str, stub: bool
-) -> None:
-    assert build_settings(monkeypatch, server_role=role).is_stripe_stub is stub
-
-
 @pytest.mark.parametrize("role", ["test", "preview", "prod"])
 def test_no_role_runs_the_zoom_stub(
     monkeypatch: pytest.MonkeyPatch, role: str
@@ -177,11 +168,19 @@ def test_debug_logging_is_refused_on_every_role(
         "openrouter_api_key",
         "openrouter_transcribe_model",
         "openrouter_http_timeout_seconds",
+        # BE-296: Stripe and the top-up stub left velo whole; top-up limits
+        # come from velpay per payment channel.
+        "stripe_secret_key",
+        "stripe_webhook_secret",
+        "stripe_success_url",
+        "stripe_cancel_url",
+        "min_topup_cents",
+        "max_topup_cents",
     ],
 )
 def test_a_removed_key_is_no_field(removed: str) -> None:
-    """Removed whole (BE-192, BE-184), not left as a fallback. Pair: the
-    field list is the real one -- it has the fields BE-192 added."""
+    """Removed whole (BE-192, BE-184, BE-296), not left as a fallback.
+    Pair: the field list is the real one -- it has the fields BE-192 added."""
     assert removed not in Settings.model_fields
     assert {"server_role", "domain_frontend", "domain_api"} <= set(
         Settings.model_fields

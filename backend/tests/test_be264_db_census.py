@@ -4,7 +4,7 @@
 #
 # scripts/db_census.sql and its verb (scripts/db_census.py): numbers only,
 # one text column `<name>|<number>`, read only. The two-schema run (be108
-# and the head, the same lines on the same data across the 12 migrations) is
+# and the head, the same lines on the same data across the 13 migrations) is
 # BE-264's report: the suite cannot migrate its database down. Held here:
 # the form of every line, the closed set of names, the one column, that the
 # run cannot write, and that a table missing under both its names fails
@@ -31,7 +31,6 @@ COUNTED = [
     "practice_styles",
     "bookings",
     "waitlist",
-    "payments",
     "purchases",
     "promos",
     "withdrawals",
@@ -64,7 +63,6 @@ SUMS = [
     "user_ledger.amount_cents",
     "master_ledger.amount_cents",
     "company_ledger.amount_cents",
-    "payments.amount_cents",
     "withdrawals.amount_cents",
     "withdrawals.fee_cents",
 ]
@@ -81,6 +79,10 @@ NEW_ONLY = {
     "support_thread_purges",
     "mini_app_signature_seen",
 }
+
+# Tables the head does not have: never counted either. `payments` was
+# dropped by be296a1b2c3d (BE-296); the old prod still has it.
+OLD_ONLY = {"payments"}
 
 LINE = re.compile(r"^(rows\.[a-z_]+|sum\.[a-z_]+\.[a-z_]+)\|-?[0-9]+$")
 
@@ -102,9 +104,10 @@ async def test_the_statement_returns_one_column(db_session: AsyncSession) -> Non
     await db_session.rollback()
 
 
-def test_no_table_only_the_new_schema_has_is_counted() -> None:
+def test_no_table_only_one_schema_has_is_counted() -> None:
     counted = {name.split(".")[1] for name in NAMES}
     assert not counted & NEW_ONLY
+    assert not counted & OLD_ONLY
     assert "outbox_events" not in counted and "alembic_version" not in counted
 
 

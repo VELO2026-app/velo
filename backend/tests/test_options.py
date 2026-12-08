@@ -43,7 +43,6 @@ from app.modules.mcp.router import router as mcp_router
 from app.modules.payments.purchase_router import purchases_user_router
 from app.modules.payments.purchase_router import router as purchase_router
 from app.modules.payments.router import router as payments_router
-from app.modules.payments.webhook_router import webhook_router
 from app.modules.practices.models import Practice
 from app.modules.practices.service import PAYMENTS_UNAVAILABLE
 from app.modules.promos.router import router as promos_router
@@ -154,7 +153,6 @@ def _routes(*routers) -> set[tuple[str, str]]:
 CLOSED: dict[str, set[tuple[str, str]]] = {
     "payments": _routes(
         payments_router,
-        webhook_router,
         purchase_router,
         purchases_user_router,
         withdrawals_router,

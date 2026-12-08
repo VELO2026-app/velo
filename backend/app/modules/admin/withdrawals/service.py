@@ -2,13 +2,14 @@
 # VELO Backend -- Admin Withdrawals Service (Phase 6.6, Batch 3)
 # =============================================================================
 #
-# APPROVE FLOW (Variant B -- balanced double-entry):
+# APPROVE FLOW (Variant B):
 #   1. Lock Withdrawal FOR UPDATE, validate status == pending.
 #   2. master_ledger: -amount_cents (frozen=True)  -> remove from frozen
 #   3. company_ledger: +fee_cents (withdrawal_fee) -> platform keeps fee
-#   4. Payment(OUT, confirmed, amount=amount-fee)  -> balancing record
-#   5. Set status=approved, admin_id, approved_at.
-#   SUM check: master(-5000) + company(+200) + payment_out(+4800) = 0
+#   4. Set status=approved, admin_id, approved_at.
+#   The payout itself (amount - fee) leaves the platform outside the
+#   ledgers: the approved Withdrawal row is its record.
+#   SUM: master(-5000) + company(+200) = -4800 = -(amount - fee)
 #
 # REJECT FLOW (unfreeze):
 #   1. Lock Withdrawal FOR UPDATE, validate status == pending.
@@ -35,12 +36,7 @@ from app.modules.admin.withdrawals.schemas import (
     AdminWithdrawalResponse,
     PaginatedAdminWithdrawalsResponse,
 )
-from app.modules.payments.models import (
-    CompanyLedgerType,
-    Payment,
-    PaymentDirection,
-    PaymentStatus,
-)
+from app.modules.payments.models import CompanyLedgerType
 from app.modules.payments.service import record_company_ledger, record_master_ledger
 from app.modules.users.models import User
 from app.modules.withdrawals.models import Withdrawal, WithdrawalStatus
@@ -69,10 +65,10 @@ async def approve_withdrawal(
     note: str | None,
     session: AsyncSession,
 ) -> Withdrawal:
-    """Approve a pending withdrawal (Variant B -- balanced double-entry).
+    """Approve a pending withdrawal (Variant B).
 
-    Debits frozen balance, credits company fee, creates Payment(OUT)
-    as balancing record for the payout amount.
+    Debits frozen balance and credits the company fee; the payout
+    (amount - fee) is recorded by the approved Withdrawal row itself.
     """
     withdrawal = await _load_pending_withdrawal(withdrawal_id, session)
 
@@ -97,18 +93,7 @@ async def approve_withdrawal(
         session=session,
     )
 
-    # Step 3: Payment(OUT) -- balancing record for payout.
-    payment_out = Payment(
-        user_id=withdrawal.user_id,
-        direction=PaymentDirection.OUT.value,
-        amount_cents=payout_amount,
-        currency=withdrawal.currency,
-        status=PaymentStatus.CONFIRMED.value,
-        stripe_metadata={"withdrawal_id": str(withdrawal.id)},
-    )
-    session.add(payment_out)
-
-    # Step 4: Update withdrawal status.
+    # Step 3: Update withdrawal status.
     now = datetime.now(UTC)
     withdrawal.status = WithdrawalStatus.APPROVED.value
     withdrawal.admin_id = admin.id

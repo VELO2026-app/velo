@@ -2,7 +2,6 @@ sequenceDiagram
     participant U as User
     participant API as VELO API
     participant DB as PostgreSQL
-    participant Stripe as Stripe
     participant Bot as Telegram Bot
 
     Note over U,Bot: User Journey: Запись на практику
@@ -29,14 +28,7 @@ sequenceDiagram
     %% 4. Top up if needed
     alt Balance insufficient
         U->>API: POST /payments/topup {amount: 50}
-        API->>Stripe: Create Checkout Session
-        Stripe-->>API: checkout_url
-        API-->>U: redirect to Stripe
-        U->>Stripe: Pay $50
-        Stripe->>API: Webhook: payment confirmed
-        API->>DB: INSERT user_ledger (+50)
-        DB-->>API: balance updated
-        Note over DB: User.balance_user = $80
+        Note over U,API: Top-up is velpay, by its contract; until it is connected: 503 no_payment_service
     end
 
     %% 5. Purchase practice

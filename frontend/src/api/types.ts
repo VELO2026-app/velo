@@ -191,7 +191,6 @@ export type {
   TelegramPendingRequest,
   TopUser,
   TopupRequest,
-  TopupResponse,
   UpdateSchoolRequest,
   UpdateDiaryEntryRequest,
   UpdateReportRequest,

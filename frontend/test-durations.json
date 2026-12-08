@@ -183,8 +183,6 @@
   "dom:src/views/user/SupportView.test.ts": 189,
   "dom:src/views/user/TimezoneSettingsView.test.ts": 769,
   "dom:src/views/user/TimezoneSettingsView.warm.test.ts": 199,
-  "dom:src/views/user/TopupCancelView.test.ts": 22,
-  "dom:src/views/user/TopupSuccessView.test.ts": 40,
   "dom:src/views/user/TopupView.test.ts": 164,
   "dom:src/views/user/UserChatView.test.ts": 53,
   "dom:src/views/user/UserDashboardView.test.ts": 968,

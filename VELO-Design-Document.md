@@ -27,7 +27,7 @@ VELO — платформа для мастеров практик (медита
 | Записи на практику | Сообщения в чат "запишите меня" | Автоматические бронирования |
 | Очередь ожидания | "Напишу, если место освободится" | Waitlist + авто-уведомления |
 | Напоминания участникам | Ручная рассылка | Авто: 24ч, 1ч, 10мин |
-| Сбор оплаты | "Переведите на карту" | Stripe, автоматически |
+| Сбор оплаты | "Переведите на карту" | Пополнение через velpay (по контракту; до него отказ `no_payment_service`) |
 | Учёт посещений | Галочки в блокноте | Attendance tracking |
 | Обратная связь | "Напишите как вам" | Check-in / Feedback формы |
 | Аналитика | Никакой | Insights по каждой практике |
@@ -93,7 +93,7 @@ VELO — платформа для мастеров практик (медита
 
 | Сервис | Назначение |
 |--------|------------|
-| Stripe | Пополнение баланса юзера, вывод средств мастером |
+| velpay | Пополнение баланса юзера (по контракту; до него отказ `no_payment_service`) |
 | Telegram Bot API | Уведомления (aiogram), Telegram WebApp (фронтенд MVP) |
 
 ### 2.5. Инфраструктура
@@ -132,7 +132,7 @@ backend/app/modules/
 │                      models.py целиком закомментирован, кода нет)
 ├── masters/        -- Профили мастеров, верификация, балансы
 ├── notifications/  -- Telegram-бот, процессор, шаблоны, напоминания
-├── payments/       -- Ledgers (double-entry), Stripe, промокоды, выводы
+├── payments/       -- Ledgers (double-entry), промокоды, выводы
 ├── practices/      -- CRUD практик, state machine
 ├── promos/         -- Промокоды (Company + Master)
 ├── reports/        -- Жалобы пользователей
@@ -164,7 +164,7 @@ Master Service:     master_profiles, withdrawals
 Practice Service:   practices, practice_pricing
 Booking Service:    bookings, waitlist
 Payment Service:    user_ledger, master_ledger, company_ledger,
-                    payments, purchases, promos
+                    purchases, promos
 State Service:      checkins, feedbacks
 Notification Service: notifications, notification_deliveries
 Admin Service:      reports, audit_log
@@ -380,7 +380,6 @@ class AIService(Protocol):
 class Subscription:
     plan: Enum          # monthly | yearly
     status: Enum        # active | cancelled | expired
-    stripe_subscription_id: str
 ```
 
 ### 7.4. OAuth (Google, Apple)

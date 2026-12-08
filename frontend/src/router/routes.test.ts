@@ -45,8 +45,6 @@ describe('route table: module gates resolve in the golden build (tz-whitelabel Â
 
   it('payments routes resolve in every zone', () => {
     expect(router.resolve({ name: 'user-topup' }).href).toBe('/user/topup')
-    expect(router.resolve({ name: 'user-topup-success' }).href).toBe('/user/topup/success')
-    expect(router.resolve({ name: 'user-topup-cancel' }).href).toBe('/user/topup/cancel')
     // FE-112, FE-151: the master's finance screen and the console's finance
     // module (FE-272: at /admin) are the payments option's surfaces -- always registered (variant
     // A); the option's off side is meta.option (the table below).
@@ -68,8 +66,6 @@ describe('route table: instance options (FE-151, meta.option)', () => {
     )
     expect(tagged).toEqual({
       'user-topup': 'payments',
-      'user-topup-success': 'payments',
-      'user-topup-cancel': 'payments',
       'master-finance': 'payments',
       'master-promocodes': 'payments',
       'master-promocode-new': 'payments',

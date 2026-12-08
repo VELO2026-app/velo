@@ -44,7 +44,7 @@
 | Auth         | Telegram WebApp авторизация работает               |
 | Каталог      | Юзер видит практики, может фильтровать             |
 | Бронирование | Юзер записывается и отменяет запись                |
-| Баланс       | Пополнение через Stripe, отображение баланса       |
+| Баланс       | Пополнение (velpay по контракту; до него отказ `no_payment_service`), отображение баланса |
 | Master CRUD  | Мастер создаёт, редактирует, финализирует практики |
 | Admin        | Верификация мастеров, статистика, модерация ✅     |
 | PWA          | Приложение добавляется на Home Screen              |
@@ -435,7 +435,6 @@ https://api.talentir.info/*         → velo-frontend:3000
 - `.env` остаётся в `backend/` — это бэкенд-конфиг, фронтенду не нужен (VITE\_\* вкомпиливаются при build)
 - frontend зависит от app (`depends_on: app: condition: service_healthy`) — стартует после бэкенда
 - Внутренний nginx в контейнере фронтенда (порт 3000) + внешний nginx на хосте (SSL + маршрутизация)
-- Stripe переменные добавлены в `.env` генератор install_velo.sh: `STRIPE_SECRET_KEY=TEST`, `STRIPE_WEBHOOK_SECRET=TEST`, `STRIPE_PUBLISHABLE_KEY=TEST`, `STRIPE_SUCCESS_URL=TEST`, `STRIPE_CANCEL_URL=TEST`
 
 **Критерий готовности:** `curl https://api.talentir.info/` → HTML-страница с "VELO". 353 passed, 3 skipped. ✅
 
@@ -695,8 +694,6 @@ export const api = {
 /user/practices/:id        → PracticeDetailView
 /user/bookings             → MyBookingsView
 /user/topup                → TopupView
-/user/topup/success        → TopupSuccessView
-/user/topup/cancel         → TopupCancelView
 
 /master/dashboard          → MasterDashboardView
 /master/practices          → MasterPracticesView
@@ -841,42 +838,11 @@ export const api = {
 
 ---
 
-## PHASE F5: Пополнение (Stripe) ✅
+## PHASE F5: Пополнение
 
-### F5.1: Topup flow ✅
-
-**Цель:** Юзер пополняет баланс через Stripe.
-
-**Задачи:**
-
-- [x] src/views/user/TopupView.vue:
-  - Текущий баланс (из balanceStore)
-  - Предустановленные суммы (€5, €10, €20, €50) — grid 2x2
-  - Произвольная сумма — input с валидацией (€1–€500, из backend config)
-  - Кнопка "Пополнить" → POST /api/v1/payments/topup → redirect на checkout_url
-  - C-1 fix: whitelist валидация checkout_url перед redirect (Stripe + наш домен)
-  - W-27 fix: `formatMoney` вместо локального `formatEur`
-- [x] src/views/user/TopupSuccessView.vue:
-  - "✅ Баланс пополнен!" + обновлённый баланс из API (refresh на mount)
-  - Кнопки: "На главную" (dashboard) / "Пополнить ещё" (topup)
-- [x] src/views/user/TopupCancelView.vue:
-  - "😕 Оплата отменена" + кнопки: "Попробовать снова" / "На главную"
-- [x] src/api/payments.ts:
-  - `createTopup(amountCents)` → POST /api/v1/payments/topup
-  - Types: `TopupRequest`, `TopupResponse`
-- [x] Бэкенд stub mode (stripe.py):
-  - `is_stripe_stub=True` → instant confirm: Payment(confirmed) + record_user_ledger + return success_url
-  - Позволяет тестировать полный flow без Stripe ключей
-
-**F5 Code Review фиксы (применены):**
-| ID | Проблема | Фикс |
-|----|----------|------|
-| C-1 | Open redirect через checkout_url | Whitelist валидация: `checkout.stripe.com` + `VITE_API_BASE_URL` |
-| W-27 | formatEur дублирует formatMoney | Заменён на formatMoney |
-
-**Зависимость от бэкенда:** POST /api/v1/payments/topup (Phase 6.3 ✅). Stub mode добавлен в F5.
-
-**Критерий готовности:** Юзер пополняет баланс (stub mode или Stripe), видит обновлённую сумму. ✅
+Пополнение -- velpay по контракту; до него отказ `no_payment_service`. `TopupView` отправляет
+сумму и показывает отказ, не уходя со страницы; экраны success/cancel, редирект во внешний
+checkout и лимиты суммы удалены вместе со Stripe (BE-296).
 
 ---
 
@@ -1527,7 +1493,7 @@ DS-first, honest-stub (контрол без бэка = тост «недост�
 | F2: Компоненты ✅           | 1.4                         | ✅           | Нет                      |
 | F3: Каталог ✅              | 4.3                         | ✅           | Нет                      |
 | F4: Бронирование ✅         | 5+6                         | ✅           | Нет                      |
-| F5: Stripe ✅               | 6.3                         | ✅           | Нет                      |
+| F5: Пополнение              | 6.3                         | ✅           | Нет                      |
 | F6: Master ✅               | 2+4+5.4                     | ✅           | Нет                      |
 | F7: Финансы ✅              | 6.6                         | ✅           | Нет                      |
 | F8: Admin ✅                | 3+6.8                       | ✅           | Нет                      |

@@ -13,15 +13,17 @@
 -- formatting.
 --
 -- TWO SCHEMAS. It runs on the old prod (main @ c40e122b, alembic
--- be108a1b2c3d) and on the head of deploy-machine; 12 migrations lie between.
+-- be108a1b2c3d) and on the head of deploy-machine; 13 migrations lie between.
 -- Counted: every table the two have in common (outbox_events and
 -- alembic_version left out: a live queue and the schema's own version), the
 -- seven tables be90a1b2c3d4 renamed (curator_group* -> school*) under the
 -- name each schema has -- to_regclass picks it, query_to_xml counts it inside
 -- this same SELECT; neither name -> the query fails naming the table, never a
--- quiet zero --, and the money: the three ledgers, payments, withdrawals. A
--- table only the new schema has is not counted at all: a line printed is a
--- line that must agree.
+-- quiet zero --, and the money: the three ledgers, withdrawals. A table
+-- only one schema has is not counted at all: a line printed is a line that
+-- must agree. `payments` is such a table since be296a1b2c3d dropped it
+-- (BE-296); its upgrade refuses while the table holds a row, so the move
+-- cannot lose one silently.
 --
 -- READ ONLY: a SELECT alone; the verb runs it in a READ ONLY transaction and
 -- the command for the old prod sets default_transaction_read_only.
@@ -50,8 +52,6 @@ SELECT line FROM (
     SELECT 11 AS ord, 'rows.bookings|' || count(*) FROM bookings
     UNION ALL
     SELECT 12 AS ord, 'rows.waitlist|' || count(*) FROM waitlist
-    UNION ALL
-    SELECT 13 AS ord, 'rows.payments|' || count(*) FROM payments
     UNION ALL
     SELECT 14 AS ord, 'rows.purchases|' || count(*) FROM purchases
     UNION ALL
@@ -147,8 +147,6 @@ SELECT line FROM (
     SELECT 42, 'sum.master_ledger.amount_cents|' || coalesce(sum(amount_cents), 0) FROM master_ledger
     UNION ALL
     SELECT 43, 'sum.company_ledger.amount_cents|' || coalesce(sum(amount_cents), 0) FROM company_ledger
-    UNION ALL
-    SELECT 44, 'sum.payments.amount_cents|' || coalesce(sum(amount_cents), 0) FROM payments
     UNION ALL
     SELECT 45, 'sum.withdrawals.amount_cents|' || coalesce(sum(amount_cents), 0) FROM withdrawals
     UNION ALL

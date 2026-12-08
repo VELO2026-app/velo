@@ -32,8 +32,9 @@
 # machine (${VAR:?}, `pridem check`).
 #
 # ROLE (BE-192): SERVER_ROLE is the passport's server.role -- test, preview or
-# prod. It alone decides the Stripe stub (test and preview). There is no
-# development mode: a local run, CI and drift-check run as `test`.
+# prod. It decides one thing here: the option `payments` is refused on prod
+# (validator below). There is no development mode: a local run, CI and
+# drift-check run as `test`.
 # =============================================================================
 
 import re
@@ -54,10 +55,6 @@ _HOST_RE = re.compile(
     r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
     r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\Z"
 )
-
-# Roles of the passport (server.role) on which payments run on the Stripe
-# stub: velo-test and previews. Never prod.
-_STRIPE_STUB_ROLES = frozenset({"test", "preview"})
 
 # The instance options velo declares (BE-182, protocol 5.2.3): primer.yaml
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
@@ -286,8 +283,7 @@ class Settings(BaseSettings):
         "live", "series", "one_on_one", "replay",
     ]
 
-    # Accepted currency codes (lowercase ISO 4217).
-    # MVP: EUR only. To add a currency: extend this list + update Stripe config.
+    # Accepted currency codes (lowercase ISO 4217). EUR only.
     practice_allowed_currencies: list[str] = ["eur"]
 
     # -- Practice taxonomy (Calendar iteration, JSONB data.taxonomy) --
@@ -388,21 +384,7 @@ class Settings(BaseSettings):
     # for exactly what this window does and does not cover.
     practice_duplicate_submit_window_minutes: int = 10
 
-    # -- Stripe (Phase 6.3) --
-    # Not instance values on the deploy machine: neither primer.yaml nor
-    # compose carries them. On test and preview payments run on the stub
-    # (is_stripe_stub, from SERVER_ROLE); on prod the payments module is
-    # off: the option `payments` (BE-182) is refused there until the external
-    # Payments module, and Stripe is being cut out of velo.
-    stripe_secret_key: str = ""
-    stripe_webhook_secret: str = ""
-    stripe_success_url: str = ""
-    stripe_cancel_url: str = ""
-
-    # -- Topup limits (Phase 6.3) --
-    # All amounts in EUR cents.
-    min_topup_cents: int = 100      # EUR 1.00
-    max_topup_cents: int = 50000    # EUR 500.00
+    # -- Currency of money records (withdrawals) --
     default_currency: str = "eur"
 
     # -- Commission (Phase 6.4) --
@@ -916,12 +898,12 @@ class Settings(BaseSettings):
         if self.option_login_email and not self.option_email:
             raise ValueError("options: login_email needs email")
 
-        # BE-182: no payments on prod. Owner ruling: velo's payments leave for
-        # the external Payments module, which is not ready; until it is,
-        # prod runs with the option off, and a prod passport that turns it
-        # on is refused -- Stripe is being cut out, and its keys are not
-        # instance values, so on prod the module would have nothing to pay
-        # with. A ruling, not a gap: it changes with the Payments module.
+        # BE-182: no payments on prod. Owner ruling: velo's payments go
+        # through velpay, the external payment service, which is not
+        # connected yet; until it is, no payment service works on any server
+        # (a top-up is refused, payments/router.py), prod runs with the
+        # option off, and a prod passport that turns it on is refused. A
+        # ruling, not a gap: it changes when velpay is connected.
         if self.option_payments and self.server_role == "prod":
             raise ValueError(
                 "OPTION_PAYMENTS: there are no payments on prod until the "
@@ -1130,12 +1112,6 @@ class Settings(BaseSettings):
     def enabled_options(self) -> list[str]:
         """The options on, sorted -- /health details (BE-182)."""
         return sorted(name for name in OPTIONS if self.option_on(name))
-
-    @property
-    def is_stripe_stub(self) -> bool:
-        """True on the roles where payments run on the stub: test and
-        preview (BE-192). The stub skips Stripe and credits at once."""
-        return self.server_role in _STRIPE_STUB_ROLES
 
     @property
     def is_zoom_stub(self) -> bool:

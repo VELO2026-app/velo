@@ -20,10 +20,10 @@
 #   surface for no benefit (E21 plan sec 7).
 #
 # WHY httpx.AsyncClient AND NOT asyncio.to_thread:
-#   payments/stripe.py offloads the Stripe SDK (a SYNCHRONOUS client) onto a
-#   thread pool because there's no way to call it without blocking the event
-#   loop. There is no Zoom SDK dependency here -- this module talks to Zoom
-#   directly over HTTP via httpx.AsyncClient, which is already
+#   A synchronous SDK would have to be offloaded onto a thread pool so as
+#   not to block the event loop. There is no Zoom SDK dependency here --
+#   this module talks to Zoom directly over HTTP via httpx.AsyncClient,
+#   which is already
 #   non-blocking/async-native. There is no blocking call to offload, so none
 #   of the functions below need asyncio.to_thread; wrapping an already-async
 #   call in one would just add a needless thread hop.

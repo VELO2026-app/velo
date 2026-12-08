@@ -5,9 +5,12 @@
 **Статус:** ✅ Утверждено
 
 > **Freshness (PROMPT №510, 2026-07-19, verified against `8d4948f` on `test`):** graded
-> STALE-BUT-HARMLESS overall — NOT rewritten this round. One addition this pass: §8 below,
-> a current operational risk (Stripe stub mode) this document previously never mentioned.
-> Everything else is UNVERIFIED as of this pass.
+> STALE-BUT-HARMLESS overall — NOT rewritten this round. Everything else is UNVERIFIED as
+> of this pass.
+>
+> **BE-296 (2026-12-07):** Stripe, the top-up stub and the `payments` table left velo whole.
+> Top-up is velpay, by its product contract; until it is connected every top-up is refused
+> with `no_payment_service`. The Stripe passages of this document are removed.
 
 ---
 
@@ -26,13 +29,13 @@
 ```mermaid
 flowchart TB
     subgraph EXTERNAL["🌍 Внешний мир"]
-        STRIPE["💳 Stripe<br/>(приём платежей)"]
+        VELPAY["💳 velpay<br/>(пополнение по контракту)"]
         BANK["🏦 Банк<br/>(выплаты мастерам)"]
     end
 
     subgraph VELO["🏢 VELO Platform"]
         subgraph USER_SIDE["👤 Сторона юзера"]
-            UB["💰 User Balance<br/>Кошелёк юзера<br/>─────────<br/>Пополнение: Stripe, промо<br/>Списание: покупка практик<br/>Вывод: ❌ НЕТ"]
+            UB["💰 User Balance<br/>Кошелёк юзера<br/>─────────<br/>Пополнение: velpay, промо<br/>Списание: покупка практик<br/>Вывод: ❌ НЕТ"]
         end
 
         subgraph MASTER_SIDE["🧘 Сторона мастера"]
@@ -44,7 +47,7 @@ flowchart TB
         end
     end
 
-    STRIPE -->|"Пополнение"| UB
+    VELPAY -->|"Пополнение"| UB
     UB -->|"100% → frozen"| MB
     MB -->|"15% после практики"| CB
     MB -->|"Вывод available"| BANK
@@ -75,7 +78,7 @@ flowchart TB
 
 | | User Balance | Master Balance |
 |--|-------------|----------------|
-| **Пополнение** | Stripe, промокоды, перевод с Master | Продажа практик (сначала frozen) |
+| **Пополнение** | velpay, промокоды, перевод с Master | Продажа практик (сначала frozen) |
 | **Траты** | Покупка практик | Комиссия компании, вывод |
 | **Вывод наружу** | ❌ Нельзя | ✅ Можно (только available) |
 | **Есть у кого** | У всех | Только у мастеров |
@@ -98,31 +101,9 @@ flowchart TB
 
 ## 3. Все финансовые операции (double-entry)
 
-### 3.1. Пополнение баланса (Stripe → User)
+### 3.1. Пополнение баланса
 
-```mermaid
-sequenceDiagram
-    participant U as 👤 Юзер
-    participant S as 💳 Stripe
-    participant UL as 📒 User Ledger
-    participant P as 📋 Payments
-
-    U->>S: Оплата картой ($100)
-    S->>S: Обработка платежа
-    S-->>P: Webhook: payment.succeeded
-    P->>P: Запись: direction=in, +$100
-    P->>UL: Запись: +$100, reason="payment:123"
-    Note over UL: User Balance: +$100
-    Note right of P: Σ = 0 ✓ (деньги пришли извне)
-```
-
-**Записи в системе:**
-```
-payments:     direction=in, amount=+100, status=confirmed
-user_ledger:  user_id=1, amount=+100, reason="payment:123"
-──────────────────────────────────────────────────
-Σ = 0 ✓ (деньги вошли в систему извне)
-```
+Пополнение -- velpay по контракту; до него отказ `no_payment_service`.
 
 ---
 
@@ -246,16 +227,12 @@ sequenceDiagram
     participant M as 🧘 Мастер
     participant ML as 📒 Master Ledger
     participant CL as 📒 Company Ledger
-    participant P as 📋 Payments
     participant A as 👑 Админ
     participant B as 🏦 Банк
 
     M->>ML: Запрос вывода -$1000 (из available)
     ML->>CL: Комиссия за вывод +$2 (WITHDRAWAL_FEE)
-    ML->>P: Запись: direction=out, amount=$998, status=pending
-    Note over P: Ожидает подтверждения
-    A->>P: Подтверждение вывода
-    P->>P: status = confirmed
+    A->>ML: Подтверждение вывода
     A->>B: Ручной перевод $998
     Note over ML,B: Σ = 0 ✓ (деньги ушли из системы)
 ```
@@ -264,7 +241,7 @@ sequenceDiagram
 ```
 master_ledger:  user_id=2, amount=-1000, reason="withdrawal:payment=789"
 company_ledger: amount=+2, type=withdrawal_fee, reason="withdrawal:payment=789"
-payments:       direction=out, user_id=2, amount=998, status=pending
+withdrawals:    status=approved, amount=1000, fee=2 (выплата 998 -- запись о ней)
 ──────────────────────────────────────────────────
 Master Profile: available_amount -= 1000
 Σ = 0 ✓ (деньги покидают систему)
@@ -488,7 +465,7 @@ Master Profile: frozen=0, available=$21.25
 | 7 | **Мастер покупает как юзер** | Перевод Available → User Balance, потом покупка |
 | 8 | **Бесплатные = нулевые записи** | Консистентность отчётности |
 | 9 | **Вывод — ручной** | Админ подтверждает, потом банковский перевод |
-| 10 | **Stripe для пополнений** | Надёжно, международные карты |
+| 10 | **velpay для пополнений** | Пополнение -- velpay по контракту; до него отказ `no_payment_service` |
 | 11 | **Два типа промокодов** | Company Promo + Master Promo с разной логикой |
 
 ---
@@ -527,7 +504,6 @@ Master Profile: frozen=0, available=$21.25
 
 | Фича | Как реализуется |
 |------|----------------|
-| **Подписки** | Stripe subscription → user_ledger (periodic) |
 | **Рефералки** | company_ledger → user_ledger (бонус) |
 | **Подарочные сертификаты** | user_ledger A → user_ledger B |
 | **Кэшбэк** | company_ledger → user_ledger (% от покупки) |
@@ -545,32 +521,6 @@ Master Profile: frozen=0, available=$21.25
 | Реферальная программа | 🔌 Розетка | После MVP |
 | Штрафы мастерам за отмены | 🔌 Розетка | По мере необходимости |
 | Антифрод (злоупотребление промокодами) | 🔌 Розетка | По мере необходимости |
-
----
-
-## 8. Известный операционный риск: Stripe stub-режим
-
-**Добавлено PROMPT №510, 2026-07-19.** Топап (§3.1) имеет два режима, переключаемых
-`STRIPE_SECRET_KEY`:
-
-- **Реальный ключ** — обычный Stripe Checkout, webhook подтверждает оплату.
-- **Stub-режим** (`STRIPE_SECRET_KEY=TEST`) — Stripe полностью пропускается,
-  `payments/stripe.py::_create_stub_topup` мгновенно подтверждает топап без реального
-  платежа. Задуман только для TEST-стенда.
-
-Guard против случайного прод-деплоя в stub-режиме уже реализован:
-`Settings.is_stripe_stub_blocked` (`backend/app/core/config.py`) поднимает `RuntimeError`
-при старте (`backend/app/main.py`, `lifespan()`), если одновременно: не dev-окружение,
-`is_stripe_stub` (ключ = `TEST`) и `allow_stripe_stub` НЕ выставлен.
-
-**Текущее состояние прода (owner-measured 2026-07-17, commit `8d4948f`):** прод сейчас
-работает с `STRIPE_SECRET_KEY=TEST` и БЕЗ `ALLOW_STRIPE_STUB` — то есть ровно в том
-состоянии, которое guard должен блокировать. Прод не падает только потому, что текущий
-задеплоенный билд старше этого guard'а. **Следующий прод-релиз с этим guard'ом откажется
-стартовать**, пока прод-окружение не будет исправлено: либо реальный Stripe-ключ, либо явный
-`ALLOW_STRIPE_STUB=true`, если stub-режим на проде действительно нужен дольше.
-
-Это не баг в коде — это факт окружения, который нужно закрыть до релиза `test` → `main`.
 
 ---
 

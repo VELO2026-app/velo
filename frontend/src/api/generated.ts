@@ -2168,17 +2168,9 @@ export interface TopUser {
   practices_count: number
 }
 
-/** POST /api/v1/payments/topup -- request body. */
+/** POST /api/v1/payments/topup -- request body. No bounds beyond "more than zero": top-up limits come from velpay per payment channel, not from velo. */
 export interface TopupRequest {
   amount_cents: number
-}
-
-/** POST /api/v1/payments/topup -- response body. */
-export interface TopupResponse {
-  payment_id: string
-  checkout_url: string
-  amount_cents: number
-  currency: string
 }
 
 /** POST /api/v1/ai/transcribe -- request body. audio_base64: one WAV recording, base64-encoded. Base64 rather than multipart because the frontend's shared client serialises every body as JSON, and a second transport would have to be built and kept in step for one endpoint. The size ceiling is enforced on the DECODED bytes (transcription.MAX_AUDIO_BYTES), not on this string: base64 is a third larger than what the recorder produced and a third larger than what the provider receives. */

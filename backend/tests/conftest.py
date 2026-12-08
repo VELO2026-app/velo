@@ -88,13 +88,9 @@ async def setup_infrastructure():
     # monkeypatches _zoom_stub to False itself -- monkeypatch snapshots and
     # restores whatever was here before it ran.
     settings._zoom_stub = True
-    # BE-192: the Stripe stub follows SERVER_ROLE (test and preview). The
-    # suite runs only on `test` (protocol 6.2), and is pinned to it all the
-    # same, for the reason of the Zoom pin above: a test's branch must not
-    # depend on the environment it happens to run in.
-    settings.server_role = "test"
     # BE-196: every product language on, en the default -- for the reason of
-    # the two pins above. On the deploy machine the suite runs with velo-test's
+    # the Zoom pin above: a test's branch must not depend on the environment
+    # it happens to run in. On the deploy machine the suite runs with velo-test's
     # passport, whose languages may be any subset; a test that PATCHes uk or
     # expects a person's language to read as en must not turn on which. A
     # test of another set monkeypatches these two itself. SUPPORT_LANGUAGE is
