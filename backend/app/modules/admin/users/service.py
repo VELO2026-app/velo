@@ -33,16 +33,10 @@ from app.core.events import (  # Phase 6 / T0
     GROUP_MASTERS,
     sync_membership_delta,
 )
-from app.core.exceptions import (
-    BadRequestError,
-    ConflictError,
-    ForbiddenError,
-    NotFoundError,
-)
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.modules.admin.users.schemas import (
     AdminMasterDetail,
     AdminMasterListItem,
-    AdminUserListItem,
     PaginatedMastersResponse,
     PaginatedUsersResponse,
 )
@@ -65,9 +59,9 @@ from app.modules.schools.service import (
 )
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
+    UserResponse,
     credentials_without_admin_home,
-    has_admin_capability,
-    has_owner_role,
+    has_admin_home,
 )
 from app.modules.users.service import (
     lock_user_row,
@@ -124,7 +118,7 @@ async def list_users(
     users = result.scalars().all()
 
     return PaginatedUsersResponse(
-        items=[AdminUserListItem.model_validate(u) for u in users],
+        items=[UserResponse.model_validate(u) for u in users],
         total=total,
         limit=limit,
         offset=offset,
@@ -473,22 +467,11 @@ async def make_master(
     master, marker cleared), so it takes the admin roster lock first and
     refuses the last holder with 409 last_admin before writing anything --
     LOCK ORDER in users/service.py.
-
-    BE-301: an owner -- in owner mode or switched away -- is refused with
-    403 owner_account, whoever asks: the owner's role is changed only by
-    the setrole verb (owner ruling 08.12). The role would be master and the
-    owner marker cleared, i.e. an admin taking the money from the owner.
     """
     await take_admin_roster_lock(session)
     user = await lock_user_row(session, user_id)
     if user is None:
         raise NotFoundError("User not found")
-
-    if has_owner_role(user.role, user.credentials):
-        raise ForbiddenError(
-            "The owner's role is changed only by the setrole verb",
-            code="owner_account",
-        )
 
     if user.role == UserRole.MASTER:
         raise ConflictError(
@@ -498,7 +481,9 @@ async def make_master(
     # Phase 6 / T0: admin capability BEFORE any write -- the role flip
     # and the cleared marker below ARE the drop. BE-202: the last holder
     # is refused here, while nothing is written yet.
-    had_admin = has_admin_capability(user.role, user.credentials)
+    had_admin = (
+        user.role == UserRole.ADMIN.value or has_admin_home(user.credentials)
+    )
     if had_admin:
         await refuse_last_admin_drop(session, user)
 

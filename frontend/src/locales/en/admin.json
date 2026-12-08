@@ -993,6 +993,7 @@
       "figures": {
         "title": "Figures",
         "loadFailed": "Failed to load the figures",
+        "revenue": "Revenue",
         "practices": "Practices",
         "newUsers": "New users",
         "newMasters": "New masters"

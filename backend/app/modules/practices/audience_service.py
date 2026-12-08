@@ -69,7 +69,7 @@ from app.modules.schools.models import (
 # Model imports only. schools/ is NOT imported here for its
 # helpers -- see _curator_profile_verified below for why the predicate is
 # written locally instead.
-from app.modules.users.models import OPERATOR_ROLES, User
+from app.modules.users.models import User, UserRole
 
 # T-20: THE GATE's own booking-status set -- the single source for "does
 # this booking make its holder a student of that booking's master, for the
@@ -382,10 +382,7 @@ def closed_school_clause(user_id: UUID) -> ColumnElement[bool]:
     )
     viewer_is_admin = (
         select(User.id)
-        .where(  # BE-301: admin or owner
-            User.id == user_id,
-            User.role.in_([role.value for role in OPERATOR_ROLES]),
-        )
+        .where(User.id == user_id, User.role == UserRole.ADMIN.value)
         .exists()
     )
     return or_(

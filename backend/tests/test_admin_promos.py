@@ -4,7 +4,7 @@
 #
 # telegram_id ranges:
 #   80001-80099 -- masters (for master promo creation in filter tests)
-#   80900-80999 -- owners (BE-301; admins before)
+#   80900-80999 -- admins
 #
 # Scenarios tested:
 #   CREATE:
@@ -101,23 +101,18 @@ async def _cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-async def _make_owner(
+async def _make_admin(
     client: AsyncClient,
     db_session: AsyncSession,
     telegram_id: int = 80900,
 ) -> dict:
-    """Create a user and make them the owner. Returns auth data.
-
-    BE-301: every /admin/promos endpoint is the owner's (a discount is
-    money, the moderation of masters' promos with it); the helper made an
-    admin while an admin was meant to manage promos.
-    """
+    """Create a user and promote to admin. Returns auth data."""
     auth = await login_user(
         client, telegram_id=telegram_id, first_name="Admin",
     )
     await db_session.execute(
         text(
-            f"UPDATE users SET role = 'owner' "
+            f"UPDATE users SET role = 'admin' "
             f"WHERE telegram_id = {telegram_id}"
         ),
     )
@@ -159,7 +154,7 @@ async def _make_verified_master(
     user_id = auth["user"]["id"]
 
     # Admin verifies.
-    admin = await _make_owner(client, db_session, telegram_id=80901)
+    admin = await _make_admin(client, db_session, telegram_id=80901)
     verify_resp = await client.post(
         VERIFY_URL.format(user_id=user_id),
         json={},
@@ -201,7 +196,7 @@ async def test_create_company_promo_success(
     db_session: AsyncSession,
 ) -> None:
     """Admin creates a company promo: 201, type=company, master_id=None."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.post(
         ADMIN_PROMOS_URL,
@@ -226,7 +221,7 @@ async def test_create_company_promo_uppercases_code(
     db_session: AsyncSession,
 ) -> None:
     """Code is automatically uppercased."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.post(
         ADMIN_PROMOS_URL,
@@ -243,7 +238,7 @@ async def test_create_company_promo_duplicate_code(
     db_session: AsyncSession,
 ) -> None:
     """Duplicate code: 400."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     body = _valid_company_promo_body("TEST80DUP")
     resp1 = await client.post(
@@ -266,7 +261,7 @@ async def test_create_company_promo_invalid_discount(
     db_session: AsyncSession,
 ) -> None:
     """Invalid discount percent: 400."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     body = _valid_company_promo_body("TEST80BAD")
     body["discount_percent"] = 33  # Not in [5, 25, 50, 75, 100].
@@ -285,7 +280,7 @@ async def test_create_company_promo_invalid_validity(
     db_session: AsyncSession,
 ) -> None:
     """valid_until before valid_from: 400."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     now = datetime.now(timezone.utc)
     body = _valid_company_promo_body("TEST80INV")
@@ -306,7 +301,7 @@ async def test_create_company_promo_with_options(
     db_session: AsyncSession,
 ) -> None:
     """Create with max_uses and first_purchase_only."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     body = _valid_company_promo_body("TEST80OPTS")
     body["max_uses"] = 100
@@ -359,7 +354,7 @@ async def test_list_promos_empty(
     documented pagination defaults, which hold regardless of what else is in
     the table.
     """
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.get(
         ADMIN_PROMOS_URL,
@@ -380,7 +375,7 @@ async def test_list_promos_with_items(
     db_session: AsyncSession,
 ) -> None:
     """Admin sees all created promos."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     headers = auth_headers(admin["session_token"])
 
     # Create 2 company promos.
@@ -415,7 +410,7 @@ async def test_list_promos_carries_master_name(
     login_user's default first_name is "TestUser" (no last_name set) --
     asserted against that, not a hardcoded fixture name.
     """
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     admin_headers = auth_headers(admin["session_token"])
 
     await client.post(
@@ -452,7 +447,7 @@ async def test_list_promos_filter_by_type(
     db_session: AsyncSession,
 ) -> None:
     """Filter by type: company vs master."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     admin_headers = auth_headers(admin["session_token"])
 
     # Create a company promo.
@@ -502,7 +497,7 @@ async def test_list_promos_filter_by_is_active(
     db_session: AsyncSession,
 ) -> None:
     """Filter by is_active: active vs inactive."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     headers = auth_headers(admin["session_token"])
 
     # Create and deactivate one promo.
@@ -553,7 +548,7 @@ async def test_list_promos_pagination(
     db_session: AsyncSession,
 ) -> None:
     """Pagination: limit and offset work."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     headers = auth_headers(admin["session_token"])
 
     # Create 3 promos.
@@ -614,7 +609,7 @@ async def test_deactivate_company_promo_success(
     db_session: AsyncSession,
 ) -> None:
     """Admin deactivates a company promo: is_active=False."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     headers = auth_headers(admin["session_token"])
 
     # Create.
@@ -642,7 +637,7 @@ async def test_deactivate_already_inactive(
     db_session: AsyncSession,
 ) -> None:
     """Deactivating an already inactive promo: 409."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     headers = auth_headers(admin["session_token"])
 
     resp = await client.post(
@@ -673,7 +668,7 @@ async def test_deactivate_not_found(
     db_session: AsyncSession,
 ) -> None:
     """Deactivating a non-existent promo: 404."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.patch(
         DEACTIVATE_URL.format(promo_id=str(uuid4())),
@@ -710,7 +705,7 @@ async def test_deactivate_master_promo_success(
     master_promo_id = resp.json()["id"]
 
     # Admin deactivates it.
-    admin = await _make_owner(client, db_session, telegram_id=80902)
+    admin = await _make_admin(client, db_session, telegram_id=80902)
     resp2 = await client.patch(
         DEACTIVATE_URL.format(promo_id=master_promo_id),
         headers=auth_headers(admin["session_token"]),
@@ -726,7 +721,7 @@ async def test_deactivate_not_admin(
     db_session: AsyncSession,
 ) -> None:
     """Non-admin user cannot deactivate: 403."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     # Create a company promo with admin.
     resp = await client.post(
@@ -804,7 +799,7 @@ async def test_create_company_promo_omitted_valid_from_defaults_to_now(
     valid_from key at all in the JSON body must succeed and the created
     promo's valid_from must be ~now, not null -- omitting the field is the
     documented, intended way to create an "active immediately" promo."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     body = _valid_company_promo_body("TEST80OMIT")
     del body["valid_from"]

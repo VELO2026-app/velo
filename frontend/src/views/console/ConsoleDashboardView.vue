@@ -24,11 +24,10 @@
   (overview/dashboardMoney.ts), and only for a role with the Finance module.
 
   A block of a module the admin's role may not open is not shown (FE-270;
-  roles exist in a demo build only): the queues, practices, users and masters
-  figures, the engagement and the day. With none of them left the page says
-  so. The revenue figure is gone with BE-301: the overview carries no money
-  (an admin reads it, money is the owner's), and its owner-only source is
-  the frontend line's to wire.
+  roles exist in a demo build only): the queues, the revenue, practices, users
+  and masters figures, the engagement and the day. With none of them left the
+  page says so. The revenue is money: unlike the rest it also waits for the
+  levels, and is not shown when they could not be read (maySeeMoney).
 -->
 
 <template>
@@ -82,6 +81,12 @@
         :class="{ 'dashboard__tiles--many': tileCount > 4 }"
         :style="{ '--dashboard-tiles': tileCount }"
       >
+        <FigureTile
+          v-if="tiles.revenue"
+          :label="t('console.dashboard.figures.revenue')"
+          :value="revenueText"
+          :delta="overview?.revenue_delta_pct"
+        />
         <FigureTile
           v-if="tiles.practices"
           :label="t('console.dashboard.figures.practices')"
@@ -141,10 +146,12 @@
 </template>
 
 <script setup lang="ts">
-import { t } from '@/locales'
+import { INSTANCE } from '@/platform/instance'
+import { t, getLocale } from '@/locales'
 import { computed, useId } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton } from '@/components/ui'
+import { consoleHasPayments } from '@/utils/console/options'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
@@ -165,11 +172,11 @@ import { adminFigures, adminOverviewQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { consoleRouteName } from '@/utils/console/modules'
-import { formatCount } from '@/utils/format'
+import { formatCount, formatMoney } from '@/utils/format'
 
 const toast = useToast()
 const figuresTitleId = useId()
-const { allows } = useConsoleAccess()
+const { allows, maySeeMoney } = useConsoleAccess()
 
 const { queues, failed: queuesFailed, reload: reloadQueues } = useAttentionQueues()
 
@@ -184,8 +191,11 @@ const { periodWindow, setWindow } = useConsolePeriod()
 const money = useDashboardMoney(() => periodWindow.value)
 const reportMonth = computed(() => money?.month.value ?? '')
 
-// Each tile is its module's, and the engagement is the analytics'.
+// The revenue figure is the payments option's: without it the tile is not there.
+// Each tile is also its module's, and the engagement is the analytics'.
+const paymentsEnabled = consoleHasPayments()
 const tiles = computed(() => ({
+  revenue: paymentsEnabled && maySeeMoney(true),
   practices: allows('practices'),
   users: allows('users'),
   masters: allows('masters'),
@@ -210,6 +220,11 @@ const overview = computed(() => figures.data.value)
 function countText(count: number | undefined): string {
   return count === undefined ? '—' : formatCount(count)
 }
+const revenueText = computed(() =>
+  overview.value === null
+    ? '—'
+    : formatMoney(overview.value.revenue_cents, INSTANCE.currency, getLocale(), true),
+)
 
 // The three rates open their metric in the analytics for the same window.
 const engagementRows = computed<EngagementRow[]>(() =>

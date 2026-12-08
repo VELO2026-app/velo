@@ -50,10 +50,7 @@
 #   get_current_user       — any authenticated user, own short session
 #   get_current_user_write — any authenticated user, write session (TD-029)
 #   get_optional_user      — optional auth, own short session
-#   get_current_admin      -- an operator role, admin or owner (wraps
-#                            get_current_user)
-#   get_current_owner      -- the owner role: the financial endpoints
-#                            (BE-301; wraps get_current_user)
+#   get_current_admin      — admin role required (wraps get_current_user)
 #   get_current_master     — verified master required (wraps
 #                            get_current_user; profile in its own short
 #                            session)
@@ -71,7 +68,7 @@ from app.core.database import get_db_session, get_session_factory
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.modules.auth.service import get_session, touch_session
 from app.modules.masters.models import MasterProfile
-from app.modules.users.models import OPERATOR_ROLES, User, UserRole
+from app.modules.users.models import User, UserRole
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -244,32 +241,12 @@ async def get_optional_user(request: Request) -> User | None:
 async def get_current_admin(
     user: User = Depends(get_current_user),
 ) -> User:
-    """Require an operator role -- admin or owner. Returns User or raises 403.
-
-    The owner may everything an admin may (BE-301). The role is the
-    current mode: an operator switched to user or master is refused, as
-    the switch means.
+    """Require admin role. Returns User or raises 403.
 
     Use as: admin: User = Depends(get_current_admin)
     """
-    if user.role not in OPERATOR_ROLES:
+    if user.role != UserRole.ADMIN:
         raise ForbiddenError("Admin access required")
-    return user
-
-
-async def get_current_owner(
-    user: User = Depends(get_current_user),
-) -> User:
-    """Require the owner role -- the financial endpoints (BE-301).
-
-    Owner ruling 07.12: the owner sees the money, an admin does not. The
-    role is the current mode: an owner switched to user or master sees no
-    money until switching back.
-
-    Use as: owner: User = Depends(get_current_owner)
-    """
-    if user.role != UserRole.OWNER:
-        raise ForbiddenError("Owner access required", code="owner_access_required")
     return user
 
 

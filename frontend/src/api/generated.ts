@@ -36,8 +36,8 @@ export type PracticeType = 'live' | 'series' | 'one_on_one' | 'replay'
 /** The five zones of a 1..10 mood / rating score (BE-77). Not stored -- Checkin.mood and Feedback.rating keep the raw score; the zone is derived on read by diary.insights_service.score_zone, which owns the boundaries. A StrEnum rather than a Literal so the OpenAPI document carries ONE named component the frontend's moodScale.ts keys are type-checked against. Member order is the scale order, low to high. */
 export type ScoreZone = 'bad' | 'low' | 'neutral' | 'good' | 'fire'
 
-/** User roles in the platform. USER: default role, can browse and book practices. MASTER: verified facilitator, can create and host practices. ADMIN: platform operator, can manage users and content. OWNER: the operator who also sees the money (BE-301): everything an admin may, plus the financial endpoints (get_current_owner). Granted only by the setrole verb, never in the app. */
-export type UserRole = 'user' | 'master' | 'admin' | 'owner'
+/** User roles in the platform. USER: default role, can browse and book practices. MASTER: verified facilitator, can create and host practices. ADMIN: platform operator, can manage users and content. */
+export type UserRole = 'user' | 'master' | 'admin'
 
 /** Waitlist entry lifecycle statuses. */
 export type WaitlistStatus = 'waiting' | 'notified' | 'converted' | 'left' | 'declined' | 'expired' | 'removed'
@@ -263,6 +263,9 @@ export interface AdminStatsOverviewResponse {
   new_masters_delta_pct: number | null
   practices_count: number
   practices_delta_pct: number | null
+  revenue_cents: number
+  revenue_delta_pct: number | null
+  commission_cents: number
   checkin_rate_pct: number
   checkin_rate_delta: number | null
   feedback_rate_pct: number
@@ -279,33 +282,6 @@ export interface AdminStatsResponse {
   practices_count: number
   pending_verifications: number
   pending_method_changes: number
-}
-
-/** One account of GET /api/v1/admin/users: the person's own answer (UserResponse), but the wallet balance is null to anyone but the owner (BE-301, admin/owner_money.py). /users/me keeps UserResponse. */
-export interface AdminUserListItem {
-  id: string
-  telegram_id: number | null
-  email: string | null
-  role: UserRole
-  first_name: string | null
-  last_name: string | null
-  avatar_url: string | null
-  timezone: string
-  language: string
-  is_active: boolean
-  balance_cents: number | null
-  created_at: string
-  last_login_at: string | null
-  master_application?: MasterApplicationInfo | null
-  has_password: boolean
-  onboarding_completed: boolean
-  master_onboarding_completed: boolean
-  phone: string | null
-  bio: string | null
-  birth_date: string | null
-  goals: string[]
-  goals_custom: string | null
-  role_switch: RoleSwitchInfo | null
 }
 
 /** Single withdrawal record for admin view. */
@@ -1350,7 +1326,7 @@ export interface PaginatedUserReportsResponse {
 
 /** GET /api/v1/admin/users -- paginated user list. */
 export interface PaginatedUsersResponse {
-  items: AdminUserListItem[]
+  items: UserResponse[]
   total: number
   limit: number
   offset: number
@@ -1695,12 +1671,12 @@ export interface ReviewItem {
   created_at: string
 }
 
-/** Advisory signals for revoke-preview + revoke (A1, WARN-not-block). Mirrors the CLI `set_role.py to_user` downgrade guard, but the admin endpoint does NOT block on them (operator decision Б): a revoke soft-freezes the profile and preserves every row regardless. Surfaced so the admin sees what stays behind before confirming. BE-301: the money -- available_cents, frozen_cents, pending_withdrawals -- is null to anyone but the owner (admin/owner_money.py); has_warnings still counts it, so an admin knows there is something without the sums. */
+/** Advisory signals for revoke-preview + revoke (A1, WARN-not-block). Mirrors the CLI `set_role.py to_user` downgrade guard, but the admin endpoint does NOT block on them (operator decision Б): a revoke soft-freezes the profile and preserves every row regardless. Surfaced so the admin sees what stays behind before confirming. */
 export interface RevokeMasterAdvisory {
   scheduled_or_live_practices: number
-  available_cents: number | null
-  frozen_cents: number | null
-  pending_withdrawals: number | null
+  available_cents: number
+  frozen_cents: number
+  pending_withdrawals: number
   has_warnings: boolean
 }
 
@@ -1709,7 +1685,7 @@ export interface RoleSwitchInfo {
   allowed_roles: UserRole[]
 }
 
-/** POST /api/v1/users/me/role — target role to switch into. A production endpoint (always on; A1=B). Pydantic validates `role` against UserRole (user/master/admin/owner); anything else is a 422. Whether the caller may actually switch to it is enforced in the service via derive_allowed_roles() -- the capability-derived policy (own role + a VERIFIED MasterProfile + the switched-away-operator marker), the single source of truth shared with the GET /users/me read path. Legacy seeded credentials.role_switch.allowed_roles lists grant nothing. */
+/** POST /api/v1/users/me/role — target role to switch into. A production endpoint (always on; A1=B). Pydantic validates `role` against UserRole (user/master/admin); anything else is a 422. Whether the caller may actually switch to it is enforced in the service via derive_allowed_roles() -- the capability-derived policy (own role + a VERIFIED MasterProfile + the switched-away-admin marker), the single source of truth shared with the GET /users/me read path. Legacy seeded credentials.role_switch.allowed_roles lists grant nothing. */
 export interface RoleSwitchRequest {
   role: UserRole
 }

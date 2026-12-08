@@ -55,16 +55,12 @@ const ROLE_LABEL: Record<UserRole, string> = {
   get admin(): string {
     return t('roleSwitch.admin')
   },
-  get owner(): string {
-    return t('roleSwitch.owner')
-  },
 }
 
 const ROLE_DASHBOARD: Record<UserRole, string> = {
   user: 'user-dashboard',
   master: 'master-dashboard',
   admin: 'console-dashboard',
-  owner: 'console-dashboard',
 }
 
 // Allowed roles minus the current one — the set of switch targets.

@@ -20,7 +20,6 @@ export type {
   AdminMasterActionResponse,
   AdminMasterDetail,
   AdminMasterListItem,
-  AdminUserListItem,
   AdminMasterProfileUpdate,
   AdminParticipant,
   EditMasterMethodsRequest,

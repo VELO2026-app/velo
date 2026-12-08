@@ -111,21 +111,17 @@ async def _make_verified_master(
     }
 
 
-async def _make_owner(
+async def _make_admin(
     client: AsyncClient,
     db_session: AsyncSession,
     telegram_id: int = 78901,
 ) -> dict:
-    """Create the owner for approve/reject actions.
-
-    BE-301: the withdrawal queue and its approval are the owner's; this
-    helper made an admin while an admin was meant to approve payouts.
-    """
+    """Create a separate admin for approve/reject actions."""
     auth = await login_user(client, telegram_id=telegram_id)
     await db_session.execute(
     update(User)
     .where(User.telegram_id == telegram_id)
-    .values(role=UserRole.OWNER.value)
+    .values(role=UserRole.ADMIN.value)
 )
     await db_session.commit()
     auth = await login_user(client, telegram_id=telegram_id)
@@ -200,7 +196,7 @@ async def test_approve_withdrawal_success(
     """Admin approves pending withdrawal: status=approved, frozen debited."""
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.post(
         f"{ADMIN_WITHDRAWALS_URL}/{withdrawal_id}/approve",
@@ -230,7 +226,7 @@ async def test_approve_double_entry_balanced(
     """
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.post(
         f"{ADMIN_WITHDRAWALS_URL}/{withdrawal_id}/approve",
@@ -297,7 +293,7 @@ async def test_approve_not_pending(
     """Approve already-approved withdrawal: 409."""
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     # First approve.
     resp1 = await client.post(
@@ -329,7 +325,7 @@ async def test_reject_withdrawal_success(
     """Admin rejects pending withdrawal: status=rejected, funds unfrozen."""
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.post(
         f"{ADMIN_WITHDRAWALS_URL}/{withdrawal_id}/reject",
@@ -351,7 +347,7 @@ async def test_reject_unfreezes_balance(
     """After reject: frozen=0, available restored to full amount."""
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.post(
         f"{ADMIN_WITHDRAWALS_URL}/{withdrawal_id}/reject",
@@ -383,7 +379,7 @@ async def test_reject_not_pending(
     """Reject already-rejected withdrawal: 409."""
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp1 = await client.post(
         f"{ADMIN_WITHDRAWALS_URL}/{withdrawal_id}/reject",
@@ -411,7 +407,7 @@ async def test_approve_not_found(
     db_session: AsyncSession,
 ) -> None:
     """Approve nonexistent withdrawal: 404."""
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
     fake_id = str(uuid4())
     resp = await client.post(
         f"{ADMIN_WITHDRAWALS_URL}/{fake_id}/approve",
@@ -451,7 +447,7 @@ async def test_list_withdrawals_admin(
     """Admin can list all withdrawals."""
     master = await _make_verified_master(client, db_session)
     await _set_payout_and_withdraw(client, db_session, master, amount_cents=5000)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     resp = await client.get(
         ADMIN_WITHDRAWALS_URL,
@@ -471,7 +467,7 @@ async def test_list_withdrawals_filter_status(
     """Admin can filter withdrawals by status."""
     master = await _make_verified_master(client, db_session)
     withdrawal_id = await _set_payout_and_withdraw(client, db_session, master)
-    admin = await _make_owner(client, db_session)
+    admin = await _make_admin(client, db_session)
 
     # Approve it.
     await client.post(

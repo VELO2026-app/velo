@@ -110,16 +110,6 @@ describe('RoleSwitchSection', () => {
     ])
   })
 
-  // BE-301: an owner switched away comes back to the owner, labelled as such.
-  it('offers an owner in user mode the way back to the owner', async () => {
-    await mount('user', ['user', 'master', 'owner'])
-
-    expect(rows().map((row) => row.textContent?.trim())).toEqual([
-      'Режим мастера',
-      'Режим владельца',
-    ])
-  })
-
   it('shows nothing when there is no other role', async () => {
     const el = await mount('user', ['user'])
 

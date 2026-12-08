@@ -3,18 +3,18 @@
 # VELO Backend -- Role management CLI (verb setrole of primer.yaml)
 # =============================================================================
 #
-# Sets a user's role (owner / admin / master / user), the account named by
-# its Telegram ID or by its confirmed address, or -- with no arguments --
-# lists the current owners, admins and masters.
+# Sets a user's role (admin / master / user), the account named by its
+# Telegram ID or by its confirmed address, or -- with no arguments -- lists
+# the current admins and masters.
 #
 # Invoked through the deploy machine (primer.yaml verbs, always --yes):
-#     pridem verb setrole account=<telegram_id or address> role=<O|A|M|U>
+#     pridem verb setrole account=<telegram_id or address> role=<A|M|U>
 # which runs, inside the app container:
 #     python scripts/set_role.py --yes <account> <role>
 # The listing (no arguments) has no verb: the verb takes both arguments.
 # Directly, inside the app container:
-#     python scripts/set_role.py <account> <O|A|M|U> [--yes]
-#     python scripts/set_role.py         # list owners, admins & masters.
+#     python scripts/set_role.py <account> <A|M|U> [--yes]
+#     python scripts/set_role.py         # list current admins & masters.
 #
 # THE ACCOUNT (BE-273): one argument, two forms that cannot be mistaken for
 # each other -- a Telegram ID is digits only, an address always has an "@":
@@ -41,12 +41,7 @@
 #     ledger listeners -- this script only READS them, never writes.
 #
 # ROLE TRANSITIONS:
-#   -> owner : plain role flip (BE-301). The one way to make an owner, and
-#              the one way to change an owner's role: no screen does either.
-#              No guard keeps a last owner (owner ruling 08.12): without
-#              one the money is out of sight until this verb names another.
-#   -> admin : plain role flip -- an owner set to admin keeps the admin
-#              capability and loses the money.
+#   -> admin : plain role flip.
 #   -> master: the master guard needs a verified MasterProfile, so:
 #               - a verified profile already exists -> just flip the role;
 #               - a profile exists but is not verified -> re-verify it (no prompt);
@@ -68,14 +63,14 @@
 # EXIT CODES (BE-219) -- the operator, and the machine's `setrole` verb,
 # read the result from them:
 #   0 -- the change was committed, or there was nothing to do (already
-#        owner / admin / a verified master / a plain user), or the
+#        admin / already a verified master / already a plain user), or the
 #        list was printed;
 #   1 -- refused, nothing committed: no account has this Telegram ID or
 #        confirmed address, the downgrade
 #        guard found a live master side, the confirmation was answered "n",
 #        or the last admin would lose the role (last_admin);
 #   2 -- the arguments are wrong (argparse): no role after the account, a
-#        role letter that is not O/A/M/U, an account that is neither a Telegram
+#        role letter that is not A/M/U, an account that is neither a Telegram
 #        ID nor an address (THE ACCOUNT above).
 # A handler returns True (commit) or False (nothing to do) and RAISES on a
 # refusal -- RoleChangeRefused here, ConflictError from the service layer;
@@ -120,7 +115,7 @@ from app.modules.schools.service import (  # noqa: E402  # BE-59
 from app.modules.users.models import User, UserRole  # noqa: E402
 from app.modules.users.schemas import (  # noqa: E402
     credentials_without_admin_home,
-    has_admin_capability,
+    has_admin_home,
 )
 from app.modules.users.service import (  # noqa: E402  # BE-202
     refuse_last_admin_drop,
@@ -157,8 +152,6 @@ EDIT = "Отредактировать"
 
 # Accepted role spellings -> canonical UserRole (A/a/Admin/admin, etc.).
 _ROLE_ALIASES = {
-    "o": UserRole.OWNER,
-    "owner": UserRole.OWNER,
     "a": UserRole.ADMIN,
     "admin": UserRole.ADMIN,
     "m": UserRole.MASTER,
@@ -173,7 +166,7 @@ def normalize_role(raw: str) -> UserRole:
     key = raw.strip().lower()
     if key not in _ROLE_ALIASES:
         raise ValueError(
-            f"Unknown role '{raw}'. Use O/A/M/U (owner / admin / master / user)."
+            f"Unknown role '{raw}'. Use A/M/U (admin / master / user)."
         )
     return _ROLE_ALIASES[key]
 
@@ -304,14 +297,11 @@ def _confirm(prompt: str, assume_yes: bool) -> bool:
 # -- List mode ---------------------------------------------------------------
 
 async def list_privileged(session: AsyncSession) -> None:
-    """Print current owners, admins and masters (regular users are omitted)."""
+    """Print current admins and masters (regular users are omitted)."""
     stmt = select(User).where(
-        User.role.in_(
-            [UserRole.OWNER.value, UserRole.ADMIN.value, UserRole.MASTER.value]
-        )
+        User.role.in_([UserRole.ADMIN.value, UserRole.MASTER.value])
     )
     users = list((await session.execute(stmt)).scalars().all())
-    owners = [u for u in users if u.role == UserRole.OWNER]
     admins = [u for u in users if u.role == UserRole.ADMIN]
     masters = [u for u in users if u.role == UserRole.MASTER]
 
@@ -331,7 +321,6 @@ async def list_privileged(session: AsyncSession) -> None:
                 f"{_full_name(u)} · {_username(u)}"
             )
 
-    _dump("Owners", owners)
     _dump("Admins", admins)
     _dump("Masters", masters)
 
@@ -428,7 +417,7 @@ def _set_role(user: User, role: UserRole) -> None:
 
     Stores the plain string (column is String(20)). An authoritative CLI role
     change makes THIS role the account's new home, so a stale
-    credentials.role_switch.home_role (admin or owner) must not survive -- otherwise a
+    credentials.role_switch.home_role="admin" must not survive -- otherwise a
     demoted ex-admin (-> user) could self-restore admin via POST /users/me/role,
     which derive_allowed_roles() would honour (R-1). Writes credentials only
     when the marker was actually present, to avoid a needless UPDATE.
@@ -451,15 +440,15 @@ class RoleChangeRefused(Exception):  # noqa: N818 -- the name agreed at the BE-2
 
 # Phase 6 / T0: every authoritative role change here projects its
 # CAPABILITY delta into the comms contact book (group:masters keys on a
-# verified MasterProfile, group:admins on an operator role (admin or owner) OR the
+# verified MasterProfile, group:admins on role==admin OR the
 # switched-away-admin marker). emit goes through the same session --
 # the CLI's single commit at the end covers domain change + events
 # together (ID-2).
 
 
 def _admin_capability(user: User) -> bool:
-    """An operator role OR the round-trip marker -- the comms-group reading."""
-    return has_admin_capability(user.role, user.credentials)
+    """role==admin OR the round-trip marker -- the comms-group reading."""
+    return user.role == UserRole.ADMIN or has_admin_home(user.credentials)
 
 
 def _master_capability(profile: MasterProfile | None) -> bool:
@@ -470,18 +459,14 @@ def _master_capability(profile: MasterProfile | None) -> bool:
     )
 
 
-async def _to_operator(
-    session: AsyncSession, user: User, assume_yes: bool, role: UserRole
-) -> bool:
-    """-> admin or -> owner: the same flip, the admin capability kept or
-    gained (BE-301: the owner holds it too)."""
-    if user.role == role:
-        warn(f"Already {role.value} — nothing to do.")
+async def to_admin(session: AsyncSession, user: User, assume_yes: bool) -> bool:
+    if user.role == UserRole.ADMIN:
+        warn("Already admin — nothing to do.")
         return False
-    if not _confirm(f"Set role to {role.value}?", assume_yes):
+    if not _confirm("Set role to admin?", assume_yes):
         raise RoleChangeRefused("Cancelled.")
     had_admin = _admin_capability(user)
-    _set_role(user, role)
+    _set_role(user, UserRole.ADMIN)
     # Master capability is untouched (profile not written) -- only the
     # admins delta can fire. A marker-holder returning via CLI keeps
     # capability across the flip -> no event, by design.
@@ -492,16 +477,8 @@ async def _to_operator(
         had=had_admin,
         has=_admin_capability(user),
     )
-    ok(f"Role set to {role.value}.")
+    ok("Role set to admin.")
     return True
-
-
-async def to_owner(session: AsyncSession, user: User, assume_yes: bool) -> bool:
-    return await _to_operator(session, user, assume_yes, UserRole.OWNER)
-
-
-async def to_admin(session: AsyncSession, user: User, assume_yes: bool) -> bool:
-    return await _to_operator(session, user, assume_yes, UserRole.ADMIN)
 
 
 async def to_master(session: AsyncSession, user: User, assume_yes: bool) -> bool:
@@ -658,7 +635,6 @@ async def to_user(session: AsyncSession, user: User, assume_yes: bool) -> bool:
 
 
 _HANDLERS = {
-    UserRole.OWNER: to_owner,
     UserRole.ADMIN: to_admin,
     UserRole.MASTER: to_master,
     UserRole.USER: to_user,
@@ -671,9 +647,9 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="set_role.py",
         description=(
-            "Set a user's role (owner/admin/master/user) by Telegram ID or "
-            "confirmed address. With no arguments, lists the current owners, "
-            "admins and masters."
+            "Set a user's role (admin/master/user) by Telegram ID or "
+            "confirmed address. With no arguments, lists the current admins "
+            "and masters."
         ),
     )
     p.add_argument(
@@ -681,13 +657,13 @@ def _parser() -> argparse.ArgumentParser:
         nargs="?",
         help=(
             "Target account: its Telegram ID (digits) or its confirmed "
-            "address. Omit to list owners, admins & masters."
+            "address. Omit to list admins & masters."
         ),
     )
     p.add_argument(
         "role",
         nargs="?",
-        help="Target role: O/A/M/U (owner/admin/master/user).",
+        help="Target role: A/M/U (admin/master/user).",
     )
     p.add_argument(
         "--yes",
@@ -707,7 +683,7 @@ async def main() -> int:
     account: tuple[str, int | str] | None = None
     if args.account is not None:
         if args.role is None:
-            parser.error("a role is required after the account: O, A, M or U")
+            parser.error("a role is required after the account: A, M or U")
         try:
             account = parse_account(args.account)
             role = normalize_role(args.role)

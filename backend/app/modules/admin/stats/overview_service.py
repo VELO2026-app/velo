@@ -3,7 +3,7 @@
 # =============================================================================
 #
 # Read-only period-scoped platform overview for the admin dashboard. One call
-# returns growth counts, engagement rates, and the pending-reports
+# returns growth counts, revenue, engagement rates, and the pending-reports
 # badge, each (except pending_reports) for the current calendar period with a
 # period-over-period delta.
 #
@@ -14,8 +14,8 @@
 #     "became master at" timestamp).
 #   practices_count -- platform practices scheduled in the period, excluding
 #     draft / deleted / cancelled (same exclusion as master stats, E7).
-#   No money (BE-301): an admin reads this; revenue and commission were
-#     removed whole -- the owner reads them at /admin/revenue.
+#   revenue_cents / commission_cents -- GMV (completed Purchase.paid_cents) and
+#     platform cut (CompanyLedger COMMISSION), mirroring admin revenue (E9/4b).
 #   *_rate -- check-in / feedback / return, mirroring admin metrics (E9/4a),
 #     anchored on Practice.scheduled_at:
 #       check-in : checked-in non-cancelled bookings / non-cancelled bookings,
@@ -32,7 +32,7 @@
 #   pending_reports -- COUNT(reports WHERE status=pending), period-independent.
 #
 # DELTAS:
-#   counts -> period_delta_pct (signed %, null when prev <= 0, S-1).
+#   counts / revenue -> period_delta_pct (signed %, null when prev <= 0, S-1).
 #   rates -> rate_delta_pp (percentage points, null when the previous period
 #            had no denominator).
 #
@@ -57,6 +57,13 @@ from app.core.periods import (
 from app.modules.admin.stats.overview_schemas import AdminStatsOverviewResponse
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import Checkin, Feedback
+from app.modules.payments.models import (
+    CompanyLedger,
+    CompanyLedgerType,
+    LedgerStatus,
+    Purchase,
+    PurchaseStatus,
+)
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.reports.models import Report, ReportStatus
 from app.modules.users.models import User, UserRole
@@ -112,6 +119,34 @@ async def _count_practices(
         Practice.status.notin_(_HIDDEN_PRACTICE_STATUSES),
         Practice.scheduled_at >= start,
         Practice.scheduled_at < end,
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
+# ---------------------------------------------------------------------------
+# Revenue
+# ---------------------------------------------------------------------------
+async def _sum_revenue(
+    start: datetime, end: datetime, session: AsyncSession,
+) -> int:
+    """GMV: SUM(paid_cents) of completed purchases completed in [start, end)."""
+    stmt = select(func.coalesce(func.sum(Purchase.paid_cents), 0)).where(
+        Purchase.status == PurchaseStatus.COMPLETED.value,
+        Purchase.completed_at >= start,
+        Purchase.completed_at < end,
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
+async def _sum_commission(
+    start: datetime, end: datetime, session: AsyncSession,
+) -> int:
+    """Platform commission booked into the company ledger in [start, end)."""
+    stmt = select(func.coalesce(func.sum(CompanyLedger.amount_cents), 0)).where(
+        CompanyLedger.type == CompanyLedgerType.COMMISSION.value,
+        CompanyLedger.status == LedgerStatus.DONE.value,
+        CompanyLedger.created_at >= start,
+        CompanyLedger.created_at < end,
     )
     return (await session.execute(stmt)).scalar_one()
 
@@ -346,6 +381,11 @@ async def get_admin_stats_overview(
     practices = await _count_practices(cur_start, cur_end, session)
     prev_practices = await _count_practices(prev_start, cur_start, session)
 
+    # -- revenue (current + previous) + commission (current) --
+    revenue = await _sum_revenue(cur_start, cur_end, session)
+    prev_revenue = await _sum_revenue(prev_start, cur_start, session)
+    commission = await _sum_commission(cur_start, cur_end, session)
+
     # -- engagement rates (current + previous) --
     checkin_rate, checkin_delta = _rate_with_delta(
         await _checkin_counts(cur_start, cur_end, now, session),
@@ -376,6 +416,9 @@ async def get_admin_stats_overview(
         new_masters_delta_pct=period_delta_pct(new_masters, prev_new_masters),
         practices_count=practices,
         practices_delta_pct=period_delta_pct(practices, prev_practices),
+        revenue_cents=revenue,
+        revenue_delta_pct=period_delta_pct(revenue, prev_revenue),
+        commission_cents=commission,
         checkin_rate_pct=checkin_rate,
         checkin_rate_delta=checkin_delta,
         feedback_rate_pct=feedback_rate,

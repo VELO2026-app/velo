@@ -174,16 +174,12 @@ class RevokeMasterAdvisory(BaseModel):
     does NOT block on them (operator decision Б): a revoke soft-freezes the
     profile and preserves every row regardless. Surfaced so the admin sees what
     stays behind before confirming.
-
-    BE-301: the money -- available_cents, frozen_cents, pending_withdrawals
-    -- is null to anyone but the owner (admin/owner_money.py); has_warnings
-    still counts it, so an admin knows there is something without the sums.
     """
 
     scheduled_or_live_practices: int
-    available_cents: int | None
-    frozen_cents: int | None
-    pending_withdrawals: int | None
+    available_cents: int
+    frozen_cents: int
+    pending_withdrawals: int
     has_warnings: bool
 
 

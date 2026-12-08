@@ -73,9 +73,8 @@
 # PLACE IT IS WRITTEN; every path that can take the admin capability away
 # points here.
 #
-#   THE ADMIN CAPABILITY is role in {admin, owner} OR the switched-away
-#   marker (credentials.role_switch.home_role in {admin, owner}; the owner
-#   holds it too since BE-301) -- the set velo declares
+#   THE ADMIN CAPABILITY is role == admin OR the switched-away-admin marker
+#   (credentials.role_switch.home_role == "admin") -- the set velo declares
 #   on the comms `support` roster (core/events/sync.py, GROUP SEMANTICS).
 #   comms 3.14 serves a section whose roster was ever declared by its
 #   members only, and by NOBODY once the product removed them all. So the
@@ -134,11 +133,11 @@ from app.core.events import emit_user_upserted  # Phase 6 / T0
 from app.core.exceptions import ConflictError, ForbiddenError
 from app.modules.auth.service import delete_sessions_except
 from app.modules.masters.models import MasterProfile
-from app.modules.users.models import OPERATOR_ROLES, User, UserRole
+from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
     UserUpdate,
     derive_allowed_roles,
-    operator_home,
+    has_admin_home,
 )
 
 
@@ -189,15 +188,15 @@ async def take_admin_roster_lock(session: AsyncSession) -> None:
 
 
 def admin_capability_clause() -> ColumnElement[bool]:
-    """The admin capability as SQL: an operator role OR the marker.
+    """The admin capability as SQL: role == admin OR the marker.
 
     The SQL twin of users/schemas.py has_admin_capability -- the set velo
     declares on the comms `support` roster.
     """
-    operators = [role.value for role in OPERATOR_ROLES]
     return or_(
-        User.role.in_(operators),
-        User.credentials["role_switch"]["home_role"].astext.in_(operators),
+        User.role == UserRole.ADMIN.value,
+        User.credentials["role_switch"]["home_role"].astext
+        == UserRole.ADMIN.value,
     )
 
 
@@ -377,11 +376,10 @@ async def switch_user_role(
     MASTER without capability is a plain 403 (the old 409
     master_profile_required is gone together with the seeded allow-lists).
 
-    Round-trip marker: when an operator (admin or owner) switches away,
-    credentials.role_switch.home_role = that role is recorded so the
-    derivation keeps it in their set and they can come back; the marker is
-    cleared on the switch back. It is server-written only -- "role_switch"
-    is not PATCHable.
+    Round-trip marker: when an admin switches away, credentials.role_switch.
+    home_role = "admin" is recorded so the derivation keeps ADMIN in their
+    set and they can come back; the marker is cleared on the switch back.
+    It is server-written only -- "role_switch" is not PATCHable.
 
     The role is rewritten directly on the User row (same mechanism as admin
     master-verify), so all existing role guards keep working unchanged.
@@ -398,11 +396,11 @@ async def switch_user_role(
     """
     await lock_user_row(session, user.id)
 
-    home = operator_home(user.credentials)
+    is_admin_home = has_admin_home(user.credentials)
     allowed = derive_allowed_roles(
         user.role,
         await user_has_master_capability(user, session),
-        home=home,
+        admin_home=is_admin_home,
     )
 
     if target_role not in allowed:
@@ -411,15 +409,15 @@ async def switch_user_role(
             code="role_not_allowed",
         )
 
-    # Maintain the operator round-trip marker (see docstring).
-    operator = UserRole(user.role) if user.role in OPERATOR_ROLES else home
-    if operator is not None:
+    # Maintain the admin round-trip marker (see docstring).
+    was_admin = user.role == UserRole.ADMIN or is_admin_home
+    if was_admin:
         new_credentials = dict(user.credentials or {})
         role_switch = dict(new_credentials.get("role_switch") or {})
-        if target_role == operator:
+        if target_role == UserRole.ADMIN:
             role_switch.pop("home_role", None)
         else:
-            role_switch["home_role"] = operator.value
+            role_switch["home_role"] = UserRole.ADMIN.value
         if role_switch:
             new_credentials["role_switch"] = role_switch
         else:

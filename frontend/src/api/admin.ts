@@ -33,7 +33,6 @@ import { buildQuery } from '@/api/utils'
 import type {
   AdminStatsResponse,
   AdminStatsOverviewResponse,
-  UserRole,
   PaginatedMastersResponse,
   AdminMasterActionResponse,
   PaginatedMethodChangeRequestsResponse,
@@ -87,7 +86,6 @@ export type {
   AdminMasterActionResponse,
   RevokeMasterAdvisory,
   PaginatedUsersResponse,
-  AdminUserListItem,
   UserResponse,
   AdminMethodChangeItem,
   PaginatedMethodChangeRequestsResponse,
@@ -150,7 +148,7 @@ export function getMastersList(
  * client-side. Limit clamped to the backend cap (le=100).
  */
 export function getUsersList(
-  role?: UserRole,
+  role?: 'user' | 'master' | 'admin',
   limit = 100,
   offset = 0,
   isActive?: boolean,

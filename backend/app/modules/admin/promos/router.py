@@ -7,9 +7,7 @@
 #   GET   /api/v1/admin/promos                  -- list all promos (admin view)
 #   PATCH /api/v1/admin/promos/{id}/deactivate  -- deactivate ANY promo (T5)
 #
-# AUTH: get_current_owner on every endpoint -- a discount is money, the
-# owner's alone, the moderation of masters' promos with it (BE-301,
-# owner ruling 08.12); an admin gets 403 owner_access_required.
+# AUTH: get_current_admin on every endpoint.
 # SESSION: POST/PATCH = get_db_session (write). GET = get_db_reader (read).
 # =============================================================================
 
@@ -30,7 +28,7 @@ from app.modules.admin.promos.service import (
     deactivate_promo,
     list_all_promos,
 )
-from app.modules.auth.dependencies import get_current_owner
+from app.modules.auth.dependencies import get_current_admin
 from app.modules.promos.schemas import PromoResponse
 from app.modules.users.models import User
 
@@ -46,7 +44,7 @@ router = APIRouter(prefix="/promos")
 )
 async def create_company_promo_endpoint(
     body: CreateCompanyPromoRequest,
-    owner: User = Depends(get_current_owner),
+    admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
 ) -> PromoResponse:
     """Create a company promo code (platform-wide, marketing budget).
@@ -55,7 +53,7 @@ async def create_company_promo_endpoint(
     Code is automatically uppercased. Discount must be in the allowed list.
     """
     promo = await create_company_promo(
-        admin=owner, body=body, session=session,
+        admin=admin, body=body, session=session,
     )
     await session.flush()
     await session.refresh(promo)
@@ -67,7 +65,7 @@ async def create_company_promo_endpoint(
     response_model=AdminPaginatedPromosResponse,
 )
 async def list_promos_endpoint(
-    owner: User = Depends(get_current_owner),
+    admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
     # P-11: Literal validates type at FastAPI layer (422 on invalid value).
     type: Literal["company", "master"] | None = Query(default=None),
@@ -95,7 +93,7 @@ async def list_promos_endpoint(
 )
 async def deactivate_promo_endpoint(
     promo_id: UUID,
-    owner: User = Depends(get_current_owner),
+    admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
 ) -> PromoResponse:
     """Deactivate ANY promo -- company or master (soft delete, T5).
@@ -105,7 +103,7 @@ async def deactivate_promo_endpoint(
     PATCH .../promos/{id}/deactivate (ownership-gated) is unaffected.
     """
     promo = await deactivate_promo(
-        promo_id=promo_id, admin=owner, session=session,
+        promo_id=promo_id, admin=admin, session=session,
     )
     await session.flush()
     await session.refresh(promo)

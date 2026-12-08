@@ -48,7 +48,7 @@ from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.core.config import settings
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
-from app.modules.users.models import OPERATOR_ROLES, UserRole
+from app.modules.users.models import UserRole
 
 # FE-101: the onboarding goal catalog. Canonical SLUGS, never display labels
 # -- labels live in the frontend catalogs (auth.onboarding.goals.options.*).
@@ -83,49 +83,30 @@ class RoleSwitchInfo(BaseModel):
     allowed_roles: list[UserRole]
 
 
-def operator_home(credentials: dict | None) -> UserRole | None:
-    """The operator role this account switched away from (round-trip marker).
+def has_admin_home(credentials: dict | None) -> bool:
+    """Whether this account is a switched-away admin (round-trip marker).
 
-    When an admin or an owner switches their own role away via POST
-    /users/me/role, the service records credentials.role_switch.home_role =
-    "admin" | "owner" so the derivation keeps that role in their allowed set
-    and they can switch back. The marker is server-written only:
-    "role_switch" is not in the PATCH whitelist (_JSONB_CREDENTIAL_FIELDS),
-    so clients cannot grant it. Any other value is no home.
+    When an admin switches their own role away via POST /users/me/role, the
+    service records credentials.role_switch.home_role = "admin" so the
+    derivation keeps ADMIN in their allowed set and they can switch back.
+    The marker is server-written only: "role_switch" is not in the PATCH
+    whitelist (_JSONB_CREDENTIAL_FIELDS), so clients cannot grant it.
     """
     role_switch = (credentials or {}).get("role_switch")
     if not isinstance(role_switch, dict):
-        return None
-    value = role_switch.get("home_role")
-    return UserRole(value) if value in OPERATOR_ROLES else None
-
-
-def has_admin_home(credentials: dict | None) -> bool:
-    """Whether this account is a switched-away operator (admin or owner)."""
-    return operator_home(credentials) is not None
+        return False
+    return role_switch.get("home_role") == "admin"
 
 
 def has_admin_capability(role: str, credentials: dict | None) -> bool:
-    """Whether the account holds the admin capability (BE-202, BE-219, BE-301).
+    """Whether the account holds the admin capability (BE-202, BE-219).
 
-    role in {admin, owner} OR the switched-away-operator marker -- the set
-    velo declares on the comms `support` roster and in group:admins. The
-    SQL twin is users/service.py admin_capability_clause; the two read the
-    same rows the same way (tests/test_be202_last_admin.py pins them
-    together).
+    role == admin OR the switched-away-admin marker -- the set velo declares
+    on the comms `support` roster and in group:admins. The SQL twin is
+    users/service.py admin_capability_clause; the two read the same rows
+    the same way (tests/test_be202_last_admin.py pins them together).
     """
-    return role in OPERATOR_ROLES or has_admin_home(credentials)
-
-
-def has_owner_role(role: str, credentials: dict | None) -> bool:
-    """Whether the account is an owner, in owner mode or switched away.
-
-    Not the financial access -- that is role == owner in the current mode
-    (auth/dependencies.py get_current_owner). This is the account's home:
-    the role nobody changes in the app (BE-301, owner ruling 08.12), only
-    the setrole verb.
-    """
-    return role == UserRole.OWNER or operator_home(credentials) == UserRole.OWNER
+    return role == UserRole.ADMIN or has_admin_home(credentials)
 
 
 def credentials_without_admin_home(credentials: dict | None) -> dict:
@@ -134,7 +115,7 @@ def credentials_without_admin_home(credentials: dict | None) -> dict:
     Drops credentials.role_switch.home_role (and the whole role_switch block if
     it becomes empty). Used by the setrole CLI (scripts/set_role.py) whenever it
     writes a role: an authoritative CLI role change makes that role the
-    account's new home, so a stale home_role (admin or owner) must not survive. Without
+    account's new home, so a stale home_role="admin" must not survive. Without
     this, a demoted ex-admin (role -> user) would keep the marker and could
     self-restore admin via POST /users/me/role, since derive_allowed_roles
     honours the marker (R-1).
@@ -158,7 +139,7 @@ def derive_allowed_roles(
     role: UserRole | str,
     has_master_capability: bool,
     *,
-    home: UserRole | None = None,
+    admin_home: bool = False,
 ) -> list[UserRole]:
     """Single source of truth for the self role-switch policy (A1=B).
 
@@ -166,24 +147,19 @@ def derive_allowed_roles(
       {USER}
       ∪ {MASTER}                iff the user has master capability
                                      (a VERIFIED MasterProfile)
-      ∪ {USER, MASTER, X}       iff the user is an operator X (admin or
-                                     owner): current role X, or switched
-                                     away from X -- home (operator_home)
+      ∪ {USER, MASTER, ADMIN}   iff the user is an admin (current role ADMIN,
+                                     or a switched-away admin -- admin_home)
 
-    Hard rule OPERATOR-NEVER-TARGET: nobody reaches an operator role here
-    but its own holder coming home -- admin and owner are granted only via
-    the setrole verb. So an owner never switches to ADMIN, nor an admin to
-    OWNER (BE-301: the owner's switch is the admin's, eyes of a student or
-    a master). An operator may switch to MASTER even without a master
-    profile (№254 Q4=A): the master zone then shows its honest
-    empty/onboarding state.
+    Hard rule ADMIN-NEVER-TARGET: a non-admin can never reach ADMIN here --
+    the admin role is granted only via CLI/DB. An admin may switch to MASTER
+    even without a master profile (№254 Q4=A): the master zone then shows
+    its honest empty/onboarding state.
 
     Used by BOTH the write path (service.switch_user_role) and the read path
     (UserResponse.role_switch) so the two can never drift.
     """
-    operator = role if role in OPERATOR_ROLES else home
-    if operator is not None:
-        return [UserRole.USER, UserRole.MASTER, UserRole(operator)]
+    if role == UserRole.ADMIN or admin_home:
+        return [UserRole.USER, UserRole.MASTER, UserRole.ADMIN]
     if has_master_capability:
         return [UserRole.USER, UserRole.MASTER]
     return [UserRole.USER]
@@ -406,7 +382,7 @@ class UserResponse(BaseModel):
         allowed = derive_allowed_roles(
             self.role,
             self.master_capability_in,
-            home=operator_home(self.credentials_in),
+            admin_home=has_admin_home(self.credentials_in),
         )
         if len(allowed) == 1:
             return None
@@ -636,10 +612,10 @@ class RoleSwitchRequest(BaseModel):
     """POST /api/v1/users/me/role — target role to switch into.
 
     A production endpoint (always on; A1=B). Pydantic validates `role` against
-    UserRole (user/master/admin/owner); anything else is a 422. Whether the
-    caller may actually switch to it is enforced in the service via
+    UserRole (user/master/admin); anything else is a 422. Whether the caller
+    may actually switch to it is enforced in the service via
     derive_allowed_roles() -- the capability-derived policy (own role + a
-    VERIFIED MasterProfile + the switched-away-operator marker), the single source
+    VERIFIED MasterProfile + the switched-away-admin marker), the single source
     of truth shared with the GET /users/me read path. Legacy seeded
     credentials.role_switch.allowed_roles lists grant nothing.
     """

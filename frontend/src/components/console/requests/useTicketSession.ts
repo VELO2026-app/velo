@@ -41,7 +41,7 @@ import {
   type SupportClosingStatus,
   type SupportMessage,
 } from '@/api/support'
-import type { AdminUserListItem } from '@/api/admin'
+import type { UserResponse } from '@/api/admin'
 import {
   adminAdminsQuery,
   adminSupportMessagesQuery,
@@ -87,9 +87,9 @@ function inFlight(list: readonly SupportMessage[]): boolean {
  * An admin of the hand-over roster: the name, else the confirmed address (an
  * account without Telegram has no name to show), else the role word. The same
  * order as the backend's signal line (support/service.py `_sender_name`),
- * without the Telegram username: `AdminUserListItem` does not carry it.
+ * without the Telegram username: `UserResponse` does not carry it.
  */
-function adminName(user: AdminUserListItem): string {
+function adminName(user: UserResponse): string {
   return (
     [user.first_name, user.last_name].filter(Boolean).join(' ') ||
     user.email ||

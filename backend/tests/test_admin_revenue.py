@@ -106,16 +106,14 @@ async def _do_cleanup(session: AsyncSession) -> None:
 # ===================================================================
 
 
-async def _make_owner(
+async def _make_admin(
     client: AsyncClient, db_session: AsyncSession, telegram_id: int = 93900,
 ) -> str:
-    """The owner: /admin/revenue is the owner's (BE-301); this helper made
-    an admin while an admin was meant to see the revenue."""
-    auth = await login_user(client, telegram_id=telegram_id, first_name="Owner")
+    auth = await login_user(client, telegram_id=telegram_id, first_name="Admin")
     await db_session.execute(
         update(User)
         .where(User.id == auth["user"]["id"])
-        .values(role=UserRole.OWNER.value)
+        .values(role=UserRole.ADMIN.value)
     )
     await db_session.flush()
     return auth["session_token"]
@@ -272,7 +270,7 @@ async def test_revenue_totals_delta(
     db_session: AsyncSession,
 ) -> None:
     """revenue (GMV), commission, and payout move by exactly what we add."""
-    token = await _make_owner(client, db_session)
+    token = await _make_admin(client, db_session)
     master_id = await _make_master(client, db_session)
     await db_session.commit()
 
@@ -303,7 +301,7 @@ async def test_revenue_excludes_pending_purchase(
     db_session: AsyncSession,
 ) -> None:
     """A pending purchase is not counted in revenue (GMV)."""
-    token = await _make_owner(client, db_session)
+    token = await _make_admin(client, db_session)
     master_id = await _make_master(client, db_session)
     await db_session.commit()
 
@@ -324,7 +322,7 @@ async def test_revenue_excludes_rejected_withdrawal(
     db_session: AsyncSession,
 ) -> None:
     """A rejected withdrawal does not count toward payout."""
-    token = await _make_owner(client, db_session)
+    token = await _make_admin(client, db_session)
     master_id = await _make_master(client, db_session)
     await db_session.commit()
 
@@ -345,7 +343,7 @@ async def test_revenue_period_excludes_other_week(
     db_session: AsyncSession,
 ) -> None:
     """Commission booked two weeks ago is outside the current week."""
-    token = await _make_owner(client, db_session)
+    token = await _make_admin(client, db_session)
     await _make_master(client, db_session)
     await db_session.commit()
 
@@ -370,7 +368,7 @@ async def test_revenue_offset_navigates_previous_week(
     silently ignored the dashboard's week-stepper while its sibling metrics
     (checkin/feedback/return) respected it.
     """
-    token = await _make_owner(client, db_session)
+    token = await _make_admin(client, db_session)
     await _make_master(client, db_session)
     await db_session.commit()
 
@@ -400,7 +398,7 @@ async def test_revenue_per_master(
     db_session: AsyncSession,
 ) -> None:
     """per_master carries net earnings + net payouts for an isolated master."""
-    token = await _make_owner(client, db_session)
+    token = await _make_admin(client, db_session)
     master_id = await _make_master(client, db_session)
     now = datetime.now(UTC)
 

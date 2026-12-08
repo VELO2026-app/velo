@@ -7,13 +7,13 @@
 # single call, replacing the dashboard's previous fan-out across /admin/stats
 # + /admin/revenue + the three /admin/metrics endpoints.
 #
-# No money (BE-301): an admin reads this, and money is the owner's alone --
-# the revenue tiles were removed whole, not hidden; the owner's figures are
-# /admin/revenue (owner-only). All figures are for the current calendar
-# period (week|month, UTC) unless noted:
+# All money is minor units of the instance's currency; all figures are for
+# the current calendar period (week|month, UTC) unless noted:
 #   new_users / new_masters / practices_count -- entities created/scheduled in
 #     the period, each with a signed percent delta vs the previous period
 #     (period_delta_pct: null when the previous period was non-positive, S-1).
+#   revenue_cents (+delta) / commission_cents -- GMV and platform cut, mirroring
+#     the E9 revenue definitions.
 #   *_rate_pct (+ *_rate_delta) -- engagement rates, mirroring the E9 metrics
 #     definitions; the delta is in percentage POINTS (rate_delta_pp), null when
 #     the previous period had no denominator.
@@ -36,6 +36,11 @@ class AdminStatsOverviewResponse(BaseModel):
     new_masters_delta_pct: int | None
     practices_count: int
     practices_delta_pct: int | None
+
+    # -- Revenue (period) --
+    revenue_cents: int
+    revenue_delta_pct: int | None
+    commission_cents: int
 
     # -- Engagement rates (period) + point deltas --
     checkin_rate_pct: int

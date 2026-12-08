@@ -70,6 +70,9 @@ function overview(overrides: Partial<AdminStatsOverviewResponse> = {}): AdminSta
     new_masters_delta_pct: -2,
     practices_count: 312,
     practices_delta_pct: 8,
+    revenue_cents: 1842000,
+    revenue_delta_pct: 12,
+    commission_cents: 0,
     checkin_rate_pct: 78,
     checkin_rate_delta: 4,
     feedback_rate_pct: 65,
@@ -448,28 +451,37 @@ describe('ConsoleDashboardView: needs attention', () => {
   })
 })
 
-// BE-301: the overview carries no money (an admin reads it; money is the
-// owner's), so the revenue tile is gone. It waited for the levels and showed
-// to a role with Finance; now no role sees it here, Finance or not.
-describe('ConsoleDashboardView: no revenue tile (BE-301)', () => {
+// The revenue is money: unlike the other blocks it waits for the levels.
+describe('ConsoleDashboardView: the revenue and the levels of the role', () => {
   const revenue = (): string | undefined => tiles().find((tile) => tile.startsWith('Выручка'))
 
-  it('is not there even for a role with Finance; the other figures stay', async () => {
+  it.each([
+    ['are not received yet', () => new Promise<never>(() => {})],
+    ['could not be read', () => Promise.reject(new Error('down'))],
+  ])('shows none while the levels %s, the other figures stay', async (_when, answer) => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    mockRoleLevels()
-    await mount('/admin/dashboard', () => loadMyAdminAccess())
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(answer)
+    await mount()
 
     expect(tiles().some((tile) => tile.startsWith('Практики'))).toBe(true)
     expect(revenue()).toBeUndefined()
   })
+
+  it('shows it to a role with Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels()
+    await mount('/admin/dashboard', () => loadMyAdminAccess())
+
+    expect(revenue()).toContain('18420,00€')
+  })
 })
 
 describe('ConsoleDashboardView: figures', () => {
-  // BE-301: the revenue tile led this row until the overview lost its money.
-  it('shows practices, new users and new masters with their change', async () => {
+  it('shows revenue, practices, new users and new masters with their change', async () => {
     await mount()
 
     expect(tiles()).toEqual([
+      'Выручка18420,00€+12%кпрошломупериоду',
       'Практики312+8%кпрошломупериоду',
       // No base to compare with: a dash, never a made-up zero.
       'Новыепользователи128—нетданныхдлясравнения',
@@ -478,9 +490,7 @@ describe('ConsoleDashboardView: figures', () => {
     expect(adminApi.getAdminStatsOverview).toHaveBeenCalledWith('week', 0)
   })
 
-  // The payments option decided the revenue tile alone; with the tile gone
-  // (BE-301) it decides no figure, and the three stay either way.
-  it('without the payments option the three figures stay', async () => {
+  it('without the payments option the revenue tile is not there, the other three stay', async () => {
     options.payments = false
     await mount()
 
@@ -565,8 +575,7 @@ describe('ConsoleDashboardView: figures', () => {
 
     resolveMonth(overview({ practices_count: 999 }))
     await flush()
-    // BE-301: practices lead the row, the revenue tile is gone.
-    expect(tiles()[0]).toContain('999')
+    expect(tiles()[1]).toContain('999')
   })
 
   it('shows the engagement rates and links each to its metric in the analytics, same window', async () => {
@@ -603,8 +612,7 @@ describe('ConsoleDashboardView: figures', () => {
     await flush()
 
     expect(host?.textContent).not.toContain('Не удалось загрузить показатели')
-    // BE-301: three figures, the revenue tile is gone.
-    expect(tiles()).toHaveLength(3)
+    expect(tiles()).toHaveLength(4)
     expect(rates()).toEqual(['78%', '65%', '42%'])
   })
 
@@ -617,8 +625,7 @@ describe('ConsoleDashboardView: figures', () => {
 
     expect(adminApi.getAdminStatsOverview).toHaveBeenCalledTimes(2)
     expect(rates()).toEqual(['78%', '65%', '42%'])
-    // BE-301: three figures, the revenue tile is gone.
-    expect(tiles()).toHaveLength(3)
+    expect(tiles()).toHaveLength(4)
   })
 
   it('a switch of the period leaves the day alone: no loader, no new request for it', async () => {
@@ -638,8 +645,7 @@ describe('ConsoleDashboardView: figures', () => {
   describe('background refetch (a return to the app)', () => {
     it('keeps the figures on screen while it runs, then shows the fresh answer', async () => {
       await mount()
-      // BE-301: practices lead the row, the revenue tile is gone.
-      expect(tiles()[0]).toContain('312')
+      expect(tiles()[1]).toContain('312')
 
       let resolveFresh: (value: AdminStatsOverviewResponse) => void = () => {}
       vi.mocked(adminApi.getAdminStatsOverview).mockImplementation(
@@ -652,13 +658,11 @@ describe('ConsoleDashboardView: figures', () => {
 
       // No loader, the cached figures stay.
       expect(host?.querySelector('[data-testid="figures-loading"]')).toBeNull()
-      // BE-301: practices lead the row, the revenue tile is gone.
-      expect(tiles()[0]).toContain('312')
+      expect(tiles()[1]).toContain('312')
 
       resolveFresh(overview({ practices_count: 400 }))
       await flush()
-      // BE-301: practices lead the row, the revenue tile is gone.
-      expect(tiles()[0]).toContain('400')
+      expect(tiles()[1]).toContain('400')
       expect(toastError).not.toHaveBeenCalled()
     })
 
@@ -673,8 +677,7 @@ describe('ConsoleDashboardView: figures', () => {
 
       expect(toastError).toHaveBeenCalledTimes(1)
       expect(toastError).toHaveBeenCalledWith('Не удалось загрузить показатели')
-      // BE-301: practices lead the row, the revenue tile is gone.
-      expect(tiles()[0]).toContain('312')
+      expect(tiles()[1]).toContain('312')
       expect(host?.textContent).not.toContain('Не удалось загрузить показатели')
 
       // An answer arrives, then a new failure is told again.
@@ -825,8 +828,7 @@ describe('ConsoleDashboardView: today', () => {
     // The error rung is the message: a first load that fails is not also a toast.
     expect(toastError).not.toHaveBeenCalled()
     // Figures are not held by it.
-    // BE-301: three figures, the revenue tile is gone.
-    expect(tiles()).toHaveLength(3)
+    expect(tiles()).toHaveLength(4)
 
     Array.from(card?.querySelectorAll<HTMLButtonElement>('.v-btn') ?? [])
       .find((b) => b.textContent?.trim() === 'Повторить')
