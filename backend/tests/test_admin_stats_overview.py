@@ -414,18 +414,22 @@ async def test_practices_count_excludes_hidden(
 # ===================================================================
 
 
-async def test_revenue_and_commission(
+async def test_no_money_even_with_money_in_the_period(
     client: AsyncClient, db_session: AsyncSession,
 ) -> None:
-    """revenue_cents and commission_cents reflect period purchases/commission."""
+    """BE-301: the overview carries no money, a period with sales included.
+
+    It used to assert that revenue_cents and commission_cents moved by the
+    period's purchase and commission -- right while an admin was meant to
+    see the money. Owner ruling 07.12 made the money the owner's, and the
+    overview an admin reads lost those fields whole (not nulled); the
+    owner's figures are /admin/revenue. The same sale is made, and none of
+    the three keys answers.
+    """
     token = await _make_admin(client, db_session)
     master_id = await _make_master(client, db_session, 94802)
     now = datetime.now(UTC)
     practice = await _create_practice(db_session, master_id, scheduled_at=now)
-
-    base = (
-        await client.get(OVERVIEW_URL, headers=auth_headers(token))
-    ).json()
 
     purchase = await _complete_purchase(
         client, db_session, practice, 94020,
@@ -436,8 +440,9 @@ async def test_revenue_and_commission(
     resp = await client.get(OVERVIEW_URL, headers=auth_headers(token))
     assert resp.status_code == 200
     body = resp.json()
-    assert body["revenue_cents"] - base["revenue_cents"] == 10000
-    assert body["commission_cents"] - base["commission_cents"] == 1500
+    for key in ("revenue_cents", "revenue_delta_pct", "commission_cents"):
+        assert key not in body
+    assert body["practices_count"] >= 1
 
 
 # ===================================================================
@@ -632,7 +637,11 @@ async def test_pending_reports_counts(
 async def test_month_period(
     client: AsyncClient, db_session: AsyncSession,
 ) -> None:
-    """Month period is accepted and returns the full payload."""
+    """Month period is accepted and returns the full payload.
+
+    BE-301: revenue_cents and commission_cents left the payload (the money
+    is the owner's); their absence is asserted instead.
+    """
     token = await _make_admin(client, db_session)
     resp = await client.get(
         f"{OVERVIEW_URL}?period=month", headers=auth_headers(token),
@@ -641,8 +650,8 @@ async def test_month_period(
     body = resp.json()
     for key in (
         "new_users", "new_masters", "practices_count",
-        "revenue_cents", "commission_cents",
         "checkin_rate_pct", "feedback_rate_pct", "return_rate_pct",
         "pending_reports",
     ):
         assert key in body
+    assert "revenue_cents" not in body and "commission_cents" not in body

@@ -160,7 +160,7 @@ from app.modules.practices.service import (  # noqa: E402
     update_practice,
 )
 from app.modules.users.models import User, UserRole  # noqa: E402
-from app.modules.users.schemas import has_admin_home  # noqa: E402
+from app.modules.users.schemas import has_admin_capability  # noqa: E402
 from app.modules.users.service import (  # noqa: E402
     lock_user_row,
     refuse_last_admin_drop,
@@ -289,8 +289,8 @@ def _verified_profile_data(fields: dict) -> dict:
 
 
 def _admin_capability(user: User) -> bool:
-    """role==admin OR the round-trip marker -- the comms-group reading."""
-    return user.role == UserRole.ADMIN.value or has_admin_home(user.credentials)
+    """An operator role OR the round-trip marker -- the comms-group reading."""
+    return has_admin_capability(user.role, user.credentials)
 
 
 def _set_role_master(user: User) -> None:

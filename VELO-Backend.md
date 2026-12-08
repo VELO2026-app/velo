@@ -546,6 +546,22 @@ GET    /api/v1/admin/schools                                       -- Все ш�
 
 ### Admin
 
+> **Роли операторов (BE-301).** Две: `admin` и `owner`. Владелец может всё, что
+> админ, плюс деньги; админ денег не видит. `get_current_admin` пускает обе роли,
+> `get_current_owner` -- только `owner` (иначе 403 `owner_access_required`). Роль --
+> это текущий режим: владелец, переключившийся в ученика или мастера, денег не
+> видит, пока не вернётся. Только владельцу: выводы, промо (с модерацией промо
+> мастеров), выручка. Деньги внутри ответов, нужных и админу, -- `null` для
+> не-владельца, одним списком в `admin/owner_money.py`: `available_cents` в
+> списках и карточке мастера, `available_cents`/`frozen_cents`/`pending_withdrawals`
+> в revoke-advisory (`has_warnings` деньги учитывает), `balance_cents` в
+> `GET /admin/users` (схема `AdminUserListItem`; `/users/me` не тронут). Обзор
+> `GET /admin/stats/overview` денег не несёт вовсе. Владельца выдаёт и меняет только
+> глагол `setrole` (`role=O`); `make_master` над владельцем -- 403 `owner_account`,
+> `revoke_master` владельца в режиме мастера маркер владельца сохраняет. Защиты
+> последнего владельца нет; способность админа (`group:admins`, ростер `support`,
+> BE-202) держат обе роли и их маркер `home_role`.
+
 ```
 GET  /api/v1/admin/stats                            -- Метрики платформы
 GET  /api/v1/admin/stats/overview?period=week|month -- Период-обзор платформы одним вызовом (E7)
@@ -562,27 +578,27 @@ GET  /api/v1/admin/reports/{id}                     -- Детали жалобы
 POST /api/v1/admin/reports/{id}/resolve             -- Обработать жалобу
 POST /api/v1/admin/reports/{id}/dismiss             -- Отклонить жалобу
 
-GET  /api/v1/admin/withdrawals                      -- Список выводов (фильтр: status)
-POST /api/v1/admin/withdrawals/{id}/approve         -- Одобрить вывод
-POST /api/v1/admin/withdrawals/{id}/reject          -- Отклонить вывод
+GET  /api/v1/admin/withdrawals                      -- Список выводов (фильтр: status) [owner]
+POST /api/v1/admin/withdrawals/{id}/approve         -- Одобрить вывод [owner]
+POST /api/v1/admin/withdrawals/{id}/reject          -- Отклонить вывод [owner]
 
-POST /api/v1/admin/promos                           -- Создать company-промокод
-GET  /api/v1/admin/promos                           -- Список company-промокодов
-PATCH /api/v1/admin/promos/{id}/deactivate          -- Деактивировать промокод
+POST /api/v1/admin/promos                           -- Создать company-промокод [owner]
+GET  /api/v1/admin/promos                           -- Список промокодов, company и мастеров [owner]
+PATCH /api/v1/admin/promos/{id}/deactivate          -- Деактивировать промокод [owner]
 
 [REMOVED 2026-07-07 `9ca5619`] GET /api/v1/admin/consistency -- Data consistency семафоры (см. §6)
 
 GET  /api/v1/admin/metrics/check-in?period=week|month   -- Метрика чек-инов (E9/4a)
 GET  /api/v1/admin/metrics/feedback?period=week|month   -- Метрика фидбэка (E9/4a)
 GET  /api/v1/admin/metrics/return?period=week|month     -- Метрика возвращаемости (E9/4a)
-GET  /api/v1/admin/revenue?period=week|month            -- Выручка платформы (E9/4b)
+GET  /api/v1/admin/revenue?period=week|month            -- Выручка платформы (E9/4b) [owner]
 GET  /api/v1/admin/practices?scope=all|upcoming|past    -- Глобальный список практик (E9/4c)
 GET  /api/v1/admin/practices/{id}                       -- Деталь практики + roster (E9/4c)
 
 POST /api/v1/admin/templates/reload                 -- Перезагрузить шаблоны уведомлений
 ```
 
-> **E9 (admin-оверсайт).** Все эндпоинты — `get_current_admin` (403 не-админу) +
+> **E9 (admin-оверсайт).** Все эндпоинты — `get_current_admin` (403 не-админу; `revenue` -- `get_current_owner`, BE-301) +
 > `get_db_reader` (read-only), как саб-роутеры под `/api/v1/admin`. Метрики
 > **платформенные** (включают seed); якорь периода — `Practice.scheduled_at`
 > (week=Пн..Пн, month=1..1, UTC). check-in→`{rate_pct, total_records, checked_in,
@@ -600,12 +616,13 @@ POST /api/v1/admin/templates/reload                 -- Перезагрузит�
 
 > **E7 (период-обзор админа).** `GET /admin/stats/overview?period=week|month` ->
 > `AdminStatsOverviewResponse`: рост (`new_users`, `new_masters`, `practices_count`
-> + `*_delta_pct`), выручка (`revenue_cents` + delta, `commission_cents`),
-> вовлечённость (`checkin_rate_pct`/`feedback_rate_pct`/`return_rate_pct` +
+> + `*_delta_pct`), вовлечённость (`checkin_rate_pct`/`feedback_rate_pct`/`return_rate_pct` +
 > `*_rate_delta` в процентных ПУНКТАХ через `rate_delta_pp`) и `pending_reports`
-> (period-independent). Один вызов заменяет прежний фан-аут дашборда по
-> `/admin/stats` + `/admin/revenue` + три `/admin/metrics`. Определения выручки и
-> ставок — те же, что E9 (не переизобретены); границы периода — `core.periods`.
+> (period-independent). Выручка и комиссия были здесь же и сняты целиком (BE-301):
+> обзор читает админ, а деньги -- владельца; его цифры -- `/admin/revenue`. Один
+> вызов заменяет прежний фан-аут дашборда по `/admin/stats` + три `/admin/metrics`.
+> Определения ставок — те же, что E9 (не переизобретены); границы периода —
+> `core.periods`.
 > `new_masters` считается по дате регистрации аккаунта (симметрично `new_users` —
 > согласованная конвенция, чистого «стал мастером» timestamp нет; S-3,
 > задокументировано в `overview_service.py`). Сиблинг существующего `/admin/stats`

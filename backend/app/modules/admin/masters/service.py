@@ -85,7 +85,8 @@ from app.modules.schools.service import (
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
     credentials_without_admin_home,
-    has_admin_home,
+    has_admin_capability,
+    has_owner_role,
 )
 from app.modules.users.service import (
     lock_user_row,
@@ -368,7 +369,9 @@ async def revoke_master(
     in the data it writes; it alone tells the person (master.suspended,
     BE-104) -- the CLI is an operator tool and sends nothing (owner ruling):
       - User.role -> user, ONLY if currently master (+ clear the switched-away
-        admin round-trip marker, R-1);
+        admin round-trip marker, R-1 -- but never an owner's: BE-301, the
+        owner's role is changed only by the setrole verb, so an owner in
+        master mode is moderated as a master and stays the owner);
       - profile data.account.status -> "suspended",
         data.availability.is_accepting -> False.
     Capability keys on status=="verified" (users/service.user_has_master_
@@ -388,21 +391,23 @@ async def revoke_master(
     # Phase 6 / T0: admin capability BEFORE the role-reset block -- the
     # block below clears the switched-away-admin marker for a
     # role==master holder, which IS an admin-capability drop.
-    had_admin = (
-        user.role == UserRole.ADMIN.value or has_admin_home(user.credentials)
-    )
+    had_admin = has_admin_capability(user.role, user.credentials)
 
     # -- role reset (mirror set_role._set_role): only if currently master --
     if user.role == UserRole.MASTER.value:
+        # BE-301: an owner keeps the marker -- moderated as a master, still
+        # the owner (the capability stays, so this is no drop).
+        keeps_marker = has_owner_role(user.role, user.credentials)
         # BE-202: role is master, so had_admin IS the marker, and clearing
         # it below is the drop -- the last holder is refused before any
         # write (LOCK ORDER, users/service.py).
-        if had_admin:
+        if had_admin and not keeps_marker:
             await refuse_last_admin_drop(session, user)
         user.role = UserRole.USER.value
-        cleared = credentials_without_admin_home(user.credentials)
-        if cleared != (user.credentials or {}):
-            user.set_jsonb("credentials", cleared)
+        if not keeps_marker:
+            cleared = credentials_without_admin_home(user.credentials)
+            if cleared != (user.credentials or {}):
+                user.set_jsonb("credentials", cleared)
 
     # -- soft-freeze the profile (mirror set_role to_user, P-03) --
     new_data = copy.deepcopy(profile.data)
@@ -424,9 +429,7 @@ async def revoke_master(
     await sync_membership_delta(
         session, user, group_key=GROUP_MASTERS, had=True, has=False
     )
-    has_admin = (
-        user.role == UserRole.ADMIN.value or has_admin_home(user.credentials)
-    )
+    has_admin = has_admin_capability(user.role, user.credentials)
     await sync_membership_delta(
         session, user, group_key=GROUP_ADMINS, had=had_admin, has=has_admin
     )

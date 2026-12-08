@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
 from app.modules.admin.masters.schemas import AdminMasterActionResponse
+from app.modules.admin.owner_money import without_owner_money
 from app.modules.admin.users.schemas import (
     AdminMasterDetail,
     AdminMasterListItem,
@@ -56,9 +57,9 @@ async def get_users(
     is_active: bool | None = Query(default=None),
 ) -> PaginatedUsersResponse:
     """List all users with optional filters and pagination."""
-    return await list_users(
+    return without_owner_money(admin, await list_users(
         session, limit=limit, offset=offset, role=role, is_active=is_active
-    )
+    ))
 
 
 @router.post(
@@ -100,9 +101,9 @@ async def get_masters(
     ),
 ) -> PaginatedMastersResponse:
     """List all masters with optional status filter."""
-    return await list_masters(
+    return without_owner_money(admin, await list_masters(
         session, limit=limit, offset=offset, status=status
-    )
+    ))
 
 
 @router.get("/masters/pending", response_model=PaginatedMastersResponse)
@@ -113,9 +114,9 @@ async def get_pending_masters(
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedMastersResponse:
     """Shortcut: list master applications awaiting verification."""
-    return await list_masters(
+    return without_owner_money(admin, await list_masters(
         session, limit=limit, offset=offset, status="pending"
-    )
+    ))
 
 
 @router.get("/masters/rejected", response_model=PaginatedMastersResponse)
@@ -126,9 +127,9 @@ async def get_rejected_masters(
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedMastersResponse:
     """Shortcut: list rejected master applications."""
-    return await list_masters(
+    return without_owner_money(admin, await list_masters(
         session, limit=limit, offset=offset, status="rejected"
-    )
+    ))
 
 
 @router.get("/masters/{user_id}", response_model=AdminMasterDetail)
@@ -143,4 +144,4 @@ async def get_master(
     as a fallback when router state is unavailable (direct URL / refresh).
     Returns 404 if the user has no MasterProfile.
     """
-    return await get_master_by_id(user_id, session)
+    return without_owner_money(admin, await get_master_by_id(user_id, session))

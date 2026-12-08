@@ -45,6 +45,7 @@ from app.modules.admin.masters.service import (
     set_master_school_right,
     verify_master,
 )
+from app.modules.admin.owner_money import without_owner_money
 from app.modules.auth.dependencies import get_current_admin
 from app.modules.schools.service import master_can_create_schools
 from app.modules.users.models import User
@@ -140,7 +141,7 @@ async def revoke_master_preview_endpoint(
     session: AsyncSession = Depends(get_db_reader),
 ) -> RevokeMasterAdvisory:
     """Advisory signals shown in the revoke confirm dialog (A1, read-only)."""
-    return await get_revoke_advisory(user_id, session)
+    return without_owner_money(admin, await get_revoke_advisory(user_id, session))
 
 
 @router.post(
@@ -161,7 +162,7 @@ async def revoke_master_endpoint(
     """
     advisory = await revoke_master(user_id, admin, session)
     await session.flush()
-    return advisory
+    return without_owner_money(admin, advisory)
 
 
 @router.patch(

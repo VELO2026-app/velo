@@ -50,11 +50,20 @@ class UserRole(enum.StrEnum):
     USER:   default role, can browse and book practices.
     MASTER: verified facilitator, can create and host practices.
     ADMIN:  platform operator, can manage users and content.
+    OWNER:  the operator who also sees the money (BE-301): everything an
+            admin may, plus the financial endpoints (get_current_owner).
+            Granted only by the setrole verb, never in the app.
     """
 
     USER = "user"
     MASTER = "master"
     ADMIN = "admin"
+    OWNER = "owner"
+
+
+# BE-301: the operator roles. Each holds the admin capability; the owner
+# also sees the money. The one place the pair is written.
+OPERATOR_ROLES: frozenset[UserRole] = frozenset({UserRole.ADMIN, UserRole.OWNER})
 
 
 class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):

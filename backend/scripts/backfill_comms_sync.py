@@ -68,8 +68,8 @@ from app.core.events import (  # noqa: E402
     emit_user_upserted,
 )
 from app.modules.masters.models import MasterProfile  # noqa: E402
-from app.modules.users.models import User, UserRole  # noqa: E402
-from app.modules.users.schemas import has_admin_home  # noqa: E402
+from app.modules.users.models import User  # noqa: E402
+from app.modules.users.schemas import has_admin_capability  # noqa: E402
 
 _BATCH_SIZE = 200
 
@@ -114,7 +114,7 @@ async def backfill() -> tuple[int, int, int]:
                 )
                 masters += 1
 
-            if user.role == UserRole.ADMIN or has_admin_home(user.credentials):
+            if has_admin_capability(user.role, user.credentials):
                 await emit_membership(
                     session,
                     group_key=GROUP_ADMINS,

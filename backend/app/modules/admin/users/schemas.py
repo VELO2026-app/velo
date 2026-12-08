@@ -10,10 +10,18 @@ from app.modules.users.models import UserRole
 from app.modules.users.schemas import UserResponse
 
 
+class AdminUserListItem(UserResponse):
+    """One account of GET /api/v1/admin/users: the person's own answer
+    (UserResponse), but the wallet balance is null to anyone but the owner
+    (BE-301, admin/owner_money.py). /users/me keeps UserResponse."""
+
+    balance_cents: int | None
+
+
 class PaginatedUsersResponse(BaseModel):
     """GET /api/v1/admin/users -- paginated user list."""
 
-    items: list[UserResponse]
+    items: list[AdminUserListItem]
     total: int
     limit: int
     offset: int
@@ -82,6 +90,7 @@ class AdminMasterListItem(BaseModel):
     practices_count: int | None = None
     students_count: int | None = None
     schools_count: int | None = None
+    # BE-301: null to anyone but the owner (admin/owner_money.py).
     available_cents: int | None = None
     can_create_schools: bool = False
 

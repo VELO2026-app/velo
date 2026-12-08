@@ -21,7 +21,9 @@
 #
 # All sub-routers inherit the /api/v1/admin prefix and "admin" tag.
 # Auth: get_current_admin dependency is applied per-endpoint in
-# each sub-router, not globally here.
+# each sub-router, not globally here -- get_current_owner on the money
+# (withdrawals, promos, revenue; BE-301), and the money inside the other
+# answers is cleaned for anyone but the owner (owner_money.py).
 # =============================================================================
 
 from uuid import uuid4

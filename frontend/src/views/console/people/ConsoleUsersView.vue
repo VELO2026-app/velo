@@ -124,7 +124,7 @@ import {
   tabOptions as tabOptionsOf,
 } from '@/components/console/people/peopleTable'
 import { makeMaster } from '@/api/admin'
-import type { UserResponse } from '@/api/admin'
+import type { AdminUserListItem } from '@/api/admin'
 import {
   CONSOLE_PAGE_SIZE,
   consoleUsersCountQuery,
@@ -211,7 +211,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   ...(canManage.value ? [{ key: 'action', label: '', width: 180, align: 'end' as const }] : []),
 ])
 
-function nameOf(u: UserResponse): string {
+function nameOf(u: AdminUserListItem): string {
   const name = [u.first_name, u.last_name].filter(Boolean).join(' ').trim()
   return name || t('adminScreens.adminUsers.noName')
 }
@@ -223,10 +223,10 @@ function roleLabel(role: string): string {
 }
 
 // -- Make-master confirm flow --
-const target = ref<UserResponse | null>(null)
+const target = ref<AdminUserListItem | null>(null)
 const promoting = ref(false)
 
-function askMakeMaster(user: UserResponse): void {
+function askMakeMaster(user: AdminUserListItem): void {
   target.value = user
 }
 

@@ -24,8 +24,9 @@
 #   masters = MASTER CAPABILITY (a verified MasterProfile), NOT the
 #             bare `role` column -- role is a switchable UI mode and
 #             would flap membership on every self-switch;
-#   admins  = role == admin OR the switched-away-admin round-trip
-#             marker (credentials.role_switch.home_role == "admin") --
+#   admins  = an operator role (admin, or owner since BE-301) OR the
+#             switched-away round-trip marker
+#             (credentials.role_switch.home_role, admin or owner) --
 #             the same capability-vs-mode reading; an admin who
 #             switched into user mode stays addressable.
 #   `all` is NOT synced: comms derives it (resolver._resolve_all).

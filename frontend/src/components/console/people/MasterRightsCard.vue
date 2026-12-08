@@ -150,10 +150,12 @@ const revokeMessage = computed<string>(() => {
       t('adminScreens.adminMasterReview.warnSchedule', { n: a.scheduled_or_live_practices }),
     )
   }
-  if (a.available_cents > 0 || a.frozen_cents > 0) {
+  // BE-301: the sums are null to anyone but the owner; has_warnings still
+  // counts them.
+  if ((a.available_cents ?? 0) > 0 || (a.frozen_cents ?? 0) > 0) {
     warns.push(t('adminScreens.adminMasterReview.nonZeroBalance'))
   }
-  if (a.pending_withdrawals > 0) {
+  if (a.pending_withdrawals !== null && a.pending_withdrawals > 0) {
     warns.push(t('adminScreens.adminMasterReview.warnWithdrawals', { n: a.pending_withdrawals }))
   }
   return t('adminScreens.adminMasterReview.revokeWarning', { base, warns: warns.join(', ') })

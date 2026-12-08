@@ -4,6 +4,7 @@
     "user": "User mode",
     "master": "Master mode",
     "admin": "Admin mode",
+    "owner": "Owner mode",
     "failed": "Failed to switch the role"
   },
   "timezone": {

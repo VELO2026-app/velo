@@ -126,6 +126,9 @@ function zoneDashboard(role: UserRole | null): { path: string } {
       return { path: '/admin/dashboard' }
     case 'master':
       return { path: '/master/dashboard' }
+    // BE-301: the console does not admit the owner yet (the frontend line's
+    // card); until then an owner lands where any other role does.
+    case 'owner':
     case 'user':
     case null:
       return { path: '/user/dashboard' }

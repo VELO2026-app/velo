@@ -67,7 +67,7 @@ from app.modules.support.models import (
     SupportThread,
     SupportTicket,
 )
-from app.modules.users.models import User, UserRole
+from app.modules.users.models import OPERATOR_ROLES, User
 
 logger = structlog.get_logger()
 
@@ -1082,7 +1082,9 @@ async def assign_ticket(
     """
     pointer, ticket = await _require_ticket(session, thread_id)
     target = await session.get(User, assignee_id)
-    if target is None or target.role != UserRole.ADMIN:
+    # BE-301: an owner serves support as an admin does (both hold the
+    # admin capability, both are on the roster).
+    if target is None or target.role not in OPERATOR_ROLES:
         raise HTTPException(status_code=422, detail="The assignee must be an admin")
     seen = ticket.claimed_by_user_id
     await comms_request(

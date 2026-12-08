@@ -109,7 +109,7 @@ from app.modules.support.service import (
     support_unread,
 )
 from app.modules.support.translation import render_for_client, reply_language
-from app.modules.users.models import User, UserRole
+from app.modules.users.models import OPERATOR_ROLES, User, UserRole
 
 logger = structlog.get_logger()
 
@@ -1291,7 +1291,7 @@ async def list_chats(
             ),
         }
 
-    if user.role == UserRole.ADMIN:
+    if user.role in OPERATOR_ROLES:  # BE-301: admin or owner
         # Mirrors _is_participant exactly -- listed and openable must be
         # the same set, or the list is either a tease or a leak. Both
         # columns are indexed (ix_chat_threads_client_user_id /

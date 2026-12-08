@@ -96,7 +96,7 @@ import {
   type ReportStatusFilter,
   type AdminPracticeScope,
   type AdminPromoTypeFilter,
-  type UserResponse,
+  type AdminUserListItem,
 } from '@/api/admin'
 import { getAdminSchools } from '@/api/schools'
 import {
@@ -1822,8 +1822,8 @@ export function updateSupportFeed(
  * page after page until the total is read (FE-260: one page of 100 would
  * cut the rest silently).
  */
-async function readAllAdmins(): Promise<UserResponse[]> {
-  const pages: { items: UserResponse[] }[] = []
+async function readAllAdmins(): Promise<AdminUserListItem[]> {
+  const pages: { items: AdminUserListItem[] }[] = []
   let offset: number | null = 0
   while (offset !== null) {
     const page = await getUsersList('admin', 100, offset)
