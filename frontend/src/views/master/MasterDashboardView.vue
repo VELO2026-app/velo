@@ -950,7 +950,9 @@ onMounted(() => {
    .velo-items--column in the template, 10 px between its items. */
 .master-dashboard__practice-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Halves that never grow with the label (FE-376): at the golden 20 px a long one takes the
+     button's padding on a 320 px screen instead of pushing the row off the screen. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--velo-gap-10);
   /* [FE-300] The buttons span the rail, 163 each with the 10 between them (the
      design's final dashboard); the side inset of the old design is gone. */

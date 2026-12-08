@@ -98,6 +98,18 @@ describe('the consumers read the tokens (FE-298)', () => {
     expect(declarationsOf(vBadge, '.v-badge')['line-height']).toBe('var(--velo-lh-control)')
   })
 
+  it('the two action columns stay halves: a long 20 px label does not widen its own', () => {
+    // Measured at 320 px on the golden skin: with `1fr 1fr` the uk Retry + Check-ins row was 300 px wide
+    // in a 272 px rail, because a grid column cannot get narrower than a nowrap label.
+    for (const [sfc, selector] of [
+      [userDashboard, '.dashboard__practice-actions'],
+      [masterDashboard, '.master-dashboard__practice-actions'],
+    ] as const)
+      expect(declarationsOf(sfc, selector)['grid-template-columns']).toBe(
+        'repeat(2, minmax(0, 1fr))',
+      )
+  })
+
   it('the action buttons of both dashboards take the skin label size', () => {
     for (const [sfc, selector] of [
       [userDashboard, '.dashboard__practice-actions :deep(.v-btn)'],

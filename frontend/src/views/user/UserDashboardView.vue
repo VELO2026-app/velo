@@ -784,7 +784,9 @@ onUnmounted(pause)
 
 .dashboard__practice-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Halves that never grow with the label (FE-376): at the golden 20 px a long one takes the
+     button's padding on a 320 px screen instead of pushing the row off the screen. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   /* [FE-300] The design's item gap: 10 between the buttons and from the card. */
   gap: var(--velo-gap-10);
   margin-top: var(--velo-gap-10);
