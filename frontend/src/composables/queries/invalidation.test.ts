@@ -44,7 +44,7 @@ const SAMPLE = {
   adminMyAccess: adminKeys.myAccess() as EntryKey,
   adminRoles: adminKeys.roles() as EntryKey,
   adminTeam: adminKeys.team() as EntryKey,
-  adminTeamCandidates: adminKeys.teamCandidates('') as EntryKey,
+  adminTeamCandidates: adminKeys.teamCandidates('mel') as EntryKey,
   adminAudit: adminKeys.audit({
     from: '2026-11-01',
     to: '2026-12-01',

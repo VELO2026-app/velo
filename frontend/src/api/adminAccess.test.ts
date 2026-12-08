@@ -180,7 +180,7 @@ describe('admin access demo', () => {
   })
 
   it('adds somebody outside the team, never as the owner, and offers them no more', async () => {
-    const [candidate] = await api.getAdminCandidates('')
+    const [candidate] = await api.getAdminCandidates('@example.com')
     const id = candidate?.user_id ?? ''
     await expect(api.addAdminMember(id, 'demo-role-owner')).rejects.toThrow()
     await expect(api.addAdminMember('demo-admin-2', 'demo-role-support')).rejects.toThrow()
@@ -189,7 +189,8 @@ describe('admin access demo', () => {
 
     expect(added.role_id).toBe('demo-role-support')
     expect((await api.getAdminTeam()).map((m) => m.user_id)).toContain(id)
-    expect((await api.getAdminCandidates('')).map((c) => c.user_id)).not.toContain(id)
+    const left = await api.getAdminCandidates('@example.com')
+    expect(left.map((c) => c.user_id)).not.toContain(id)
     expect((await latest())?.action).toBe('member_added')
     expect((await latest())?.object).toContain(candidate?.name)
   })
@@ -203,6 +204,10 @@ describe('admin access demo', () => {
     expect(await found('700000008')).toEqual(['Pavlo Hrytsenko'])
     // A member is not offered, however they are asked for.
     expect(await found('Marko')).toEqual([])
+    // Too short a search lists nobody, spaces or not.
+    expect(await found('')).toEqual([])
+    expect(await found(' a ')).toEqual([])
+    expect(await found('sa')).toEqual(['Iryna Savchuk'])
   })
 
   it('takes a new member from the owner alone', async () => {
@@ -230,7 +235,8 @@ describe('admin access demo', () => {
     await reloaded.getMyAdminAccess()
 
     expect((await reloaded.getAdminTeam()).map((m) => m.user_id)).not.toContain('demo-admin-4')
-    expect((await reloaded.getAdminCandidates('')).map((c) => c.user_id)).toContain('demo-admin-4')
+    const outside = await reloaded.getAdminCandidates('@example.com')
+    expect(outside.map((c) => c.user_id)).toContain('demo-admin-4')
     // The role they left with may go now; their past actions keep both words.
     await reloaded.deleteAdminRole('demo-role-support')
     const theirs = await reloaded.getAdminAudit({ ...MONTH, ...PAGE, actor_id: 'demo-admin-4' })

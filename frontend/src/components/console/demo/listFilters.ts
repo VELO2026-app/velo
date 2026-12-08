@@ -9,6 +9,7 @@
 
 import type { LocationQuery } from 'vue-router'
 import {
+  PRACTICE_FORMATS,
   REGISTRATION_PERIODS,
   type MasterFilters,
   type PracticeFilters,
@@ -41,12 +42,13 @@ export function userFiltersOf(query: LocationQuery): UserFilters {
   return { q: text(query.q), registered: oneOf(query.reg, REGISTRATION_PERIODS) }
 }
 
-/** The practices filters the URL names (`?q=&dir=&master=&from=&to=`). */
+/** The practices filters the URL names (`?q=&dir=&master=&format=&from=&to=`). */
 export function practiceFiltersOf(query: LocationQuery): PracticeFilters {
   return {
     q: text(query.q),
     direction: text(query.dir),
     master: text(query.master),
+    format: oneOf(query.format, PRACTICE_FORMATS),
     from: day(query.from),
     to: day(query.to),
   }

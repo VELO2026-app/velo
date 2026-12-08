@@ -28,6 +28,7 @@ import type {
   ModuleAccess,
   MyAdminAccess,
 } from '@/api/adminAccess'
+import { CANDIDATE_QUERY_MIN } from '@/api/adminAccess'
 import { textMatches } from '@/components/console/demo/demoData'
 import { CONSOLE_MODULES, type ConsoleModuleKey } from '@/utils/console/modules'
 
@@ -425,20 +426,24 @@ export function demoSetMemberRole(userId: string, roleId: string): AdminTeamMemb
   return asMember(member)
 }
 
-/**
- * The people outside the team.
- *
- * @param q - part of a name, an e-mail or a Telegram id; empty -- all of them
- */
-export function demoCandidates(q: string): AdminCandidate[] {
+/** The people outside the team. */
+function outsiders(): AdminCandidate[] {
   const inTeam = new Set(load().team.map((m) => m.user_id))
   return everybody()
-    .filter(
-      (person) =>
-        !inTeam.has(person.user_id) &&
-        textMatches(q, person.name, person.email, person.telegram_id),
-    )
+    .filter((person) => !inTeam.has(person.user_id))
     .map((person) => ({ ...person, username: null, avatar_url: null }))
+}
+
+/**
+ * The people outside the team that a search finds.
+ *
+ * @param q - part of a name, an e-mail or a Telegram id; too short -- nobody
+ */
+export function demoCandidates(q: string): AdminCandidate[] {
+  if (q.trim().length < CANDIDATE_QUERY_MIN) return []
+  return outsiders().filter((person) =>
+    textMatches(q, person.name, person.email, person.telegram_id),
+  )
 }
 
 /**
@@ -450,7 +455,7 @@ export function demoCandidates(q: string): AdminCandidate[] {
  */
 export function demoAddMember(userId: string, roleId: string): AdminTeamMember {
   if (viewedRole().id !== OWNER_ROLE) throw new Error('demo: only the owner adds to the team')
-  const person = demoCandidates('').find((c) => c.user_id === userId)
+  const person = outsiders().find((c) => c.user_id === userId)
   if (!person) throw new Error(`demo: ${userId} cannot be added`)
   if (roleId === OWNER_ROLE) throw new Error('demo: the owner role cannot be given or taken')
   const role = storedRole(roleId)

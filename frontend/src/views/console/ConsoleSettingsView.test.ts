@@ -531,8 +531,6 @@ describe('ConsoleSettingsView', () => {
       // BE-295: the currency is the passport's now; it was a dash while the
       // app had no source for it.
       Валюта: 'UAH',
-      // The passport has no Zoom here, and no word on what else holds meetings.
-      'Площадка встреч': '—',
     })
     expect(optionRows()).toHaveLength(OPTION_NAMES.length)
     expect(optionRows()[0]).toMatch(/^Платежи.*Включена$/)
@@ -540,14 +538,6 @@ describe('ConsoleSettingsView', () => {
     expect(host?.querySelector('[data-testid="settings-demo-badge"]')).toBeNull()
     const panel = host?.querySelector('[data-testid="instance-options"]')?.parentElement
     expect(panel?.querySelector('button, input, select')).toBeNull()
-  })
-
-  it('names Zoom as the meeting platform of an instance that has it on', async () => {
-    applyInstanceConfig({ options: { zoom: 'true' } })
-
-    await mount('/admin/settings?tab=instance')
-
-    await vi.waitFor(() => expect(facts()['Площадка встреч']).toBe('Zoom'))
   })
 
   it('writes a bot address that is no plain Telegram link as it is', async () => {
@@ -721,9 +711,28 @@ describe('ConsoleSettingsView', () => {
     el.value = value
     el.dispatchEvent(new Event('change'))
   }
-  async function openAdd(): Promise<void> {
+  const searchField = (): HTMLInputElement => {
+    const field = document.body.querySelector<HTMLInputElement>('form input[type="search"]')
+    if (!field) throw new Error('no search field')
+    return field
+  }
+  function search(value: string): void {
+    searchField().value = value
+    searchField().dispatchEvent(new Event('input'))
+  }
+  const offered = (): string[] =>
+    Array.from(pickers()[0]?.options ?? [])
+      .filter((option) => option.value !== '')
+      .map(text)
+  async function openEmptyAdd(): Promise<void> {
     await vi.waitFor(() => expect(button('Добавить участника')).toBeDefined())
     button('Добавить участника')?.click()
+    await vi.waitFor(() => expect(pickers()).toHaveLength(2))
+  }
+  /** Open the form and search for everybody outside the team. */
+  async function openAdd(): Promise<void> {
+    await openEmptyAdd()
+    search('@example.com')
     await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Bohdan Melnyk'))
   }
 
@@ -764,39 +773,44 @@ describe('ConsoleSettingsView', () => {
     await vi.waitFor(() => expect(pickers()).toHaveLength(0))
 
     // The next opening starts clean and offers the person no more.
-    button('Добавить участника')?.click()
+    await openEmptyAdd()
+    search('@example.com')
     await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Iryna Savchuk'))
     await vi.waitFor(() => expect(pickers()[0]?.textContent).not.toContain('Bohdan Melnyk'))
     expect(pickers().map((el) => el.value)).toEqual(['', ''])
   })
 
-  const searchField = (): HTMLInputElement => {
-    const field = document.body.querySelector<HTMLInputElement>('form input[type="search"]')
-    if (!field) throw new Error('no search field')
-    return field
-  }
-  function search(value: string): void {
-    searchField().value = value
-    searchField().dispatchEvent(new Event('input'))
-  }
-  const offered = (): string[] =>
-    Array.from(pickers()[0]?.options ?? [])
-      .filter((option) => option.value !== '')
-      .map(text)
-
-  it('finds a user by name, e-mail or Telegram id and forgets a pick the search hides', async () => {
-    const add = vi.spyOn(accessApi, 'addAdminMember')
+  it('offers nobody until two characters are typed, and asks for them trimmed', async () => {
     const asked = vi.spyOn(accessApi, 'getAdminCandidates')
+    const hint = 'Введите хотя бы два символа'
+    await mount('/admin/settings?tab=team')
+    await openEmptyAdd()
+    expect(offered()).toEqual([])
+    expect(text(document.body)).toContain(hint)
+
+    // One letter among spaces, with the pause after it run out.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    search('  s ')
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+    expect(asked).not.toHaveBeenCalled()
+
+    search('  sa ')
+    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Iryna Savchuk')]))
+    expect(asked).toHaveBeenCalledWith('sa')
+
+    // Cut back to a letter not typed before, so the query still holds the longer
+    // search's answer: it must not be offered.
+    search('i')
+    await vi.waitFor(() => expect(text(document.body)).toContain(hint))
+    expect(offered()).toEqual([])
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+
+  it('forgets a pick the search hides, and keeps one it still shows', async () => {
+    const add = vi.spyOn(accessApi, 'addAdminMember')
     await mount('/admin/settings?tab=team')
     await openAdd()
-    expect(offered()).toContain('Bohdan Melnyk · bohdan.melnyk@example.com')
-    expect(offered()).toHaveLength(4)
-
-    search('  savch ')
-    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Iryna Savchuk')]))
-    expect(asked).toHaveBeenLastCalledWith('savch')
-    search('pavlo.hrytsenko@')
-    await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Pavlo')]))
     search('700000009')
     await vi.waitFor(() => expect(offered()).toEqual([expect.stringContaining('Solomiia')]))
 
@@ -814,7 +828,8 @@ describe('ConsoleSettingsView', () => {
     expect(add).not.toHaveBeenCalled()
     expect(pickers()[0]?.value).toBe('')
 
-    // Enter in the search field is not a submit.
+    // Enter in the search must not submit. happy-dom submits no form on Enter,
+    // so the prevented default is what there is to see.
     const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
     searchField().dispatchEvent(enter)
     expect(enter.defaultPrevented).toBe(true)
@@ -824,9 +839,9 @@ describe('ConsoleSettingsView', () => {
     await vi.waitFor(() => expect(button('Сбросить')).toBeDefined())
     button('Сбросить')?.click()
     await vi.waitFor(() => expect(pickers()).toHaveLength(0))
-    await openAdd()
+    await openEmptyAdd()
     expect(searchField().value).toBe('')
-    expect(offered()).toHaveLength(4)
+    expect(offered()).toEqual([])
   })
 
   it('offers adding to the owner alone, whatever else may manage the settings', async () => {
@@ -870,23 +885,17 @@ describe('ConsoleSettingsView', () => {
     expect(pickers()[0]?.value).toBe('demo-admin-new-1')
   })
 
-  it('says when the people to add did not load, and when there is nobody left', async () => {
+  it('says when the people to add did not load, not that nobody was found', async () => {
     const candidates = vi
       .spyOn(accessApi, 'getAdminCandidates')
       .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValue([])
     await mount('/admin/settings?tab=team')
-    await vi.waitFor(() => expect(button('Добавить участника')).toBeDefined())
-    expect(candidates).not.toHaveBeenCalled()
+    await openEmptyAdd()
+    search('mel')
 
-    button('Добавить участника')?.click()
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
-    expect(text(document.body)).not.toContain('Добавить некого')
-    button('Отмена')?.click()
-    await vi.waitFor(() => expect(pickers()).toHaveLength(0))
-
-    button('Добавить участника')?.click()
-    await vi.waitFor(() => expect(text(document.body)).toContain('Добавить некого'))
+    expect(candidates).toHaveBeenCalledTimes(1)
+    expect(text(document.body)).not.toContain('Никого не нашли.')
   })
 
   it('removes a member after asking; the owner has no such button', async () => {

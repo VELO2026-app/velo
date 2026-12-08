@@ -237,10 +237,16 @@ export async function setAdminMemberRole(userId: string, roleId: string): Promis
   throw new Error(NO_SOURCE)
 }
 
+/** How much of a search the candidates need: a shorter one finds nobody. */
+export const CANDIDATE_QUERY_MIN = 2
+
 /**
- * The users who can be added to the team: nobody who is in it already.
+ * The users who can be added to the team: nobody who is in it already. An
+ * instance has too many to list, so a search shorter than
+ * CANDIDATE_QUERY_MIN answers nobody. Proposed on top of BE-252; the demo has
+ * no Telegram usernames, the server is to match them as well.
  *
- * @param q - part of a name, an e-mail, a Telegram username or id; empty -- anybody
+ * @param q - part of a name, an e-mail, a Telegram username or id
  */
 export async function getAdminCandidates(q: string): Promise<AdminCandidate[]> {
   if (__FINANCE_DEMO__) {

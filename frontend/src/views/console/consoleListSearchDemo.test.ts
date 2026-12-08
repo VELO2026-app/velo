@@ -269,7 +269,7 @@ describe('a demo build', () => {
     await expectRows('Anna')
   })
 
-  it('names the type of a practice and counts every tab', async () => {
+  it('names the format of a practice and counts every tab', async () => {
     await mount(ConsolePracticesView, '/list')
     // Upcoming practices are shown nearest first, the reverse of the API's order.
     await expectRows('Morning breath', 'Quiet hour')

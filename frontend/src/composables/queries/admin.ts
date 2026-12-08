@@ -110,6 +110,7 @@ import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
+  CANDIDATE_QUERY_MIN,
   getAdminAudit,
   getAdminCandidates,
   getAdminRoles,
@@ -1962,7 +1963,7 @@ export const adminTeamCandidatesQuery = defineQueryOptions(
     key: adminKeys.teamCandidates(q),
     query: () => getAdminCandidates(q),
     staleTime: 0,
-    enabled,
+    enabled: enabled && q.length >= CANDIDATE_QUERY_MIN,
     placeholderData: (previous: AdminCandidate[] | undefined) => previous,
   }),
 )

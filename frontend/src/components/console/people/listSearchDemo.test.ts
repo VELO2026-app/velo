@@ -72,7 +72,7 @@ function paged<T>(rows: T[], limit: number, offset: number, cap = 100) {
   }
 }
 
-const NONE: PracticeFilters = { q: '', direction: '', master: '', from: '', to: '' }
+const NONE: PracticeFilters = { q: '', direction: '', master: '', format: '', from: '', to: '' }
 
 const noUnfiltered = (): never => {
   throw new Error('the unfiltered page must not be read')
@@ -198,6 +198,7 @@ describe('demoSearchPractices', () => {
     ['title', { q: 'quiet' }, ['p2']],
     ['direction', { direction: 'yoga' }, ['p3']],
     ['master', { master: 'Boris Orlov' }, ['p2']],
+    ['format', { format: 'live' as const }, ['p2']],
     ['first day, in the practice zone', { from: '2026-12-10' }, ['p3', 'p2']],
     ['last day, included', { to: '2026-12-05' }, ['p1']],
   ])('filters by %s', async (_name, filters, expected) => {
@@ -208,7 +209,7 @@ describe('demoSearchPractices', () => {
     expect(await ids({ direction: 'meditation' }, 'upcoming')).toEqual(['p1', 'p2'])
   })
 
-  it('with no filter set answers the page of the screen, with types', async () => {
+  it('with no filter set answers the page of the screen, with formats', async () => {
     const page = await demoSearchPractices('upcoming', NONE, 50, 0, async () =>
       paged([rows[2] as AdminPracticeListItem], 50, 0),
     )
@@ -227,7 +228,12 @@ describe('demoSearchPractices', () => {
 describe('the filters of the URL', () => {
   it('reads a value outside a closed set as not set', () => {
     expect(anyFilterSet(userFiltersOf({ reg: 'year' }))).toBe(false)
-    expect(anyFilterSet(practiceFiltersOf({ from: '10.12', to: ['2026'] }))).toBe(false)
-    expect(practiceFiltersOf({ from: '2026-12-01' })).toMatchObject({ from: '2026-12-01' })
+    expect(anyFilterSet(practiceFiltersOf({ format: 'group', from: '10.12', to: ['2026'] }))).toBe(
+      false,
+    )
+    expect(practiceFiltersOf({ format: 'series', from: '2026-12-01' })).toMatchObject({
+      format: 'series',
+      from: '2026-12-01',
+    })
   })
 })

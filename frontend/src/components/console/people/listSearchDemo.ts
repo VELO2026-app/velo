@@ -137,6 +137,7 @@ function practiceMatches(practice: SearchedPractice, filters: PracticeFilters): 
   if (filters.direction && practice.direction !== filters.direction) return false
   // The list names the master and carries no id: the demo's id is the name.
   if (filters.master && practice.master_name !== filters.master) return false
+  if (filters.format && practice.practice_type !== filters.format) return false
   const day = dayOf(practice)
   if (filters.from && day < filters.from) return false
   return !filters.to || day <= filters.to

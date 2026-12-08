@@ -65,7 +65,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton, VInput, VModal, VSelect } from '@/components/ui'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
-import { addAdminMember } from '@/api/adminAccess'
+import { addAdminMember, CANDIDATE_QUERY_MIN } from '@/api/adminAccess'
 import {
   adminTeamCandidatesQuery,
   onFailedRequest,
@@ -101,19 +101,22 @@ const candidates = useQuery(() =>
 onFailedRequest(candidates, (e) => {
   toast.error(extractApiError(e, t('console.settings.addMember.loadFailed')))
 })
-// A name alone does not tell namesakes apart.
+/** Whether the search is long enough to have an answer. */
+const asked = computed(() => search.value.length >= CANDIDATE_QUERY_MIN)
+// A name alone does not tell namesakes apart. A search cut short offers nobody,
+// whatever the query still holds from the longer one.
 const people = computed(() =>
-  (candidates.data.value ?? []).map((c) => {
+  (asked.value ? (candidates.data.value ?? []) : []).map((c) => {
     const account = c.username ? `@${c.username}` : (c.email ?? c.telegram_id)
     return { value: c.user_id, label: [c.name, account].filter(Boolean).join(' · ') }
   }),
 )
-/** What the form does, or that the answer has nobody to offer. */
+/** How to search, that nobody was found, or what the form does. */
 const note = computed(() => {
-  if (candidates.data.value?.length !== 0) return t('console.settings.addMember.note')
-  return search.value === ''
-    ? t('console.settings.addMember.nobody')
-    : t('console.settings.addMember.notFound')
+  if (!asked.value) return t('console.settings.addMember.typeToSearch')
+  return candidates.data.value?.length === 0
+    ? t('console.settings.addMember.notFound')
+    : t('console.settings.addMember.note')
 })
 
 const person = ref('')
