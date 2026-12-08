@@ -14,7 +14,6 @@
 // =============================================================================
 
 import type { AuditQuery } from '@/api/adminAccess'
-import type { AnnouncementTarget } from '@/api/adminAnnouncements'
 
 /** Query-key factory for the admin zone. */
 export const adminKeys = {
@@ -78,8 +77,10 @@ export const adminKeys = {
   roles: () => ['admin', 'access', 'roles'] as const,
   /** The admin team (api/adminAccess.ts). */
   team: () => ['admin', 'access', 'team'] as const,
-  /** The people who can be added to the admin team (api/adminAccess.ts). */
-  teamCandidates: () => ['admin', 'access', 'candidates'] as const,
+  /** Prefix of every search for a new team member (api/adminAccess.ts). */
+  teamCandidatesAll: () => ['admin', 'access', 'candidates'] as const,
+  /** The people one search for a new team member finds. */
+  teamCandidates: (q: string) => ['admin', 'access', 'candidates', { q }] as const,
   /** One page of the action journal under its filters (api/adminAccess.ts). */
   audit: (query: AuditQuery) => ['admin', 'audit', { ...query }] as const,
   /** Prefix of every journal page. */
@@ -107,15 +108,6 @@ export const adminKeys = {
     ['admin', 'schools', 'detail', id, 'employees', { page }] as const,
   /** The people a company can take. */
   companyCandidates: () => ['admin', 'companyCandidates'] as const,
-  /** The companies an announcement can go to. Under the schools prefix (FE-367). */
-  announcementCompanies: () => ['admin', 'schools', 'announcement'] as const,
-  /** How many people one target of an announcement reaches (api/adminAnnouncements.ts). */
-  announcementReach: (target: AnnouncementTarget) =>
-    ['admin', 'announcementReach', target] as const,
-  /** Prefix of every page of the sent announcements. */
-  sentAnnouncementsAll: () => ['admin', 'sentAnnouncements'] as const,
-  /** One page of the sent announcements (api/adminAnnouncements.ts, BE-256). */
-  sentAnnouncements: (page: number) => ['admin', 'sentAnnouncements', { page }] as const,
   /** Prefix of every price and rate (api/financePrices.ts, FE-356). */
   financePricesAll: () => ['admin', 'financePrices'] as const,
   /** Everything the "prices and rates" screen shows. */

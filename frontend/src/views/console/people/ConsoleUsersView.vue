@@ -13,9 +13,10 @@
 
   DATA IS REAL: GET /admin/users?role=&is_active= one page at a time; the
   totals are one-row requests of the same endpoint. Not on the backend yet,
-  so not here: export and the practice count column. Search and the
-  registration-date filter have no API either: only a demo build offers them
-  (api/adminListSearch.ts, FE-271).
+  so not here: the practice count column. Search and the registration-date
+  filter have no API either: only a demo build offers them
+  (api/adminListSearch.ts, FE-271). No export: only the finance reports have
+  one (PM-34).
 -->
 
 <template>

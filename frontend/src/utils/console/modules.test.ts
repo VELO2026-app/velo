@@ -32,7 +32,7 @@ describe('consoleNavGroups', () => {
       ['content', ['practices', 'catalog']],
       ['requests', ['moderation', 'support']],
       ['money', ['finance']],
-      ['growth', ['analytics', 'mail']],
+      ['growth', ['analytics']],
       ['system', ['settings']],
     ])
   })
@@ -50,7 +50,6 @@ describe('consoleNavGroups', () => {
       'moderation',
       'support',
       'analytics',
-      'mail',
       'settings',
     ])
     // The group goes with its only module.
@@ -81,7 +80,7 @@ describe('consoleNavGroups', () => {
 })
 
 describe('consoleManages', () => {
-  const levels = (mail?: string) => (mail ? { mail } : {}) as ModuleAccess
+  const levels = (support?: string) => (support ? { support } : {}) as ModuleAccess
 
   it.each([
     ['no levels', null, true],
@@ -91,7 +90,7 @@ describe('consoleManages', () => {
     ['a module the levels do not name', levels(), false],
     ['a level the console does not know', levels('edit'), false],
   ])('answers for %s', (_case, access, expected) => {
-    expect(consoleManages(access, 'mail')).toBe(expected)
+    expect(consoleManages(access, 'support')).toBe(expected)
   })
 })
 
@@ -99,7 +98,7 @@ describe('consoleModuleOf', () => {
   it.each([
     ['console-masters', 'masters'],
     ['console-masters-detail', 'masters'],
-    ['console-mail', 'mail'],
+    ['console-analytics', 'analytics'],
     ['admin-masters', null],
     [undefined, null],
   ])('maps route %s to module %s', (name, key) => {

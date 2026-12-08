@@ -10,12 +10,12 @@
   in the URL (`?scope=past&page=2`), so a reload and the back button keep
   them. The API lists newest first, so the upcoming scope is paged from the
   end to put the nearest practices on page 1 (loadPracticesPage). The API has
-  no search, filter by direction / master / date, format or price: the table
-  shows what the answer carries. A demo build (api/adminListSearch.ts, FE-271)
-  adds the search and the filters, names each practice's type and counts
-  every tab. It also has what the API lacks (FE-370, api/adminPracticeExtras.ts):
-  the "format" column with the B2B mark, the price for a role that may see
-  money, and a "calendar" view of one week instead of the table (`?view=`).
+  no search, filter by direction / master / date, or price: the table shows
+  what the answer carries. A demo build (api/adminListSearch.ts, FE-271) adds
+  the search and the filters, names each practice's type and counts every tab.
+  It also has what the API lacks (FE-370, api/adminPracticeExtras.ts): the B2B
+  mark under the title of a company's session, the price for a role that may
+  see money, and a "calendar" view of one week instead of the table (`?view=`).
 -->
 
 <template>
@@ -80,22 +80,8 @@
             <span class="console-practices__stack">
               <span class="console-practices__title">{{ row.title }}</span>
               <span v-if="subline(row)" class="console-practices__sub">{{ subline(row) }}</span>
-              <!-- Under 1200 px the format column is gone. -->
-              <component
-                :is="search.badges"
-                v-if="search && narrow && row.venue && row.segment"
-                :venue="row.venue"
-                :segment="row.segment"
-              />
+              <component :is="search.b2bMark" v-if="search && row.segment === 'b2b'" />
             </span>
-          </template>
-          <template #cell-format="{ row }">
-            <component
-              :is="search.badges"
-              v-if="search && row.venue && row.segment"
-              :venue="row.venue"
-              :segment="row.segment"
-            />
           </template>
           <template #cell-price="{ row }">{{ priceOf(row) }}</template>
           <template #cell-master_name="{ row }">
@@ -244,7 +230,7 @@ function retry(): void {
 }
 
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
-// Only a searched row names the type, the format, the client and the price.
+// Only a searched row names the type, the client and the price.
 const rows = computed(() => {
   const items: (AdminPracticeListItem &
     Partial<PracticeExtras> & { practice_type?: PracticeFormat })[] =
@@ -263,48 +249,29 @@ function priceOf(row: Partial<PracticeExtras>): string {
     : '—'
 }
 
-// Below 1200 px the master column goes: its name moves under the title, and so
-// do the format badges.
-const { narrow, medium } = useConsoleWidth()
+// Below 1200 px the master column goes: its name moves under the title.
+const { narrow } = useConsoleWidth()
 
-const columns = computed<ConsoleTableColumn[]>(() => {
-  // With two columns more, a searched table trims its others, and already under
-  // 1400 px gives way further.
-  const tight = narrow.value || (search !== null && medium.value)
-  return [
-    { key: 'when', label: t('console.practices.columns.when'), width: tight ? 150 : 180 },
-    { key: 'title', label: t('console.practices.columns.practice') },
-    ...(narrow.value
-      ? []
-      : [
-          {
-            key: 'master_name',
-            label: t('console.practices.columns.master'),
-            width: tight ? 170 : search ? 200 : 220,
-          },
-        ]),
-    ...(search && !narrow.value
-      ? [{ key: 'format', label: t('console.practices.columns.format'), width: tight ? 116 : 152 }]
-      : []),
-    {
-      key: 'booked',
-      label: t('console.practices.columns.booked'),
-      width: tight ? 120 : search ? 140 : 160,
-    },
-    ...(showsPrice.value
-      ? [
-          {
-            key: 'price',
-            label: t('console.practices.columns.price'),
-            width: 96,
-            align: 'end' as const,
-          },
-        ]
-      : []),
-  ]
-})
+const columns = computed<ConsoleTableColumn[]>(() => [
+  { key: 'when', label: t('console.practices.columns.when'), width: narrow.value ? 150 : 180 },
+  { key: 'title', label: t('console.practices.columns.practice') },
+  ...(narrow.value
+    ? []
+    : [{ key: 'master_name', label: t('console.practices.columns.master'), width: 220 }]),
+  { key: 'booked', label: t('console.practices.columns.booked'), width: narrow.value ? 120 : 160 },
+  ...(showsPrice.value
+    ? [
+        {
+          key: 'price',
+          label: t('console.practices.columns.price'),
+          width: 96,
+          align: 'end' as const,
+        },
+      ]
+    : []),
+])
 
-/** The grey line under a practice title: its direction and format, and the master when the column is gone. */
+/** The grey line under a practice title: its direction and type, and the master when the column is gone. */
 function subline(row: {
   direction: string | null
   master_name: string

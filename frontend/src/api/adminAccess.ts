@@ -8,7 +8,9 @@
 // and are not part of generated.ts. When the backend ships them, the functions
 // become HTTP requests and the screens stay as they are. BE-252 only says that
 // roles can be added: renaming and deleting a role and adding and removing a
-// team member (FE-368) are the frontend's proposal on top of it.
+// team member (FE-368) are the frontend's proposal on top of it. PM-34 sets
+// who joins the team: any user of the instance who has signed in, found by
+// name, e-mail or Telegram, and only the owner adds.
 //
 // Until then only a demo build answers (VITE_FINANCE_DEMO=true at build time):
 // invented people from a lazy module that a normal build does not contain. A
@@ -49,8 +51,11 @@ export interface AdminTeamMember {
   role_id: string
 }
 
-/** A person who can be added to the admin team. */
-export type AdminCandidate = Omit<AdminTeamMember, 'role_id'>
+/** A person who can be added to the admin team: a user of the instance. */
+export interface AdminCandidate extends Omit<AdminTeamMember, 'role_id'> {
+  email: string | null
+  telegram_id: number | null
+}
 
 /** The journal actions the console has words for; another code shows as it came. */
 export const AUDIT_ACTIONS = [
@@ -67,7 +72,6 @@ export const AUDIT_ACTIONS = [
   'role_deleted',
   'member_added',
   'member_removed',
-  'announcement_sent',
 ] as const
 
 /** A journal action the console has words for. */
@@ -233,17 +237,28 @@ export async function setAdminMemberRole(userId: string, roleId: string): Promis
   throw new Error(NO_SOURCE)
 }
 
-/** The people who can be added to the team: nobody who is in it already. */
-export async function getAdminCandidates(): Promise<AdminCandidate[]> {
+/** How much of a search the candidates need: a shorter one finds nobody. */
+export const CANDIDATE_QUERY_MIN = 2
+
+/**
+ * The users who can be added to the team: nobody who is in it already. An
+ * instance has too many to list, so a search shorter than
+ * CANDIDATE_QUERY_MIN answers nobody. Proposed on top of BE-252; the demo has
+ * no Telegram usernames, the server is to match them as well.
+ *
+ * @param q - part of a name, an e-mail, a Telegram username or id
+ */
+export async function getAdminCandidates(q: string): Promise<AdminCandidate[]> {
   if (__FINANCE_DEMO__) {
     const { demoCandidates } = await import('@/components/console/settings/adminAccessDemo')
-    return demoCandidates()
+    return demoCandidates(q)
   }
   throw new Error(NO_SOURCE)
 }
 
 /**
- * Add a person to the team in a role that is not the owner's.
+ * Add a person to the team in a role that is not the owner's. Only the owner
+ * may.
  *
  * @param userId - the person
  * @param roleId - the role

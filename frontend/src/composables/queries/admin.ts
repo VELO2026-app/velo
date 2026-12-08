@@ -37,8 +37,6 @@
 //     builds only likewise);
 //   - what the console shows about a master beyond the API
 //     (api/adminMasterExtras.ts: demo builds only likewise);
-//   - what the announcement form of a demo build asks for: the companies it
-//     can go to and the count of recipients (api/adminAnnouncements.ts);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -112,11 +110,13 @@ import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
+  CANDIDATE_QUERY_MIN,
   getAdminAudit,
   getAdminCandidates,
   getAdminRoles,
   getAdminTeam,
   getMyAdminAccess,
+  type AdminCandidate,
   type AuditQuery,
   type MyAdminAccess,
 } from '@/api/adminAccess'
@@ -147,11 +147,6 @@ import {
   type ConsoleSchoolsList,
   type SchoolKind,
 } from '@/api/adminCompanies'
-import {
-  getAnnouncementReach,
-  getSentAnnouncements,
-  type AnnouncementTarget,
-} from '@/api/adminAnnouncements'
 import {
   getPracticeMasterChoices,
   getSchoolChoices,
@@ -514,11 +509,6 @@ export const ADMIN_INVALIDATES = {
    */
   retryTranslation: [],
   /**
-   * `POST /admin/announcements`: handed to comms. The server stores no row of
-   * it yet (BE-256), so only a demo build holds a history to go stale.
-   */
-  sendAnnouncement: [adminKeys.sentAnnouncementsAll()],
-  /**
    * A role's level changed (api/adminAccess.ts; demo builds only): the matrix,
    * the viewer's own levels (the menu reads them) and the journal.
    */
@@ -532,7 +522,7 @@ export const ADMIN_INVALIDATES = {
   /** A member given another role: the team, the viewer's levels, the journal. */
   setMemberRole: [adminKeys.team(), adminKeys.myAccess(), adminKeys.auditAll()],
   /** A member added or removed: the team, who can still be added, the journal. */
-  changeTeam: [adminKeys.team(), adminKeys.teamCandidates(), adminKeys.auditAll()],
+  changeTeam: [adminKeys.team(), adminKeys.teamCandidatesAll(), adminKeys.auditAll()],
   /** The console looked at as another role (demo only): the viewer's levels. */
   previewRole: [adminKeys.myAccess()],
 } as const satisfies Record<string, readonly EntryKey[]>
@@ -1536,45 +1526,6 @@ export const consoleCompanyInvoicesQuery = defineQueryOptions((id: string) => ({
   staleTime: 0,
 }))
 
-/**
- * Query options for the companies an announcement can go to: the active ones,
- * the first hundred of them.
- */
-export const announcementCompaniesQuery = defineQueryOptions((enabled: boolean) => ({
-  key: adminKeys.announcementCompanies(),
-  query: async () => {
-    const page = await getConsoleSchools({
-      kind: 'company',
-      is_active: true,
-      limit: 100,
-      offset: 0,
-    })
-    return page.items
-  },
-  staleTime: 0,
-  enabled,
-}))
-
-/** Query options for how many people one target of an announcement reaches. */
-export const announcementReachQuery = defineQueryOptions(
-  ({ target, enabled }: { target: AnnouncementTarget; enabled: boolean }) => ({
-    key: adminKeys.announcementReach(target),
-    query: () => getAnnouncementReach(target),
-    staleTime: 0,
-    enabled,
-  }),
-)
-
-/** Sent announcements per page of the history card. */
-export const ADMIN_SENT_PAGE_SIZE = 10
-
-/** Query options for one page (1-based) of the sent announcements (demo builds only). */
-export const adminSentAnnouncementsQuery = defineQueryOptions((page: number) => ({
-  key: adminKeys.sentAnnouncements(page),
-  query: () => getSentAnnouncements(ADMIN_SENT_PAGE_SIZE, (page - 1) * ADMIN_SENT_PAGE_SIZE),
-  staleTime: 0,
-}))
-
 /** Requests per page of `GET /admin/masters/method-change-requests`. */
 export const ADMIN_METHOD_REQUESTS_PAGE_SIZE = 20
 
@@ -2003,13 +1954,19 @@ export const adminTeamQuery = defineQueryOptions(() => ({
   staleTime: 0,
 }))
 
-/** Query options for the people who can be added to the team, read while the form is open. */
-export const adminTeamCandidatesQuery = defineQueryOptions((enabled: boolean) => ({
-  key: adminKeys.teamCandidates(),
-  query: getAdminCandidates,
-  staleTime: 0,
-  enabled,
-}))
+/**
+ * Query options for the people a search for a new team member finds, read while
+ * the form is open. The last answer stays while the next one is read.
+ */
+export const adminTeamCandidatesQuery = defineQueryOptions(
+  ({ q, enabled }: { q: string; enabled: boolean }) => ({
+    key: adminKeys.teamCandidates(q),
+    query: () => getAdminCandidates(q),
+    staleTime: 0,
+    enabled: enabled && q.length >= CANDIDATE_QUERY_MIN,
+    placeholderData: (previous: AdminCandidate[] | undefined) => previous,
+  }),
+)
 
 /** Query options for one page of the action journal. */
 export const adminAuditQuery = defineQueryOptions((params: AuditQuery) => ({

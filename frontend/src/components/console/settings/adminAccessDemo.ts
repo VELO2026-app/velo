@@ -28,6 +28,8 @@ import type {
   ModuleAccess,
   MyAdminAccess,
 } from '@/api/adminAccess'
+import { CANDIDATE_QUERY_MIN } from '@/api/adminAccess'
+import { textMatches } from '@/components/console/demo/demoData'
 import { CONSOLE_MODULES, type ConsoleModuleKey } from '@/utils/console/modules'
 
 const STORAGE_KEY = 'velo-demo-admin-access'
@@ -157,11 +159,19 @@ const OUTSIDERS: readonly string[] = [
   'Solomiia Kravets',
 ]
 
-/** Everybody the demo knows: the seeded team first, then the people outside it. */
-const everybody = (): Array<{ user_id: string; name: string }> => [
-  ...seedTeam().map(({ user_id, name }) => ({ user_id, name })),
-  ...OUTSIDERS.map((name, i) => ({ user_id: `demo-admin-new-${i + 1}`, name })),
-]
+/**
+ * The users of the invented instance: the seeded team first, then the people
+ * outside it. The addresses are on a domain reserved for examples.
+ */
+const everybody = (): Array<Omit<AdminCandidate, 'username' | 'avatar_url'>> =>
+  [
+    ...seedTeam().map(({ user_id, name }) => ({ user_id, name })),
+    ...OUTSIDERS.map((name, i) => ({ user_id: `demo-admin-new-${i + 1}`, name })),
+  ].map((person, i) => ({
+    ...person,
+    email: `${person.name.toLowerCase().replace(' ', '.')}@example.com`,
+    telegram_id: 700_000_001 + i,
+  }))
 
 /** Actor (index in the team), module, action, object. */
 type Seed = readonly [number, ConsoleModuleKey, AuditAction, string]
@@ -175,7 +185,6 @@ const SEEDS: readonly Seed[] = [
   [0, 'settings', 'role_assigned', 'Vira Oliinyk'],
   [3, 'support', 'ticket_replied', '№ S-317'],
   [2, 'moderation', 'report_resolved', '№ R-2031'],
-  [1, 'mail', 'announcement_sent', '№ A-12'],
   [3, 'support', 'ticket_replied', '№ S-311'],
   [1, 'masters', 'profile_verified', 'Nadiia Boiko'],
   [4, 'finance', 'withdrawal_approved', '№ W-104'],
@@ -418,7 +427,7 @@ export function demoSetMemberRole(userId: string, roleId: string): AdminTeamMemb
 }
 
 /** The people outside the team. */
-export function demoCandidates(): AdminCandidate[] {
+function outsiders(): AdminCandidate[] {
   const inTeam = new Set(load().team.map((m) => m.user_id))
   return everybody()
     .filter((person) => !inTeam.has(person.user_id))
@@ -426,13 +435,27 @@ export function demoCandidates(): AdminCandidate[] {
 }
 
 /**
- * Add somebody outside the team in a role that is not the owner's.
+ * The people outside the team that a search finds.
+ *
+ * @param q - part of a name, an e-mail or a Telegram id; too short -- nobody
+ */
+export function demoCandidates(q: string): AdminCandidate[] {
+  if (q.trim().length < CANDIDATE_QUERY_MIN) return []
+  return outsiders().filter((person) =>
+    textMatches(q, person.name, person.email, person.telegram_id),
+  )
+}
+
+/**
+ * Add somebody outside the team in a role that is not the owner's. As the
+ * server will, it takes this from the owner alone.
  *
  * @param userId - the person
  * @param roleId - the role
  */
 export function demoAddMember(userId: string, roleId: string): AdminTeamMember {
-  const person = demoCandidates().find((c) => c.user_id === userId)
+  if (viewedRole().id !== OWNER_ROLE) throw new Error('demo: only the owner adds to the team')
+  const person = outsiders().find((c) => c.user_id === userId)
   if (!person) throw new Error(`demo: ${userId} cannot be added`)
   if (roleId === OWNER_ROLE) throw new Error('demo: the owner role cannot be given or taken')
   const role = storedRole(roleId)

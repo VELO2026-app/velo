@@ -33,7 +33,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as admin from '@/api/admin'
 import { verifyMaster, approveMethodChange, setMasterSchoolRight } from '@/api/admin'
-import type { AnnouncementRequest } from '@/api/admin'
 import type { CreateCompanyPromoRequest } from '@/api/generated'
 import { api } from '@/api/client'
 
@@ -275,16 +274,11 @@ describe('api/admin.ts requests', () => {
     expect(api[method]).toHaveBeenCalledWith(url, ...body)
   })
 
-  it('sends a company promo and an announcement as given', async () => {
+  it('sends a company promo as given', async () => {
     const promo: CreateCompanyPromoRequest = { code: 'WINTER', discount_percent: 25 }
-    const note: AnnouncementRequest = { title: 'T', body: 'B', audience: 'masters' }
 
     await admin.createCompanyPromo(promo)
-    await admin.sendAnnouncement(note)
 
-    expect(vi.mocked(api.post).mock.calls).toEqual([
-      ['/api/v1/admin/promos', promo],
-      ['/api/v1/admin/announcements', note],
-    ])
+    expect(vi.mocked(api.post).mock.calls).toEqual([['/api/v1/admin/promos', promo]])
   })
 })
