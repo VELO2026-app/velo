@@ -169,7 +169,6 @@ async def _practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=audience,
         school_id=UUID(school_id) if school_id is not None else None,
     )
@@ -304,7 +303,6 @@ def _practice_body(**overrides) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     base.update(overrides)
     return base

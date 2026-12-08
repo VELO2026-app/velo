@@ -148,7 +148,6 @@ def _practice_body(**overrides: object) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     body.update(overrides)
     return body
@@ -460,7 +459,6 @@ async def test_time_of_day_filter_for_a_viewer_who_came_with_an_old_name(
             current_participants=0,
             is_free=True,
             price_cents=0,
-            currency="eur",
             audience_kind=AudienceKind.PUBLIC.value,
         )
         practice.set_jsonb(

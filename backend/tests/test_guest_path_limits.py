@@ -157,7 +157,7 @@ async def _practice(
         "difficulty": "beginner", "title": "Лимиты",
         "scheduled_at": (datetime.now(UTC) + timedelta(hours=48)).isoformat(),
         "duration_minutes": 60, "timezone": "Europe/Moscow",
-        "is_free": True, "price_cents": 0, "currency": "eur",
+        "is_free": True, "price_cents": 0,
     })
     assert resp.status_code == 201, resp.text
     practice_id = resp.json()["id"]

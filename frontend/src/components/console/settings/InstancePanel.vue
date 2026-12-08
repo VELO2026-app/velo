@@ -3,11 +3,12 @@
 
   The "instance" tab of the settings: what this instance was rolled out with,
   to read and not to change. Options, languages and the bot come from the
-  instance passport (platform/instance.ts); the name and the support address
-  from the skin package of the build (virtual:skin-brand). Nothing here is
-  demo data and nothing is asked of the server. The design's time zone and
-  currency have no source in the app, so they are a dash; its "save" button and
-  switches are left out -- the passport sets these at rollout, not the admin.
+  instance passport (platform/instance.ts), and so does the currency (BE-295),
+  written as its ISO 4217 code; the name and the support address from the
+  skin package of the build (virtual:skin-brand). Nothing here is demo data
+  and nothing is asked of the server. The design's time zone has no source in
+  the app, so it is a dash; its "save" button and switches are left out -- the
+  passport sets these at rollout, not the admin.
 -->
 
 <template>
@@ -68,7 +69,7 @@ const facts = [
   { key: 'languages', value: INSTANCE.locales.map(language).join(', ') },
   { key: 'supportEmail', value: SKIN_SUPPORT_EMAIL ?? DASH },
   { key: 'timezone', value: DASH },
-  { key: 'currency', value: DASH },
+  { key: 'currency', value: INSTANCE.currency.toUpperCase() },
 ]
 const options = OPTION_NAMES.map((name) => ({ name, on: isOptionEnabled(name) }))
 </script>

@@ -10,6 +10,7 @@
 // Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { getAdminPracticeDetail } from '@/api/admin'
 import type { PracticeExtras } from '@/api/adminPracticeExtras'
 import type { PaginatedReviewsResponse, ReviewItem, ScoreZone } from '@/api/types'
@@ -18,7 +19,6 @@ import { pageOf, seedOf } from '@/components/console/demo/demoData'
 /** Starts every seed and id invented here; the build matrix looks for it. */
 export const DEMO_PRACTICE = 'demo-practice:'
 
-const CURRENCY = 'UAH'
 /** What a place costs a private client; 0 -- a free practice. */
 const PRICES = [0, 10_000, 20_000, 30_000] as const
 /** What a company's session costs: never free. */
@@ -37,7 +37,7 @@ export function demoPracticeExtras(practiceId: string): PracticeExtras {
     price_cents: company
       ? COMPANY_PRICE
       : (PRICES[seed('price', practiceId) % PRICES.length] as number),
-    currency: CURRENCY,
+    currency: INSTANCE.currency,
     finance_visible: true,
   }
 }

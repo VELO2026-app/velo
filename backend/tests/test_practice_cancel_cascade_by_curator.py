@@ -153,7 +153,6 @@ async def _practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=audience_kind,
         parent_practice_id=parent.id if parent is not None else None,
         school_id=school.id if school is not None else None,

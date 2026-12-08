@@ -80,7 +80,6 @@ def _valid_practice_body(**overrides: object) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     base.update(overrides)
     return base
@@ -224,7 +223,6 @@ async def _insert_practice_at(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
     )
     practice.set_jsonb(
         "data",

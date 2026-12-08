@@ -50,6 +50,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.events.reminders import BOOKING_REMINDER_TYPES, BOOKING_STATE_TYPES
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.chats.models import ChatThread
@@ -235,7 +236,6 @@ async def _practice(
         current_participants=0,
         is_free=is_free,
         price_cents=price_cents,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.flush()
@@ -295,6 +295,7 @@ async def _purchase(
         booking_id=booking.id,
         amount_cents=paid_cents,
         paid_cents=paid_cents,
+        currency=settings.currency,
         status=PurchaseStatus.PENDING.value,
     )
     db_session.add(purchase)

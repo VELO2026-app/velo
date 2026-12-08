@@ -553,7 +553,6 @@ async def test_practice_created_on_master_only_direction_passes_confirmation(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
         },
         headers=auth_headers(master_auth["session_token"]),
     )

@@ -195,7 +195,6 @@ def _practice_body(direction: str) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
 
 

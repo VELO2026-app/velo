@@ -602,6 +602,10 @@ jobs:
       # synthetic skin goes where the machine puts a package (public/skin);
       # make-test-skin refuses a package the engine would not load.
       - name: Build the app (synthetic skin)
+        env:
+        # BE-295: the instance's currency has no default; the app runs here
+        # without /config.json, so the build carries it.
+          VITE_CURRENCY: eur
         run: |
           node frontend/scripts/make-test-skin.mjs frontend/public/skin
           pnpm -C frontend exec vite build
@@ -614,6 +618,10 @@ jobs:
       # the `alt` mode, and the specs whose screen the mode draws (`smoke-alt`,
       # frontend/playwright.config.ts).
       - name: Build the app (synthetic skin, alt layouts)
+        env:
+        # BE-295: the instance's currency has no default; the app runs here
+        # without /config.json, so the build carries it.
+          VITE_CURRENCY: eur
         run: |
           rm -rf frontend/public/skin
           node frontend/scripts/make-test-skin.mjs frontend/public/skin --alt-layouts

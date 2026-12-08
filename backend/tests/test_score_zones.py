@@ -195,7 +195,6 @@ async def _completed_practice(db_session: AsyncSession, master_id: str) -> Pract
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.flush()

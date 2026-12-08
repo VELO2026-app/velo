@@ -145,7 +145,6 @@ async def _practice(
             current_participants=0,
             is_free=True,
             price_cents=0,
-            currency="eur",
             audience_kind=audience,
             parent_practice_id=root,
             school_id=w["school"] if school else None,
@@ -168,7 +167,6 @@ def _child_body(root: UUID, **extra) -> CreatePracticeRequest:
         max_participants=10,
         is_free=True,
         price_cents=0,
-        currency="eur",
         parent_practice_id=root,
         **extra,
     )

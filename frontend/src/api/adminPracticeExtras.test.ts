@@ -7,7 +7,8 @@
 // practice.
 // =============================================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyInstanceConfig } from '@/platform/instance'
 import * as adminApi from '@/api/admin'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import type { AdminPracticeDetailResponse } from '@/api/types'
@@ -40,6 +41,12 @@ describe('a demo build', () => {
 
   beforeEach(() => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
+    // BE-295: the demo's currency was a fixed UAH; it is the instance's now.
+    applyInstanceConfig({ currency: 'uah' })
+  })
+
+  afterEach(() => {
+    applyInstanceConfig(null)
   })
 
   it('invents the same facts for a practice each time, a company session never free', async () => {
@@ -54,7 +61,7 @@ describe('a demo build', () => {
     expect(new Set(facts.filter((f) => f.segment === 'b2b').map((f) => f.price_cents))).toEqual(
       new Set([50_000]),
     )
-    expect(facts.every((f) => f.currency === 'UAH' && f.finance_visible)).toBe(true)
+    expect(facts.every((f) => f.currency === 'uah' && f.finance_visible)).toBe(true)
   })
 
   it('pages the reviews of a practice, newest first and all after it ended', async () => {

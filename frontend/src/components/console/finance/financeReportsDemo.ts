@@ -13,6 +13,7 @@
 // Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { t } from '@/locales'
 import type {
@@ -21,9 +22,6 @@ import type {
   FinanceMonthReport,
   FinanceRevenueFigures,
 } from '@/api/financeReports'
-
-/** The currency of every invented amount. */
-export const DEMO_CURRENCY = 'UAH'
 
 const DIRECTIONS = ['consultation', 'group', 'webinar', 'training'] as const
 
@@ -160,7 +158,7 @@ export function demoMonthReport(requested: string): FinanceMonthReport {
   const margin = marginOf(now)
   const base = {
     month: requested,
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     revenue_cents: revenue * 100,
     revenue_change_pct: change(revenue, revenueOf(before)),
     margin_cents: margin * 100,

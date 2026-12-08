@@ -52,14 +52,15 @@ const VELO_SHORT_MONTHS: readonly string[] = datesSeed.dates?.shortMonths ?? []
  * By default, 0 cents returns the free label (i18n:common.free; for practice
  * prices).
  *
- * @param allowZero - Pass `true` to format 0 as "0,00 €" (for balance display).
+ * @param allowZero - Pass `true` to format 0 as "0,00 €" (eur; for balance display).
  *
  * S-24: Always uses 2 decimal places for consistency in payment context.
  *
  * Examples:
- *   `formatMoney(1500, 'EUR')              -> "15,00 €"`  (in ru locale)
- *   `formatMoney(0, 'EUR')                 -> i18n:common.free`
- *   `formatMoney(0, 'EUR', getLocale(), true)     -> "0,00 €"`
+ * The app passes INSTANCE.currency (BE-295); the examples are an eur instance.
+ *   `formatMoney(1500, 'eur')              -> "15,00 €"`  (in ru locale)
+ *   `formatMoney(0, 'eur')                 -> i18n:common.free`
+ *   `formatMoney(0, 'eur', getLocale(), true)     -> "0,00 €"`
  */
 export function formatMoney(
   cents: number,

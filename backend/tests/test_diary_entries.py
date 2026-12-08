@@ -157,7 +157,6 @@ async def _create_practice_with_booking(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.flush()
@@ -292,7 +291,6 @@ async def test_create_entry_no_booking(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.commit()

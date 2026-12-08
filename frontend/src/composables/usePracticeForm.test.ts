@@ -138,7 +138,7 @@ describe('usePracticeForm: errors after a failed validate()', () => {
 })
 
 describe('toPracticePatch: only what changed, coupled fields in pairs', () => {
-  const base = filled({ is_free: false, price_eur_raw: '25.99' })
+  const base = filled({ is_free: false, price_raw: '25.99' })
 
   it('an untouched form sends nothing', () => {
     expect(toPracticePatch(snapshotPracticeForm(base), base, false)).toBeNull()
@@ -220,7 +220,7 @@ describe('toCreatePayload / practiceToForm', () => {
       time: '13:00',
       duration_minutes: '45',
       max_participants_raw: '',
-      price_eur_raw: '25.99',
+      price_raw: '25.99',
       difficulty: '',
       audience_school_id: 's1',
     })

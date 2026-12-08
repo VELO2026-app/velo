@@ -27,6 +27,7 @@ import * as accessApi from '@/api/adminAccess'
 import { ApiResponseError } from '@/api/client'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
+import { applyInstanceConfig } from '@/platform/instance'
 import { __resetAdminDemoForTest } from '@/components/console/settings/adminAccessDemo'
 import {
   __resetMasterExtrasDemoForTest,
@@ -179,6 +180,9 @@ const sum = (cents: number): string => formatReportMoney(cents, 'UAH').replace(/
 
 beforeEach(() => {
   vi.stubGlobal('__FINANCE_DEMO__', true)
+  // BE-295: the demo's amounts are in the instance's currency (they were a
+  // fixed UAH before); a hryvnia instance keeps the figures below as written.
+  applyInstanceConfig({ currency: 'uah' })
   sessionStorage.clear()
   __resetAdminDemoForTest()
   __resetMasterExtrasDemoForTest()
@@ -208,6 +212,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  applyInstanceConfig(null)
   app?.unmount()
   root?.remove()
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())

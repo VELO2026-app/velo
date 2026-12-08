@@ -10,6 +10,7 @@
 // the catalog's. Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { getAdminStatsOverview } from '@/api/admin'
 import type {
@@ -21,7 +22,6 @@ import type {
 } from '@/api/adminCharts'
 import { getFullTaxonomy } from '@/api/taxonomy'
 import { seedOf } from '@/components/console/demo/demoData'
-import { DEMO_CURRENCY } from '@/components/console/finance/financeReportsDemo'
 import { overviewRateOf } from '@/components/console/overview/engagement'
 import { ENGAGEMENT_METRICS, type EngagementMetricKey } from '@/components/console/overview/types'
 
@@ -116,7 +116,7 @@ export function demoDashboardCharts(): DashboardCharts {
     (_, i) => monday.minus({ weeks: WEEKS - i }).toISODate() ?? '',
   )
   return {
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     finance_visible: true,
     money: weeks.map((week_start) => {
       const paid = 3000 + pick(`${week_start}:paid`, 2200)

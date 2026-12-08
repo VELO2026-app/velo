@@ -352,7 +352,7 @@ async def announce_booking_confirmed(
     diary row at all. One function is what keeps them one.
 
     `purchase` is the one create_purchase_for_booking made for this
-    booking; {paid_amount} is what it charged, in euros, as the wallet
+    booking; {paid_amount} is what it charged, in the instance's currency, as the wallet
     texts write amounts.
 
     Lazy imports keep the dependency one-way (bookings -> diary, masters,

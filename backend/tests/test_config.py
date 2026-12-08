@@ -78,7 +78,8 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
     """The fields with no default are one list with the emptiness checks:
     a required field left out of them would start on ''. BE-182: the
     variables of an option are checked while it is on (_OPTION_VARS), and
-    the option flags and the role are checked by their own form."""
+    the option flags and the role are checked by their own form -- so is the
+    currency (BE-295), by its closed list, which refuses '' too."""
     no_default = {
         name for name, f in Settings.model_fields.items() if f.is_required()
     }
@@ -86,6 +87,7 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
         *_REQUIRED_NON_EMPTY,
         *_OPTION_VAR_NAMES,
         "server_role",
+        "currency",
         *_FLAGS,
     }
 

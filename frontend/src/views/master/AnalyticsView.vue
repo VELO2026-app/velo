@@ -273,6 +273,7 @@
 </template>
 
 <script setup lang="ts">
+import { INSTANCE } from '@/platform/instance'
 import { t, getLocale } from '@/locales'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -441,9 +442,11 @@ const paymentsLoading = ref(false)
 const paymentsError = ref<string | null>(null)
 const hasMoreTx = computed((): boolean => transactions.value.length < txTotal.value)
 
-// Income value + signed period delta. Currency canon = EUR; €0.00 while free seed.
+// Income value + signed period delta, in the instance's currency (BE-295).
 const income = computed((): string =>
-  incomeData.value ? formatMoney(incomeData.value.income_cents, 'EUR', getLocale(), true) : '—',
+  incomeData.value
+    ? formatMoney(incomeData.value.income_cents, INSTANCE.currency, getLocale(), true)
+    : '—',
 )
 const incomeDeltaPositive = computed((): boolean => (incomeData.value?.delta_pct ?? 0) >= 0)
 // delta_pct is null when the previous period had no net-positive turnover -> hidden.
@@ -456,7 +459,7 @@ const incomeDelta = computed((): string => {
 
 function formatTxnAmount(cents: number): string {
   const sign = cents >= 0 ? '+' : '−'
-  return `${sign}${formatMoney(Math.abs(cents), 'EUR', getLocale(), true)}`
+  return `${sign}${formatMoney(Math.abs(cents), INSTANCE.currency, getLocale(), true)}`
 }
 
 // M5: show the practice NAME instead of the generic stored ledger label

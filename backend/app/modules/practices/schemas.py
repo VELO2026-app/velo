@@ -18,7 +18,8 @@
 # PRICING VALIDATION (Phase 4.3/4.4):
 #   - is_free=True  -> price_cents forced to 0 in service
 #   - is_free=False -> price_cents must be > 0 (validated in service)
-#   - currency validated via @field_validator against settings.practice_allowed_currencies
+#   - the price is in the instance's currency (settings.currency, BE-295): a
+#     request carries none, a response gives the instance's
 #   - NO-LITERALS: no Literal[...] anywhere -- all allowed values in config.py
 #
 # CALENDAR TAXONOMY (Calendar iteration):
@@ -40,7 +41,6 @@
 # NO-LITERALS policy:
 #   All magic strings and magic numbers are sourced from settings:
 #     settings.practice_allowed_types        -- practice_type values
-#     settings.practice_allowed_currencies   -- currency values
 #     settings.practice_allowed_directions    -- direction values
 #     settings.practice_allowed_difficulties  -- difficulty values
 #     settings.practice_style_max_length      -- style Field limit
@@ -71,7 +71,7 @@ from datetime import date, datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 from app.core.config import settings
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
@@ -224,9 +224,6 @@ class CreatePracticeRequest(BaseModel):
     # -- Pricing (Phase 4.3/4.4) --
     is_free: bool = True
     price_cents: int = Field(default=0, ge=0)
-    # Default to first allowed currency (settings.practice_allowed_currencies[0]).
-    # Validated via @field_validator against the full allowed list.
-    currency: str = Field(default="eur")
 
     # -- Calendar taxonomy (stored in data.taxonomy JSONB) --
     # direction + difficulty are required on create; style is optional.
@@ -349,17 +346,6 @@ class CreatePracticeRequest(BaseModel):
             )
         return self
 
-    @field_validator("currency")
-    @classmethod
-    def currency_must_be_valid(cls, v: str) -> str:
-        """Validate currency against allowed values from config."""
-        allowed = settings.practice_allowed_currencies
-        if v not in allowed:
-            raise ValueError(
-                f"currency must be one of {allowed}, got '{v}'"
-            )
-        return v
-
     @field_validator("scheduled_at")
     @classmethod
     def scheduled_at_must_be_future(
@@ -447,7 +433,6 @@ class UpdatePracticeRequest(BaseModel):
     # -- Pricing (Phase 4.3/4.4) --
     is_free: bool | None = None
     price_cents: int | None = Field(default=None, ge=0)
-    currency: str | None = None
 
     # -- Calendar taxonomy (stored in data.taxonomy JSONB) --
     # Optional on update -- only provided fields are written by the service.
@@ -547,21 +532,6 @@ class UpdatePracticeRequest(BaseModel):
     # validates style against whichever direction applies: the incoming one
     # if this request also changes direction, else the practice's STORED
     # direction (W-1).
-
-    @field_validator("currency")
-    @classmethod
-    def currency_must_be_valid(
-        cls, v: str | None,
-    ) -> str | None:
-        """Validate currency against allowed values from config."""
-        if v is None:
-            return v
-        allowed = settings.practice_allowed_currencies
-        if v not in allowed:
-            raise ValueError(
-                f"currency must be one of {allowed}, got '{v}'"
-            )
-        return v
 
     @field_validator("status")
     @classmethod
@@ -728,7 +698,12 @@ class PracticeResponse(BaseModel):
     # -- Pricing --
     is_free: bool
     price_cents: int
-    currency: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def currency(self) -> str:
+        """The instance's currency (BE-295): a practice has none of its own."""
+        return settings.currency
 
     # -- Calendar taxonomy (extracted from data.taxonomy by the service) --
     direction: str | None = None
@@ -907,7 +882,12 @@ class PracticeSummary(BaseModel):
     # population code needed.
     is_free: bool
     price_cents: int
-    currency: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def currency(self) -> str:
+        """The instance's currency (BE-295): a practice has none of its own."""
+        return settings.currency
 
     # A4 V2 (PROMPT №572): same field, same NOT-owner-gated posture as
     # PracticeResponse.zoom_meeting_status above -- powers the SAME

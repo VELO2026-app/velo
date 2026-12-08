@@ -210,7 +210,6 @@ _NOT_NULL_FIELDS = {
     "timezone",
     "is_free",
     "price_cents",
-    "currency",
 }
 
 # Booking statuses that count as "active" for the price-change guard.
@@ -1931,7 +1930,6 @@ async def create_practice(
         parent_practice_id=body.parent_practice_id,
         is_free=body.is_free,
         price_cents=price_cents,
-        currency=body.currency,
         audience_kind=effective_audience_kind,
         school_id=effective_school_id,
         # BE-102 publish (owner, 3 October): a practice a school's curator

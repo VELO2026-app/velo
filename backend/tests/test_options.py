@@ -289,7 +289,6 @@ def _body(**overrides: object) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     body.update(overrides)
     return body

@@ -32,6 +32,7 @@ from httpx import AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import Checkin, CheckType, Feedback
 from app.modules.masters.models import MasterProfile
@@ -258,8 +259,8 @@ async def _complete_purchase(
         amount_cents=paid_cents,
         discount_cents=0,
         paid_cents=paid_cents,
-        currency="eur",
         commission_cents=commission_cents,
+        currency=settings.currency,
         status=PurchaseStatus.COMPLETED.value,
         completed_at=datetime.now(UTC),
     )

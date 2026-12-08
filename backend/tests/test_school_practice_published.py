@@ -199,7 +199,6 @@ async def _draft(
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     if school is not None:
         body["audience_kind"] = "schools"
@@ -465,7 +464,6 @@ async def test_one_person_in_two_target_schools_is_told_once(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
             "audience_kind": "schools",
             "school_id": [str(morning.id), str(evening.id)],
         },

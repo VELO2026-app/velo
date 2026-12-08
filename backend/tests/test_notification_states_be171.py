@@ -108,7 +108,6 @@ async def _publish(client: AsyncClient, master: dict) -> str:
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
         },
         headers=headers,
     )

@@ -324,3 +324,58 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
     expect(INSTANCE.apiBaseUrl).toBe('')
   })
 })
+
+describe('INSTANCE.currency -- one currency per instance, no default (BE-295)', () => {
+  it('the runtime /config.json wins over the build env', async () => {
+    vi.stubEnv('VITE_CURRENCY', 'eur')
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+
+    applyInstanceConfig({ currency: 'uah' })
+
+    expect(INSTANCE.currency).toBe('uah')
+  })
+
+  it('without /config.json the build env decides', async () => {
+    vi.stubEnv('VITE_CURRENCY', 'uah')
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+
+    applyInstanceConfig(null)
+
+    expect(INSTANCE.currency).toBe('uah')
+  })
+
+  it('an empty or unrendered runtime value falls through to the build env', async () => {
+    vi.stubEnv('VITE_CURRENCY', 'eur')
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+
+    applyInstanceConfig({ currency: '${CURRENCY}' })
+    expect(INSTANCE.currency).toBe('eur')
+
+    applyInstanceConfig({ currency: '' })
+    expect(INSTANCE.currency).toBe('eur')
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['blank', '   '],
+  ])(
+    'with neither source (build env %s) reading it is a configuration error',
+    async (_name, env) => {
+      vi.stubEnv('VITE_CURRENCY', env)
+      const { INSTANCE, applyInstanceConfig } = await loadInstance()
+
+      applyInstanceConfig({ currency: '${CURRENCY}' })
+
+      expect(() => INSTANCE.currency).toThrow('The instance currency is not configured')
+    },
+  )
+
+  it('the rendered /config.json carries the passport variable CURRENCY', () => {
+    const template = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'frontend/nginx/config.json.template'), 'utf8'),
+    ) as Record<string, unknown>
+
+    expect(template.currency).toBe('${CURRENCY}')
+  })
+})

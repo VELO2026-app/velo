@@ -392,7 +392,7 @@ function handleResponse(data: PracticeResponse) { ... }
 <span>{{ user.balance_cents / 100 }}€</span>
 
 // ✅ ПРАВИЛЬНО:
-<span>{{ formatMoney(user.balance_cents, 'EUR', 'ru', true) }}</span>
+<span>{{ formatMoney(user.balance_cents, INSTANCE.currency, 'ru', true) }}</span>
 ```
 
 ---

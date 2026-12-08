@@ -19,7 +19,8 @@
 #   Phase 6.7: added amount_cents, discount_cents, promo_id for promo support.
 #
 # AMOUNT CONVENTION (TD-033):
-#   All amounts in EUR cents (integer). 1500 = EUR 15.00.
+#   All amounts in minor units of the instance's currency (integer, BE-295):
+#   1500 = 15.00.
 #   Positive = credit, negative = debit.
 #   Matches Practice.price_cents already in use since Phase 4.3.
 #
@@ -128,7 +129,7 @@ class UserLedger(UUIDMixin, Base):
         index=True,
     )
 
-    # -- Amount in EUR cents --
+    # -- Amount in minor units --
     amount_cents: Mapped[int] = mapped_column(Integer)
 
     # -- Status --
@@ -172,7 +173,7 @@ class MasterLedger(UUIDMixin, Base):
         index=True,
     )
 
-    # -- Amount in EUR cents --
+    # -- Amount in minor units --
     amount_cents: Mapped[int] = mapped_column(Integer)
 
     # -- Frozen flag --
@@ -240,7 +241,7 @@ class CompanyLedger(UUIDMixin, Base):
 
     __tablename__ = "company_ledger"
 
-    # -- Amount in EUR cents --
+    # -- Amount in minor units --
     amount_cents: Mapped[int] = mapped_column(Integer)
 
     # -- Type --
@@ -334,9 +335,10 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
     paid_cents: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0",
     )
-    currency: Mapped[str] = mapped_column(
-        String(3), default="eur", server_default="eur",
-    )
+    # The instance's currency at the purchase (settings.currency, BE-295),
+    # written explicitly; the start compares it with the passport
+    # (core/currency_guard.py).
+    currency: Mapped[str] = mapped_column(String(3))
     commission_cents: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0",
     )

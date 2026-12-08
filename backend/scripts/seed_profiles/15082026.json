@@ -417,7 +417,6 @@
       "max_participants": 15,
       "is_free": false,
       "price_cents": 1500,
-      "currency": "eur",
       "description": "Платная практика — для проверки оплаты и брони.",
       "attendees": [
         {

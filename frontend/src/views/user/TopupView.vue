@@ -3,7 +3,7 @@
 
   Balance topup screen:
     - Current balance display
-    - Preset amounts (EUR 5, 10, 20, 50)
+    - Preset amounts (5, 10, 20, 50 of the instance's currency)
     - Custom amount input (any amount above zero: top-up limits come from
       velpay per payment channel, not from velo)
     - The topup CTA (i18n:user.screens.topup.topupCta) -> POST /api/v1/payments/topup
@@ -43,7 +43,7 @@
         :class="{ 'topup__preset--active': selectedCents === preset && !customMode }"
         @click="selectPreset(preset)"
       >
-        {{ formatMoney(preset, 'EUR') }}
+        {{ formatMoney(preset, INSTANCE.currency) }}
       </button>
     </div>
 
@@ -67,7 +67,7 @@
         kind="numeric"
         @update:model-value="onCustomInput"
       >
-        <template #prefix>€</template>
+        <template #prefix>{{ currencySign(INSTANCE.currency) }}</template>
       </VInput>
     </div>
 
@@ -88,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
 import { ref, computed, nextTick, onMounted } from 'vue'
 import { VButton, VInput } from '@/components/ui'
@@ -96,25 +97,25 @@ import { useToast } from '@/composables/useToast'
 import { createTopup } from '@/api/payments'
 import { extractApiError } from '@/composables/useApiError'
 import { formatMoney } from '@/utils/format'
-import { eurStringToCents } from '@/utils/currency'
+import { amountStringToCents, currencySign } from '@/utils/currency'
 
 const balanceStore = useBalanceStore()
 const toast = useToast()
 
 // -- Constants --
-const PRESETS = [500, 1000, 2000, 5000] // cents: EUR 5, 10, 20, 50
+const PRESETS = [500, 1000, 2000, 5000] // minor units: 5, 10, 20, 50
 
 // -- State --
-const selectedCents = ref(1000) // default EUR 10
+const selectedCents = ref(1000) // default 10
 const customMode = ref(false)
 const customValue = ref('')
 const loading = ref(false)
 const customInput = ref<{ focus: () => void } | null>(null)
 
 // -- Computed --
-// FP-03: eurStringToCents() avoids IEEE-754 float precision trap.
+// FP-03: amountStringToCents() avoids IEEE-754 float precision trap.
 // parseFloat('0.575') * 100 = 57.499... -> rounds to 57, not 58.
-const customCents = computed(() => eurStringToCents(customValue.value))
+const customCents = computed(() => amountStringToCents(customValue.value))
 
 const effectiveCents = computed(() => (customMode.value ? customCents.value : selectedCents.value))
 
@@ -122,7 +123,7 @@ const canSubmit = computed(() => effectiveCents.value > 0 && !loading.value)
 
 const selectedLabel = computed(() => {
   if (effectiveCents.value <= 0) return ''
-  return formatMoney(effectiveCents.value, 'EUR')
+  return formatMoney(effectiveCents.value, INSTANCE.currency)
 })
 
 // -- Actions --

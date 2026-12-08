@@ -9,12 +9,9 @@
 // (financeReportsDemo.ts). Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
-import {
-  DEMO_CURRENCY,
-  demoMonthFigures,
-  demoMonthsBack,
-} from '@/components/console/finance/financeReportsDemo'
+import { demoMonthFigures, demoMonthsBack } from '@/components/console/finance/financeReportsDemo'
 import type { FinanceAccrualRow, FinanceAccruals, FinancePayoutStatus } from '@/api/financeReports'
 
 type DirectionCode = 'consultation' | 'group' | 'webinar' | 'training'
@@ -115,7 +112,7 @@ export function demoAccruals(month: string): FinanceAccruals {
   const paid = total((row) => row.paid_cents ?? 0)
   return {
     month,
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     items,
     totals: {
       masters: items.length,

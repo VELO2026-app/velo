@@ -13,8 +13,8 @@
 #   data.stats       -- computed counters (total practices, avg rating)
 #
 # BALANCE FIELDS (Phase 6.1, TD-033):
-#   frozen_cents   -- funds locked until practice completion, in EUR cents
-#   available_cents-- funds available for withdrawal, in EUR cents
+#   frozen_cents   -- funds locked until practice completion, in minor units
+#   available_cents-- funds available for withdrawal, in minor units
 #   Updated by ledger listeners (Phase 6.2). Do NOT modify directly.
 #
 # RELATIONSHIP STRATEGY:
@@ -70,8 +70,8 @@ class MasterProfile(JSONBMixin, Base):
     )
 
     # -- Balance fields (Phase 6.1, TD-033) --
-    # EUR cents. Do NOT modify directly -- updated by ledger listeners.
-    # 1500 = €15.00.
+    # Minor units of the instance's currency (BE-295): 1500 = 15.00.
+    # Do NOT modify directly -- updated by ledger listeners.
     frozen_cents: Mapped[int] = mapped_column(
         Integer,
         default=0,

@@ -208,6 +208,25 @@ def test_the_frontend_gets_the_languages_and_every_option() -> None:
         assert source == {"source": "passport", "key": passport_key}, (key, source)
 
 
+def test_the_currency_is_a_param_and_reaches_both_services() -> None:
+    """BE-295: the instance's currency is a param of the passport
+    (params.velo.CURRENCY), with no default, and both the backend and the
+    frontend (/config.json) take it as exactly ${CURRENCY:?}; the frontend's
+    template renders it, and its envsubst filter lets it through."""
+    primer = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))
+    assert primer["env"]["CURRENCY"] == {"source": "param"}
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    for service in ("app", "frontend"):
+        passed = compose["services"][service]["environment"]
+        assert passed.get("CURRENCY") == "${CURRENCY:?}", service
+    frontend = ROOT / "frontend"
+    template = (frontend / "nginx" / "config.json.template").read_text(encoding="utf-8")
+    assert '"currency": "${CURRENCY}"' in template
+    dockerfile = (frontend / "Dockerfile").read_text(encoding="utf-8")
+    filters = re.findall(r"NGINX_ENVSUBST_FILTER='\^\(([^)]*)\)\$'", dockerfile)
+    assert len(filters) == 1 and "CURRENCY" in filters[0].split("|")
+
+
 # -- backend/ci.env: the one settings environment of CI (BE-190 fix) ----------
 
 

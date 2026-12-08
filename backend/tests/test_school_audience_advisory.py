@@ -144,7 +144,6 @@ def _practice_body(**overrides) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     base.update(overrides)
     return base
@@ -198,7 +197,6 @@ async def _create_practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=audience_kind,
         school_id=school.id if school is not None else None,
     )

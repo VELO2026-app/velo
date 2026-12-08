@@ -9,14 +9,12 @@
 // answer times are invented. Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { listAdminTickets } from '@/api/support'
 import type { SupportResponseFigures, SupportUserContext } from '@/api/supportExtras'
 import { DEMO_EXTRA, readEveryByCursor, seedOf } from '@/components/console/demo/demoData'
 import { demoUsers } from '@/components/console/demo/lookups'
-
-/** The currency of the invented amounts, the finance demo's one. */
-const DEMO_CURRENCY = 'UAH'
 
 /** The invented price of one attended practice, minor units. */
 const DEMO_PRICE_CENTS = 45_000
@@ -44,7 +42,7 @@ export async function demoUserContext(userId: string): Promise<SupportUserContex
             .set({ hour: 10, minute: 0, second: 0, millisecond: 0 })
             .toISO(),
     paid_cents: practices * DEMO_PRICE_CENTS,
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     tickets_count: tickets.filter((ticket) => ticket.opener?.user_id === userId).length,
   }
 }

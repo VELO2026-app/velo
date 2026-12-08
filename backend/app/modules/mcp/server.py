@@ -491,7 +491,7 @@ def _practice_core(p, zone: ZoneInfo) -> dict[str, Any]:
         "waitlist_only": free == 0,
         "is_free": p.is_free,
         "price_cents": p.price_cents,
-        "currency": p.currency,
+        "currency": settings.currency,
         "is_booked": p.is_booked,
         "is_paid": p.is_paid,
     }

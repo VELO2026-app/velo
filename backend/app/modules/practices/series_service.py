@@ -155,7 +155,6 @@ def _build_child_occurrence(
         parent_practice_id=root.id,
         is_free=root.is_free,
         price_cents=root.price_cents,
-        currency=root.currency,
         # SECURITY (C1): the audience gate is per-occurrence. Without
         # copying this, a child defaults to PUBLIC (column default), so
         # a private/groups series would publish public children --

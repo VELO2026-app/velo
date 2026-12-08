@@ -12,6 +12,7 @@
 // reload forgets it. Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { ApiResponseError } from '@/api/client'
 import { getAdminPractices } from '@/api/admin'
@@ -29,7 +30,6 @@ import type {
 } from '@/api/adminMasterExtras'
 import { DEMO_EXTRA, pageOf, readEveryRow, seedOf } from '@/components/console/demo/demoData'
 import { demoPriced } from '@/components/console/finance/financeCompaniesDemo'
-import { DEMO_CURRENCY } from '@/components/console/finance/financeReportsDemo'
 import { demoRoles, demoTeam } from '@/components/console/settings/adminAccessDemo'
 
 /** How many months a master's money goes back, this one included. */
@@ -63,7 +63,7 @@ export function demoMasterSessions(masters: readonly MasterRef[]): MasterSession
 /** The rate that holds today; a master who is not admitted now has none. */
 export function demoMasterRates(masters: readonly MasterRef[]): MasterRates {
   return {
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     finance_visible: true,
     items: Object.fromEntries(
       masters.map((m) => [
@@ -105,7 +105,7 @@ export function demoMasterMoney(master: MasterRef): MasterMoney {
       })
   }
   return {
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     months,
     payouts,
     paid_total_cents: payouts.reduce((sum, payout) => sum + payout.amount_cents, 0),

@@ -95,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import { INSTANCE } from '@/platform/instance'
 import { computed } from 'vue'
 import { DateTime } from 'luxon'
 import { t } from '@/locales'
@@ -123,7 +124,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ retry: [] }>()
 
-const sum = (cents: number): string => formatReportMoney(cents, props.charts?.currency ?? 'EUR')
+const sum = (cents: number): string =>
+  formatReportMoney(cents, props.charts?.currency ?? INSTANCE.currency)
 
 // The scale: the largest amount rounded up to its first digit.
 const top = computed(() => {

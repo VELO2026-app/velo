@@ -227,12 +227,8 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         default=0,
         server_default="0",
     )
-    # NEW-7: lowercase "eur" consistent with Payment, Purchase, Withdrawal.
-    currency: Mapped[str] = mapped_column(
-        String(3),
-        default="eur",
-        server_default="eur",
-    )
+    # The price is in the instance's currency (settings.currency, BE-295):
+    # one per instance, so a practice carries no currency of its own.
 
     # -- Audience (Master GROUPS P5, PROMPT №594) --
     audience_kind: Mapped[str] = mapped_column(

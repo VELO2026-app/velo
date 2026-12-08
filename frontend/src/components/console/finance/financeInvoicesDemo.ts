@@ -10,13 +10,10 @@
 // reload forgets it. Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { t } from '@/locales'
-import {
-  DEMO_CURRENCY,
-  demoMonthFigures,
-  demoMonthsBack,
-} from '@/components/console/finance/financeReportsDemo'
+import { demoMonthFigures, demoMonthsBack } from '@/components/console/finance/financeReportsDemo'
 import type {
   FinanceHalf,
   FinanceInvoiceDetail,
@@ -148,7 +145,7 @@ export function demoInvoices(month: string, half: FinanceHalf): FinanceInvoices 
     half,
     period_start: day(first),
     period_end: day(last),
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     items,
     total_sessions: items.reduce((total, row) => total + row.sessions, 0),
     total_amount_cents: items.reduce((total, row) => total + (row.amount_cents ?? 0), 0),
@@ -204,7 +201,7 @@ export function demoInvoice(
     ...row,
     month,
     half,
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     counts: {
       attended: counted('attended'),
       late_cancel: counted('late_cancel'),

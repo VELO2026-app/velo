@@ -12,6 +12,7 @@
 // Delete this file when the API ships.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { t } from '@/locales'
 import { ApiResponseError } from '@/api/client'
@@ -39,7 +40,6 @@ import type {
 } from '@/api/financePrices'
 import { DEMO_MASTER_RATES } from '@/components/console/finance/financeAccrualsDemo'
 import { DEMO_COMPANIES, demoInvoices } from '@/components/console/finance/financeInvoicesDemo'
-import { DEMO_CURRENCY } from '@/components/console/finance/financeReportsDemo'
 
 const AUTHOR = 'Olena Kovalchuk'
 
@@ -96,7 +96,7 @@ export function demoPriced(target: PriceTarget): Priced {
   const periods = periodsOf(target)
   const current = periods.find((p) => p.effective_from <= today())
   return {
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     current: current ? { ...current } : null,
     history: periods.map((p) => ({ ...p })),
   }
@@ -160,7 +160,7 @@ export function demoPrices(): FinancePrices {
   const atRate = new Map<number, number>()
   for (const rate of DEMO_MASTER_RATES) atRate.set(rate, (atRate.get(rate) ?? 0) + 1)
   return {
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     b2c_consultation: demoPriced({ kind: 'b2c_consultation' }),
     default_master_rate: demoPriced({ kind: 'default_master_rate' }),
     rate_distribution: [...atRate]
@@ -328,7 +328,7 @@ export function demoSchools(query: ConsoleSchoolsQuery): ConsoleSchoolsList {
   return {
     items: found.slice(query.offset, query.offset + query.limit).map(rowOf),
     total: found.length,
-    currency: DEMO_CURRENCY,
+    currency: INSTANCE.currency,
     finance_visible: true,
     counts: {
       all: schools.length,
@@ -449,5 +449,5 @@ export function demoInvoiceHistory(id: string): CompanyInvoiceHistory {
       })
     }
   }
-  return { currency: DEMO_CURRENCY, items }
+  return { currency: INSTANCE.currency, items }
 }

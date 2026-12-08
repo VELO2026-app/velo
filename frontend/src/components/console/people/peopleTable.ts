@@ -6,6 +6,7 @@
 // Kept apart from the components so they are tested without a DOM.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import type { ConsoleTone } from '@/utils/console/tone'
 import type { AdminMasterListItem } from '@/api/admin'
 import { getLocale, t } from '@/locales'
@@ -54,9 +55,11 @@ export function monthName(month: string): string {
   })
 }
 
-/** A payout balance in euro cents as a cell shows it, or a dash when the server has none. */
+/** A payout balance in minor units of the instance's currency as a cell shows it, or a dash when the server has none. */
 export function payoutText(cents: number | null | undefined): string {
-  return cents === null || cents === undefined ? DASH : formatMoney(cents, 'EUR', getLocale(), true)
+  return cents === null || cents === undefined
+    ? DASH
+    : formatMoney(cents, INSTANCE.currency, getLocale(), true)
 }
 
 /** One tab of a VSegment strip. */

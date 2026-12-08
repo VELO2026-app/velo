@@ -152,7 +152,6 @@ async def _practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=(
             AudienceKind.SCHOOLS.value
             if school is not None

@@ -112,7 +112,6 @@ async def _practice(client: AsyncClient, master: dict, *, price_cents: int) -> s
             "max_participants": 2,
             "is_free": price_cents == 0,
             "price_cents": price_cents,
-            "currency": "eur",
         },
         headers=headers,
     )

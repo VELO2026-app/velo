@@ -110,6 +110,10 @@ export default defineConfig({
     // FE-204: `--shard=i/n` cuts by recorded duration, not by path hash
     // (vitest.sequencer.ts). A plain run is unaffected.
     sequence: { sequencer: DurationSequencer },
+    // BE-295: the instance's currency has no golden default (INSTANCE.currency
+    // throws without one); the suite runs as an instance in euros. A test of
+    // another currency stubs VITE_CURRENCY.
+    env: { VITE_CURRENCY: 'eur' },
     // Two projects (FE-157 5C): the happy-dom environment cost 77 of 99 s.
     // Pure utils/platform tests need no DOM and run under plain node.
     projects: [

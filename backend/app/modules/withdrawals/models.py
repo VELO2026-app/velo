@@ -15,7 +15,8 @@
 #      - Reject: unfreeze (frozen -> available reversal).
 #
 # AMOUNT CONVENTION (TD-033):
-#   All amounts in EUR cents (integer). 5000 = EUR 50.00.
+#   All amounts in minor units of the instance's currency (integer, BE-295):
+#   5000 = 50.00.
 #   amount_cents = total requested by master (fee deducted from this).
 #   fee_cents = platform fee (company keeps).
 #   Master receives: amount_cents - fee_cents.
@@ -82,18 +83,16 @@ class Withdrawal(UUIDMixin, TimestampMixin, Base):
         index=True,
     )
 
-    # -- Amount in EUR cents --
+    # -- Amount in minor units --
     amount_cents: Mapped[int] = mapped_column(Integer)
 
-    # -- Platform fee in EUR cents --
+    # -- Platform fee in minor units --
     fee_cents: Mapped[int] = mapped_column(Integer)
 
-    # -- Currency --
-    currency: Mapped[str] = mapped_column(
-        String(3),
-        default="eur",
-        server_default="eur",
-    )
+    # -- Currency: the instance's (settings.currency, BE-295), written
+    # explicitly; the start compares it with the passport
+    # (core/currency_guard.py). --
+    currency: Mapped[str] = mapped_column(String(3))
 
     # -- Status --
     status: Mapped[str] = mapped_column(

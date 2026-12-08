@@ -3,7 +3,8 @@
 # =============================================================================
 #
 # Platform revenue drill-in for the admin dashboard ("Баланс по мастерам").
-# All figures are EUR cents, for a calendar period (week|month, UTC):
+# All figures are minor units of the instance's currency, for a calendar
+# period (week|month, UTC):
 #   revenue_cents    -- GMV: gross sales (paid_cents) of completed purchases.
 #   commission_cents -- platform's cut (CompanyLedger commission).
 #   payout_cents     -- net paid out to masters via approved withdrawals

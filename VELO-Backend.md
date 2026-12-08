@@ -1297,6 +1297,7 @@ Historical description: a set of checks for detecting data desync, run via
 | `DATABASE_URL` | — | Обязателен в production |
 | `TELEGRAM_BOT_TOKEN` | `""` | Токен бота |
 | `TELEGRAM_BOT_URL` | `""` | URL бота для deep links |
+| `CURRENCY` | нет | Валюта инстанса, параметр паспорта (`params.velo.CURRENCY`): `eur` или `uah`, строчный ISO 4217 (BE-295, `app/core/currency.py`). Без него `Settings` отказывает в старте. Все суммы в минорных единицах этой валюты; у практики своей валюты нет. Деньги, уже записанные в другой валюте, отказывают в старте (`app/core/currency_guard.py`) |
 | `COMMISSION_PERCENT` | `15` | Комиссия платформы (%) |
 | `MIN_WITHDRAWAL_CENTS` | `5000` | Минимальный вывод (€50.00) |
 | `WITHDRAWAL_FEE_CENTS` | `200` | Комиссия за вывод (€2.00) |

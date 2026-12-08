@@ -99,7 +99,6 @@ async def _practice(
         current_participants=0,
         is_free=price_cents == 0,
         price_cents=price_cents,
-        currency="eur",
         audience_kind=audience_kind,
         parent_practice_id=parent_id,
     )

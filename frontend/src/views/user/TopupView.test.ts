@@ -250,7 +250,7 @@ describe('TopupView', () => {
   describe('custom amount validation', () => {
     it('converts the typed euro string to cents WITHOUT float math', async () => {
       // FP-03 (TopupView.vue:117-119): parseFloat('0.575') * 100 rounds to 57,
-      // not 58. eurStringToCents parses the parts as integers instead. '15.99'
+      // not 58. amountStringToCents parses the parts as integers instead. '15.99'
       // must reach the API as exactly 1599 -- a cent off is a real charge error.
       vi.mocked(paymentsApi.createTopup).mockRejectedValue(refusal())
       mount()

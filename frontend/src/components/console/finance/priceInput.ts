@@ -6,7 +6,7 @@
 // money is computed here.
 // =============================================================================
 
-import { eurStringToCents } from '@/utils/currency'
+import { amountStringToCents } from '@/utils/currency'
 
 /**
  * The largest amount a price field sends, minor units (ten million): a bigger
@@ -22,7 +22,7 @@ export function parseAmount(text: string): number | null {
   const value = text.trim().replace(',', '.')
   if (!/^\d{1,9}(\.\d{1,2})?$/.test(value)) return null
   // The parser reads the digits as integers: no floating-point multiplication.
-  return eurStringToCents(value) || null
+  return amountStringToCents(value) || null
 }
 
 /** Minor units as the field writes them: "1600", "1600.50". */

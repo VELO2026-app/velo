@@ -11,7 +11,8 @@
   opens the EXISTING method form (not literal card
   fields, which have no backend), so the request-withdrawal action
   (i18n:masterScreens.masterFinance.fields.requestWithdrawal) stays real.
-  Currency € (V2=A; the ₽ on the mockup is illustrative).
+  Currency: the instance's (BE-295, INSTANCE.currency); the ₽ on the mockup is
+  illustrative.
 
   Sections: balance · payment method
   (i18n:masterScreens.masterFinance.method.label) (method-as-card + add) ·
@@ -21,18 +22,19 @@
 
   Stub → Zod (roadmap Screen 17): X removes the saved method — no delete-payout
   endpoint (only update) → toasts «later»; literal cards (number + holder, multiple
-  cards) = card storage + card payouts; ₽ currency if wanted; per-period income /
+  cards) = card storage + card payouts; per-period income /
   ledger (still «—», same gap as Screens 7/12).
 
-  Money: formatMoney(cents, 'EUR', getLocale(), true). MIN_WITHDRAWAL_EUROS=50,
-  WITHDRAWAL_FEE_EUROS=2 (mirror backend config).
+  Money: formatMoney(cents, INSTANCE.currency, getLocale(), true). MIN_WITHDRAWAL_EUROS=50,
+  WITHDRAWAL_FEE_EUROS=2 (mirror backend config; major units of the instance's
+  currency -- the names are BE-305's).
 -->
 
 <template>
   <div class="finance-view">
     <VHeader :title="t('masterScreens.masterFinance.title')" show-back @back="router.back()" />
 
-    <!-- The profile holds the balance and the payout method: unread, a "€0,00" and
+    <!-- The profile holds the balance and the payout method: unread, a "0,00" and
          "add a method first" would be a lie, and a withdrawal against it a guess
          (FE-242). -->
     <div v-if="profileLoading" class="finance-view__loader">
@@ -197,8 +199,8 @@
         <p v-if="!amountError && amountCents > 0" class="finance-view__hint">
           {{
             t('masterScreens.masterFinance.fields.feeBreakdown', {
-              min: formatMoney(MIN_WITHDRAWAL_EUROS * 100, 'EUR', getLocale(), true),
-              fee: formatMoney(WITHDRAWAL_FEE_EUROS * 100, 'EUR', getLocale(), true),
+              min: formatMoney(MIN_WITHDRAWAL_EUROS * 100, INSTANCE.currency, getLocale(), true),
+              fee: formatMoney(WITHDRAWAL_FEE_EUROS * 100, INSTANCE.currency, getLocale(), true),
               net: formattedNetAmount,
             })
           }}
@@ -258,7 +260,7 @@
           </span>
           <div class="finance-view__htext">
             <span class="finance-view__hamt">
-              {{ formatMoney(w.amount_cents, 'EUR', getLocale(), true) }}
+              {{ formatMoney(w.amount_cents, INSTANCE.currency, getLocale(), true) }}
             </span>
             <span class="finance-view__hmeta">
               {{ withdrawalDate(w) }} • {{ maskedDetails(w.payout_details) }}
@@ -282,6 +284,7 @@
 </template>
 
 <script setup lang="ts">
+import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
 import { ref, computed, reactive, onMounted, type Component } from 'vue'
 import { useRouter } from 'vue-router'
@@ -301,7 +304,7 @@ import {
 } from '@/api/masters'
 import { extractApiError } from '@/composables/useApiError'
 import { formatMoney, formatDateShort } from '@/utils/format'
-import { eurStringToCents, centsToEurString } from '@/utils/currency'
+import { amountStringToCents, centsToAmountString } from '@/utils/currency'
 import type { WithdrawalResponse, WithdrawalStatus, PayoutDetails } from '@/api/types'
 
 // TD-FE-W6: imported from utils/constants -- mirrors backend config.py.
@@ -332,10 +335,12 @@ const frozenCents = computed(() => masterProfile.value?.frozen_cents ?? 0)
 const hasPayout = computed(() => masterProfile.value?.payout != null)
 
 const formattedAvailable = computed(() =>
-  formatMoney(availableCents.value, 'EUR', getLocale(), true),
+  formatMoney(availableCents.value, INSTANCE.currency, getLocale(), true),
 )
 
-const formattedFrozen = computed(() => formatMoney(frozenCents.value, 'EUR', getLocale(), true))
+const formattedFrozen = computed(() =>
+  formatMoney(frozenCents.value, INSTANCE.currency, getLocale(), true),
+)
 
 // ---------------------------------------------------------------------------
 // Payout method ("saved card" = configured payout, B — working backend kept)
@@ -528,15 +533,15 @@ async function removePayout(): Promise<void> {
 const amountInput = ref<string>('')
 const submitting = ref(false)
 
-/** Fill amount input with full available balance in euros.
- * W-2: centsToEurString() uses integer division + toFixed(2) -- no float issues.
+/** Fill amount input with the full available balance, in major units.
+ * W-2: centsToAmountString() uses integer division + toFixed(2) -- no float issues.
  */
 function fillMaxAmount(): void {
-  amountInput.value = centsToEurString(availableCents.value)
+  amountInput.value = centsToAmountString(availableCents.value)
 }
 
-// W-1: eurStringToCents() avoids IEEE-754 float precision trap.
-const amountCents = computed((): number => eurStringToCents(amountInput.value))
+// W-1: amountStringToCents() avoids IEEE-754 float precision trap.
+const amountCents = computed((): number => amountStringToCents(amountInput.value))
 
 /** Inline validation message for amount input. */
 const amountError = computed((): string => {
@@ -545,7 +550,7 @@ const amountError = computed((): string => {
   if (cents <= 0) return t('masterScreens.masterFinance.validation.amountInvalid')
   if (cents < MIN_WITHDRAWAL_EUROS * 100) {
     return t('masterScreens.masterFinance.minWithdrawal', {
-      amount: formatMoney(MIN_WITHDRAWAL_EUROS * 100, 'EUR', getLocale(), true),
+      amount: formatMoney(MIN_WITHDRAWAL_EUROS * 100, INSTANCE.currency, getLocale(), true),
     })
   }
   if (cents > availableCents.value) {
@@ -557,9 +562,9 @@ const amountError = computed((): string => {
 /** Net amount master receives after fee deduction. */
 const formattedNetAmount = computed((): string => {
   const cents = amountCents.value
-  if (cents <= 0) return formatMoney(0, 'EUR', getLocale(), true)
+  if (cents <= 0) return formatMoney(0, INSTANCE.currency, getLocale(), true)
   const net = Math.max(0, cents - WITHDRAWAL_FEE_EUROS * 100)
-  return formatMoney(net, 'EUR', getLocale(), true)
+  return formatMoney(net, INSTANCE.currency, getLocale(), true)
 })
 
 async function submitWithdrawal(): Promise<void> {

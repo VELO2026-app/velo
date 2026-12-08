@@ -7,8 +7,8 @@
 # single call, replacing the dashboard's previous fan-out across /admin/stats
 # + /admin/revenue + the three /admin/metrics endpoints.
 #
-# All money is EUR cents; all figures are for the current calendar period
-# (week|month, UTC) unless noted:
+# All money is minor units of the instance's currency; all figures are for
+# the current calendar period (week|month, UTC) unless noted:
 #   new_users / new_masters / practices_count -- entities created/scheduled in
 #     the period, each with a signed percent delta vs the previous period
 #     (period_delta_pct: null when the previous period was non-positive, S-1).

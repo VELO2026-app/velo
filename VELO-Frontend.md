@@ -139,7 +139,7 @@ frontend/
 │   │
 │   ├── utils/
 │   │   ├── format.ts          -- formatMoney, formatDate, formatDateShort
-│   │   ├── currency.ts        -- eurStringToCents, centsToEurString
+│   │   ├── currency.ts        -- amountStringToCents, centsToAmountString, currencySign
 │   │   ├── displayHelpers.ts  -- MOOD_*/RATING_*/PRACTICE_TYPE_* + DIRECTION/DIFFICULTY/DURATION_BUCKET/TIME_OF_DAY (Calendar)
 │   │   ├── adminHelpers.ts    -- Хелперы форматирования для admin-вью
 │   │   ├── commission.ts      -- COMMISSION_RATE константа
@@ -631,11 +631,17 @@ TIME_OF_DAY_LABEL: Record<TimeOfDay, string>            -- night→Ночь, mor
 ### 5.2. currency.ts
 
 ```typescript
-eurStringToCents(str: string): number   -- "14.57" → 1457 (без float-ловушки)
-centsToEurString(cents: number): string -- 1457 → "14.57"
+amountStringToCents(str: string): number   -- "14.57" → 1457 (без float-ловушки)
+centsToAmountString(cents: number): string -- 1457 → "14.57"
+currencySign(currency: string): string     -- "eur" -> "€", "uah" -> "₴"
 ```
 
 Прямое `parseFloat(x) * 100` запрещено — IEEE-754 float precision trap.
+
+Валюта одна на инстанс (BE-295): `INSTANCE.currency` (`platform/instance.ts`), из
+`/config.json` (`CURRENCY` паспорта) или `VITE_CURRENCY`; дефолта нет -- без неё
+геттер бросает ошибку конфигурации. Суммы -- минорные единицы этой валюты;
+`formatMoney(cents, INSTANCE.currency, ...)`, знак -- `currencySign(INSTANCE.currency)`.
 
 ### 5.3. format.ts
 
@@ -692,7 +698,7 @@ import { MOOD_EMOJI } from "@/utils/displayHelpers";
 const cents = parseFloat(input) * 100;
 
 // ПРАВИЛЬНО:
-const cents = eurStringToCents(input);
+const cents = amountStringToCents(input);
 ```
 
 ### FP-04: Double-submit guard — ДО валидации

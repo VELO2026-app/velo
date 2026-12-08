@@ -189,7 +189,7 @@ async def create_purchase_for_booking(
         amount_cents=amount_cents,
         discount_cents=discount_cents,
         paid_cents=paid_cents,
-        currency=practice.currency,
+        currency=settings.currency,
         commission_cents=0,
         status=PurchaseStatus.PENDING.value,
     )

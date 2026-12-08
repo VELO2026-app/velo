@@ -163,7 +163,6 @@ async def _practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=AudienceKind.SCHOOLS.value,
         school_id=school.id,
         data={"taxonomy": {"direction": direction}} if direction else {},

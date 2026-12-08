@@ -97,7 +97,6 @@ async def _practice(master: dict, school_id: UUID | None = None) -> UUID:
             timezone="UTC",
             is_free=True,
             price_cents=0,
-            currency="eur",
             audience_kind="public",
             school_id=school_id,
             data={},

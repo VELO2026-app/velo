@@ -509,6 +509,7 @@ describe('ConsoleSettingsView', () => {
       telegramBotUrl: 'https://t.me/some_bot',
       defaultLocale: 'uk',
       locales: 'uk,en',
+      currency: 'uah',
       options: { payments: 'true', schools: 'false' },
     })
 
@@ -525,7 +526,9 @@ describe('ConsoleSettingsView', () => {
       'Язык по умолчанию': 'Українська',
       Языки: 'Українська, English',
       'Часовой пояс': '—',
-      Валюта: '—',
+      // BE-295: the currency is the passport's now; it was a dash while the
+      // app had no source for it.
+      Валюта: 'UAH',
     })
     expect(optionRows()).toHaveLength(OPTION_NAMES.length)
     expect(optionRows()[0]).toMatch(/^Платежи.*Включена$/)

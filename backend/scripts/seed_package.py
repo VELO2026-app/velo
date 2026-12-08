@@ -172,6 +172,15 @@ def check_set(name: str, data: Any) -> list[str]:
         _need(problems, where, p, "direction", str, "a non-empty string")
         if not isinstance(p, dict):
             continue
+        # BE-295: a practice's price is in the instance's currency, a param
+        # of the passport -- a set names none. A key seed.py would silently
+        # skip is refused here, so a set cannot carry a currency it thinks
+        # it sets.
+        if "currency" in p:
+            problems.append(
+                f"{where}: `currency` -- the currency is the instance's, from "
+                "the passport (CURRENCY), not a set's"
+            )
         audience = p.get("audience") or {}
         school = audience.get("school") if isinstance(audience, dict) else None
         if school is not None and school not in schools:

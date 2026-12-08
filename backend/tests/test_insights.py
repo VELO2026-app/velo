@@ -162,7 +162,6 @@ async def _create_completed_practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.flush()
@@ -425,7 +424,6 @@ async def test_insights_practice_not_completed(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.commit()

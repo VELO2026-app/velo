@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db_reader, get_db_session
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.options import option_dependency
@@ -160,7 +161,7 @@ async def preview_purchase_endpoint(
             amount_cents=amount_cents,
             discount_cents=discount_cents,
             paid_cents=paid_cents,
-            currency=practice.currency,
+            currency=settings.currency,
             promo_code=promo.code,
             promo_type=promo.type,
             discount_percent=promo.discount_percent,
@@ -171,7 +172,7 @@ async def preview_purchase_endpoint(
         amount_cents=price_cents,
         discount_cents=0,
         paid_cents=price_cents,
-        currency=practice.currency,
+        currency=settings.currency,
     )
 
 

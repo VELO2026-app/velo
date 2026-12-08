@@ -623,7 +623,6 @@ export interface CreatePracticeRequest {
   parent_practice_id?: string | null
   is_free?: boolean
   price_cents?: number
-  currency?: string
   direction: string
   difficulty: string
   style?: string | null
@@ -1459,7 +1458,6 @@ export interface PracticeResponse {
   parent_practice_id: string | null
   is_free: boolean
   price_cents: number
-  currency: string
   direction?: string | null
   style?: string | null
   difficulty?: string | null
@@ -1481,6 +1479,7 @@ export interface PracticeResponse {
   zoom_public_link?: string | null
   zoom_meeting_status?: string | null
   deduplicated?: boolean
+  currency: string
 }
 
 /** Compact practice representation for embedding in related responses. Used inside BookingWithPracticeResponse, WaitlistWithPracticeResponse, and PurchaseWithPracticeResponse to give the frontend enough data for list-view cards without a separate GET /practices/{id} call. CR-01: timezone added -- Practice ORM has timezone as NOT NULL, model_validate() picks it up automatically via from_attributes. Without this field, frontend fell back to Europe/Berlin for all practices regardless of actual timezone. status added -- lets list views (my bookings, dashboard nearest card) tell a live practice from a scheduled one without a separate GET /practices/{id} call. Picked up automatically via from_attributes (Practice ORM status is NOT NULL with a default). */
@@ -1497,8 +1496,8 @@ export interface PracticeSummary {
   direction?: string | null
   is_free: boolean
   price_cents: number
-  currency: string
   zoom_meeting_status?: string | null
+  currency: string
 }
 
 /** Partial update: only supplied parts change (mirrors comms PATCH). Unknown keys are rejected -- silently swallowing a field the client believed it set is how settings screens lie (frozen 3b wording). */
@@ -2223,7 +2222,6 @@ export interface UpdatePracticeRequest {
   status?: string | null
   is_free?: boolean | null
   price_cents?: number | null
-  currency?: string | null
   direction?: string | null
   difficulty?: string | null
   style?: string | null

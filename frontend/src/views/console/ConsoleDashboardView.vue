@@ -146,6 +146,7 @@
 </template>
 
 <script setup lang="ts">
+import { INSTANCE } from '@/platform/instance'
 import { t, getLocale } from '@/locales'
 import { computed, useId } from 'vue'
 import { useQuery } from '@pinia/colada'
@@ -222,7 +223,7 @@ function countText(count: number | undefined): string {
 const revenueText = computed(() =>
   overview.value === null
     ? '—'
-    : formatMoney(overview.value.revenue_cents, 'EUR', getLocale(), true),
+    : formatMoney(overview.value.revenue_cents, INSTANCE.currency, getLocale(), true),
 )
 
 // The three rates open their metric in the analytics for the same window.

@@ -170,7 +170,6 @@ async def _practice(
             current_participants=0,
             is_free=True,
             price_cents=0,
-            currency="eur",
             audience_kind=AudienceKind.PUBLIC.value,
             parent_practice_id=root,
             school_id=w["school"],

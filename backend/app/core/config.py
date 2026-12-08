@@ -44,6 +44,7 @@ from urllib.parse import urlsplit
 from pydantic import BeforeValidator, Field, PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.core.currency import INSTANCE_CURRENCIES
 from app.core.editions import EDITIONS
 from app.core.i18n import SUPPORTED_LANGUAGES
 from app.core.telegram_links import TELEGRAM_LINK_DOMAIN, normalize_telegram_url
@@ -283,9 +284,6 @@ class Settings(BaseSettings):
         "live", "series", "one_on_one", "replay",
     ]
 
-    # Accepted currency codes (lowercase ISO 4217). EUR only.
-    practice_allowed_currencies: list[str] = ["eur"]
-
     # -- Practice taxonomy (Calendar iteration, JSONB data.taxonomy) --
     # Catalog facets stored in Practice.data.taxonomy and used by the
     # Calendar filter. Schema-on-read: values live in JSONB for now,
@@ -383,9 +381,6 @@ class Settings(BaseSettings):
     # NO-LITERALS: tunable here, not inline. See create_practice's docstring
     # for exactly what this window does and does not cover.
     practice_duplicate_submit_window_minutes: int = 10
-
-    # -- Currency of money records (withdrawals) --
-    default_currency: str = "eur"
 
     # -- Commission (Phase 6.4) --
     # Platform commission deducted from master earnings on practice completion.
@@ -486,6 +481,15 @@ class Settings(BaseSettings):
     # part. A param of the passport with no default (protocol 5.2, BE-196),
     # one of the instance's languages, or the start is refused below.
     support_language: str
+
+    # -- The instance's currency (BE-295) --
+    # One per instance: a param of the passport (params.velo.CURRENCY), no
+    # default -- an instance without it does not start. Lowercase ISO 4217,
+    # one of INSTANCE_CURRENCIES (core/currency.py, with its KNOWN CEILING);
+    # checked below. Every money record is written in it, a practice's price
+    # is in it, and the start compares it with the money already recorded
+    # (core/currency_guard.py).
+    currency: str
 
     # -- Comms integration: reminder orchestration (Phase 6 / T1) --
     # Booking reminders (ID-6): velo schedules the series product-side
@@ -968,6 +972,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"SUPPORT_LANGUAGE={self.support_language!r} is not one of "
                 f"the instance's languages: {', '.join(self.languages)}"
+            )
+
+        # BE-295: the instance's currency, lowercase, from the closed list.
+        if self.currency not in INSTANCE_CURRENCIES:
+            raise ValueError(
+                f"CURRENCY={self.currency!r} is not a currency of velo: "
+                f"{', '.join(sorted(INSTANCE_CURRENCIES))} (lowercase ISO 4217)"
             )
 
         # TELEGRAM_BOT_URL: repair a stale host (2026-07-14). A value still

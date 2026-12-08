@@ -16,7 +16,7 @@
 #   Rule: search by column, store in JSONB.
 #
 # BALANCE (Phase 6.1, TD-033):
-#   balance_cents is a cached value in EUR cents computed from user_ledger.
+#   balance_cents is a cached value in minor units computed from user_ledger.
 #   Updated by ledger listeners (Phase 6.2). Do NOT modify directly.
 # =============================================================================
 
@@ -197,8 +197,9 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     )
 
     # -- Balance (Phase 6.1, TD-033) --
-    # Cached value in EUR cents computed from user_ledger.
-    # 1500 = €15.00. Do NOT modify directly -- use ledger transactions.
+    # Cached value in minor units of the instance's currency (BE-295),
+    # computed from user_ledger: 1500 = 15.00. Do NOT modify directly --
+    # use ledger transactions.
     balance_cents: Mapped[int] = mapped_column(
         Integer,
         default=0,

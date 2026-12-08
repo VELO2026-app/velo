@@ -22,6 +22,7 @@ import ConsoleDashboardView from '@/views/console/ConsoleDashboardView.vue'
 import * as accessApi from '@/api/adminAccess'
 import * as chartsApi from '@/api/adminCharts'
 import { demoDashboardCharts } from '@/components/console/overview/chartsDemo'
+import { applyInstanceConfig } from '@/platform/instance'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
 // The lazy piece of a demo build, loaded up front: a wait must not include its
 // first transform.
@@ -145,6 +146,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  applyInstanceConfig(null)
   app?.unmount()
   host?.remove()
   app = null
@@ -315,6 +317,9 @@ describe('the invented weeks', () => {
   it('are the twelve Mondays before this week', () => {
     // A Wednesday.
     vi.useFakeTimers({ now: Date.parse('2026-11-25T10:00:00Z') })
+    // BE-295: the demo's currency was the finance demo's fixed UAH; it is
+    // the instance's now.
+    applyInstanceConfig({ currency: 'uah' })
 
     const { money, activity, currency } = demoDashboardCharts()
 
@@ -323,6 +328,6 @@ describe('the invented weeks', () => {
     expect(money[0]?.week_start).toBe('2026-08-31')
     expect(activity.map((week) => week.week_start)).toEqual(money.map((week) => week.week_start))
     expect(money.every((week) => week.accrued_cents < week.paid_cents)).toBe(true)
-    expect(currency).toBe('UAH')
+    expect(currency).toBe('uah')
   })
 })

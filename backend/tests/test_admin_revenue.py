@@ -25,6 +25,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import (
@@ -185,6 +186,7 @@ async def _add_withdrawal(
             user_id=user_id,
             amount_cents=amount_cents,
             fee_cents=fee_cents,
+            currency=settings.currency,
             status=status,
             approved_at=approved_at,
         )
@@ -216,7 +218,6 @@ async def _add_purchase(
         current_participants=0,
         is_free=False,
         price_cents=paid_cents,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.flush()
@@ -238,6 +239,7 @@ async def _add_purchase(
         amount_cents=paid_cents,
         discount_cents=0,
         paid_cents=paid_cents,
+        currency=settings.currency,
         status=status,
         completed_at=completed_at,
     )

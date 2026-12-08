@@ -22,6 +22,7 @@ import {
 } from '@/api/financeReports'
 // @ts-expect-error -- *.mjs modules carry no type information
 import { COMPANIES_DEMO_MARKER, DEMO_MARKER } from '../../scripts/build-matrix.mjs'
+import { applyInstanceConfig } from '@/platform/instance'
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -31,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  applyInstanceConfig(null)
 })
 
 const total = (values: number[]) => values.reduce((a, b) => a + b, 0)
@@ -172,10 +174,13 @@ describe('the demo accruals', () => {
 describe('getFinanceMonthReport', () => {
   it('answers a demo build with hryvnia figures that hang together', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
+    // BE-295: the demo's currency was a fixed UAH; it is the instance's now,
+    // so a hryvnia instance is what makes these hryvnia figures.
+    applyInstanceConfig({ currency: 'uah' })
 
     const report = await getFinanceMonthReport('2026-11')
 
-    expect(report.currency).toBe('UAH')
+    expect(report.currency).toBe('uah')
     expect(report.segments.map((s) => s.segment)).toEqual(['b2b', 'b2c'])
     expect(total(report.segments.map((s) => s.revenue_cents))).toBe(report.revenue_cents)
     const b2c = report.segments[1]

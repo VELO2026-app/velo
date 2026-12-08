@@ -170,7 +170,6 @@ async def _create_practice(
         "max_participants": 10,
         "is_free": is_free,
         "price_cents": 0 if is_free else price_cents,
-        "currency": "eur",
     }
     token = master_data["session_token"]
 
@@ -1246,6 +1245,7 @@ async def test_purchase_negative_paid_cents_rejected_by_db(
                 discount_cents=100,
                 paid_cents=-50,
                 commission_cents=0,
+                currency=settings.currency,
                 status=PurchaseStatus.PENDING.value,
             )
         )
@@ -1285,6 +1285,7 @@ async def test_purchase_zero_cents_free_practice_still_succeeds_at_db(
         discount_cents=0,
         paid_cents=0,
         commission_cents=0,
+        currency=settings.currency,
         status=PurchaseStatus.PENDING.value,
     )
     db_session.add(purchase)

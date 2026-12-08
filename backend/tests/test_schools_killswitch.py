@@ -224,7 +224,6 @@ async def _make_school_practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=AudienceKind.SCHOOLS.value,
         school_id=school.id,
     )
@@ -800,7 +799,6 @@ async def test_a_public_practice_is_untouched_by_the_flag(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=AudienceKind.PUBLIC.value,
     )
     db_session.add(public)

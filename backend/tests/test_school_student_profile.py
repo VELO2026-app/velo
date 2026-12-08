@@ -175,7 +175,6 @@ async def _practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=(
             AudienceKind.SCHOOLS.value if school is not None else None
         ),
@@ -539,7 +538,6 @@ async def test_a_second_school_is_refused_and_the_one_school_counts_once(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
             "audience_kind": "schools",
             "school_id": [str(morning.id), str(evening.id)],
         },
