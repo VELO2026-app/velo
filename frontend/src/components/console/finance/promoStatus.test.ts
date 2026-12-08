@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // The status column of the promo table: one word per promo, in the order
-// deactivated, used up, past its end date, active.
+// deactivated, used up, past its end date, not started yet, active.
 // =============================================================================
 
 import { describe, expect, it } from 'vitest'
@@ -16,6 +16,7 @@ function promo(overrides: Partial<PromoFacts> = {}): PromoFacts {
     is_active: true,
     max_uses: 100,
     used_count: 10,
+    valid_from: '2026-11-01T00:00:00Z',
     valid_until: '2026-12-31T00:00:00Z',
     ...overrides,
   }
@@ -62,6 +63,26 @@ describe('promoStatus', () => {
     {
       name: 'used up wins over expired',
       promo: promo({ used_count: 100, valid_until: '2026-01-01T00:00:00Z' }),
+      status: 'exhausted',
+    },
+    {
+      name: 'a start ahead is scheduled',
+      promo: promo({ valid_from: '2026-12-01T00:00:00Z' }),
+      status: 'scheduled',
+    },
+    {
+      name: 'the start reached is active',
+      promo: promo({ valid_from: '2026-11-25T12:00:00Z' }),
+      status: 'active',
+    },
+    {
+      name: 'deactivated wins over scheduled',
+      promo: promo({ is_active: false, valid_from: '2026-12-01T00:00:00Z' }),
+      status: 'inactive',
+    },
+    {
+      name: 'used up wins over scheduled',
+      promo: promo({ used_count: 100, valid_from: '2026-12-01T00:00:00Z' }),
       status: 'exhausted',
     },
   ])('$name', ({ promo, status }) => {

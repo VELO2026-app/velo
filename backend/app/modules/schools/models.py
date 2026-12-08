@@ -24,6 +24,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     ColumnElement,
     DateTime,
     ForeignKey,
@@ -33,6 +34,7 @@ from sqlalchemy import (
     Text,
     func,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy import text as sa_text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -129,6 +131,15 @@ class School(UUIDMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, default=None)
     avatar_url: Mapped[str | None] = mapped_column(String(500), default=None)
+
+    # BE-247: a CLOSED school isolates its students -- a person who is a
+    # student (kind='student') of a closed, active school sees and books the
+    # practices of his closed school(s) only (practices/audience_service.py,
+    # _closed_school_clause). Set by an admin (PATCH /admin/schools/{id}).
+    # False is the school as it always was: an open school changes nothing.
+    is_closed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false(),
+    )
 
     def __repr__(self) -> str:
         return (

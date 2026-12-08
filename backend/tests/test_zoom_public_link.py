@@ -147,7 +147,6 @@ async def _create_and_publish_practice(
         "timezone": "Europe/Moscow",
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     resp = await client.post(
         PRACTICES_URL, json=body, headers=auth_headers(master_data["session_token"]),
@@ -489,7 +488,6 @@ async def test_draft_practice_is_404_and_does_not_leak_its_title(
         "timezone": "UTC",
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     resp = await client.post(
         PRACTICES_URL, json=body, headers=auth_headers(master["session_token"]),
@@ -1248,7 +1246,6 @@ async def test_creating_a_practice_with_a_zoom_link_field_ignores_it(
         "timezone": "UTC",
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
         "zoom_link": "https://zoom.us/j/legacy",
     }
 

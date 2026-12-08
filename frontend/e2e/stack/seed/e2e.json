@@ -106,7 +106,6 @@
       "max_participants": 10,
       "is_free": false,
       "price_cents": 1500,
-      "currency": "eur",
       "description": "A paid practice nobody has booked."
     },
     {

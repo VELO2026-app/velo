@@ -47,10 +47,10 @@
 #                  OpenAPI schema and fail on any diff. Read-only w.r.t. the
 #                  backend. The generator is deterministic by contract
 #                  (backend/scripts/generate_ts_types.py).
-#   gate         — FE-222: the fan-in of every job above and THE status the
-#                  deploy-machine ruleset requires (docs/ci/deploy-machine-
-#                  ruleset.md). It always runs, so it answers on any PR,
-#                  backend-only and docs-only included.
+#   gate         — FE-222: the fan-in of every job above and THE status of
+#                  this file on the required list of deploy-machine
+#                  (docs/ci/deploy-machine-ruleset.md). It always runs, so it
+#                  answers on any PR, backend-only and docs-only included.
 #
 # Label-driven checks live in workflows of their own (FE-206), and ci.yml
 # does not listen to labels at all: a label event here used to produce a run
@@ -83,7 +83,7 @@
 #   + image only when the PR touches what the image build reads
 #     (Dockerfile, frontend/nginx*, editions.json, lockfile, workspace
 #     manifests, .dockerignore) or the gate itself
-# Required checks (FE-222): the ruleset names `CI — gate`, never the jobs
+# Required checks (FE-222): the list names `CI — gate`, never the jobs
 # above. A skipped job reports under a name of its own: a matrix job as
 # `matrix — ${{ matrix.cell }}`, a reusable workflow under the caller's
 # name (`e2e-stack`) instead of `e2e-stack / e2e-stack — <project> on a
@@ -149,7 +149,7 @@ jobs:
 
       # The classifier is the gate's size: its own test runs where it runs.
       # FE-222: so does the check that the gate waits for every job, and
-      # that every status the ruleset requires answers on every PR.
+      # that every status on the required list answers on every PR.
       - name: Test the classifier, the gate's needs and the required statuses
         run: node --test .github/scripts/ci-scope.test.mjs .github/scripts/ci-gate.test.mjs .github/scripts/ruleset-checks.test.mjs .github/scripts/fetch-brand-skins.test.mjs .github/scripts/visual-decide.test.mjs .github/scripts/release-gate.test.mjs
 
@@ -602,6 +602,10 @@ jobs:
       # synthetic skin goes where the machine puts a package (public/skin);
       # make-test-skin refuses a package the engine would not load.
       - name: Build the app (synthetic skin)
+        env:
+        # BE-295: the instance's currency has no default; the app runs here
+        # without /config.json, so the build carries it.
+          VITE_CURRENCY: eur
         run: |
           node frontend/scripts/make-test-skin.mjs frontend/public/skin
           pnpm -C frontend exec vite build
@@ -614,6 +618,10 @@ jobs:
       # the `alt` mode, and the specs whose screen the mode draws (`smoke-alt`,
       # frontend/playwright.config.ts).
       - name: Build the app (synthetic skin, alt layouts)
+        env:
+        # BE-295: the instance's currency has no default; the app runs here
+        # without /config.json, so the build carries it.
+          VITE_CURRENCY: eur
         run: |
           rm -rf frontend/public/skin
           node frontend/scripts/make-test-skin.mjs frontend/public/skin --alt-layouts
@@ -905,10 +913,11 @@ jobs:
       - name: Fail on drift
         run: git diff --exit-code -- frontend/src/api/generated.ts
 
-  # FE-222: the one required status of this workflow (the deploy-machine
-  # ruleset, docs/ci/deploy-machine-ruleset.md). `always()`: it runs whatever
-  # the other jobs did -- after a failure, a skip or a cancel -- so the check
-  # exists on every PR under this one name and never waits in Expected.
+  # FE-222: the one status of this workflow on the required list of
+  # deploy-machine (docs/ci/deploy-machine-ruleset.md). `always()`: it runs
+  # whatever the other jobs did -- after a failure, a skip or a cancel -- so
+  # the check exists on every PR under this one name and never waits in
+  # Expected.
   # Verdict: scope must succeed (a failed scope skips everything after it,
   # and a skip passes); every other job must succeed or be skipped. A skip is
   # sizing only -- scope's outputs and the `if:`s above -- because a failure

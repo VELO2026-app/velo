@@ -1,0 +1,31 @@
+// =============================================================================
+// VELO Frontend -- an amount typed into a price field (FE-356)
+// =============================================================================
+//
+// What goes to the server is the number the admin typed, in minor units. No
+// money is computed here.
+// =============================================================================
+
+import { amountStringToCents } from '@/utils/currency'
+
+/**
+ * The largest amount a price field sends, minor units (ten million): a bigger
+ * one is a typing slip, and it keeps clear of a 32-bit column.
+ */
+export const MAX_PRICE_CENTS = 1_000_000_000
+
+/**
+ * A typed amount in minor units: digits with at most two decimals after a dot
+ * or a comma, more than zero. Anything else is null.
+ */
+export function parseAmount(text: string): number | null {
+  const value = text.trim().replace(',', '.')
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(value)) return null
+  // The parser reads the digits as integers: no floating-point multiplication.
+  return amountStringToCents(value) || null
+}
+
+/** Minor units as the field writes them: "1600", "1600.50". */
+export function amountText(cents: number): string {
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2)
+}

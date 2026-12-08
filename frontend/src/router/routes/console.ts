@@ -17,6 +17,7 @@ import type { RouteRecordRaw } from 'vue-router'
 import {
   CONSOLE_BASE,
   CONSOLE_MODULES,
+  consoleModuleOption,
   consoleRouteName,
   type ConsoleRouteName,
 } from '@/utils/console/modules'
@@ -92,12 +93,15 @@ export function consoleRoutes(): RouteRecordRaw[] {
       component: () => import('@/views/shells/ConsoleShell.vue'),
       meta: { catalogs: ['admin'], requires: 'admin-role', web: true },
       children: [
-        ...CONSOLE_MODULES.map((module): RouteRecordRaw => ({
-          path: module.key,
-          name: consoleRouteName(module.key),
-          meta: module.option === undefined ? {} : { option: module.option },
-          component: screen(consoleRouteName(module.key)),
-        })),
+        ...CONSOLE_MODULES.map((module): RouteRecordRaw => {
+          const option = consoleModuleOption(module)
+          return {
+            path: module.key,
+            name: consoleRouteName(module.key),
+            meta: option === undefined ? {} : { option },
+            component: screen(consoleRouteName(module.key)),
+          }
+        }),
         // A screen inside a module is named console-<module>-<what>, so the
         // menu keeps the module lit (consoleModuleOf).
         {
@@ -110,6 +114,28 @@ export function consoleRoutes(): RouteRecordRaw[] {
           name: 'console-practices-detail',
           component: screen('console-practices-detail'),
         },
+        // The card of a school or company: a demo build only (FE-357).
+        ...(__FINANCE_DEMO__
+          ? [
+              {
+                path: 'schools/:id',
+                name: 'console-schools-detail',
+                meta: { option: 'schools' as const },
+                component: screen('console-schools-detail'),
+              },
+            ]
+          : []),
+        // FE-270: where a link into a module the role may not open lands. The
+        // roles exist in a demo build only (router/consolePermissions.ts).
+        ...(__FINANCE_DEMO__
+          ? [
+              {
+                path: 'no-access',
+                name: 'console-no-access',
+                component: screen('console-no-access'),
+              },
+            ]
+          : []),
         ...LEGACY_ADMIN,
         {
           path: '',

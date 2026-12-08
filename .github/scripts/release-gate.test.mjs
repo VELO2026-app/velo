@@ -146,6 +146,109 @@ test('a required check is exactly one job', () => {
   )
 })
 
+// -- the reader on forms of its own (FE-364) ----------------------------------
+
+const PUSH = '  push:\n    branches: [deploy-machine]\n'
+const PR = '  pull_request:\n'
+const JOB = '  job:\n    name: the check\n'
+const kindOf = (on, jobs = JOB) =>
+  classify(['the check'], [workflow('w.yml', on, jobs)]).get('the check')
+/** [why it refuses, on, jobs?] -- each is refused with that reason. */
+const refuses = (forms) => {
+  for (const [why, on, jobs] of forms) {
+    assert.throws(
+      () => kindOf(on, jobs),
+      (e) => e instanceof Refusal && why.test(e.message),
+      on + (jobs ?? ''),
+    )
+  }
+}
+
+test('a comment in column 0 does not end a block', () => {
+  assert.equal(kindOf(`${PR}# a note\n${PUSH}`), 'push')
+  refuses([
+    [/`paths`/, `${PUSH}# a note\n    paths:\n      - backend/**\n`],
+    [/2 jobs/, PUSH, `${JOB}# a note\n  twin:\n    name: the check\n`],
+  ])
+})
+
+test('a comment is not part of a name or of a branch list', () => {
+  for (const [on, jobs] of [
+    [PUSH, '  job: # why\n    name: the check # why\n'],
+    [PUSH, `  job:\n    name: 'the check' # why\n`],
+    [PUSH, '  job:\n    name: "the check" # why\n'],
+    [PUSH, `${JOB}  other:\n    name: another (\${{ matrix.x }})\n`],
+    [PUSH, `${JOB}    needs:\n    - a\n`],
+    ['  push: # why\n'],
+    ['  push:\n    branches: [deploy-machine] # the trunk\n'],
+    [`  push:\n    branches: ['release #1', deploy-machine]\n`],
+    [`  push:\n    branches: [deploy-machine, 'release/**']\n`],
+    [`  schedule:\n  - cron: '0 0 * * *'\n${PUSH}`],
+  ]) {
+    assert.equal(kindOf(on, jobs), 'push', on + (jobs ?? ''))
+  }
+  assert.equal(kindOf(`  push:\n    "branches": [test] # deploy-machine\n${PR}`), 'pr')
+  refuses([[/2 jobs/, PUSH, `${JOB}  twin:\n    name: the check # twin\n`]])
+})
+
+test('a push trigger the reader cannot tell for sure is refused, never `pr`', () => {
+  // Each stands next to `pull_request:`: a misread would answer, not refuse.
+  refuses([
+    [/`paths`/, `${PUSH}    'paths': [backend/**]\n${PR}`],
+    [/four-space/, `${PUSH}    paths : [backend/**]\n${PR}`],
+    [/four-space/, `  push:\n      paths:\n        - backend/**\n${PR}`],
+    [/four-space/, `  push:\n    <<: *filters\n${PR}`],
+    [/`!` pattern/, `  push:\n    branches: [deploy-machine, '!deploy-machine']\n${PR}`],
+    [/does not match/, `  push:\n    branches: ['deploy-*']\n${PR}`],
+    [/no `on:`/, `${PR}  push :\n    branches: [deploy-machine]\n`],
+    [/no `on:`/, `${PR}  <<: *events\n`],
+  ])
+})
+
+test('a job the gate cannot name is refused: it could be a second required check', () => {
+  const twin = (body) => [/cannot name/, PUSH, `${JOB}  twin:${body}\n`]
+  refuses([
+    twin('\n    name: >-\n      the check'),
+    twin('\n    name: |-\n      the check'),
+    twin('\n    name: "the\\x20check"'),
+    twin('\n    name: &n the check'),
+    twin('\n    name: the\n      check'),
+    twin('\n    name:\n      the check'),
+    twin('\n    name : the check'),
+    twin(' { name: the check }'),
+    twin('\n      name: the check'),
+    [/cannot name/, PUSH, `${JOB}  twin :\n    name: the check\n`],
+    [/jobs are not read/, PUSH, '    job:\n        name: the check\n'],
+    [/2 jobs/, PUSH, `${JOB}  twin:\n    name: the \${{ matrix.x }}\n`],
+  ])
+  // In any workflow, not only the one that carries the required name.
+  const other = workflow('b.yml', PUSH, '  odd:\n    name: >-\n      x\n')
+  assert.throws(
+    () => classify(['the check'], [workflow('a.yml', PUSH), other]),
+    /b\.yml job odd: this gate cannot name it/,
+  )
+})
+
+test('a job without `name:` or with `${{ }}` counts against a check, never for it', () => {
+  const spelled = '  x:\n    name: lint\n'
+  const nameless = '  lint:\n    runs-on: x\n'
+  const template = '  t:\n    name: ${{ inputs.n }}\n'
+  const ask = (...files) =>
+    classify(
+      ['lint'],
+      files.map(([on, jobs], i) => workflow(`w${i}.yml`, on, jobs)),
+    ).get('lint')
+  // A spelled-out name answers; a nameless job under another key is no twin.
+  assert.equal(ask([PUSH, spelled], [PUSH, '  other:\n    runs-on: x\n']), 'push')
+  // A job without `name:` reports under its key: a second check of that name.
+  assert.throws(() => ask([PUSH, spelled], [PUSH, nameless]), /2 jobs/)
+  assert.throws(() => ask([PUSH, nameless], [PR, template]), /2 jobs/)
+  // Alone, neither answers.
+  for (const jobs of [nameless, template]) {
+    assert.throws(() => ask([PR, jobs]), /not spelled out/, jobs)
+  }
+})
+
 // -- the verdicts -------------------------------------------------------------
 
 const run = (id, conclusion, extra = {}) => ({

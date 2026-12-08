@@ -25,7 +25,8 @@ from app.core.app_links import links_router as invite_links_router
 from app.core.background import publish_background_tasks
 from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.config import settings
-from app.core.database import dispose_engine
+from app.core.currency_guard import check_recorded_currency
+from app.core.database import dispose_engine, get_session_factory
 from app.core.exceptions import VeloError
 from app.core.logging import setup_logging
 from app.core.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
@@ -70,7 +71,6 @@ from app.modules.waitlist.router import (  # Phase 5.3
     waitlist_router,
 )
 from app.modules.payments.router import router as payments_router  # Phase 6.3
-from app.modules.payments.webhook_router import webhook_router     # Phase 6.3
 from app.modules.payments.purchase_router import (                 # Phase 6.4
     router as purchase_router,
     purchases_user_router,                                         # Frontend Backlog
@@ -161,6 +161,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     spam_purge_task: asyncio.Task | None = None
     try:
         await init_redis()
+
+        # BE-295: the passport's currency against the money already recorded
+        # -- another currency under live money refuses the start, before any
+        # worker runs (core/currency_guard.py).
+        async with get_session_factory()() as session:
+            await check_recorded_currency(session)
 
         # Start the comms outbox relay as background task (Phase 6 / T0;
         # since T1 the only notification pipeline -- templates, gating,
@@ -354,7 +360,6 @@ app.include_router(practices_waitlist_router)    # Phase 5.3
 app.include_router(waitlist_router)               # Phase 5.3
 app.include_router(practices_attendance_router)   # Phase 5.4
 app.include_router(payments_router)               # Phase 6.3
-app.include_router(webhook_router)                # Phase 6.3
 app.include_router(purchase_router)               # Phase 6.4
 app.include_router(purchases_user_router)         # Frontend Backlog
 app.include_router(withdrawals_router)            # Phase 6.6

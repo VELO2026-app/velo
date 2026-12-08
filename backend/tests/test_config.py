@@ -78,7 +78,8 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
     """The fields with no default are one list with the emptiness checks:
     a required field left out of them would start on ''. BE-182: the
     variables of an option are checked while it is on (_OPTION_VARS), and
-    the option flags and the role are checked by their own form."""
+    the option flags and the role are checked by their own form -- so is the
+    currency (BE-295), by its closed list, which refuses '' too."""
     no_default = {
         name for name, f in Settings.model_fields.items() if f.is_required()
     }
@@ -86,6 +87,7 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
         *_REQUIRED_NON_EMPTY,
         *_OPTION_VAR_NAMES,
         "server_role",
+        "currency",
         *_FLAGS,
     }
 
@@ -121,15 +123,6 @@ def test_a_domain_that_is_not_a_host_is_refused(
 ) -> None:
     with pytest.raises(ValidationError, match=f"{name.upper()}=.* is not a host"):
         build_settings(monkeypatch, **{name: value})
-
-
-@pytest.mark.parametrize(
-    ("role", "stub"), [("test", True), ("preview", True), ("prod", False)]
-)
-def test_the_stripe_stub_follows_the_role(
-    monkeypatch: pytest.MonkeyPatch, role: str, stub: bool
-) -> None:
-    assert build_settings(monkeypatch, server_role=role).is_stripe_stub is stub
 
 
 @pytest.mark.parametrize("role", ["test", "preview", "prod"])
@@ -177,11 +170,19 @@ def test_debug_logging_is_refused_on_every_role(
         "openrouter_api_key",
         "openrouter_transcribe_model",
         "openrouter_http_timeout_seconds",
+        # BE-296: Stripe and the top-up stub left velo whole; top-up limits
+        # come from velpay per payment channel.
+        "stripe_secret_key",
+        "stripe_webhook_secret",
+        "stripe_success_url",
+        "stripe_cancel_url",
+        "min_topup_cents",
+        "max_topup_cents",
     ],
 )
 def test_a_removed_key_is_no_field(removed: str) -> None:
-    """Removed whole (BE-192, BE-184), not left as a fallback. Pair: the
-    field list is the real one -- it has the fields BE-192 added."""
+    """Removed whole (BE-192, BE-184, BE-296), not left as a fallback.
+    Pair: the field list is the real one -- it has the fields BE-192 added."""
     assert removed not in Settings.model_fields
     assert {"server_role", "domain_frontend", "domain_api"} <= set(
         Settings.model_fields

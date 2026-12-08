@@ -136,7 +136,6 @@ async def _create_practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=audience_kind,
     )
     db_session.add(practice)
@@ -210,7 +209,6 @@ def _practice_body(**overrides: object) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     base.update(overrides)
     return base

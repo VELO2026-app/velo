@@ -3,12 +3,16 @@
 
   Balance topup screen:
     - Current balance display
-    - Preset amounts (EUR 5, 10, 20, 50)
-    - Custom amount input (EUR 1-500)
-    - The topup CTA (i18n:user.screens.topup.topupCta) -> POST /api/v1/payments/topup -> redirect
+    - Preset amounts (5, 10, 20, 50 of the instance's currency)
+    - Custom amount input (any amount above zero: top-up limits come from
+      velpay per payment channel, not from velo)
+    - The topup CTA (i18n:user.screens.topup.topupCta) -> POST /api/v1/payments/topup
+
+  The person never leaves the screen. Until velpay is connected the backend
+  refuses every top-up with 503 no_payment_service (BE-296), and the screen
+  shows that refusal as a toast (errors.no_payment_service).
 
   F5 review fixes:
-    C-1: Validate checkout_url before redirect (whitelist)
     W-27: Use formatMoney instead of local formatEur
 
   Route: /user/topup (name: 'user-topup')
@@ -39,7 +43,7 @@
         :class="{ 'topup__preset--active': selectedCents === preset && !customMode }"
         @click="selectPreset(preset)"
       >
-        {{ formatMoney(preset, 'EUR') }}
+        {{ formatMoney(preset, INSTANCE.currency) }}
       </button>
     </div>
 
@@ -59,20 +63,12 @@
         ref="customInput"
         v-model="customValue"
         type="number"
-        placeholder="1 — 500"
-        :min="1"
-        :max="500"
         step="1"
         kind="numeric"
         @update:model-value="onCustomInput"
       >
-        <template #prefix>€</template>
+        <template #prefix>{{ currencySign(INSTANCE.currency) }}</template>
       </VInput>
-    </div>
-
-    <!-- Error -->
-    <div v-if="validationError" class="topup__error">
-      {{ validationError }}
     </div>
 
     <!-- Action -->
@@ -92,9 +88,8 @@
 </template>
 
 <script setup lang="ts">
-import { t } from '@/locales'
-import { host } from '@/platform/host'
 import { INSTANCE } from '@/platform/instance'
+import { t } from '@/locales'
 import { ref, computed, nextTick, onMounted } from 'vue'
 import { VButton, VInput } from '@/components/ui'
 import { useBalanceStore } from '@/stores/balance'
@@ -102,65 +97,33 @@ import { useToast } from '@/composables/useToast'
 import { createTopup } from '@/api/payments'
 import { extractApiError } from '@/composables/useApiError'
 import { formatMoney } from '@/utils/format'
-import { eurStringToCents } from '@/utils/currency'
+import { amountStringToCents, currencySign } from '@/utils/currency'
 
 const balanceStore = useBalanceStore()
 const toast = useToast()
 
 // -- Constants --
-const PRESETS = [500, 1000, 2000, 5000] // cents: EUR 5, 10, 20, 50
-const MIN_CENTS = 100 // EUR 1.00 (from backend config)
-const MAX_CENTS = 50000 // EUR 500.00 (from backend config)
-
-// C-1: Allowed URL prefixes for checkout redirect.
-// FAILS CLOSED (PROMPT №563, the posture PROMPT №557 set for the Zoom start
-// redirect, removed in Standalone F4): no hardcoded fallback domain. The
-// second prefix (our own backend, used for the stub-mode success URL) is
-// only added when VITE_API_BASE_URL is actually configured -- api.talentir.
-// info belongs to a different project entirely. If the env var is missing,
-// the allowlist admits ONLY Stripe's real checkout domain; a stub-mode
-// checkout_url (which would need the second prefix) is then rejected by
-// isAllowedRedirectUrl() below, and the user sees the existing
-// invalid-payment-url toast (i18n:user.screens.topup.error.invalidUrl)
-// instead of the allowlist silently widening to permit a foreign domain.
-const ALLOWED_REDIRECT_PREFIXES = [
-  'https://checkout.stripe.com/',
-  ...(INSTANCE.apiBaseUrl ? [INSTANCE.apiBaseUrl] : []),
-]
+const PRESETS = [500, 1000, 2000, 5000] // minor units: 5, 10, 20, 50
 
 // -- State --
-const selectedCents = ref(1000) // default EUR 10
+const selectedCents = ref(1000) // default 10
 const customMode = ref(false)
 const customValue = ref('')
 const loading = ref(false)
 const customInput = ref<{ focus: () => void } | null>(null)
 
 // -- Computed --
-// FP-03: eurStringToCents() avoids IEEE-754 float precision trap.
+// FP-03: amountStringToCents() avoids IEEE-754 float precision trap.
 // parseFloat('0.575') * 100 = 57.499... -> rounds to 57, not 58.
-const customCents = computed(() => eurStringToCents(customValue.value))
+const customCents = computed(() => amountStringToCents(customValue.value))
 
 const effectiveCents = computed(() => (customMode.value ? customCents.value : selectedCents.value))
 
-const validationError = computed(() => {
-  if (!customMode.value) return ''
-  if (!customValue.value) return ''
-  if (customCents.value < MIN_CENTS) return t('user.screens.topup.amount.min')
-  if (customCents.value > MAX_CENTS) return t('user.screens.topup.amount.max')
-  return ''
-})
-
-const canSubmit = computed(
-  () =>
-    effectiveCents.value >= MIN_CENTS &&
-    effectiveCents.value <= MAX_CENTS &&
-    !validationError.value &&
-    !loading.value,
-)
+const canSubmit = computed(() => effectiveCents.value > 0 && !loading.value)
 
 const selectedLabel = computed(() => {
   if (effectiveCents.value <= 0) return ''
-  return formatMoney(effectiveCents.value, 'EUR')
+  return formatMoney(effectiveCents.value, INSTANCE.currency)
 })
 
 // -- Actions --
@@ -183,29 +146,12 @@ function onCustomInput(): void {
   if (val < 0) customValue.value = ''
 }
 
-/**
- * C-1: Validate checkout URL against whitelist before redirect.
- * Prevents open redirect if backend is compromised.
- */
-function isAllowedRedirectUrl(url: string): boolean {
-  return ALLOWED_REDIRECT_PREFIXES.some((prefix) => url.startsWith(prefix))
-}
-
 async function onTopup(): Promise<void> {
   if (!canSubmit.value || loading.value) return
 
   loading.value = true
   try {
-    const response = await createTopup(effectiveCents.value)
-
-    // C-1: Validate redirect URL before navigating.
-    if (!isAllowedRedirectUrl(response.checkout_url)) {
-      toast.error(t('user.screens.topup.error.invalidUrl'))
-      return
-    }
-
-    // Redirect to Stripe checkout (or success URL in stub mode).
-    host.location.href = response.checkout_url
+    await createTopup(effectiveCents.value)
   } catch (e) {
     toast.error(extractApiError(e, t('user.screens.topup.error.paymentFailed')))
   } finally {
@@ -318,14 +264,6 @@ onMounted(() => {
 .topup__custom-toggle--active {
   border-color: var(--velo-primary);
   background: var(--velo-glass-blue-15);
-}
-
-/* Error */
-.topup__error {
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
-  color: var(--velo-error);
-  text-align: center;
 }
 
 /* Action */

@@ -81,8 +81,9 @@ jobs:
           node .github/scripts/visual-decide.mjs >> "$GITHUB_OUTPUT"
 
   # FE-162: what did the PR change on screen? The head build and the base
-  # build, each shot on 19 key screens from recorded API answers
-  # (frontend/e2e/visual/har, no backend), compared pixel by pixel, per skin.
+  # build, each shot on the key screens of frontend/e2e/visual/screens.ts from
+  # recorded API answers (e2e/visual/har, no backend), compared pixel by
+  # pixel, per skin.
   # Strict unless the PR carries `visual-change`: then a non-empty report is
   # the evidence, not a failure. The container is Playwright's own image so
   # fonts render the same every run -- its tag MUST equal @playwright/test
@@ -165,6 +166,9 @@ jobs:
       - name: Build head
         env:
           SKIN: ${{ matrix.skin }}
+        # BE-295: the instance's currency has no default; the app runs here
+        # without /config.json, so the build carries it.
+          VITE_CURRENCY: eur
         run: |
           node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands/$SKIN/skin"
           pnpm -C frontend exec vite build
@@ -173,6 +177,8 @@ jobs:
         working-directory: ${{ runner.temp }}/base
         env:
           SKIN: ${{ matrix.skin }}
+          # BE-295: the same currency as head, so the two builds agree.
+          VITE_CURRENCY: eur
         run: |
           node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands-base/$SKIN/skin"
           pnpm -C frontend exec vite build

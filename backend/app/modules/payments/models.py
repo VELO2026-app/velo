@@ -3,17 +3,14 @@
 # =============================================================================
 #
 # Double-entry bookkeeping: every cent is tracked across three journals.
-# Golden rule: SUM(user_ledger + master_ledger + company_ledger) = 0
+# Golden rule: SUM(user_ledger + master_ledger + company_ledger) = 0,
+# less the payouts of approved withdrawals (amount - fee): that money leaves
+# the platform, and the approved Withdrawal row is its only record.
 #
 # THREE LEDGERS:
-#   UserLedger    -- all movements on a user's wallet (topup, purchase, refund)
+#   UserLedger    -- all movements on a user's wallet (purchase, refund)
 #   MasterLedger  -- all movements on a master's earnings (sale, commission, withdrawal)
 #   CompanyLedger -- platform revenue (commissions, marketing spend, refunds, fees)
-#
-# PAYMENT (Phase 6.3):
-#   Payment -- external money movements (Stripe topups, withdrawals).
-#   Tracks Stripe session/intent IDs for reconciliation.
-#   Linked to UserLedger via reason="payment:{payment.id}".
 #
 # PURCHASE (Phase 6.4, updated Phase 6.7):
 #   Purchase -- double-entry record linking a booking to financial flow.
@@ -22,7 +19,8 @@
 #   Phase 6.7: added amount_cents, discount_cents, promo_id for promo support.
 #
 # AMOUNT CONVENTION (TD-033):
-#   All amounts in EUR cents (integer). 1500 = EUR 15.00.
+#   All amounts in minor units of the instance's currency (integer, BE-295):
+#   1500 = 15.00.
 #   Positive = credit, negative = debit.
 #   Matches Practice.price_cents already in use since Phase 4.3.
 #
@@ -62,7 +60,6 @@ from sqlalchemy import (
     Text,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -75,7 +72,7 @@ from app.core.mixins import TimestampMixin, UUIDMixin
 class LedgerStatus(enum.StrEnum):
     """Transaction lifecycle status.
 
-    PENDING: awaiting external confirmation (e.g. Stripe webhook).
+    PENDING: awaiting external confirmation.
     DONE:    confirmed and included in balance calculations.
     """
 
@@ -96,33 +93,6 @@ class CompanyLedgerType(enum.StrEnum):
     MARKETING = "marketing"
     REFUND = "refund"
     WITHDRAWAL_FEE = "withdrawal_fee"
-    TOPUP = "topup"
-
-
-class PaymentDirection(enum.StrEnum):
-    """Direction of external money movement.
-
-    IN:  money enters the system (Stripe topup).
-    OUT: money leaves the system (withdrawal to bank).
-    """
-
-    IN = "in"
-    OUT = "out"
-
-
-class PaymentStatus(enum.StrEnum):
-    """External payment lifecycle status.
-
-    PENDING:   Stripe session created, awaiting user action.
-    CONFIRMED: Stripe webhook confirmed payment success.
-    FAILED:    Payment failed or session expired.
-    REFUNDED:  Payment refunded via Stripe.
-    """
-
-    PENDING = "pending"
-    CONFIRMED = "confirmed"
-    FAILED = "failed"
-    REFUNDED = "refunded"
 
 
 class PurchaseStatus(enum.StrEnum):
@@ -146,7 +116,7 @@ class PurchaseStatus(enum.StrEnum):
 class UserLedger(UUIDMixin, Base):
     """User wallet journal -- every movement on a user's balance.
 
-    Positive amount_cents = credit (topup, refund).
+    Positive amount_cents = credit (refund).
     Negative amount_cents = debit (purchase, transfer to master balance).
     """
 
@@ -159,7 +129,7 @@ class UserLedger(UUIDMixin, Base):
         index=True,
     )
 
-    # -- Amount in EUR cents --
+    # -- Amount in minor units --
     amount_cents: Mapped[int] = mapped_column(Integer)
 
     # -- Status --
@@ -203,7 +173,7 @@ class MasterLedger(UUIDMixin, Base):
         index=True,
     )
 
-    # -- Amount in EUR cents --
+    # -- Amount in minor units --
     amount_cents: Mapped[int] = mapped_column(Integer)
 
     # -- Frozen flag --
@@ -271,7 +241,7 @@ class CompanyLedger(UUIDMixin, Base):
 
     __tablename__ = "company_ledger"
 
-    # -- Amount in EUR cents --
+    # -- Amount in minor units --
     amount_cents: Mapped[int] = mapped_column(Integer)
 
     # -- Type --
@@ -302,91 +272,6 @@ class CompanyLedger(UUIDMixin, Base):
         return (
             f"<CompanyLedger id={self.id} type={self.type} "
             f"amount={self.amount_cents} status={self.status}>"
-        )
-
-
-# -- Payment Model (Phase 6.3) ----------------------------------------------
-
-
-class Payment(UUIDMixin, Base):
-    """External money movement -- Stripe topups and bank withdrawals.
-
-    Tracks the lifecycle of external transactions. Linked to ledger
-    entries via reason="payment:{payment.id}".
-
-    STATUS TRANSITIONS:
-      pending -> confirmed  (Stripe webhook: checkout.session.completed)
-      pending -> failed     (Stripe webhook: session expired / payment failed)
-      confirmed -> refunded (manual Stripe refund, future phase)
-
-    IDEMPOTENCY:
-      stripe_session_id is unique -- duplicate webhooks are safe.
-    """
-
-    __tablename__ = "payments"
-
-    # -- Owner --
-    # CRITICAL-02: RESTRICT prevents deleting a user who has payment records.
-    user_id: Mapped[UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        index=True,
-    )
-
-    # -- Direction --
-    direction: Mapped[str] = mapped_column(String(5))
-
-    # -- Amount in cents --
-    amount_cents: Mapped[int] = mapped_column(Integer)
-
-    # -- Currency (configurable, default "eur") --
-    currency: Mapped[str] = mapped_column(
-        String(3),
-        default="eur",
-        server_default="eur",
-    )
-
-    # -- Status --
-    status: Mapped[str] = mapped_column(
-        String(20),
-        default=PaymentStatus.PENDING.value,
-        server_default=PaymentStatus.PENDING.value,
-    )
-
-    # -- Stripe identifiers --
-    stripe_session_id: Mapped[str | None] = mapped_column(
-        String(200),
-        unique=True,
-        index=True,
-        default=None,
-    )
-    stripe_payment_intent_id: Mapped[str | None] = mapped_column(
-        String(200),
-        default=None,
-    )
-
-    # -- Metadata (freeform JSONB for Stripe event data) --
-    stripe_metadata: Mapped[dict | None] = mapped_column(
-        "stripe_metadata",
-        JSONB,
-        default=None,
-    )
-
-    # -- Timestamps --
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        index=True,
-    )
-    confirmed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        default=None,
-    )
-
-    def __repr__(self) -> str:
-        return (
-            f"<Payment id={self.id} user={self.user_id} "
-            f"direction={self.direction} amount={self.amount_cents} "
-            f"status={self.status}>"
         )
 
 
@@ -450,9 +335,10 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
     paid_cents: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0",
     )
-    currency: Mapped[str] = mapped_column(
-        String(3), default="eur", server_default="eur",
-    )
+    # The instance's currency at the purchase (settings.currency, BE-295),
+    # written explicitly; the start compares it with the passport
+    # (core/currency_guard.py).
+    currency: Mapped[str] = mapped_column(String(3))
     commission_cents: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0",
     )

@@ -1,8 +1,9 @@
 <!--
   VELO Frontend -- CatalogDirectionList (FE-262, slice 3)
 
-  The directions of the catalog: a card with a list (name, count of styles,
-  a mark on a hidden one), an "Add" button and its one-line form. Picking a
+  The directions of the catalog: a card with a list (name, count of styles
+  and, where the screen has them, of practices, a mark on a hidden one), an
+  "Add" button and its one-line form. Picking a
   direction is an event; the screen owns which one is open. A new direction
   is opened right after it is created. `compact` lays the list out as a
   wrapping row of pills, for the narrow screen where the open direction sits
@@ -10,6 +11,7 @@
 
   The component writes through the catalog mutations (every write refetches
   the catalog and refreshes the app's method taxonomy: useTaxonomyMutation).
+  Without `canManage` it only lists: no "Add" and no form.
 -->
 
 <template>
@@ -20,7 +22,7 @@
   >
     <template #header-right>
       <VButton
-        v-if="!adding"
+        v-if="canManage && !adding"
         variant="outline"
         size="sm"
         data-testid="direction-add"
@@ -30,7 +32,7 @@
     </template>
 
     <ConsoleAddRow
-      v-if="adding"
+      v-if="canManage && adding"
       v-model="newLabel"
       :placeholder="t('console.catalog.newDirectionPlaceholder')"
       :loading="creating"
@@ -51,6 +53,7 @@
           :class="{
             'catalog-list__item--active': dir.id === selectedId,
             'catalog-list__item--off': !dir.is_active,
+            'catalog-list__item--counted': practiceCounts !== null && !compact,
           }"
           :aria-current="dir.id === selectedId ? 'true' : undefined"
           data-testid="direction-item"
@@ -60,9 +63,7 @@
           <span v-if="!dir.is_active" class="catalog-list__meta">{{
             t('console.catalog.hidden')
           }}</span>
-          <span class="catalog-list__meta">{{
-            t('console.catalog.stylesCount', dir.styles?.length ?? 0)
-          }}</span>
+          <span class="catalog-list__meta">{{ countsOf(dir) }}</span>
         </button>
       </li>
     </ul>
@@ -92,15 +93,27 @@ import {
 
 const props = withDefaults(
   defineProps<{
+    /** The viewer may change the catalog. */
+    canManage: boolean
     /** Every direction of the catalog, hidden ones included. */
     directions: readonly TaxonomyDirectionItem[]
     /** The id of the open direction. */
     selectedId?: string | undefined
     /** Pills in a wrapping row instead of a column (the narrow screen). */
     compact?: boolean
+    /** Practices per direction id (BE-261); null in a build without the counts. */
+    practiceCounts?: ReadonlyMap<string, number> | null
   }>(),
-  { selectedId: undefined, compact: false },
+  { selectedId: undefined, compact: false, practiceCounts: null },
 )
+
+/** "6 styles", with the practices of the direction where they are known. */
+function countsOf(dir: TaxonomyDirectionItem): string {
+  const styles = t('console.catalog.stylesCount', dir.styles?.length ?? 0)
+  const practices = props.practiceCounts?.get(dir.id)
+  if (practices === undefined) return styles
+  return `${styles} · ${t('console.catalog.practicesCount', practices)}`
+}
 
 const emit = defineEmits<{
   /** A direction was picked, or created. */
@@ -218,6 +231,19 @@ async function addDirection(): Promise<void> {
   flex: 0 0 auto;
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
+}
+
+/* In the column the counts of practices take a line of their own: beside the
+   name they would break it mid-word. */
+.catalog-list__item--counted {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+  padding-block: var(--space-2);
+}
+
+.catalog-list__item--counted .catalog-list__name {
+  flex-basis: 100%;
 }
 
 /* A hidden direction: its name is the quieter colour; opacity would mix the

@@ -16,6 +16,9 @@
   and never blocks; a failed preview says the check did not run. Revoking
   suspends the profile and turns the account back to a user, data kept
   (POST .../revoke).
+
+  Read-only (a role that only views Masters): the switch shows the right and
+  does not move, and there is no revoke card.
 -->
 
 <template>
@@ -27,14 +30,18 @@
       </div>
       <VSwitch
         :model-value="master.can_create_schools ?? false"
-        :disabled="togglingRight || revoking"
+        :disabled="readonly || togglingRight || revoking"
         :aria-label="t('console.masters.detail.schoolRight')"
         @update:model-value="onToggleRight"
       />
     </div>
   </ConsoleCard>
 
-  <ConsoleCard :title="t('console.masters.detail.revoke')" data-testid="master-revoke-card">
+  <ConsoleCard
+    v-if="!readonly"
+    :title="t('console.masters.detail.revoke')"
+    data-testid="master-revoke-card"
+  >
     <div class="rights-card__row">
       <p class="rights-card__hint rights-card__hint--wide">
         {{ t('console.masters.detail.revokeText') }}
@@ -76,6 +83,8 @@ import { masterDisplayName } from '@/utils/adminHelpers'
 const props = defineProps<{
   /** The verified master. */
   master: AdminMasterDetail
+  /** Show the right without the means to change it. */
+  readonly?: boolean
 }>()
 
 const toast = useToast()

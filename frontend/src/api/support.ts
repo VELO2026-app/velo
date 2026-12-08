@@ -246,6 +246,8 @@ export interface AdminTicketQuery {
   status?: SupportTicketStatus
   createdFrom?: string
   createdTo?: string
+  /** BE-259: only the tickets the calling admin holds. */
+  claimedByMe?: boolean
   cursor?: string
   limit?: number
 }
@@ -262,6 +264,7 @@ export function listAdminTickets(query: AdminTicketQuery = {}): Promise<AdminSup
   if (query.status) qs.set('status', query.status)
   if (query.createdFrom) qs.set('created_from', query.createdFrom)
   if (query.createdTo) qs.set('created_to', query.createdTo)
+  if (query.claimedByMe) qs.set('claimed_by_me', 'true')
   if (query.cursor) qs.set('cursor', query.cursor)
   return api.get<AdminSupportTicketList>(`/api/v1/support/tickets?${qs}`)
 }
@@ -419,9 +422,18 @@ export interface SupportStatsResolver extends SupportStatsFigures {
   admin: SupportPerson | null
 }
 
+/** BE-260: the appeals opened on one day of the admin's own time zone. */
+export interface SupportStatsDay {
+  /** The day, `YYYY-MM-DD`. */
+  date: string
+  tickets: number
+}
+
 /** Period statistics of support appeals: per-category figures, spam, per-resolver ratings. */
 export interface SupportStats {
-  period: { created_from: string; created_to: string }
+  period: { created_from: string; created_to: string; timezone?: string }
+  /** BE-260: every day of the period, oldest first, spam not counted. */
+  by_day?: SupportStatsDay[]
   categories: SupportStatsCategory[]
   total: number
   spam: number

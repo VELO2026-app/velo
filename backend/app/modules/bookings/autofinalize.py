@@ -31,7 +31,7 @@
 #
 # SESSION / ISOLATION:
 #   Runs outside request context -- uses get_session_factory() like the
-#   notification processor and the Stripe webhook. Each practice is transitioned
+#   notification processor. Each practice is transitioned
 #   in its OWN session/transaction: FINISH settlement touches money + diary and
 #   is comparatively heavy, so we isolate failures (one bad practice must not
 #   roll back the others) and hold the FOR UPDATE lock only for that practice.

@@ -395,7 +395,7 @@ describe('MasterFinanceView', () => {
 
   describe('«Вывести все»', () => {
     it('fills the field with the FULL available balance, to the cent', async () => {
-      // W-2 (MasterFinanceView.vue:230-232): centsToEurString avoids float math.
+      // W-2 (MasterFinanceView.vue:230-232): centsToAmountString avoids float math.
       masterState.profile = { available_cents: 12345, frozen_cents: 0, payout: PAYPAL }
       mount()
       await flush()

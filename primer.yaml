@@ -173,6 +173,10 @@ env:
   # `when: <option>`: with the option off the machine passes its literal
   # and the backend neither checks nor reads the variable (protocol 5.2.3).
   SUPPORT_LANGUAGE:         { source: param }
+  # BE-295: the instance's currency, lowercase ISO 4217 -- `eur` or `uah`
+  # (backend core/currency.py); no default, the backend and the frontend
+  # (/config.json) both take it.
+  CURRENCY:                 { source: param }
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }

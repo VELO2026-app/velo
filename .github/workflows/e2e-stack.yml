@@ -28,7 +28,8 @@
 # package of the cell for the layout sweep. A `@synthetic-alt` cell (FE-341)
 # is the synthetic package with the `alt` layouts, and sweeps the diary routes
 # only.
-# Telegram: a fake bot token and the comms stub; Stripe: the stub of SERVER_ROLE=test;
+# Telegram: a fake bot token and the comms stub; top-up: refused (no payment
+# service until velpay, BE-296);
 # Zoom: no stub since BE-192, so a meeting create at seed time fails against zoom.us
 # with the invented keys of ci.env (the practice is seeded without a link) -- the
 # pollers are off, nothing else calls out.
@@ -233,6 +234,9 @@ jobs:
       - name: Build the app (${{ matrix.skin }} skin)
         env:
           SKIN: ${{ matrix.skin }}
+        # BE-295: the instance's currency has no default; the app runs here
+        # without /config.json, so the build carries it.
+          VITE_CURRENCY: eur
         run: |
           case "$SKIN" in
             synthetic) node frontend/scripts/make-test-skin.mjs frontend/public/skin ;;

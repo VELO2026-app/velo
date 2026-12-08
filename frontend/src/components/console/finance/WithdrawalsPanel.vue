@@ -11,6 +11,12 @@
   the URL. The answer has no master name (BE-226), no available balance and no
   master handle: the first column shows the name on the payout account, or a
   dash. Verdicts are `POST /admin/withdrawals/{id}/approve|reject`.
+
+  A demo build has the master's name (FE-271, api/adminWithdrawalNames.ts):
+  the first column is then the master, with the name on the account under it
+  when it differs. The two never stand in for each other: a request whose
+  master is not named reads a dash over the account's holder, and the approval
+  recap names the holder or nobody.
 -->
 
 <template>
@@ -41,7 +47,10 @@
         >
           <template #cell-master="{ row }">
             <span class="withdrawals__stack">
-              <span class="withdrawals__strong">{{ holder(row) || '—' }}</span>
+              <span class="withdrawals__strong">{{ firstName(row) }}</span>
+              <span v-if="otherHolder(row)" class="withdrawals__sub">
+                {{ t('console.finance.withdrawals.holderLine', { name: otherHolder(row) }) }}
+              </span>
               <span v-if="medium" class="withdrawals__sub">{{ methodLabel(row) }}</span>
               <span v-if="narrow" class="withdrawals__sub">{{ stamp(row.created_at) }}</span>
             </span>
@@ -58,7 +67,10 @@
           <template #cell-details="{ row }">{{ methodLabel(row) }}</template>
           <template #cell-requested="{ row }">{{ stamp(row.created_at) }}</template>
           <template #cell-decision="{ row }">
-            <div v-if="row.status === 'pending'" class="withdrawals__actions">
+            <ConsoleBadge v-if="row.status === 'pending' && !canManage" tone="warning">
+              {{ t('console.finance.withdrawals.awaiting') }}
+            </ConsoleBadge>
+            <div v-else-if="row.status === 'pending'" class="withdrawals__actions">
               <VButton
                 size="sm"
                 :disabled="busy"
@@ -154,9 +166,11 @@ import { countedLabel, formatStamp } from '@/components/console/finance/financeF
 import { payoutHolder, payoutMethodLabel } from '@/components/console/finance/payoutMethod'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { useUrlPage } from '@/composables/console/useUrlPage'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { approveWithdrawal, rejectWithdrawal } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
-import type { AdminWithdrawalResponse, WithdrawalStatus } from '@/api/admin'
+import type { WithdrawalStatus } from '@/api/admin'
+import type { MasterWithdrawal } from '@/api/adminWithdrawalNames'
 import {
   ADMIN_INVALIDATES,
   ADMIN_WITHDRAWALS_PAGE_SIZE,
@@ -175,9 +189,12 @@ import { formatMoney } from '@/utils/format'
 
 const toast = useToast()
 const zone = useViewerTimezone()
+// A role that only views Finance reads the queue: no verdicts.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('finance'))
 
 /** A payout request as the table row holds it (a plain record, the table's row type). */
-type WithdrawalRow = { [K in keyof AdminWithdrawalResponse]: AdminWithdrawalResponse[K] }
+type WithdrawalRow = { [K in keyof MasterWithdrawal]: MasterWithdrawal[K] }
 
 const STATUSES: readonly [WithdrawalStatus, ...WithdrawalStatus[]] = [
   'pending',
@@ -242,8 +259,15 @@ const statusOptions = computed<SegmentOption[]>(() =>
 // -- Columns. Below 1400 px the payout details move under the name and the net
 //    amount under the amount; below 1200 px the date moves under the name. --
 const { narrow, medium } = useConsoleWidth()
+// With a master named anywhere on the page the first column is the masters'.
+const named = computed(() => rows.value.some((row) => row.master_name))
 const columns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'master', label: t('console.finance.withdrawals.columns.recipient') },
+  {
+    key: 'master',
+    label: named.value
+      ? t('console.finance.withdrawals.columns.master')
+      : t('console.finance.withdrawals.columns.recipient'),
+  },
   {
     key: 'amount',
     label: t('console.finance.withdrawals.columns.amount'),
@@ -266,7 +290,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     : [
         { key: 'requested', label: t('console.finance.withdrawals.columns.requested'), width: 110 },
       ]),
-  status.value === 'pending'
+  status.value === 'pending' && canManage.value
     ? { key: 'decision', label: t('console.finance.withdrawals.columns.actions'), width: 220 }
     : { key: 'decision', label: t('console.finance.withdrawals.columns.decision'), width: 190 },
 ])
@@ -289,6 +313,15 @@ function methodLabel(row: WithdrawalRow): string {
 }
 function holder(row: WithdrawalRow): string {
   return payoutHolder(row.payout_details)
+}
+/** The first column's name: the master, or the holder on a page naming no master. */
+function firstName(row: WithdrawalRow): string {
+  return (named.value ? row.master_name : holder(row)) || '—'
+}
+/** The account's holder, where the column is the masters' and it is not them. */
+function otherHolder(row: WithdrawalRow): string {
+  const name = holder(row)
+  return named.value && name !== row.master_name ? name : ''
 }
 function decidedAt(row: WithdrawalRow): string {
   const at = row.status === 'approved' ? row.approved_at : row.rejected_at

@@ -9,7 +9,8 @@
   page (composables/queries/admin.ts); the tab and the page ride the URL. A
   deactivated promo stays in the list with its status; there is no tab for
   them. `PATCH /admin/promos/{id}/deactivate` works on any promo, a master's
-  too; only the company's can be created here (`POST /admin/promos`).
+  too; only the company's can be created here (`POST /admin/promos`). A role
+  that only views Finance reads the table: no creation, no deactivation.
 -->
 
 <template>
@@ -22,7 +23,9 @@
         :aria-label="t('console.finance.promos.filterLabel')"
         @update:model-value="setFilter"
       />
-      <VButton @click="createOpen = true">{{ t('console.finance.promos.create') }}</VButton>
+      <VButton v-if="canManage" @click="createOpen = true">{{
+        t('console.finance.promos.create')
+      }}</VButton>
     </div>
 
     <ConsoleCard flush>
@@ -60,11 +63,11 @@
           <template #cell-until="{ row }">{{ until(row) }}</template>
           <template #cell-state="{ row }">
             <span class="promos__stack">
-              <ConsoleBadge :tone="row.status === 'active' ? 'success' : 'muted'">
-                {{ t(`console.finance.promos.status.${row.status}`) }}
+              <ConsoleBadge :tone="STATUS_TONES[row.status]">
+                {{ statusText(row) }}
               </ConsoleBadge>
               <VButton
-                v-if="narrow && row.status === 'active'"
+                v-if="narrow && canDeactivate(row)"
                 size="sm"
                 variant="outline"
                 :loading="deactivatingId === row.id"
@@ -77,7 +80,7 @@
           </template>
           <template #cell-action="{ row }">
             <VButton
-              v-if="row.status === 'active'"
+              v-if="canDeactivate(row)"
               size="sm"
               variant="outline"
               :loading="deactivatingId === row.id"
@@ -127,6 +130,8 @@ import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import PromoCreateModal from '@/components/console/finance/PromoCreateModal.vue'
 import { formatDay } from '@/components/console/finance/financeFormat'
 import { promoStatus, type PromoStatus } from '@/components/console/finance/promoStatus'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
+import type { ConsoleTone } from '@/utils/console/tone'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { useUrlPage } from '@/composables/console/useUrlPage'
 import { deactivateAdminPromo } from '@/api/admin'
@@ -151,6 +156,17 @@ const zone = useViewerTimezone()
 type PromoRow = { [K in keyof AdminPromoResponse]: AdminPromoResponse[K] } & { status: PromoStatus }
 
 const FILTERS: readonly [ConsolePromoFilter, ...ConsolePromoFilter[]] = ['all', 'company', 'master']
+
+const STATUS_TONES: Record<PromoStatus, ConsoleTone> = {
+  active: 'success',
+  scheduled: 'info',
+  exhausted: 'muted',
+  expired: 'muted',
+  inactive: 'muted',
+}
+
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('finance'))
 
 // The URL is the state; a value it does not know falls back to the default.
 const { value: filter, set: setFilter } = useUrlChoice('filter', FILTERS)
@@ -221,7 +237,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     width: narrow.value ? 150 : 130,
   },
   // Below 1200 px the button sits under the status: no column of its own.
-  ...(narrow.value
+  ...(narrow.value || !canManage.value
     ? []
     : [{ key: 'action', label: t('console.finance.promos.columns.actions'), width: 150 }]),
 ])
@@ -243,6 +259,16 @@ function until(row: PromoRow): string {
 }
 function untilLine(row: PromoRow): string {
   return row.valid_until ? t('console.finance.promos.untilLine', { date: until(row) }) : ''
+}
+/** A promo that has not started is named by its first day. */
+function statusText(row: PromoRow): string {
+  return t(`console.finance.promos.status.${row.status}`, {
+    date: formatDay(row.valid_from, zone.value),
+  })
+}
+/** A live promo can be switched off, one still to start too. */
+function canDeactivate(row: PromoRow): boolean {
+  return canManage.value && (row.status === 'active' || row.status === 'scheduled')
 }
 
 // -- A new promo. The admin should see it: another owner's tab would hide it. --

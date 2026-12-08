@@ -150,7 +150,6 @@ async def _insert_practice(
         max_participants=20,
         is_free=False,
         price_cents=150000,
-        currency="eur",
         status=status,
     )
     practice.set_jsonb(

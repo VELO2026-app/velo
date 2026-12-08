@@ -13,6 +13,7 @@
 // refresh() calls authStore.fetchMe() to get the latest balance.
 // =============================================================================
 
+import { INSTANCE } from '@/platform/instance'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
@@ -25,11 +26,12 @@ export const useBalanceStore = defineStore('balance', () => {
   /** Raw balance in cents (from auth store user object). */
   const balanceCents = computed(() => authStore.user?.balance_cents ?? 0)
 
-  /** Currency code (hardcoded EUR for MVP, matches backend default). */
-  const currency = computed(() => 'EUR')
+  /** The instance's currency (BE-295): every amount of the app is in it. */
+  const currency = computed(() => INSTANCE.currency)
 
   /**
-   * Formatted balance string: "€0,00" for zero, "€15,00" for 1500 cents.
+   * Formatted balance string, in the instance's currency: "0,00 €" for zero,
+   * "15,00 €" for 1500 minor units (eur, ru).
    * Uses allowZero=true so 0 balance shows as currency, not the free label (i18n:common.free).
    */
   const formattedBalance = computed(() =>

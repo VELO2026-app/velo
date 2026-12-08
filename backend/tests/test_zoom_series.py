@@ -111,7 +111,6 @@ def _series_body(recurrence: dict) -> dict:
         "timezone": "UTC",
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
         "recurrence": recurrence,
     }
 

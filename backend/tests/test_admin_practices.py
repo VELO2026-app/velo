@@ -136,7 +136,6 @@ async def _create_practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         data=data,
     )
     db_session.add(practice)

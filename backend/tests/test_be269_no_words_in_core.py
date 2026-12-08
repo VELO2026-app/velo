@@ -112,13 +112,17 @@ async def test_one_word_without_the_other_is_refused(
     "words", [{"title": "T"}, {"body": "B"}, {"title": "T", "body": "B"}]
 )
 def test_a_core_type_with_words_is_a_violation(words: dict) -> None:
+    """The sample is a `words: core` type that velo sends. It was
+    wallet.topup_confirmed until BE-296 marked that type `emitted: false`
+    (its sender left with Stripe): the guard then reports the send itself
+    first, and the words would go unchecked by this case."""
     payload = {
-        "type": "wallet.topup_confirmed",
-        "action_data": _vars("wallet.topup_confirmed"),
+        "type": "wallet.withdrawal_approved",
+        "action_data": _vars("wallet.withdrawal_approved"),
     }
     names = " and ".join(k for k in ("title", "body") if k in words)
     assert check({**payload, **words}) == [
-        f"wallet.topup_confirmed: sends {names} -- its templates write them"
+        f"wallet.withdrawal_approved: sends {names} -- its templates write them"
     ]
     assert check(payload) == []
 

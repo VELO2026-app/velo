@@ -635,7 +635,8 @@ export function optionGuard(to: Pick<RouteLocationNormalized, 'matched'>): Acces
  * (waitUntilReady) -- it starts before App.vue mounts; then the instance
  * options (optionGuard, FE-151), the role freshness check (T21-4/T21-5),
  * the P-1 dashboard redirect, and the
- * requirements of the records the navigation enters. Install it AFTER
+ * requirements of the records the navigation enters; in a demo build the
+ * role's module permissions last (consolePermissions.ts). Install it AFTER
  * installRouteCatalogs: guards run in registration order, so a deep link into
  * a zone starts its catalog fetch during the auth wait.
  */
@@ -659,6 +660,15 @@ export function installAccessGuard(router: Router): void {
 
     const home = zoneHomeGuard(to)
     if (home !== true) return home
+
+    // FE-270: a demo build also holds role permissions; a normal build has
+    // none, so the literal drops the whole branch.
+    if (__FINANCE_DEMO__) {
+      const required = await requirementsGuard(to, from)
+      if (required !== true) return required
+      const { consolePermissionGuard } = await import('@/router/consolePermissions')
+      return consolePermissionGuard(to, from)
+    }
 
     return requirementsGuard(to, from)
   })

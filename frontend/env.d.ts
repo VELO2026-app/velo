@@ -27,7 +27,16 @@ interface ImportMetaEnv {
   // comes from the skin package (virtual:skin-brand, FE-231).
   readonly VITE_DEFAULT_LOCALE?: string
   readonly VITE_LOCALES?: string
+  // The instance's currency, lowercase ISO 4217 (BE-295). Under the machine it
+  // comes from /config.json; this is the channel of local dev, the tests and
+  // the CI builds that run the app without one. No default: none of the two
+  // set is an error of configuration (INSTANCE.currency).
+  readonly VITE_CURRENCY?: string
   readonly VITE_FEATURES?: string
+  // 'true' makes a demo build of the console: finance reports (FE-353), booking outcomes (FE-358),
+  // admin roles and journal (FE-270). Invented data, for a test stand only. The Dockerfile declares
+  // no such ARG, so the deploy machine cannot set it.
+  readonly VITE_FINANCE_DEMO?: string
 }
 
 interface ImportMeta {
@@ -45,6 +54,11 @@ declare const __VELO_FEATURE_AI__: boolean
 // runtime accessor follows the same edition the literals came from. Pinned
 // away in vitest.config -- the accessor then falls back to VITE_FEATURES.
 declare const __VELO_FEATURE_FLAGS__: string
+
+// FE-353: true only in a demo build (VITE_FINANCE_DEMO=true). A literal, so a normal build drops
+// the demo data together with its lazy chunks. Read directly, not through a helper, wherever
+// the dead branch must be cut.
+declare const __FINANCE_DEMO__: boolean
 
 // =============================================================================
 // Telegram WebApp SDK (Phase F1.1, updated TD-F01)

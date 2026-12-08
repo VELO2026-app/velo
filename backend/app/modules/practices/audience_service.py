@@ -19,7 +19,8 @@
 #
 # RULE: viewer is NOT blocked by the practice's master (master_student.
 # blocked_at) AND NOT blocked in the school the practice belongs to
-# (school_block, BE-79) AND (audience=public) OR (audience=students
+# (school_block, BE-79) AND NOT isolated away from it by a closed school
+# (BE-247, closed_school_clause) AND (audience=public) OR (audience=students
 # AND viewer holds >=1 booking in STUDENT_ENTITLEMENT_STATUSES on that
 # master's practices) OR (audience=groups AND viewer is a member of >=1 of
 # the practice's target groups).
@@ -43,7 +44,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, false, or_, select
+from sqlalchemy import ColumnElement, and_, false, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -58,16 +59,17 @@ from app.modules.practices.models import (
     PracticeAudienceGroup,
     PracticeStatus,
 )
-
-# Model imports only. schools/ is NOT imported here for its
-# helpers -- see _curator_profile_verified below for why the predicate is
-# written locally instead.
 from app.modules.schools.models import (
     School,
     SchoolBlock,
     SchoolMember,
     SchoolMemberKind,
 )
+
+# Model imports only. schools/ is NOT imported here for its
+# helpers -- see _curator_profile_verified below for why the predicate is
+# written locally instead.
+from app.modules.users.models import User, UserRole
 
 # T-20: THE GATE's own booking-status set -- the single source for "does
 # this booking make its holder a student of that booking's master, for the
@@ -336,6 +338,60 @@ def _is_school_audience_clause(user_id: UUID) -> ColumnElement[bool]:
     )
 
 
+def closed_school_clause(user_id: UUID) -> ColumnElement[bool]:
+    """True iff the (correlated) Practice is within what a CLOSED school
+    leaves this viewer (BE-247).
+
+    A student (kind='student') of a closed, active school -- the company of
+    a B2B client -- sees and books ONLY the practices of his closed
+    school(s): practice.school_id one of them. Everything else (practices
+    outside any school, of other schools, of open schools he also belongs
+    to) is hidden and refused, through every door this module serves. That
+    is what makes a booking's B2B-ness unambiguous: a closed school's
+    student can only ever book his company's practices.
+
+    Not isolated, so the clause is true for them:
+      - a person who is no closed school's student -- every school open
+        (VELO), a master-member, a curator: the school as it always was;
+      - an admin, even one who is a student of a closed school;
+      - a student of a closed school that is not ACTIVE (its curator not
+        verified right now, I-6) -- a frozen school does not hold its
+        students in it;
+      - everyone while the schools option is off -- the killswitch of
+        _is_school_audience_clause: no schools, no closed schools.
+
+    ONE MORE CONDITION OF THE ONE MECHANISM, not a second one: AND-ed into
+    viewer_audience_clause (every feed) and asked by
+    assert_viewer_can_access_practice (every gate) through _clause_true_for,
+    as the blocks are. The read grandfather of practices/service.py (a
+    booking already held) runs before the gate and is untouched: closing a
+    school strips nobody of a practice already booked (policy B).
+    """
+    if not settings.option_schools:
+        return true()
+    closed_schools_of_viewer = select(School.id).where(
+        School.is_closed.is_(True),
+        _curator_profile_verified(School.curator_user_id),
+        select(SchoolMember.id)
+        .where(
+            SchoolMember.school_id == School.id,
+            SchoolMember.user_id == user_id,
+            SchoolMember.kind == SchoolMemberKind.STUDENT.value,
+        )
+        .exists(),
+    )
+    viewer_is_admin = (
+        select(User.id)
+        .where(User.id == user_id, User.role == UserRole.ADMIN.value)
+        .exists()
+    )
+    return or_(
+        viewer_is_admin,
+        ~closed_schools_of_viewer.exists(),
+        Practice.school_id.in_(closed_schools_of_viewer),
+    )
+
+
 def master_broadcasts_to_school_clause(master_id: UUID) -> ColumnElement[bool]:
     """_master_in_school_clause for a literal master id (BE-30).
 
@@ -475,7 +531,10 @@ def viewer_audience_clause(user_id: UUID) -> ColumnElement[bool]:
         ),
     )
     return and_(
-        ~_blocked_clause(user_id), ~_school_blocked_clause(user_id), audience_ok,
+        ~_blocked_clause(user_id),
+        ~_school_blocked_clause(user_id),
+        closed_school_clause(user_id),
+        audience_ok,
     )
 
 
@@ -578,7 +637,8 @@ async def assert_viewer_can_access_practice(
     the machine code, the frontend) can tell WHICH reason applies.
 
     Codes: "blocked_by_master", "blocked_in_school" (BE-79, see
-    _refuse_school_blocked for the order), "not_a_student",
+    _refuse_school_blocked for the order), "school_closed" (BE-247: a
+    closed school's student, outside it), "not_a_student",
     "not_in_audience" (the groups case, also the fail-closed default for an
     unrecognized audience_kind -- see below). Frontend maps each to its own Russian
     message -- see diary/checkins_service.py upsert_checkin's docstring for
@@ -621,6 +681,14 @@ async def assert_viewer_can_access_practice(
         )
 
     await _refuse_school_blocked(user_id, practice, session)
+    # BE-247: a closed school's student, outside his closed school(s).
+    if not await _clause_true_for(
+        practice.id, closed_school_clause(user_id), session,
+    ):
+        raise ForbiddenError(
+            "Your school lets you book its own practices only",
+            code="school_closed",
+        )
 
     if practice.audience_kind == AudienceKind.PUBLIC.value:
         return

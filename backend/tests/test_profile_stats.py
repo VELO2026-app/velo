@@ -114,7 +114,6 @@ async def _make_completed_practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
     )
     db_session.add(practice)
     await db_session.flush()

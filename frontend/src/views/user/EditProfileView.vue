@@ -256,7 +256,7 @@ import { useMasterProfile } from '@/composables/queries/master'
 import { extractApiError } from '@/composables/useApiError'
 import { submitMethodChangeRequest, updateMasterLanguages } from '@/api/masters'
 import { formatMoney } from '@/utils/format'
-import { isOptionEnabled } from '@/platform/instance'
+import { INSTANCE, isOptionEnabled } from '@/platform/instance'
 import { LANGUAGES } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import { flattenMethods, parseMethods, primeMethodTaxonomyCatalog } from '@/utils/methodTaxonomy'
@@ -486,7 +486,9 @@ const delConfirmText = ref('')
 // Balance to forfeit -- master earnings (0 / section hidden for plain users).
 const balanceCents = computed(() => masterProfile.value?.available_cents ?? 0)
 const hasBalance = computed(() => balanceCents.value > 0)
-const formattedBalance = computed(() => formatMoney(balanceCents.value, 'EUR', getLocale(), true))
+const formattedBalance = computed(() =>
+  formatMoney(balanceCents.value, INSTANCE.currency, getLocale(), true),
+)
 
 // The delete-forever button (i18n:user.screens.editProfile.delete.confirmButton)
 // unlocks once any balance is consented to and the user

@@ -859,7 +859,7 @@ describe('CreatePracticeView', () => {
         max_participants: 12,
         is_free: true,
         price_cents: 0,
-        currency: 'eur',
+        // BE-295: no currency -- the price is in the instance's currency.
         recurrence: null,
         // P5 (PROMPT №594): audience left untouched -> the default.
         // BE-74: school_id always ships too -- null for every
@@ -876,8 +876,9 @@ describe('CreatePracticeView', () => {
       // the payment section is a single hardcoded free radio (i18n:common.free)
       // bound to a
       // literal 'free' with NO handler, and submit ships is_free: form.is_free
-      // (initialised true, :519) with price_cents: 0 and currency 'eur' (:843-845).
-      // Nothing on this screen can move any of the three. The practice is
+      // (initialised true, :519) with price_cents: 0. Nothing on this screen can
+      // move either. The body carried currency 'eur' too until BE-295: the
+      // price is in the instance's currency now, and the body names none. The practice is
       // published and bookable one line later, so a non-zero price leaking in
       // here would start charging students against a form that never offered a
       // price field. Pinning the literal is the only thing that would notice.
@@ -890,7 +891,7 @@ describe('CreatePracticeView', () => {
 
       expect(sentBody().is_free).toBe(true)
       expect(sentBody().price_cents).toBe(0)
-      expect(sentBody().currency).toBe('eur')
+      expect(sentBody()).not.toHaveProperty('currency')
       expect(text()).toContain('Бесплатно')
     })
 

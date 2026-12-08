@@ -134,7 +134,7 @@ describe('formatDateShort', () => {
     expect(result).not.toBe('Завтра')
   })
 
-  // SW9: "tomorrow" must be computed as a fixed +24h instant, not via
+  // SW9: "tomorrow" must not be computed via
   // `Date.setDate()`, which mutates in the DEVICE's OWN local timezone
   // (stubbed via vi.stubEnv('TZ', ...) here, standing in for the runner's OS
   // timezone) -- NOT the `timezone` PARAMETER this function is meant to
@@ -165,6 +165,28 @@ describe('formatDateShort', () => {
       vi.setSystemTime(new Date('2026-06-15T12:00:00Z'))
     }
   })
+
+  // FE-332: "tomorrow" is the next CALENDAR day of the target timezone. Around
+  // that timezone's own DST transition, now + 24h is a different day.
+  it.each([
+    // 23:30 on 28 March in Kyiv, the night the clocks jump forward: +24h is
+    // already 00:30 on the 30th.
+    { now: '2026-03-28T21:30:00Z', next: '2026-03-29T09:00:00Z', after: '2026-03-30T09:00:00Z' },
+    // 00:30 on 25 October in Kyiv, the day the clocks fall back (25 hours):
+    // +24h is still 23:30 on the 25th.
+    { now: '2026-10-24T21:30:00Z', next: '2026-10-26T09:00:00Z', after: '2026-10-27T09:00:00Z' },
+  ])(
+    'FE-332: "tomorrow" is the next calendar day across a DST change ($now)',
+    ({ now, next, after }) => {
+      vi.setSystemTime(new Date(now))
+      try {
+        expect(formatDateShort(next, 'Europe/Kyiv')).toBe('Завтра')
+        expect(formatDateShort(after, 'Europe/Kyiv')).not.toBe('Завтра')
+      } finally {
+        vi.setSystemTime(new Date('2026-06-15T12:00:00Z'))
+      }
+    },
+  )
 })
 
 // -----------------------------------------------------------------------

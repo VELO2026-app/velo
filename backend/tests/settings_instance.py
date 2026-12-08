@@ -35,6 +35,8 @@ INSTANCE: dict[str, object] = {
     "languages": "en,ru,uk",
     "default_language": "en",
     "support_language": "en",
+    # BE-295: the instance's currency, a param of the passport.
+    "currency": "uah",
     "database_url": "postgresql+asyncpg://u:p@h/db",
     "telegram_bot_token": "123456:bot-token",
     "zoom_account_id": "zoom-account",

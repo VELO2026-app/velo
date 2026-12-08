@@ -3,28 +3,25 @@
 # =============================================================================
 #
 # ENDPOINTS:
-#   POST /api/v1/payments/topup -- create Stripe Checkout Session for topup
+#   POST /api/v1/payments/topup -- top-up request; refused while no payment
+#       service is connected
 #
-# AUTH: get_current_user_write on mutating endpoints (TD-029 / Fix 2.2).
-#   get_current_user loads the user in a short session of its own, closed
-#   before the endpoint runs (BE-146): the object is detached, a snapshot
-#   from before this transaction -- any access to fields like balance_cents
-#   would read that snapshot. get_current_user_write loads the user via the
-#   same get_db_session instance (FastAPI caches Depends within a request),
-#   so both user and session share one connection and one transaction.
-# SESSION: get_db_session (write) -- creates Payment + audit records.
+# Top-up goes through velpay (the product contract of velpay, /v1): velo
+# issues and signs an invoice, the person pays in a velpay window over the
+# app, velo credits by a fact from the velpay feed. Until that path is in
+# place no payment service works on any server, so the endpoint answers 503
+# no_payment_service. There is no stub and no test credit: test servers and
+# previews top up through velpay with a test profile (owner, 06.12.2026).
+#
+# AUTH: get_current_user -- the endpoint writes nothing.
 # =============================================================================
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
-from app.core.database import get_db_session
+from app.core.exceptions import VeloError
 from app.core.options import option_dependency
-from app.modules.auth.dependencies import get_current_user_write
-from app.modules.payments.schemas import TopupRequest, TopupResponse
-from app.modules.payments.stripe import create_topup_session
-from app.modules.users.models import User
+from app.modules.auth.dependencies import get_current_user
+from app.modules.payments.schemas import TopupRequest
 
 router = APIRouter(
     prefix="/api/v1/payments", tags=["payments"],
@@ -32,33 +29,25 @@ router = APIRouter(
     dependencies=[option_dependency("payments")],
 )
 
+NO_PAYMENT_SERVICE = "no_payment_service"
+
 
 @router.post(
     "/topup",
-    response_model=TopupResponse,
-    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(get_current_user)],
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "No payment service is available (no_payment_service)",
+        },
+    },
 )
-async def topup_endpoint(
-    body: TopupRequest,
-    user: User = Depends(get_current_user_write),
-    session: AsyncSession = Depends(get_db_session),
-) -> TopupResponse:
-    """Create a Stripe Checkout Session for balance top-up.
+async def topup_endpoint(body: TopupRequest) -> None:
+    """Refuse a top-up: no payment service is connected yet.
 
-    Returns a checkout URL that the frontend should redirect to.
+    The body is still validated: a malformed request gets 422, not 503.
     """
-    payment, checkout_url = await create_topup_session(
-        user_id=user.id,
-        amount_cents=body.amount_cents,
-        currency=settings.default_currency,
-        session=session,
-    )
-    await session.flush()
-    await session.refresh(payment)
-
-    return TopupResponse(
-        payment_id=payment.id,
-        checkout_url=checkout_url,
-        amount_cents=payment.amount_cents,
-        currency=payment.currency,
+    raise VeloError(
+        "No payment service is available",
+        code=NO_PAYMENT_SERVICE,
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
     )

@@ -22,7 +22,10 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMasterDetailView from '@/views/console/people/ConsoleMasterDetailView.vue'
 import * as adminApi from '@/api/admin'
+import * as accessApi from '@/api/adminAccess'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as pricesApi from '@/api/financePrices'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
 import type { AdminMasterDetail, RevokeMasterAdvisory } from '@/api/admin'
@@ -36,6 +39,7 @@ vi.mock('@/platform/instance', async (importOriginal) => ({
   isOptionEnabled: (name: string) => (name === 'payments' ? options.payments : true),
 }))
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/financePrices')
 
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()
@@ -181,6 +185,8 @@ afterEach(async () => {
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
   app = null
   root = null
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   await setLocale('ru')
 })
 
@@ -727,5 +733,162 @@ describe('ConsoleMasterDetailView: load states', () => {
     await vi.waitFor(() =>
       expect(root?.querySelector('[data-testid="master-profile-form"]')).not.toBeNull(),
     )
+  })
+})
+
+describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
+  const rateCard = () =>
+    root?.querySelector<HTMLElement>('[data-testid="master-rate-card"]') ?? null
+  const editor = () => rateCard()?.querySelector('[data-testid="price-editor"]')
+
+  beforeEach(() => {
+    vi.mocked(pricesApi.getMasterRate)
+      .mockReset()
+      .mockResolvedValue({ currency: 'PLN', current: null, history: [] })
+    // A demo build asks for the role's levels. Answered here: loading the demo
+    // behind them inside a wait for the card would time out on a busy machine.
+    mockRoleLevels()
+  })
+
+  it('is not on the card in a normal build', async () => {
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  it('is on the card of a verified master in a demo build, marked as demo data', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve(master({ master_status: 'verified' }))
+    await mount()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+    expect(rateCard()?.textContent).toContain('Демо-данные')
+    expect(pricesApi.getMasterRate).toHaveBeenCalledWith('m1')
+  })
+
+  it('shows the saved rate when reading it back fails', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.mocked(pricesApi.setPrice).mockResolvedValue({
+      currency: 'PLN',
+      current: {
+        amount_cents: 1_100_00,
+        effective_from: '2026-11-20',
+        effective_to: null,
+        changed_by_name: 'Admin A',
+      },
+      history: [],
+    })
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+    vi.mocked(pricesApi.getMasterRate).mockRejectedValue(new Error('down'))
+    const form = rateCard()?.querySelector('form')
+
+    setValue(form?.querySelector('input'), '1100')
+    form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+    await vi.waitFor(() =>
+      expect(
+        rateCard()
+          ?.querySelector('[data-testid="price-current"]')
+          ?.textContent?.replace(/\s+/g, ' ')
+          .trim(),
+      ).toContain('Сейчас 1 100 zł'),
+    )
+  })
+
+  it('is shown to an admin the card says may see money', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve({ ...master({ master_status: 'verified' }), finance_visible: true } as AdminMasterDetail)
+    await mount()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+  })
+
+  it('is not shown, nor asked for, to an admin who may not see money', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve({ ...master({ master_status: 'verified' }), finance_visible: false } as AdminMasterDetail)
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  it('is not shown, nor asked for, to a role without Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: 'none' })
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await roleLevelsReceived()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  it('is shown to a role that may only view Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: 'view' })
+    serve(master({ master_status: 'verified' }))
+    await mount()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+  })
+
+  it('is not shown while the role is not known', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(() =>
+      Promise.reject(new Error('down')),
+    )
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+  })
+
+  it('keeps the rate when a background refetch fails, and tells it once', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+    vi.mocked(pricesApi.getMasterRate).mockRejectedValue(new Error('down'))
+    const askAgain = () =>
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.financeMasterRate('m1') })
+        .catch(() => {})
+
+    await askAgain()
+    await askAgain()
+
+    expect(pricesApi.getMasterRate).toHaveBeenCalledTimes(3)
+    expect(editor()).toBeTruthy()
+    expect(inside(rateCard() ?? undefined, 'Повторить')).toBeUndefined()
+    expect(toastError).toHaveBeenCalledTimes(1)
+  })
+
+  it('is not on the card of an application still under review', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    await mount()
+    await vi.dynamicImportSettled()
+
+    expect(rateCard()).toBeNull()
+  })
+
+  it('offers a retry when the rate does not load', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.mocked(pricesApi.getMasterRate).mockRejectedValueOnce(new Error('down'))
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.waitFor(() => expect(inside(rateCard() ?? undefined, 'Повторить')).toBeTruthy())
+
+    inside(rateCard() ?? undefined, 'Повторить')?.click()
+
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
   })
 })

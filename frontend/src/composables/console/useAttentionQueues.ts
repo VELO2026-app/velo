@@ -19,12 +19,16 @@
 //
 // The `?tab=` of the links is the one the module's screen reads: moderation
 // `complaints` | `methods`, support `open`, masters `pending`.
+//
+// A queue of a module the admin's role may not open is not shown, and its own
+// request is not sent (FE-270; roles exist in a demo build only).
 // =============================================================================
 
 import { t } from '@/locales'
 import { computed, type ComputedRef } from 'vue'
 import { useQuery } from '@pinia/colada'
 import type { AttentionQueue } from '@/components/console/overview/types'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { IconFinance, IconGroup, IconRepeat, IconSupport, IconWarning } from '@/components/icons'
 import {
   adminOpenTicketsQuery,
@@ -36,7 +40,7 @@ import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { consoleHasPayments } from '@/utils/console/options'
-import { consoleRouteName } from '@/utils/console/modules'
+import { consoleRouteName, type ConsoleModuleKey } from '@/utils/console/modules'
 
 /** What the dashboard reads of its queues. */
 export interface AttentionQueuesState {
@@ -51,13 +55,14 @@ export interface AttentionQueuesState {
 /** The attention queues with their counts, for the dashboard. */
 export function useAttentionQueues(): AttentionQueuesState {
   const toast = useToast()
+  const { allows } = useConsoleAccess()
   const counters = useAdminStats()
-  const tickets = useQuery(adminOpenTicketsQuery)
+  const tickets = useQuery(() => ({ ...adminOpenTicketsQuery(), enabled: allows('support') }))
   const ticketsState = screenQueryState(tickets)
   // The payout queue is the payments option's admin surface: with the option
   // off there is no queue and no request.
   const paymentsEnabled = consoleHasPayments()
-  const payouts = useQuery(() => adminPendingWithdrawalsQuery(paymentsEnabled))
+  const payouts = useQuery(() => adminPendingWithdrawalsQuery(paymentsEnabled && allows('finance')))
   const payoutsState = screenQueryState(payouts)
 
   // The counters' failure is the menu's toast; these two are the dashboard's.
@@ -70,8 +75,9 @@ export function useAttentionQueues(): AttentionQueuesState {
     // Zero while unanswered would read "nothing waits": null until it answers.
     const known = counters.stats.value !== null
     const label = (key: string): string => t(`console.dashboard.attention.queues.${key}`)
-    const list: AttentionQueue[] = [
+    const list: (AttentionQueue & { module: ConsoleModuleKey })[] = [
       {
+        module: 'masters',
         key: 'verifications',
         label: label('verifications'),
         icon: IconGroup,
@@ -79,6 +85,7 @@ export function useAttentionQueues(): AttentionQueuesState {
         to: { name: consoleRouteName('masters'), query: { tab: 'pending' } },
       },
       {
+        module: 'moderation',
         key: 'complaints',
         label: label('complaints'),
         icon: IconWarning,
@@ -86,6 +93,7 @@ export function useAttentionQueues(): AttentionQueuesState {
         to: { name: consoleRouteName('moderation'), query: { tab: 'complaints' } },
       },
       {
+        module: 'moderation',
         key: 'methods',
         label: label('methods'),
         icon: IconRepeat,
@@ -93,6 +101,7 @@ export function useAttentionQueues(): AttentionQueuesState {
         to: { name: consoleRouteName('moderation'), query: { tab: 'methods' } },
       },
       {
+        module: 'support',
         key: 'tickets',
         label: label('tickets'),
         icon: IconSupport,
@@ -105,16 +114,18 @@ export function useAttentionQueues(): AttentionQueuesState {
     ]
     if (paymentsEnabled) {
       list.push({
+        module: 'finance',
         key: 'payouts',
         label: label('payouts'),
         icon: IconFinance,
         count: payouts.data.value ?? null,
-        to: { name: consoleRouteName('finance') },
+        // Named: a build with the finance report opens on it, not on the queue.
+        to: { name: consoleRouteName('finance'), query: { tab: 'withdrawals' } },
         failed: payoutsState.failed.value,
         retry: () => void payouts.refetch(),
       })
     }
-    return list
+    return list.filter((queue) => allows(queue.module))
   })
 
   return {

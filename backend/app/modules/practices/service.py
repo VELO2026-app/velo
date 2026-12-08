@@ -210,7 +210,6 @@ _NOT_NULL_FIELDS = {
     "timezone",
     "is_free",
     "price_cents",
-    "currency",
 }
 
 # Booking statuses that count as "active" for the price-change guard.
@@ -1103,46 +1102,41 @@ async def _direction_in_catalog(
     direction: str,
     session: AsyncSession,
 ) -> bool:
-    """Active-catalog fallback for direction membership (config already missed)."""
-    try:
-        stmt = select(TaxonomyDirection.id).where(
-            TaxonomyDirection.value == direction,
-            TaxonomyDirection.is_active.is_(True),
-        )
-        result = await session.execute(stmt)
-        return result.scalar_one_or_none() is not None
-    except Exception:
-        logger.warning(
-            "taxonomy_catalog_direction_read_failed", direction=direction,
-        )
-        return False
+    """Is `direction` an ACTIVE row of the catalog (practice_directions)?
+
+    BE-303: the catalog is the one list of directions -- the copy in
+    core/config.py and the PracticeDirection enum are gone. A failed read is
+    an error, not a "no": it used to be swallowed into False while the
+    config list stood in front of it; as the only check, a silent "no" on a
+    database error would refuse a valid practice as a 400."""
+    stmt = select(TaxonomyDirection.id).where(
+        TaxonomyDirection.value == direction,
+        TaxonomyDirection.is_active.is_(True),
+    )
+    result = await session.execute(stmt)
+    return result.first() is not None
 
 
 async def _catalog_styles_for_direction(
     direction: str,
     session: AsyncSession,
 ) -> set[str]:
-    """Active catalog style values under one active direction."""
-    try:
-        stmt = (
-            select(TaxonomyStyle.value)
-            .join(
-                TaxonomyDirection,
-                TaxonomyStyle.direction_id == TaxonomyDirection.id,
-            )
-            .where(
-                TaxonomyDirection.value == direction,
-                TaxonomyDirection.is_active.is_(True),
-                TaxonomyStyle.is_active.is_(True),
-            )
+    """Active catalog style values under one active direction (BE-303: the
+    one list of styles; a failed read is an error, as for directions)."""
+    stmt = (
+        select(TaxonomyStyle.value)
+        .join(
+            TaxonomyDirection,
+            TaxonomyStyle.direction_id == TaxonomyDirection.id,
         )
-        result = await session.execute(stmt)
-        return set(result.scalars().all())
-    except Exception:
-        logger.warning(
-            "taxonomy_catalog_style_read_failed", direction=direction,
+        .where(
+            TaxonomyDirection.value == direction,
+            TaxonomyDirection.is_active.is_(True),
+            TaxonomyStyle.is_active.is_(True),
         )
-        return set()
+    )
+    result = await session.execute(stmt)
+    return set(result.scalars().all())
 
 
 async def _validate_style_choice(
@@ -1150,7 +1144,7 @@ async def _validate_style_choice(
     style: str | None,
     session: AsyncSession,
 ) -> None:
-    """Validate style membership for an ALREADY-valid direction (union).
+    """Validate style membership against the active catalog (BE-303).
 
     Does not re-check direction membership -- callers use this either for a
     direction just validated by _validate_taxonomy(), or for a practice's
@@ -1158,15 +1152,17 @@ async def _validate_style_choice(
     """
     if style is None:
         return
-    config_styles = settings.practice_allowed_styles_by_direction.get(
-        direction, (),
-    )
-    if style in config_styles:
-        return
     catalog_styles = await _catalog_styles_for_direction(direction, session)
     if style in catalog_styles:
         return
-    allowed = sorted(set(config_styles) | catalog_styles)
+    if not catalog_styles and not await _direction_in_catalog(direction, session):
+        # A practice's STORED direction the catalog has since retired: name
+        # that, not "admits no style" (the edit of the style alone, W-1).
+        raise BadRequestError(
+            f"direction '{direction}' is no longer an active direction of the "
+            "catalog; choose an active direction to set a style"
+        )
+    allowed = sorted(catalog_styles)
     if allowed:
         raise BadRequestError(
             f"style for direction '{direction}' must be one of {allowed}, "
@@ -1182,8 +1178,9 @@ async def _validate_taxonomy(
     style: str | None,
     session: AsyncSession,
 ) -> None:
-    """Validate a direction + optional style pair against the GLOBAL union
-    (config + active catalog). Deliberately does NOT check whether the
+    """Validate a direction + optional style pair against the GLOBAL active
+    catalog (practice_directions / practice_styles) -- BE-303: the one list;
+    the config half of the union is gone. Deliberately does NOT check whether the
     CALLING MASTER is confirmed for this direction/style -- that is a
     separate, narrower question (see _assert_master_confirmed_taxonomy
     below), checked explicitly at each call site that has a `user` to check
@@ -1192,12 +1189,11 @@ async def _validate_taxonomy(
     (master onboarding's own picker legitimately needs the unfiltered
     catalog, and must never route through the master-confirmation check --
     T21-6, PROMPT №546)."""
-    if direction not in settings.practice_allowed_directions:
-        if not await _direction_in_catalog(direction, session):
-            raise BadRequestError(
-                f"direction must be one of "
-                f"{settings.practice_allowed_directions}, got '{direction}'"
-            )
+    if not await _direction_in_catalog(direction, session):
+        raise BadRequestError(
+            f"direction '{direction}' is not an active direction of the "
+            "catalog (GET /api/v1/taxonomy lists them)"
+        )
     await _validate_style_choice(direction, style, session)
 
 
@@ -1931,7 +1927,6 @@ async def create_practice(
         parent_practice_id=body.parent_practice_id,
         is_free=body.is_free,
         price_cents=price_cents,
-        currency=body.currency,
         audience_kind=effective_audience_kind,
         school_id=effective_school_id,
         # BE-102 publish (owner, 3 October): a practice a school's curator

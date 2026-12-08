@@ -180,7 +180,6 @@ async def _create_practice(
         "timezone": "UTC",
         "is_free": is_free,
         "price_cents": price_cents,
-        "currency": "eur",
     }
     if max_participants is not None:
         body["max_participants"] = max_participants
@@ -781,7 +780,6 @@ async def test_cancel_practice_wrong_status_400(
         "timezone": "UTC",
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     resp = await client.post(
         PRACTICES_URL,

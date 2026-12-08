@@ -7,6 +7,9 @@
 // a real router (web history: the way back reads `history.state.back`; the
 // practice id is a route param), a real Pinia and Colada. The clock is frozen: dates in the fixtures sit far from
 // "today", so no relative day label can appear.
+//
+// The booking outcomes (FE-358) are a demo build's: the data layer is mocked,
+// the build flag is stubbed per test.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -19,10 +22,19 @@ import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsolePracticeDetailView from '@/views/console/ConsolePracticeDetailView.vue'
 import * as adminApi from '@/api/admin'
+import * as outcomesApi from '@/api/practiceOutcomes'
+import type { PracticeOutcomes } from '@/api/practiceOutcomes'
+// Loaded up front, so the screen's lazy import of it settles within a flush.
+import '@/components/console/content/PracticeOutcomesPanel.vue'
 import { ApiResponseError } from '@/api/client'
 import type { AdminPracticeDetailResponse, AdminRosterEntry } from '@/api/types'
 
 vi.mock('@/api/admin')
+vi.mock('@/api/practiceOutcomes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/practiceOutcomes')>()),
+  getPracticeOutcomes: vi.fn(),
+  setPracticeOutcome: vi.fn(),
+}))
 
 // The instance options: the Zoom attendance is the zoom option's.
 const options = vi.hoisted(() => ({ zoom: true }))
@@ -35,6 +47,36 @@ const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, info: vi.fn(), success: vi.fn() }),
 }))
+
+/** Outcomes of a finished practice: one late cancellation of a company's employee. */
+function outcomes(outcome: 'late_cancel' | 'attended' = 'late_cancel'): PracticeOutcomes {
+  const late = outcome === 'late_cancel'
+  return {
+    roster: [
+      {
+        booking_id: 'b_late',
+        user_id: 'u_late',
+        name: 'Павел Волков',
+        username: 'pvolkov',
+        avatar_url: null,
+        segment: 'b2b',
+        company_name: 'Северный ветер',
+        outcome,
+        billable: true,
+        cancel_notice_minutes: late ? 190 : null,
+        override: null,
+      },
+    ],
+    outcome_counts: {
+      attended: late ? 0 : 1,
+      late_cancel: late ? 1 : 0,
+      no_show: 0,
+      cancelled_in_time: 0,
+      billable: 1,
+    },
+    late_cancel_threshold_hours: 36,
+  }
+}
 
 // The window width classes (composables/useConsoleWidth.ts):
 // happy-dom is 1024 px wide, so the test sets them. Default: the wide layout.
@@ -211,6 +253,8 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.mocked(adminApi.getAdminPracticeDetail).mockReset().mockResolvedValue(detail())
   vi.mocked(adminApi.getAdminZoomAttendance).mockReset().mockResolvedValue(zoomAnswer())
+  vi.mocked(outcomesApi.getPracticeOutcomes).mockReset().mockResolvedValue(outcomes())
+  vi.mocked(outcomesApi.setPracticeOutcome).mockReset()
   toastError.mockReset()
 })
 
@@ -220,6 +264,8 @@ afterEach(() => {
   app = null
   host = null
   vi.useRealTimers()
+  vi.unstubAllGlobals()
+  document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
 })
 
 describe('ConsolePracticeDetailView', () => {
@@ -385,6 +431,148 @@ describe('ConsolePracticeDetailView', () => {
 
       expect(host?.querySelector('[data-testid="practice-not-found"]')).toBeNull()
       expect(tableRows('Участники практики')).toHaveLength(5)
+    })
+  })
+
+  describe('booking outcomes (FE-358)', () => {
+    const demoBadge = () => host?.querySelector('[data-testid="practice-demo-badge"]') ?? null
+    const panel = () => host?.querySelector('[data-testid="practice-outcomes"]') ?? null
+    const rule = () => host?.querySelector('[data-testid="outcomes-rule"]')?.textContent?.trim()
+    // The panel's billing filter is a row of tabs too: the screen's tabs are read by name.
+    const tabLabels = () =>
+      Array.from(host?.querySelectorAll('[aria-label="Разделы практики"] [role="tab"]') ?? []).map(
+        (el) => el.textContent?.trim(),
+      )
+
+    async function mountDemo(): Promise<void> {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      await mount()
+      await vi.dynamicImportSettled()
+      await flush()
+    }
+
+    it('do not exist in a normal build: the card is as it was and nothing asks for them', async () => {
+      await mount()
+
+      expect(outcomesApi.getPracticeOutcomes).not.toHaveBeenCalled()
+      expect(demoBadge()).toBeNull()
+      expect(panel()).toBeNull()
+      expect(rule()).toBeUndefined()
+      expect(statValues()).toEqual({ Записано: '5', Был: '1', 'Не пришёл': '1' })
+      expect(tableRows('Участники практики')).toHaveLength(5)
+    })
+
+    it('replace the participants of a finished practice in a demo build, marked as demo data', async () => {
+      await mountDemo()
+
+      expect(outcomesApi.getPracticeOutcomes).toHaveBeenCalledWith('p_1')
+      expect(demoBadge()?.textContent?.trim()).toBe('Демо-данные')
+      expect(tabLabels()).toEqual([
+        'Участники · 1',
+        'Посещаемость Zoom',
+        expect.stringMatching(/^Отзывы/),
+      ])
+      expect(statValues()).toEqual({
+        Был: '0',
+        'Поздняя отмена': '1',
+        'Не пришёл': '0',
+        'Отменил вовремя': '0',
+        Оплачиваемых: '1',
+      })
+      expect(host?.textContent).toContain('Павел Волков')
+      expect(host?.textContent).not.toContain('Ксения Морозова')
+      // The threshold of the rule comes with the data.
+      expect(rule()).toContain('меньше чем за 36 ч до начала')
+    })
+
+    it('leave the Zoom tab as it is: real figures and no demo mark', async () => {
+      await mountDemo()
+      await openZoomTab()
+
+      expect(demoBadge()).toBeNull()
+      expect(panel()).toBeNull()
+      expect(rule()).toBeUndefined()
+      expect(statValues()).toEqual({ Записано: '5', Был: '1', 'Не пришёл': '1' })
+    })
+
+    it('are not asked about a practice still ahead', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ status: 'upcoming', booked: 2, capacity: 10, roster: ROSTER.slice(2, 4) }),
+      )
+      await mountDemo()
+
+      expect(outcomesApi.getPracticeOutcomes).not.toHaveBeenCalled()
+      expect(demoBadge()).toBeNull()
+      expect(statValues()).toEqual({ Записано: '2', Свободно: '8' })
+      expect(tableRows('Участники практики')).toHaveLength(2)
+      expect(tabLabels()[0]).toBe('Участники · 2')
+    })
+
+    it('a first load shows the loader and no count on the tab; a failed one an error with Retry', async () => {
+      let fail!: (reason: unknown) => void
+      vi.mocked(outcomesApi.getPracticeOutcomes).mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = reject
+          }),
+      )
+      await mountDemo()
+
+      expect(host?.querySelector('[data-testid="outcomes-loading"]')).not.toBeNull()
+      expect(tabLabels()[0]).toBe('Участники')
+      expect(rule()).toBeUndefined()
+
+      fail(new ApiResponseError(500, 'Сервер недоступен', 'server_error'))
+      await flush()
+      expect(host?.querySelector('.v-empty__title')?.textContent).toBe(
+        'Не удалось загрузить итоги участников',
+      )
+      expect(toastError).not.toHaveBeenCalled()
+
+      button('Повторить')?.click()
+      await flush()
+      await vi.dynamicImportSettled()
+      await flush()
+      expect(panel()).not.toBeNull()
+    })
+
+    it('stay on screen through a failed refetch, told once', async () => {
+      await mountDemo()
+      vi.mocked(outcomesApi.getPracticeOutcomes).mockImplementation(() =>
+        Promise.reject(new Error('down')),
+      )
+
+      await refetchInBackground(adminKeys.practiceOutcomes('p_1'))
+      await refetchInBackground(adminKeys.practiceOutcomes('p_1'))
+
+      expect(toastError).toHaveBeenCalledTimes(1)
+      expect(toastError).toHaveBeenCalledWith('Не удалось загрузить итоги участников')
+      expect(panel()).not.toBeNull()
+      expect(host?.querySelector('[data-testid="outcomes-loading"]')).toBeNull()
+    })
+
+    it('a correction is read back: the new outcome and counts', async () => {
+      await mountDemo()
+      vi.mocked(outcomesApi.setPracticeOutcome).mockImplementation(async () => {
+        vi.mocked(outcomesApi.getPracticeOutcomes).mockResolvedValue(outcomes('attended'))
+        return outcomes('attended').roster[0] as PracticeOutcomes['roster'][number]
+      })
+
+      host?.querySelector<HTMLButtonElement>('button[aria-label^="Исправить итог"]')?.click()
+      await flush()
+      const dialog = Array.from(document.body.querySelectorAll('[role="dialog"]')).pop()
+      const select = dialog?.querySelector('select')
+      const reason = dialog?.querySelector('textarea')
+      if (!select || !reason) throw new Error('no correction window')
+      select.value = 'attended'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      reason.value = 'Пришёл'
+      reason.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+      dialog?.querySelector<HTMLButtonElement>('[data-testid="outcome-save"]')?.click()
+      await flush()
+
+      expect(statValues()).toMatchObject({ Был: '1', 'Поздняя отмена': '0' })
     })
   })
 

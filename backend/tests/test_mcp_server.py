@@ -212,7 +212,6 @@ async def _practice(db: AsyncSession, master_id: UUID, **kw) -> Practice:
         current_participants=kw.get("current_participants", 0),
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=kw.get("audience_kind", "public"),
     )
     db.add(p)

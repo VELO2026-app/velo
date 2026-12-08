@@ -18,7 +18,7 @@ import { expect, test } from './support/test'
 import { mockApi } from './support/api'
 import { mockSignedIn, seedSession } from './support/fixtures'
 import {
-  KEYBOARD_RESIZE_OBSERVER_LOOP,
+  resizeObserverLoops,
   scriptVisualViewport,
   setVisualViewport,
 } from './support/scripted-viewport'
@@ -38,6 +38,19 @@ async function composerOffset(page: Page): Promise<number> {
     const feed = document.querySelector('.diary-feed')!.getBoundingClientRect()
     const composer = document.querySelector('.diary-feed__composer')!.getBoundingClientRect()
     return feed.bottom - composer.bottom
+  })
+}
+
+/** The feed's bottom padding, and what it has to be: from the screen's edge to the pill's top, plus 8 px. */
+async function feedClearance(page: Page): Promise<{ padding: number; needed: number }> {
+  return page.evaluate(() => {
+    const screen = document.querySelector('.diary-feed')!.getBoundingClientRect()
+    const pill = document.querySelector('.diary-feed__composer')!.getBoundingClientRect()
+    const body = document.querySelector('.diary-feed__body')!
+    return {
+      padding: Number.parseFloat(getComputedStyle(body).paddingBottom),
+      needed: screen.bottom - pill.top + 8,
+    }
   })
 }
 
@@ -119,12 +132,28 @@ test.describe('desktop: no touch, no keyboard (FE-351)', () => {
     await expect(page.locator('.composer')).not.toHaveClass(/composer--composing/)
     expect(Math.abs((await composerOffset(page)) - rest)).toBeLessThan(EPSILON)
   })
+
+  test('a growing draft takes the feed clearance with it, without a loop', async ({ page }) => {
+    await openDiary(page)
+    const rest = await feedClearance(page)
+
+    await page.locator('.composer textarea').fill('one\ntwo\nthree\nfour')
+
+    await expect.poll(async () => (await feedClearance(page)).padding).toBeGreaterThan(rest.padding)
+    await expect
+      .poll(async () => {
+        const { padding, needed } = await feedClearance(page)
+        return Math.abs(padding - needed)
+      })
+      .toBeLessThan(EPSILON)
+    expect(await resizeObserverLoops(page)).toBe(0)
+  })
 })
 
 test.describe('touch: the keyboard comes and goes (FE-351)', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 800 } })
 
-  test.beforeEach(({ crashes }) => crashes.allow(KEYBOARD_RESIZE_OBSERVER_LOOP))
+  test.afterEach(async ({ page }) => expect(await resizeObserverLoops(page)).toBe(0))
 
   test('focus alone keeps the offset; the keyboard drops the composer once', async ({ page }) => {
     await openDiary(page)

@@ -38,6 +38,11 @@
 # `texts` against the frontend that reads it).
 !frontend/nginx.conf
 !frontend/Dockerfile
+# BE-295: the test stage needs them too (tests/test_primer_env.py, the
+# currency in /config.json; tests/test_be295_instance_currency.py, the e2e
+# stand's seed set).
+!frontend/nginx/config.json.template
+!frontend/e2e/stack/seed/e2e.json
 !frontend/scripts/lib/texts-package.mjs
 # BE-218: the skin's contract the frontend reads (tests/test_primer_env.py).
 !frontend/scripts/lib/skin-package.mjs

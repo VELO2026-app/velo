@@ -10,9 +10,11 @@
 #      {paid_amount} included, which the waitlist copy used to drop -- and
 #      the reminder series.
 #   2. waitlist.expired carries {scheduled_at}, in the HOLDER's zone.
-#   3. wallet.topup_confirmed carries {balance}, the wallet after the topup.
-#   4. The guard itself (tests/notification_guard.py): what it calls a
+#   3. The guard itself (tests/notification_guard.py): what it calls a
 #      violation, that it is wired, and that it sees a real emit.
+#   wallet.topup_confirmed -- {balance}, the wallet after the topup -- was
+#   the fourth, through the Stripe path; it left with Stripe (BE-296) and
+#   comes back with the credit by a velpay fact.
 # =============================================================================
 
 from datetime import UTC, datetime, timedelta
@@ -27,13 +29,7 @@ from app.core.events.models import OutboxEvent
 from app.core.events.notify import emit_notification
 from app.core.events.reminders import BOOKING_REMINDER_TYPES, format_event_time
 from app.modules.diary.models import DiaryEvent
-from app.modules.payments.models import (
-    Payment,
-    PaymentDirection,
-    PaymentStatus,
-)
 from app.modules.payments.service import record_user_ledger
-from app.modules.payments.stripe import handle_checkout_completed
 from app.modules.practices.models import Practice
 from app.modules.users.models import User, UserRole
 from app.modules.waitlist.models import Waitlist
@@ -49,7 +45,6 @@ from tests.notification_guard import GUARD, check
 BAND_MIN, BAND_MAX = 88800, 88819
 
 _MASTER, _ADMIN, _PLAIN, _FILLER, _WAITER = (BAND_MIN + i for i in range(5))
-_TOPUP = BAND_MIN + 5
 
 _PRICE_CENTS = 1500
 
@@ -117,7 +112,6 @@ async def _practice(client: AsyncClient, master: dict, *, price_cents: int) -> s
             "max_participants": 2,
             "is_free": price_cents == 0,
             "price_cents": price_cents,
-            "currency": "eur",
         },
         headers=headers,
     )
@@ -309,51 +303,7 @@ class TestWaitlistExpired:
 
 
 # ---------------------------------------------------------------------------
-# 3. wallet.topup_confirmed -- the balance after the topup
-# ---------------------------------------------------------------------------
-
-
-class TestTopupConfirmed:
-    async def test_balance_is_the_wallet_after_the_topup(
-        self, client: AsyncClient, db_session: AsyncSession,
-    ) -> None:
-        """A wallet that already held 12.34 takes 25.00: {amount} is the
-        topup, {balance} the 37.34 now there -- written alike, and not the
-        same number (a balance that only echoed the amount would pass a
-        test that started from zero)."""
-        person = await _person(client, db_session, _TOPUP, funds=1234)
-        user_id = UUID(person["user"]["id"])
-        db_session.add(
-            Payment(
-                user_id=user_id,
-                direction=PaymentDirection.IN.value,
-                amount_cents=2500,
-                currency="eur",
-                status=PaymentStatus.PENDING.value,
-                stripe_session_id="cs_be174_topup",
-            )
-        )
-        await db_session.flush()
-
-        await handle_checkout_completed(
-            {
-                "id": "cs_be174_topup",
-                "payment_intent": "pi_be174",
-                "amount_total": 2500,
-                "currency": "eur",
-                "customer_email": "be174@test.com",
-            },
-            db_session,
-        )
-        await db_session.commit()
-
-        (topup,) = await _notifications(str(user_id), "wallet.topup_confirmed")
-        assert topup["action_data"]["amount"] == "25.00"
-        assert topup["action_data"]["balance"] == "37.34"
-
-
-# ---------------------------------------------------------------------------
-# 4. The guard
+# 3. The guard
 # ---------------------------------------------------------------------------
 
 

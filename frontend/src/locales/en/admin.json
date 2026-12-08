@@ -290,6 +290,7 @@
     "navLabel": "Admin sections",
     "role": "Administrator",
     "userMode": "User mode",
+    "viewOnly": "View only",
     "groups": {
       "people": "People",
       "content": "Content",
@@ -315,6 +316,186 @@
     "placeholder": {
       "title": "This section is moving to the web version",
       "soon": "This section will come in a later version."
+    },
+    "settings": {
+      "tabs": {
+        "label": "Settings sections",
+        "roles": "Roles and rights",
+        "team": "Team",
+        "instance": "Instance",
+        "journal": "Action log"
+      },
+      "levels": {
+        "none": "—",
+        "view": "View",
+        "manage": "Manage"
+      },
+      "noAccessWord": "No access",
+      "roles": {
+        "note": "A module without rights is hidden from the menu and the dashboard; a direct link opens \"No access\".",
+        "previewAs": "View as",
+        "newRole": "New role",
+        "matrix": "Role rights by module",
+        "module": "Module",
+        "cell": "Role \"{role}\", module \"{module}\"",
+        "loadFailed": "Couldn't load the roles",
+        "saveFailed": "Couldn't save the rights",
+        "edit": "{role}: edit the role"
+      },
+      "createRole": {
+        "title": "New role",
+        "name": "Name",
+        "cancel": "Cancel",
+        "submit": "Add",
+        "required": "Enter a name",
+        "taken": "A role with this name already exists",
+        "done": "Role added",
+        "failed": "Couldn't add the role"
+      },
+      "editRole": {
+        "title": "Role",
+        "save": "Save",
+        "delete": "Delete role",
+        "held": "Members with this role: {count}. Give them another one before deleting it.",
+        "deleteConfirm": "Delete the role \"{role}\"? It cannot be undone.",
+        "renamed": "Role renamed",
+        "renameFailed": "Couldn't rename the role",
+        "deleted": "Role deleted",
+        "deleteFailed": "Couldn't delete the role"
+      },
+      "team": {
+        "table": "Admin team",
+        "member": "Member",
+        "role": "Role",
+        "roleOf": "Role of {name}",
+        "empty": "Nobody is in the team yet",
+        "saved": "Role changed",
+        "saveFailed": "Couldn't change the role",
+        "loadFailed": "Couldn't load the team",
+        "add": "Add member",
+        "remove": "Remove",
+        "removeName": "Remove: {name}",
+        "removeConfirm": "Remove {name} from the team? The admin access goes, the account stays.",
+        "removed": "Member removed",
+        "removeFailed": "Couldn't remove the member"
+      },
+      "addMember": {
+        "title": "New member",
+        "person": "User",
+        "pickPerson": "Pick a user",
+        "pickRole": "Pick a role",
+        "note": "The member gets into the admin with the rights of the chosen role.",
+        "nobody": "Nobody to add: everybody is in the team already.",
+        "noPerson": "Pick a user",
+        "noRole": "Pick a role",
+        "done": "Member added",
+        "failed": "Couldn't add the member",
+        "loadFailed": "Couldn't load the users"
+      },
+      "instance": {
+        "note": "These are set when the instance is rolled out and do not change here.",
+        "general": "General",
+        "name": "Name",
+        "bot": "Telegram bot",
+        "defaultLanguage": "Default language",
+        "languages": "Languages",
+        "supportEmail": "Support email",
+        "timezone": "Time zone",
+        "currency": "Currency",
+        "noSource": "A dash ({dash}): the app does not receive this value.",
+        "options": "Instance options",
+        "on": "On",
+        "off": "Off",
+        "option": {
+          "payments": {
+            "title": "Payments",
+            "hint": "In-app payment, payouts to masters"
+          },
+          "schools": {
+            "title": "Schools",
+            "hint": "Masters join into schools"
+          },
+          "mcp": {
+            "title": "MCP",
+            "hint": "AI assistants connected to an account"
+          },
+          "zoom": {
+            "title": "Zoom",
+            "hint": "Practice meetings in Zoom"
+          },
+          "telegram": {
+            "title": "Telegram",
+            "hint": "The bot and the Telegram sign-in"
+          },
+          "llm": {
+            "title": "AI features",
+            "hint": "Voice input, translation and summaries"
+          },
+          "login_email": {
+            "title": "Email sign-in",
+            "hint": "Email and password instead of Telegram"
+          },
+          "email": {
+            "title": "Letters",
+            "hint": "Notifications by email"
+          },
+          "email_open": {
+            "title": "\"Open\" link in letters",
+            "hint": "From a letter into the app"
+          }
+        }
+      },
+      "journal": {
+        "table": "Action log",
+        "search": "Object",
+        "searchLabel": "Search by object",
+        "when": "When",
+        "who": "Who",
+        "action": "Action",
+        "module": "Module",
+        "allPeople": "All members",
+        "allModules": "All modules",
+        "prevMonth": "Previous month",
+        "nextMonth": "Next month",
+        "empty": "No entries",
+        "loadFailed": "Couldn't load the log",
+        "actions": {
+          "ticket_replied": "Ticket answered",
+          "rate_changed": "Rate changed",
+          "withdrawal_approved": "Payout approved",
+          "report_dismissed": "Complaint dismissed",
+          "report_resolved": "Complaint resolved",
+          "profile_verified": "Profile verified",
+          "role_assigned": "Role given",
+          "role_access_changed": "Role rights changed",
+          "role_created": "Role added",
+          "role_renamed": "Role renamed",
+          "role_deleted": "Role deleted",
+          "member_added": "Member added",
+          "member_removed": "Member removed",
+          "announcement_sent": "Announcement sent"
+        }
+      },
+      "demo": {
+        "badge": "Demo data",
+        "viewing": "Demo: the admin as the \"{role}\" role",
+        "back": "Back to the owner",
+        "switchFailed": "Couldn't switch the role",
+        "roles": {
+          "owner": "Owner",
+          "admin": "Administrator",
+          "moderator": "Moderator",
+          "support": "Support",
+          "finance": "Finance"
+        }
+      }
+    },
+    "noAccess": {
+      "title": "No access",
+      "module": "The \"{role}\" role has no rights to the \"{module}\" module.",
+      "generic": "Your role has no rights to this section.",
+      "ask": "Ask the owner for access.",
+      "open": "Open \"{module}\""
     },
     "stub": {
       "title": "Open the admin on a tablet or a computer",
@@ -343,7 +524,9 @@
         "when": "When",
         "practice": "Practice",
         "master": "Master",
-        "booked": "Booked"
+        "booked": "Booked",
+        "format": "Format",
+        "price": "Price"
       },
       "empty": "No practices here yet",
       "loadFailed": "Failed to load the practices",
@@ -354,7 +537,8 @@
         "tabsLabel": "Practice sections",
         "tabs": {
           "participants": "Participants",
-          "zoom": "Zoom attendance"
+          "zoom": "Zoom attendance",
+          "reviews": "Reviews"
         },
         "state": {
           "upcoming": "Upcoming",
@@ -377,7 +561,8 @@
           "confirmed": "Booked",
           "attended": "Attended",
           "no_show": "No-show",
-          "pending": "Pending"
+          "pending": "Pending",
+          "cancelled": "Cancelled"
         },
         "about": {
           "title": "About the practice",
@@ -385,7 +570,9 @@
           "duration": "Duration",
           "master": "Master",
           "direction": "Direction",
-          "seats": "Seats"
+          "seats": "Seats",
+          "format": "Format",
+          "price": "Price"
         },
         "zoom": {
           "title": "Zoom meeting",
@@ -425,8 +612,99 @@
             "duration": "Time"
           },
           "unknownEmail": "No email"
+        },
+        "outcomes": {
+          "loadFailed": "Failed to load the participants' outcomes",
+          "stats": {
+            "attended": "Attended",
+            "late_cancel": "Late cancel",
+            "no_show": "No-show",
+            "cancelled_in_time": "Cancelled in time",
+            "billable": "Billable"
+          },
+          "value": {
+            "attended": "Attended",
+            "late_cancel": "Late cancel",
+            "no_show": "No-show",
+            "cancelled_in_time": "Cancelled"
+          },
+          "filter": {
+            "label": "Participants to show",
+            "all": "All",
+            "billable": "Billable",
+            "free": "Not billable"
+          },
+          "columns": {
+            "client": "Client",
+            "outcome": "Outcome",
+            "billable": "Billable"
+          },
+          "client": {
+            "b2c": "Private",
+            "b2b": "Company"
+          },
+          "billable": {
+            "yes": "Yes",
+            "no": "No"
+          },
+          "notice": {
+            "minutes": "{n} min before the start",
+            "hours": "{n} h before the start",
+            "days": "{n} d before the start"
+          },
+          "overridden": "Corrected ({name}, {when}): {reason}",
+          "edit": "Correct the outcome: {name}",
+          "empty": "Nobody here",
+          "saved": "Outcome corrected",
+          "saveFailed": "Failed to correct the outcome",
+          "modal": {
+            "title": "Correct the outcome",
+            "outcome": "Outcome",
+            "reason": "Reason",
+            "placeholder": "Why the outcome changes",
+            "reasonRequired": "Give a reason",
+            "sameOutcome": "Pick another outcome"
+          },
+          "rule": {
+            "title": "Outcomes and billing",
+            "text": "A late cancellation is less than {hours} h before the start. The outcome is set after the end; an administrator can correct it."
+          }
+        },
+        "reviews": {
+          "title": "Reviews",
+          "empty": "No reviews yet",
+          "loadFailed": "Failed to load the reviews"
+        },
+        "cancelled": {
+          "title": "Cancelled bookings",
+          "label": "The practice's cancelled bookings",
+          "empty": "Nobody cancelled",
+          "loadFailed": "Could not load the cancelled bookings",
+          "columns": {
+            "name": "Participant",
+            "status": "Status",
+            "when": "Cancelled at"
+          }
         }
-      }
+      },
+      "venue": {
+        "zoom": "Zoom",
+        "online": "Online",
+        "offline": "In person"
+      },
+      "view": {
+        "label": "View: list or calendar",
+        "list": "List",
+        "calendar": "Calendar"
+      },
+      "calendar": {
+        "previous": "Previous week",
+        "next": "Next week",
+        "thisWeek": "This week",
+        "empty": "Nothing this week",
+        "truncated": "Showing {shown} of {total}: narrow the filters"
+      },
+      "viewOnly": "View only"
     },
     "catalog": {
       "title": "Directions and styles",
@@ -462,7 +740,20 @@
         "added": "Style added",
         "addFailed": "Failed to add the style"
       },
-      "note": "A direction or a style is never deleted: hide it instead. Masters keep the methods they already chose."
+      "note": "A direction or a style is never deleted: hide it instead. Masters keep the methods they already chose.",
+      "viewOnly": "View only",
+      "practicesCount": "{n} practice | {n} practices",
+      "extras": {
+        "icon": "Icon",
+        "iconOwn": "The direction's own",
+        "description": "Description for participants",
+        "practices": "Practices",
+        "masters": "Masters",
+        "loadFailed": "Could not load the icons, descriptions and counts"
+      },
+      "demo": {
+        "description": "Practices of “{name}”: how they help and whom they suit."
+      }
     },
     "moderation": {
       "tabs": {
@@ -482,7 +773,13 @@
       "pickText": "Choose a complaint in the list.",
       "methodsAsk": "{name} asks to change their methods",
       "rejectWithReason": "Reject with a reason",
-      "backToList": "Back to complaints"
+      "backToList": "Back to complaints",
+      "aboutNamed": "Complaint: {target} · {name}",
+      "reason": "Complaint reason",
+      "anyReason": "All reasons",
+      "comment": "Master's comment",
+      "attachment": "Attachment",
+      "attachmentSize": "{size} MB"
     },
     "support": {
       "tabs": {
@@ -497,6 +794,7 @@
       "closeTitle": "Close the ticket",
       "replyPlaceholder": "Reply to the user…",
       "emptyMine": "None of the loaded tickets are yours",
+      "emptyMineAll": "You hold no appeals",
       "pickTitle": "No ticket selected",
       "pickText": "Choose a ticket in the list.",
       "backToList": "Back to tickets",
@@ -507,7 +805,14 @@
         "opened": "Opened",
         "changed": "Changed",
         "taker": "Assignee",
-        "resolvedBy": "Resolved by"
+        "resolvedBy": "Resolved by",
+        "role": "Role",
+        "practices": "Practices",
+        "next": "Next one",
+        "noNext": "No bookings",
+        "paid": "Paid",
+        "tickets": "Tickets",
+        "loadFailed": "Could not load the user's data"
       },
       "stats": {
         "total": "Tickets this month",
@@ -519,7 +824,13 @@
           "rated": "Ratings",
           "average": "Average",
           "share": "4–5 share"
-        }
+        },
+        "firstResponse": "First answer",
+        "median": "median",
+        "withinDay": "Resolved within a day",
+        "byDay": "Tickets by day",
+        "byDayEntry": "{day}: {count}",
+        "byDayMax": "Most in one day: {count}"
       },
       "filters": {
         "category": "Category",
@@ -536,7 +847,8 @@
       "tabs": {
         "all": "All",
         "pending": "Under review",
-        "rejected": "Rejected"
+        "rejected": "Rejected",
+        "invites": "Invitations"
       },
       "columns": {
         "master": "Master",
@@ -562,7 +874,9 @@
         "email": "Email",
         "accountEmail": "Account email",
         "removeCertificate": "Remove certificate: {name}",
-        "quoted": "“{label}”"
+        "quoted": "“{label}”",
+        "reviewViewOnly": "The application is waiting for a decision. Your role only views this module.",
+        "rightsLater": "Rights appear once the master has passed verification."
       },
       "status": {
         "pending": "Awaiting verification",
@@ -570,6 +884,54 @@
         "rejected": "Rejected",
         "suspended": "Revoked",
         "cancelled_by_user": "Account deleted"
+      },
+      "cardTabs": {
+        "label": "Sections of the master card",
+        "overview": "Overview",
+        "practices": "Practices",
+        "finance": "Finance",
+        "rights": "Rights and access",
+        "history": "History"
+      },
+      "figures": {
+        "sessions": "Sessions · {month}",
+        "rate": "Rate",
+        "listNote": "The sessions of the month and the rate are invented: the server does not send them yet.",
+        "accrued": "Accrued · {month}",
+        "paid": "Paid out in total",
+        "lastPayout": "last {date}",
+        "more": "+{n} on last month",
+        "fewer": "−{n} on last month",
+        "same": "same as last month"
+      },
+      "money": {
+        "months": "Accruals by month",
+        "month": "Month",
+        "sessions": "Sessions",
+        "rate": "Rate",
+        "accrued": "Accrued",
+        "noMonths": "No accruals",
+        "payouts": "Payouts",
+        "date": "Date",
+        "forMonth": "For month",
+        "amount": "Amount",
+        "noPayouts": "No payouts yet"
+      },
+      "practicesEmpty": "This master has no practices yet",
+      "invites": {
+        "note": "The list is invented: the server does not send the issued links yet. Links made with “Invite a master” do not appear here, and revoking here does not switch them off.",
+        "link": "Link",
+        "by": "Issued by",
+        "at": "Issued",
+        "open": "Unused",
+        "used": "Used",
+        "revokedState": "Revoked",
+        "revoke": "Revoke",
+        "confirm": "Revoke the link …{tail}? Nobody will be able to become a master with it.",
+        "done": "Link revoked",
+        "failed": "Could not revoke the link",
+        "loadFailed": "Could not load the invitations",
+        "empty": "No invitations have been issued"
       }
     },
     "users": {
@@ -644,6 +1006,19 @@
       "engagement": {
         "title": "Engagement"
       },
+      "money": {
+        "margin": "Margin · {month}",
+        "marginNote": "after the masters' fees",
+        "directions": "By direction",
+        "report": "Month report",
+        "topMasters": "Masters of the month",
+        "accruals": "All accruals",
+        "sessions": "{n} session | {n} sessions",
+        "noRevenue": "No billable sessions this month",
+        "noAccruals": "No accruals this month",
+        "loadFailed": "Failed to load the month report",
+        "mastersLoadFailed": "Failed to load the accruals"
+      },
       "today": {
         "title": "Today",
         "remaining": "{n} practice left | {n} practices left",
@@ -657,6 +1032,25 @@
           "practice": "Practice",
           "booked": "Booked"
         }
+      },
+      "noBlocks": {
+        "title": "Nothing here yet",
+        "hint": "Your role has no access to the dashboard's blocks. Its modules are in the menu."
+      },
+      "weeks": {
+        "period": "the last 12 weeks",
+        "loadFailed": "Could not load the weekly charts",
+        "revenue": "Revenue by week",
+        "revenueLabel": "Payments and master accruals by week",
+        "paid": "Payments",
+        "accrued": "Accrued to masters",
+        "week": "Week of {date}: payments {paid}, accrued to masters {accrued}",
+        "last": "Last week: payments {paid}, accrued to masters {accrued}",
+        "activity": "Activity by week",
+        "sessions": "Sessions held",
+        "participants": "Active participants",
+        "masters": "Active masters",
+        "trend": "By week: {values}"
       }
     },
     "analytics": {
@@ -680,6 +1074,29 @@
         "returning": "Attended before",
         "top": "Most frequent participants",
         "practices": "{n} practice | {n} practices"
+      },
+      "charts": {
+        "demo": "Charts: demo data",
+        "trend": "By period: {values}",
+        "loadFailed": "Could not load the charts",
+        "journey": {
+          "title": "The participant's path",
+          "opened": "Opened the app",
+          "booked": "Booked a practice",
+          "attended": "Came",
+          "repeated": "Came again",
+          "paid": "Paid"
+        },
+        "directions": {
+          "title": "By direction",
+          "name": "Direction",
+          "practices": "Practices",
+          "checkin": "Check-in",
+          "feedback": "Feedback",
+          "returning": "Return",
+          "score": "Score",
+          "empty": "No directions"
+        }
       }
     },
     "mail": {
@@ -709,15 +1126,97 @@
       "history": {
         "title": "Sent",
         "emptyTitle": "History will appear later",
-        "emptyBody": "The server does not keep sent announcements yet, so there is no list to show."
+        "emptyBody": "The server does not keep sent announcements yet, so there is no list to show.",
+        "none": "No announcements sent yet",
+        "loadFailed": "Could not load the history",
+        "tableLabel": "Sent announcements",
+        "columns": {
+          "announcement": "Announcement",
+          "reach": "Reach",
+          "when": "When"
+        },
+        "demo": {
+          "promo": "Winter promo codes",
+          "zoom": "The Zoom schedule has changed",
+          "course": "A new breathing course",
+          "survey": "A survey about new formats"
+        }
       },
-      "sendUnknown": "The server did not answer; the announcement may have gone out. Do not send it again until you are sure."
+      "sendUnknown": "The server did not answer; the announcement may have gone out. Do not send it again until you are sure.",
+      "extras": {
+        "demoNote": "Demo: the announcement is sent to nobody.",
+        "viewOnly": "Your role can only view this module: you cannot write or send announcements.",
+        "audience": {
+          "company": "A company",
+          "direction": "A direction"
+        },
+        "company": "Company",
+        "companyPlaceholder": "Pick a company",
+        "direction": "Direction",
+        "directionPlaceholder": "Pick a direction",
+        "listFailed": "Failed to load the list",
+        "retry": "Retry",
+        "pickCompany": "Pick a company to see how many get it",
+        "pickDirection": "Pick a direction to see how many get it",
+        "pickChannel": "Turn a channel on to see how many get it",
+        "counting": "Counting recipients…",
+        "countFailed": "Failed to count the recipients",
+        "nobody": "Nobody to send to: there are no recipients",
+        "reach": {
+          "participants": "{n} participant will get it | {n} participants will get it",
+          "masters": "{n} master will get it | {n} masters will get it",
+          "employees": "{n} employee will get it | {n} employees will get it"
+        },
+        "channels": {
+          "label": "Channels",
+          "telegram": "Telegram",
+          "in_app": "In the app"
+        },
+        "button": {
+          "label": "Button (optional)",
+          "text": "Button label",
+          "url": "Link",
+          "urlPlaceholder": "/… or https://…"
+        },
+        "schedule": "Schedule",
+        "test": "Test to myself",
+        "errors": {
+          "countUnknown": "The number of recipients is not known yet",
+          "companyRequired": "Pick a company",
+          "directionRequired": "Pick a direction",
+          "channelRequired": "Pick at least one channel",
+          "buttonTextRequired": "Label the button",
+          "buttonUrlRequired": "Give the button a link",
+          "buttonUrlInvalid": "A link starts with “/” or “https://”"
+        },
+        "toCompany": "the company “{name}”",
+        "toDirection": "the direction “{name}”",
+        "confirm": "To: {to}. {reach}. An announcement cannot be recalled once sent.",
+        "scheduleModal": {
+          "title": "When to send?",
+          "when": "Date and time",
+          "hint": "Time by the clock of this computer.",
+          "cancel": "Cancel",
+          "submit": "Schedule",
+          "required": "Give a date and time",
+          "past": "That time has passed"
+        },
+        "scheduled": "Announcement scheduled: {when}",
+        "scheduleFailed": "Failed to schedule the announcement",
+        "scheduleUnknown": "The server did not answer; the announcement may have been scheduled. Do not schedule it again until you are sure.",
+        "tested": "The test announcement was sent to you",
+        "testFailed": "Failed to send the test"
+      }
     },
     "finance": {
       "tabs": {
         "label": "Finance sections",
+        "report": "Month report",
+        "invoices": "To invoice",
+        "accruals": "Master fees",
         "withdrawals": "Payouts",
-        "promos": "Promo codes"
+        "promos": "Promo codes",
+        "prices": "Prices and rates"
       },
       "withdrawals": {
         "statusLabel": "Payout status",
@@ -734,7 +1233,8 @@
           "details": "Payout details",
           "requested": "Requested",
           "actions": "Actions",
-          "decision": "Decision"
+          "decision": "Decision",
+          "master": "Master"
         },
         "bank": "Bank",
         "netLine": "To pay out {amount}",
@@ -745,6 +1245,7 @@
         "rejectFor": "Reject the payout of {amount}",
         "approved": "Approved",
         "rejected": "Rejected",
+        "awaiting": "Awaiting a decision",
         "empty": {
           "pending": "No payout requests",
           "approved": "No approved payouts yet",
@@ -766,7 +1267,8 @@
           "required": "State the rejection reason",
           "submit": "Reject the payout",
           "cancel": "Cancel"
-        }
+        },
+        "holderLine": "Recipient: {name}"
       },
       "promos": {
         "filterLabel": "Whose promo codes",
@@ -793,6 +1295,7 @@
         "untilLine": "until {date}",
         "status": {
           "active": "Active",
+          "scheduled": "From {date}",
           "exhausted": "Used up",
           "expired": "Expired",
           "inactive": "Deactivated"
@@ -818,6 +1321,8 @@
           "maxUses": "Limit",
           "maxUsesPlaceholder": "No limit",
           "until": "Valid until",
+          "from": "Valid from",
+          "fromHint": "With no start date the code works at once",
           "firstPurchaseOnly": "First purchase only",
           "submit": "Create the promo code",
           "cancel": "Cancel",
@@ -828,10 +1333,344 @@
           "errors": {
             "code": "The code takes 3 to 50 characters",
             "maxUses": "Enter a whole number from 1, or leave it empty",
-            "until": "The date cannot be in the past"
+            "until": "The date cannot be in the past",
+            "from": "The date cannot be in the past",
+            "beforeFrom": "The last day is before the first one"
           }
         }
+      },
+      "demo": {
+        "badge": "Demo data",
+        "directions": {
+          "consultation": "Consultations",
+          "group": "Group practices",
+          "webinar": "Webinars",
+          "training": "Trainings"
+        }
+      },
+      "report": {
+        "export": "Export to Excel",
+        "exportHint": "Excel export is not available yet",
+        "revenue": "Revenue",
+        "costs": "Master fees",
+        "margin": "Margin",
+        "sessions": "Billable sessions",
+        "ofRevenue": "{percent}% of revenue",
+        "lateOfThem": "including {n} late cancellation or no-show | including {n} late cancellations and no-shows",
+        "total": "Total revenue",
+        "empty": "No billable sessions this month",
+        "info": "Revenue is counted from sessions and prices. B2B and B2C are separate lines.",
+        "segments": {
+          "b2b": "Companies (B2B)",
+          "b2c": "Private clients (B2C)"
+        },
+        "table": {
+          "title": "Revenue by direction",
+          "note": "counted from sessions and prices",
+          "line": "Item",
+          "sessions": "Sessions",
+          "share": "Share"
+        },
+        "chart": {
+          "title": "By month",
+          "label": "Revenue and margin by month",
+          "revenue": "Revenue",
+          "margin": "Margin",
+          "column": "{month}: revenue {revenue}, margin {margin}"
+        },
+        "versus": {
+          "m1": "vs January",
+          "m2": "vs February",
+          "m3": "vs March",
+          "m4": "vs April",
+          "m5": "vs May",
+          "m6": "vs June",
+          "m7": "vs July",
+          "m8": "vs August",
+          "m9": "vs September",
+          "m10": "vs October",
+          "m11": "vs November",
+          "m12": "vs December"
+        }
+      },
+      "unit": {
+        "mixed": "varies",
+        "missing": "not set"
+      },
+      "invoices": {
+        "halfLabel": "Half of the month",
+        "title": "Companies",
+        "tableLabel": "Company invoices",
+        "columns": {
+          "company": "Company",
+          "sessions": "Sessions",
+          "price": "Price",
+          "amount": "Amount",
+          "status": "Status"
+        },
+        "total": "Total",
+        "empty": "No billable sessions in this period",
+        "status": {
+          "open": "Period running",
+          "due": "To invoice",
+          "issued": "Invoiced"
+        },
+        "sum": {
+          "single": "{n} session × {price} | {n} sessions × {price}",
+          "mixed": "{n} session, prices vary | {n} sessions, prices vary",
+          "missing": "{n} session, price not set | {n} sessions, price not set"
+        },
+        "issuedOn": "Marked as invoiced on {date}",
+        "filterLabel": "Session outcome",
+        "filter": {
+          "all": "All",
+          "attended": "Attended",
+          "late_cancel": "Late cancellations",
+          "no_show": "No-shows"
+        },
+        "lines": {
+          "label": "Company sessions",
+          "date": "Date",
+          "who": "Employee · practice",
+          "outcome": "Outcome",
+          "price": "Price",
+          "empty": "No such sessions in this period"
+        },
+        "outcome": {
+          "attended": "Attended",
+          "late_cancel": "Late cancellation",
+          "no_show": "No-show"
+        },
+        "mark": "Mark as invoiced",
+        "unmark": "Remove the mark",
+        "openHint": "Can be marked once the period is over",
+        "exportCompany": "Excel for this company",
+        "marked": "Marked as invoiced",
+        "unmarked": "Mark removed",
+        "markFailed": "Could not change the mark",
+        "periodOpen": "The period is still running",
+        "back": "Back to companies",
+        "notInPeriod": "This company has no billable sessions in the period"
+      },
+      "accruals": {
+        "tableLabel": "Master fees",
+        "columns": {
+          "master": "Master",
+          "attended": "Attended",
+          "late": "Late cancellations and no-shows",
+          "payable": "Payable",
+          "rate": "Rate",
+          "accrued": "Accrued",
+          "payout": "Payout"
+        },
+        "total": "Total · {n} master | Total · {n} masters",
+        "tiles": {
+          "accrued": "Accrued this month",
+          "masters": "{n} master | {n} masters",
+          "payable": "Payable sessions",
+          "allMasters": "across all masters",
+          "average": "Average rate",
+          "perSession": "per session",
+          "paid": "Paid out",
+          "remaining": "{amount} left"
+        },
+        "payout": {
+          "paid": "Paid",
+          "partial": "Partly",
+          "due": "To pay"
+        },
+        "empty": "No fees this month",
+        "info": "Fees are counted from sessions and rates, not from payments."
+      },
+      "prices": {
+        "fromDate": "A new value applies from the chosen date; the values before it stay as they were.",
+        "editor": {
+          "from": "Applies from",
+          "save": "Save",
+          "none": "Not set yet",
+          "now": "Now {amount}, since {date}",
+          "since": "from {date}",
+          "period": "Period",
+          "amount": "Amount",
+          "by": "Changed by",
+          "history": "History of changes",
+          "badAmount": "An amount above zero, two decimals at most",
+          "unchanged": "This value is already set",
+          "tooLarge": "No more than {amount}",
+          "noDate": "Choose a date",
+          "saved": "Saved",
+          "closed": "The value cannot be changed from this day. Pick a later one",
+          "saveFailed": "Could not save"
+        },
+        "private": {
+          "title": "Private consultation",
+          "amount": "Consultation price",
+          "note": "For consultations only. For other formats the master sets the price."
+        },
+        "companies": {
+          "title": "Company prices",
+          "all": "All companies",
+          "change": "Change the price: {name}",
+          "empty": "No companies yet",
+          "company": "Company",
+          "price": "Per session",
+          "since": "Since"
+        },
+        "rates": {
+          "title": "Master rates",
+          "all": "All masters",
+          "default": "Default rate",
+          "own": "A master's own rate is set on their card.",
+          "now": "Now: {list}.",
+          "atRate": "{n} master at {rate} | {n} masters at {rate}"
+        },
+        "rule": {
+          "title": "Cancellations and no-shows",
+          "late_cancel_billable": "A late cancellation is billed",
+          "no_show_billable": "A no-show is billed",
+          "master_paid_late_cancel": "The master is paid for a late cancellation",
+          "master_paid_no_show": "The master is paid for a no-show",
+          "pending": "This rule is still being settled",
+          "threshold": "A cancellation is late within",
+          "hours": "h",
+          "save": "Save the rule",
+          "badThreshold": "A whole number of hours from 1 to {max}",
+          "saved": "The rule is saved",
+          "saveFailed": "Could not save the rule"
+        },
+        "periods": {
+          "title": "Periods and currency",
+          "report": "Report",
+          "month": "by calendar month",
+          "invoices": "Company invoices",
+          "halves": "1–15 and the 16th to the end of the month",
+          "currency": "Currency",
+          "commission": "Platform commission"
+        },
+        "master": {
+          "title": "Master's rate",
+          "amount": "Rate per session"
+        }
       }
+    },
+    "companies": {
+      "add": "Add a company",
+      "search": "Name or curator",
+      "empty": "Nothing found",
+      "note": "A company is a school with requisites, employees, a session price and invoices.",
+      "price": "Session price",
+      "curatorMaster": "master",
+      "kind": {
+        "school": "school",
+        "company": "company · B2B"
+      },
+      "tabs": {
+        "all": "All",
+        "school": "Schools",
+        "company": "Companies",
+        "frozen": "Frozen"
+      },
+      "form": {
+        "createTitle": "New company",
+        "editTitle": "Company requisites",
+        "name": "Name",
+        "curator": "Curator",
+        "curatorPlaceholder": "Choose a person",
+        "contractNumber": "Contract number",
+        "contractDate": "Contract date",
+        "save": "Save",
+        "create": "Add",
+        "cancel": "Cancel",
+        "noName": "Enter a name",
+        "noCurator": "Choose a curator",
+        "badEmail": "Check the email address",
+        "saved": "The requisites are saved",
+        "created": "The company is added",
+        "nameTaken": "This name is already taken",
+        "failed": "Could not save"
+      },
+      "card": {
+        "back": "Back",
+        "notFound": "Not found",
+        "notFoundHint": "The link may be out of date.",
+        "overview": "Overview",
+        "employees": "Employees",
+        "requisites": "Requisites",
+        "edit": "Edit",
+        "to": {
+          "school": "Make it a school",
+          "company": "Make it a company"
+        },
+        "retype": {
+          "school": "Make “{name}” a school?",
+          "company": "Make “{name}” a company?"
+        },
+        "retyped": "The type is changed",
+        "retypeFailed": "Could not change the type",
+        "type": "Type",
+        "curator": "Curator",
+        "contact": "Contact email",
+        "contract": "Contract",
+        "masters": "Masters",
+        "students": "Members",
+        "employeesValue": "{total} · {active} active",
+        "price": "Session price",
+        "priceAmount": "Price per session",
+        "invoices": "Half-month invoices",
+        "allInvoices": "All invoices",
+        "noInvoices": "No invoices yet",
+        "columns": {
+          "period": "Period",
+          "sessions": "Sessions",
+          "amount": "Amount",
+          "status": "Status"
+        }
+      },
+      "employees": {
+        "pick": "Choose a person",
+        "add": "Add",
+        "loadFailed": "Could not load the employees",
+        "name": "Employee",
+        "added": "Added",
+        "remove": "Remove",
+        "removeName": "Remove from the company: {name}",
+        "removeConfirm": "Remove “{name}” from the company?",
+        "empty": "No employees yet",
+        "addedToast": "The employee is added",
+        "already": "This person is already in the company",
+        "addFailed": "Could not add",
+        "removedToast": "The employee is removed",
+        "removeFailed": "Could not remove"
+      }
+    },
+    "search": {
+      "masters": "Name, e-mail, Telegram ID",
+      "users": "Name, phone, e-mail, Telegram ID",
+      "practices": "Practice title",
+      "reset": "Reset",
+      "direction": "Direction",
+      "anyDirection": "All directions",
+      "school": "School",
+      "anySchool": "All schools",
+      "registered": "Registration date",
+      "registeredAny": "Registered: any time",
+      "registeredWithin": {
+        "week": "Last 7 days",
+        "month": "Last 30 days",
+        "quarter": "Last 90 days"
+      },
+      "master": "Master",
+      "anyMaster": "All masters",
+      "format": "Type",
+      "anyFormat": "All types",
+      "formats": {
+        "live": "Group",
+        "series": "Series",
+        "one_on_one": "One-on-one",
+        "replay": "Recording"
+      },
+      "from": "From",
+      "to": "To"
     }
   }
 }

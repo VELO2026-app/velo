@@ -10,6 +10,8 @@
        ("try again"): the saved session got no answer outside Telegram (the
        token stays saved for that attempt), or the bootstrap itself threw --
        platform.init() or the first-screen gate, in Telegram too (FE-157).
+       The same screen for a signed-in user whose first screen's code did not
+       load even after one silent reload (FE-362, router/chunkRecovery.ts).
     3. Not authenticated:
          a Telegram the instance does not know is held (FE-283: the door
          answered 409 telegram_unknown, login_email on; Mini App or browser)
@@ -92,9 +94,10 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { firstScreenReady } from '@/router/firstScreen'
+import { firstScreenFailed, unreachableNavigations } from '@/router/chunkRecovery'
 import { useAuth, opensOnSchoolInvite, loginDestination, loginNotice } from '@/composables/useAuth'
 import { useAuthStore } from '@/stores/auth'
-import { applyUserLanguage, clearLocaleHint, setSignedOutLocale } from '@/locales'
+import { applyUserLanguage, clearLocaleHint, setSignedOutLocale, t } from '@/locales'
 import { platform } from '@/platform'
 import { useBackgroundStabilizer } from '@/composables/useBackgroundStabilizer'
 import { useViewportGeometry } from '@/composables/useViewportGeometry'
@@ -183,7 +186,11 @@ provideKeyboardFieldScroll()
 // FE-141: the ONE toast provider -- VToast and every useToast() caller in
 // the tree below inject this instance instead of reaching for the module
 // singleton (the seam VToast needs before it can move to @velo/ui, P6c).
-provideToast()
+const toast = provideToast()
+
+// FE-362: a screen was asked for, its code did not load and the server does
+// not answer -- the app stays where it is and says why nothing opened.
+watch(unreachableNavigations, () => toast.error(t('common.connProblem')))
 
 /**
  * Entry stage after a successful auth. Null until initAuth() resolves and
@@ -207,7 +214,11 @@ type GateScreen =
  * Telegram refused or expired).
  */
 const screen = computed<GateScreen>(() => {
-  if (!isReady.value || isLoggingOut.value || stage.value === null) return 'loading'
+  if (!isReady.value || isLoggingOut.value) return 'loading'
+  // FE-362: ahead of the stage -- the first-screen gate may still be waiting
+  // for a navigation that has already failed.
+  if (isAuthenticated.value && firstScreenFailed.value) return 'error'
+  if (stage.value === null) return 'loading'
   if (restoreUnreachable.value) return 'error'
   if (!isAuthenticated.value) {
     if (authStore.heldTelegram) return 'pending'

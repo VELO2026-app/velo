@@ -24,7 +24,8 @@ import {
   invalidateKeys,
   type MutationName,
 } from '@/composables/queries/invalidation'
-import { ADMIN_INVALIDATES, type AdminMutationName } from '@/composables/queries/admin'
+import { ADMIN_INVALIDATES, writePrice, type AdminMutationName } from '@/composables/queries/admin'
+import type { FinancePrices, Priced } from '@/api/financePrices'
 
 let app: App | null = null
 let queryCache: QueryCache
@@ -40,10 +41,26 @@ const SAMPLE = {
   sessions: keys.sessions.list() as EntryKey,
   // The admin zone (FE-181): no user-zone mutation may reach it.
   adminStats: adminKeys.stats() as EntryKey,
+  adminMyAccess: adminKeys.myAccess() as EntryKey,
+  adminRoles: adminKeys.roles() as EntryKey,
+  adminTeam: adminKeys.team() as EntryKey,
+  adminTeamCandidates: adminKeys.teamCandidates() as EntryKey,
+  adminAudit: adminKeys.audit({
+    from: '2026-11-01',
+    to: '2026-12-01',
+    limit: 20,
+    offset: 0,
+  }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
+  adminCatalogExtras: adminKeys.catalogExtras() as EntryKey,
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
   adminSchools: adminKeys.schools() as EntryKey,
+  adminSchoolCard: adminKeys.consoleSchool('c1') as EntryKey,
+  adminSentAnnouncements: adminKeys.sentAnnouncements(1) as EntryKey,
+  adminFinancePrices: adminKeys.financePrices() as EntryKey,
+  adminMasterRate: adminKeys.financeMasterRate('m1') as EntryKey,
+  adminMasterInvites: adminKeys.masterInvites(1) as EntryKey,
   adminUsers: adminKeys.users() as EntryKey,
   adminMasters: adminKeys.masters() as EntryKey,
   adminMaster: adminKeys.master('m1') as EntryKey,
@@ -69,6 +86,12 @@ const SAMPLE = {
   adminSupportMessages: adminKeys.supportMessages('t1') as EntryKey,
   adminSupportStats: adminKeys.supportStats('2026-11-01', '2026-12-01') as EntryKey,
   adminAdmins: adminKeys.admins() as EntryKey,
+  adminFinanceReport: adminKeys.financeReport('2026-11') as EntryKey,
+  adminFinanceInvoices: adminKeys.financeInvoices('2026-11', 1) as EntryKey,
+  adminFinanceInvoice: adminKeys.financeInvoice('c1', '2026-11', 1) as EntryKey,
+  adminFinanceAccruals: adminKeys.financeAccruals('2026-11') as EntryKey,
+  adminCompanyInvoices: adminKeys.financeCompanyInvoices('c1') as EntryKey,
+  adminCompanyCandidates: adminKeys.companyCandidates() as EntryKey,
 }
 type Domain = keyof typeof SAMPLE
 
@@ -133,16 +156,20 @@ describe('INVALIDATES', () => {
 
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
-  changeTaxonomy: ['adminTaxonomy'],
+  changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras'],
+  saveDirectionExtras: ['adminCatalogExtras'],
+  correctOutcome: ['adminPractice'],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],
-  inviteMaster: [],
+  inviteMaster: ['adminMasterInvites'],
+  revokeInvite: ['adminMasterInvites'],
   makeMaster: [
     'adminUsers',
     'adminMasters',
     'adminMaster',
     'adminStats',
     'adminSchools',
+    'adminSchoolCard',
     'schools',
     'schoolLists',
     'masterPublic',
@@ -152,9 +179,11 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMaster',
     'adminStats',
     'adminSchools',
+    'adminSchoolCard',
     'schools',
     'schoolLists',
     'adminTaxonomy',
+    'adminCatalogExtras',
     'masterPublic',
   ],
   rejectMaster: ['adminMasters', 'adminMaster', 'adminStats'],
@@ -163,6 +192,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMaster',
     'adminUsers',
     'adminSchools',
+    'adminSchoolCard',
     'schools',
     'schoolLists',
     'masterPublic',
@@ -173,6 +203,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminUsers',
     'adminMethodRequests',
     'adminSchools',
+    'adminSchoolCard',
     'adminPractices',
     'adminPractice',
     'masterPublic',
@@ -184,6 +215,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMasters',
     'adminMaster',
     'adminTaxonomy',
+    'adminCatalogExtras',
     'masterPublic',
   ],
   rejectMethodChange: ['adminMethodRequests', 'adminStats'],
@@ -201,7 +233,37 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTicketTaker: ['adminSupportTickets'],
   replySupport: [],
   retryTranslation: [],
-  sendAnnouncement: [],
+  sendAnnouncement: ['adminSentAnnouncements'],
+  setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice', 'adminCompanyInvoices'],
+  setPrice: [
+    'adminFinancePrices',
+    'adminMasterRate',
+    'adminSchools',
+    'adminSchoolCard',
+    'adminFinanceInvoices',
+    'adminFinanceInvoice',
+    'adminCompanyInvoices',
+    'adminFinanceAccruals',
+    'adminFinanceReport',
+  ],
+  setBillableRule: [
+    'adminFinancePrices',
+    'adminMasterRate',
+    'adminFinanceInvoices',
+    'adminFinanceInvoice',
+    'adminCompanyInvoices',
+    'adminFinanceAccruals',
+    'adminFinanceReport',
+  ],
+  changeCompany: ['adminSchools', 'adminSchoolCard', 'adminFinancePrices', 'adminMasterRate'],
+  changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminCompanyCandidates'],
+  setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
+  createRole: ['adminRoles', 'adminAudit'],
+  renameRole: ['adminRoles', 'adminMyAccess', 'adminAudit'],
+  deleteRole: ['adminRoles', 'adminMyAccess', 'adminAudit'],
+  setMemberRole: ['adminTeam', 'adminMyAccess', 'adminAudit'],
+  changeTeam: ['adminTeam', 'adminTeamCandidates', 'adminAudit'],
+  previewRole: ['adminMyAccess'],
 }
 
 describe('ADMIN_INVALIDATES', () => {
@@ -214,4 +276,50 @@ describe('ADMIN_INVALIDATES', () => {
       }
     })
   }
+})
+
+describe('writePrice', () => {
+  const priced: Priced = {
+    currency: 'PLN',
+    current: {
+      amount_cents: 5,
+      effective_from: '2026-11-20',
+      effective_to: null,
+      changed_by_name: 'A',
+    },
+    history: [],
+  }
+  const held = {
+    companies: [
+      { company_id: 'c1', company_name: 'One', current: null },
+      { company_id: 'c2', company_name: 'Two', current: null },
+    ],
+  } as unknown as FinancePrices
+  const prices = () => queryCache.getQueryData<FinancePrices>(adminKeys.financePrices())
+
+  it("writes a company's price into its entry and its row on the price screen", () => {
+    queryCache.setQueryData(adminKeys.financePrices(), held)
+
+    writePrice(queryCache, { kind: 'company', id: 'c1' }, priced)
+
+    expect(queryCache.getQueryData(adminKeys.financeCompanyPrice('c1'))).toEqual(priced)
+    expect(prices()?.companies.map((c) => c.current)).toEqual([priced.current, null])
+  })
+
+  it('leaves a price screen nobody has read alone', () => {
+    queryCache.setQueryData(adminKeys.financePrices(), undefined)
+
+    writePrice(queryCache, { kind: 'company', id: 'c1' }, priced)
+
+    expect(prices()).toBeUndefined()
+  })
+
+  it("writes a master's rate into its entry only", () => {
+    queryCache.setQueryData(adminKeys.financePrices(), held)
+
+    writePrice(queryCache, { kind: 'master', id: 'm1' }, priced)
+
+    expect(queryCache.getQueryData(adminKeys.financeMasterRate('m1'))).toEqual(priced)
+    expect(prices()).toEqual(held)
+  })
 })

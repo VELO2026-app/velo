@@ -199,7 +199,6 @@ async def _practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         # BE-74: a school practice is the school's by its own column; a
         # practice without one is a practice of the general section --
         # public, the only shape a master builds outside any school.
@@ -548,7 +547,6 @@ async def _create_in_two_schools(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
             "audience_kind": "schools",
             "school_id": [str(first.id), str(second.id)],
         },

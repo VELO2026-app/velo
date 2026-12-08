@@ -42,7 +42,7 @@ function parseLocales(value: string | undefined): Locale[] {
 // Runtime instance config (FE-129). The deploy machine renders /config.json
 // from the container environment at start (nginx/config.json.template); the
 // env names are primer.yaml's -- API_BASE_URL, TELEGRAM_BOT_URL,
-// DEFAULT_LANGUAGE, LANGUAGES. The brand is NOT a start value: it is a skin
+// DEFAULT_LANGUAGE, LANGUAGES, CURRENCY (BE-295). The brand is NOT a start value: it is a skin
 // property (the skin brand record's displayName, materialized at build --
 // owner 09.11; virtual:skin-brand, FE-231).
 // launch.ts applies it before `import('./app')`,
@@ -58,6 +58,9 @@ export interface InstanceConfig {
   defaultLocale?: string
   /** Comma-separated locale codes, as the machine ships them (guide §2.5). */
   locales?: string
+  /** The instance's currency, lowercase ISO 4217 (BE-295): CURRENCY of
+   *  primer.yaml, a param of the passport. */
+  currency?: string
   /** Instance options (FE-151): the value of each option is 'true' or
    *  'false', from the variable OPTION_NAME of primer.yaml. */
   options?: Partial<Record<string, string>>
@@ -209,6 +212,19 @@ export const INSTANCE = {
   },
   get locales(): Locale[] {
     return parseLocales(runtimeConfig.locales || import.meta.env.VITE_LOCALES)
+  },
+  /** The instance's currency (BE-295): one per instance, from the passport,
+   * lowercase ISO 4217 -- every amount of the app is in it. No golden
+   * default (owner: no "euro by default"): with neither /config.json nor
+   * VITE_CURRENCY setting it, the build is misconfigured, and this says so. */
+  get currency(): string {
+    const value = (runtimeConfig.currency || import.meta.env.VITE_CURRENCY || '').trim()
+    if (value === '') {
+      throw new Error(
+        'The instance currency is not configured: CURRENCY (/config.json) or VITE_CURRENCY',
+      )
+    }
+    return value
   },
   // Feature composition is a PROJECT property (the edition), not an instance
   // value: it stays build-time -- PRIMER_EDITION is the machine's channel,

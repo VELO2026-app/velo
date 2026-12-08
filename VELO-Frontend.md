@@ -139,7 +139,7 @@ frontend/
 │   │
 │   ├── utils/
 │   │   ├── format.ts          -- formatMoney, formatDate, formatDateShort
-│   │   ├── currency.ts        -- eurStringToCents, centsToEurString
+│   │   ├── currency.ts        -- amountStringToCents, centsToAmountString, currencySign
 │   │   ├── displayHelpers.ts  -- MOOD_*/RATING_*/PRACTICE_TYPE_* + DIRECTION/DIFFICULTY/DURATION_BUCKET/TIME_OF_DAY (Calendar)
 │   │   ├── adminHelpers.ts    -- Хелперы форматирования для admin-вью
 │   │   ├── commission.ts      -- COMMISSION_RATE константа
@@ -190,8 +190,6 @@ frontend/
 /user/checkin/:practiceId   → CheckinView
 /user/feedback/:practiceId  → FeedbackView
 /user/topup                 → TopupView
-/user/topup/success         → TopupSuccessView
-/user/topup/cancel          → TopupCancelView
 
 -- Master -- (MasterShell, beforeEnter roleGuard('master'))
 /master/dashboard           → MasterDashboardView   [masterNoProfileGuard, v1.11] (+ пост-апрув онбординг-overlay §3.8)
@@ -424,7 +422,7 @@ user/master; admin → все три; обычный юзер → пусто/н�
 
 | Экран                    | View                                                         | Примечания                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 10/11 Dashboard          | `views/user/UserDashboardView.vue`                           | белые карточки `--velo-bg-card-solid`, алерты, карточка ближайшей практики, AI-блок (тоггл Неделя/Месяц + mood). `nearestIsLive` + `openNearest()`: live → practice-live, иначе practice-detail. `[FE-11]` колокольчик уведомлений — 5-й кнопкой в таб-доке user-зоны (`UserShell.tabs`; `TabItem.badge` → точка-присутствие 10px с белым кольцом 1px в `VTabBar`, эксперимент владельца): точка только при `unread > 0` из `stores/notifications.ts` (refresh на mount шелла; инбокс применяет серверный бейдж после load/mark-read/mark-all; цифры-счётчика нет по решению владельца), тап → `user-inbox` (`UserInboxView`); на самом дашборде колокольчика нет. `[FE-12]` диплинки живут в `UserInboxView`: тап = отметить прочитанным + переход (`open_thread` → `user-chat` прямо в диалог, `open_practice`/`confirm_waitlist` → `practice-detail`, `open_feedback`/`open_wallet` → свои экраны, `msg.*` без action → список сообщений); слайдер Все/Сообщения/Мероприятия/Другое — скроллящийся (`VSegmentTrack scrollable`)                                                                                                                                                                                                                                                                                                                                                                              |
+| 10/11 Dashboard          | `views/user/UserDashboardView.vue`                           | белые карточки `--velo-bg-card-solid`, алерты, карточка ближайшей практики, AI-блок (тоггл Неделя/Месяц + mood). `nearestIsLive` + `openNearest()`: live → practice-live, иначе practice-detail. `[FE-11]` колокольчик уведомлений — 5-й кнопкой в таб-доке user-зоны (`UserShell.tabs`; `TabItem.badge` → точка-присутствие 10px с белым кольцом 1px в `VTabBar`, эксперимент владельца): точка только при `unread > 0` из `stores/notifications.ts` (refresh на mount шелла; инбокс применяет серверный бейдж после load/mark-read/mark-all; цифры-счётчика нет по решению владельца), тап → `user-inbox` (`UserInboxView`); на самом дашборде колокольчика нет. `[FE-12]` диплинки живут в `UserInboxView`: тап = отметить прочитанным + переход (`open_thread` → `user-chat` прямо в диалог, `open_practice`/`confirm_waitlist` → `practice-detail`, `open_feedback`/`open_wallet` → свои экраны, `msg.*` без action → список сообщений); слайдер Все/Сообщения/Мероприятия/Другое — все вкладки видны сразу, без прокрутки (`VSegmentTrack fit`)                                                                                                                                                                                                                                                                                                                                                           |
 | 12/13 Check-in + Success | `views/user/CheckinView.vue` (+ `shared/FormShell.vue`)      | mood-лица `IconMood*`, success `IconCheck`. `onBack()` → `router.back()` (фикс петли 12↔15)                                                                                                                                                                                                                                                                                                                                                    |
 | 14 Practice-Live         | `views/user/PracticeLiveView.vue`                            | Zoom внутри VELO (Meeting SDK, Ф4): по ответу `zoom/resolve` -- «Войти» (ученик, `sdk-join` -> SDK), «Начать» (мастер-владелец), «Вы не записаны» + «К практике» (гость), честные состояния; «Check-in», «Покинуть» -- только ученику; подсказка про камеру в Telegram iOS. Выход -- `leaveUrl`: ученик -> отзыв, мастер -> его главная. Достижим из дашбордов ученика и мастера |
 | 15 Practice Detail       | `views/user/PracticeDetailView.vue`                          | каталог + booked + бронь (после Батча 6 — единый экран). Hero/master в `PracticeHeroCard`/`MasterCard`. Поглотил бывший «Бронирование» (экран 18): строка «Статус» (`VBadge` по `myAnyBooking` — любой статус, вкл. cancelled/no_show) и секция ZOOM (только при активной брони). Заголовок «Моя практика» при любой брони; «Забронировать» скрыт для attended/no_show. `myBooking`/`booked` (активные статусы) и check-in/feedback не тронуты |
@@ -633,11 +631,17 @@ TIME_OF_DAY_LABEL: Record<TimeOfDay, string>            -- night→Ночь, mor
 ### 5.2. currency.ts
 
 ```typescript
-eurStringToCents(str: string): number   -- "14.57" → 1457 (без float-ловушки)
-centsToEurString(cents: number): string -- 1457 → "14.57"
+amountStringToCents(str: string): number   -- "14.57" → 1457 (без float-ловушки)
+centsToAmountString(cents: number): string -- 1457 → "14.57"
+currencySign(currency: string): string     -- "eur" -> "€", "uah" -> "₴"
 ```
 
 Прямое `parseFloat(x) * 100` запрещено — IEEE-754 float precision trap.
+
+Валюта одна на инстанс (BE-295): `INSTANCE.currency` (`platform/instance.ts`), из
+`/config.json` (`CURRENCY` паспорта) или `VITE_CURRENCY`; дефолта нет -- без неё
+геттер бросает ошибку конфигурации. Суммы -- минорные единицы этой валюты;
+`formatMoney(cents, INSTANCE.currency, ...)`, знак -- `currencySign(INSTANCE.currency)`.
 
 ### 5.3. format.ts
 
@@ -694,7 +698,7 @@ import { MOOD_EMOJI } from "@/utils/displayHelpers";
 const cents = parseFloat(input) * 100;
 
 // ПРАВИЛЬНО:
-const cents = eurStringToCents(input);
+const cents = amountStringToCents(input);
 ```
 
 ### FP-04: Double-submit guard — ДО валидации

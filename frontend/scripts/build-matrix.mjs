@@ -37,7 +37,10 @@
 //      module it leaves off has NONE (tz-whitelabel §4: "a disabled module
 //      leaves no chunks", F3 variant "a");
 //   d. the dist asset COUNT is equal across all `full` cells (a skin
-//      repaints, it never adds or removes chunks).
+//      repaints, it never adds or removes chunks);
+//   e. no cell carries a console demo (FE-353, FE-358, FE-270, FE-271): its
+//      invented money figures, bookings, admins, journal and console fields
+//      exist only in a build asked for with VITE_FINANCE_DEMO.
 //
 // The pre-run public/skin/ is backed up and put back verbatim, then dist/ is
 // rebuilt from it with the ambient env (what a plain `pnpm build` makes).
@@ -94,6 +97,45 @@ const frontendDir = () => resolve(fileURLToPath(new URL('..', import.meta.url)))
 export const MODULE_CHUNKS = {
   ai: [/AiSummary/, /AiConnections/],
 }
+
+/** A string only the finance demo carries (src/components/console/finance/
+ *  financeReportsDemo.ts, FE-353): invented money must never be in a build
+ *  the matrix makes. A content probe, not a chunk name -- a static import
+ *  would fold the demo into another chunk. */
+export const DEMO_MARKER = 'console.finance.demo.directions.'
+
+/** The same probe for the invented bookings of the practice outcomes demo
+ *  (src/components/console/content/practiceOutcomesDemo.ts, FE-358). */
+export const OUTCOMES_DEMO_MARKER = 'demo-booking-'
+
+/** The same probe for the money blocks of the dashboard, carried by each of
+ *  them (MarginTile, DirectionsCard, TopMastersCard in
+ *  src/components/console/overview, FE-371): any one of them in a normal build
+ *  fails. */
+export const DASHBOARD_DEMO_MARKER = 'demo-dashboard-money'
+
+/** The same probe for the invented prices and companies demo
+ *  (src/components/console/finance/financeCompaniesDemo.ts, FE-356). */
+export const COMPANIES_DEMO_MARKER = 'demo-price:'
+
+/** The same probe for the console demos of the fields without an API
+ *  (DEMO_EXTRA, src/components/console/demo/demoData.ts, FE-271). */
+export const EXTRAS_DEMO_MARKER = 'demo-extra-'
+
+/** The same probe for the invented admin team and journal of the roles demo
+ *  (src/components/console/settings/adminAccessDemo.ts, FE-270). */
+export const ADMIN_DEMO_MARKER = 'demo-admin-'
+
+/** The same probe for the announcement form's demo, carried both by its data
+ *  (src/components/console/mail/announcementDemo.ts) and by the form itself
+ *  (AnnouncementDemoForm.vue): either one in a normal build fails (FE-367). */
+export const ANNOUNCEMENT_DEMO_MARKER = 'demo-announcement:'
+
+/** The same probe for the invented price, format and reviews of a practice and
+ *  the pieces that show them (src/components/console/content/
+ *  practiceExtrasDemo.ts, PracticesCalendar.vue, PracticeReviewsPanel.vue,
+ *  PracticeVenueBadges.vue; FE-370). */
+export const PRACTICE_DEMO_MARKER = 'demo-practice:'
 
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
@@ -365,6 +407,8 @@ export function evaluateMatrix({ cells, facts, expected }) {
       fails.push(`${cell.name}: skin leaked into a core build: ${f.leaked.join(', ')}`)
     }
 
+    if (f.demo) fails.push(`${cell.name}: the finance demo figures are in a normal build`)
+
     // c. DCE per module
     for (const [module, on] of Object.entries(cell.modules)) {
       const survivors = f.chunks?.[module] ?? []
@@ -467,6 +511,7 @@ function build(edition) {
   const env = { ...process.env }
   if (edition) {
     delete env.VITE_FEATURES
+    delete env.VITE_FINANCE_DEMO
     env.PRIMER_EDITION = edition
   }
   // FE-153: every matrix build's log goes through the same gate as the plain
@@ -587,6 +632,16 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     title: html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '?',
     theme: html.match(/theme-color" content="([^"]*)/)?.[1] ?? '?',
     assets: assets.length,
+    demo: [
+      DEMO_MARKER,
+      OUTCOMES_DEMO_MARKER,
+      DASHBOARD_DEMO_MARKER,
+      COMPANIES_DEMO_MARKER,
+      ADMIN_DEMO_MARKER,
+      EXTRAS_DEMO_MARKER,
+      ANNOUNCEMENT_DEMO_MARKER,
+      PRACTICE_DEMO_MARKER,
+    ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [
         module,

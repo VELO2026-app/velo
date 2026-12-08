@@ -2,12 +2,14 @@
   VELO Frontend -- PromoCreateModal (FE-267)
 
   The form for a company promo code: the code, the discount, an optional use
-  limit and last day, and whether it works for a first purchase only. The
-  company pays for the discount, so this is the admin's own promo (a master's
-  promos are made by the master). Sends `POST /admin/promos`; the server
-  uppercases the code and starts the promo now. Validation shows next to the
-  field; a refusal of the server (a code that already exists, a discount it
-  does not allow) is one toast and the form stays as it was.
+  limit, first and last day, and whether it works for a first purchase only.
+  The company pays for the discount, so this is the admin's own promo (a
+  master's promos are made by the master). Sends `POST /admin/promos`; the
+  server uppercases the code. An empty first day is not sent and the server
+  starts the promo now; a chosen one (`valid_from`) is the start of that day
+  in the admin's zone, and the last day may not be before it. Validation shows
+  next to the field; a refusal of the server (a code that already exists, a
+  discount it does not allow) is one toast and the form stays as it was.
 -->
 
 <template>
@@ -43,13 +45,25 @@
           :error="maxUsesError"
         />
       </div>
-      <VInput
-        v-model="until"
-        type="date"
-        :min="today"
-        :label="t('console.finance.promos.createModal.until')"
-        :error="untilError"
-      />
+      <div class="promo-form__pair">
+        <VInput
+          v-model="from"
+          type="date"
+          :min="today"
+          :label="t('console.finance.promos.createModal.from')"
+          :error="fromError"
+        />
+        <VInput
+          v-model="until"
+          type="date"
+          :min="from || today"
+          :label="t('console.finance.promos.createModal.until')"
+          :error="untilError"
+        />
+      </div>
+      <p class="promo-form__hint">
+        {{ t('console.finance.promos.createModal.fromHint') }}
+      </p>
       <VCheckbox
         v-model="firstPurchaseOnly"
         :label="t('console.finance.promos.createModal.firstPurchaseOnly')"
@@ -76,7 +90,7 @@
 import { t } from '@/locales'
 import { ref, watch } from 'vue'
 import { VButton, VCheckbox, VInput, VModal, VSelect } from '@/components/ui'
-import { endOfDayIso, todayIn } from '@/components/console/finance/financeFormat'
+import { endOfDayIso, startOfDayIso, todayIn } from '@/components/console/finance/financeFormat'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import { createCompanyPromo } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
@@ -118,10 +132,12 @@ const CODE_MAX = 50
 const code = ref('')
 const discount = ref(DEFAULT_DISCOUNT)
 const maxUses = ref('')
+const from = ref('')
 const until = ref('')
 const firstPurchaseOnly = ref(false)
 const codeError = ref('')
 const maxUsesError = ref('')
+const fromError = ref('')
 const untilError = ref('')
 const creating = ref(false)
 // The earliest last day is today (the admin's): a date before it is a promo
@@ -136,10 +152,12 @@ watch(
     code.value = ''
     discount.value = DEFAULT_DISCOUNT
     maxUses.value = ''
+    from.value = ''
     until.value = ''
     firstPurchaseOnly.value = false
     codeError.value = ''
     maxUsesError.value = ''
+    fromError.value = ''
     untilError.value = ''
     today.value = todayIn(zone.value)
   },
@@ -153,8 +171,12 @@ watch(code, (v) => {
 watch(maxUses, (v) => {
   if (maxUsesError.value && validMaxUses(v)) maxUsesError.value = ''
 })
-watch(until, (v) => {
-  if (untilError.value && validUntil(v)) untilError.value = ''
+watch(from, (v) => {
+  if (fromError.value && validFrom(v)) fromError.value = ''
+})
+// The last day is judged against the first one: either change can mend it.
+watch([from, until], () => {
+  if (untilError.value && untilProblem() === null) untilError.value = ''
 })
 
 function validCode(value: string): boolean {
@@ -166,9 +188,15 @@ function validMaxUses(value: string): boolean {
   const text = value.trim()
   return text === '' || (/^\d+$/.test(text) && Number(text) >= 1)
 }
-/** An empty date is no end; otherwise today or later (`YYYY-MM-DD` compares as text). */
-function validUntil(value: string): boolean {
+/** An empty first day is "now"; otherwise today or later (`YYYY-MM-DD` compares as text). */
+function validFrom(value: string): boolean {
   return value === '' || value >= today.value
+}
+/** What is wrong with the last day; an empty one is no end. */
+function untilProblem(): 'until' | 'beforeFrom' | null {
+  if (until.value === '') return null
+  if (until.value < today.value) return 'until'
+  return until.value < from.value ? 'beforeFrom' : null
 }
 
 const mutation = useAdminMutation('createPromo', (body: CreateCompanyPromoRequest) =>
@@ -189,6 +217,7 @@ const guard = useDiscardGuard({
     (code.value.trim() !== '' ||
       discount.value !== DEFAULT_DISCOUNT ||
       maxUses.value !== '' ||
+      from.value !== '' ||
       until.value !== '' ||
       firstPurchaseOnly.value),
   onDiscard: onClose,
@@ -223,10 +252,11 @@ async function onSubmit(): Promise<void> {
   maxUsesError.value = validMaxUses(maxUses.value)
     ? ''
     : t('console.finance.promos.createModal.errors.maxUses')
-  untilError.value = validUntil(until.value)
-    ? ''
-    : t('console.finance.promos.createModal.errors.until')
-  if (codeError.value || maxUsesError.value || untilError.value) return
+  fromError.value = validFrom(from.value) ? '' : t('console.finance.promos.createModal.errors.from')
+  const problem = untilProblem()
+  untilError.value =
+    problem === null ? '' : t(`console.finance.promos.createModal.errors.${problem}`)
+  if (codeError.value || maxUsesError.value || fromError.value || untilError.value) return
 
   const body: CreateCompanyPromoRequest = {
     code: code.value.trim(),
@@ -234,6 +264,7 @@ async function onSubmit(): Promise<void> {
     first_purchase_only: firstPurchaseOnly.value,
   }
   if (maxUses.value.trim() !== '') body.max_uses = Number(maxUses.value)
+  if (from.value !== '') body.valid_from = startOfDayIso(from.value, zone.value)
   if (until.value !== '') body.valid_until = endOfDayIso(until.value, zone.value)
 
   creating.value = true
@@ -267,6 +298,12 @@ async function onSubmit(): Promise<void> {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-4);
+}
+
+.promo-form__hint {
+  margin: 0;
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-secondary);
 }
 
 .promo-form__actions {

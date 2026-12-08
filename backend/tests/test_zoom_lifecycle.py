@@ -145,7 +145,6 @@ async def _create_draft_practice(
         "timezone": "UTC",
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     resp = await client.post(
         PRACTICES_URL, json=body, headers=auth_headers(master_data["session_token"]),

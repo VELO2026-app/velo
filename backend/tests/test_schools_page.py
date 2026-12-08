@@ -215,7 +215,6 @@ async def _create_practice(
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         audience_kind=AudienceKind.PUBLIC.value,
         school_id=UUID(school_id) if school_id else None,
     )

@@ -657,7 +657,6 @@
       "max_participants": 15,
       "is_free": false,
       "price_cents": 1500,
-      "currency": "eur",
       "description": "Платная практика: 75 минут работы с осанкой. Проверка оплаты и брони.",
       "_why": "Платная (15 евро) — флоу оплаты; is_free=false обязан идти с price_cents>0."
     ,
@@ -758,7 +757,6 @@
       "max_participants": 1,
       "is_free": false,
       "price_cents": 3500,
-      "currency": "eur",
       "description": "Час персональной работы с дыханием. 35 евро, одно место.",
       "_why": "practice_type=one_on_one (единственный): лимит 1 участник + самая дорогая практика профиля."
     ,
@@ -910,7 +908,6 @@
       "max_participants": 8,
       "is_free": false,
       "price_cents": 2500,
-      "currency": "eur",
       "description": "Практика в парах на границах комфорта. Маленькая группа, 25 евро.",
       "_why": "Платная (25 евро) + самый маленький лимит (8) + самое позднее будущее (+12)."
     ,

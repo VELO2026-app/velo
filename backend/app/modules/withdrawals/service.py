@@ -54,7 +54,7 @@ async def create_withdrawal(
     Args:
         user: The master user.
         profile: MasterProfile (from get_current_master, not locked).
-        amount_cents: Total withdrawal amount in EUR cents (fee deducted from this).
+        amount_cents: Total withdrawal amount in minor units (fee deducted from this).
         session: Active async session (caller manages transaction).
 
     Returns:
@@ -103,7 +103,7 @@ async def create_withdrawal(
         user_id=user.id,
         amount_cents=amount_cents,
         fee_cents=fee_cents,
-        currency=settings.default_currency,
+        currency=settings.currency,
         payout_details=dict(payout),
     )
     session.add(withdrawal)
@@ -137,7 +137,7 @@ async def create_withdrawal(
         data={
             "amount_cents": amount_cents,
             "fee_cents": fee_cents,
-            "currency": settings.default_currency,
+            "currency": settings.currency,
         },
         session=session,
     )

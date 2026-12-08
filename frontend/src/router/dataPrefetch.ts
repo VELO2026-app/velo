@@ -27,6 +27,7 @@ import type { Router } from 'vue-router'
 import type { QueryCache } from '@pinia/colada'
 import { USER_TABS, type TabItem } from '@/router/tabs'
 import { isConstrainedNetwork, whenIdle } from '@/platform/dom'
+import { dropWarmupChunkError } from '@/platform/chunk-reload'
 
 /** After the first screen of a zone, before the data prefetch may start
  * (about one frame of the first paint plus its mount work). */
@@ -118,8 +119,9 @@ export async function warmTabsData(tabs: readonly TabItem[], skip: string): Prom
     if (!warm) continue
     try {
       await warm()
-    } catch {
+    } catch (error) {
       // Silent: the screen loads on its own when opened.
+      dropWarmupChunkError(error)
     }
   }
 }
@@ -154,7 +156,7 @@ export function warmTabData(path: string): void {
       }
       return warm()
     })
-    .catch(() => undefined)
+    .catch(dropWarmupChunkError)
 }
 
 /** Warm the current zone's tab data once, idle after the first screen of the

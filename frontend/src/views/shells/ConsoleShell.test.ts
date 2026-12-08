@@ -18,14 +18,28 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { adminKeys } from '@/composables/queries/adminKeys'
+import { loadMyAdminAccess } from '@/composables/queries/admin'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleShell from '@/views/shells/ConsoleShell.vue'
+import * as accessApi from '@/api/adminAccess'
 import * as adminApi from '@/api/admin'
 import type { AdminStatsResponse } from '@/api/types'
 import { useUiStore } from '@/stores/ui'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
+
+// The instance options: the payout queue is the payments option's.
+const options = vi.hoisted(() => ({ payments: true }))
+vi.mock('@/platform/instance', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/platform/instance')>()
+  return {
+    ...actual,
+    isOptionEnabled: (name: Parameters<typeof actual.isOptionEnabled>[0]) =>
+      name === 'payments' ? options.payments : actual.isOptionEnabled(name),
+  }
+})
 
 const env = vi.hoisted(() => ({ name: 'standalone' as 'standalone' | 'telegram', large: true }))
 vi.mock('@/platform', () => ({
@@ -81,7 +95,10 @@ async function flush(): Promise<void> {
   await nextTick()
 }
 
-async function mount(routeName: string): Promise<HTMLElement> {
+async function mount(
+  routeName: string,
+  beforeMount?: () => Promise<unknown>,
+): Promise<HTMLElement> {
   router = buildRouter()
   await router.push({ name: routeName })
   root = document.createElement('div')
@@ -90,6 +107,7 @@ async function mount(routeName: string): Promise<HTMLElement> {
   app.use(pinia)
   app.use(PiniaColada, coladaOptions)
   app.use(router)
+  if (beforeMount) await app.runWithContext(beforeMount)
   app.mount(root)
   await flush()
   return root
@@ -110,6 +128,10 @@ function countOn(key: string): string | null {
 beforeEach(() => {
   env.name = 'standalone'
   env.large = true
+  options.payments = true
+  vi.mocked(adminApi.getAdminWithdrawals)
+    .mockReset()
+    .mockResolvedValue({ items: [], total: 4, limit: 1, offset: 0 })
   pinia = createPinia()
   setActivePinia(pinia)
   vi.mocked(adminApi.getAdminStats).mockReset().mockResolvedValue(stats())
@@ -125,6 +147,8 @@ afterEach(() => {
   app = null
   root = null
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('ConsoleShell: where the console opens', () => {
@@ -189,6 +213,65 @@ describe('ConsoleShell: menu counters', () => {
     await askAgain()
 
     expect(toastError).toHaveBeenCalledTimes(2)
+  })
+})
+
+// FE-371: the count of payouts waiting is on invented data's side of the build.
+describe('ConsoleShell: the payouts counter', () => {
+  it('puts the payouts waiting on Finance in a demo build', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels()
+    await mount('console-dashboard')
+
+    await vi.waitFor(() => expect(countOn('finance')).toBe('4'))
+    expect(adminApi.getAdminWithdrawals).toHaveBeenCalledWith('pending', 1, 0)
+  })
+
+  it('has no such counter and asks for none in a normal build', async () => {
+    await mount('console-dashboard')
+
+    expect(countOn('finance')).toBeNull()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+  })
+
+  it('asks for none on an instance without payments', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    options.payments = false
+    mockRoleLevels()
+    await mount('console-dashboard')
+    await roleLevelsReceived()
+    await flush()
+
+    expect(countOn('finance')).toBeNull()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+  })
+
+  it('asks for none for a role without Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: 'none' })
+    // The router reads the role before a console screen mounts.
+    await mount('console-dashboard', () => loadMyAdminAccess())
+
+    expect(byTestId('console-nav-finance')).toBeNull()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+  })
+
+  // The menu shows every module until the levels say otherwise; the number of
+  // payouts waits for them, as money does (maySeeMoney).
+  it.each([
+    ['are not received yet', () => new Promise<never>(() => {})],
+    ['could not be read', () => Promise.reject(new Error('down'))],
+  ])('shows and asks for none while the levels %s', async (_when, answer) => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(answer)
+    await mount('console-dashboard')
+    // The dashboard's queue shares the entry and may have filled it.
+    useQueryCache().setQueryData(adminKeys.withdrawalsPending(), 4)
+    await flush()
+
+    expect(byTestId('console-nav-finance')).not.toBeNull()
+    expect(countOn('finance')).toBeNull()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
   })
 })
 

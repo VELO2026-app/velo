@@ -154,7 +154,6 @@ async def _published_practice(
         "timezone": "Europe/Moscow",
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     headers = auth_headers(auth["session_token"])
     resp = await client.post(PRACTICES_URL, json=body, headers=headers)

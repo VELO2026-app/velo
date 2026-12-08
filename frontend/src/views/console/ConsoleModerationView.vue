@@ -20,6 +20,9 @@
     :fill="tab !== 'methods'"
     testid="console-moderation"
   >
+    <template v-if="!canManage" #title-extra>
+      <ConsoleBadge data-testid="view-only">{{ t('console.viewOnly') }}</ConsoleBadge>
+    </template>
     <template #tabs>
       <VSegment v-model="tabModel" compact :options="tabOptions" />
     </template>
@@ -34,13 +37,18 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { VSegment } from '@/components/ui'
+import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import MethodRequestsPanel from '@/components/console/requests/MethodRequestsPanel.vue'
 import ReportsPanel from '@/components/console/requests/ReportsPanel.vue'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlTab } from '@/composables/console/useUrlTab'
 import { useAdminStats } from '@/composables/queries/admin'
 
 const { pendingModeration, pendingMethodChanges } = useAdminStats()
+// A role that only views Moderation (demo builds) decides nothing.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('moderation'))
 const { tab, tabModel } = useUrlTab(['complaints', 'methods', 'decided'])
 
 const tabOptions = computed(() => [

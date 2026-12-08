@@ -21,7 +21,7 @@
 Создать работающую платформу для мастеров практик (медитации, йоги, breathwork), которая:
 
 - Автоматизирует записи и напоминания
-- Принимает оплату через Stripe
+- Принимает пополнение через velpay (по контракту; до него отказ `no_payment_service`)
 - Работает как Telegram WebApp
 - Снимает рутину с мастеров
 
@@ -1624,7 +1624,6 @@ class AuditLog(Base):
 
 | Событие | Когда логировать |
 |---------|------------------|
-| `balance_topup` | Пополнение баланса |
 | `purchase_created` | Покупка практики |
 | `purchase_refunded` | Возврат |
 | `withdrawal_requested` | Запрос на вывод |
@@ -1714,135 +1713,10 @@ MasterProfile.available_cents = SUM(CASE WHEN NOT is_frozen THEN amount_cents EL
 
 ---
 
-### 6.3: Stripe integration (пополнение) ✅
+### 6.3: Пополнение
 
-**Цель:** Пополнение баланса через Stripe.
-
-**Задачи:**
-- [x] app/modules/payments/models.py -- +Payment, PaymentDirection, PaymentStatus
-- [x] app/modules/payments/schemas.py -- TopupRequest, TopupResponse, PaymentResponse
-- [x] app/modules/payments/stripe.py -- Stripe SDK wrapper (create_topup_session, verify_webhook_signature, handle_checkout_completed, handle_checkout_expired_or_failed)
-- [x] app/modules/payments/router.py -- POST /api/v1/payments/topup
-- [x] app/modules/payments/webhook_router.py -- POST /webhooks/stripe
-- [x] core/config.py -- +6 Stripe settings, +2 topup limits
-- [x] Миграция `d3e4f5a6b7c8` -- payments table
-- [x] tests/test_payments_topup.py -- 11 тестов (telegram_id range: 73xxx)
-- [x] tests/test_payments_stripe_integration.py -- 1 тест (real Stripe, skipped by default)
-- [x] **F5 Stub mode:** `_create_stub_topup()` в stripe.py — instant topup без Stripe для e2e тестирования
-
-**Endpoints:**
-```
-POST /api/v1/payments/topup       -- создать Stripe Checkout Session (auth)
-POST /webhooks/stripe             -- Stripe webhook (no auth, signature verify)
-```
-
-**Flow:**
-```
-1. User: POST /payments/topup {amount_cents: 1000}
-2. Server: Create Payment(status=pending) + Stripe Checkout Session
-3. Server: Return {payment_id, checkout_url, amount_cents, currency}
-4. User: Redirect to Stripe, оплачивает
-5. Stripe: Webhook → /webhooks/stripe (checkout.session.completed)
-6. Server: 
-   - Payment: pending → confirmed
-   - user_ledger: +amount_cents, reason="payment:{payment.id}"
-   - Balance: recalculated via record_user_ledger
-   - Audit: payment_topup_confirmed
-```
-
-**Stub mode flow (is_stripe_stub=True, добавлено в F5):**
-```
-1. User: POST /payments/topup {amount_cents: 1000}
-2. Server: _create_stub_topup():
-   - Create Payment(status=confirmed, stripe_session_id="STUB")
-   - record_user_ledger: +amount_cents (instant balance credit)
-   - Audit: payment_topup_stub_confirmed
-   - Return {payment_id, checkout_url=stripe_success_url, amount_cents, currency}
-3. Frontend: redirect to /user/topup/success (no Stripe involved)
-4. TopupSuccessView: balanceStore.refresh() → shows updated balance
-```
-Stub mode позволяет тестировать полный end-to-end flow (UI → API → ledger → balance) без Stripe ключей. Для перехода на реальный Stripe: заменить `STRIPE_SECRET_KEY=TEST` на настоящий ключ в `.env`.
-
-**Модель Payment:**
-```python
-class PaymentDirection(StrEnum):
-    IN = "in"    # Stripe topup
-    OUT = "out"  # withdrawal to bank
-
-class PaymentStatus(StrEnum):
-    PENDING = "pending"
-    CONFIRMED = "confirmed"
-    FAILED = "failed"
-    REFUNDED = "refunded"
-
-class Payment(UUIDMixin, Base):
-    __tablename__ = "payments"
-
-    user_id: Mapped[UUID]              # FK users.id, CASCADE
-    direction: Mapped[str]             # String(5), "in"/"out"
-    amount_cents: Mapped[int]          # Integer
-    currency: Mapped[str]              # String(3), default "eur"
-    status: Mapped[str]                # String(20), default "pending"
-    stripe_session_id: Mapped[str | None]          # String(200), UNIQUE
-    stripe_payment_intent_id: Mapped[str | None]   # String(200)
-    stripe_metadata: Mapped[dict | None]           # JSONB
-    created_at: Mapped[datetime]
-    confirmed_at: Mapped[datetime | None]
-```
-
-**Config (новые поля):**
-```python
-stripe_secret_key: str = ""           # sk_test_... или "TEST" (stub)
-stripe_webhook_secret: str = ""       # whsec_...
-stripe_success_url: str = ""          # Redirect after success
-stripe_cancel_url: str = ""           # Redirect after cancel
-min_topup_cents: int = 100            # EUR 1.00
-max_topup_cents: int = 50000          # EUR 500.00
-default_currency: str = "eur"
-
-@property
-def is_stripe_stub(self) -> bool:     # True when key == "TEST"
-```
-
-**Результат:**
-```
-backend/app/modules/payments/
-├── models.py              ← +Payment, PaymentDirection, PaymentStatus
-├── schemas.py             ← +TopupRequest, TopupResponse, PaymentResponse
-├── stripe.py              ← NEW: Stripe SDK wrapper
-├── router.py              ← NEW: POST /payments/topup
-├── webhook_router.py      ← NEW: POST /webhooks/stripe
-└── service.py             ← (Phase 6.2, без изменений)
-
-backend/app/core/config.py ← +stripe_*, min/max_topup, is_stripe_stub
-
-backend/migrations/versions/
-└── ..._d3e4f5a6b7c8_create_payments_table.py
-
-backend/tests/
-├── test_payments_topup.py             ← 11 тестов (mocked Stripe)
-└── test_payments_stripe_integration.py ← 1 тест (real Stripe, skip by default)
-```
-
-**Решения, принятые при реализации:**
-
-- **Lazy `_configure_stripe()`** -- Stripe API key устанавливается при каждом вызове, не при импорте. Позволяет тестам мокать `settings.stripe_secret_key` без побочных эффектов
-- **Stub mode** -- `settings.is_stripe_stub` (property: `stripe_secret_key.upper() == "TEST"`). Приложение стартует без Stripe, topup endpoint возвращает `BadRequestError("Payment system is not configured yet")`
-- **Config validators** -- `stripe_secret_key`, `stripe_webhook_secret`, `stripe_success_url`, `stripe_cancel_url` — обязательны в production, auto-generated dev defaults в development
-- **Webhook router — отдельный файл** -- `webhook_router.py` (не `router.py`), потому что: (a) нет Bearer auth (Stripe аутентифицируется через signature), (b) нужен raw body (bytes) для верификации подписи, (c) manual session management (`get_session_factory()` вместо `Depends(get_db_session)`)
-- **Raw body** -- `Request.body()` перед парсингом. Stripe Webhook construct_event требует именно bytes, не parsed JSON
-- **Idempotency** -- `handle_checkout_completed` проверяет `Payment.status == CONFIRMED` перед обновлением. Дублирующие webhooks — no-op. `stripe_session_id` UNIQUE — защита от дублей на уровне БД
-- **FOR UPDATE** -- `handle_checkout_completed` и `handle_checkout_expired_or_failed` блокируют Payment row через `.with_for_update()` (P-07)
-- **Return 200 always** -- после валидной подписи webhook всегда возвращает 200, даже при ошибке бизнес-логики. Stripe ретрит на не-2xx, а мы не хотим retry для наших ошибок. Payment остаётся pending для ручного разбора
-- **Unhandled events** -- логируем и возвращаем `{"status": "ignored"}`. Будущие event types добавляются в `_HANDLED_EVENTS`
-- **TopupRequest validation** -- `amount_cents: int = Field(ge=min_topup_cents, le=max_topup_cents)`. Pydantic даёт 422 при нарушении
-- **Audit** -- два события: `payment_topup_created` (actor=user) при создании session, `payment_topup_confirmed` (actor=system) при webhook. Связаны через `target_id=payment.id`
-- **Stripe metadata** -- `metadata={"payment_id": str, "user_id": str}` в Checkout Session. Для reconciliation в Stripe Dashboard
-- **stripe_metadata JSONB** -- на Payment: хранит event data от webhook (customer_email, amount_total, currency). Для дебаггинга расхождений
-
-**Аудит:** Раунд 24 — 0 замечаний. P-01 (no commit), P-07 (FOR UPDATE), P-08 (auth) пройдены.
-
-**Критерий готовности:** Юзер может пополнить баланс через Stripe. 183 теста (3 skipped: Stripe integration). ✅
+Пополнение -- velpay по контракту; до него отказ `no_payment_service`. Stripe, заглушка
+пополнения и таблица `payments` удалены целиком (BE-296).
 
 ---
 
@@ -1929,9 +1803,7 @@ backend/app/modules/payments/
 ├── purchase_router.py  ← NEW: POST /practices/{id}/purchase
 ├── models.py           ← +Purchase, PurchaseStatus (updated)
 ├── schemas.py          ← +PurchaseResponse (updated)
-├── stripe.py           ← (Phase 6.3, без изменений)
 ├── router.py           ← (Phase 6.3, без изменений)
-├── webhook_router.py   ← (Phase 6.3, без изменений)
 └── service.py          ← (Phase 6.2, без изменений)
 
 backend/app/modules/bookings/
@@ -2061,7 +1933,7 @@ POST  /api/v1/admin/withdrawals/{id}/confirm  -- подтверждение вы
 - Минимальная сумма: `settings.min_withdrawal_cents` (5000 = €50)
 - Комиссия: `settings.withdrawal_fee_cents` (200 = €2) вычитается из суммы
 - Создаётся запись в master_ledger: -amount_cents (withdrawal debit)
-- После confirm: Payment(direction=OUT, confirmed) + company_ledger(withdrawal_fee)
+- После confirm: company_ledger(withdrawal_fee); выплату записывает сама строка вывода (approved)
 - Статусы: pending → approved → completed / rejected
 
 **Payout methods:**
@@ -2354,7 +2226,7 @@ backend/tests/
 
 **Решения, принятые при реализации:**
 - Background asyncio.Task в FastAPI lifespan (не отдельный сервис)
-- get_session_factory() для сессий вне request context (как webhook_router)
+- get_session_factory() для сессий вне request context
 - Exponential backoff: 5s → 10s → 20s → ... → 60s (configurable)
 - StubFormatter для всех каналов до Phase 7.3
 - ChannelFormatter Protocol — типобезопасный интерфейс без наследования
@@ -2857,7 +2729,6 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
 
 | ID | Среда | Файл | Проблема | Решение | Статус |
 |----|-------|------|----------|---------|--------|
-| AUDIT-0520-01 🔴 | 🚀 | `payments/stripe.py` | `if stripe_amount is not None and ...` -> при `amount_total=None` проверка суммы пропускается, баланс кредитуется без верификации | `if stripe_amount is None or stripe_amount != payment.amount_cents:` -> mark FAILED | ⬜ |
 | AUDIT-0520-02 🔴 | 🚀 | `practices/schemas.py` | `zoom_link` принимает любую строку (только max_length), вкл. `javascript:` -> XSS | `@field_validator("zoom_link")`: требовать `https://` (Create + Update) | ⬜ |
 | AUDIT-0520-03 🟡 | 🚀 | `core/middleware.py` | `_extract_client_ip` доверяет первому `X-Forwarded-For` без trusted-proxy check -> подделка IP в audit log | **Закрыто BE-40:** адрес -- `X-Real-IP` (nginx перезаписывает его `$remote_addr`) и только от доверенного соседа; XFF не читается; uvicorn `--no-proxy-headers`. Прокси перед nginx -- модулем `real_ip` в nginx, см. `_extract_client_ip` | ✅ BE-40 |
 | AUDIT-0520-04 | 🧪 | `core/database.py` | `get_db_reader` без `SET TRANSACTION READ ONLY` (TD-008 жил только в докстринге) | `SET TRANSACTION READ ONLY` в начале reader-сессии | ⬜ |
@@ -2865,8 +2736,7 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
 | AUDIT-0520-06 | 🧪 | `admin/withdrawals/service.py` | Устаревший count-паттерн (не subquery как B-05/B-09) | Унифицировать на subquery | ⬜ |
 | AUDIT-0520-07 | 🧪 | `payments/purchase_router.py` | `Practice` загружается дважды при покупке с промо (FOR UPDATE защищает гонку -> перф-нюанс) | Переиспользовать объект | ⬜ |
 | AUDIT-0520-08 | 🧪 | `payments/refund.py` | bulk `update(Waitlist).values(status=...)` не трогает `updated_at` | Добавить `updated_at=func.now()` в bulk values | ⬜ |
-| AUDIT-0520-09 | 🧪 | `tests/` | Нет теста на Stripe `amount_total=None` (кейс -01) | Тест: webhook без amount_total -> FAILED, без кредита | ⬜ |
-| AUDIT-0520-S | 🧪 | разное | SUGGESTION: rate limiting на топап/покупку (см. TD-025); унификация count (B-05/B-09); вынос recalculate_participants (TD-034); Stripe SDK v9; компонентные тесты фронта (см. Фронтовый Кодекс AUDIT-0520-FE) | По мере касания кода | ⬜ |
+| AUDIT-0520-S | 🧪 | разное | SUGGESTION: rate limiting на топап/покупку (см. TD-025); унификация count (B-05/B-09); вынос recalculate_participants (TD-034); компонентные тесты фронта (см. Фронтовый Кодекс AUDIT-0520-FE) | По мере касания кода | ⬜ |
 
 > **Не техдолг:** циклические импорты через lazy import, отмеченные аудитом, — осознанное
 > решение проекта (Phase 5.3 waitlist, Phase 6.4 purchase: "lazy import для circular prevention").
@@ -2881,7 +2751,6 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
 |----|-------|------|----------|---------|--------|
 | CAL-C1 🔴 | — | `practices/router.py` | Роутер импортировал приватную `_user_flags_for_practices` сервиса — нарушение layer boundary | Публичная `get_practice_detail()` инкапсулирует флаги+сборку ответа; роутер тонкий | ✅ |
 | CAL-W2 🟡 | — | `frontend/stores/calendar.ts` | Граница недели в локальном TZ, сервер фильтрует UTC -> у экстремальных TZ практики у полуночи могли выпасть | Буфер ±1 день на запрос; клиент группирует по `calendarDateInTz` | ✅ |
-| CAL-W1 🔴 | 🚀 | `core/config.py` | Возможно затёрт startup-`model_validator` Stripe-ключей при правках config итерации | Сверить с дореитерационным, восстановить валидатор (= Бэковый Кодекс CAL-W1) | ⬜ |
 | CAL-W3 | — | `frontend/EditPracticeView.vue` | Edit-форма молча проставляет `meditation/beginner` старым практикам без таксономии | **Won't fix:** БД сносится после каждого обновления кода, таких практик не существует; ветка недостижима. Пересмотреть при импорте практик извне / миграции без сноса | ❎ |
 | CAL-TD-STYLE | 🧪 | `frontend/CalendarFilterModal.vue` | «Вид практики» (style) — свободный VInput вместо дропдауна (нет справочника стилей) | Дропдаун, когда появится каталог стилей | ⬜ |
 | CAL-S1..S5 | 🧪 | разное | 5 SUGGESTION (см. отчёт) | По мере касания кода | ⬜ |
@@ -2977,7 +2846,6 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
 | ID | Причина закрытия |
 |----|-----------------|
 | CRITICAL-06 | `scalar_one()` в `_get_active_booking_count` — всегда возвращает число (COUNT + COALESCE), NoResultFound невозможен |
-| SEC-04 | `json.loads(body.initData)` в webhook_router — тело приходит из Stripe SDK, не от юзера; + уже внутри try/except |
 | ERR-06 | `resolve_notification` scalar_one_or_none — уже реализовано корректно, False Positive |
 | RACE-04 | `deactivate_promo` без FOR UPDATE — `session.get(..., with_for_update=True)` уже используется |
 
@@ -3054,7 +2922,6 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
 | W-06 | Слабость | LOW | Нет logout-all | ✅ POST /auth/logout-all + session index |
 | W-01 | Слабость | MEDIUM | Нет cron для waitlist expiration | ⬜ Осознанный tech debt |
 | S-01 | Безопасность | MEDIUM | Нет rate limiting | ⬜ nginx limit_req при деплое |
-| S-03 | Безопасность | LOW | Webhook без IP whitelist | ⬜ nginx при деплое |
 | W-03 | Слабость | LOW | purchase_id без FK constraint (circular FK) | ⬜ Осознанное решение |
 
 **Миграции добавленные:**

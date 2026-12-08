@@ -169,7 +169,6 @@ async def _school_with_practice(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
             "audience_kind": "schools",
             "school_id": str(school.id),
         },
@@ -388,7 +387,6 @@ async def _school_with_practice_for_on(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
             "audience_kind": "schools",
             "school_id": str(school.id),
         },
@@ -457,7 +455,6 @@ async def test_a_practice_without_schools_is_unaffected_by_the_flag(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
         },
         headers=auth_headers(master["session_token"]),
     )
@@ -491,7 +488,6 @@ def _school_body(school: School, title: str) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
         "audience_kind": "schools",
         "school_id": str(school.id),
     }

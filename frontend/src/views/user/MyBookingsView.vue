@@ -3,11 +3,14 @@
 
   Two sections instead of status tabs (Figma 17):
     - Upcoming (i18n:user.screens.myBookings.tabs.upcoming): active bookings
-      (confirmed/pending). Tomorrow's ones are sorted to the top and get the
-      tomorrow badge (i18n:user.screens.myBookings.status.tomorrow); the rest
-      have no badge.
-    - Past (i18n:user.screens.myBookings.tabs.past): attended / no_show /
-      cancelled, with a status badge.
+      (confirmed/pending) whose practice is not over, live first, then
+      soonest. Badges (FE-332, DSGN-44): live
+      (i18n:user.screens.myBookings.status.live) while it runs, tomorrow
+      (i18n:user.screens.myBookings.status.tomorrow) on the next calendar day
+      of the viewer's timezone; any other one shows its date and time only.
+    - Past (i18n:user.screens.myBookings.tabs.past): one status badge each --
+      cancelled, missed (i18n:user.screens.myBookings.status.noShow, only for
+      no_show), otherwise completed (i18n:user.screens.myBookings.done).
 
   Bookings are fetched page by page (no status filter) and grouped on the
   client; the show-more control (i18n:common.showMore) appends the next page
@@ -111,6 +114,7 @@ import { useToast } from '@/composables/useToast'
 import BookingCard from '@/components/shared/BookingCard.vue'
 import type { BookingBadge } from '@/components/shared/bookingBadge'
 import { isLiveNow, hasEnded as endedByClock } from '@/utils/bookingStatus'
+import { relativeDayCode } from '@/utils/format'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { useRememberedCount } from '@/composables/useRememberedCount'
 import type { BookingWithPracticeResponse } from '@/api/types'
@@ -177,32 +181,12 @@ function isLive(b: BookingWithPracticeResponse): boolean {
 }
 
 /**
- * Calendar-date comparison helpers. SW3 (PROMPT №577): dates are compared in
- * the VIEWER's profile timezone (matching BookingCard's own rendered date
- * text), not the practice's own timezone and not the browser's -- otherwise
- * t('user.screens.myBookings.status.tomorrow') could disagree with the shown date. Same en-CA + timeZone pattern
- * as formatDateShort in utils/format.ts.
+ * The booking's day against today, in the VIEWER's profile timezone (SW3,
+ * PROMPT №577): the same one BookingCard prints the date in -- not the
+ * practice's own and not the browser's, so the badge cannot disagree with it.
  */
-function calendarDate(d: Date, timezone: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone: timezone,
-  }).format(d)
-}
-
-function isToday(iso: string, timezone: string): boolean {
-  return calendarDate(new Date(iso), timezone) === calendarDate(new Date(), timezone)
-}
-
-function isTomorrow(iso: string, timezone: string): boolean {
-  // SW9: +24h on the epoch, NOT Date.setDate() -- setDate mutates in the
-  // DEVICE's own local timezone (unrelated to the `timezone` param), which
-  // can skew by other than 24h on a DST transition day. Same fix as
-  // utils/format.ts's formatDateShort/dayLabelOf.
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
-  return calendarDate(new Date(iso), timezone) === calendarDate(tomorrow, timezone)
+function dayCode(b: BookingWithPracticeResponse): 'today' | 'tomorrow' | null {
+  return relativeDayCode(b.practice.scheduled_at, viewerTz.value ?? 'UTC')
 }
 
 /**
@@ -210,11 +194,10 @@ function isTomorrow(iso: string, timezone: string): boolean {
  * tomorrow (2), then everything else (3). Ties broken by time ascending.
  */
 function upcomingRank(b: BookingWithPracticeResponse): number {
-  const iso = b.practice.scheduled_at
-  const tz = viewerTz.value ?? 'UTC'
   if (isLive(b)) return 0
-  if (isToday(iso, tz)) return 1
-  if (isTomorrow(iso, tz)) return 2
+  const code = dayCode(b)
+  if (code === 'today') return 1
+  if (code === 'tomorrow') return 2
   return 3
 }
 
@@ -241,37 +224,22 @@ const past = computed(() => {
 })
 
 // -- Badge logic (lives here -- it depends on the section / status) --
+// The matrix of DSGN-44 (FE-332): at most one badge per card.
 function badgeFor(b: BookingWithPracticeResponse): BookingBadge | null {
-  // Past statuses -> status badge.
-  if (b.status === 'attended') return { label: t('user.screens.myBookings.done'), variant: 'done' }
   if (b.status === 'cancelled')
     return { label: t('user.screens.myBookings.cancelled'), variant: 'cancelled' }
-  // B30 (PROMPT №746, owner wording): was t('user.screens.myBookings.status.notHeld') -- false, the
-  // practice DID happen, the person missed it. t('user.screens.myBookings.status.noShow') is the owner's
-  // literal word, used identically on PracticeDetailView's status row.
+  // A miss outranks "completed": one badge, even though the practice is over.
+  // B30 (PROMPT №746, owner wording): the same words as PracticeDetailView's
+  // status row.
   if (b.status === 'no_show')
     return { label: t('user.screens.myBookings.status.noShow'), variant: 'no_show' }
-  // AT-2: confirmed AND already ended -> a Zoom-tracked practice awaiting its
-  // attendance report (bookings/service.py deliberately leaves it CONFIRMED
-  // until the report ripens or the deadline fallback fires). Distinguish
-  // this from silence so it never reads as indistinguishable from a no-show
-  // at a glance -- an honest "still being decided" badge instead.
-  if (b.status === 'confirmed' && hasEnded(b)) {
-    return { label: t('user.screens.myBookings.status.counting'), variant: 'calculating' }
-  }
-  // Pending but the practice is already over (awaiting backend finalize):
-  // it sits in t('user.screens.myBookings.tabs.past') with NO upcoming badge — no misleading
-  // t('user.screens.myBookings.status.today') / t('user.screens.myBookings.status.live') on a practice that has ended.
-  if (hasEnded(b)) return null
-  // Upcoming -> live takes priority, then today / tomorrow; later dates none.
+  // Over and not marked as a miss -> completed, also while the booking is still
+  // confirmed and the attendance report has not ripened (bookings/service.py).
+  if (b.status === 'attended' || hasEnded(b))
+    return { label: t('user.screens.myBookings.done'), variant: 'done' }
   if (isLive(b)) return { label: t('user.screens.myBookings.status.live'), variant: 'live' }
-  const tz = viewerTz.value ?? 'UTC'
-  if (isToday(b.practice.scheduled_at, tz)) {
-    return { label: t('user.screens.myBookings.status.today'), variant: 'today' }
-  }
-  if (isTomorrow(b.practice.scheduled_at, tz)) {
+  if (dayCode(b) === 'tomorrow')
     return { label: t('user.screens.myBookings.status.tomorrow'), variant: 'tomorrow' }
-  }
   return null
 }
 
@@ -283,10 +251,10 @@ function openDetail(b: BookingWithPracticeResponse): void {
 }
 
 onMounted(() => {
-  // B30: always refetch on open, not only when stale -- badgeFor() below reads
-  // a t('user.screens.myBookings.status.counting') (attendance-pending) state
-  // off a cached list that may have been fetched before the practice ended;
-  // the refetch keeps the list on screen and advances the badge to its verdict.
+  // B30: always refetch on open, not only when stale -- an ended practice reads
+  // completed while its booking is still confirmed, and a cached list may hold
+  // that after the attendance report marked a miss; the refetch keeps the list
+  // on screen and advances the badge to the verdict.
   // A request already running (the first load, a stale entry) is that refetch.
   if (!list.fetching.value) void list.refetch()
 })

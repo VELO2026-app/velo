@@ -20,6 +20,25 @@
 //     page, the method-change queue.
 //   - the metric drill-ins and the revenue: the dashboard's window queries,
 //     read through adminFigures;
+//   - the finance reports (api/financeReports.ts: demo builds only until the
+//     report API exists): the month report, the company invoices and their
+//     "issued" mark, the masters' accruals;
+//   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
+//     demo builds only likewise);
+//   - the price, format, calendar week and reviews of the practices
+//     (api/adminPracticeExtras.ts: demo builds only likewise);
+//   - roles, the admin team and the action journal (api/adminAccess.ts: demo
+//     builds only likewise);
+//   - the prices and rates (api/financePrices.ts) and the schools and
+//     companies with their people (api/adminCompanies.ts), demo builds only
+//     likewise;
+//   - the list search, the moderation names and the support extras
+//     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
+//     builds only likewise);
+//   - what the console shows about a master beyond the API
+//     (api/adminMasterExtras.ts: demo builds only likewise);
+//   - what the announcement form of a demo build asks for: the companies it
+//     can go to and the count of recipients (api/adminAnnouncements.ts);
 //   - reports and payouts: the complaints tab, one report, the payout
 //     requests.
 //   - support: the ticket lists, one ticket, the thread feeds, the admins
@@ -83,6 +102,70 @@ import {
 } from '@/api/admin'
 import { getAdminSchools } from '@/api/schools'
 import {
+  getFinanceAccruals,
+  getFinanceInvoice,
+  getFinanceInvoices,
+  getFinanceMonthReport,
+  type FinanceHalf,
+} from '@/api/financeReports'
+import { getCancelledBookings } from '@/api/practiceCancellations'
+import { getPracticeOutcomes } from '@/api/practiceOutcomes'
+import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
+import {
+  getAdminAudit,
+  getAdminCandidates,
+  getAdminRoles,
+  getAdminTeam,
+  getMyAdminAccess,
+  type AuditQuery,
+  type MyAdminAccess,
+} from '@/api/adminAccess'
+import { knownLevels } from '@/utils/console/modules'
+import {
+  getCompanyPrice,
+  getFinancePrices,
+  getMasterRate,
+  type FinancePrices,
+  type PriceTarget,
+  type Priced,
+} from '@/api/financePrices'
+import {
+  getMasterHistory,
+  getMasterInvites,
+  getMasterMoney,
+  getMasterPractices,
+  getMasterRates,
+  getMasterSessions,
+  type MasterRef,
+} from '@/api/adminMasterExtras'
+import {
+  getCompanyCandidates,
+  getCompanyEmployees,
+  getCompanyInvoiceHistory,
+  getConsoleSchool,
+  getConsoleSchools,
+  type ConsoleSchoolsList,
+  type SchoolKind,
+} from '@/api/adminCompanies'
+import {
+  getAnnouncementReach,
+  getSentAnnouncements,
+  type AnnouncementTarget,
+} from '@/api/adminAnnouncements'
+import {
+  getPracticeMasterChoices,
+  getSchoolChoices,
+  searchMasters,
+  searchPractices,
+  searchUsers,
+  type MasterFilters,
+  type PracticeFilters,
+  type SearchedPractice,
+  type UserFilters,
+} from '@/api/adminListSearch'
+import { getMethodChangesWithEvidence, getNamedReport, searchReports } from '@/api/adminModeration'
+import { getSupportResponseFigures, getSupportUserContext } from '@/api/supportExtras'
+import {
   getAdminSupportMessages,
   getAdminTicket,
   getSupportStats,
@@ -93,6 +176,9 @@ import {
   type SupportMessage,
 } from '@/api/support'
 import { getFullTaxonomy } from '@/api/taxonomy'
+import { getCatalogExtras } from '@/api/adminCatalogExtras'
+import { withMasterNames } from '@/api/adminWithdrawalNames'
+import { getAnalyticsCharts, getDashboardCharts } from '@/api/adminCharts'
 import type {
   AdminPracticeListItem,
   AdminStatsOverviewResponse,
@@ -107,6 +193,7 @@ import type {
 import { adminKeys } from '@/composables/queries/adminKeys'
 import { nearestFirstWindow } from '@/utils/console/nearestFirst'
 import { relativeDayCode } from '@/utils/format'
+import type { ReportReasonCode } from '@/utils/reportReasons'
 import { keys } from '@/composables/queries/keys'
 import { extractApiError } from '@/composables/useApiError'
 import { invalidateKeys } from '@/composables/queries/invalidation'
@@ -134,9 +221,24 @@ interface RequestState {
  * every return to the app (Colada refetches on focus and reconnect), every
  * screen reading the same entry and every retry asks again -- the screen
  * already shows the failure (an error rung, "—"), the admin was told once.
+ *
+ * @param query - the query to watch
+ * @param tell - what to do with a failure
+ * @param subject - for a query whose key changes while the screen is open: what
+ *   is asked for now. Another subject is another request, so its failure is
+ *   told whatever the previous one did.
  */
-export function onFailedRequest(query: RequestState, tell: (error: unknown) => void): void {
+export function onFailedRequest(
+  query: RequestState,
+  tell: (error: unknown) => void,
+  subject?: () => string,
+): void {
   let failing = false
+  if (subject) {
+    watch(subject, () => {
+      failing = false
+    })
+  }
   watch(query.asyncStatus, (now, before) => {
     if (before !== 'loading' || now !== 'idle') return
     const error = query.error.value
@@ -217,15 +319,25 @@ export const ADMIN_INVALIDATES = {
    * an item added, renamed, switched off or on -- the catalog editor's tree.
    */
   changeTaxonomy: [adminKeys.taxonomy()],
+  /** A direction's icon or description (api/adminCatalogExtras.ts, BE-261). */
+  saveDirectionExtras: [adminKeys.catalogExtras()],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
   createPromo: [adminKeys.promoPagesAll()],
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
   deactivatePromo: [adminKeys.promoPagesAll()],
   /**
-   * `POST /admin/masters/invite`: a one-time invite link, answered to the
-   * caller only -- no list shows invites, nothing goes stale.
+   * The proposed `PUT /admin/practices/{id}/roster/{booking_id}/outcome`
+   * (api/practiceOutcomes.ts; demo builds only): the practice's outcomes and
+   * counts.
    */
-  inviteMaster: [],
+  correctOutcome: [adminKeys.practiceAll()],
+  /**
+   * `POST /admin/masters/invite`: a one-time invite link, answered to the
+   * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
+   */
+  inviteMaster: [adminKeys.masterInvitesAll()],
+  /** An invite link switched off (demo builds only): the list of the links. */
+  revokeInvite: [adminKeys.masterInvitesAll()],
   /**
    * `POST /admin/users/{id}/make-master`: the user turns master with a
    * verified profile (whatever its status was) -- their role in the users
@@ -336,6 +448,42 @@ export const ADMIN_INVALIDATES = {
     adminKeys.revenueAll(),
   ],
   /**
+   * A company's invoice marked issued or unmarked: every period's list, every
+   * company's invoice and the invoices on a company's card (its status is in
+   * all three).
+   */
+  setInvoiceIssued: [adminKeys.financeInvoicesAll()],
+  /**
+   * A price or a rate set from a day on (api/financePrices.ts): every price
+   * and rate on screen, the schools (a company's price is in the table), and
+   * every sum -- a day in the past changes the invoices, the accruals and the
+   * report.
+   */
+  setPrice: [
+    adminKeys.financePricesAll(),
+    adminKeys.schools(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
+  /** The billing rule replaced: the price screen shows it, and the sums follow it. */
+  setBillableRule: [
+    adminKeys.financePricesAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
+  /**
+   * A company written down, or a type or requisites changed
+   * (api/adminCompanies.ts): the schools, and the companies of the price screen.
+   */
+  changeCompany: [adminKeys.schools(), adminKeys.financePricesAll()],
+  /**
+   * An employee added or taken out: the company's people, its counts, and who
+   * is left to pick.
+   */
+  changeEmployees: [adminKeys.schools(), adminKeys.companyCandidates()],
+  /**
    * A support ticket closed with a status or reopened: every ticket list
    * (its status) and the support stats (they count statuses, spam and who
    * resolved). Not the ticket itself: the screen writes the answer into it.
@@ -366,10 +514,27 @@ export const ADMIN_INVALIDATES = {
    */
   retryTranslation: [],
   /**
-   * `POST /admin/announcements`: handed to comms -- the server stores no row
-   * of it (the history needs BE-256), so no held list or counter goes stale.
+   * `POST /admin/announcements`: handed to comms. The server stores no row of
+   * it yet (BE-256), so only a demo build holds a history to go stale.
    */
-  sendAnnouncement: [],
+  sendAnnouncement: [adminKeys.sentAnnouncementsAll()],
+  /**
+   * A role's level changed (api/adminAccess.ts; demo builds only): the matrix,
+   * the viewer's own levels (the menu reads them) and the journal.
+   */
+  setRoleAccess: [adminKeys.roles(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** A role added: the matrix and the journal. */
+  createRole: [adminKeys.roles(), adminKeys.auditAll()],
+  /** A role renamed: the matrix, the viewer's role name and the journal. */
+  renameRole: [adminKeys.roles(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** A role deleted: the matrix, the viewer (who may have looked as it), the journal. */
+  deleteRole: [adminKeys.roles(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** A member given another role: the team, the viewer's levels, the journal. */
+  setMemberRole: [adminKeys.team(), adminKeys.myAccess(), adminKeys.auditAll()],
+  /** A member added or removed: the team, who can still be added, the journal. */
+  changeTeam: [adminKeys.team(), adminKeys.teamCandidates(), adminKeys.auditAll()],
+  /** The console looked at as another role (demo only): the viewer's levels. */
+  previewRole: [adminKeys.myAccess()],
 } as const satisfies Record<string, readonly EntryKey[]>
 
 /** Name of an admin mutation that has a row in `ADMIN_INVALIDATES`. */
@@ -499,6 +664,28 @@ export const adminOverviewQuery = defineQueryOptions(({ period, offset }: AdminP
   placeholderData: (previous: AdminStatsOverviewResponse | undefined) => previous,
 }))
 
+/**
+ * Query options for the dashboard's weekly series (api/adminCharts.ts, BE-255):
+ * today only a demo build answers it.
+ */
+export const adminDashboardChartsQuery = defineQueryOptions(() => ({
+  key: adminKeys.dashboardCharts(),
+  query: () => getDashboardCharts(),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the series behind the analytics charts of one window
+ * (api/adminCharts.ts, BE-255): today only a demo build answers it.
+ */
+export const adminAnalyticsChartsQuery = defineQueryOptions(
+  ({ period, offset }: AdminPeriodWindow) => ({
+    key: adminKeys.analyticsCharts(period, offset),
+    query: () => getAnalyticsCharts(period, offset),
+    staleTime: 0,
+  }),
+)
+
 /** Query options for the check-in rate of one window (`GET /admin/metrics/check-in`). */
 export const checkinMetricQuery = defineQueryOptions(({ period, offset }: AdminPeriodWindow) => ({
   key: adminKeys.metric('checkin', period, offset),
@@ -611,6 +798,95 @@ export const adminPendingWithdrawalsQuery = defineQueryOptions((enabled: boolean
   enabled,
 }))
 
+/**
+ * Query options for the finance report of one month (api/financeReports.ts):
+ * today only a demo build answers it.
+ */
+export const adminFinanceReportQuery = defineQueryOptions((month: string) => ({
+  key: adminKeys.financeReport(month),
+  query: () => getFinanceMonthReport(month),
+  staleTime: 0,
+}))
+
+/** Query options for the company invoices of one half of a month. */
+export const adminFinanceInvoicesQuery = defineQueryOptions(
+  ({ month, half }: { month: string; half: FinanceHalf }) => ({
+    key: adminKeys.financeInvoices(month, half),
+    query: () => getFinanceInvoices(month, half),
+    staleTime: 0,
+  }),
+)
+
+/**
+ * Query options for one company's invoice with its sessions. No company
+ * (`companyId` empty) -- nothing is asked.
+ */
+export const adminFinanceInvoiceQuery = defineQueryOptions(
+  ({ companyId, month, half }: { companyId: string; month: string; half: FinanceHalf }) => ({
+    key: adminKeys.financeInvoice(companyId, month, half),
+    query: () => getFinanceInvoice(companyId, month, half),
+    enabled: companyId !== '',
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the masters' accruals of one month. */
+export const adminFinanceAccrualsQuery = defineQueryOptions((month: string) => ({
+  key: adminKeys.financeAccruals(month),
+  query: () => getFinanceAccruals(month),
+  staleTime: 0,
+}))
+
+/** Query options for the prices, rates and billing rule (api/financePrices.ts). */
+export const adminFinancePricesQuery = defineQueryOptions(() => ({
+  key: adminKeys.financePrices(),
+  query: () => getFinancePrices(),
+  staleTime: 0,
+}))
+
+/** Query options for one master's rate with its history. */
+export const adminMasterRateQuery = defineQueryOptions((masterId: string) => ({
+  key: adminKeys.financeMasterRate(masterId),
+  query: () => getMasterRate(masterId),
+  staleTime: 0,
+}))
+
+/** Query options for one company's session price with its history. */
+export const adminCompanyPriceQuery = defineQueryOptions((companyId: string) => ({
+  key: adminKeys.financeCompanyPrice(companyId),
+  query: () => getCompanyPrice(companyId),
+  staleTime: 0,
+}))
+
+/**
+ * Write a saved price or rate where it is held: its own entry, and its place on
+ * the price screen. A read failing afterwards must not leave the old value on
+ * screen.
+ */
+export function writePrice(queryCache: QueryCache, target: PriceTarget, priced: Priced): void {
+  if (target.kind === 'master') {
+    queryCache.setQueryData(adminKeys.financeMasterRate(target.id), priced)
+    return
+  }
+  if (target.kind === 'company') {
+    queryCache.setQueryData(adminKeys.financeCompanyPrice(target.id), priced)
+  }
+  const held = queryCache.getQueryData<FinancePrices>(adminKeys.financePrices())
+  // The price screen not read yet: nothing of it to correct.
+  if (!held) return
+  const patch: Partial<FinancePrices> =
+    target.kind === 'company'
+      ? {
+          companies: held.companies.map((company) =>
+            company.company_id === target.id ? { ...company, current: priced.current } : company,
+          ),
+        }
+      : target.kind === 'b2c_consultation'
+        ? { b2c_consultation: priced }
+        : { default_master_rate: priced }
+  queryCache.setQueryData(adminKeys.financePrices(), { ...held, ...patch })
+}
+
 /** Practices per page of the web console's practices table. */
 export const ADMIN_PRACTICES_PAGE_SIZE = 20
 
@@ -652,6 +928,74 @@ export const adminPracticesPageQuery = defineQueryOptions(
     staleTime: 0,
   }),
 )
+
+/** Query options for one page of the practices that match the filters (demo builds only). */
+export const adminPracticesSearchQuery = defineQueryOptions(
+  ({
+    scope,
+    page,
+    filters,
+  }: {
+    scope: AdminPracticeScope
+    page: number
+    filters: PracticeFilters
+  }) => ({
+    key: adminKeys.practicesSearch(scope, page, filters),
+    query: async () => {
+      const size = ADMIN_PRACTICES_PAGE_SIZE
+      const [res] = await Promise.all([
+        searchPractices(scope, filters, size, (page - 1) * size, () =>
+          loadPracticesPage(scope, page),
+        ),
+        primeTaxonomy(),
+      ])
+      return res
+    },
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the total of one scope of the practices table. */
+export const consolePracticesCountQuery = defineQueryOptions((scope: AdminPracticeScope) => ({
+  key: adminKeys.practicesCount(scope),
+  query: async () => (await getAdminPractices(scope, 1, 0)).total,
+  staleTime: 0,
+}))
+
+/** Query options for the masters the practices filter offers (demo builds only). */
+export const consolePracticeMastersQuery = defineQueryOptions(() => ({
+  key: adminKeys.practiceMasters(),
+  query: getPracticeMasterChoices,
+  staleTime: 0,
+}))
+
+/** The practices of one week the calendar reads at most; past it, it says so. */
+export const ADMIN_WEEK_CAP = 500
+
+/**
+ * Query options for every practice of one week that matches the filters, for
+ * the calendar (demo builds only). `filters.from` and `filters.to` are the
+ * week's first and last day; `total` past `items.length` -- the read stopped at
+ * ADMIN_WEEK_CAP.
+ */
+export const consolePracticesWeekQuery = defineQueryOptions((filters: PracticeFilters) => ({
+  key: adminKeys.practicesWeek(filters),
+  query: async () => {
+    // With the days set the search never asks for the unfiltered page.
+    const unfiltered = () => loadPracticesPage('all', 1)
+    const items: SearchedPractice[] = []
+    let total: number
+    do {
+      // 100: the largest page the admin lists allow.
+      const slice = await searchPractices('all', filters, 100, items.length, unfiltered)
+      total = slice.total
+      if (slice.items.length === 0) break
+      items.push(...slice.items)
+    } while (items.length < Math.min(total, ADMIN_WEEK_CAP))
+    return { items, total }
+  },
+  staleTime: 0,
+}))
 
 /** The practices of today the dashboard's "Today" lists at most; past it the count reads "N+". */
 export const ADMIN_TODAY_CAP = 100
@@ -699,6 +1043,16 @@ export const adminTodayPracticesQuery = defineQueryOptions(() => ({
 //
 // The method catalog editor, the platform's schools, the promo oversight
 // list and one practice's oversight detail.
+
+/**
+ * Query options for the icons, descriptions and usage of the catalog
+ * (api/adminCatalogExtras.ts, BE-261): today only a demo build answers it.
+ */
+export const adminCatalogExtrasQuery = defineQueryOptions(() => ({
+  key: adminKeys.catalogExtras(),
+  query: () => getCatalogExtras(),
+  staleTime: 0,
+}))
 
 /**
  * Load the taxonomy catalog into utils/methodTaxonomy's module cache. Imported
@@ -798,6 +1152,50 @@ export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: stri
   query: () => getAdminZoomAttendance(practiceId),
   staleTime: 0,
 }))
+
+/**
+ * Query options for the outcomes of a finished practice's bookings
+ * (api/practiceOutcomes.ts): today only a demo build answers it.
+ */
+export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceOutcomes(practiceId),
+  query: () => getPracticeOutcomes(practiceId),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the cancelled bookings of a practice
+ * (api/practiceCancellations.ts, BE-257): today only a demo build answers it.
+ */
+export const adminPracticeCancellationsQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceCancellations(practiceId),
+  query: () => getCancelledBookings(practiceId),
+  staleTime: 0,
+}))
+
+/** Query options for a practice's price, format and client (demo builds only). */
+export const adminPracticeExtrasQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceExtras(practiceId),
+  query: () => getPracticeExtras(practiceId),
+  staleTime: 0,
+}))
+
+/** Reviews per page of a practice's reviews tab. */
+export const ADMIN_REVIEWS_PAGE_SIZE = 20
+
+/** Query options for one page (1-based) of a practice's reviews (demo builds only). */
+export const adminPracticeReviewsQuery = defineQueryOptions(
+  ({ practiceId, page }: { practiceId: string; page: number }) => ({
+    key: adminKeys.practiceReviews(practiceId, page),
+    query: () =>
+      getAdminPracticeReviews(
+        practiceId,
+        ADMIN_REVIEWS_PAGE_SIZE,
+        (page - 1) * ADMIN_REVIEWS_PAGE_SIZE,
+      ),
+    staleTime: 0,
+  }),
+)
 
 // =============================================================================
 // Users and masters
@@ -904,6 +1302,111 @@ export const consoleMastersCountQuery = defineQueryOptions((tab: ConsoleMastersT
   staleTime: 0,
 }))
 
+/** Query options for one page of the masters that match the filters (demo builds only). */
+export const consoleMastersSearchQuery = defineQueryOptions(
+  ({ tab, page, filters }: { tab: ConsoleMastersTab; page: number; filters: MasterFilters }) => ({
+    key: adminKeys.mastersSearch(tab, page, filters),
+    query: async () => {
+      // The catalog first: the direction filter reads the methods through it.
+      await primeTaxonomy()
+      return searchMasters(
+        tab === 'all' ? undefined : tab,
+        filters,
+        CONSOLE_PAGE_SIZE,
+        pageOffset(page),
+      )
+    },
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the schools the masters filter offers (demo builds only). */
+export const consoleSchoolChoicesQuery = defineQueryOptions(() => ({
+  key: adminKeys.schoolChoices(),
+  query: getSchoolChoices,
+  staleTime: 0,
+}))
+
+// =============================================================================
+// What the console shows about a master beyond the API (FE-369)
+// =============================================================================
+//
+// api/adminMasterExtras.ts: demo builds only until the backend has it.
+
+/** The masters of a key: who, and in which state the figures were asked. */
+const mastersOfKey = (masters: readonly MasterRef[]): string =>
+  masters.map((m) => `${m.id}:${m.master_status}`).join(',')
+
+/** Query options for the sessions of the month of some masters. */
+export const adminMasterSessionsQuery = defineQueryOptions((masters: readonly MasterRef[]) => ({
+  key: adminKeys.masterSessions(mastersOfKey(masters)),
+  query: () => getMasterSessions(masters),
+  enabled: masters.length > 0,
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the rates of some masters. `enabled` is off for an admin
+ * who may not see money: then nothing is asked.
+ */
+export const adminMasterRatesQuery = defineQueryOptions(
+  ({ masters, enabled }: { masters: readonly MasterRef[]; enabled: boolean }) => ({
+    key: adminKeys.masterRates(mastersOfKey(masters)),
+    query: () => getMasterRates(masters),
+    enabled: enabled && masters.length > 0,
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the money of one master; `enabled` as above. */
+export const adminMasterMoneyQuery = defineQueryOptions(
+  ({ master, enabled }: { master: MasterRef; enabled: boolean }) => ({
+    key: adminKeys.masterMoney(master.id),
+    query: () => getMasterMoney(master),
+    enabled,
+    staleTime: 0,
+  }),
+)
+
+/** Query options for one page of the practices of one master. */
+export const adminMasterPracticesQuery = defineQueryOptions(
+  ({ name, page }: { name: string; page: number }) => ({
+    key: adminKeys.masterPractices(name, page),
+    query: async () => {
+      const [res] = await Promise.all([
+        getMasterPractices(name, ADMIN_PRACTICES_PAGE_SIZE, (page - 1) * ADMIN_PRACTICES_PAGE_SIZE),
+        primeTaxonomy(),
+      ])
+      return res
+    },
+    staleTime: 0,
+  }),
+)
+
+/** Query options for one page of the actions taken on one master. */
+export const adminMasterHistoryQuery = defineQueryOptions(
+  ({
+    master,
+    money,
+    page,
+  }: {
+    master: MasterRef & { name: string }
+    money: boolean
+    page: number
+  }) => ({
+    key: adminKeys.masterHistory(master.id, money, page),
+    query: () => getMasterHistory(master, money, CONSOLE_PAGE_SIZE, pageOffset(page)),
+    staleTime: 0,
+  }),
+)
+
+/** Query options for one page of the issued invite links. */
+export const adminMasterInvitesQuery = defineQueryOptions((page: number) => ({
+  key: adminKeys.masterInvites(page),
+  query: () => getMasterInvites(CONSOLE_PAGE_SIZE, pageOffset(page)),
+  staleTime: 0,
+}))
+
 /** The activity filter of the console users table: every user, or only the active or the inactive. */
 export type ConsoleUsersActivity = 'all' | 'active' | 'inactive'
 
@@ -935,6 +1438,32 @@ export const consoleUsersPageQuery = defineQueryOptions(
   }),
 )
 
+/** Query options for one page of the users that match the filters (demo builds only). */
+export const consoleUsersSearchQuery = defineQueryOptions(
+  ({
+    tab,
+    activity,
+    page,
+    filters,
+  }: {
+    tab: ConsoleUsersTab
+    activity: ConsoleUsersActivity
+    page: number
+    filters: UserFilters
+  }) => ({
+    key: adminKeys.usersSearch(tab, activity, page, filters),
+    query: () =>
+      searchUsers(
+        tab === 'all' ? undefined : tab,
+        activityParam(activity),
+        filters,
+        CONSOLE_PAGE_SIZE,
+        pageOffset(page),
+      ),
+    staleTime: 0,
+  }),
+)
+
 /** Query options for the total of one tab of the console users table. */
 export const consoleUsersCountQuery = defineQueryOptions(
   ({ tab, activity }: { tab: ConsoleUsersTab; activity: ConsoleUsersActivity }) => ({
@@ -952,6 +1481,100 @@ export const consoleSchoolsPageQuery = defineQueryOptions((page: number) => ({
   staleTime: 0,
 }))
 
+/** A tab of the console's schools and companies table. */
+export type ConsoleSchoolsTab = 'all' | SchoolKind | 'frozen'
+
+/**
+ * Query options for one page of one tab of the schools and companies table
+ * (api/adminCompanies.ts). The page on screen stays while the next one loads,
+ * so typing in the search does not blank the table.
+ */
+export const consoleCompaniesPageQuery = defineQueryOptions(
+  ({ tab, search, page }: { tab: ConsoleSchoolsTab; search: string; page: number }) => ({
+    key: adminKeys.consoleSchools(tab, search, page),
+    query: () =>
+      getConsoleSchools({
+        ...(tab === 'school' || tab === 'company' ? { kind: tab } : {}),
+        ...(tab === 'frozen' ? { is_active: false } : {}),
+        ...(search ? { search } : {}),
+        limit: CONSOLE_PAGE_SIZE,
+        offset: pageOffset(page),
+      }),
+    staleTime: 0,
+    placeholderData: (previous: ConsoleSchoolsList | undefined) => previous,
+  }),
+)
+
+/** Query options for the card of one school or company. */
+export const consoleSchoolQuery = defineQueryOptions((id: string) => ({
+  key: adminKeys.consoleSchool(id),
+  query: () => getConsoleSchool(id),
+  staleTime: 0,
+}))
+
+/** Query options for one page of a company's employees. */
+export const consoleCompanyEmployeesQuery = defineQueryOptions(
+  ({ id, page }: { id: string; page: number }) => ({
+    key: adminKeys.companyEmployees(id, page),
+    query: () => getCompanyEmployees(id, CONSOLE_PAGE_SIZE, pageOffset(page)),
+    staleTime: 0,
+  }),
+)
+
+/** Query options for the people a company can take. */
+export const consoleCompanyCandidatesQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.companyCandidates(),
+  query: () => getCompanyCandidates(),
+  staleTime: 0,
+  enabled,
+}))
+
+/** Query options for a company's invoices by half-months. */
+export const consoleCompanyInvoicesQuery = defineQueryOptions((id: string) => ({
+  key: adminKeys.financeCompanyInvoices(id),
+  query: () => getCompanyInvoiceHistory(id),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the companies an announcement can go to: the active ones,
+ * the first hundred of them.
+ */
+export const announcementCompaniesQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.announcementCompanies(),
+  query: async () => {
+    const page = await getConsoleSchools({
+      kind: 'company',
+      is_active: true,
+      limit: 100,
+      offset: 0,
+    })
+    return page.items
+  },
+  staleTime: 0,
+  enabled,
+}))
+
+/** Query options for how many people one target of an announcement reaches. */
+export const announcementReachQuery = defineQueryOptions(
+  ({ target, enabled }: { target: AnnouncementTarget; enabled: boolean }) => ({
+    key: adminKeys.announcementReach(target),
+    query: () => getAnnouncementReach(target),
+    staleTime: 0,
+    enabled,
+  }),
+)
+
+/** Sent announcements per page of the history card. */
+export const ADMIN_SENT_PAGE_SIZE = 10
+
+/** Query options for one page (1-based) of the sent announcements (demo builds only). */
+export const adminSentAnnouncementsQuery = defineQueryOptions((page: number) => ({
+  key: adminKeys.sentAnnouncements(page),
+  query: () => getSentAnnouncements(ADMIN_SENT_PAGE_SIZE, (page - 1) * ADMIN_SENT_PAGE_SIZE),
+  staleTime: 0,
+}))
+
 /** Requests per page of `GET /admin/masters/method-change-requests`. */
 export const ADMIN_METHOD_REQUESTS_PAGE_SIZE = 20
 
@@ -960,7 +1583,10 @@ export const adminMethodRequestsQuery = defineInfiniteQueryOptions(() => ({
   key: adminKeys.methodRequests(),
   query: async ({ pageParam }: { pageParam: number }) => {
     const [res] = await Promise.all([
-      getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam),
+      // A demo build adds the master's comment and attachment (FE-271).
+      __FINANCE_DEMO__
+        ? getMethodChangesWithEvidence(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam)
+        : getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam),
       // The first page only: later pages render from the catalog it loaded.
       pageParam === 0 ? primeTaxonomy() : undefined,
     ])
@@ -1015,12 +1641,24 @@ export const ADMIN_REPORTS_PAGE_SIZE = 20
  *
  * @param enabled - Off while the moderation screen shows its tickets tab:
  *   the complaints load when their tab is shown.
+ * @param category - Only one reason (demo builds only: the API has no such
+ *   filter yet, and a demo build also names both sides).
  */
 export const adminReportsQuery = defineInfiniteQueryOptions(
-  ({ status, enabled }: { status: ReportStatusFilter | undefined; enabled: boolean }) => ({
-    key: adminKeys.reports(status ?? 'all'),
+  ({
+    status,
+    enabled,
+    category = '',
+  }: {
+    status: ReportStatusFilter | undefined
+    enabled: boolean
+    category?: ReportReasonCode | ''
+  }) => ({
+    key: adminKeys.reports(status ?? 'all', category),
     query: ({ pageParam }: { pageParam: number }) =>
-      getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam),
+      __FINANCE_DEMO__
+        ? searchReports(status, category, ADMIN_REPORTS_PAGE_SIZE, pageParam)
+        : getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last: PaginatedReportsResponse, pages: PaginatedReportsResponse[]) =>
       nextOffset(last, pages),
@@ -1038,7 +1676,7 @@ export const adminReportsQuery = defineInfiniteQueryOptions(
 export const adminReportQuery = defineQueryOptions(
   ({ reportId, enabled }: { reportId: string; enabled: boolean }) => ({
     key: adminKeys.report(reportId),
-    query: () => getReportById(reportId),
+    query: () => (__FINANCE_DEMO__ ? getNamedReport(reportId) : getReportById(reportId)),
     staleTime: 0,
     enabled,
   }),
@@ -1080,11 +1718,13 @@ export const ADMIN_WITHDRAWALS_PAGE_SIZE = 20
 export const adminWithdrawalsPageQuery = defineQueryOptions(
   ({ status, page }: { status: WithdrawalStatus; page: number }) => ({
     key: adminKeys.withdrawalsPage(status, page),
-    query: () =>
-      getAdminWithdrawals(
-        status,
-        ADMIN_WITHDRAWALS_PAGE_SIZE,
-        (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
+    query: async () =>
+      withMasterNames(
+        await getAdminWithdrawals(
+          status,
+          ADMIN_WITHDRAWALS_PAGE_SIZE,
+          (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
+        ),
       ),
     staleTime: 0,
   }),
@@ -1270,6 +1910,41 @@ export const adminSupportStatsQuery = defineQueryOptions(
 )
 
 /**
+ * Query options for how many tickets a support tab lists under the filters
+ * (the console's tab counts, demo builds only). One list per status; each is
+ * counted on one full page, as the dashboard counts the open tickets.
+ */
+export const adminTicketsCountQuery = defineQueryOptions((lists: AdminTicketQuery[]) => ({
+  key: adminKeys.ticketsCount(lists),
+  query: async (): Promise<OpenTicketsCount> => {
+    const pages = await Promise.all(
+      lists.map((list) => listAdminTickets({ ...list, limit: ADMIN_OPEN_TICKETS_LIMIT })),
+    )
+    return {
+      count: pages.reduce((sum, page) => sum + page.tickets.length, 0),
+      more: pages.some((page) => page.next_cursor !== null),
+    }
+  },
+  staleTime: 0,
+}))
+
+/** Query options for what the side panel shows about the person who wrote (demo builds only). */
+export const adminSupportUserContextQuery = defineQueryOptions((userId: string) => ({
+  key: adminKeys.supportUserContext(userId),
+  query: () => getSupportUserContext(userId),
+  staleTime: 0,
+}))
+
+/** Query options for the answer times of one window of appeals (demo builds only). */
+export const adminSupportResponseQuery = defineQueryOptions(
+  ({ createdFrom, createdTo }: { createdFrom: string; createdTo: string }) => ({
+    key: adminKeys.supportResponse(createdFrom, createdTo),
+    query: () => getSupportResponseFigures(createdFrom, createdTo),
+    staleTime: 0,
+  }),
+)
+
+/**
  * Write a ticket into its entry: the row the list handed (the card paints
  * at once, no request within the staleness window), or the answer of a
  * ticket mutation.
@@ -1282,3 +1957,63 @@ export function setSupportTicket(queryCache: QueryCache, ticket: AdminSupportTic
 export function hasSupportTicket(queryCache: QueryCache, ticketId: string): boolean {
   return queryCache.getQueryData(adminKeys.supportTicket(ticketId)) !== undefined
 }
+
+// =============================================================================
+// Settings: roles, the admin team, the action journal (api/adminAccess.ts,
+// FE-270). Only a demo build has a source.
+// =============================================================================
+
+/**
+ * Query options for the signed-in admin's role and levels. The levels are made
+ * safe where they arrive: the screens and the route guard read this entry.
+ */
+export const adminMyAccessQuery = defineQueryOptions(() => ({
+  key: adminKeys.myAccess(),
+  query: async (): Promise<MyAdminAccess> => {
+    const mine = await getMyAdminAccess()
+    return { ...mine, access: knownLevels(mine.access) }
+  },
+}))
+
+/**
+ * The signed-in admin's role and levels outside a screen (the router guard).
+ * Held data answers at once; a failed first request leaves it undefined.
+ *
+ * @param queryCache - the Colada cache (the app's own by default)
+ */
+export async function loadMyAdminAccess(
+  queryCache: QueryCache = useQueryCache(),
+): Promise<MyAdminAccess | undefined> {
+  const entry = queryCache.ensure(adminMyAccessQuery())
+  await queryCache.refresh(entry).catch(() => {})
+  return queryCache.getQueryData<MyAdminAccess>(adminKeys.myAccess())
+}
+
+/** Query options for the admin roles with their levels. */
+export const adminRolesQuery = defineQueryOptions(() => ({
+  key: adminKeys.roles(),
+  query: getAdminRoles,
+  staleTime: 0,
+}))
+
+/** Query options for the admin team. */
+export const adminTeamQuery = defineQueryOptions(() => ({
+  key: adminKeys.team(),
+  query: getAdminTeam,
+  staleTime: 0,
+}))
+
+/** Query options for the people who can be added to the team, read while the form is open. */
+export const adminTeamCandidatesQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.teamCandidates(),
+  query: getAdminCandidates,
+  staleTime: 0,
+  enabled,
+}))
+
+/** Query options for one page of the action journal. */
+export const adminAuditQuery = defineQueryOptions((params: AuditQuery) => ({
+  key: adminKeys.audit(params),
+  query: () => getAdminAudit(params),
+  staleTime: 0,
+}))

@@ -46,18 +46,6 @@ export const PAYMENTS_USER_ROUTES: RouteRecordRaw[] = [
     meta: { option: 'payments', headerless: true },
     component: () => import('@/views/user/TopupView.vue'),
   },
-  {
-    path: 'topup/success',
-    name: 'user-topup-success',
-    meta: { option: 'payments', headerless: true },
-    component: () => import('@/views/user/TopupSuccessView.vue'),
-  },
-  {
-    path: 'topup/cancel',
-    name: 'user-topup-cancel',
-    meta: { option: 'payments', headerless: true },
-    component: () => import('@/views/user/TopupCancelView.vue'),
-  },
 ]
 
 /** The module groups of the user zone that router/index.ts lets in. */

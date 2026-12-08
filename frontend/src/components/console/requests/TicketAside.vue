@@ -5,8 +5,8 @@
   facts of the ticket -- only what the ticket row carries (status, category,
   dates, who holds it, who resolved it, the person's rating). The actions on
   the ticket are in the header of the conversation. The person's role,
-  practices, payments and profile link are not in the ticket (see the PR:
-  needs backend).
+  practices and payments are not in the ticket: only a demo build shows them
+  (api/supportExtras.ts, FE-271). A link to the profile is still missing.
 -->
 
 <template>
@@ -17,6 +17,12 @@
         <VAvatar :name="openerName" :url="ticket.opener?.avatar_url ?? undefined" size="md" />
         <span class="ticket-aside__name">{{ openerName }}</span>
       </div>
+
+      <component
+        :is="personPanel"
+        v-if="personPanel && ticket.opener"
+        :user-id="ticket.opener.user_id"
+      />
 
       <dl class="ticket-aside__facts">
         <div class="ticket-aside__fact">
@@ -77,6 +83,7 @@ import { VAvatar } from '@/components/ui'
 import RatingStars from '@/components/console/requests/RatingStars.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import { takerLabel } from '@/components/console/requests/ticketTaker'
+import { ticketPersonPanel } from '@/components/console/demo/useSupportExtras'
 import type { AdminSupportTicket } from '@/api/support'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { formatDate } from '@/utils/format'
@@ -89,6 +96,7 @@ const props = defineProps<{
   myId: string
 }>()
 
+const personPanel = ticketPersonPanel()
 const viewerTz = useViewerTimezone()
 const adminFallback = computed(() => t('adminScreens.adminSupport.claimedBy.adminFallback'))
 

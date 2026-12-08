@@ -20,12 +20,9 @@
 # ACTOR TYPES:
 #   "user"   -- regular user performing an action
 #   "admin"  -- admin performing moderation/verification
-#   "system" -- automated action (cron, listener, webhook)
+#   "system" -- automated action (cron, listener)
 #
 # MANDATORY EVENTS (actual names used in code):
-#   payment_topup_created       -- user initiates Stripe checkout
-#   payment_topup_confirmed     -- Stripe webhook confirms payment
-#   payment_topup_failed        -- Stripe checkout expired / failed
 #   purchase_created            -- user books a paid practice
 #   purchase_completed          -- practice finalized or late cancel
 #   purchase_refunded           -- user cancel > 24h or master cancel
@@ -127,7 +124,7 @@ class AuditLog(Base):
     event: Mapped[str] = mapped_column(String(100), index=True)
 
     # -- Who did it --
-    # actor_id is None for system actions (cron, webhooks).
+    # actor_id is None for system actions (cron, listeners).
     actor_id: Mapped[UUID | None] = mapped_column()
     actor_type: Mapped[str] = mapped_column(String(20))
 

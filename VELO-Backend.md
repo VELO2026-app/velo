@@ -105,7 +105,7 @@
 > с taxonomy-песочницей (direction / difficulty / style); публичный фид расширен
 > фильтрами по таксономии, длительности и времени суток + per-user флагами
 > `is_booked` / `is_paid`; 13 новых тестов. Детали — §2 (Practices), §3.1, §3.8.
-> Аудит итерации: C-1 ✅, W-2 ✅ устранены; W-1 (Stripe startup-валидатор) — в техдолге (§9).
+> Аудит итерации: C-1 ✅, W-2 ✅ устранены.
 
 ---
 
@@ -121,7 +121,7 @@
 | `practices` | `app/modules/practices/` | CRUD практик, state machine |
 | `bookings` | `app/modules/bookings/` | Бронирования, посещаемость |
 | `waitlist` | `app/modules/waitlist/` | Очередь ожидания |
-| `payments` | `app/modules/payments/` | Stripe, пополнение баланса |
+| `payments` | `app/modules/payments/` | Журналы, покупки; пополнение -- velpay по контракту, до него отказ `no_payment_service` |
 | `promos` | `app/modules/promos/` | Промокоды (Company + Master) |
 | `withdrawals` | `app/modules/withdrawals/` | Запросы на вывод средств |
 | `reports` | `app/modules/reports/` | Жалобы пользователей |
@@ -386,10 +386,7 @@ GET    /api/v1/practices/{id}/waitlist      -- Список очереди (ма
 ### Payments
 
 ```
-POST /api/v1/payments/topup                 -- Создать сессию пополнения (Stripe Checkout)
-GET  /api/v1/payments/topup/success         -- Страница успеха (redirect)
-GET  /api/v1/payments/topup/cancel          -- Страница отмены (redirect)
-POST /webhooks/stripe                       -- Stripe webhook (checkout.session.completed / expired)
+POST /api/v1/payments/topup                 -- Пополнение: до velpay отказ 503 no_payment_service
 ```
 
 ### Reports
@@ -798,8 +795,10 @@ Practice получил JSONB-колонку `data` (миграция `b2c3d4e5f
 - **Response:** `practice_to_response()` читает из `data.taxonomy` и поднимает в
   top-level optional поля `direction|style|difficulty` (None, если песочница пуста).
   Поля опциональны, т.к. практики, созданные до итерации, имеют пустой `data`.
-- **Допустимые значения** (`practice_allowed_directions/difficulties`) и
-  `practice_style_max_length` — в `config.py` (NO-LITERALS), валидируются `@field_validator`.
+- **Допустимые значения.** Направление и стиль -- только активный справочник `practice_directions` /
+  `practice_styles` (админ, `admin/taxonomy`; BE-303: списков в `config.py` больше нет), проверка -- в
+  сервисе (`_validate_taxonomy`). Сложность (`practice_allowed_difficulties`) и `practice_style_max_length` --
+  в `config.py` (NO-LITERALS).
 
 Тесты: `tests/test_practices.py` (раздел Calendar) — хранение таксономии (create/update-merge),
 фильтры фида (каждый + комбинированный AND), флаги is_booked/is_paid.
@@ -1206,15 +1205,13 @@ https-странице, картинка всё равно не отобрази
 
 **Прямое изменение балансов запрещено.** Только через ledger-записи + listeners.
 
-### 4.2. Stripe интеграция
+### 4.2. Пополнение
 
-Топап-флоу: `POST /payments/topup` → Stripe Checkout Session → webhook `checkout.session.completed` → `UserLedger(+N)` + `CompanyLedger(-N)`.
-
-Stub-режим (`STRIPE_SECRET_KEY="TEST"`): обходит Stripe, мгновенно подтверждает оплату. Только для разработки.
+Пополнение -- velpay по контракту; до него отказ `no_payment_service`.
 
 ### 4.3. Вывод средств
 
-Флоу: `POST /masters/me/withdraw` (freeze) → admin approve/reject → `MasterLedger(-N frozen)` + `CompanyLedger(+fee)` + `Payment(OUT)`.
+Флоу: `POST /masters/me/withdraw` (freeze) → admin approve/reject → `MasterLedger(-N frozen)` + `CompanyLedger(+fee)`; выплату записывает сама строка вывода.
 Минимальная сумма: `MIN_WITHDRAWAL_CENTS` (дефолт 5000 = €50).
 Комиссия за вывод: `WITHDRAWAL_FEE_CENTS` (дефолт 200 = €2).
 
@@ -1302,8 +1299,7 @@ Historical description: a set of checks for detecting data desync, run via
 | `DATABASE_URL` | — | Обязателен в production |
 | `TELEGRAM_BOT_TOKEN` | `""` | Токен бота |
 | `TELEGRAM_BOT_URL` | `""` | URL бота для deep links |
-| `STRIPE_SECRET_KEY` | `""` | Stripe API key (`"TEST"` = stub mode) |
-| `STRIPE_WEBHOOK_SECRET` | `""` | Stripe webhook signature |
+| `CURRENCY` | нет | Валюта инстанса, параметр паспорта (`params.velo.CURRENCY`): `eur` или `uah`, строчный ISO 4217 (BE-295, `app/core/currency.py`). Без него `Settings` отказывает в старте. Все суммы в минорных единицах этой валюты; у практики своей валюты нет. Деньги, уже записанные в другой валюте, отказывают в старте (`app/core/currency_guard.py`) |
 | `COMMISSION_PERCENT` | `15` | Комиссия платформы (%) |
 | `MIN_WITHDRAWAL_CENTS` | `5000` | Минимальный вывод (€50.00) |
 | `WITHDRAWAL_FEE_CENTS` | `200` | Комиссия за вывод (€2.00) |
@@ -1412,12 +1408,9 @@ print('free in 65000-65999:', free_windows(space=(65000, 65999)))
 | ID | Файл | Описание | Решение |
 |----|------|----------|---------|
 | **TD-RU-PROXY** | Инфра | Hetzner IP заблокирован ТСПУ. Недоступен из России без VPN | Российский reverse proxy (Timeweb/Selectel ~300-500₽/мес) или DDoS-Guard CDN |
-| **AUDIT-0520-01** 🔴 | `payments/stripe.py` | Stripe `amount_total=None` обходит проверку суммы: `if stripe_amount is not None and ...` -> при отсутствии суммы блок пропускается, баланс кредитуется без верификации | Инвертировать: `if stripe_amount is None or stripe_amount != payment.amount_cents:` -> mark FAILED. + тест на `amount_total=None` (AUDIT-0520-09) |
 | **AUDIT-0520-02** 🔴 | `practices/schemas.py` | `zoom_link` принимает любую строку (только max_length), вкл. `javascript:...` -> XSS если фронт рендерит как href. Нет валидатора ни в Create, ни в Update. **Частично смягчено на фронте (2026-05-21):** экран 14 открывает ссылку через `platform.openLink` только при `https://`-схеме, кнопка дизейблится иначе — но это НЕ заменяет серверную валидацию | `@field_validator("zoom_link")`: требовать `https://` schema (или пустоту/None). Остаётся открытым на бэке |
 | **CRITICAL-4** | `auth/router.py` | Нет rate limiting на `POST /auth/telegram`. Replay valid initData в 5-минутном окне → тысячи Redis-сессий | `slowapi` или Redis-based limiter |
 | **WARNING-4** | `auth/router.py` | Telegram initData replay в 5-минутном окне — нет защиты от повторного использования | Redis SET `used_init_data:{hash}` с TTL 5 минут |
-| **WARNING-5** | `payments/webhook.py` | Stripe webhook signature не проверяется при `STRIPE_STUB=true` | Запрет `STRIPE_STUB` в production через config validator |
-| **CAL-W1** 🔴🚀 | `core/config.py` | **Проверить, не затёрт ли startup-`model_validator` Stripe-ключей при правках config в Calendar iteration.** Если валидатор пропал — production может стартовать с пустыми Stripe-ключами и упасть только при первой оплате | Сверить текущий `config.py` с дореитерационным; восстановить `model_validator`, проверяющий наличие ключей в `APP_ENV=production`. Найдено аудитом Calendar (W-1), принято в техдолг |
 | TD-025 | Все роутеры | Нет rate limiting на masters endpoints. **(подтверждено аудитом 2026-05-20: распространить и на топап `POST /payments/topup` и покупку `POST /practices/{id}/purchase`)** | `slowapi` или Redis-based custom limiter |
 | TD-026 | `docker-compose.yml` | Redis без пароля | `requirepass` + `REDIS_PASSWORD` в .env |
 | ~~**AUDIT-0520-03**~~ 🟡🚀 | `core/middleware.py` | **Закрыто BE-40.** Было: `_extract_client_ip` брал первый элемент `X-Forwarded-For` -> клиент подделывал IP в audit log и ключ лимитеров | Сделано иначе, чем предлагалось: адрес -- `X-Real-IP` от доверенного соседа (nginx перезаписывает его `$remote_addr`), XFF не читается ни в какой форме; uvicorn `--no-proxy-headers`. Прокси перед nginx настраивается модулем `real_ip` в nginx, не в config -- см. докстринг `_extract_client_ip` |
@@ -1443,8 +1436,7 @@ print('free in 65000-65999:', free_windows(space=(65000, 65999)))
 | **AUDIT-0520-06** | 🧪 | `admin/withdrawals/service.py` | Устаревший count-паттерн (не subquery, как в B-05/B-09 для прочих модулей) | Унифицировать на subquery-паттерн |
 | **AUDIT-0520-07** | 🧪 | `payments/purchase_router.py` | `Practice` загружается дважды при покупке с промокодом (узкое окно). FOR UPDATE защищает от гонки -> перф-нюанс, не корректность | Переиспользовать загруженный объект |
 | **AUDIT-0520-08** | 🧪 | `payments/refund.py` | `update(Waitlist).values(status=...)` (bulk core UPDATE) не обновляет `Waitlist.updated_at` | Добавить `updated_at=func.now()` в `.values(...)` или onupdate-триггер для bulk |
-| **AUDIT-0520-09** | 🧪 | `tests/` | Нет теста на Stripe `amount_total=None` (кейс AUDIT-0520-01) | Тест: webhook без `amount_total` -> payment FAILED, баланс не кредитуется |
-| **AUDIT-0520-S** | 🧪 | разное (SUGGESTION) | Унификация count-паттерна в 3 модулях (см. B-05/B-09); вынос `recalculate_participants` (см. TD-034); обновление Stripe SDK до v9 | Низкий приоритет, по мере касания кода |
+| **AUDIT-0520-S** | 🧪 | разное (SUGGESTION) | Унификация count-паттерна в 3 модулях (см. B-05/B-09); вынос `recalculate_participants` (см. TD-034) | Низкий приоритет, по мере касания кода |
 | **CAL-FLAKE** | ✅ | `tests/test_notifications.py`, `core/config.py`, `main.py`, `tests/conftest.py` | Флак `TestStageDeliver::test_failed_delivery_retries` (attempts 0 вместо 1): фоновый `run_processor()` под `ASGITransport` lifespan гонялся с ручными `_stage_*` через `FOR UPDATE SKIP LOCKED` | ЗАКРЫТО (24 мая): флаг `notification_processor_enabled` (safe default True); тесты выключают его в session-autouse `setup_infrastructure`. Детали — §5.2 |
 | **TD-TGID-56XXX** | ✅ | `tests/test_master_public.py` | Диапазон `telegram_id` 56xxx пересекался между master_public (был 56000-56999) и admin_masters (56001-56010, 56900-56907); оба чистили весь 56xxx — зелено только из-за cleanup между модулями, хрупко | ЗАКРЫТО (24 мая): master_public перенесён в 56500-56599 (мастер 56501, вьюеры 565xx, админ 56590) и чистит только свой поддиапазон. admin_masters не тронут |
 | **TD-NOTIF-RACE** | 🧪 | `tests/test_notifications.py`, `notifications/processor.py` | Рецидив `CAL-FLAKE` после ввода второго live-воркера (авто-финализатор, см. блок-цитату ниже). Постоянный `app`-контейнер крутит lifespan-`run_processor`; тесты `exec`-аются в ТОТ ЖЕ контейнер. Стейдж-тесты зовут ГЛОБАЛЬНЫЕ `_stage_resolve/_stage_deliver/_stage_rollup` (без scope — селектят по всей таблице через `FOR UPDATE SKIP LOCKED`), live-процессор гоняется с ними → нотификация застревает в `processing` или `resolved=0`. Флаг `notification_processor_enabled` НЕ помогает: conftest гасит воркер в pytest-процессе, а не в live-uvicorn того же контейнера. Изолированный прогон `pytest tests/test_notifications.py` всегда зелёный | Временно: 3 класса под `@pytest.mark.skip` — `TestStageResolve`, `TestStageDeliver`, `TestRollup` (единственные, кто зовёт глобальные `_stage_*`). Постоянно: опциональный параметр `scope` стадиям (трогает `processor.py`) — тест дёргает стадию только по своему диапазону; ЛИБО одноразовый тест-контейнер без live-воркеров. Прочие классы нотификаций (`TestCreateNotification/TestTargetResolution/TestTemplateEngine/TestTelegramFormatter`) не тронуты |
@@ -1463,7 +1455,6 @@ print('free in 65000-65999:', free_windows(space=(65000, 65999)))
 > - **W-2** (граница недели в локальном TZ vs UTC-фильтр) — ✅ устранено буфером ±1 день
 >   в `frontend/src/stores/calendar.ts` (клиент группирует по `calendarDateInTz`,
 >   лишние дни не протекают в неделю).
-> - **W-1** (Stripe startup-валидатор) — ⬜ в техдолге (CAL-W1 выше).
 > - **W-3** (EditPracticeView молча проставляет `meditation/beginner` старым практикам
 >   без таксономии) — won't fix: БД сносится после каждого обновления кода, практик без
 >   таксономии не существует; ветка недостижима. Пересмотреть, если появится импорт
@@ -1633,7 +1624,6 @@ class AIService(Protocol):
 class Subscription:
     plan: Enum          # monthly | yearly
     status: Enum        # active | cancelled | expired
-    stripe_subscription_id: str
 ```
 
 ### 11.4. OAuth (Google, Apple)

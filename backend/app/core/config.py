@@ -32,8 +32,9 @@
 # machine (${VAR:?}, `pridem check`).
 #
 # ROLE (BE-192): SERVER_ROLE is the passport's server.role -- test, preview or
-# prod. It alone decides the Stripe stub (test and preview). There is no
-# development mode: a local run, CI and drift-check run as `test`.
+# prod. It decides one thing here: the option `payments` is refused on prod
+# (validator below). There is no development mode: a local run, CI and
+# drift-check run as `test`.
 # =============================================================================
 
 import re
@@ -43,6 +44,7 @@ from urllib.parse import urlsplit
 from pydantic import BeforeValidator, Field, PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.core.currency import INSTANCE_CURRENCIES
 from app.core.editions import EDITIONS
 from app.core.i18n import SUPPORTED_LANGUAGES
 from app.core.telegram_links import TELEGRAM_LINK_DOMAIN, normalize_telegram_url
@@ -54,10 +56,6 @@ _HOST_RE = re.compile(
     r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
     r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\Z"
 )
-
-# Roles of the passport (server.role) on which payments run on the Stripe
-# stub: velo-test and previews. Never prod.
-_STRIPE_STUB_ROLES = frozenset({"test", "preview"})
 
 # The instance options velo declares (BE-182, protocol 5.2.3): primer.yaml
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
@@ -286,45 +284,25 @@ class Settings(BaseSettings):
         "live", "series", "one_on_one", "replay",
     ]
 
-    # Accepted currency codes (lowercase ISO 4217).
-    # MVP: EUR only. To add a currency: extend this list + update Stripe config.
-    practice_allowed_currencies: list[str] = ["eur"]
-
     # -- Practice taxonomy (Calendar iteration, JSONB data.taxonomy) --
     # Catalog facets stored in Practice.data.taxonomy and used by the
-    # Calendar filter. Schema-on-read: values live in JSONB for now,
-    # validated against these lists -- no Literal.
+    # Calendar filter. Schema-on-read: values live in JSONB.
     #
-    # direction  -- content direction (Направление). Required on create.
-    # difficulty -- difficulty level (Сложность). Required on create.
-    # style      -- practice style (Вид практики). Optional, DIRECTION-CONDITIONAL
-    #               since 2026-05-28: validated against
-    #               practice_allowed_styles_by_direction[direction] and capped
-    #               at practice_style_max_length.
+    # direction  -- content direction (Направление). Required on create;
+    #               an active row of practice_directions.
+    # difficulty -- difficulty level (Сложность). Required on create;
+    #               validated against the list below -- no catalog has it.
+    # style      -- practice style (Вид практики). Optional; an active row of
+    #               practice_styles under the direction; capped at
+    #               practice_style_max_length.
     #
-    # FRONT-FIRST 2026-05-28 (handoff §10 F-1): taxonomy went from 8 to 10
-    # directions. New ones: circles / sound_healing / art / narrative / movement.
-    # Migrated away (now styles): womens_circle/mens_circle → circles+style,
-    # kundalini → yoga+style=kundalini. Frontend mirror lives in
-    # frontend/src/api/types.ts (PracticeDirection union) and
-    # frontend/src/utils/practiceOptions.ts (STYLE_OPTIONS_BY_DIRECTION).
-    practice_allowed_directions: list[str] = [
-        "meditation", "yoga", "breathwork",
-        "somatic", "tantra", "circles",
-        "sound_healing", "art", "narrative", "movement",
-    ]
+    # BE-303: direction and style are the catalog's (practice_directions /
+    # practice_styles, admin/taxonomy) and nowhere else -- the copies that
+    # stood here (practice_allowed_directions,
+    # practice_allowed_styles_by_direction) are gone.
     practice_allowed_difficulties: list[str] = [
         "beginner", "medium", "high",
     ]
-    # Direction-conditional styles. Only direction keys with styles are listed;
-    # the seven other directions (breathwork / somatic / tantra / sound_healing /
-    # art / narrative / movement) admit only style=None.
-    # Frontend mirror: STYLE_OPTIONS_BY_DIRECTION in practiceOptions.ts.
-    practice_allowed_styles_by_direction: dict[str, list[str]] = {
-        "meditation": ["silence", "presence", "sound", "taoist"],
-        "yoga": ["nidra", "yin", "hatha", "vinyasa", "kundalini", "ashtanga"],
-        "circles": ["womens", "mens", "sharing"],
-    }
     practice_style_max_length: int = 100
 
     # -- Calendar feed filters (Calendar iteration) --
@@ -387,23 +365,6 @@ class Settings(BaseSettings):
     # NO-LITERALS: tunable here, not inline. See create_practice's docstring
     # for exactly what this window does and does not cover.
     practice_duplicate_submit_window_minutes: int = 10
-
-    # -- Stripe (Phase 6.3) --
-    # Not instance values on the deploy machine: neither primer.yaml nor
-    # compose carries them. On test and preview payments run on the stub
-    # (is_stripe_stub, from SERVER_ROLE); on prod the payments module is
-    # off: the option `payments` (BE-182) is refused there until the external
-    # Payments module, and Stripe is being cut out of velo.
-    stripe_secret_key: str = ""
-    stripe_webhook_secret: str = ""
-    stripe_success_url: str = ""
-    stripe_cancel_url: str = ""
-
-    # -- Topup limits (Phase 6.3) --
-    # All amounts in EUR cents.
-    min_topup_cents: int = 100      # EUR 1.00
-    max_topup_cents: int = 50000    # EUR 500.00
-    default_currency: str = "eur"
 
     # -- Commission (Phase 6.4) --
     # Platform commission deducted from master earnings on practice completion.
@@ -504,6 +465,15 @@ class Settings(BaseSettings):
     # part. A param of the passport with no default (protocol 5.2, BE-196),
     # one of the instance's languages, or the start is refused below.
     support_language: str
+
+    # -- The instance's currency (BE-295) --
+    # One per instance: a param of the passport (params.velo.CURRENCY), no
+    # default -- an instance without it does not start. Lowercase ISO 4217,
+    # one of INSTANCE_CURRENCIES (core/currency.py, with its KNOWN CEILING);
+    # checked below. Every money record is written in it, a practice's price
+    # is in it, and the start compares it with the money already recorded
+    # (core/currency_guard.py).
+    currency: str
 
     # -- Comms integration: reminder orchestration (Phase 6 / T1) --
     # Booking reminders (ID-6): velo schedules the series product-side
@@ -916,12 +886,12 @@ class Settings(BaseSettings):
         if self.option_login_email and not self.option_email:
             raise ValueError("options: login_email needs email")
 
-        # BE-182: no payments on prod. Owner ruling: velo's payments leave for
-        # the external Payments module, which is not ready; until it is,
-        # prod runs with the option off, and a prod passport that turns it
-        # on is refused -- Stripe is being cut out, and its keys are not
-        # instance values, so on prod the module would have nothing to pay
-        # with. A ruling, not a gap: it changes with the Payments module.
+        # BE-182: no payments on prod. Owner ruling: velo's payments go
+        # through velpay, the external payment service, which is not
+        # connected yet; until it is, no payment service works on any server
+        # (a top-up is refused, payments/router.py), prod runs with the
+        # option off, and a prod passport that turns it on is refused. A
+        # ruling, not a gap: it changes when velpay is connected.
         if self.option_payments and self.server_role == "prod":
             raise ValueError(
                 "OPTION_PAYMENTS: there are no payments on prod until the "
@@ -986,6 +956,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"SUPPORT_LANGUAGE={self.support_language!r} is not one of "
                 f"the instance's languages: {', '.join(self.languages)}"
+            )
+
+        # BE-295: the instance's currency, lowercase, from the closed list.
+        if self.currency not in INSTANCE_CURRENCIES:
+            raise ValueError(
+                f"CURRENCY={self.currency!r} is not a currency of velo: "
+                f"{', '.join(sorted(INSTANCE_CURRENCIES))} (lowercase ISO 4217)"
             )
 
         # TELEGRAM_BOT_URL: repair a stale host (2026-07-14). A value still
@@ -1130,12 +1107,6 @@ class Settings(BaseSettings):
     def enabled_options(self) -> list[str]:
         """The options on, sorted -- /health details (BE-182)."""
         return sorted(name for name in OPTIONS if self.option_on(name))
-
-    @property
-    def is_stripe_stub(self) -> bool:
-        """True on the roles where payments run on the stub: test and
-        preview (BE-192). The stub skips Stripe and credits at once."""
-        return self.server_role in _STRIPE_STUB_ROLES
 
     @property
     def is_zoom_stub(self) -> bool:

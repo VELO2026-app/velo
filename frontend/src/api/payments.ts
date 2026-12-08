@@ -5,23 +5,18 @@
 // Typed wrapper for payment endpoints.
 //
 // Backend endpoints used:
-//   POST /api/v1/payments/topup -- create topup (Stripe or stub)
+//   POST /api/v1/payments/topup -- top-up request
+//
+// Top-up goes through velpay; until it is connected the backend refuses
+// every top-up with 503 no_payment_service (BE-296). There is no success
+// body to read: the caller shows the refusal.
 // =============================================================================
 
 import { api } from '@/api/client'
-import type { TopupResponse } from '@/api/types'
+import type { TopupRequest } from '@/api/types'
 
-/**
- * Create a balance topup.
- *
- * In stub mode (Stripe not configured): backend instantly confirms
- * the payment, credits balance, and returns success URL.
- *
- * In real mode: backend creates a Stripe Checkout Session and
- * returns the checkout URL for redirect.
- */
-export function createTopup(amountCents: number): Promise<TopupResponse> {
-  return api.post<TopupResponse>('/api/v1/payments/topup', {
-    amount_cents: amountCents,
-  })
+/** Ask for a balance top-up. Rejects with the backend's refusal. */
+export async function createTopup(amountCents: number): Promise<void> {
+  const body: TopupRequest = { amount_cents: amountCents }
+  await api.post<unknown>('/api/v1/payments/topup', body)
 }

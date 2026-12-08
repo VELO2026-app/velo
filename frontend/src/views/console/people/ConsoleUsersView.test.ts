@@ -18,6 +18,7 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleUsersView from '@/views/console/people/ConsoleUsersView.vue'
 import * as adminApi from '@/api/admin'
 import type { UserResponse } from '@/api/admin'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
 
@@ -134,6 +135,8 @@ afterEach(() => {
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
   app = null
   root = null
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('ConsoleUsersView', () => {
@@ -371,5 +374,22 @@ describe('ConsoleUsersView', () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalled())
     expect(toastSuccess).not.toHaveBeenCalled()
     expect(dialogButton('Назначить')).toBeDefined()
+  })
+})
+
+// FE-371: a role that only views Users makes nobody a master.
+describe.each(['manage', 'view'] as const)('ConsoleUsersView at the level "%s"', (level) => {
+  const may = level === 'manage'
+
+  it(`offers to make a member a master: ${may}`, async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ users: level })
+    await mount()
+    await roleLevelsReceived()
+
+    await vi.waitFor(() =>
+      expect(root?.querySelector('[data-testid="view-only"]') !== null).toBe(!may),
+    )
+    expect(rows().some((row) => rowButton(row, 'Сделать мастером') !== undefined)).toBe(may)
   })
 })

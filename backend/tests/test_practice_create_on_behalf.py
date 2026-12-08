@@ -202,7 +202,6 @@ def _body(**overrides) -> dict:
         "max_participants": 20,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
         "audience_kind": AudienceKind.PUBLIC.value,
     }
     base.update(overrides)
@@ -272,7 +271,6 @@ async def _seed_practice(
             current_participants=0,
             is_free=True,
             price_cents=0,
-            currency="eur",
             audience_kind=AudienceKind.PUBLIC.value,
             school_id=school,
             parent_practice_id=parent_id,

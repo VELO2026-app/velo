@@ -7,12 +7,15 @@
   `is_active`). A member row carries the "Make a master" button: confirm, then
   POST /admin/users/{id}/make-master (a verified master profile and the role
   flip). The button is only on role=user rows, so an admin cannot be demoted
-  to master by accident. The tab, the filter and the page live in the URL.
+  to master by accident. The tab, the filter and the page live in the URL. A
+  role that only views Users (FE-371; roles exist in a demo build only) gets
+  no button.
 
   DATA IS REAL: GET /admin/users?role=&is_active= one page at a time; the
   totals are one-row requests of the same endpoint. Not on the backend yet,
-  so not here: search, the registration-date filter, export, and the practice
-  count column.
+  so not here: export and the practice count column. Search and the
+  registration-date filter have no API either: only a demo build offers them
+  (api/adminListSearch.ts, FE-271).
 -->
 
 <template>
@@ -21,6 +24,9 @@
     :crumbs="t('console.groups.people')"
     testid="console-users"
   >
+    <template v-if="!canManage" #title-extra>
+      <ConsoleBadge data-testid="view-only">{{ t('console.viewOnly') }}</ConsoleBadge>
+    </template>
     <template #tabs>
       <VSegment
         :model-value="tab"
@@ -39,6 +45,8 @@
         />
       </div>
     </template>
+
+    <component :is="search.bar" v-if="search" />
 
     <PeopleListCard
       :loading="loading"
@@ -73,7 +81,7 @@
             {{ t('adminScreens.adminUsers.makeMaster') }}
           </VButton>
         </template>
-        <template #empty>{{ t('adminScreens.adminUsers.empty.title') }}</template>
+        <template #empty>{{ emptyText }}</template>
       </ConsoleTable>
       <ConsolePager
         :page="page"
@@ -126,13 +134,18 @@ import {
   type ConsoleUsersTab,
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatRelative } from '@/utils/adminHelpers'
+import { useUserSearch } from '@/components/console/demo/useUserSearch'
 
 const route = useRoute()
 const toast = useToast()
+// A role that only views Users (demo builds) reads the table and changes nothing.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('users'))
 
 const TABS = ['all', 'user', 'master', 'admin'] as const satisfies readonly ConsoleUsersTab[]
 const ACTIVITIES = ['all', 'active', 'inactive'] as const satisfies readonly ConsoleUsersActivity[]
@@ -152,8 +165,16 @@ function setActivity(value: ConsoleUsersActivity): void {
   setQuery({ active: ACTIVITY_MARK[value] })
 }
 
+const search = useUserSearch()
 const query = useQuery(() =>
-  consoleUsersPageQuery({ tab: tab.value, activity: activity.value, page: page.value }),
+  search
+    ? search.page(tab.value, activity.value, page.value)
+    : consoleUsersPageQuery({ tab: tab.value, activity: activity.value, page: page.value }),
+)
+const emptyText = computed(() =>
+  search?.filtered.value
+    ? t('adminScreens.adminReports.filterNoHits')
+    : t('adminScreens.adminUsers.empty.title'),
 )
 const { loading, failed } = screenQueryState(query)
 clampTo(() => lastPageOf(query.data.value?.total, CONSOLE_PAGE_SIZE))
@@ -186,7 +207,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'role', label: t('console.users.columns.role'), width: 160 },
   { key: 'registered', label: t('console.users.columns.registered'), width: 150, secondary: true },
   { key: 'lastSeen', label: t('console.users.columns.lastSeen'), width: 170, secondary: true },
-  { key: 'action', label: '', width: 180, align: 'end' },
+  ...(canManage.value ? [{ key: 'action', label: '', width: 180, align: 'end' as const }] : []),
 ])
 
 function nameOf(u: UserResponse): string {

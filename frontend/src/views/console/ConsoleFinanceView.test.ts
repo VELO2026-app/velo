@@ -4,8 +4,11 @@
 //
 // The Finance module of the web console is two tabs over what the API has
 // today: the payout queue and the promo codes. An instance without the
-// payments option never reaches the screen: the menu and the router drop the
-// module (utils/console/modules.test.ts, router/routes.test.ts). The tables
+// payments option never reaches the screen of a normal build: the menu and the
+// router drop the module (utils/console/modules.test.ts, router/routes.test.ts).
+// A demo build (FE-353) adds the three reports -- the month report, the company
+// invoices, the master accruals -- and the prices and rates (FE-356), and keeps
+// the module without payments. The tables
 // themselves are tested with their panels (components/console/finance/*.test.ts);
 // this file proves what the screen owns: which tabs exist, which one opens,
 // that the tab rides the URL and that the number on the payout tab is the
@@ -23,8 +26,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleFinanceView from '@/views/console/ConsoleFinanceView.vue'
+import { applyInstanceConfig } from '@/platform/instance'
 import * as adminApi from '@/api/admin'
 import type { AdminWithdrawalResponse } from '@/api/admin'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
 
@@ -58,9 +63,13 @@ let router: Router
 async function mount(url = '/admin/finance'): Promise<HTMLElement> {
   router = createRouter({
     history: createMemoryHistory(),
+    // The price screen links to the other modules.
     routes: [
-      { path: '/admin/finance', name: 'console-finance', component: { render: () => null } },
-    ],
+      { path: '/admin/finance', name: 'console-finance' },
+      { path: '/admin/masters', name: 'console-masters' },
+      { path: '/admin/schools', name: 'console-schools' },
+      { path: '/admin/schools/:id', name: 'console-schools-detail' },
+    ].map((route) => ({ ...route, component: { render: () => null } })),
   })
   await router.push(url)
   await router.isReady()
@@ -98,11 +107,14 @@ function moduleTab(label: string): HTMLButtonElement {
   if (!found) throw new Error(`no tab ${label}`)
   return found
 }
-function panel(): 'withdrawals' | 'promos' | null {
-  if (host?.querySelector('[data-testid="finance-withdrawals"]')) return 'withdrawals'
-  if (host?.querySelector('[data-testid="finance-promos"]')) return 'promos'
-  return null
+function demoBadge(): string | null {
+  return host?.querySelector('[data-testid="finance-demo-badge"]')?.textContent?.trim() ?? null
 }
+const PANELS = ['report', 'invoices', 'accruals', 'withdrawals', 'promos', 'prices'] as const
+function panel(): (typeof PANELS)[number] | null {
+  return PANELS.find((name) => host?.querySelector(`[data-testid="finance-${name}"]`)) ?? null
+}
+const REPORT_TABS = ['Отчёт за месяц', 'К выставлению', 'Начисления мастерам']
 
 let pending: AdminWithdrawalResponse[]
 
@@ -127,9 +139,102 @@ afterEach(() => {
   host?.remove()
   app = null
   host = null
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  applyInstanceConfig(null)
 })
 
 describe('ConsoleFinanceView', () => {
+  describe('the reports', () => {
+    it.each(['report', 'invoices', 'accruals', 'prices'])(
+      'do not exist in a normal build, whatever the URL asks (%s)',
+      async (asked) => {
+        await mount(`/admin/finance?tab=${asked}`)
+
+        expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды'])
+        expect(panel()).toBe('withdrawals')
+        expect(demoBadge()).toBeNull()
+      },
+    )
+
+    it('opens first in a demo build, marked as demo data; the mark goes with it', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      await mount()
+
+      expect(moduleTabs()).toEqual([...REPORT_TABS, 'Выплаты · 3', 'Промокоды', 'Цены и ставки'])
+      expect(panel()).toBe('report')
+      expect(demoBadge()).toBe('Демо-данные')
+
+      for (const [tab, name] of [
+        ['К выставлению', 'invoices'],
+        ['Начисления мастерам', 'accruals'],
+      ] as const) {
+        moduleTab(tab).click()
+        await flush()
+        expect(panel()).toBe(name)
+        expect(demoBadge()).toBe('Демо-данные')
+      }
+
+      moduleTab('Выплаты').click()
+      await flush()
+      expect(panel()).toBe('withdrawals')
+      expect(demoBadge()).toBeNull()
+
+      // The price screen comes as a chunk of its own.
+      moduleTab('Цены и ставки').click()
+      await flush()
+      await vi.dynamicImportSettled()
+      await flush()
+      expect(panel()).toBe('prices')
+      expect(demoBadge()).toBe('Демо-данные')
+    })
+
+    it('are views of one month: it stays across their tabs, the open company does not', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      await mount('/admin/finance?tab=invoices&month=2026-01&half=2&company=demo-company-2')
+
+      moduleTab('Начисления мастерам').click()
+      await flush()
+
+      expect(router.currentRoute.value.query).toEqual({
+        tab: 'accruals',
+        month: '2026-01',
+        half: '2',
+      })
+    })
+
+    it.each([
+      [true, true, true],
+      [false, true, false],
+      [true, false, false],
+    ])(
+      'the row of tabs scrolls only when it cannot fit (narrow %s, demo %s)',
+      async (narrow, demo, scrolls) => {
+        vi.stubGlobal('__FINANCE_DEMO__', demo)
+        vi.stubGlobal('matchMedia', () => ({
+          matches: narrow,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }))
+        await mount()
+
+        const row = host?.querySelector('.console-page__tabs [role="tablist"]')
+        expect(row?.hasAttribute('data-velo-scrollable')).toBe(scrolls)
+      },
+    )
+
+    it('stand alone on an instance without payments: no payout tabs, no payout request', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      applyInstanceConfig({ options: { payments: 'false' } })
+      await mount('/admin/finance?tab=withdrawals')
+
+      expect(moduleTabs()).toEqual([...REPORT_TABS, 'Цены и ставки'])
+      expect(panel()).toBe('report')
+      expect(demoBadge()).toBe('Демо-данные')
+      expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+    })
+  })
+
   describe('the tabs', () => {
     it('has the payout tab, with the count awaiting a verdict, and the promo tab; the payouts open first', async () => {
       await mount()
@@ -191,5 +296,18 @@ describe('ConsoleFinanceView', () => {
 
       expect(panel()).toBe('withdrawals')
     })
+  })
+})
+
+// FE-371: the screen says when the role may only read.
+describe.each(['manage', 'view'] as const)('ConsoleFinanceView at the level "%s"', (level) => {
+  it('marks the screen for a role that only views Finance', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: level })
+    await mount('/admin/finance?tab=promos')
+    await roleLevelsReceived()
+    await flush()
+
+    expect(host?.querySelector('[data-testid="view-only"]') !== null).toBe(level === 'view')
   })
 })

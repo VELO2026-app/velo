@@ -110,6 +110,32 @@ describe('ConsoleTable', () => {
     ])
   })
 
+  it('puts the totals row under the rows: the same cells, never a control', () => {
+    const onRowClick = vi.fn()
+    const el = mount(
+      { columns, rows, clickable: true, onRowClick, footer: { id: 't', name: 'Total', count: 9 } },
+      { 'cell-name': ({ row }: { row: { name: string } }) => h('b', row.name) },
+    )
+    const footer = el.querySelector<HTMLElement>('[data-testid="console-table-footer"]')
+
+    footer?.click()
+    footer?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+
+    expect(
+      Array.from(footer?.querySelectorAll('[role="cell"]') ?? []).map((c) => c.textContent?.trim()),
+    ).toEqual(['Total', '9'])
+    expect(footer?.querySelector('b')?.textContent).toBe('Total')
+    expect(footer?.getAttribute('tabindex')).toBeNull()
+    expect(onRowClick).not.toHaveBeenCalled()
+    expect(rowEls()).toHaveLength(2)
+  })
+
+  it('shows no totals row without rows', () => {
+    const el = mount({ columns, rows: [], footer: { id: 't', name: 'Total', count: 0 } })
+
+    expect(el.querySelector('[data-testid="console-table-footer"]')).toBeNull()
+  })
+
   it('shows the empty slot when there are no rows', () => {
     const el = mount({ columns, rows: [] }, { empty: () => 'Nothing yet' })
 

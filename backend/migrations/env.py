@@ -45,7 +45,6 @@ from app.modules.waitlist.models import Waitlist  # noqa: F401  # Phase 5.3
 from app.modules.payments.models import (  # noqa: F401  # Phase 6.1-6.4
     CompanyLedger,
     MasterLedger,
-    Payment,
     Purchase,
     UserLedger,
 )

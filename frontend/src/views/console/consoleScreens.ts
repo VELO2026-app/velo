@@ -15,6 +15,8 @@ import type { ConsoleRouteName } from '@/utils/console/modules'
 
 type Loader = () => Promise<{ default: Component }>
 
+const placeholder: Loader = () => import('@/views/console/ConsolePlaceholderView.vue')
+
 /** The screens that have replaced the placeholder. */
 const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-dashboard': () => import('@/views/console/ConsoleDashboardView.vue'),
@@ -23,7 +25,16 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-masters': () => import('@/views/console/people/ConsoleMastersView.vue'),
   'console-masters-detail': () => import('@/views/console/people/ConsoleMasterDetailView.vue'),
   'console-users': () => import('@/views/console/people/ConsoleUsersView.vue'),
-  'console-schools': () => import('@/views/console/people/ConsoleSchoolsView.vue'),
+  // A demo build shows schools and companies together, on invented data; the
+  // literal keeps those screens out of a normal build.
+  'console-schools': () =>
+    __FINANCE_DEMO__
+      ? import('@/views/console/people/ConsoleCompaniesView.vue')
+      : import('@/views/console/people/ConsoleSchoolsView.vue'),
+  'console-schools-detail': () =>
+    __FINANCE_DEMO__
+      ? import('@/views/console/people/ConsoleCompanyDetailView.vue')
+      : placeholder(),
   'console-practices': () => import('@/views/console/ConsolePracticesView.vue'),
   'console-practices-detail': () => import('@/views/console/ConsolePracticeDetailView.vue'),
   'console-catalog': () => import('@/views/console/ConsoleCatalogView.vue'),
@@ -32,8 +43,6 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-finance': () => import('@/views/console/ConsoleFinanceView.vue'),
 }
 
-const placeholder: Loader = () => import('@/views/console/ConsolePlaceholderView.vue')
-
 /**
  * The screen module of a console route, or the placeholder for a module
  * that has not moved yet.
@@ -41,5 +50,11 @@ const placeholder: Loader = () => import('@/views/console/ConsolePlaceholderView
  * @param name - the route name
  */
 export function loadConsoleScreen(name: ConsoleRouteName): Promise<{ default: Component }> {
+  // FE-270: the settings and "no access" screens live on the roles, which
+  // only a demo build has; a normal build keeps the placeholder.
+  if (__FINANCE_DEMO__) {
+    if (name === 'console-settings') return import('@/views/console/ConsoleSettingsView.vue')
+    if (name === 'console-no-access') return import('@/views/console/ConsoleNoAccessView.vue')
+  }
   return (SCREENS[name] ?? placeholder)()
 }

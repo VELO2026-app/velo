@@ -12,7 +12,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FEATURE_NAMES } from './features'
 
@@ -50,6 +50,7 @@ interface Facts {
   tokensMissing?: string[]
   leaked?: string[]
   layout?: string[]
+  demo?: boolean
 }
 
 const {
@@ -67,8 +68,16 @@ const {
   normalizeDecl,
   planCells,
   skinLeaks,
+  DASHBOARD_DEMO_MARKER,
+  ADMIN_DEMO_MARKER,
+  ANNOUNCEMENT_DEMO_MARKER,
+  PRACTICE_DEMO_MARKER,
   tokenDecls,
 } = matrixModule as unknown as {
+  DASHBOARD_DEMO_MARKER: string
+  ADMIN_DEMO_MARKER: string
+  ANNOUNCEMENT_DEMO_MARKER: string
+  PRACTICE_DEMO_MARKER: string
   assetCountFails(entries: FactsEntry[]): string[]
   fanInFails(cellNames: string[], entries: FactsEntry[]): string[]
   fontPreloadProblems(
@@ -277,6 +286,54 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     expect(fails).toHaveLength(1)
     expect(fails[0]).toContain('golden/school')
     expect(fails[0]).toContain('leaked')
+  })
+
+  it('a cell carrying the finance demo fails, named (FE-353)', () => {
+    const fails = withFact('golden/full', { demo: true })
+    expect(fails).toEqual(['golden/full: the finance demo figures are in a normal build'])
+  })
+
+  it.each(['MarginTile.vue', 'DirectionsCard.vue', 'TopMastersCard.vue'])(
+    'the dashboard money block %s still carries the string its probe looks for (FE-371)',
+    (file) => {
+      const source = readFileSync(
+        resolve(process.cwd(), 'src/components/console/overview', file),
+        'utf8',
+      )
+      expect(source).toContain(DASHBOARD_DEMO_MARKER)
+    },
+  )
+
+  it('the roles demo still carries the string its probe looks for (FE-270)', () => {
+    const demo = readFileSync(
+      resolve(process.cwd(), 'src/components/console/settings/adminAccessDemo.ts'),
+      'utf8',
+    )
+    expect(demo).toContain(ADMIN_DEMO_MARKER)
+  })
+
+  it.each(['announcementDemo.ts', 'AnnouncementDemoForm.vue'])(
+    'the announcement demo still carries the string its probe looks for in %s (FE-367)',
+    (file) => {
+      const source = readFileSync(
+        resolve(process.cwd(), 'src/components/console/mail', file),
+        'utf8',
+      )
+      expect(source).toContain(ANNOUNCEMENT_DEMO_MARKER)
+    },
+  )
+
+  it.each([
+    'practiceExtrasDemo.ts',
+    'PracticesCalendar.vue',
+    'PracticeReviewsPanel.vue',
+    'PracticeVenueBadges.vue',
+  ])('the practice demo still carries the string its probe looks for in %s (FE-370)', (file) => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/components/console/content', file),
+      'utf8',
+    )
+    expect(source).toContain(PRACTICE_DEMO_MARKER)
   })
 
   it('core carrying an ai chunk fails, named (c)', () => {

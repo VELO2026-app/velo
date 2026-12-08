@@ -12,6 +12,22 @@
   rows Zoom could not match to a participant). Both are Colada queries
   (composables/queries/admin.ts). The API has no late-cancellation mark, no
   price, no format and no reviews: the screen shows what the answers carry.
+
+  A demo build (FE-358) has a source of booking outcomes
+  (api/practiceOutcomes.ts): on a finished practice the participants tab shows
+  them instead of the live roster, cancelled bookings included, marked "demo
+  data". A normal build has no such source: the panel and the demo are not in
+  it, and the screen is as described above.
+
+  A demo build lists the cancelled bookings too (FE-271, BE-257,
+  api/practiceCancellations.ts): under the live roster and under the Zoom
+  attendance. Where the outcomes are on screen, they have the cancellations
+  already.
+
+  A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): the
+  format with the B2B mark and, for a role that may see money, the price among
+  the practice's data, and a "reviews" tab on a finished practice. A role that
+  only views the practices cannot correct an outcome, and the title says so.
 -->
 
 <template>
@@ -25,6 +41,15 @@
         isPast
           ? t('console.practices.detail.state.past')
           : t('console.practices.detail.state.upcoming')
+      }}</ConsoleBadge>
+      <ConsoleBadge
+        v-if="outcomesOpen || reviewsOpen"
+        tone="warning"
+        data-testid="practice-demo-badge"
+        >{{ t('console.finance.demo.badge') }}</ConsoleBadge
+      >
+      <ConsoleBadge v-if="outcomesOpen && !manages('practices')" data-testid="practice-view-only">{{
+        t('console.practices.viewOnly')
       }}</ConsoleBadge>
     </template>
     <template #actions>
@@ -57,9 +82,13 @@
       <VButton size="sm" variant="outline" @click="retry">{{ t('common.retry') }}</VButton>
     </VEmptyState>
 
-    <div v-else-if="practice" class="practice-detail">
+    <div
+      v-else-if="practice"
+      class="practice-detail"
+      :class="{ 'practice-detail--outcomes': outcomesOpen }"
+    >
       <div class="practice-detail__main">
-        <div class="practice-detail__stats">
+        <div v-if="!outcomesOpen" class="practice-detail__stats">
           <ConsoleStat
             :label="t('console.practices.detail.stats.booked')"
             :value="practice.booked"
@@ -83,8 +112,33 @@
           />
         </div>
 
+        <template v-if="outcomesOpen && outcomes">
+          <ConsoleLoading v-if="outcomes.state.loading" data-testid="outcomes-loading" />
+          <ConsoleCard
+            v-else-if="outcomes.state.error"
+            :title="t('console.practices.detail.participants.title')"
+          >
+            <VEmptyState
+              icon="warning"
+              :title="t('console.practices.detail.outcomes.loadFailed')"
+              :description="outcomes.state.error"
+            >
+              <VButton size="sm" variant="outline" @click="outcomes.state.retry">{{
+                t('common.retry')
+              }}</VButton>
+            </VEmptyState>
+          </ConsoleCard>
+          <component
+            :is="outcomes.panel"
+            v-else-if="outcomes.state.data"
+            :practice-id="practiceId"
+            :timezone="practice.timezone"
+            :outcomes="outcomes.state.data"
+          />
+        </template>
+
         <ConsoleCard
-          v-if="tab === 'participants'"
+          v-else-if="tab === 'participants'"
           :title="t('console.practices.detail.participants.title')"
           flush
         >
@@ -109,6 +163,19 @@
             <template #empty>{{ t('console.practices.detail.participants.empty') }}</template>
           </ConsoleTable>
         </ConsoleCard>
+
+        <component
+          :is="extras.reviewsPanel"
+          v-else-if="extras && tab === 'reviews'"
+          :reviews="extras.reviews.data"
+          :loading="extras.reviews.loading"
+          :error="extras.reviews.error"
+          :page="extras.reviews.page"
+          :page-size="extras.pageSize"
+          :timezone="practice.timezone"
+          @update:page="setReviewsPage"
+          @retry="extras.reviews.retry"
+        />
 
         <template v-else>
           <!-- No answer and no failure yet: the loader, also in the tick before the request starts. -->
@@ -208,10 +275,26 @@
             </ConsoleCard>
           </template>
         </template>
+
+        <component
+          :is="cancellations.panel"
+          v-if="cancellations && cancellationsOpen"
+          :cancelled="cancellations.state.data"
+          :loading="cancellations.state.loading"
+          :error="cancellations.state.error"
+          :timezone="practice.timezone"
+          @retry="cancellations.state.retry"
+        />
       </div>
 
       <aside class="practice-detail__side">
         <ConsoleCard :title="t('console.practices.detail.about.title')">
+          <!-- The format and the price below are invented. -->
+          <template v-if="extras" #header-right>
+            <ConsoleBadge tone="warning" data-testid="about-demo-badge">{{
+              t('console.finance.demo.badge')
+            }}</ConsoleBadge>
+          </template>
           <dl class="practice-detail__facts">
             <div class="practice-detail__fact">
               <dt>{{ t('console.practices.detail.about.when') }}</dt>
@@ -231,11 +314,42 @@
               <dt>{{ t('console.practices.detail.about.direction') }}</dt>
               <dd>{{ directionLabel(practice.direction) }}</dd>
             </div>
+            <template v-if="extras">
+              <div class="practice-detail__fact">
+                <dt>{{ t('console.practices.detail.about.format') }}</dt>
+                <dd data-testid="about-format">
+                  <component
+                    :is="extras.badges"
+                    v-if="extras.facts.data"
+                    :venue="extras.facts.data.venue"
+                    :segment="extras.facts.data.segment"
+                  />
+                  <template v-else>—</template>
+                </dd>
+              </div>
+              <div v-if="extras.facts.price !== null" class="practice-detail__fact">
+                <dt>{{ t('console.practices.detail.about.price') }}</dt>
+                <dd data-testid="about-price">{{ extras.facts.price }}</dd>
+              </div>
+            </template>
             <div class="practice-detail__fact">
               <dt>{{ t('console.practices.detail.about.seats') }}</dt>
               <dd>{{ practice.capacity ?? '∞' }}</dd>
             </div>
           </dl>
+        </ConsoleCard>
+
+        <ConsoleCard
+          v-if="outcomesOpen && outcomes?.state.data"
+          :title="t('console.practices.detail.outcomes.rule.title')"
+        >
+          <p class="practice-detail__rule" data-testid="outcomes-rule">
+            {{
+              t('console.practices.detail.outcomes.rule.text', {
+                hours: outcomes.state.data.late_cancel_threshold_hours,
+              })
+            }}
+          </p>
         </ConsoleCard>
       </aside>
     </div>
@@ -258,6 +372,10 @@ import BookingStatusBadge from '@/components/console/content/BookingStatusBadge.
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
+import { usePracticeCancellations } from '@/components/console/content/usePracticeCancellations'
+import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
+import { usePracticeOutcomes } from '@/components/console/content/usePracticeOutcomes'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { ApiResponseError } from '@/api/client'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import {
@@ -284,7 +402,7 @@ const router = useRouter()
 const toast = useToast()
 const practiceId = routeParam(route, 'id')
 
-type Tab = 'participants' | 'zoom'
+type Tab = 'participants' | 'zoom' | 'reviews'
 const tab = ref<Tab>('participants')
 
 const practiceQuery = useQuery(() => adminPracticeQuery(practiceId))
@@ -333,6 +451,25 @@ function minutes(n: number): string {
 
 const isPast = computed(() => practice.value?.status === 'past')
 
+// The outcomes of a finished practice; null in a build with no source of them.
+const outcomes = usePracticeOutcomes(practiceId, () => isPast.value)
+// The demo mark goes with the tab that shows the invented bookings.
+const outcomesOpen = computed(() => !!outcomes?.state.shown && tab.value === 'participants')
+// The cancelled bookings; null in a build with no source of them. They go with
+// the live roster and the Zoom attendance, not with the outcomes, which list
+// the cancellations themselves.
+const cancellationsOpen = computed(
+  () => tab.value === 'zoom' || (tab.value === 'participants' && !outcomesOpen.value),
+)
+const cancellations = usePracticeCancellations(
+  practiceId,
+  () => practice.value !== null && cancellationsOpen.value,
+)
+// The price, format and reviews; null in a build with no source of them.
+const extras = usePracticeExtras(practiceId, () => isPast.value)
+const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')
+const { manages } = useConsoleAccess()
+
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
 const roster = computed(() => (practice.value?.roster ?? []).map((entry) => ({ ...entry })))
 const noShowCount = computed(() => roster.value.filter((r) => r.status === 'no_show').length)
@@ -341,16 +478,37 @@ const freeSeats = computed<string | number>(() => {
   return p?.capacity == null ? '∞' : Math.max(0, p.capacity - p.booked)
 })
 
+// The participants the tab will show; unknown while the outcomes are loading.
+const participantCount = computed(() =>
+  outcomes?.state.shown ? outcomes.state.data?.roster.length : roster.value.length,
+)
+
 const tabOptions = computed<SegmentOption[]>(() => [
   {
     value: 'participants',
-    label: `${t('console.practices.detail.tabs.participants')} · ${formatCount(roster.value.length)}`,
+    label:
+      participantCount.value === undefined
+        ? t('console.practices.detail.tabs.participants')
+        : `${t('console.practices.detail.tabs.participants')} · ${formatCount(participantCount.value)}`,
   },
   // The Zoom attendance is the zoom option's: without it there is no tab.
   ...(isOptionEnabled('zoom')
     ? [{ value: 'zoom', label: t('console.practices.detail.tabs.zoom') }]
     : []),
+  // Only a finished practice has reviews.
+  ...(extras?.reviews.shown
+    ? [{ value: 'reviews', label: reviewsLabel(extras.reviews.total) }]
+    : []),
 ])
+
+function setReviewsPage(next: number): void {
+  if (extras) extras.reviews.page = next
+}
+
+function reviewsLabel(count: number | undefined): string {
+  const label = t('console.practices.detail.tabs.reviews')
+  return count === undefined ? label : `${label} · ${formatCount(count)}`
+}
 
 const rosterColumns = computed<ConsoleTableColumn[]>(() => [
   { key: 'name', label: t('console.practices.detail.participants.name') },
@@ -485,6 +643,14 @@ function backToList(): void {
   }
 }
 
+/* The outcomes table is wider than the live roster: under 1400 px
+   (CONSOLE_MEDIUM_MAX) it takes the whole row too. */
+@media (max-width: 1399px) {
+  .practice-detail--outcomes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .practice-detail__avatar :deep(.v-avatar__initials) {
   color: var(--velo-text-primary);
 }
@@ -526,5 +692,11 @@ function backToList(): void {
 
 .practice-detail__error {
   color: var(--velo-error-text);
+}
+
+.practice-detail__rule {
+  margin: 0;
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
 }
 </style>

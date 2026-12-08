@@ -13,6 +13,9 @@
 // of their own, and a user-zone mutation never reaches them.
 // =============================================================================
 
+import type { AuditQuery } from '@/api/adminAccess'
+import type { AnnouncementTarget } from '@/api/adminAnnouncements'
+
 /** Query-key factory for the admin zone. */
 export const adminKeys = {
   /** Prefix of every admin key. */
@@ -38,6 +41,15 @@ export const adminKeys = {
   practicesPage: (scope: string, page: number) => ['admin', 'practices', { scope, page }] as const,
   /** The practices still ahead today, every page of them (the dashboard's "Today"). Under the practices prefix. */
   practicesToday: () => ['admin', 'practices', { scope: 'upcoming', today: true }] as const,
+  /** One page of the practices that match the filters (api/adminListSearch.ts). Under the practices prefix. */
+  practicesSearch: (scope: string, page: number, filters: object) =>
+    ['admin', 'practices', { scope, page, filters }] as const,
+  /** The total of one scope of the practices table (a one-row request). Under the practices prefix. */
+  practicesCount: (scope: string) => ['admin', 'practices', { scope, count: true }] as const,
+  /** The masters the practices filter offers. Under the practices prefix. */
+  practiceMasters: () => ['admin', 'practices', { masterChoices: true }] as const,
+  /** One week of the practices calendar under the filters. Under the practices prefix. */
+  practicesWeek: (filters: object) => ['admin', 'practices', { week: filters }] as const,
   /** Prefix of every platform practices list. */
   practicesAll: () => ['admin', 'practices'] as const,
   /** `GET /admin/practices/{id}` -- one practice with its roster. */
@@ -50,12 +62,69 @@ export const adminKeys = {
    */
   practiceAttendance: (practiceId: string) =>
     ['admin', 'practice', practiceId, 'attendance'] as const,
+  /** The outcomes of a finished practice's bookings (api/practiceOutcomes.ts). Under the practice's prefix. */
+  practiceOutcomes: (practiceId: string) => ['admin', 'practice', practiceId, 'outcomes'] as const,
+  /** The cancelled bookings of a practice (api/practiceCancellations.ts). Under the practice's prefix. */
+  practiceCancellations: (practiceId: string) =>
+    ['admin', 'practice', practiceId, 'cancellations'] as const,
+  /** The price, format and client of a practice (api/adminPracticeExtras.ts). Under the practice's prefix. */
+  practiceExtras: (practiceId: string) => ['admin', 'practice', practiceId, 'extras'] as const,
+  /** One page of a practice's reviews (api/adminPracticeExtras.ts). Under the practice's prefix. */
+  practiceReviews: (practiceId: string, page: number) =>
+    ['admin', 'practice', practiceId, 'reviews', page] as const,
+  /** The signed-in admin's role and levels (api/adminAccess.ts; demo builds only). */
+  myAccess: () => ['admin', 'access', 'me'] as const,
+  /** The admin roles and their levels (api/adminAccess.ts). */
+  roles: () => ['admin', 'access', 'roles'] as const,
+  /** The admin team (api/adminAccess.ts). */
+  team: () => ['admin', 'access', 'team'] as const,
+  /** The people who can be added to the admin team (api/adminAccess.ts). */
+  teamCandidates: () => ['admin', 'access', 'candidates'] as const,
+  /** One page of the action journal under its filters (api/adminAccess.ts). */
+  audit: (query: AuditQuery) => ['admin', 'audit', { ...query }] as const,
+  /** Prefix of every journal page. */
+  auditAll: () => ['admin', 'audit'] as const,
+  /** The dashboard's weekly series (api/adminCharts.ts, BE-255). */
+  dashboardCharts: () => ['admin', 'charts', 'dashboard'] as const,
+  /** The series of the analytics charts of one window (api/adminCharts.ts, BE-255). */
+  analyticsCharts: (period: string, offset: number) =>
+    ['admin', 'charts', 'analytics', { period, offset }] as const,
   /** `GET /admin/taxonomy` -- the method catalog with its inactive items (the catalog editor). */
   taxonomy: () => ['admin', 'taxonomy'] as const,
+  /** The icon, description and usage of the catalog (api/adminCatalogExtras.ts). Under the catalog's prefix. */
+  catalogExtras: () => ['admin', 'taxonomy', 'extras'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
   schools: () => ['admin', 'schools'] as const,
   /** `GET /admin/schools` -- one page of the web console's schools table. Under the schools prefix. */
   schoolsPage: (page: number) => ['admin', 'schools', { page }] as const,
+  /** One filtered page of the console's schools and companies table (api/adminCompanies.ts, FE-357). */
+  consoleSchools: (tab: string, search: string, page: number) =>
+    ['admin', 'schools', 'console', { tab, search, page }] as const,
+  /** The card of one school or company. Under the schools prefix. */
+  consoleSchool: (id: string) => ['admin', 'schools', 'detail', id] as const,
+  /** One page of a company's employees. Under the company's prefix. */
+  companyEmployees: (id: string, page: number) =>
+    ['admin', 'schools', 'detail', id, 'employees', { page }] as const,
+  /** The people a company can take. */
+  companyCandidates: () => ['admin', 'companyCandidates'] as const,
+  /** The companies an announcement can go to. Under the schools prefix (FE-367). */
+  announcementCompanies: () => ['admin', 'schools', 'announcement'] as const,
+  /** How many people one target of an announcement reaches (api/adminAnnouncements.ts). */
+  announcementReach: (target: AnnouncementTarget) =>
+    ['admin', 'announcementReach', target] as const,
+  /** Prefix of every page of the sent announcements. */
+  sentAnnouncementsAll: () => ['admin', 'sentAnnouncements'] as const,
+  /** One page of the sent announcements (api/adminAnnouncements.ts, BE-256). */
+  sentAnnouncements: (page: number) => ['admin', 'sentAnnouncements', { page }] as const,
+  /** Prefix of every price and rate (api/financePrices.ts, FE-356). */
+  financePricesAll: () => ['admin', 'financePrices'] as const,
+  /** Everything the "prices and rates" screen shows. */
+  financePrices: () => ['admin', 'financePrices', 'overview'] as const,
+  /** One master's rate with its history. */
+  financeMasterRate: (masterId: string) => ['admin', 'financePrices', 'master', masterId] as const,
+  /** One company's session price with its history. */
+  financeCompanyPrice: (companyId: string) =>
+    ['admin', 'financePrices', 'company', companyId] as const,
   /** Prefix of every page of the promo table. */
   promoPagesAll: () => ['admin', 'promoPages'] as const,
   /**
@@ -71,12 +140,36 @@ export const adminKeys = {
   /** The total of one tab of the web console's users table (a one-row request). Under the users prefix. */
   usersCount: (tab: string, active: string) =>
     ['admin', 'users', { tab, active, count: true }] as const,
+  /** One page of the users that match the filters (api/adminListSearch.ts). Under the users prefix. */
+  usersSearch: (tab: string, active: string, page: number, filters: object) =>
+    ['admin', 'users', { tab, active, page, filters }] as const,
   /** `GET /admin/masters/list` -- every master with its status, counts and methods. */
   masters: () => ['admin', 'masters'] as const,
   /** `GET /admin/masters/list?status=` -- one page of one tab of the web console's masters table. Under the masters prefix. */
   mastersPage: (tab: string, page: number) => ['admin', 'masters', { tab, page }] as const,
   /** The total of one tab of the web console's masters table (a one-row request). Under the masters prefix. */
   mastersCount: (tab: string) => ['admin', 'masters', { tab, count: true }] as const,
+  /** One page of the masters that match the filters (api/adminListSearch.ts). Under the masters prefix. */
+  mastersSearch: (tab: string, page: number, filters: object) =>
+    ['admin', 'masters', { tab, page, filters }] as const,
+  /** The schools the masters filter offers. */
+  schoolChoices: () => ['admin', 'schoolChoices'] as const,
+  /** Sessions of the month for some masters (api/adminMasterExtras.ts, FE-369). */
+  masterSessions: (masters: string) => ['admin', 'masterSessions', { masters }] as const,
+  /** The rates of some masters. Under the prices: a new price makes them stale. */
+  masterRates: (masters: string) => ['admin', 'financePrices', 'masterRates', { masters }] as const,
+  /** What one master earned and was paid. Under the prices for the same reason. */
+  masterMoney: (masterId: string) => ['admin', 'financePrices', 'masterMoney', masterId] as const,
+  /** One page of the practices of one master. Under the practices prefix. */
+  masterPractices: (name: string, page: number) =>
+    ['admin', 'practices', { masterName: name, page }] as const,
+  /** One page of the actions taken on one master. Under the journal's prefix. */
+  masterHistory: (masterId: string, money: boolean, page: number) =>
+    ['admin', 'audit', { master: masterId, money, page }] as const,
+  /** Prefix of every page of the invite links. */
+  masterInvitesAll: () => ['admin', 'masterInvites'] as const,
+  /** One page of the issued invite links. */
+  masterInvites: (page: number) => ['admin', 'masterInvites', { page }] as const,
   /** Prefix of every master's detail (and what hangs under it). */
   masterAll: () => ['admin', 'master'] as const,
   /** `GET /admin/masters/{id}` -- one master's full application / profile. */
@@ -94,12 +187,35 @@ export const adminKeys = {
   methodRequests: () => ['admin', 'methodRequests'] as const,
   /** Prefix of every moderation-report list. */
   reportsAll: () => ['admin', 'reports'] as const,
-  /** `GET /admin/reports?status=` -- one status filter of the complaints tab, every page loaded so far. */
-  reports: (status: string) => ['admin', 'reports', { status }] as const,
+  /**
+   * `GET /admin/reports?status=` -- one status filter of the complaints tab,
+   * every page loaded so far; one reason of it, where the tab filters by one.
+   */
+  reports: (status: string, category?: string) =>
+    ['admin', 'reports', category ? { status, category } : { status }] as const,
   /** Prefix of every report's detail. */
   reportAll: () => ['admin', 'report'] as const,
   /** `GET /admin/reports/{id}` -- one report (a deep link; the list hands its row otherwise). */
   report: (reportId: string) => ['admin', 'report', reportId] as const,
+  /** Prefix of every month's finance report. */
+  financeReportAll: () => ['admin', 'financeReport'] as const,
+  /** The finance report of one month (`YYYY-MM`; api/financeReports.ts, FE-353). */
+  financeReport: (month: string) => ['admin', 'financeReport', month] as const,
+  /** Prefix of the company invoices: every period's list and every company's (FE-354). */
+  financeInvoicesAll: () => ['admin', 'financeInvoices'] as const,
+  /** The company invoices of one half of a month. */
+  financeInvoices: (month: string, half: number) =>
+    ['admin', 'financeInvoices', 'list', { month, half }] as const,
+  /** One company's invoice of one half of a month, with its sessions. */
+  financeInvoice: (companyId: string, month: string, half: number) =>
+    ['admin', 'financeInvoices', 'company', companyId, { month, half }] as const,
+  /** A company's invoices by half-months, under the invoices' prefix (FE-357). */
+  financeCompanyInvoices: (companyId: string) =>
+    ['admin', 'financeInvoices', 'history', companyId] as const,
+  /** Prefix of every month's accruals. */
+  financeAccrualsAll: () => ['admin', 'financeAccruals'] as const,
+  /** The masters' accruals of one month (FE-355). */
+  financeAccruals: (month: string) => ['admin', 'financeAccruals', month] as const,
   /** `GET /admin/withdrawals` -- every payout request, every page loaded so far. */
   withdrawals: () => ['admin', 'withdrawals'] as const,
   /**
@@ -131,6 +247,14 @@ export const adminKeys = {
   supportTicket: (ticketId: string) => ['admin', 'support', 'ticket', ticketId] as const,
   /** `GET /support/threads/{id}/messages` -- one thread's feed (a ticket, or a person's history). */
   supportMessages: (threadId: string) => ['admin', 'support', 'messages', threadId] as const,
+  /** How many tickets some lists hold. Under the ticket lists: a take or a closing moves it. */
+  ticketsCount: (lists: readonly object[]) =>
+    ['admin', 'support', 'tickets', { count: lists }] as const,
+  /** What the side panel shows about the person who wrote (api/supportExtras.ts). */
+  supportUserContext: (userId: string) => ['admin', 'support', 'context', userId] as const,
+  /** How fast the appeals of one window were answered. Under the stats prefix. */
+  supportResponse: (createdFrom: string, createdTo: string) =>
+    ['admin', 'support', 'stats', { createdFrom, createdTo, response: true }] as const,
   /** Prefix of every support stats window. */
   supportStatsAll: () => ['admin', 'support', 'stats'] as const,
   /** `GET /admin/support/stats` -- the figures of the tickets created in one window. */

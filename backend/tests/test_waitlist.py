@@ -85,7 +85,6 @@ def _valid_practice_body(**overrides: object) -> dict:
         "max_participants": 1,
         "is_free": True,
         "price_cents": 0,
-        "currency": "eur",
     }
     base.update(overrides)
     return base

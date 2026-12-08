@@ -619,8 +619,8 @@
         "title": "AI analytics of the group's state",
         "text": "The emotional landscape of the participants before and after the practice"
       },
-      "enterCabinet": "Enter the workspace",
-      "next": "Next"
+      "finish": "Finish",
+      "dotsLabel": "Slides"
     },
     "masterPending": {
       "withdrawConfirm": "Withdraw the application? You will return to a regular user account. You can submit a new application at any time.",

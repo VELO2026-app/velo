@@ -41,7 +41,7 @@ const showOriginal = ref(false)
 
 async function mount(
   message: SupportMessage,
-  opts: { fromPerson?: boolean; mine?: boolean; retrying?: boolean } = {},
+  opts: { fromPerson?: boolean; mine?: boolean; retrying?: boolean; readonly?: boolean } = {},
 ): Promise<HTMLElement> {
   emitted = []
   showOriginal.value = false
@@ -55,6 +55,7 @@ async function mount(
         mine: opts.mine ?? false,
         showOriginal: showOriginal.value,
         retrying: opts.retrying ?? false,
+        readonly: opts.readonly ?? false,
         time: '10:00',
         onToggle: () => {
           emitted.push('toggle')
@@ -203,6 +204,13 @@ describe('SupportMessageBubble -- layout and the in-flight retry', () => {
 
     await mount(msg(null), { mine: false })
     expect(host?.querySelector('.bubble-row')?.classList.contains('bubble-row--mine')).toBe(false)
+  })
+
+  it('a reader who acts on nothing keeps the mark and gets no «Повторить» (FE-371)', async () => {
+    const el = await mount(msg('impossible', true), { readonly: true })
+
+    expect(el.textContent).toContain('Ошибка перевода')
+    expect(el.textContent).not.toContain('Повторить')
   })
 
   it('while a retry is in flight «Повторить» is disabled', async () => {

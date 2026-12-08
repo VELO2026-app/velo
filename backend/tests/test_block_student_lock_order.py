@@ -134,7 +134,6 @@ async def _practice(db_session: AsyncSession, master: User) -> Practice:
         current_participants=0,
         is_free=True,
         price_cents=0,
-        currency="eur",
         data={},
     )
     db_session.add(practice)

@@ -140,6 +140,9 @@ jobs:
       - name: Build the app (${{ matrix.skin }} skin)
         env:
           PACKAGE: ${{ runner.temp }}/brands/${{ matrix.brand }}/skin
+        # BE-295: the instance's currency has no default; the app runs here
+        # without /config.json, so the build carries it.
+          VITE_CURRENCY: eur
         run: |
           node frontend/scripts/apply-skin.mjs "$PACKAGE"
           pnpm -C frontend exec vite build

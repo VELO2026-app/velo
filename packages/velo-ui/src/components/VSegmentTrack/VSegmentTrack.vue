@@ -23,7 +23,7 @@
   Usage:
     <VSegmentTrack v-model="period" :options="PERIOD_OPTIONS" variant="toggle" />
     <VSegmentTrack v-model="activeTab" :options="TAB_OPTIONS" variant="tabs" />
-    <VSegmentTrack v-model="filter" :options="OPTIONS" variant="tabs" scrollable />
+    <VSegmentTrack v-model="filter" :options="OPTIONS" variant="tabs" fit />
 
   An option may carry an `icon` (a DS icon component) rendered before the
   label (the lock on SchoolMembersView's blocked tab,
@@ -33,11 +33,11 @@
 <template>
   <div
     class="v-segment-track"
-    :class="[`v-segment-track--${variant}`, { 'v-segment-track--scrollable': scrollable }]"
+    :class="[`v-segment-track--${variant}`, { 'v-segment-track--fit': fit }]"
     role="tablist"
     :aria-label="ariaLabel || undefined"
     :data-velo-variant="variant"
-    :data-velo-scrollable="scrollable || undefined"
+    :data-velo-fit="fit || undefined"
   >
     <button
       v-for="opt in options"
@@ -81,14 +81,17 @@ withDefaults(
     options: ReadonlyArray<SegOption<T>>
     /** Shape: compact auto-width pills ('toggle') or full-width segments ('tabs'). */
     variant?: 'toggle' | 'tabs'
-    /** Many tabs on one line: content-sized buttons + horizontal swipe scroll
-     *  (VSegment's --scrollable recipe) instead of squeezed equal segments. */
-    scrollable?: boolean
+    /** Four or more tabs that must all be seen at once: content-sized segments
+     *  share the track, with a smaller label, instead of equal segments. Meant
+     *  for `variant="tabs"`. The parent must give the track a width: its size
+     *  container no longer takes one from the labels, so in a shrink-to-fit box
+     *  (a flex row item, an `auto` grid column, an inline-block) it collapses. */
+    fit?: boolean
     ariaLabel?: string
   }>(),
   {
     variant: 'toggle',
-    scrollable: false,
+    fit: false,
     ariaLabel: '',
   },
 )
@@ -110,7 +113,7 @@ const emit = defineEmits<{
 
 .v-segment-track__btn {
   /* The track keeps its size: the 44px tap target is an invisible layer
-     (FE-249; the scrollable variant below clips it, so it grows instead). */
+     (FE-249). */
   position: relative;
   font-family: var(--font-body);
   background: transparent;
@@ -171,30 +174,34 @@ const emit = defineEmits<{
   color: var(--velo-on-accent);
 }
 
-/* -- Scrollable (VSegment's --scrollable recipe, mirrored): many tabs on one
-   line -- content-sized buttons + horizontal swipe scroll, scrollbar hidden
-   (the overflowing pills themselves hint the overflow). Composes with --tabs,
-   whose flex:1 equal segments are overridden to flex-basis auto here. */
-.v-segment-track--scrollable {
-  overflow-x: auto;
-  scrollbar-width: none; /* Firefox */
+/* -- Fit (FE-345): every tab is seen at once, no sideways scroll. Segments are
+   sized by their labels and share the track; --tabs' equal segments are
+   overridden here. The label is smaller, and smaller again on a narrow track
+   (a 320 px screen). A label that still does not fit (an instance's own
+   wording) takes a second row instead of being cut. */
+.v-segment-track--fit {
+  flex-wrap: wrap;
+  container-type: inline-size;
 }
 
-.v-segment-track--scrollable::-webkit-scrollbar {
-  display: none; /* WebKit */
-}
-
-.v-segment-track--scrollable .v-segment-track__btn {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  /* A scroll box clips the invisible layer: the button itself is 44px tall
-     and at least 44px wide. */
+.v-segment-track--fit .v-segment-track__btn {
+  flex: 1 1 auto;
+  /* A 44px pill; one narrower than 44px keeps its tap target through the
+     invisible layer above. */
   min-height: var(--velo-size-44);
-  min-width: var(--velo-size-44);
+  /* A short label ("All") must not squeeze the pill into a sliver whose
+     corners cross the track's rounded rim. */
+  min-width: var(--velo-size-36);
+  padding-inline: var(--velo-gap-3);
+  font-size: var(--velo-fs-14);
 }
 
-.v-segment-track--scrollable .v-segment-track__btn::after {
-  content: none;
+/* The track's content box: 320 px screens fall below, 360 px ones do not. */
+@container (max-width: 279px) {
+  .v-segment-track--fit .v-segment-track__btn {
+    padding-inline: var(--velo-gap-2);
+    font-size: var(--velo-fs-12);
+  }
 }
 
 /* Optional icon+label composition (the blocked-tab lock,

@@ -58,7 +58,9 @@ export default defineConfig({
   // Route gates in router/index.ts read the __VELO_FEATURE_*__ literals;
   // without this define they would be bare undeclared identifiers under
   // vitest (vitest.config does NOT inherit vite.config).
-  define: featureDefines(undefined),
+  // FE-353: the finance demo is off, as in a normal build; a test of the demo build stubs the
+  // global (Vitest sets defines as globals).
+  define: { ...featureDefines(undefined), __FINANCE_DEMO__: 'false' },
 
   resolve: {
     // array form: the exact keys must win before the '@' prefix
@@ -108,6 +110,10 @@ export default defineConfig({
     // FE-204: `--shard=i/n` cuts by recorded duration, not by path hash
     // (vitest.sequencer.ts). A plain run is unaffected.
     sequence: { sequencer: DurationSequencer },
+    // BE-295: the instance's currency has no golden default (INSTANCE.currency
+    // throws without one); the suite runs as an instance in euros. A test of
+    // another currency stubs VITE_CURRENCY.
+    env: { VITE_CURRENCY: 'eur' },
     // Two projects (FE-157 5C): the happy-dom environment cost 77 of 99 s.
     // Pure utils/platform tests need no DOM and run under plain node.
     projects: [

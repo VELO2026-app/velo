@@ -562,7 +562,6 @@ async def ensure_practice(
         max_participants=spec.get("max_participants"),
         is_free=spec.get("is_free", True),
         price_cents=spec.get("price_cents", 0),
-        currency=spec.get("currency", "eur"),
         **audience_kwargs,
     )
     practice, _deduped = await create_practice(master, body, session)

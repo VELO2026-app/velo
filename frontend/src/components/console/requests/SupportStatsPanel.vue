@@ -12,8 +12,9 @@
   and share of 4-5 stars, folded from the categories). Below: the tickets by
   category with each category's rating line, and the ratings per admin.
   `average` and `share_4_5` are null when nothing was rated -- the tiles say
-  a dash, not 0. Not in the API, so not on screen: the first-answer time, the
-  share solved within a day and the tickets per day (see the PR).
+  a dash, not 0. A demo build adds the first-answer time and the share
+  resolved within a day (no API yet) and the tickets per day (`by_day`),
+  SupportMonthExtras (FE-271); a normal build shows none of the three.
 -->
 
 <template>
@@ -76,6 +77,15 @@
         </ConsoleCard>
       </div>
 
+      <component
+        :is="monthPanel"
+        v-if="monthPanel"
+        :created-from="shownWindow.createdFrom"
+        :created-to="shownWindow.createdTo"
+        :total="stats.total"
+        :by-day="stats.by_day"
+      />
+
       <div class="support-stats__cards">
         <ConsoleCard :title="t('adminScreens.adminSupportStats.categories')">
           <ul class="support-stats__cats">
@@ -130,6 +140,7 @@ import {
   ratingTotals,
   signedDelta,
 } from '@/components/console/requests/supportStatsFigures'
+import { supportMonthPanel } from '@/components/console/demo/useSupportExtras'
 import type { SupportStatsCategory, SupportStatsFigures } from '@/api/support'
 import { adminFigures, adminSupportStatsQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -161,6 +172,9 @@ function windowOf(start: DateTime) {
   return { createdFrom: start.toISO() ?? '', createdTo: start.plus({ months: 1 }).toISO() ?? '' }
 }
 
+const monthPanel = supportMonthPanel()
+const shownWindow = computed(() => windowOf(monthStart.value))
+
 // The month's figures (Pinia Colada, composables/queries/admin.ts): one entry
 // per month; a step shows the loader until the month answers.
 const {
@@ -169,7 +183,7 @@ const {
   error,
   retry,
 } = adminFigures(
-  useQuery(() => adminSupportStatsQuery(windowOf(monthStart.value))),
+  useQuery(() => adminSupportStatsQuery(shownWindow.value)),
   // A failed read over the shown month (a return to the app) is told.
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )

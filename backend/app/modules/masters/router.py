@@ -458,7 +458,7 @@ async def list_my_practices(
 )
 async def get_public_master(
     user_id: UUID,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_reader),
 ) -> MasterPublicResponse:
     """Return a verified master's public profile.
@@ -468,4 +468,4 @@ async def get_public_master(
     practices_count and reviews_count aggregates. Carries no financial
     or contact data (see MasterPublicResponse).
     """
-    return await get_public_master_profile(user_id, session)
+    return await get_public_master_profile(user_id, session, viewer_id=user.id)

@@ -34,6 +34,7 @@ from httpx import AsyncClient
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.events.models import OutboxEvent
 from app.core.events.notify import (
     ENVELOPE_STRING_MAX,
@@ -467,7 +468,6 @@ async def _publish(
             "max_participants": 20,
             "is_free": True,
             "price_cents": 0,
-            "currency": "eur",
         },
         headers=auth_headers(master["session_token"]),
     )
@@ -498,6 +498,7 @@ async def _seed_booking(
             booking_id=booking.id,
             amount_cents=0,
             paid_cents=0,
+            currency=settings.currency,
             status=PurchaseStatus.PENDING.value,
         )
     )
