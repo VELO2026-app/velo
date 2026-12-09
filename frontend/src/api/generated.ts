@@ -556,6 +556,64 @@ export interface ClaimMasterInviteResponse {
   claimed_at: string
 }
 
+/** One company's invoice with the sessions it is checked against. */
+export interface CompanyInvoiceDetail {
+  company_id: string
+  company_name: string | null
+  sessions: number
+  price_state: 'single' | 'mixed' | 'missing' | 'empty'
+  unit_price_cents: number | null
+  amount_cents: number | null
+  status: 'open' | 'due' | 'issued'
+  issued_at: string | null
+  changed_since_issue: boolean
+  month: string
+  half: number
+  period_start: string
+  period_end: string
+  currency: string
+  counts: InvoiceOutcomeCounts
+  lines: CompanyInvoiceLine[]
+}
+
+/** One billable session behind an invoice. */
+export interface CompanyInvoiceLine {
+  booking_id: string
+  practice_id: string
+  practice_title: string
+  scheduled_at: string
+  session_date: string
+  member_name: string
+  outcome: 'attended' | 'late_cancel' | 'no_show'
+  price_cents: number | null
+}
+
+/** One company's invoice of one half-month, counted now. */
+export interface CompanyInvoiceRow {
+  company_id: string
+  company_name: string | null
+  sessions: number
+  price_state: 'single' | 'mixed' | 'missing' | 'empty'
+  unit_price_cents: number | null
+  amount_cents: number | null
+  status: 'open' | 'due' | 'issued'
+  issued_at: string | null
+  changed_since_issue: boolean
+}
+
+/** The company invoices of one half-month. */
+export interface CompanyInvoices {
+  month: string
+  half: number
+  period_start: string
+  period_end: string
+  currency: string
+  items: CompanyInvoiceRow[]
+  total_sessions: number
+  total_amount_cents: number
+  companies_without_price: number
+}
+
 /** A company -- a closed school (BE-247) -- and its price holding today. */
 export interface CompanyPriceRow {
   company_id: string
@@ -898,6 +956,12 @@ export interface IncomeResponse {
 export interface InviteMasterResponse {
   invite_link: string
   issued_at: string
+}
+
+export interface InvoiceOutcomeCounts {
+  attended: number
+  late_cancel: number
+  no_show: number
 }
 
 /** POST /masters/groups/join -- the token from the group_invite__{token} deeplink. Same bound as ClaimMasterInviteRequest.token (masters/schemas.py) -- both are secrets.token_urlsafe(32) outputs. */
@@ -2110,6 +2174,11 @@ export interface SessionItem {
 /** POST /api/v1/auth/sessions/close-others -- how many were closed. */
 export interface SessionsClosedResponse {
   closed: number
+}
+
+/** Mark a company's invoice of a half issued, or take the mark back. */
+export interface SetInvoiceIssuedRequest {
+  issued: boolean
 }
 
 /** PATCH /admin/masters/{user_id}/can-create-schools -- request body. GT-15. ONE toggle rather than a grant endpoint and a revoke endpoint: the thing being set is a single boolean, and a pair of verbs would make "grant twice" and "revoke what was never granted" two separate questions to answer instead of one idempotent write. Not routed through a second verification: verify_master goes through _load_pending_profile, which answers 409 on anything that is not pending -- so an already-verified master could never be reached that way, which is precisely the master this endpoint exists for. */

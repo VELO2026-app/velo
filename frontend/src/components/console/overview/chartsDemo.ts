@@ -117,7 +117,6 @@ export function demoDashboardCharts(): DashboardCharts {
   )
   return {
     currency: INSTANCE.currency,
-    finance_visible: true,
     money: weeks.map((week_start) => {
       const paid = 3000 + pick(`${week_start}:paid`, 2200)
       return { week_start, paid_cents: paid * 100, accrued_cents: Math.round(paid * 0.6) * 100 }

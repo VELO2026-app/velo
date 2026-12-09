@@ -1,16 +1,20 @@
 # =============================================================================
-# VELO Backend -- Admin finance: the shapes of prices and rates (BE-246)
+# VELO Backend -- Admin finance: the shapes of prices, rates and invoices
 # =============================================================================
 #
-# The shapes the admin's screens take (FE-356 "prices and rates", FE-357
-# the company card): a value with its days (PricePeriodResponse), a target
-# with its history (PricedResponse), the whole screen (FinancePricesResponse)
-# and a change (PriceChangeRequest). Money in minor units of the instance's
+# The shapes the admin's screens take. BE-246 (FE-356 "prices and rates",
+# FE-357 the company card): a value with its days (PricePeriodResponse), a
+# target with its history (PricedResponse), the whole screen
+# (FinancePricesResponse) and a change (PriceChangeRequest). BE-248 (FE-354
+# "to invoice companies"): a half-month's invoices (CompanyInvoices), one
+# company's (CompanyInvoiceRow, CompanyInvoiceDetail with its sessions) and
+# the mark (SetInvoiceIssuedRequest). Money in minor units of the instance's
 # currency, named once per answer in `currency` (BE-295).
 # =============================================================================
 
 import re
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -104,3 +108,100 @@ class FinancePricesResponse(BaseModel):
     masters_without_rate: int
     # Every closed school, by name.
     companies: list[CompanyPriceRow]
+
+
+# -- Company invoices (BE-248) -------------------------------------------------
+
+# single: every session at one price; mixed: the price changed inside the
+# half; missing: a session has no price -- no sum; empty: no billable session
+# (a company's detail without sessions, or an issued invoice whose sessions
+# were all corrected away).
+InvoicePriceState = Literal["single", "mixed", "missing", "empty"]
+# open: the half still runs (or lies ahead); due: it ended, not marked;
+# issued: marked.
+InvoiceStatus = Literal["open", "due", "issued"]
+BillableOutcome = Literal["attended", "late_cancel", "no_show"]
+
+
+class CompanyInvoiceRow(BaseModel):
+    """One company's invoice of one half-month, counted now."""
+
+    company_id: UUID
+    # The school's name; a deleted school's from its marks; null -- neither.
+    company_name: str | None
+    # Billable sessions of the half (attended, late cancel, no-show).
+    sessions: int
+    price_state: InvoicePriceState
+    # The price of one session -- only when single.
+    unit_price_cents: int | None
+    # The sum to invoice: null when missing, 0 when empty.
+    amount_cents: int | None
+    status: InvoiceStatus
+    # When it was marked; null unless issued.
+    issued_at: datetime | None
+    # Issued, and the count or the sum now differs from the mark's (an
+    # outcome corrected after the mark); false unless issued.
+    changed_since_issue: bool
+
+
+class CompanyInvoices(BaseModel):
+    """The company invoices of one half-month."""
+
+    month: str
+    half: int
+    # The half's days in the instance's time zone, both included.
+    period_start: date
+    period_end: date
+    currency: str
+    # Every company with billable sessions in the half, or with a mark on it.
+    items: list[CompanyInvoiceRow]
+    total_sessions: int
+    # The sum of every company with a sum: those missing a price are not in
+    # it -- they are counted in companies_without_price.
+    total_amount_cents: int
+    companies_without_price: int
+
+
+class InvoiceOutcomeCounts(BaseModel):
+    attended: int
+    late_cancel: int
+    no_show: int
+
+
+class CompanyInvoiceLine(BaseModel):
+    """One billable session behind an invoice."""
+
+    booking_id: UUID
+    practice_id: UUID
+    # The practice's title now.
+    practice_title: str
+    # The session's moment as its outcome recorded it.
+    scheduled_at: datetime
+    # The session's day in the instance's time zone -- the day its price
+    # and its half are taken from.
+    session_date: date
+    member_name: str
+    outcome: BillableOutcome
+    # The company's price on session_date; null -- none set that day.
+    price_cents: int | None
+
+
+class CompanyInvoiceDetail(CompanyInvoiceRow):
+    """One company's invoice with the sessions it is checked against."""
+
+    month: str
+    half: int
+    period_start: date
+    period_end: date
+    currency: str
+    counts: InvoiceOutcomeCounts
+    # Every billable session of the half, by its moment; not paged.
+    lines: list[CompanyInvoiceLine]
+
+
+class SetInvoiceIssuedRequest(BaseModel):
+    """Mark a company's invoice of a half issued, or take the mark back."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    issued: bool = Field(strict=True)

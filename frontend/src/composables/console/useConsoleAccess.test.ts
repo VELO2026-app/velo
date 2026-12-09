@@ -18,12 +18,10 @@ describe('useConsoleAccess in a build without levels', () => {
     expect(manages('support')).toBe(true)
   })
 
-  // The money of a build without levels is the server's call alone.
-  it('shows money exactly where the server does', () => {
+  // Every admin sees money; a build without levels has nothing to hide it by.
+  it('shows money', () => {
     const { maySeeMoney } = useConsoleAccess()
 
-    expect(maySeeMoney(true)).toBe(true)
-    expect(maySeeMoney(false)).toBe(false)
-    expect(maySeeMoney(undefined)).toBe(false)
+    expect(maySeeMoney()).toBe(true)
   })
 })

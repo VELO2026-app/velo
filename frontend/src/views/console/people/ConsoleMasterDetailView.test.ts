@@ -819,22 +819,12 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     )
   })
 
-  it('is shown to an admin the card says may see money', async () => {
+  it('is shown to an admin who may see money', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    serve({ ...master({ master_status: 'verified' }), finance_visible: true } as AdminMasterDetail)
+    serve(master({ master_status: 'verified' }))
     await mount()
 
     await vi.waitFor(() => expect(editor()).toBeTruthy())
-  })
-
-  it('is not shown, nor asked for, to an admin who may not see money', async () => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    serve({ ...master({ master_status: 'verified' }), finance_visible: false } as AdminMasterDetail)
-    await mount()
-    await vi.dynamicImportSettled()
-
-    expect(rateCard()).toBeNull()
-    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
   })
 
   it('is not shown, nor asked for, to a role without Finance', async () => {

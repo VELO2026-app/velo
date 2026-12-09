@@ -1,5 +1,6 @@
 # =============================================================================
-# VELO Backend -- prices and rates, each from a day on (BE-246)
+# VELO Backend -- prices and rates, each from a day on (BE-246); the marks of
+# issued company invoices (BE-248, InvoiceMark at the end)
 # =============================================================================
 #
 # ONE TABLE FOR FOUR KINDS, one row per (kind, target, first day):
@@ -32,12 +33,14 @@
 # =============================================================================
 
 import enum
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
+    DateTime,
     Integer,
     String,
     UniqueConstraint,
@@ -110,4 +113,70 @@ class FinancePrice(UUIDMixin, TimestampMixin, Base):
         return (
             f"<FinancePrice {self.kind} target={self.target_id} "
             f"from={self.effective_from} amount={self.amount_cents}>"
+        )
+
+
+class InvoiceMark(UUIDMixin, TimestampMixin, Base):
+    """A company's invoice of one half-month marked issued (BE-248).
+
+    One row per (company, half-month) while the mark stands; taking the
+    mark back deletes the row (finance/invoices.py set_invoice_issued), and
+    the audit log keeps both moves with what the mark held. While the row
+    stands, the company's price of those days does not change
+    (finance/prices.py set_price, THE LOCK OF ISSUED DAYS).
+
+    The period is two days of the instance's time zone: period_start the
+    1st or the 16th, period_end the 15th or the month's last day, included.
+
+    THE SNAPSHOT (sessions, amount_cents, company_name) is what the invoice
+    said when it was marked. The answers count the invoice afresh every time
+    and compare: an outcome an admin corrects after the mark changes the
+    count, never the mark -- changed_since_issue says so. amount_cents is
+    never NULL: an invoice whose price is missing is not marked (409
+    price_missing). company_name is the school's name at the mark, NULL
+    only if the school was already gone then; a deleted school's invoices
+    are named from it.
+
+    NO FOREIGN KEY on company_id, like finance_prices.target_id and the
+    outcomes' school_id: a curator deletes a school as a row (owner ruling
+    I-11), and its issued invoices stay.
+    """
+
+    __tablename__ = "invoice_marks"
+    __table_args__ = (
+        CheckConstraint(
+            "EXTRACT(DAY FROM period_start) IN (1, 16)",
+            name="ck_invoice_mark_period_start",
+        ),
+        CheckConstraint(
+            "period_end >= period_start",
+            name="ck_invoice_mark_period_order",
+        ),
+        CheckConstraint("sessions > 0", name="ck_invoice_mark_sessions"),
+        CheckConstraint("amount_cents >= 0", name="ck_invoice_mark_amount"),
+        UniqueConstraint(
+            "company_id", "period_start", name="uq_invoice_marks_company_period",
+        ),
+    )
+
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    period_start: Mapped[date] = mapped_column(Date, nullable=False)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    # The admin who marked it (users.id, no FK).
+    issued_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), nullable=False,
+    )
+    sessions: Mapped[int] = mapped_column(Integer, nullable=False)
+    # A sum of many sessions' prices: beyond Postgres' integer at 21 million
+    # of the currency, so a bigint.
+    amount_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    company_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    def __repr__(self) -> str:
+        return (
+            f"<InvoiceMark company={self.company_id} "
+            f"{self.period_start}..{self.period_end} amount={self.amount_cents}>"
         )
