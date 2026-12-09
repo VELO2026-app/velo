@@ -53,6 +53,8 @@ const SAMPLE = {
   }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
   adminCatalogExtras: adminKeys.catalogExtras() as EntryKey,
+  adminServiceKinds: adminKeys.serviceKinds() as EntryKey,
+  serviceKinds: keys.serviceKinds.active() as EntryKey,
   taxonomy: keys.taxonomy.active() as EntryKey,
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
@@ -158,6 +160,8 @@ describe('INVALIDATES', () => {
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras', 'taxonomy'],
   saveDirectionExtras: ['adminCatalogExtras'],
+  changeServiceKinds: ['adminServiceKinds', 'serviceKinds'],
+  setPracticeServiceKind: ['adminPractice', 'practices'],
   correctOutcome: ['adminPractice'],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],

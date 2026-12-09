@@ -67,7 +67,8 @@
         "master": "Master",
         "audience": "Who the practice is for",
         "description": "Description",
-        "school": "School"
+        "school": "School",
+        "serviceKind": "Service type"
       },
       "audience": {
         "allMyStudents": "All my students",
@@ -118,7 +119,8 @@
         "chooseGroup": "Choose at least one group",
         "chooseSchool": "Choose a school",
         "invalidDateTime": "Invalid date or time",
-        "chooseDate": "Choose a date"
+        "chooseDate": "Choose a date",
+        "chooseServiceKind": "Choose a service type"
       },
       "toast": {
         "created": "The practice has been created!",
@@ -210,7 +212,8 @@
         "style": "Practice style",
         "description": "Description",
         "date": "Date",
-        "time": "Time"
+        "time": "Time",
+        "serviceKind": "Service type"
       },
       "placeholder": {
         "healthConditions": "Pregnancy, cardiovascular conditions",

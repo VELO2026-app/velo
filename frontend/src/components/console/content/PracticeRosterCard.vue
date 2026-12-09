@@ -13,6 +13,11 @@
   are (`GET /admin/practices/{id}`): the card shows them and works out nothing.
   Not in that answer, so not here: whether the session is charged for, a
   company or a private client, and the counts.
+
+  The service kind (FE-396, BE-318): an outcome carries the kind of service the
+  practice had when the outcome was decided. It is shown under the outcome, by the
+  name the screen gives it (`kindName`), and a note says it is a snapshot: the
+  practice's kind can be changed later.
 -->
 
 <template>
@@ -48,6 +53,16 @@
               data-testid="outcome-override"
               >{{ overrideText(row.outcome_reason) }}</span
             >
+            <span
+              v-if="row.outcome_service_kind"
+              class="roster__sub"
+              data-testid="roster-service-kind"
+              >{{
+                t('console.practices.detail.participants.snapshotKind', {
+                  name: kindName(row.outcome_service_kind),
+                })
+              }}</span
+            >
           </span>
         </template>
         <template #cell-actions="{ row }">
@@ -63,6 +78,9 @@
         </template>
         <template #empty>{{ t('console.practices.detail.participants.empty') }}</template>
       </ConsoleTable>
+      <p v-if="showSnapshotNote" class="roster__note" data-testid="roster-snapshot-note">
+        {{ t('console.practices.detail.participants.snapshotNote') }}
+      </p>
     </ConsoleCard>
 
     <OutcomeCorrectionModal
@@ -97,6 +115,8 @@ import type { ConsoleTone } from '@/utils/console/tone'
 const props = defineProps<{
   /** The bookings of the practice, as `GET /admin/practices/{id}` sends them. */
   roster: AdminRosterEntry[]
+  /** The name of a service kind, from the catalog the screen has read. */
+  kindName: (value: string) => string
 }>()
 
 const toast = useToast()
@@ -108,6 +128,10 @@ const rows = computed(() => props.roster.map((entry) => ({ ...entry })))
 
 // A practice with no outcome decided has no outcome column: it would be empty.
 const showOutcomes = computed(() => rosterHasOutcomes(props.roster))
+
+// The note on the snapshot only where an outcome shows one: an instance with no
+// service kinds has none, and a note about nothing would say nothing.
+const showSnapshotNote = computed(() => props.roster.some((entry) => !!entry.outcome_service_kind))
 
 // Without outcomes the table is the one the practice card always had (the
 // status column is 180 px wide). With them the status and outcome columns are
@@ -211,6 +235,14 @@ async function save(correction: CorrectOutcomeRequest): Promise<void> {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
   overflow-wrap: anywhere;
+}
+
+.roster__note {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  font-size: var(--velo-fs-14);
+  line-height: 1.45;
+  color: var(--velo-text-secondary);
 }
 
 .roster__edit {

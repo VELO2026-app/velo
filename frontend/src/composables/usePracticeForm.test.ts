@@ -21,6 +21,7 @@ import { effectScope, nextTick, type EffectScope } from 'vue'
 import { t } from '@/locales'
 import {
   emptyPracticeForm,
+  isMeaningfulPracticeDraft,
   practiceToForm,
   scheduleChanged,
   snapshotPracticeForm,
@@ -82,6 +83,19 @@ describe('validatePracticeForm', () => {
   it('without the future check a started practice is still valid (edit, schedule untouched)', () => {
     const started = filled({ date: '2026-07-20', time: '14:00' })
     expect(validatePracticeForm(started, { checkFuture: false, now: NOW }).date).toBe('')
+  })
+
+  it('the service kind is required only where the screen says so (create, with kinds on offer)', () => {
+    const empty = filled()
+    const picked = filled({ service_kind: 'webinar' })
+    const required = { checkFuture: true, now: NOW, serviceKindRequired: true }
+
+    expect(validatePracticeForm(empty, required).service_kind).toBe(
+      t('masterScreens.createPractice.validation.chooseServiceKind'),
+    )
+    expect(validatePracticeForm(picked, required).service_kind).toBe('')
+    // An instance with no kinds, or an edit of a practice stored without one.
+    expect(validatePracticeForm(empty, { checkFuture: true, now: NOW }).service_kind).toBe('')
   })
 
   it('the series rules apply only while the recurring toggle is on', () => {
@@ -191,6 +205,20 @@ describe('toPracticePatch: only what changed, coupled fields in pairs', () => {
     expect(toPracticePatch(groups, base, false)).toBeNull()
   })
 
+  it('a changed service kind is sent, an unchanged one is not -- a switched-off kind or none never blocks a save (BE-318)', () => {
+    const stored = { ...base, service_kind: 'old' }
+    expect(toPracticePatch({ ...stored, title: 'Other' }, stored, false)).toEqual({
+      title: 'Other',
+    })
+    expect(toPracticePatch({ ...stored, service_kind: 'webinar' }, stored, false)).toEqual({
+      service_kind: 'webinar',
+    })
+    // A practice stored without a kind that takes one.
+    expect(toPracticePatch({ ...base, service_kind: 'webinar' }, base, false)).toEqual({
+      service_kind: 'webinar',
+    })
+  })
+
   it('a date and time that form no instant abort the PATCH', () => {
     expect(toPracticePatch({ ...base, time: '25:99' }, base, false)).toBeUndefined()
   })
@@ -218,6 +246,20 @@ describe('toCreatePayload / practiceToForm', () => {
     })
   })
 
+  it('the create body carries the service kind when one is picked and no key when none is (an instance without kinds)', () => {
+    expect(toCreatePayload(filled({ service_kind: 'webinar' }))).toMatchObject({
+      service_kind: 'webinar',
+    })
+    expect(toCreatePayload(filled())).not.toHaveProperty('service_kind')
+  })
+
+  it('a draft holding only a picked service kind is worth offering back; one of defaults is not (BE-318)', () => {
+    expect(
+      isMeaningfulPracticeDraft({ ...emptyPracticeForm('UTC'), service_kind: 'webinar' }),
+    ).toBe(true)
+    expect(isMeaningfulPracticeDraft({ ...emptyPracticeForm('UTC') })).toBe(false)
+  })
+
   it('a stored practice renders in its OWN zone and round-trips to an empty PATCH', () => {
     const p = {
       title: 'Morning',
@@ -234,9 +276,11 @@ describe('toCreatePayload / practiceToForm', () => {
       what_to_prepare: null,
       contraindications: null,
       school_id: 's1',
+      service_kind: 'webinar',
     } as unknown as PracticeResponse
     const v = practiceToForm(p)
     expect(v).toMatchObject({
+      service_kind: 'webinar',
       date: '2026-07-22',
       time: '13:00',
       duration_minutes: '45',

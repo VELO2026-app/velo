@@ -15,6 +15,11 @@
   has no delete, a direction or a style is hidden instead. A role that only
   views the catalog (FE-370) reads it without the controls that write.
 
+  Two tabs (FE-396, BE-318): the directions and styles above, and the instance's
+  service kinds (how a session is sold: consultation, webinar, group therapy,
+  training), a flat list kept by CatalogServiceKinds. The tab rides the URL
+  (`?tab=directions|service-kinds`).
+
   The API has no icon, description or usage counts: a demo build has a source
   of them (FE-271, BE-261, api/adminCatalogExtras.ts) and shows them, marked
   "demo data"; a normal build shows what the answer carries.
@@ -24,19 +29,34 @@
   <ConsolePage
     :title="t('console.catalog.title')"
     :crumbs="t('console.groups.content')"
-    :fill="!narrow"
+    :fill="!narrow && tab === 'directions'"
     testid="console-catalog"
   >
-    <template v-if="!canManage || extras" #title-extra>
-      <ConsoleBadge v-if="extras" tone="warning" data-testid="catalog-demo-badge">{{
-        t('console.finance.demo.badge')
-      }}</ConsoleBadge>
+    <template v-if="!canManage || (extras && tab === 'directions')" #title-extra>
+      <ConsoleBadge
+        v-if="extras && tab === 'directions'"
+        tone="warning"
+        data-testid="catalog-demo-badge"
+        >{{ t('console.finance.demo.badge') }}</ConsoleBadge
+      >
       <ConsoleBadge v-if="!canManage" data-testid="catalog-view-only">{{
         t('console.catalog.viewOnly')
       }}</ConsoleBadge>
     </template>
 
-    <ConsoleLoading v-if="loading" data-testid="catalog-loading" />
+    <template #tabs>
+      <VSegment
+        compact
+        :model-value="tab"
+        :options="tabOptions"
+        :aria-label="t('console.catalog.tabs.label')"
+        @update:model-value="setTab"
+      />
+    </template>
+
+    <CatalogServiceKinds v-if="tab === 'service-kinds'" :can-manage="canManage" />
+
+    <ConsoleLoading v-else-if="loading" data-testid="catalog-loading" />
     <VEmptyState
       v-else-if="failed"
       icon="warning"
@@ -93,22 +113,36 @@
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { useQuery } from '@pinia/colada'
-import { VButton, VEmptyState } from '@/components/ui'
+import { VButton, VEmptyState, VSegment } from '@/components/ui'
+import type { SegmentOption } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import CatalogDirectionList from '@/components/console/content/CatalogDirectionList.vue'
 import CatalogDirectionPanel from '@/components/console/content/CatalogDirectionPanel.vue'
+import CatalogServiceKinds from '@/components/console/content/CatalogServiceKinds.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import { useCatalogExtras } from '@/components/console/content/useCatalogExtras'
 import type { DirectionExtrasPatch } from '@/api/adminCatalogExtras'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
+import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { adminTaxonomyQuery, onFailedRequest } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
+
+type CatalogTab = 'directions' | 'service-kinds'
+const TABS: readonly [CatalogTab, ...CatalogTab[]] = ['directions', 'service-kinds']
+
+// A tab of the catalog is a screen of its own: nothing else rides the URL.
+const { value: tab, set: setTab } = useUrlChoice('tab', TABS, [])
+const tabOptions = computed<SegmentOption[]>(() => [
+  { value: 'directions', label: t('console.catalog.tabs.directions') },
+  { value: 'service-kinds', label: t('console.catalog.tabs.serviceKinds') },
+])
+
 const { narrow, medium } = useConsoleWidth()
 const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('catalog'))

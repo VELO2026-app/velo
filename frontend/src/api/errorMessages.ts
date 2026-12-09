@@ -140,6 +140,12 @@ export const ERROR_CODES = [
   // BE-296: 503 on every top-up until velpay is connected -- Stripe and the
   // stub left velo, no payment service works on any server.
   'no_payment_service',
+  // BE-318: the practice's service kind. 400 when a practice takes none while
+  // the catalog has an active kind, or takes one that is not active; and, for
+  // the admin's catalog, 400 on a value that is already in it.
+  'service_kind_required',
+  'service_kind_not_active',
+  'service_kind_exists',
   // BE-312 / FE-379: the top-up options and invoice. 503 when velpay has no
   // available channel, 422 for an amount outside the limits or a missing
   // Idempotency-Key, 409 for the same key with another amount, 404 for an
