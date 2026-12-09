@@ -204,22 +204,22 @@ export const SWEEP: Record<string, SweepRow> = {
   },
   'user-ai-connections': { path: '/user/profile/ai-connections', roles: S },
   'user-ai-summary': { path: '/user/ai-summary', roles: S },
-  // Not a `skip` row (docs/testing.md, 22) although the screen cannot load on
-  // the stack until BE-312: Visual shoots this screen from its own HAR (it
-  // takes the row through rowOf in e2e/visual/screens.ts, which refuses a
-  // skip) and e2e/a11y/allowlist.ts names it. Remove the allowance with the
-  // merge of BE-312.
+  // The e2e stack has no velpay profile (no payment service is connected), so
+  // the top-up options answer 503 `no_payment_service` and the form draws its
+  // deliberate "top-up is not available" state. That 503 is the stack's normal
+  // answer here, not a defect: nothing else on the screen is allowed. (Not a
+  // `skip` row: Visual shoots this screen from its own HAR through rowOf in
+  // e2e/visual/screens.ts, which refuses a skip, and e2e/a11y/allowlist.ts names it.)
   'user-topup': {
     path: '/user/topup',
     roles: S,
     allow: () => [
       {
         reason:
-          'FE-379: the top-up form reads its limits from GET /payments/topup/options, which is ' +
-          'BE-312 and is not on this stack yet: the backend answers 404 and the screen shows its ' +
-          'load-failure state. Remove this allowance with the merge of BE-312.',
-        api: [{ method: 'GET', path: /^\/api\/v1\/payments\/topup\/options$/, status: 404 }],
-        screen: ['screen-error'],
+          'FE-379: the e2e stack has no velpay profile, so GET /payments/topup/options answers ' +
+          '503 no_payment_service and the screen shows "top-up is not available", a state it ' +
+          'draws on purpose (not the load-failure state).',
+        api: [{ method: 'GET', path: /^\/api\/v1\/payments\/topup\/options$/, status: 503 }],
       },
     ],
   },

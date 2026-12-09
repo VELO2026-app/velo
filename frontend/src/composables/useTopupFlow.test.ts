@@ -8,7 +8,7 @@
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, type EffectScope } from 'vue'
+import { effectScope, watch, type EffectScope } from 'vue'
 import { useTopupFlow, type TopupFlow } from '@/composables/useTopupFlow'
 import * as paymentsApi from '@/api/payments'
 import { ApiNetworkError, ApiResponseError } from '@/api/client'
@@ -126,6 +126,69 @@ describe('start', () => {
     await expect(flow.start(5000)).rejects.toThrow(/not https/)
     expect(flow.phase.value).toBe('form')
     expect(flow.invoice.value).toBeNull()
+  })
+})
+
+describe('a retry that finds the invoice in another state', () => {
+  /** Every phase the flow passes through, in order. */
+  function trackPhases(): string[] {
+    const seen: string[] = []
+    scope.run(() => watch(flow.phase, (next) => seen.push(next), { flush: 'sync' }))
+    return seen
+  }
+
+  it('shows no window for an invoice that is already paid, and asks the backend for the outcome', async () => {
+    issue.mockResolvedValue(invoice({ status: 'paid' }))
+    read.mockResolvedValue(status({ status: 'paid' }))
+    create()
+    const seen = trackPhases()
+
+    await flow.start(5000)
+    await tick(0)
+
+    expect(seen).not.toContain('window')
+    expect(read).toHaveBeenCalledWith('inv-1')
+    expect(flow.phase.value).toBe('paid')
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no window for an invoice that has expired meanwhile, and says so', async () => {
+    issue.mockResolvedValue(invoice({ status: 'expired' }))
+    read.mockResolvedValue(status({ status: 'expired', last_code: 'cancelled' }))
+    create()
+    const seen = trackPhases()
+
+    await flow.start(5000)
+    await tick(0)
+
+    expect(seen).not.toContain('window')
+    expect(flow.phase.value).toBe('failed')
+    expect(flow.failureCode.value).toBe('expired')
+  })
+
+  it('shows no window for a refused invoice, and gives its code', async () => {
+    issue.mockResolvedValue(invoice({ status: 'refused' }))
+    read.mockResolvedValue(status({ status: 'refused', last_code: 'bad_currency' }))
+    create()
+    const seen = trackPhases()
+
+    await flow.start(5000)
+    await tick(0)
+
+    expect(seen).not.toContain('window')
+    expect(flow.failureCode.value).toBe('bad_currency')
+  })
+
+  it('does not credit by itself: the status the issue answered with is not an outcome', async () => {
+    issue.mockResolvedValue(invoice({ status: 'paid' }))
+    read.mockResolvedValue(status()) // the backend read says it is still unpaid
+    create()
+
+    await flow.start(5000)
+    await tick(0)
+
+    expect(flow.phase.value).toBe('waiting')
+    expect(refresh).not.toHaveBeenCalled()
   })
 })
 

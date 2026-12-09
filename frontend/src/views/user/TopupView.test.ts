@@ -646,6 +646,30 @@ describe('TopupView', () => {
       expect(toastError).toHaveBeenCalledWith('Сумма вне допустимых пределов пополнения')
     })
 
+    it('draws "not available" when the backend refuses with no_payment_method, once the options say so', async () => {
+      issue.mockRejectedValue(new ApiResponseError(503, 'none', 'no_payment_method'))
+      await mountForm()
+      getOptions.mockClear().mockResolvedValue(options({ min_cents: null, max_cents: null }))
+      await pressTopup()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledTimes(1)
+      expect(getOptions).toHaveBeenCalledTimes(1)
+      expect(text()).toContain('Пополнение сейчас недоступно')
+      expect(submitBtn()).toBeUndefined()
+    })
+
+    it('shows no window for an invoice the backend already has paid (a retry of a lost answer)', async () => {
+      issue.mockResolvedValue(invoice({ status: 'paid' }))
+      read.mockResolvedValue(status({ status: 'paid' }))
+      await mountForm()
+      await pressTopup()
+      await flush()
+
+      expect(host?.querySelector('.window-stub')).toBeNull()
+      expect(text()).toContain('Баланс пополнен')
+    })
+
     it('moves the choice when the limits move under a quick pick', async () => {
       issue.mockRejectedValue(new ApiResponseError(422, 'out', 'amount_out_of_range'))
       await mountForm()

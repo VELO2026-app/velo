@@ -254,6 +254,17 @@ export function useTopupFlow(): TopupFlow {
     schedule(generation, POLL_WINDOW_MS)
   }
 
+  /** The window is closed (or was never shown): wait for the outcome at the backend, asking at once. */
+  function beginWaiting(): void {
+    phase.value = 'waiting'
+    waitingPolls = 0
+    failureReads = 0
+    readFailures = 0
+    stopPolling()
+    // Ask at once: the page closes itself right after a payment.
+    void poll(generation)
+  }
+
   async function start(amountCents: number): Promise<void> {
     if (starting.value || phase.value !== 'form') return
     starting.value = true
@@ -267,7 +278,11 @@ export function useTopupFlow(): TopupFlow {
       invoice.value = issued
       status.value = null
       failureCode.value = null
-      showWindow()
+      // The same key gives the same invoice in whatever state it is in now (a
+      // retry after a lost answer): only an unpaid one has a page to show.
+      // Any other state is asked at the backend, which decides the outcome.
+      if (issued.status === 'issued') showWindow()
+      else beginWaiting()
     } catch (e) {
       attempts.settle(e)
       throw e
@@ -278,13 +293,7 @@ export function useTopupFlow(): TopupFlow {
 
   function windowClosed(): void {
     if (phase.value !== 'window') return
-    phase.value = 'waiting'
-    waitingPolls = 0
-    failureReads = 0
-    readFailures = 0
-    stopPolling()
-    // Ask at once: the page closes itself right after a payment.
-    void poll(generation)
+    beginWaiting()
   }
 
   function reopen(): void {

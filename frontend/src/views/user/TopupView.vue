@@ -408,8 +408,14 @@ async function onTopup(): Promise<void> {
     await flow.start(effectiveCents.value)
   } catch (e) {
     toast.error(extractApiError(e, t('user.screens.topup.error.paymentFailed')))
-    // The limits moved since the form was drawn: read them again.
-    if (e instanceof ApiResponseError && e.code === 'amount_out_of_range') {
+    // The limits moved or the channels are gone since the form was drawn:
+    // read the options again (a closed top-up draws "not available").
+    if (
+      e instanceof ApiResponseError &&
+      (e.code === 'amount_out_of_range' ||
+        e.code === 'no_payment_method' ||
+        e.code === 'no_payment_service')
+    ) {
       void optionsQuery.refetch()
     }
   }
