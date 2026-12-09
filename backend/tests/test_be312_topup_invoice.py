@@ -10,7 +10,7 @@
 #      stored profile (none, another currency, no channel, limits), one
 #      invoice per press -- repeated, after the invoice moved on, at once
 #      by two requests; the person's language;
-#   2. the token: checked by velpay's own procedure (velpay v0.3.0,
+#   2. the token: checked by velpay's own procedure (velpay v0.4.0,
 #      backend/app/invoices.py `verify`, repeated below from its body);
 #   3. GET /api/v1/payments/topup/options from the stored profile;
 #   4. GET /api/v1/payments/topup/{invoice_id}: one's own, another's, none;
@@ -53,7 +53,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 # ---------------------------------------------------------------------------
-# velpay's check of a token -- v0.3.0, backend/app/invoices.py `verify`
+# velpay's check of a token -- v0.4.0, backend/app/invoices.py `verify`
 # ---------------------------------------------------------------------------
 # Repeated from the body of the function, check for check: one dot, both
 # parts base64url without "=", a 32-byte HMAC-SHA256 of the payload STRING

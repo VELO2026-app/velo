@@ -2,8 +2,8 @@
 // VELO Frontend -- the cancelled bookings of a demo build (FE-271, BE-257)
 // =============================================================================
 //
-// The card under the roster and the Zoom attendance of a practice, and that a
-// normal build shows none of it. Real Pinia + Pinia Colada and a memory router;
+// The card under the Zoom attendance of a practice (the roster has its own
+// cancelled bookings since BE-245), and that a normal build shows none of it. Real Pinia + Pinia Colada and a memory router;
 // the data layers are mocked and so are the role's levels. The rest of the
 // practice card is ConsolePracticeDetailView.test.ts and
 // consolePracticeCardDemo.test.ts.
@@ -21,13 +21,11 @@ import { mockRoleLevels } from '@/composables/console/useConsoleAccess.testing'
 import ConsolePracticeDetailView from '@/views/console/ConsolePracticeDetailView.vue'
 import * as adminApi from '@/api/admin'
 import * as cancellationsApi from '@/api/practiceCancellations'
-import * as outcomesApi from '@/api/practiceOutcomes'
 import { demoCancelledBookings } from '@/components/console/content/practiceCancellationsDemo'
 import type { AdminPracticeDetailResponse } from '@/api/types'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
 import '@/components/console/content/CancelledBookings.vue'
-import '@/components/console/content/PracticeOutcomesPanel.vue'
 import '@/components/console/content/PracticeReviewsPanel.vue'
 import '@/components/console/content/PracticeB2bMark.vue'
 
@@ -47,10 +45,6 @@ vi.mock('@/api/taxonomy', async () => {
 })
 vi.mock('@/api/adminPracticeExtras')
 vi.mock('@/api/practiceCancellations')
-vi.mock('@/api/practiceOutcomes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/practiceOutcomes')>()),
-  getPracticeOutcomes: vi.fn(),
-}))
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -118,6 +112,12 @@ async function mount(): Promise<void> {
   await vi.waitFor(() => expect(testid('about-when')).not.toBeNull())
 }
 
+/** Open the practice on its Zoom tab, where the card lives. */
+async function mountOnZoom(): Promise<void> {
+  await mount()
+  openTab('Посещаемость Zoom')
+}
+
 const text = (el: Element | null | undefined): string =>
   el?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 const testid = (id: string): HTMLElement | null =>
@@ -150,9 +150,6 @@ beforeEach(() => {
     .mockReset()
     .mockReturnValue(new Promise(() => {}))
   vi.mocked(cancellationsApi.getCancelledBookings).mockReset().mockResolvedValue([CANCELLED])
-  vi.mocked(outcomesApi.getPracticeOutcomes)
-    .mockReset()
-    .mockReturnValue(new Promise(() => {}))
 })
 
 afterEach(() => {
@@ -184,7 +181,7 @@ describe('a demo build', () => {
   })
 
   it('lists who cancelled, the status and when, marked as demo data', async () => {
-    await mount()
+    await mountOnZoom()
     await shown()
 
     expect(cells().slice(1, 2)).toEqual(['Отменена'])
@@ -194,19 +191,18 @@ describe('a demo build', () => {
   })
 
   it('keeps the card under the Zoom attendance', async () => {
-    await mount()
+    await mountOnZoom()
     await shown()
 
-    openTab('Посещаемость Zoom')
     await vi.waitFor(() => expect(testid('zoom-loading')).not.toBeNull())
     expect(card()).not.toBeNull()
   })
 
-  it('leaves a finished practice to its outcomes, and asks only for the Zoom tab', async () => {
+  it('leaves the participants to their roster, which has the cancelled bookings, and asks only for the Zoom tab', async () => {
     vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ status: 'past' }))
 
     await mount()
-    await vi.waitFor(() => expect(testid('outcomes-loading')).not.toBeNull())
+    expect(testid('practice-roster')).not.toBeNull()
     expect(card()).toBeNull()
     expect(cancellationsApi.getCancelledBookings).not.toHaveBeenCalled()
 
@@ -217,7 +213,7 @@ describe('a demo build', () => {
   it('says when nobody cancelled', async () => {
     vi.mocked(cancellationsApi.getCancelledBookings).mockResolvedValue([])
 
-    await mount()
+    await mountOnZoom()
 
     await vi.waitFor(() => expect(text(card())).toContain('Отмен не было'))
   })
@@ -225,7 +221,7 @@ describe('a demo build', () => {
   it('offers a retry when the first read fails', async () => {
     vi.mocked(cancellationsApi.getCancelledBookings).mockRejectedValueOnce(new Error('down'))
 
-    await mount()
+    await mountOnZoom()
     await vi.waitFor(() => expect(text(card())).toContain('Не удалось загрузить отменённые брони'))
     expect(toastError).not.toHaveBeenCalled()
 
@@ -236,7 +232,7 @@ describe('a demo build', () => {
   })
 
   it('keeps the rows when a refetch fails, and says so once', async () => {
-    await mount()
+    await mountOnZoom()
     await shown()
     vi.mocked(cancellationsApi.getCancelledBookings).mockRejectedValue(new Error('down'))
 

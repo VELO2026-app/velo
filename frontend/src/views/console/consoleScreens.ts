@@ -24,16 +24,11 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-masters': () => import('@/views/console/people/ConsoleMastersView.vue'),
   'console-masters-detail': () => import('@/views/console/people/ConsoleMasterDetailView.vue'),
   'console-users': () => import('@/views/console/people/ConsoleUsersView.vue'),
-  // A demo build shows schools and companies together, on invented data; the
-  // literal keeps those screens out of a normal build.
-  'console-schools': () =>
-    __FINANCE_DEMO__
-      ? import('@/views/console/people/ConsoleCompaniesView.vue')
-      : import('@/views/console/people/ConsoleSchoolsView.vue'),
-  'console-schools-detail': () =>
-    __FINANCE_DEMO__
-      ? import('@/views/console/people/ConsoleCompanyDetailView.vue')
-      : placeholder(),
+  // Schools and companies in one table, and the card of either: the type and
+  // the price are real, the rest of a company shows in a demo build only
+  // (utils/console/companyCapabilities.ts).
+  'console-schools': () => import('@/views/console/people/ConsoleCompaniesView.vue'),
+  'console-schools-detail': () => import('@/views/console/people/ConsoleCompanyDetailView.vue'),
   'console-practices': () => import('@/views/console/ConsolePracticesView.vue'),
   'console-practices-detail': () => import('@/views/console/ConsolePracticeDetailView.vue'),
   'console-catalog': () => import('@/views/console/ConsoleCatalogView.vue'),
