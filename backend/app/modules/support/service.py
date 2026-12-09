@@ -52,10 +52,14 @@ from app.core.config import settings
 from app.core.events import SECTION_SUPPORT_KEY, SECTION_SUPPORT_LABEL
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
+from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.payments.models import Purchase, PurchaseStatus
+from app.modules.practices.models import Practice
 from app.modules.support import translation
 from app.modules.support.purge import SUPPORT_SPAM_RETENTION_DAYS
 from app.modules.support.models import (
     CATEGORIES,
+    CLOSING_STATUSES,
     STATUS_OPEN,
     STATUS_RESOLVED,
     STATUS_SPAM,
@@ -874,6 +878,32 @@ def _rating_out(
     }
 
 
+def _where_listed(
+    stmt: Any,
+    *,
+    categories: set[str] | None,
+    ratings: set[str] | None,
+    created_from: datetime | None,
+    created_to: datetime | None,
+) -> Any:
+    """The filters the list and the tab counts share: category, rating and
+    the period of the appeal. One place, so a tab's count and its list cannot
+    disagree about what is filtered."""
+    if categories:
+        stmt = stmt.where(SupportTicket.category.in_(sorted(categories)))
+    if ratings:
+        stars = sorted(int(r) for r in ratings if r != RATING_NONE)
+        any_of = [SupportTicket.rating.in_(stars)] if stars else []
+        if RATING_NONE in ratings:
+            any_of.append(SupportTicket.rating.is_(None))
+        stmt = stmt.where(or_(*any_of))
+    if created_from is not None:
+        stmt = stmt.where(SupportTicket.created_at >= created_from)
+    if created_to is not None:
+        stmt = stmt.where(SupportTicket.created_at < created_to)
+    return stmt
+
+
 async def list_admin_tickets(
     session: AsyncSession,
     *,
@@ -917,20 +947,15 @@ async def list_admin_tickets(
         stmt = stmt.where(SupportTicket.status == status)
     else:
         stmt = stmt.where(SupportTicket.status != STATUS_SPAM)
-    if categories:
-        stmt = stmt.where(SupportTicket.category.in_(sorted(categories)))
     if claimed_by is not None:
         stmt = stmt.where(SupportTicket.claimed_by_user_id == claimed_by)
-    if ratings:
-        stars = sorted(int(r) for r in ratings if r != RATING_NONE)
-        any_of = [SupportTicket.rating.in_(stars)] if stars else []
-        if RATING_NONE in ratings:
-            any_of.append(SupportTicket.rating.is_(None))
-        stmt = stmt.where(or_(*any_of))
-    if created_from is not None:
-        stmt = stmt.where(SupportTicket.created_at >= created_from)
-    if created_to is not None:
-        stmt = stmt.where(SupportTicket.created_at < created_to)
+    stmt = _where_listed(
+        stmt,
+        categories=categories,
+        ratings=ratings,
+        created_from=created_from,
+        created_to=created_to,
+    )
     if cursor is not None:
         when, row_id = _decode_list_cursor(cursor)
         stmt = stmt.where(
@@ -954,12 +979,132 @@ async def list_admin_tickets(
     return {"tickets": tickets, "next_cursor": next_cursor}
 
 
+async def ticket_tab_counts(
+    session: AsyncSession,
+    *,
+    admin_id: UUID,
+    categories: set[str] | None = None,
+    ratings: set[str] | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+) -> dict[str, int]:
+    """The counts of the console's three tabs (BE-391), exact, one query:
+
+      open   -- tickets in status OPEN;
+      mine   -- the OPEN ones this admin has taken (`admin_id` is the
+                caller's own, from the session);
+      closed -- every closing status together: resolved, rejected,
+                duplicate and spam.
+
+    They count under the same filters the list takes -- category, rating,
+    created_from / created_to (_where_listed) -- and under no other: not
+    `status`, not `claimed_by_me`, not the cursor or the page size. A tab's
+    count is therefore the length of the whole list the tab shows under the
+    filters on screen."""
+    stmt = _where_listed(
+        select(
+            func.count().filter(SupportTicket.status == STATUS_OPEN),
+            func.count().filter(
+                SupportTicket.status == STATUS_OPEN,
+                SupportTicket.claimed_by_user_id == admin_id,
+            ),
+            func.count().filter(SupportTicket.status.in_(CLOSING_STATUSES)),
+        ).select_from(SupportTicket),
+        categories=categories,
+        ratings=ratings,
+        created_from=created_from,
+        created_to=created_to,
+    )
+    open_, mine, closed = (await session.execute(stmt)).one()
+    return {"open": open_, "mine": mine, "closed": closed}
+
+
+async def _opener_context(session: AsyncSession, user: User) -> dict[str, Any]:
+    """What an admin wants to know about the person who wrote, for the side
+    panel of one ticket (BE-391). Facts of velo's own tables, none of them
+    comms':
+
+      role             -- the person's role (user / master / admin);
+      practices_count  -- practices they attended: bookings in ATTENDED
+                          (one live booking per practice, so also distinct
+                          practices);
+      next_practice_at -- the start of their nearest practice they hold a
+                          CONFIRMED booking on, from now on -- the dashboard
+                          widget's rule (bookings/service.py::
+                          list_upcoming_bookings) -- or null;
+      paid_cents       -- what they paid for practices, minor units of the
+                          instance's currency: the paid sums of their
+                          purchases that were not given back (PENDING while
+                          the practice is ahead, COMPLETED after it);
+                          REFUNDED and CANCELLED are money returned;
+      currency         -- the code of that amount, the instance's, lowercase
+                          like everywhere inside velo (core/currency.py);
+      tickets_count    -- their appeals, spam not counted (this ticket
+                          included, unless it is spam itself).
+
+    A handful of single-row aggregates, read for one ticket only: the list
+    does not pay for them per row."""
+    now = datetime.now(UTC)
+    practices_count = (
+        await session.execute(
+            select(func.count()).where(
+                Booking.user_id == user.id,
+                Booking.status == BookingStatus.ATTENDED.value,
+            )
+        )
+    ).scalar_one()
+    next_practice_at = (
+        await session.execute(
+            select(func.min(Practice.scheduled_at))
+            .join(Booking, Booking.practice_id == Practice.id)
+            .where(
+                Booking.user_id == user.id,
+                Booking.status == BookingStatus.CONFIRMED.value,
+                Practice.scheduled_at > now,
+            )
+        )
+    ).scalar_one()
+    paid_cents = (
+        await session.execute(
+            select(func.coalesce(func.sum(Purchase.paid_cents), 0)).where(
+                Purchase.user_id == user.id,
+                Purchase.status.in_(
+                    (PurchaseStatus.PENDING.value, PurchaseStatus.COMPLETED.value)
+                ),
+            )
+        )
+    ).scalar_one()
+    tickets_count = (
+        await session.execute(
+            select(func.count())
+            .select_from(SupportTicket)
+            .join(SupportThread, SupportThread.id == SupportTicket.support_thread_id)
+            .where(
+                SupportThread.client_user_id == user.id,
+                SupportTicket.status != STATUS_SPAM,
+            )
+        )
+    ).scalar_one()
+    return {
+        "role": user.role,
+        "practices_count": practices_count,
+        "next_practice_at": next_practice_at.isoformat() if next_practice_at else None,
+        "paid_cents": int(paid_cents),
+        "currency": settings.currency,
+        "tickets_count": tickets_count,
+    }
+
+
 async def get_admin_ticket(
     session: AsyncSession, *, thread_id: UUID,
 ) -> dict[str, Any]:
     """One ticket by its thread id, as the list shows it (BE-162 fix): the
     card an admin opens from the Telegram signal, which carries only the
     thread id. Any status, spam included -- a spam ticket's card opens.
+
+    BE-391: the card adds `opener_context` to the list's row -- what the
+    side panel says about the person who wrote (_opener_context). The list
+    row has none: the list does not pay for it per row.
 
     404 for anything that is not a ticket: a person's history thread (no
     ticket row -- it has no card), a DM, an id nobody has. One answer for
@@ -975,6 +1120,10 @@ async def get_admin_ticket(
     if row is None:
         raise NotFoundError("Ticket not found")
     (ticket,) = await _admin_ticket_rows(session, [row])
+    opener = await session.get(User, row[1].client_user_id)
+    ticket["opener_context"] = (
+        await _opener_context(session, opener) if opener is not None else None
+    )
     return ticket
 
 
