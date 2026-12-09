@@ -122,7 +122,7 @@ describe('SecurityTelegramBlock -- not linked', () => {
   it('starts the link for this account, remembers it as a LINK and leaves for Telegram', async () => {
     const w = mountBlock()
     vi.mocked(api.post).mockResolvedValueOnce({
-      url: 'https://oauth.telegram.org/auth?x=3',
+      url: 'https://telegram-login.test/auth?x=3',
       state: 'S5',
     })
     await buttonNamed(w, 'Привязать Telegram').trigger('click')
@@ -137,7 +137,7 @@ describe('SecurityTelegramBlock -- not linked', () => {
       destination: '/user/profile/security',
       kind: 'link',
     })
-    expect(assign).toHaveBeenCalledWith('https://oauth.telegram.org/auth?x=3')
+    expect(assign).toHaveBeenCalledWith('https://telegram-login.test/auth?x=3')
     // The page is leaving: the button holds until then.
     expect(buttons(w).map((b) => b.text())).toEqual(['Открываем Telegram…'])
   })
@@ -173,7 +173,7 @@ describe('SecurityTelegramBlock -- not linked', () => {
   it('Back from Telegram restores the page from the cache: the link button is pressable again', async () => {
     const w = mountBlock()
     vi.mocked(api.post).mockResolvedValueOnce({
-      url: 'https://oauth.telegram.org/auth?x=3',
+      url: 'https://telegram-login.test/auth?x=3',
       state: 'S5',
     })
     await buttonNamed(w, 'Привязать Telegram').trigger('click')

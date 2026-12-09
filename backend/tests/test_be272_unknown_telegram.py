@@ -7,8 +7,9 @@
 # BAND PROVENANCE. On 2026-11-29 72140-72179 opened the free window
 # 72140-72769 of free_windows() over ALLOWED_SPACE.
 #
-# comms is BE-271's fake (FakeComms); the browser's Telegram is
-# test_mcp_oauth's FakeTelegram (a code "tg-<n>" signs in as Telegram n).
+# comms is BE-271's fake (FakeComms); the browser's Telegram is comms'
+# login module, tests/comms_login_stub.py's FakeCommsLogin (BE-284; a code
+# "tg-<n>" signs in as Telegram n).
 #
 # What is pinned (auth/telegram_pending.py, auth/pending_router.py):
 #   - with login_email ON both doors hold an unknown Telegram (409
@@ -42,9 +43,10 @@ from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
 from app.core.redis import get_redis
-from app.modules.auth import account, telegram_oidc
+from app.modules.auth import account
 from app.modules.auth.password import hash_password
 from app.modules.users.models import User
+from tests.comms_login_stub import FakeCommsLogin, install_fake_comms_login
 from tests.helpers import (
     BOT_TOKEN,
     auth_headers,
@@ -55,7 +57,6 @@ from tests.helpers import (
     login_user,
 )
 from tests.test_be271_email_login import FakeComms, install_fake_comms
-from tests.test_mcp_oauth import TG_CLIENT_ID, TG_SECRET, FakeTelegram
 
 _TID_MIN = 72140
 _TID_MAX = 72179
@@ -72,16 +73,13 @@ def fake_comms(monkeypatch: pytest.MonkeyPatch) -> FakeComms:
 
 
 @pytest.fixture
-def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeTelegram:
-    fake = FakeTelegram()
-    monkeypatch.setattr(
-        telegram_oidc,
-        "_client",
-        lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)),
-    )
+def telegram(
+    monkeypatch: pytest.MonkeyPatch, fake_comms: FakeComms
+) -> FakeCommsLogin:
+    """comms' Telegram sign-in (BE-284), in front of the sign-in by code: one
+    comms, both modules."""
+    fake = install_fake_comms_login(monkeypatch, other=fake_comms.handler)
     monkeypatch.setattr(settings, "domain_frontend", FRONT.removeprefix("https://"))
-    monkeypatch.setattr(settings, "telegram_login_client_id", TG_CLIENT_ID)
-    monkeypatch.setattr(settings, "telegram_login_client_secret", TG_SECRET)
     return fake
 
 
@@ -237,7 +235,7 @@ async def test_a_known_telegram_signs_in_as_before(client: AsyncClient) -> None:
 
 
 async def test_on_the_browser_door_holds_too(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     tid = _TID_MIN + 4
     started = await client.post(

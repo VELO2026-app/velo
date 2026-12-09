@@ -483,7 +483,7 @@ export interface BrowserLoginCompleteRequest {
   language?: string | null
 }
 
-/** POST /api/v1/auth/telegram/browser/complete -- response body: the same as POST /auth/telegram, plus whether THIS sign-in gave the bot the right to write to the person (telegram_oidc.py, THE BOT'S RIGHT TO WRITE). */
+/** POST /api/v1/auth/telegram/browser/complete -- response body: the same as POST /auth/telegram, plus whether THIS sign-in gave the bot the right to write to the person (comms' bot_access_granted, comms_telegram.py). */
 export interface BrowserLoginResponse {
   user: UserResponse
   session_token: string

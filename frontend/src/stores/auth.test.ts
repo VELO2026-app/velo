@@ -43,13 +43,20 @@ import type { AuthResponse, UserResponse } from '@/api/types'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
+  const post = vi.fn()
   return {
     ...actual,
     api: {
       get: vi.fn(),
-      post: vi.fn(),
+      post,
       patch: vi.fn(),
       delete: vi.fn(),
+      // BE-284: the browser return goes through api.request, for its own
+      // timeout (pinned below); here it reaches `post`, so every call of
+      // the sign-in is read in one place.
+      request: vi.fn((_method: string, path: string, options?: { body?: unknown }) =>
+        post(path, options?.body),
+      ),
     },
   }
 })
@@ -160,6 +167,24 @@ describe('useAuthStore', () => {
 
   // FE-283: a Telegram the instance does not know is held for the choice
   // (api/telegramPending.ts), at both doors -- and only until the next outcome.
+  it('the browser return waits for comms longer than the default 15 seconds (BE-284)', async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      session_token: 'tok_1',
+      user: fakeUser(),
+      bot_access_granted: true,
+    })
+    const store = useAuthStore()
+
+    await store.completeBrowserLogin('C1', 'S1', 'M1')
+
+    expect(api.request).toHaveBeenCalledWith(
+      'POST',
+      '/api/v1/auth/telegram/browser/complete',
+      expect.objectContaining({ timeoutMs: 40_000 }),
+    )
+    expect(usersApi.TELEGRAM_COMPLETE_TIMEOUT_MS).toBe(40_000)
+  })
+
   describe('a Telegram the instance does not know', () => {
     const door = Object.assign(
       new ApiResponseError(409, 'This Telegram has no account here yet.', 'telegram_unknown'),

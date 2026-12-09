@@ -306,7 +306,7 @@ describe('TelegramLoginView', () => {
 
   it('the sign-in carries the address the person was on', async () => {
     loginDestination.value = '/admin'
-    vi.mocked(api.post).mockResolvedValue({ url: 'https://oauth.telegram.org/auth', state: 'S9' })
+    vi.mocked(api.post).mockResolvedValue({ url: 'https://telegram-login.test/auth', state: 'S9' })
     const w = mount(TelegramLoginView)
 
     await button(w).trigger('click')

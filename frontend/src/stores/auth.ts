@@ -53,6 +53,7 @@ import {
   removeEmail as apiRemoveEmail,
   startAccountTelegramLink as apiStartAccountTelegramLink,
   switchRole as apiSwitchRole,
+  TELEGRAM_COMPLETE_TIMEOUT_MS,
   unlinkTelegram as apiUnlinkTelegram,
   updateMe,
 } from '@/api/users'
@@ -285,9 +286,13 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   async function completeBrowserLogin(code: string, state: string, mark: string): Promise<boolean> {
     loading.value = true
     try {
-      const response = await api.post<BrowserLoginResponse>(
+      const response = await api.request<BrowserLoginResponse>(
+        'POST',
         '/api/v1/auth/telegram/browser/complete',
-        { code, state, mark, language: host.navigator.language || null },
+        {
+          body: { code, state, mark, language: host.navigator.language || null },
+          timeoutMs: TELEGRAM_COMPLETE_TIMEOUT_MS,
+        },
       )
       const previous = platform.readSessionToken()
       if (previous && previous !== response.session_token) {

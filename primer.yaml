@@ -38,9 +38,13 @@ editions:
 # mail channel, and the link "Open" in a letter (comms asks for its
 # EMAIL_OPEN_URL, the frontend's https address); the machine refuses an
 # option the product does not declare. login_email needs email: comms and
-# velo's Settings both refuse to start without it.
-options: [payments, schools, mcp, zoom, telegram, llm, login_email, email, email_open]
-options_required: [telegram]
+# velo's Settings both refuse to start without it. login is comms' too
+# (INTEGRATION.md §3a, §16; BE-284): its sign-in module -- the Telegram
+# sign-in of the browser, of the link from the profile and of MCP OAuth --
+# and required with telegram: velo has no browser sign-in of its own.
+# comms asks the owner for the bot's sign-in secret when login is on.
+options: [payments, schools, mcp, zoom, telegram, llm, login_email, email, email_open, login]
+options_required: [telegram, login]
 
 # The product's languages (protocol 5.2.2): every language velo can do --
 # backend core/i18n.py SUPPORTED_LANGUAGES, the same set (backend
@@ -135,6 +139,7 @@ env:
   OPTION_LOGIN_EMAIL:   { source: passport, key: options.login_email }
   OPTION_EMAIL:         { source: passport, key: options.email }
   OPTION_EMAIL_OPEN:    { source: passport, key: options.email_open }
+  OPTION_LOGIN:         { source: passport, key: options.login }
   # languages: codes joined by commas, `en,ru,uk` (BE-196)
   LANGUAGES:            { source: passport, key: languages }
   DEFAULT_LANGUAGE:     { source: passport, key: default_language }
@@ -158,11 +163,9 @@ env:
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }
-  TELEGRAM_LOGIN_CLIENT_ID: { source: param, when: telegram }
   # asked: secrets of the passport
   ZOOM_CLIENT_SECRET:           { source: asked, when: zoom }
   ZOOM_SDK_CLIENT_SECRET:       { source: asked, when: zoom }
-  TELEGRAM_LOGIN_CLIENT_SECRET: { source: asked, when: telegram }
   # The bot's token is one copy, comms' (it provides it, comms v4.0.0); the
   # passport of velo holds none.
   TELEGRAM_BOT_TOKEN:           { source: seam, from: comms, when: telegram }
@@ -301,7 +304,6 @@ packages:
 egress:
   - { host: zoom.us, when: [zoom] }                  # Zoom, until velo-meet
   - { host: api.zoom.us, when: [zoom] }              # Zoom, until velo-meet
-  - { host: oauth.telegram.org, when: [telegram] }   # sign-in, until comms v4.x
   - { host: claude.ai, when: [mcp] }                 # MCP CIMD, until comms v4.x
   - { host: chatgpt.com, when: [mcp] }               # MCP CIMD, until comms v4.x
 

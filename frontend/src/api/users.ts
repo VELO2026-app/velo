@@ -17,7 +17,7 @@
 //   DELETE /api/v1/users/me/email           -- the address and its password go
 //   PUT    /api/v1/users/me/password        -- the first password (204)
 //   POST   /api/v1/users/me/password/change -- the current one, then the new one
-//   POST   /api/v1/users/me/telegram/start  -- Telegram's URL to link it (OIDC)
+//   POST   /api/v1/users/me/telegram/start  -- Telegram's URL to link it (comms)
 //   POST   /api/v1/users/me/telegram/complete -- what Telegram sent back: linked
 //   DELETE /api/v1/users/me/telegram        -- unlink it (address and password stay)
 //
@@ -147,6 +147,15 @@ export function startAccountTelegramLink(mark: string): Promise<BrowserLoginStar
 }
 
 /**
+ * How long the browser waits for the end of a Telegram sign-in or link
+ * (POST /auth/telegram/browser/complete, /users/me/telegram/complete; BE-284).
+ * The backend asks comms, which asks Telegram twice, and waits 30 s for it
+ * (backend auth/comms_telegram.py); the default 15 s would give up first and
+ * leave the person with "no network" for a sign-in that went through.
+ */
+export const TELEGRAM_COMPLETE_TIMEOUT_MS = 40_000
+
+/**
  * Finish linking: what Telegram put on the return address, with this
  * browser's mark. Answers with the account as it now is; 409 telegram_taken
  * when that Telegram is another account's (nothing is said about whose).
@@ -154,7 +163,10 @@ export function startAccountTelegramLink(mark: string): Promise<BrowserLoginStar
 export function completeAccountTelegramLink(
   body: TelegramLinkCompleteRequest,
 ): Promise<UserResponse> {
-  return api.post<UserResponse>('/api/v1/users/me/telegram/complete', body)
+  return api.request<UserResponse>('POST', '/api/v1/users/me/telegram/complete', {
+    body,
+    timeoutMs: TELEGRAM_COMPLETE_TIMEOUT_MS,
+  })
 }
 
 /**

@@ -219,7 +219,8 @@ describe('INSTANCE -- the URL seams read live (getter contract)', () => {
 })
 
 describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
-  it('the nine options of primer.yaml, in its order', async () => {
+  it('the ten options of primer.yaml, in its order', async () => {
+    // BE-284: login, comms' sign-in module, joined the nine.
     const { OPTION_NAMES } = await loadInstance()
     expect(OPTION_NAMES).toEqual([
       'payments',
@@ -231,6 +232,7 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
       'login_email',
       'email',
       'email_open',
+      'login',
     ])
   })
 

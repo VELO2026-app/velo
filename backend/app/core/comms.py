@@ -54,7 +54,8 @@
 # =============================================================================
 
 import hashlib
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 import httpx
@@ -407,22 +408,33 @@ def read_comms_counter(payload: Any, key: str, *, path: str) -> int:
 
 
 # ---------------------------------------------------------------------------
-# The sign-in by code (comms v4.4 form; BE-271)
+# The sign-in module of comms (comms v4.4 form; BE-271, BE-284)
 # ---------------------------------------------------------------------------
 #
-# POST /api/v1/login/email/start and /complete refuse with classes of their
-# own (login_unknown, login_expired, login_replayed, code_wrong,
-# code_exhausted, rate_limited) that mean something to the person typing
-# the code -- unlike a resource call, where everything but validation /
-# not_found / conflict is our fault (_refusal). So these two calls do not
-# go through _refusal: comms_login_request hands the caller a
-# CommsLoginRefusalError carrying the class (and, for code_wrong, how many tries
-# are left; for rate_limited, Retry-After), and the caller turns it into
-# velo's own answer. comms' message never reaches the person.
+# POST /api/v1/login/email/start and /complete (the sign-in by code) and
+# POST /api/v1/login/start and /complete (the Telegram sign-in,
+# auth/comms_telegram.py) refuse with classes of their own (login_unknown,
+# login_expired, login_replayed; code_wrong, code_exhausted, rate_limited
+# for the code; provider_refused, id_token_invalid, provider_unavailable for
+# Telegram) that mean something to the person signing in -- unlike a
+# resource call, where everything but validation / not_found / conflict is
+# our fault (_refusal). So these calls do not go through _refusal:
+# comms_login_request hands the caller a CommsLoginRefusalError carrying
+# the class (and, for code_wrong, how many tries are left; for
+# rate_limited, Retry-After), and the caller turns it into velo's own
+# answer. comms' message never reaches the person.
+#
+# Each caller names the refusals it reads -- a table of class -> status
+# (`refusals`). A refusal outside that table, or one whose class disagrees
+# with its status, is not the caller's: a 4xx is logged as an error (our
+# fault or a misconfiguration -- a wrong token, the module switched off),
+# a 5xx as comms' own trouble; both are a 502. A 5xx IS a refusal when the
+# caller's table names its class with that status: the Telegram sign-in
+# answers id_token_invalid with 502 and provider_unavailable with 503.
 #
 # Everything else is the same as comms_request: the service token, the
-# request id, the timeout; comms down or a 5xx -> 502, a timeout -> 504; a
-# refusal velo cannot read -> 502.
+# request id, the timeout (the caller may set its own, `timeout_seconds`);
+# comms down -> 502, a timeout -> 504.
 
 LOGIN_REFUSAL_STATUS: dict[str, int] = {
     "validation": 422,
@@ -451,14 +463,24 @@ class CommsLoginRefusalError(Exception):
         super().__init__(error_class)
 
 
-async def comms_login_request(path: str, json: dict[str, Any]) -> Any:
-    """POST one sign-in-by-code call to comms; the parsed body on success.
+async def comms_login_request(
+    path: str,
+    json: dict[str, Any],
+    *,
+    refusals: Mapping[str, int] = LOGIN_REFUSAL_STATUS,
+    timeout_seconds: float | None = None,
+) -> Any:
+    """POST one call of comms' sign-in module; the parsed body on success.
+
+    `refusals` -- the classes this caller reads, each with its status
+    (LOGIN_REFUSAL_STATUS: the sign-in by code). `timeout_seconds` -- this
+    call's own timeout; None is COMMS_HTTP_TIMEOUT_SECONDS.
 
     Raises:
-        CommsLoginRefusalError: a refusal of LOGIN_REFUSAL_STATUS whose class
-            agrees with its status.
-        HTTPException: 502 (comms unreachable, a 5xx, any other refusal or
-            one velo cannot read), 504 (timeout).
+        CommsLoginRefusalError: a refusal of `refusals` whose class agrees
+            with its status.
+        HTTPException: 502 (comms unreachable, any other refusal or one velo
+            cannot read, a body that is not JSON), 504 (timeout).
     """
     base_url = settings.comms_api_url.rstrip("/")
     if not base_url:
@@ -469,7 +491,11 @@ async def comms_login_request(path: str, json: dict[str, Any]) -> Any:
             "Authorization": f"Bearer {settings.comms_service_token}",
             REQUEST_ID_HEADER: request_id,
         }
-        timeout = httpx.Timeout(settings.comms_http_timeout_seconds)
+        timeout = httpx.Timeout(
+            settings.comms_http_timeout_seconds
+            if timeout_seconds is None
+            else timeout_seconds
+        )
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(
@@ -483,9 +509,6 @@ async def comms_login_request(path: str, json: dict[str, Any]) -> Any:
             raise _UNAVAILABLE from exc
 
     status = response.status_code
-    if status >= 500:
-        logger.warning("comms_upstream_error", path=path, status=status)
-        raise _UNAVAILABLE
     if status >= 400:
         try:
             body = response.json()
@@ -495,8 +518,11 @@ async def comms_login_request(path: str, json: dict[str, Any]) -> Any:
         error_class = error.get("class") if isinstance(error, dict) else None
         if (
             not isinstance(error_class, str)
-            or LOGIN_REFUSAL_STATUS.get(error_class) != status
+            or refusals.get(error_class) != status
         ):
+            if status >= 500:
+                logger.warning("comms_upstream_error", path=path, status=status)
+                raise _UNAVAILABLE
             logger.error(
                 "comms_login_refusal_unexpected",
                 path=path,
@@ -515,3 +541,20 @@ async def comms_login_request(path: str, json: dict[str, Any]) -> Any:
     except ValueError as exc:
         logger.warning("comms_response_not_json", path=path)
         raise _UNAVAILABLE from exc
+
+
+def comms_answer_unexpected(path: str, payload: Any) -> NoReturn:
+    """A successful comms answer of a shape the caller cannot read: the
+    answer is unavailable (502), logged by its shape -- the type and the
+    keys, never the content (it may carry a person's name)."""
+    logger.error(
+        "comms_answer_shape_unexpected",
+        path=path,
+        payload_type=type(payload).__name__,
+        keys=(
+            sorted(str(key) for key in payload)
+            if isinstance(payload, dict)
+            else None
+        ),
+    )
+    raise _UNAVAILABLE

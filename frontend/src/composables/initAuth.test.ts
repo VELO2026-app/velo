@@ -40,9 +40,21 @@ import type { UserResponse } from '@/api/types'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
+  const post = vi.fn()
   return {
     ...actual,
-    api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+    api: {
+      get: vi.fn(),
+      post,
+      patch: vi.fn(),
+      delete: vi.fn(),
+      // BE-284: the browser return goes through api.request, for its own
+      // timeout (stores/auth.test.ts pins it); here it reaches `post`, so
+      // every call of the sign-in is read in one place.
+      request: vi.fn((_method: string, path: string, options?: { body?: unknown }) =>
+        post(path, options?.body),
+      ),
+    },
   }
 })
 vi.mock('@/api/users')
@@ -831,7 +843,7 @@ describe('initDataUserId', () => {
 describe('startBrowserLogin', () => {
   it('remembers { state, mark } and leaves for Telegram', async () => {
     vi.mocked(api.post).mockResolvedValue({
-      url: 'https://oauth.telegram.org/auth?x=1',
+      url: 'https://telegram-login.test/auth?x=1',
       state: 'S9',
     })
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
@@ -842,12 +854,12 @@ describe('startBrowserLogin', () => {
     expect(path).toBe('/api/v1/auth/telegram/browser/start')
     const kept = JSON.parse(localStorage.getItem(LOGIN_MARK_KEY) ?? 'null')
     expect(kept).toEqual({ state: 'S9', mark: body.mark })
-    expect(assign).toHaveBeenCalledWith('https://oauth.telegram.org/auth?x=1')
+    expect(assign).toHaveBeenCalledWith('https://telegram-login.test/auth?x=1')
     assign.mockRestore()
   })
 
   it('keeps the destination it is given with the mark', async () => {
-    vi.mocked(api.post).mockResolvedValue({ url: 'https://oauth.telegram.org/auth', state: 'S9' })
+    vi.mocked(api.post).mockResolvedValue({ url: 'https://telegram-login.test/auth', state: 'S9' })
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
 
     await useAuthStore().startBrowserLogin('/admin')
@@ -1073,7 +1085,7 @@ describe('initAuth outside Telegram -- the return of a Telegram link', () => {
 describe('startAccountTelegramLink', () => {
   it('remembers { state, mark, destination, kind: link } and leaves for Telegram', async () => {
     vi.mocked(usersApi.startAccountTelegramLink).mockResolvedValue({
-      url: 'https://oauth.telegram.org/auth?x=2',
+      url: 'https://telegram-login.test/auth?x=2',
       state: 'S7',
     })
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
@@ -1089,7 +1101,7 @@ describe('startAccountTelegramLink', () => {
       destination: '/user/profile/security',
       kind: 'link',
     })
-    expect(assign).toHaveBeenCalledWith('https://oauth.telegram.org/auth?x=2')
+    expect(assign).toHaveBeenCalledWith('https://telegram-login.test/auth?x=2')
     assign.mockRestore()
   })
 

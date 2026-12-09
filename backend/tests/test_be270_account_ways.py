@@ -7,9 +7,9 @@
 # BAND PROVENANCE. On 2026-11-29 72100-72139 opened the free window
 # 72100-72769 of free_windows() over ALLOWED_SPACE.
 #
-# comms is BE-271's fake (FakeComms), Telegram is test_mcp_oauth's
-# in-memory OpenID provider (FakeTelegram): a code "tg-<n>" signs in as
-# Telegram user n.
+# comms is BE-271's fake (FakeComms) for the sign-in by code, and
+# tests/comms_login_stub.py's FakeCommsLogin for the Telegram sign-in
+# (BE-284): a code "tg-<n>" signs in as Telegram user n.
 #
 # What is pinned (auth/account.py, email_login.verify_*):
 #   - adding and changing the address: only after the code, the subject
@@ -39,9 +39,10 @@ from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
 from app.core.redis import get_redis
-from app.modules.auth import account, telegram_oidc
+from app.modules.auth import account
 from app.modules.auth.password import hash_password
 from app.modules.users.models import User
+from tests.comms_login_stub import FakeCommsLogin, install_fake_comms_login
 from tests.helpers import (
     auth_headers,
     band_email,
@@ -50,7 +51,6 @@ from tests.helpers import (
     login_user,
 )
 from tests.test_be271_email_login import FakeComms, install_fake_comms
-from tests.test_mcp_oauth import TG_CLIENT_ID, TG_SECRET, FakeTelegram
 
 _TID_MIN = 72100
 _TID_MAX = 72139
@@ -69,16 +69,13 @@ def fake_comms(monkeypatch: pytest.MonkeyPatch) -> FakeComms:
 
 
 @pytest.fixture
-def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeTelegram:
-    fake = FakeTelegram()
-    monkeypatch.setattr(
-        telegram_oidc,
-        "_client",
-        lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)),
-    )
+def telegram(
+    monkeypatch: pytest.MonkeyPatch, fake_comms: FakeComms
+) -> FakeCommsLogin:
+    """comms' Telegram sign-in (BE-284), in front of the sign-in by code: one
+    comms, both modules."""
+    fake = install_fake_comms_login(monkeypatch, other=fake_comms.handler)
     monkeypatch.setattr(settings, "domain_frontend", FRONT.removeprefix("https://"))
-    monkeypatch.setattr(settings, "telegram_login_client_id", TG_CLIENT_ID)
-    monkeypatch.setattr(settings, "telegram_login_client_secret", TG_SECRET)
     return fake
 
 
@@ -479,7 +476,7 @@ async def _link_complete(
 
 
 async def test_linking_telegram_to_an_account_without_one(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     n = _TID_MIN + 13
     token, uid = await _mail_account(client, n)
@@ -496,7 +493,7 @@ async def test_linking_telegram_to_an_account_without_one(
 
 
 async def test_a_telegram_of_another_account_is_refused(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     n = _TID_MIN + 14
     await _tg_account(client, n)
@@ -508,7 +505,7 @@ async def test_a_telegram_of_another_account_is_refused(
 
 
 async def test_an_account_with_telegram_cannot_start_a_link(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     token, _ = await _tg_account(client, _TID_MIN + 15)
     resp = await _link_start(client, token)
@@ -516,7 +513,7 @@ async def test_an_account_with_telegram_cannot_start_a_link(
 
 
 async def test_a_link_state_is_its_accounts_and_no_sign_in(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     """Another account's state, a foreign mark, and the same state handed
     to the browser sign-in: refused, nothing linked or created."""
@@ -613,7 +610,7 @@ async def test_both_ways_removed_at_once_leave_one(
 
 
 async def test_a_link_over_a_telegram_linked_meanwhile_is_refused(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     """Two links started before either finished: the second finds the
     account already holding a Telegram and writes nothing over it."""

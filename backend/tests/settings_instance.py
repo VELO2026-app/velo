@@ -28,6 +28,7 @@ INSTANCE: dict[str, object] = {
     "option_login_email": True,
     "option_email": True,
     "option_email_open": True,
+    "option_login": True,
     "domain_frontend": "app.example.com",
     "domain_api": "api.example.com",
     # BE-196: the passport's languages, as the machine passes them, and the
@@ -48,8 +49,6 @@ INSTANCE: dict[str, object] = {
     "zoom_client_secret": "zoom-secret",
     "zoom_sdk_client_id": "zoom-sdk-client",
     "zoom_sdk_client_secret": "zoom-sdk-secret",
-    "telegram_login_client_id": "123456",
-    "telegram_login_client_secret": "login-secret",
     # BE-193: the storage's point as compose puts its URL together, and the
     # backend's minted secret.
     "storage_endpoint": "http://velo-storage-velo-storage:9000",

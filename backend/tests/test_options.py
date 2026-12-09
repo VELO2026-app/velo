@@ -129,9 +129,11 @@ def test_an_unknown_option_is_a_programming_error() -> None:
 
 def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> None:
     s = build_settings(monkeypatch, option_mcp="false", option_llm="false")
-    # BE-268: email and email_open joined the options (comms v4.4).
+    # BE-268: email and email_open joined the options (comms v4.4); BE-284:
+    # login, comms' sign-in module.
     assert s.enabled_options == [
-        "email", "email_open", "login_email", "schools", "telegram", "zoom",
+        "email", "email_open", "login", "login_email", "schools", "telegram",
+        "zoom",
     ]
 
 
@@ -149,7 +151,7 @@ def _routes(*routers) -> set[tuple[str, str]]:
 
 
 # What each option closes, from the routers themselves; single endpoints by
-# path. telegram closes nothing (options_required).
+# path. telegram and login close nothing (options_required).
 CLOSED: dict[str, set[tuple[str, str]]] = {
     "payments": _routes(
         payments_router,
@@ -215,6 +217,7 @@ def test_every_endpoint_of_an_option_is_closed_by_it_and_nothing_else() -> None:
         assert closed, option  # the routers were found
         assert seen[option] == closed, option
     assert seen["telegram"] == set()
+    assert seen["login"] == set()
     assert all(seen[o] == set() for o in OPTIONS if o not in CLOSED)
 
 

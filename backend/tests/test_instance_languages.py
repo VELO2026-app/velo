@@ -31,7 +31,6 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
 from httpx import AsyncClient
 from pydantic import ValidationError
@@ -42,14 +41,13 @@ from app.core.config import Settings, settings
 from app.core.events.models import OutboxEvent
 from app.core.events.service import EVENT_USER_UPSERTED
 from app.core.redis import get_redis
-from app.modules.auth import telegram_oidc
 from app.modules.support import translation
 from app.modules.support.models import SupportThread
 from app.modules.support.service import _rating_out
 from app.modules.users.models import User
+from tests.comms_login_stub import FakeCommsLogin, install_fake_comms_login
 from tests.helpers import BOT_TOKEN, auth_headers, build_init_data, full_cleanup_range
 from tests.settings_instance import INSTANCE, build_settings
-from tests.test_mcp_oauth import TG_CLIENT_ID, TG_SECRET, FakeTelegram
 
 
 @pytest.fixture(autouse=True)
@@ -365,17 +363,11 @@ async def test_the_mini_app_entry_writes_the_instance_language(
 
 
 @pytest.fixture
-def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeTelegram:
-    """Telegram's OpenID provider, in memory (as tests/test_auth_browser_login.py)."""
-    fake = FakeTelegram()
-    monkeypatch.setattr(
-        telegram_oidc,
-        "_client",
-        lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)),
-    )
+def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeCommsLogin:
+    """comms' Telegram sign-in, in memory (BE-284; as
+    tests/test_auth_browser_login.py)."""
+    fake = install_fake_comms_login(monkeypatch)
     monkeypatch.setattr(settings, "domain_frontend", "app.velo.test")
-    monkeypatch.setattr(settings, "telegram_login_client_id", TG_CLIENT_ID)
-    monkeypatch.setattr(settings, "telegram_login_client_secret", TG_SECRET)
     return fake
 
 
@@ -387,7 +379,7 @@ async def test_the_browser_entry_writes_the_instance_language(
     client: AsyncClient,
     db_session: AsyncSession,
     narrow: None,
-    telegram: FakeTelegram,
+    telegram: FakeCommsLogin,
     tid: int,
     language: str | None,
     expected: str,

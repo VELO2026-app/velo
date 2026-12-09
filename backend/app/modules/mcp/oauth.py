@@ -19,12 +19,14 @@
 #      https redirect URIs only, rate-limited per source address.
 #   5. GET /authorize                     -> the SDK checks client, redirect
 #      URI and scope; VeloOAuthProvider.authorize keeps the request in Redis
-#      and sends the browser to Telegram's login (oauth.telegram.org) -- or,
+#      and sends the browser to Telegram's login, begun by comms'
+#      login module (auth/comms_telegram.py; the request id IS comms'
+#      state) -- or,
 #      with the instance option `login_email` on, to SIGN_IN_PATH, a page of
 #      two ways in: that same Telegram link, and the address and password
 #      (THE SECOND DOOR below).
-#   6. GET CALLBACK_PATH                  -> the Telegram code is exchanged,
-#      the student found by telegram_id, and the consent page rendered.
+#   6. GET CALLBACK_PATH                  -> comms exchanges the Telegram
+#      code, the student found by telegram_id, and the consent page rendered.
 #      (Or POST PASSWORD_PATH: the student found by address and password.)
 #   7. POST CONSENT_PATH                  -> "Отказать": access_denied to the
 #      client; "Разрешить": a one-time code, back to the client.
@@ -79,7 +81,7 @@
 # the consent page.
 #
 # FORGED POSTS. The form carries the request id the page was rendered with:
-# 32 random bytes (secrets.token_urlsafe), alive for
+# comms' state, 32 random bytes (secrets.token_urlsafe), alive for
 # mcp_oauth_request_ttl_seconds, never in a cookie -- a POST without it, or
 # with one that is not alive, is a 400 and checks no password. A page on
 # another site cannot read it out of ours (the page refuses framing, the
@@ -90,15 +92,16 @@
 #
 # THE DOOR. Every path here sits behind OAuthDoor: MCP switched off -> the
 # app's plain 404 (the same door_closed as /mcp). OAuth is always configured
-# (BE-192): the issuer is the API's own origin and the two TELEGRAM_LOGIN_*
-# keys are required at start.
+# (BE-192): the issuer is the API's own origin, and the Telegram leg is
+# comms' login module, an option every instance has on (primer.yaml,
+# options_required).
 #
 # SECRETS never leave as text: codes, access and refresh tokens, Telegram's
-# code and id_token, the request and consent ids are not logged, not
+# code, the request and consent ids are not logged, not
 # audited, not put into error descriptions. They do travel in URLs where
 # OAuth puts them -- the code to the client's redirect URI, Telegram's code
 # and our state to CALLBACK_PATH; nginx's access log therefore records the
-# latter two. Telegram's code is single-use and worthless without our
+# latter two. Telegram's code is single-use and worthless without comms'
 # client secret and PKCE verifier; the state alone opens nothing (the
 # consent id that does is only in the page body).
 #
@@ -122,7 +125,7 @@ from uuid import UUID
 
 import httpx
 import structlog
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, HTTPException
 from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.provider import (
     AuthorizationCode,
@@ -160,7 +163,7 @@ from app.core.exceptions import (
 from app.core.middleware import client_ip
 from app.core.ratelimit import over_source_limit
 from app.core.redis import get_redis
-from app.modules.auth import email_login, telegram_oidc
+from app.modules.auth import comms_telegram, email_login
 from app.modules.mcp.models import McpOAuthClient, McpScope, scope_label
 from app.modules.mcp.server import MCP_PATH, door_closed, send_not_found
 from app.modules.mcp.service import (
@@ -585,11 +588,19 @@ class VeloOAuthProvider:
             raise AuthorizeError("invalid_target", "unknown resource")
 
         requested = set(params.scopes) if params.scopes is not None else set(SCOPES)
-        request_id = secrets.token_urlsafe(32)
         # The bot's right to write is not MCP's business: not asked for.
-        login = telegram_oidc.start_login(
-            redirect_uri=callback_url(), state=request_id, bot_access=False
-        )
+        # comms' state is the request id: Telegram brings it back to
+        # CALLBACK_PATH, where it finds this request.
+        try:
+            tg_url, request_id = await comms_telegram.start(
+                redirect_uri=callback_url(), bot_access=False
+            )
+        except HTTPException:
+            # comms down or confused (logged by core/comms.py): the client
+            # hears it, the person is not left on a page of ours.
+            raise AuthorizeError(
+                "temporarily_unavailable", "the sign-in is unavailable"
+            ) from None
         await _put(
             "req",
             request_id,
@@ -601,16 +612,14 @@ class VeloOAuthProvider:
                 "code_challenge": params.code_challenge,
                 "scopes": [s for s in SCOPES if s in requested],
                 "resource": params.resource,
-                "tg_verifier": login.code_verifier,
-                "tg_bot_access": login.bot_access,
                 # BE-273: the sign-in page shows this same link.
-                "tg_url": login.url,
+                "tg_url": tg_url,
             },
             settings.mcp_oauth_request_ttl_seconds,
         )
         if settings.option_login_email:
             return f"{issuer_url()}{SIGN_IN_PATH}?{urlencode({'request': request_id})}"
-        return login.url
+        return tg_url
 
     # -- the code -----------------------------------------------------------
 
@@ -836,15 +845,15 @@ async def telegram_callback(request: Request) -> Response:
         return _message_page(PHRASE_TELEGRAM_FAILED, 400)
 
     try:
-        identity = await telegram_oidc.complete_login(
-            code=code,
-            redirect_uri=callback_url(),
-            code_verifier=data["tg_verifier"],
-            bot_access_requested=data["tg_bot_access"],
+        identity = await comms_telegram.complete(state=state, code=code)
+    except comms_telegram.TelegramSignInRefusedError as exc:
+        logger.info("mcp_oauth_telegram_refused", error_class=exc.error_class)
+        return _message_page(
+            PHRASE_EXPIRED if exc.expired else PHRASE_TELEGRAM_FAILED, 400
         )
-    except telegram_oidc.TelegramLoginError as exc:
-        logger.info("mcp_oauth_telegram_failed", reason=exc.reason)
-        return _message_page(PHRASE_TELEGRAM_FAILED, 400)
+    except HTTPException:
+        # comms down or confused (logged by core/comms.py).
+        return _message_page(PHRASE_UNAVAILABLE, 503)
 
     async with get_session_factory()() as session:
         user = (

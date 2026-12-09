@@ -62,7 +62,7 @@ _HOST_RE = re.compile(
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
 OPTIONS = (
     "payments", "schools", "mcp", "zoom", "telegram", "llm", "login_email",
-    "email", "email_open",
+    "email", "email_open", "login",
 )
 
 # The variables that exist only with an option (`when: <option>` in
@@ -135,8 +135,6 @@ _REQUIRED_NON_EMPTY = (
     "domain_api",
     "database_url",
     "telegram_bot_token",
-    "telegram_login_client_id",
-    "telegram_login_client_secret",
     "support_language",
     "storage_endpoint",
     "storage_secret_key",
@@ -196,6 +194,11 @@ class Settings(BaseSettings):
     # `email_open` reaches it as every option of primer.yaml does.
     option_email: OptionFlag
     option_email_open: OptionFlag
+    # BE-284: comms' login module -- the Telegram sign-in of the browser, of
+    # the link from the profile and of MCP OAuth (auth/comms_telegram.py).
+    # In options_required with telegram: velo has no browser sign-in
+    # without it, and velo writes no refusal of its own.
+    option_login: OptionFlag
 
     # -- Languages (BE-196, protocol 5.2.2) --
     # The passport's languages: the subset of the product's languages
@@ -842,16 +845,9 @@ class Settings(BaseSettings):
     mcp_diary_writes_per_hour: int = 30
     # -- MCP phase 3 (BE-141): OAuth for claude.ai, sign-in through Telegram --
     # The OAuth issuer is api_origin (BE-192): the public origin of THIS API,
-    # and with /mcp appended the protected resource.
+    # and with /mcp appended the protected resource. The sign-in through
+    # Telegram is comms' login module (BE-284, auth/comms_telegram.py).
     #
-    # "Log In With Telegram" (OpenID Connect) credentials from BotFather's
-    # Login Widget section. The client id is the bot's id; the secret is
-    # read by the server only, for the code exchange with oauth.telegram.org.
-    # A channel in transition (protocol 11.2, until sign-in moves to comms
-    # v4.x): required on every instance -- the OAuth door and the browser
-    # sign-in are always configured.
-    telegram_login_client_id: str
-    telegram_login_client_secret: str
     # Lifetimes: the access token (the refresh token lives until the student
     # revokes the connection), the one-time authorization code, and an
     # authorization in progress (from /authorize to the consent decision).
@@ -862,8 +858,6 @@ class Settings(BaseSettings):
     # next one answers 429.
     mcp_oauth_register_per_source: int = 20
     mcp_oauth_register_window_seconds: int = 3600
-    # Code exchange and key fetch at oauth.telegram.org.
-    telegram_login_http_timeout_seconds: float = 10.0
     # Client ID Metadata Documents (CIMD): the hosts are the constant
     # MCP_OAUTH_CIMD_ALLOWED_HOSTS in modules/mcp/oauth.py. The document is
     # kept this long, then fetched again; it may be at most this many bytes

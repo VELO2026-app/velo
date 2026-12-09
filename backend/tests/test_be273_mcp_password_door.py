@@ -25,17 +25,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import AuditLog
 from app.core.config import settings
 from app.core.database import get_session_factory
-from app.modules.auth import email_login, telegram_oidc
+from app.modules.auth import email_login
 from app.modules.auth.password import hash_password
 from app.modules.mcp import oauth as mcp_oauth
 from app.modules.mcp.oauth import CALLBACK_PATH, PASSWORD_PATH, SIGN_IN_PATH
 from app.modules.users.models import User
 from tests.helpers import band_email, full_cleanup_range
-from tests.test_mcp_oauth import (  # noqa: F401 -- `telegram` is a fixture
+from tests.test_mcp_oauth import (  # noqa: F401 -- `telegram`: an autouse fixture
     CB,
     ISSUER,
-    TG_CLIENT_ID,
-    TG_SECRET,
     _client_id,
     _consent_id,
     _decide,
@@ -52,8 +50,6 @@ PASSWORD = "correct horse battery staple 273"
 @pytest.fixture(autouse=True)
 def configured(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "domain_api", ISSUER.removeprefix("https://"))
-    monkeypatch.setattr(settings, "telegram_login_client_id", TG_CLIENT_ID)
-    monkeypatch.setattr(settings, "telegram_login_client_secret", TG_SECRET)
     monkeypatch.setattr(settings, "option_login_email", True)
 
 
@@ -160,7 +156,8 @@ async def test_the_page_offers_the_same_telegram_link_and_the_form(
     link = re.search(r"<a href='([^']+)'>Войти через Telegram</a>", page.text)
     assert link, page.text
     tg = link.group(1).replace("&amp;", "&")
-    assert tg.startswith(telegram_oidc.AUTHORIZE_URL + "?")
+    # comms' URL as it gave it (BE-284), with the request id as its state.
+    assert tg.startswith("https://telegram-login.test/auth?")
     q = {k: v[0] for k, v in parse_qs(urlsplit(tg).query).items()}
     assert q["state"] == request_id and q["redirect_uri"] == f"{ISSUER}{CALLBACK_PATH}"
     assert f"name='request' value='{request_id}'" in page.text

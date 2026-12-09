@@ -3,53 +3,55 @@
 # =============================================================================
 #
 # The app opened in a browser or from the home screen has no initData. It
-# signs in with "Log In With Telegram" (OpenID Connect, telegram_oidc.py):
+# signs in with "Log In With Telegram" through comms' login module
+# (comms_telegram.py, BE-284):
 #
-#   1. start    -- the frontend asks for Telegram's URL. A fresh `state` is
-#                  made here; what the callback will need (the PKCE verifier,
-#                  the redirect URI, whether bot access was asked) is kept in
-#                  Redis under that state, together with the sha256 of the
-#                  browser's MARK -- a random string the frontend made and
-#                  kept in its own storage;
+#   1. start    -- the frontend asks for Telegram's URL. comms begins the
+#                  sign-in and hands back its `state`; velo keeps, in Redis
+#                  under that state, the sha256 of the browser's MARK -- a
+#                  random string the frontend made and kept in its own
+#                  storage -- and, for a link, the account (link_user_id);
 #   2. Telegram  -- the person confirms; Telegram sends the browser back to
 #                  the frontend's RETURN_PATH with `code` and `state`;
 #   3. complete -- the frontend posts code, state and its mark. The state is
 #                  TAKEN (GETDEL, once), the mark is compared with the stored
-#                  hash BEFORE the code is exchanged, and only then Telegram
-#                  is asked who this is.
+#                  hash BEFORE comms is asked, and only then comms exchanges
+#                  the code and says who this is.
 #
 # WHY THE MARK (login CSRF). Without it, someone could start a login with
 # their own Telegram account, stop at the return, and hand the return link to
 # a victim: the victim's browser would sign into the attacker's account and
 # write their Diary there. The mark lives only in the browser that started
 # the login, so a return opened anywhere else is refused -- here, and before
-# any request to Telegram (the frontend refuses it too, without calling us).
+# any request to comms (the frontend refuses it too, without calling us).
+# comms' contract leaves binding the browser to the product (§16, steps 4
+# and 6); the mark is that binding.
 #
 # THE RETURN ADDRESS is the frontend's own origin, https://<domains.frontend>
 # (see return_url). It is never taken from the client.
 #
-# SECRETS. The state, the mark, the code and the verifier are never logged.
-# Redis keys hold the sha256 of the state; the value holds the sha256 of the
-# mark, never the mark itself.
+# SECRETS. The state, the mark and the code are never logged. Redis keys
+# hold the sha256 of the state; the value holds the sha256 of the mark,
+# never the mark itself.
 # =============================================================================
 
 import hashlib
 import hmac
 import json
-import secrets
 
 from app.core.config import settings
 from app.core.redis import get_redis
-from app.modules.auth import telegram_oidc
+from app.modules.auth import comms_telegram
 
 # The frontend path Telegram sends the browser back to. The same literal is
 # RETURN_PATH in frontend/src/platform/browser-login.ts; both must match the
-# Redirect URI registered in BotFather (bot -> Login Widget -> Redirect URIs).
+# Redirect URI registered in BotFather for comms' bot (comms_telegram.py,
+# THE BOT).
 RETURN_PATH = "/auth/telegram/return"
 
 # How long a started login waits for its return. Telegram's own page is the
 # slow part (the person confirms in the Telegram app); ten minutes is the
-# lifetime MCP OAuth gives the same leg.
+# lifetime of comms' attempt (§16) and of MCP OAuth's request.
 LOGIN_TTL_SECONDS = 600
 
 _KEY_PREFIX = "auth:browser_login:"
@@ -97,28 +99,20 @@ async def start(
     state only for the sign-in's (is_link). The return address is the same
     one: BotFather knows one.
 
-    Returns (Telegram URL, state). Bot access is always asked (owner ruling,
-    Standalone §1 item 15.3): Telegram shows that consent on its own page.
-    Raises RedisError.
+    Returns (Telegram URL, comms' state). Bot access is always asked (owner
+    ruling, Standalone §1 item 15.3): Telegram shows that consent on its own
+    page. Raises RedisError; HTTPException 502 / 504 when comms does not
+    begin the sign-in (comms_telegram.start).
     """
-    state = secrets.token_urlsafe(32)
-    login = telegram_oidc.start_login(
-        redirect_uri=redirect_uri, state=state, bot_access=True
+    url, state = await comms_telegram.start(
+        redirect_uri=redirect_uri, bot_access=True
     )
     await get_redis().set(
         _key(state),
-        json.dumps(
-            {
-                "redirect_uri": redirect_uri,
-                "verifier": login.code_verifier,
-                "bot_access": login.bot_access,
-                "mark_hash": _mark_hash(mark),
-                "link_user_id": link_user_id,
-            }
-        ),
+        json.dumps({"mark_hash": _mark_hash(mark), "link_user_id": link_user_id}),
         ex=LOGIN_TTL_SECONDS,
     )
-    return login.url, state
+    return url, state
 
 
 async def take(state: str) -> dict | None:

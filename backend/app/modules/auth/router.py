@@ -32,8 +32,8 @@ from app.core.exceptions import (
 from app.core.middleware import client_ip
 from app.modules.auth import (
     browser_login,
+    comms_telegram,
     signature_stats,
-    telegram_oidc,
     telegram_pending,
 )
 from app.modules.auth.dependencies import get_current_user
@@ -187,12 +187,18 @@ async def auth_telegram(
 # ---------------------------------------------------------------------------
 #
 # Every refusal is a code the login screen turns into a phrase:
-#   400 login_expired         -- the state is unknown, expired or taken;
+#   400 login_expired         -- the state is unknown, expired or taken
+#                                (velo's, or comms' attempt: login_unknown,
+#                                login_expired, login_replayed);
 #   400 login_foreign         -- the return came to a browser that did not
 #                                start this sign-in (the mark does not match);
-#   400 telegram_failed       -- Telegram did not prove a user;
+#   400 telegram_failed       -- Telegram did not prove a user (comms:
+#                                provider_refused, id_token_invalid,
+#                                provider_unavailable);
 #   403 account_deactivated   -- the account exists and is switched off;
 #   429                       -- the per-source or per-account limit;
+#   502 / 504                 -- comms did not answer / did not in time
+#                                (comms_telegram.py, REFUSALS);
 #   503 service_unavailable   -- Redis did not answer.
 
 
@@ -245,12 +251,13 @@ async def browser_login_complete(
     ORDER, and why:
       1. the source limit, before anything else (as /auth/telegram);
       2. the state is TAKEN, once -- a reload or a second tab gets 400;
-      3. the mark is checked BEFORE Telegram is asked: a return opened in a
+      3. the mark is checked BEFORE comms is asked: a return opened in a
          browser that did not start the sign-in never exchanges the code;
-      4. Telegram (two HTTP requests) -- with NO database connection held:
+      4. comms (comms_telegram.complete: it exchanges the code with Telegram
+         and verifies the id_token) -- with NO database connection held:
          `session` has run no statement yet, and an AsyncSession takes its
          connection on the first one (par0 §8: no external HTTP inside a
-         transaction);
+         transaction); comms down -> 502, a timeout -> 504;
       5. the per-account limit, now that the account is known;
       6. upsert -> refuse a deactivated account -> session in Redis.
     """
@@ -277,14 +284,13 @@ async def browser_login_complete(
         )
 
     try:
-        identity = await telegram_oidc.complete_login(
-            code=body.code,
-            redirect_uri=started["redirect_uri"],
-            code_verifier=started["verifier"],
-            bot_access_requested=started["bot_access"],
-        )
-    except telegram_oidc.TelegramLoginError as exc:
-        logger.info("browser_login_telegram_failed", reason=exc.reason)
+        identity = await comms_telegram.complete(state=body.state, code=body.code)
+    except comms_telegram.TelegramSignInRefusedError as exc:
+        logger.info("browser_login_refused", error_class=exc.error_class)
+        if exc.expired:
+            raise BadRequestError(
+                "The sign-in link has expired. Start again.", code="login_expired"
+            ) from None
         raise BadRequestError(
             "Telegram did not confirm the sign-in.", code="telegram_failed"
         ) from None
@@ -298,12 +304,12 @@ async def browser_login_complete(
     except RedisError:
         raise _unavailable() from None
 
-    # The same dict shape initData gives upsert_user_on_login. A claim
-    # Telegram did not send is None, and the upsert writes it as such -- the
-    # same as a field initData leaves out. The browser's language tag is
-    # untrusted: only the instance's language for it goes in
-    # (settings.language_of, BE-196), and the upsert applies the language
-    # column on INSERT only.
+    # The same dict shape initData gives upsert_user_on_login. A field
+    # comms answered null (Telegram did not send it) is None, and the upsert
+    # writes it as such -- the same as a field initData leaves out. The
+    # browser's language tag is untrusted: only the instance's language for
+    # it goes in (settings.language_of, BE-196), and the upsert applies the
+    # language column on INSERT only.
     telegram_user = {
         "id": identity.telegram_id,
         "first_name": identity.first_name,

@@ -13,8 +13,8 @@
 #   409 last_sign_in_method   -- the last way in stays (account.py);
 #   409 telegram_set / telegram_taken;
 #   409 email_taken           -- after the code;
-#   400 login_expired / login_foreign / telegram_failed -- the Telegram leg,
-#       as the browser sign-in answers them.
+#   400 login_expired / login_foreign / telegram_failed, 502 / 504 -- the
+#       Telegram leg, as the browser sign-in answers them (auth/router.py).
 # =============================================================================
 
 import structlog
@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db_session
 from app.core.exceptions import BadRequestError, VeloError
 from app.core.options import require_option
-from app.modules.auth import account, browser_login, email_login, telegram_oidc
+from app.modules.auth import account, browser_login, comms_telegram, email_login
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.password import check_password, hash_password
 from app.modules.auth.schemas import (
@@ -178,7 +178,7 @@ async def telegram_link_complete(
 
     The order is the browser sign-in's (auth/router.py,
     browser_login_complete): the state taken once, the mark checked before
-    Telegram is asked, Telegram asked with no database statement run yet.
+    comms is asked, comms asked with no database statement run yet.
     A state that is not THIS account's link is refused like an expired one.
     """
     try:
@@ -195,14 +195,13 @@ async def telegram_link_complete(
             "This link was started in another browser.", code="login_foreign"
         )
     try:
-        identity = await telegram_oidc.complete_login(
-            code=body.code,
-            redirect_uri=started["redirect_uri"],
-            code_verifier=started["verifier"],
-            bot_access_requested=started["bot_access"],
-        )
-    except telegram_oidc.TelegramLoginError as exc:
-        logger.info("telegram_link_telegram_failed", reason=exc.reason)
+        identity = await comms_telegram.complete(state=body.state, code=body.code)
+    except comms_telegram.TelegramSignInRefusedError as exc:
+        logger.info("telegram_link_refused", error_class=exc.error_class)
+        if exc.expired:
+            raise BadRequestError(
+                "The link has expired. Start again.", code="login_expired"
+            ) from None
         raise BadRequestError(
             "Telegram did not confirm the sign-in.", code="telegram_failed"
         ) from None

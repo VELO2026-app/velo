@@ -10,8 +10,9 @@
 #
 # WHAT. With the instance option `login_email` ON, a door that meets an
 # unknown Telegram creates nothing: it HOLDS the Telegram it proved (the
-# initData signature, or the OIDC id_token) in Redis under a token of velo's
-# own (telegram_pending:{token}, PENDING_TTL_SECONDS) and answers
+# initData signature, or comms' sign-in by the OIDC id_token) in Redis
+# under a token of velo's own (telegram_pending:{token},
+# PENDING_TTL_SECONDS) and answers
 # 409 telegram_unknown with that token (unknown_refusal). The person then
 # chooses (pending_router.py):
 #   - "I am new"            -> POST .../pending/new: the account is created

@@ -142,6 +142,7 @@ export const OPTION_NAMES = [
   'login_email',
   'email',
   'email_open',
+  'login',
 ] as const
 
 /** One instance option. */

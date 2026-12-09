@@ -76,7 +76,7 @@ class BrowserLoginCompleteRequest(BaseModel):
 class BrowserLoginResponse(AuthResponse):
     """POST /api/v1/auth/telegram/browser/complete -- response body: the same
     as POST /auth/telegram, plus whether THIS sign-in gave the bot the right
-    to write to the person (telegram_oidc.py, THE BOT'S RIGHT TO WRITE)."""
+    to write to the person (comms' bot_access_granted, comms_telegram.py)."""
 
     bot_access_granted: bool
 

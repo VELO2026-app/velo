@@ -151,10 +151,11 @@ def test_the_cimd_hosts_are_the_cimd_hosts_of_egress() -> None:
         MCP_OAUTH_CIMD_ALLOWED_HOSTS
     )
     # The other hosts of egress are the channels in transition, not CIMD.
+    # BE-284: Telegram's sign-in host left with the sign-in -- comms' login
+    # module reaches Telegram, velo does not.
     assert {h: w for h, w in when.items() if w != ("mcp",)} == {
         "zoom.us": ("zoom",),
         "api.zoom.us": ("zoom",),
-        "oauth.telegram.org": ("telegram",),
     }
 
 

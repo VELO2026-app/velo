@@ -9,9 +9,11 @@
 # has its own ids.
 #
 # Requests go through the REAL app: the real routes, the real OAuthDoor and
-# the MCP SDK's own handlers. Only Telegram is replaced -- by an in-memory
-# OpenID provider (FakeTelegram) behind telegram_oidc._client, signing real
-# RS256 id_tokens with a key made here and publishing its JWKS.
+# the MCP SDK's own handlers. Only comms is replaced: the Telegram leg is
+# comms' login module (BE-284), faked in memory by tests/comms_login_stub.py
+# behind the real comms_login_request. What comms proves of Telegram's
+# answer (the id_token, its claims, the `id` forms) is comms' and held by
+# comms' own tests.
 #
 # Coverage, by the gate's grid:
 #   - discovery: 401 -> resource metadata -> authorization server metadata;
@@ -20,7 +22,7 @@
 #     per-source limit, Redis down;
 #   - authorize: SDK refusals without redirect, ours with redirect (explicit
 #     redirect_uri, S256 shape, resource), the Telegram leg's parameters;
-#   - Telegram callback: state once, cancel, every way an id_token fails,
+#   - Telegram callback: state once, cancel, every refusal of comms,
 #     unknown and deactivated students, the consent page's headers/escaping;
 #   - consent: deny, empty / repeated / foreign scopes, double submit;
 #   - token: the full flow, code once, PKCE, redirect URI, client binding,
@@ -30,8 +32,8 @@
 #   - refresh: rotation, old pair dead, revoked / foreign / wrong kind, two
 #     refreshes with one token;
 #   - the list and revoke (item 5), an expired access token;
-#   - secrets: no token, code, id or Telegram credential in the app log, the
-#     audit or an error body.
+#   - secrets: no token, code or id in the app log, the audit or an error
+#     body.
 #
 # NOT BUILT: claude.ai and Telegram themselves -- the owner's live check
 # (runbook in the report).
@@ -50,9 +52,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import httpx
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import AsyncClient
 from redis.exceptions import RedisError
 from sqlalchemy import select, text, update
@@ -63,7 +63,6 @@ from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.redis import get_redis
 from app.main import app
-from app.modules.auth import telegram_oidc
 from app.modules.mcp import oauth as mcp_oauth
 from app.modules.mcp.models import McpOAuthClient, McpToken
 from app.modules.mcp.oauth import (
@@ -76,6 +75,7 @@ from app.modules.mcp.oauth import (
 )
 from app.modules.users.models import User
 from app.modules.users.service import lock_user_row
+from tests.comms_login_stub import FakeCommsLogin, install_fake_comms_login
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 from tests.test_mcp_server import mcp  # noqa: F401 -- the fixture, by name
 
@@ -84,8 +84,6 @@ _TID_MAX = 73459
 
 ISSUER = "https://api.velo.test"
 CB = "https://claude.ai/api/mcp/auth_callback"
-TG_CLIENT_ID = "7700000001"
-TG_SECRET = "tg-secret-for-tests-9f3c"
 TOKENS_URL = "/api/v1/users/me/mcp-tokens"
 ALL = ["read", "diary:write", "bookings:write"]
 MCP_HEADERS = {
@@ -96,98 +94,23 @@ _NAME_MARK = "BE141-test-client"
 
 
 # ---------------------------------------------------------------------------
-# Telegram, replaced
+# comms' Telegram sign-in, replaced (BE-284)
 # ---------------------------------------------------------------------------
 
 
-class FakeTelegram:
-    """An OpenID provider at oauth.telegram.org, in memory.
-
-    A code is "tg-<telegram id>". The token endpoint answers with an
-    id_token for that id; `claims` / `alg` / `key` / `token_status` bend
-    it. Every request is kept, to check what we sent.
-    """
-
-    def __init__(self) -> None:
-        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.kid = "k1"  # the published key's id
-        self.token_kid = "k1"  # the id a token names
-        self.sign_key = self.key
-        self.alg = "RS256"
-        self.claims: dict = {}
-        self.token_status = 200
-        self.token_scope: str | None = None  # `scope` in the token answer
-        self.requests: list[httpx.Request] = []
-        self.issued: list[str] = []
-
-    def jwks(self) -> dict:
-        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key()))
-        return {"keys": [jwk | {"kid": self.kid, "alg": "RS256", "use": "sig"}]}
-
-    def id_token(self, tid: int) -> str:
-        now = int(time.time())
-        claims = {
-            "iss": telegram_oidc.ISSUER,
-            "aud": TG_CLIENT_ID,
-            "sub": f"oidc-{tid}",
-            "iat": now,
-            "exp": now + 3600,
-            "id": tid,
-            "given_name": "Ученик",
-        } | self.claims
-        claims = {k: v for k, v in claims.items() if v is not _DROP}
-        token = jwt.encode(
-            claims,
-            self.sign_key if self.alg != "HS256" else "x" * 32,
-            algorithm=self.alg,
-            headers={"kid": self.token_kid},
-        )
-        self.issued.append(token)
-        return token
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        if request.url.path == "/token" and request.method == "POST":
-            if self.token_status != 200:
-                return httpx.Response(
-                    self.token_status, json={"error": "invalid_grant"}
-                )
-            form = parse_qs(request.content.decode())
-            tid = int(form["code"][0].removeprefix("tg-"))
-            answer = {"id_token": self.id_token(tid), "token_type": "Bearer"}
-            if self.token_scope is not None:
-                answer["scope"] = self.token_scope
-            return httpx.Response(200, json=answer)
-        if request.url.path == "/.well-known/jwks.json":
-            return httpx.Response(200, json=self.jwks())
-        return httpx.Response(404)
-
-
 _DROP = object()
-_TELEGRAM = FakeTelegram()
 
 
-@pytest.fixture
-def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeTelegram:
-    fake = _TELEGRAM
-    fake.sign_key, fake.alg, fake.claims, fake.token_status = fake.key, "RS256", {}, 200
-    fake.token_scope = None
-    fake.requests.clear()
-    fake.issued.clear()
-    monkeypatch.setattr(
-        telegram_oidc,
-        "_client",
-        lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)),
-    )
-    return fake
+@pytest.fixture(autouse=True)
+def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeCommsLogin:
+    """comms' login module, faked -- for every test: /authorize asks it."""
+    return install_fake_comms_login(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
 def configured(monkeypatch: pytest.MonkeyPatch) -> None:
     # BE-192: the issuer is api_origin, https://<domains.api>.
     monkeypatch.setattr(settings, "domain_api", ISSUER.removeprefix("https://"))
-    monkeypatch.setattr(settings, "telegram_login_client_id", TG_CLIENT_ID)
-    monkeypatch.setattr(settings, "telegram_login_client_secret", TG_SECRET)
     # BE-273: this file walks the door while the instance option login_email
     # is OFF -- /authorize sends the browser straight to Telegram, as it did
     # before the second door. ci.env turns every option on, so the file turns
@@ -558,22 +481,28 @@ async def test_registration_refuses_while_the_limiter_is_down(
 # ---------------------------------------------------------------------------
 
 
-async def test_authorize_sends_the_browser_to_telegram(client: AsyncClient) -> None:
+async def test_authorize_sends_the_browser_to_telegram(
+    client: AsyncClient, telegram: FakeCommsLogin
+) -> None:
+    """BE-284: /authorize asks comms to begin the Telegram leg -- returning to
+    our callback, without the bot's right to write -- and sends the browser
+    to comms' URL as it is; the request id is comms' state, not the
+    client's. (Before, velo built Telegram's URL and its own PKCE pair; both
+    are comms' now, held by comms' tests.)"""
     cid = await _client_id(client)
     _, challenge = _pkce()
     resp = await _authorize(client, cid, challenge)
     assert resp.status_code == 302
     loc = resp.headers["location"]
-    assert loc.startswith(telegram_oidc.AUTHORIZE_URL + "?")
-    q = _query(loc)
-    assert q["client_id"] == TG_CLIENT_ID
-    assert q["redirect_uri"] == f"{ISSUER}{CALLBACK_PATH}"
-    assert q["scope"] == "openid profile"
-    assert q["response_type"] == "code" and q["code_challenge_method"] == "S256"
-    # Our own PKCE pair for the Telegram leg, not the client's.
-    assert q["code_challenge"] != challenge and len(q["code_challenge"]) == 43
-    assert q["state"] and q["state"] != "claude-state-1"
-    assert TG_SECRET not in loc
+    assert telegram.starts == [
+        {
+            "provider": "telegram",
+            "redirect_uri": f"{ISSUER}{CALLBACK_PATH}",
+            "bot_access": False,
+        }
+    ]
+    state = telegram.state_of(loc)
+    assert _query(loc)["state"] == state and state != "claude-state-1"
 
 
 async def test_authorize_refusals_the_sdk_makes_never_redirect(
@@ -624,12 +553,14 @@ async def test_authorize_refusals_go_back_to_the_client(
     assert _query(loc)["state"] == "claude-state-1"
 
 
-async def test_authorize_without_resource_or_scope_is_fine(client: AsyncClient) -> None:
+async def test_authorize_without_resource_or_scope_is_fine(
+    client: AsyncClient, telegram: FakeCommsLogin
+) -> None:
     cid = await _client_id(client)
     _, challenge = _pkce()
     resp = await _authorize(client, cid, challenge, resource=_DROP)
     assert resp.status_code == 302
-    assert resp.headers["location"].startswith(telegram_oidc.AUTHORIZE_URL)
+    assert telegram.state_of(resp.headers["location"])
 
 
 # ---------------------------------------------------------------------------
@@ -638,7 +569,7 @@ async def test_authorize_without_resource_or_scope_is_fine(client: AsyncClient) 
 
 
 async def test_the_callback_takes_its_state_once(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     await _student(client, 73410)
     cid = await _client_id(client)
@@ -661,7 +592,7 @@ async def test_the_callback_takes_its_state_once(
 
 
 async def test_cancelled_on_telegram_means_access_denied_to_the_client(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     cid = await _client_id(client)
     _, challenge = _pkce()
@@ -675,12 +606,16 @@ async def test_cancelled_on_telegram_means_access_denied_to_the_client(
     q = _query(resp.headers["location"])
     assert resp.headers["location"].startswith(CB)
     assert q == {"error": "access_denied", "state": "claude-state-1"}
-    assert not telegram.requests  # nothing was exchanged
+    assert telegram.completes == []  # comms was not asked to complete
 
 
-async def test_the_telegram_leg_carries_our_verifier_and_secret(
-    client: AsyncClient, telegram: FakeTelegram
+async def test_the_telegram_leg_asks_comms_with_its_state_and_the_code(
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
+    """BE-284: the callback hands comms the state it came back with and
+    Telegram's code -- nothing else; comms holds the verifier and the
+    secret. (Before, velo carried its own verifier and client secret to
+    Telegram, which this test checked.)"""
     await _student(client, 73411)
     cid = await _client_id(client)
     _, challenge = _pkce()
@@ -690,81 +625,51 @@ async def test_the_telegram_leg_carries_our_verifier_and_secret(
         CALLBACK_PATH, params={"code": "tg-73411", "state": q["state"]}
     )
     assert page.status_code == 200
-
-    token_req = next(r for r in telegram.requests if r.url.path == "/token")
-    form = {k: v[0] for k, v in parse_qs(token_req.content.decode()).items()}
-    assert _s256(form["code_verifier"]) == q["code_challenge"]
-    assert form["redirect_uri"] == f"{ISSUER}{CALLBACK_PATH}"
-    assert form["code"] == "tg-73411" and form["client_id"] == TG_CLIENT_ID
-    basic = base64.b64encode(f"{TG_CLIENT_ID}:{TG_SECRET}".encode()).decode()
-    assert token_req.headers["authorization"] == f"Basic {basic}"
+    assert telegram.completes == [{"state": q["state"], "code": "tg-73411"}]
 
 
 @pytest.mark.parametrize(
-    "bend",
+    ("refusal", "phrase", "status"),
     [
-        "status",
-        "foreign_key",
-        "aud",
-        "iss",
-        "expired",
-        "no_exp",
-        "no_id",
-        "id_bool",
-        "id_letters",
-        "id_zero",
-        "hs256",
-        "kid",
+        ((422, "provider_refused"), mcp_oauth.PHRASE_TELEGRAM_FAILED, 400),
+        ((502, "id_token_invalid"), mcp_oauth.PHRASE_TELEGRAM_FAILED, 400),
+        ((503, "provider_unavailable"), mcp_oauth.PHRASE_TELEGRAM_FAILED, 400),
+        ((404, "login_unknown"), mcp_oauth.PHRASE_EXPIRED, 400),
+        ((410, "login_expired"), mcp_oauth.PHRASE_EXPIRED, 400),
+        ((409, "login_replayed"), mcp_oauth.PHRASE_EXPIRED, 400),
+        ((503, "unavailable"), mcp_oauth.PHRASE_UNAVAILABLE, 503),
+        ((401, "unauthorized"), mcp_oauth.PHRASE_UNAVAILABLE, 503),
+        ((404, "not_found"), mcp_oauth.PHRASE_UNAVAILABLE, 503),
     ],
+    ids=lambda v: v[1] if isinstance(v, tuple) else None,
 )
-async def test_every_way_the_telegram_login_fails_is_one_page(
-    client: AsyncClient, telegram: FakeTelegram, bend: str
+async def test_every_refusal_of_comms_is_one_page_by_its_kind(
+    client: AsyncClient,
+    telegram: FakeCommsLogin,
+    refusal: tuple[int, str],
+    phrase: str,
+    status: int,
 ) -> None:
-    """Every refused login ends on the same page. The `id` bend was a digit
-    string ("73412") and rightly refused while Telegram's example showed a
-    JSON number; the live token (BE-141 FIX) carried a string, and digit
-    strings are now accepted (owner ruling), so the bend is a string with a
-    letter -- still refused. Accepted forms: test_the_id_claim_forms."""
+    """Every refused login ends on a page, none on the consent. BE-284: the
+    refusals are comms' classes now -- Telegram did not prove a user (the
+    page velo showed for every failed id_token, as before); the attempt is
+    gone (start again); comms itself down or confused (the service is
+    unavailable). The id_token's own bends (signature, aud, iss, exp, kid,
+    the `id` forms) were this test's while velo verified the token; comms
+    does, and its tests hold them."""
     await _student(client, 73412)
-    if bend == "status":
-        telegram.token_status = 400
-    elif bend == "foreign_key":
-        telegram.sign_key = rsa.generate_private_key(
-            public_exponent=65537, key_size=2048
-        )
-    elif bend == "aud":
-        telegram.claims = {"aud": "999"}
-    elif bend == "iss":
-        telegram.claims = {"iss": "https://evil.example"}
-    elif bend == "expired":
-        telegram.claims = {"exp": int(time.time()) - 60}
-    elif bend == "no_exp":
-        telegram.claims = {"exp": _DROP}
-    elif bend == "no_id":
-        telegram.claims = {"id": _DROP}
-    elif bend == "id_bool":
-        telegram.claims = {"id": True}
-    elif bend == "id_letters":
-        telegram.claims = {"id": "7341a2"}
-    elif bend == "id_zero":
-        telegram.claims = {"id": 0}
-    elif bend == "hs256":
-        telegram.alg = "HS256"
-    elif bend == "kid":
-        telegram.token_kid = "other"
-    try:
-        cid = await _client_id(client)
-        _, challenge = _pkce()
-        page = await _to_consent(client, 73412, cid, challenge)
-    finally:
-        telegram.token_kid = "k1"
-    assert page.status_code == 400, page.text
-    assert mcp_oauth.PHRASE_TELEGRAM_FAILED in page.text
+    code, error_class = refusal
+    telegram.refuse_complete = (code, {"class": error_class})
+    cid = await _client_id(client)
+    _, challenge = _pkce()
+    page = await _to_consent(client, 73412, cid, challenge)
+    assert page.status_code == status, page.text
+    assert phrase in page.text
     assert "name='consent'" not in page.text
 
 
 async def test_a_telegram_user_unknown_to_velo_is_not_created(
-    client: AsyncClient, telegram: FakeTelegram, db_session: AsyncSession
+    client: AsyncClient, telegram: FakeCommsLogin, db_session: AsyncSession
 ) -> None:
     cid = await _client_id(client)
     _, challenge = _pkce()
@@ -782,7 +687,7 @@ async def test_a_telegram_user_unknown_to_velo_is_not_created(
 
 
 async def test_a_deactivated_student_cannot_connect(
-    client: AsyncClient, telegram: FakeTelegram, db_session: AsyncSession
+    client: AsyncClient, telegram: FakeCommsLogin, db_session: AsyncSession
 ) -> None:
     user_id, _ = await _student(client, 73414)
     await db_session.execute(
@@ -797,7 +702,7 @@ async def test_a_deactivated_student_cannot_connect(
 
 
 async def test_the_consent_page_refuses_frames_and_escapes_the_client(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     await _student(client, 73415)
     cid = await _client_id(client, client_name=f"<script>x</script> {_NAME_MARK}")
@@ -821,7 +726,7 @@ async def test_the_consent_page_refuses_frames_and_escapes_the_client(
 
 
 async def test_deny_goes_back_with_access_denied_and_no_code(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     await _student(client, 73416)
     cid = await _client_id(client)
@@ -839,7 +744,7 @@ async def test_deny_goes_back_with_access_denied_and_no_code(
     "scopes", [[], ["read", "read"], ["read", "admin"], ["bookings:write"]]
 )
 async def test_bad_scope_choices_keep_the_page_usable(
-    client: AsyncClient, telegram: FakeTelegram, scopes: list[str]
+    client: AsyncClient, telegram: FakeCommsLogin, scopes: list[str]
 ) -> None:
     """Empty, repeated, unknown, or not offered (only read was requested):
     the page again, with the phrase -- and the same consent still works."""
@@ -857,7 +762,7 @@ async def test_bad_scope_choices_keep_the_page_usable(
 
 
 async def test_a_consent_is_decided_once(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     await _student(client, 73418)
     cid = await _client_id(client)
@@ -871,7 +776,7 @@ async def test_a_consent_is_decided_once(
 
 @pytest.mark.parametrize("missing", ["consent", "decision", "both_bad"])
 async def test_a_malformed_consent_is_refused(
-    client: AsyncClient, telegram: FakeTelegram, missing: str
+    client: AsyncClient, telegram: FakeCommsLogin, missing: str
 ) -> None:
     await _student(client, 73419)
     cid = await _client_id(client)
@@ -895,7 +800,7 @@ async def test_a_malformed_consent_is_refused(
 
 @pytest.mark.usefixtures("mcp")
 async def test_the_full_flow_gives_a_listed_grant_that_opens_mcp(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     user_id, headers = await _student(client, 73420)
     cid, tokens = await _connect(client, 73420, scopes=["read", "diary:write"])
@@ -933,7 +838,7 @@ async def test_the_full_flow_gives_a_listed_grant_that_opens_mcp(
 
 
 async def test_a_code_is_spent_once(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     await _student(client, 73421)
     cid = await _client_id(client)
@@ -958,7 +863,7 @@ async def test_a_code_is_spent_once(
     ],
 )
 async def test_a_code_is_bound_to_its_verifier_redirect_and_client(
-    client: AsyncClient, telegram: FakeTelegram, bend: str, error: str
+    client: AsyncClient, telegram: FakeCommsLogin, bend: str, error: str
 ) -> None:
     user_id, _ = await _student(client, 73422)
     cid = await _client_id(client)
@@ -1002,7 +907,7 @@ async def test_a_code_is_bound_to_its_verifier_redirect_and_client(
 
 
 async def test_deactivated_between_consent_and_exchange(
-    client: AsyncClient, telegram: FakeTelegram, db_session: AsyncSession
+    client: AsyncClient, telegram: FakeCommsLogin, db_session: AsyncSession
 ) -> None:
     user_id, _ = await _student(client, 73423)
     cid = await _client_id(client)
@@ -1019,7 +924,7 @@ async def test_deactivated_between_consent_and_exchange(
 
 @pytest.mark.usefixtures("mcp")
 async def test_reconnecting_replaces_the_grant(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     user_id, headers = await _student(client, 73424)
     _, first = await _connect(client, 73424)
@@ -1038,7 +943,7 @@ async def test_reconnecting_replaces_the_grant(
 
 
 async def test_a_personal_token_keeps_its_name_and_the_grant_takes_the_host(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     user_id, headers = await _student(client, 73425)
     name = f"claude {_NAME_MARK}"  # case-insensitive clash with the client's
@@ -1052,7 +957,7 @@ async def test_a_personal_token_keeps_its_name_and_the_grant_takes_the_host(
 
 
 async def test_when_both_names_are_personal_tokens_the_connection_is_refused(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     user_id, headers = await _student(client, 73426)
     cid = await _client_id(client)
@@ -1075,7 +980,7 @@ async def test_when_both_names_are_personal_tokens_the_connection_is_refused(
 
 
 async def test_the_limit_of_live_tokens_counts_grants_but_not_a_replaced_one(
-    client: AsyncClient, telegram: FakeTelegram, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, telegram: FakeCommsLogin, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "mcp_tokens_max_active_per_user", 2)
     user_id, headers = await _student(client, 73427)
@@ -1104,7 +1009,7 @@ async def test_the_limit_of_live_tokens_counts_grants_but_not_a_replaced_one(
 
 
 async def test_the_limit_is_checked_again_at_the_exchange(
-    client: AsyncClient, telegram: FakeTelegram, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, telegram: FakeCommsLogin, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The page's limit check is an early warning; the exchange decides.
     Filled between consent and exchange -> invalid_grant, nothing issued."""
@@ -1136,7 +1041,7 @@ async def test_the_live_name_index_is_in_the_schema(db_session: AsyncSession) ->
 
 
 async def test_two_exchanges_racing_to_one_name_leave_one_live_grant(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     """Built, not hoped for: the users row is held while both exchanges
     start, so both have done their revocation (nothing yet) and wait on
@@ -1184,7 +1089,7 @@ async def _refresh(client: AsyncClient, cid: str, refresh: str, **kw) -> httpx.R
 
 @pytest.mark.usefixtures("mcp")
 async def test_refresh_rotates_both_and_kills_the_old_pair(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     user_id, _ = await _student(client, 73429)
     cid, first = await _connect(client, 73429)
@@ -1202,7 +1107,7 @@ async def test_refresh_rotates_both_and_kills_the_old_pair(
     assert len(await _rows(user_id)) == 1
 
 
-async def test_refresh_refusals(client: AsyncClient, telegram: FakeTelegram) -> None:
+async def test_refresh_refusals(client: AsyncClient, telegram: FakeCommsLogin) -> None:
     _, headers = await _student(client, 73430)
     cid, tokens = await _connect(client, 73430)
     other = await _client_id(client)
@@ -1238,7 +1143,7 @@ async def test_refresh_refusals(client: AsyncClient, telegram: FakeTelegram) -> 
 
 
 async def test_a_deactivated_student_cannot_refresh(
-    client: AsyncClient, telegram: FakeTelegram, db_session: AsyncSession
+    client: AsyncClient, telegram: FakeCommsLogin, db_session: AsyncSession
 ) -> None:
     user_id, _ = await _student(client, 73438)
     cid, tokens = await _connect(client, 73438)
@@ -1257,7 +1162,7 @@ async def test_a_deactivated_student_cannot_refresh(
 
 
 async def test_two_refreshes_with_one_token_succeed_once(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     """Built, not hoped for: the grant's row is held while both refreshes
     start, so both pass load_oauth_refresh (a plain read) and wait on the
@@ -1292,7 +1197,7 @@ async def test_two_refreshes_with_one_token_succeed_once(
 
 
 async def test_rotate_on_its_own_checks_the_secret(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     """rotate_oauth_refresh is callable without load_oauth_refresh: its own
     WHERE must refuse a string that carries the grant's prefix but not its
@@ -1316,7 +1221,7 @@ async def test_rotate_on_its_own_checks_the_secret(
 
 @pytest.mark.usefixtures("mcp")
 async def test_revoked_in_the_app_the_next_call_is_401(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     _, headers = await _student(client, 73432)
     _, tokens = await _connect(client, 73432)
@@ -1329,7 +1234,7 @@ async def test_revoked_in_the_app_the_next_call_is_401(
 
 @pytest.mark.usefixtures("mcp")
 async def test_an_expired_access_token_is_401_until_refreshed(
-    client: AsyncClient, telegram: FakeTelegram, db_session: AsyncSession
+    client: AsyncClient, telegram: FakeCommsLogin, db_session: AsyncSession
 ) -> None:
     user_id, _ = await _student(client, 73433)
     cid, tokens = await _connect(client, 73433)
@@ -1350,7 +1255,7 @@ async def test_an_expired_access_token_is_401_until_refreshed(
 
 
 async def test_no_secret_reaches_the_log_the_audit_or_an_error(
-    client: AsyncClient, telegram: FakeTelegram, capsys: pytest.CaptureFixture
+    client: AsyncClient, telegram: FakeCommsLogin, capsys: pytest.CaptureFixture
 ) -> None:
     """Every secret of one connection, in every form it could be written
     in -- whole, its secret part, its prefix, its stored hash -- is absent
@@ -1376,8 +1281,6 @@ async def test_no_secret_reaches_the_log_the_audit_or_an_error(
         consent_id,
         code,
         verifier,
-        TG_SECRET,
-        *telegram.issued,
     ]
     for tok in (
         tokens["access_token"],
@@ -1407,119 +1310,6 @@ async def test_no_secret_reaches_the_log_the_audit_or_an_error(
         assert value not in printed, value[:6]
         assert value not in audit, value[:6]
         assert value not in bad.text, value[:6]
-
-
-# ---------------------------------------------------------------------------
-# The Telegram module on its own
-# ---------------------------------------------------------------------------
-
-
-def test_verify_id_token_returns_the_documented_user(telegram: FakeTelegram) -> None:
-    """The claims of Telegram's documented example, mapped field by field."""
-    telegram.claims = {
-        "name": "John Doe",
-        "given_name": "John",
-        "family_name": "Doe",
-        "preferred_username": "johndoe",
-        "picture": "https://cdn4.telesco.pe/file/x.jpg",
-    }
-    user = telegram_oidc.verify_id_token(telegram.id_token(73435), telegram.jwks())
-    assert user == telegram_oidc.TelegramUser(
-        telegram_id=73435,
-        first_name="John",
-        last_name="Doe",
-        username="johndoe",
-        photo_url="https://cdn4.telesco.pe/file/x.jpg",
-        bot_access_granted=False,
-    )
-
-
-@pytest.mark.parametrize(
-    ("claims", "first", "photo"),
-    [
-        ({"given_name": _DROP, "name": "Only Name"}, "Only Name", None),
-        ({"given_name": _DROP, "name": _DROP}, None, None),
-        ({"picture": "http://cdn.example/x.jpg"}, "Ученик", None),
-        ({"picture": "javascript:alert(1)"}, "Ученик", None),
-        ({"picture": 5}, "Ученик", None),
-        ({"given_name": ""}, None, None),
-    ],
-)
-def test_profile_fields_degrade_to_none(
-    telegram: FakeTelegram, claims: dict, first, photo
-) -> None:
-    """A missing or unusable claim is None, never a wrong value; a photo
-    that is not https never reaches an <img>."""
-    telegram.claims = claims
-    user = telegram_oidc.verify_id_token(telegram.id_token(73440), telegram.jwks())
-    assert user.telegram_id == 73440
-    assert user.first_name == first and user.photo_url == photo
-
-
-def test_start_login_makes_its_own_pkce_and_asks_bot_access_only_when_told() -> None:
-    plain = telegram_oidc.start_login(redirect_uri="https://x.test/cb", state="s1")
-    q = _query(plain.url)
-    assert plain.url.startswith(telegram_oidc.AUTHORIZE_URL + "?")
-    assert q["scope"] == "openid profile" and q["state"] == "s1"
-    assert q["code_challenge"] == _s256(plain.code_verifier)
-    assert q["code_challenge_method"] == "S256" and plain.bot_access is False
-
-    asking = telegram_oidc.start_login(
-        redirect_uri="https://x.test/cb", state="s2", bot_access=True
-    )
-    assert _query(asking.url)["scope"] == "openid profile telegram:bot_access"
-    assert asking.bot_access is True
-    # Pair: every start has its own verifier.
-    assert asking.code_verifier != plain.code_verifier
-
-
-@pytest.mark.parametrize(
-    ("requested", "answer_scope", "granted"),
-    [
-        (False, None, False),
-        (False, "openid profile telegram:bot_access", False),
-        (True, None, True),  # RFC 6749 §5.1: absent -> as requested
-        (True, "openid profile telegram:bot_access", True),
-        (True, "openid profile", False),  # narrowed by the user
-        (True, "", False),
-    ],
-)
-async def test_bot_access_granted_follows_the_token_answer(
-    telegram: FakeTelegram, requested: bool, answer_scope, granted: bool
-) -> None:
-    telegram.token_scope = answer_scope
-    user = await telegram_oidc.complete_login(
-        code="tg-73441",
-        redirect_uri="https://x.test/cb",
-        code_verifier="v" * 43,
-        bot_access_requested=requested,
-    )
-    assert user.telegram_id == 73441
-    assert user.bot_access_granted is granted
-
-
-@pytest.mark.parametrize("jwks", [{}, {"keys": []}, {"keys": "x"}, "x", None])
-def test_verify_id_token_refuses_a_broken_key_set(telegram: FakeTelegram, jwks) -> None:
-    with pytest.raises(telegram_oidc.TelegramLoginError):
-        telegram_oidc.verify_id_token(telegram.id_token(73436), jwks)
-
-
-async def test_telegram_unreachable_is_a_login_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def boom(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("down")
-
-    monkeypatch.setattr(
-        telegram_oidc,
-        "_client",
-        lambda: httpx.AsyncClient(transport=httpx.MockTransport(boom)),
-    )
-    with pytest.raises(telegram_oidc.TelegramLoginError) as exc:
-        await telegram_oidc.complete_login(
-            code="c", redirect_uri="r", code_verifier="v", bot_access_requested=False
-        )
-    assert exc.value.reason == "unreachable"
 
 
 # ---------------------------------------------------------------------------
@@ -1586,7 +1376,7 @@ async def test_the_metadata_offers_cimd_with_none(client: AsyncClient) -> None:
 
 
 async def test_a_cimd_client_connects_and_its_document_is_fetched_once(
-    client: AsyncClient, telegram: FakeTelegram, cimd: FakeCimd
+    client: AsyncClient, telegram: FakeCommsLogin, cimd: FakeCimd
 ) -> None:
     user_id, headers = await _student(client, 73442)
     url = _cimd_url()
@@ -1612,7 +1402,7 @@ async def test_a_cimd_client_connects_and_its_document_is_fetched_once(
 
 
 async def test_the_consent_names_the_host_whatever_the_document_says(
-    client: AsyncClient, telegram: FakeTelegram, cimd: FakeCimd
+    client: AsyncClient, telegram: FakeCommsLogin, cimd: FakeCimd
 ) -> None:
     """The app is named by the host the document was fetched from, not by
     the document's own words; the answer's destination is named too. The
@@ -1756,7 +1546,7 @@ async def _age(url: str) -> None:
 
 @pytest.mark.parametrize("outage", ["connect_error", "status_503"])
 async def test_an_unreachable_document_keeps_the_copy_serving(
-    client: AsyncClient, telegram: FakeTelegram, cimd: FakeCimd, outage: str
+    client: AsyncClient, telegram: FakeCommsLogin, cimd: FakeCimd, outage: str
 ) -> None:
     """Past its time the copy is fetched again; if the document cannot be
     REACHED, the copy kept keeps serving -- refreshes do not die with a
@@ -1775,7 +1565,7 @@ async def test_an_unreachable_document_keeps_the_copy_serving(
 
 
 async def test_a_bad_document_on_refetch_is_refused_and_the_copy_is_not_used(
-    client: AsyncClient, telegram: FakeTelegram, cimd: FakeCimd
+    client: AsyncClient, telegram: FakeCommsLogin, cimd: FakeCimd
 ) -> None:
     await _student(client, 73445)
     url = _cimd_url()
@@ -1791,7 +1581,7 @@ async def test_a_bad_document_on_refetch_is_refused_and_the_copy_is_not_used(
 
 
 async def test_a_fresh_document_changes_what_is_kept(
-    client: AsyncClient, telegram: FakeTelegram, cimd: FakeCimd
+    client: AsyncClient, telegram: FakeCommsLogin, cimd: FakeCimd
 ) -> None:
     await _student(client, 73446)
     url = _cimd_url()
@@ -1823,7 +1613,7 @@ async def test_the_allowed_hosts_are_the_constant(
     )
     resp = await _authorize(client, url, _pkce()[1])
     assert resp.status_code == 302 and resp.headers["location"].startswith(
-        telegram_oidc.AUTHORIZE_URL
+        "https://telegram-login.test/auth?"
     )
     async with get_session_factory()() as s:
         await s.execute(
@@ -1833,111 +1623,12 @@ async def test_the_allowed_hosts_are_the_constant(
 
 
 # ---------------------------------------------------------------------------
-# BE-141 FIX: the `id` claim -- a number or a string of digits
-# ---------------------------------------------------------------------------
-
-_BIGINT_MAX = 2**63 - 1
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        (73450, 73450),
-        ("73450", 73450),  # the live token's shape
-        ("0073450", 73450),  # leading zeros: owner ruling
-        (str(_BIGINT_MAX), _BIGINT_MAX),
-        ("0" * 30 + "5", 5),  # zeros past 19 digits are still zeros
-    ],
-)
-def test_the_id_claim_forms_accepted(telegram: FakeTelegram, value, expected) -> None:
-    telegram.claims = {"id": value}
-    user = telegram_oidc.verify_id_token(telegram.id_token(1), telegram.jwks())
-    assert user.telegram_id == expected and isinstance(user.telegram_id, int)
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        "7345a0",
-        "+73450",
-        "-73450",
-        " 73450",
-        "73450 ",
-        "73450\n",
-        "",
-        "1_000",  # int() would take it
-        "\uff17\uff13\uff14",  # fullwidth digits: str.isdigit() would take them
-        "\u0667\u0663\u0664",  # Arabic-Indic digits: likewise
-        "0",
-        "000",
-        str(_BIGINT_MAX + 1),
-        "9" * 5000,  # int() would raise past 4300 digits
-        0,
-        -1,
-        _BIGINT_MAX + 1,
-        True,
-        False,
-        73450.0,
-        None,
-        [73450],
-        {"id": 73450},
-    ],
-)
-def test_the_id_claim_forms_refused_with_a_diagnostic_line(
-    telegram: FakeTelegram, capsys: pytest.CaptureFixture, value
-) -> None:
-    telegram.claims = {"id": value}
-    with pytest.raises(telegram_oidc.TelegramLoginError) as exc:
-        telegram_oidc.verify_id_token(telegram.id_token(1), telegram.jwks())
-    assert exc.value.reason == "no_telegram_id"
-    line = next(
-        ln
-        for ln in capsys.readouterr().out.splitlines()
-        if "telegram_login_id_rejected" in ln
-    )
-    assert "has_id=True" in line
-    assert f"id_type={type(value).__name__}" in line
-    assert "'aud'" in line and "'id'" in line and "'iss'" in line  # the names
-    # Never the value: a distinctive one must not appear.
-    if isinstance(value, str) and len(value) > 3 and value.strip():
-        assert value.strip() not in line
-
-
-def test_a_missing_id_claim_names_what_was_there(
-    telegram: FakeTelegram, capsys: pytest.CaptureFixture
-) -> None:
-    telegram.claims = {"id": _DROP, "given_name": "Секретное Имя"}
-    with pytest.raises(telegram_oidc.TelegramLoginError):
-        telegram_oidc.verify_id_token(telegram.id_token(1), telegram.jwks())
-    line = next(
-        ln
-        for ln in capsys.readouterr().out.splitlines()
-        if "telegram_login_id_rejected" in ln
-    )
-    assert "has_id=False" in line and "id_type=NoneType" in line
-    assert "'given_name'" in line and "'sub'" in line and "'id'" not in line
-    assert "Секретное Имя" not in line  # names of claims, never values
-
-
-async def test_a_login_whose_id_is_a_string_reaches_the_consent_page(
-    client: AsyncClient, telegram: FakeTelegram
-) -> None:
-    """The live failure, end to end: the same flow that refused with
-    no_telegram_id now reaches the consent page."""
-    await _student(client, 73447)
-    telegram.claims = {"id": "73447"}
-    cid = await _client_id(client)
-    page = await _to_consent(client, 73447, cid, _pkce()[1])
-    assert page.status_code == 200 and "name='consent'" in page.text
-
-
-# ---------------------------------------------------------------------------
 # BE-148: the consent page promises what the tools do, in the product's type
 # ---------------------------------------------------------------------------
 
 
 async def test_the_consent_page_describes_scopes_from_the_one_table(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     from app.modules.mcp.models import McpScope, scope_label
 
@@ -1970,7 +1661,7 @@ def test_every_consent_phrase_is_in_the_products_type() -> None:
 
 
 async def test_the_rendered_consent_page_has_no_ascii_dashes_or_arrows(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     await _student(client, 73449)
     cid = await _client_id(client)
@@ -2040,7 +1731,7 @@ def test_the_hosts_are_claude_and_chatgpt() -> None:
 
 
 async def test_chatgpt_connects_through_cimd_as_a_public_client(
-    client: AsyncClient, telegram: FakeTelegram, cimd: FakeCimd
+    client: AsyncClient, telegram: FakeCommsLogin, cimd: FakeCimd
 ) -> None:
     """The whole path of ChatGPT's form: /authorize -> consent naming
     chatgpt.com -> code exchanged on /token with "none" and PKCE -> tokens
@@ -2112,7 +1803,7 @@ async def test_a_document_offering_none_is_kept_as_none(
     cimd.answers[url] = httpx.Response(200, json=_gpt_doc(url, **over))
     resp = await _authorize(client, url, _pkce()[1], redirect_uri=GPT_CB)
     assert resp.status_code == 302, resp.text
-    assert resp.headers["location"].startswith(telegram_oidc.AUTHORIZE_URL)
+    assert resp.headers["location"].startswith("https://telegram-login.test/auth?")
     row = await _cimd_row(url)
     assert row is not None
     assert row.client_info["token_endpoint_auth_method"] == "none"
@@ -2187,7 +1878,7 @@ async def test_a_chatgpt_lookalike_url_is_never_fetched(
 
 async def test_chatgpt_losing_none_on_refetch_is_refused_until_it_returns(
     client: AsyncClient,
-    telegram: FakeTelegram,
+    telegram: FakeCommsLogin,
     cimd: FakeCimd,
     capsys: pytest.CaptureFixture,
 ) -> None:
@@ -2222,7 +1913,7 @@ async def test_chatgpt_losing_none_on_refetch_is_refused_until_it_returns(
 
 
 async def test_chatgpt_token_request_with_a_client_assertion(
-    client: AsyncClient, telegram: FakeTelegram, cimd: FakeCimd
+    client: AsyncClient, telegram: FakeCommsLogin, cimd: FakeCimd
 ) -> None:
     """What the SDK does with private_key_jwt's fields once the client is
     kept as "none": with client_id they are ignored (PKCE carries the

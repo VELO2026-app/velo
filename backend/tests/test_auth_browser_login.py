@@ -5,9 +5,11 @@
 # POST /api/v1/auth/telegram/browser/start and /complete
 # (app/modules/auth/browser_login.py, app/modules/auth/router.py).
 #
-# Telegram is the in-memory OpenID provider of test_mcp_oauth.py (imported,
-# not copied): a code is "tg-<telegram id>", and every request it receives is
-# kept -- "zero requests to Telegram" is checked on that list.
+# Telegram's sign-in is comms' login module (BE-284), faked in memory by
+# tests/comms_login_stub.py: a code is "tg-<telegram id>", and every request
+# it receives is kept -- "comms was not asked to complete" is checked on
+# that list. What comms itself proves of Telegram's answer (the id_token,
+# the claims) is comms' and held by comms' own tests.
 #
 # telegram_id band: 74100-74149.
 # =============================================================================
@@ -16,7 +18,6 @@ import asyncio
 import hashlib
 import json
 from collections.abc import AsyncGenerator
-from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -28,10 +29,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_engine
 from app.core.redis import get_redis
-from app.modules.auth import browser_login, telegram_oidc
+from app.modules.auth import browser_login
 from app.modules.users.models import User
+from tests.comms_login_stub import FakeCommsLogin, install_fake_comms_login
 from tests.helpers import auth_headers, full_cleanup_range, login_user
-from tests.test_mcp_oauth import _DROP, TG_CLIENT_ID, TG_SECRET, FakeTelegram
 
 
 @pytest.fixture(autouse=True)
@@ -58,23 +59,16 @@ MARK = "m" * 43
 OTHER_MARK = "o" * 43
 
 
-@pytest.fixture
-def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeTelegram:
-    fake = FakeTelegram()
-    monkeypatch.setattr(
-        telegram_oidc,
-        "_client",
-        lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)),
-    )
-    return fake
+@pytest.fixture(autouse=True)
+def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeCommsLogin:
+    """comms' login module, faked -- for every test: start asks it too."""
+    return install_fake_comms_login(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
 def configured(monkeypatch: pytest.MonkeyPatch) -> None:
     # BE-192: the frontend origin is https://<domains.frontend>.
     monkeypatch.setattr(settings, "domain_frontend", FRONT.removeprefix("https://"))
-    monkeypatch.setattr(settings, "telegram_login_client_id", TG_CLIENT_ID)
-    monkeypatch.setattr(settings, "telegram_login_client_secret", TG_SECRET)
 
 
 @pytest.fixture(autouse=True)
@@ -124,9 +118,10 @@ async def _user(db_session: AsyncSession, tid: int) -> User | None:
 # ---------------------------------------------------------------------------
 #
 # The ways the return address used to be missing -- an empty, wildcard,
-# two-address or http CORS_ORIGINS, no Telegram login keys -- are gone with
-# BE-192: the frontend host and both keys are required at start, so browser
-# sign-in is always configured and has no 404 login_not_configured.
+# two-address or http CORS_ORIGINS -- are gone with BE-192: the frontend
+# host is required at start, and the sign-in itself is comms' (the option
+# `login`, required -- BE-284), so browser sign-in is always configured and
+# has no 404 login_not_configured.
 
 
 def test_the_return_address_is_the_frontend_origin(
@@ -144,16 +139,18 @@ def test_the_return_address_is_the_frontend_origin(
 
 
 async def test_start_hands_out_telegram_url_with_our_return_and_bot_access(
-    client: AsyncClient,
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
+    """BE-284: velo asks comms to begin the sign-in -- returning to our own
+    address, asking the bot's right to write -- and hands out comms' URL and
+    state as they are. (Before, velo built Telegram's URL itself; the URL's
+    parameters are now comms', held by comms' tests.)"""
     started = await _start(client)
-    url = urlsplit(started["url"])
-    query = parse_qs(url.query)
 
-    assert f"{url.scheme}://{url.netloc}" == telegram_oidc.ISSUER
-    assert query["redirect_uri"] == [RETURN]
-    assert query["state"] == [started["state"]]
-    assert telegram_oidc.BOT_ACCESS_SCOPE in query["scope"][0].split()
+    assert telegram.starts == [
+        {"provider": "telegram", "redirect_uri": RETURN, "bot_access": True}
+    ]
+    assert telegram.state_of(started["url"]) == started["state"]
 
 
 async def test_redis_keeps_the_mark_hash_never_the_mark(client: AsyncClient) -> None:
@@ -163,8 +160,12 @@ async def test_redis_keeps_the_mark_hash_never_the_mark(client: AsyncClient) -> 
     assert raw is not None
     assert MARK not in raw
     stored = json.loads(raw)
-    assert stored["mark_hash"] == hashlib.sha256(MARK.encode()).hexdigest()
-    assert stored["redirect_uri"] == RETURN
+    # BE-284: the verifier and the return address are comms' now; velo keeps
+    # only what is its own -- the mark's hash and whom a link is for.
+    assert stored == {
+        "mark_hash": hashlib.sha256(MARK.encode()).hexdigest(),
+        "link_user_id": None,
+    }
     # Not kept forever.
     assert 0 < await get_redis().ttl(key) <= browser_login.LOGIN_TTL_SECONDS
 
@@ -185,7 +186,7 @@ async def test_start_refuses_a_malformed_mark(client: AsyncClient, mark: str) ->
 
 
 async def test_first_sign_in_creates_the_account_and_a_working_session(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
     started = await _start(client)
     resp = await _complete(client, started["state"], 74101, language="ru-RU")
@@ -193,7 +194,7 @@ async def test_first_sign_in_creates_the_account_and_a_working_session(
     body = resp.json()
 
     assert body["user"]["telegram_id"] == 74101
-    assert body["bot_access_granted"] is True  # no `scope` in the answer
+    assert body["bot_access_granted"] is True  # comms: asked and granted
     user = await _user(db_session, 74101)
     assert user is not None
     assert user.language == "ru"
@@ -206,7 +207,7 @@ async def test_first_sign_in_creates_the_account_and_a_working_session(
 
 
 async def test_the_same_account_as_the_mini_app(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
     mini_app = await login_user(client, 74102)
     started = await _start(client)
@@ -216,9 +217,9 @@ async def test_the_same_account_as_the_mini_app(
 
 
 async def test_bot_access_not_granted_still_signs_in(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
-    telegram.token_scope = "openid profile"
+    telegram.granted = False
     started = await _start(client)
     resp = await _complete(client, started["state"], 74103)
     assert resp.status_code == 200
@@ -231,7 +232,7 @@ async def test_bot_access_not_granted_still_signs_in(
 
 
 async def test_a_state_is_taken_once(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     started = await _start(client)
     first = await _complete(client, started["state"], 74104)
@@ -243,7 +244,7 @@ async def test_a_state_is_taken_once(
 
 
 async def test_two_completions_of_one_state_at_once_one_wins(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     started = await _start(client)
     results = await asyncio.gather(
@@ -253,13 +254,13 @@ async def test_two_completions_of_one_state_at_once_one_wins(
     assert sorted(r.status_code for r in results) == [200, 400]
 
 
-async def test_an_unknown_state_asks_telegram_nothing(
-    client: AsyncClient, telegram: FakeTelegram
+async def test_an_unknown_state_asks_comms_nothing(
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     resp = await _complete(client, "never-issued-state", 74106)
     assert resp.status_code == 400
     assert resp.json()["error"] == "login_expired"
-    assert telegram.requests == []
+    assert telegram.completes == []
 
 
 @pytest.mark.parametrize(
@@ -274,7 +275,7 @@ async def test_an_unknown_state_asks_telegram_nothing(
     ids=["empty-code", "no-code", "empty-state", "empty-mark", "language-too-long"],
 )
 async def test_a_malformed_return_is_refused_before_the_state_is_taken(
-    client: AsyncClient, telegram: FakeTelegram, body: dict
+    client: AsyncClient, telegram: FakeCommsLogin, body: dict
 ) -> None:
     started = await _start(client)
     body = dict(body)
@@ -293,18 +294,18 @@ async def test_a_malformed_return_is_refused_before_the_state_is_taken(
 # ---------------------------------------------------------------------------
 
 
-async def test_a_return_in_another_browser_never_reaches_telegram(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+async def test_a_return_in_another_browser_never_reaches_comms(
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
     """The attacker's own sign-in, stopped at the return, opened by a victim:
     the victim's browser holds a different mark. Refused before the code is
-    exchanged -- zero requests to Telegram, no account, no session."""
+    exchanged -- comms is not asked to complete, no account, no session."""
     started = await _start(client, mark=MARK)
     resp = await _complete(client, started["state"], 74108, mark=OTHER_MARK)
 
     assert resp.status_code == 400
     assert resp.json()["error"] == "login_foreign"
-    assert telegram.requests == []
+    assert telegram.completes == []
     assert await _user(db_session, 74108) is None
 
     # And the state is spent: the attacker cannot replay it either.
@@ -318,9 +319,9 @@ async def test_a_return_in_another_browser_never_reaches_telegram(
 
 
 async def test_telegram_refusing_the_code_is_a_failed_sign_in(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
-    telegram.token_status = 400
+    telegram.refuse_complete = (422, {"class": "provider_refused"})
     started = await _start(client)
     resp = await _complete(client, started["state"], 74109)
     assert resp.status_code == 400
@@ -328,11 +329,12 @@ async def test_telegram_refusing_the_code_is_a_failed_sign_in(
     assert await _user(db_session, 74109) is None
 
 
-async def test_no_database_connection_is_held_while_telegram_is_asked(
-    client: AsyncClient, telegram: FakeTelegram
+async def test_no_database_connection_is_held_while_comms_is_asked(
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
-    """par0 §8: the two HTTP requests to Telegram run before the endpoint's
-    first SQL statement, so the request holds no pooled connection then."""
+    """par0 §8: the request to comms (which asks Telegram) runs before the
+    endpoint's first SQL statement, so the request holds no pooled
+    connection then."""
     pool = get_engine().sync_engine.pool
     seen: list[int] = []
     handler = telegram.handler
@@ -346,7 +348,7 @@ async def test_no_database_connection_is_held_while_telegram_is_asked(
     baseline = pool.checkedout()
     resp = await _complete(client, started["state"], 74110)
     assert resp.status_code == 200, resp.text
-    assert seen  # Telegram was asked
+    assert seen  # comms was asked
     assert all(n == baseline for n in seen), (baseline, seen)
 
 
@@ -356,7 +358,7 @@ async def test_no_database_connection_is_held_while_telegram_is_asked(
 
 
 async def test_a_deactivated_account_gets_no_session_and_no_profile_write(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
     await login_user(client, 74111, first_name="Before")
     await db_session.execute(
@@ -373,22 +375,23 @@ async def test_a_deactivated_account_gets_no_session_and_no_profile_write(
     assert resp.status_code == 403
     assert resp.json()["error"] == "account_deactivated"
     assert await get_redis().zcard(f"user_sessions:{user.id}") == sessions_before
-    # The upsert ("Ученик" from the id_token) was rolled back with the request.
+    # The upsert ("Ученик" from comms) was rolled back with the request.
     user = await _user(db_session, 74111)
     assert user is not None
     assert user.first_name == "Before"
 
 
-async def test_absent_claims_are_written_as_null_like_initdata(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+async def test_null_fields_are_written_as_null_like_initdata(
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
-    """The same rule as a field initData leaves out: the upsert writes None."""
+    """The same rule as a field initData leaves out: the upsert writes None.
+    BE-284: comms answers a claim Telegram did not send as null (§16)."""
     await login_user(client, 74112, first_name="Old", username="old_nick")
-    telegram.claims = {
-        "given_name": "New",
-        "family_name": _DROP,
-        "preferred_username": _DROP,
-        "picture": _DROP,
+    telegram.profile = {
+        "first_name": "New",
+        "last_name": None,
+        "username": None,
+        "photo_url": None,
     }
     started = await _start(client)
     resp = await _complete(client, started["state"], 74112)
@@ -400,18 +403,6 @@ async def test_absent_claims_are_written_as_null_like_initdata(
     assert user.last_name is None
     assert user.avatar_url is None
     assert (user.credentials or {}).get("telegram_username") is None
-
-
-async def test_name_claim_stands_in_for_a_missing_given_name(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
-) -> None:
-    telegram.claims = {"given_name": _DROP, "name": "Only Name"}
-    started = await _start(client)
-    resp = await _complete(client, started["state"], 74113)
-    assert resp.status_code == 200
-    user = await _user(db_session, 74113)
-    assert user is not None
-    assert user.first_name == "Only Name"
 
 
 @pytest.mark.parametrize(
@@ -429,7 +420,7 @@ async def test_name_claim_stands_in_for_a_missing_given_name(
 async def test_the_browser_language_is_normalized_on_insert(
     client: AsyncClient,
     db_session: AsyncSession,
-    telegram: FakeTelegram,
+    telegram: FakeCommsLogin,
     language: str | None,
     expected: str,
 ) -> None:
@@ -446,7 +437,7 @@ async def test_the_browser_language_is_normalized_on_insert(
 
 
 async def test_the_browser_language_never_changes_an_existing_account(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
     await login_user(client, 74115)
     await db_session.execute(
@@ -467,8 +458,8 @@ async def test_the_browser_language_never_changes_an_existing_account(
 # ---------------------------------------------------------------------------
 
 
-async def test_the_per_account_limit_applies_after_telegram_named_the_account(
-    client: AsyncClient, db_session: AsyncSession, telegram: FakeTelegram
+async def test_the_per_account_limit_applies_after_comms_named_the_account(
+    client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
     await get_redis().set(
         "auth_rate:74116", settings.auth_rate_limit_max_requests, ex=60
@@ -496,19 +487,19 @@ async def test_redis_down_on_start_is_503(
     assert resp.json()["error"] == "service_unavailable"
 
 
-async def test_redis_down_on_complete_is_503_and_telegram_is_not_asked(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, telegram: FakeTelegram
+async def test_redis_down_on_complete_is_503_and_comms_is_not_asked(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, telegram: FakeCommsLogin
 ) -> None:
     started = await _start(client)
     monkeypatch.setattr(browser_login, "get_redis", lambda: _BrokenRedis())
     resp = await _complete(client, started["state"], 74117)
     assert resp.status_code == 503
     assert resp.json()["error"] == "service_unavailable"
-    assert telegram.requests == []
+    assert telegram.completes == []
 
 
 async def test_the_session_is_named_a_browser_sign_in(
-    client: AsyncClient, telegram: FakeTelegram
+    client: AsyncClient, telegram: FakeCommsLogin
 ) -> None:
     """BE-275: the person's list of sessions tells a browser sign-in from a
     Mini App one."""

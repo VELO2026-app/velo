@@ -57,6 +57,7 @@ services:
       OPTION_LOGIN_EMAIL: ${OPTION_LOGIN_EMAIL:?}
       OPTION_EMAIL: ${OPTION_EMAIL:?}
       OPTION_EMAIL_OPEN: ${OPTION_EMAIL_OPEN:?}
+      OPTION_LOGIN: ${OPTION_LOGIN:?}
       # Channels in transition: they leave with their hosts in egress.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?}
       ZOOM_ACCOUNT_ID: ${ZOOM_ACCOUNT_ID:?}
@@ -64,8 +65,6 @@ services:
       ZOOM_CLIENT_SECRET: ${ZOOM_CLIENT_SECRET:?}
       ZOOM_SDK_CLIENT_ID: ${ZOOM_SDK_CLIENT_ID:?}
       ZOOM_SDK_CLIENT_SECRET: ${ZOOM_SDK_CLIENT_SECRET:?}
-      TELEGRAM_LOGIN_CLIENT_ID: ${TELEGRAM_LOGIN_CLIENT_ID:?}
-      TELEGRAM_LOGIN_CLIENT_SECRET: ${TELEGRAM_LOGIN_CLIENT_SECRET:?}
       # Seams of comms.
       COMMS_API_URL: ${COMMS_API_URL:?}
       COMMS_SERVICE_TOKEN: ${COMMS_SERVICE_TOKEN:?}
@@ -127,6 +126,7 @@ services:
       OPTION_LOGIN_EMAIL: ${OPTION_LOGIN_EMAIL:?}
       OPTION_EMAIL: ${OPTION_EMAIL:?}
       OPTION_EMAIL_OPEN: ${OPTION_EMAIL_OPEN:?}
+      OPTION_LOGIN: ${OPTION_LOGIN:?}
     depends_on:
       app: { condition: service_healthy }
     healthcheck:

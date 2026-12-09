@@ -56,15 +56,15 @@ def test_an_empty_instance_value_is_refused_by_name(
 def test_every_empty_instance_value_is_named_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The operator fixes the passport in one pass, not one key per start."""
+    """The operator fixes the passport in one pass, not one key per start.
+
+    BE-284: the second key was the Telegram sign-in's client secret, gone
+    from velo's passport with the sign-in (comms' login module asks for it
+    now); the same claim, with a key of the storage instead -- a required
+    key and an option's key, named at once in the order of the fields."""
     with pytest.raises(ValidationError) as refused:
-        build_settings(
-            monkeypatch, zoom_sdk_client_id="", telegram_login_client_secret=""
-        )
-    assert (
-        "empty: ZOOM_SDK_CLIENT_ID, TELEGRAM_LOGIN_CLIENT_SECRET"
-        in str(refused.value)
-    )
+        build_settings(monkeypatch, zoom_sdk_client_id="", storage_secret_key="")
+    assert "empty: STORAGE_SECRET_KEY, ZOOM_SDK_CLIENT_ID" in str(refused.value)
 
 
 @pytest.mark.parametrize(
