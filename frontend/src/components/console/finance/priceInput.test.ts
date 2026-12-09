@@ -7,11 +7,14 @@ describe('an amount typed into a price field', () => {
     [' 1600.5 ', 160_050],
     ['1600,05', 160_005],
     ['0.57', 57],
+    // Zero is a value of its own: a free session, not "not set".
+    ['0', 0],
+    ['0.00', 0],
   ])('reads %j as %i minor units', (text, cents) => {
     expect(parseAmount(text)).toBe(cents)
   })
 
-  it.each(['', '0', '0.00', '-5', '1.005', '1e3', '12a', '1 600', '1234567890'])(
+  it.each(['', '-5', '1.005', '1e3', '12a', '1 600', '1234567890'])(
     'takes nothing from %j',
     (text) => {
       expect(parseAmount(text)).toBeNull()

@@ -25,7 +25,7 @@ import {
   type MutationName,
 } from '@/composables/queries/invalidation'
 import { ADMIN_INVALIDATES, writePrice, type AdminMutationName } from '@/composables/queries/admin'
-import type { FinancePrices, Priced } from '@/api/financePrices'
+import type { FinancePricesResponse, PricedResponse } from '@/api/types'
 
 let app: App | null = null
 let queryCache: QueryCache
@@ -251,15 +251,6 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminFinanceAccruals',
     'adminFinanceReport',
   ],
-  setBillableRule: [
-    'adminFinancePrices',
-    'adminMasterRate',
-    'adminFinanceInvoices',
-    'adminFinanceInvoice',
-    'adminCompanyInvoices',
-    'adminFinanceAccruals',
-    'adminFinanceReport',
-  ],
   changeCompany: ['adminSchools', 'adminSchoolCard', 'adminFinancePrices', 'adminMasterRate'],
   changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminCompanyCandidates'],
   setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
@@ -284,7 +275,7 @@ describe('ADMIN_INVALIDATES', () => {
 })
 
 describe('writePrice', () => {
-  const priced: Priced = {
+  const priced: PricedResponse = {
     currency: 'PLN',
     current: {
       amount_cents: 5,
@@ -299,8 +290,8 @@ describe('writePrice', () => {
       { company_id: 'c1', company_name: 'One', current: null },
       { company_id: 'c2', company_name: 'Two', current: null },
     ],
-  } as unknown as FinancePrices
-  const prices = () => queryCache.getQueryData<FinancePrices>(adminKeys.financePrices())
+  } as unknown as FinancePricesResponse
+  const prices = () => queryCache.getQueryData<FinancePricesResponse>(adminKeys.financePrices())
 
   it("writes a company's price into its entry and its row on the price screen", () => {
     queryCache.setQueryData(adminKeys.financePrices(), held)
