@@ -1,16 +1,22 @@
 <!--
-  VELO Frontend -- TopupView (Phase F5, fixed F5 review)
+  VELO Frontend -- TopupView (Phase F5, fixed F5 review; velpay window FE-379)
 
-  Balance topup screen:
-    - Current balance display
-    - Preset amounts (5, 10, 20, 50 of the instance's currency)
-    - Custom amount input (any amount above zero: top-up limits come from
-      velpay per payment channel, not from velo)
-    - The topup CTA (i18n:user.screens.topup.topupCta) -> POST /api/v1/payments/topup
+  Balance top-up through velpay. The person never leaves the app:
+    - the amount: preset amounts and a custom one, both kept inside the
+      limits the backend gives (GET /payments/topup/options). The screen has
+      NO limit constants (the one number it holds is the 32-bit ceiling for
+      reading ?amount_cents=, not a limit of the top-up): with no answer it
+      shows the failure, not a guess;
+    - "Top up" issues an invoice (POST /payments/topup, one Idempotency-Key
+      per attempt) and shows velpay's payment page in a window over the app
+      (VelpayWindow); under the window the screen waits;
+    - the outcome is read at the backend only (useTopupFlow): paid ->
+      balance refreshed; failed -> the text of the velpay code (the
+      i18n:user.screens.topup.refusal.* keys, overridable by the brand's
+      texts package); not confirmed in time -> an honest "not yet".
 
-  The person never leaves the screen. Until velpay is connected the backend
-  refuses every top-up with 503 no_payment_service (BE-296), and the screen
-  shows that refusal as a toast (errors.no_payment_service).
+  A shortfall from a booking arrives as ?amount_cents= and fills the amount
+  field (kept inside the limits).
 
   F5 review fixes:
     W-27: Use formatMoney instead of local formatEur
@@ -33,100 +39,350 @@
       <span class="topup__balance-value">{{ balanceStore.formattedBalance }}</span>
     </div>
 
-    <!-- Preset amounts -->
-    <div class="topup__section-title">{{ t('user.screens.topup.amount.title') }}</div>
-    <div class="topup__presets">
-      <button
-        v-for="preset in PRESETS"
-        :key="preset"
-        class="topup__preset"
-        :class="{ 'topup__preset--active': selectedCents === preset && !customMode }"
-        @click="selectPreset(preset)"
-      >
-        {{ formatMoney(preset, INSTANCE.currency) }}
-      </button>
-    </div>
-
-    <!-- Custom amount -->
-    <div class="topup__custom">
-      <button
-        type="button"
-        class="topup__custom-toggle"
-        :class="{ 'topup__custom-toggle--active': customMode }"
-        :aria-pressed="customMode"
-        @click="enableCustom"
-      >
-        {{ t('user.screens.topup.otherAmount') }}
-      </button>
-      <VInput
-        v-if="customMode"
-        ref="customInput"
-        v-model="customValue"
-        type="number"
-        step="1"
-        kind="numeric"
-        @update:model-value="onCustomInput"
-      >
-        <template #prefix>{{ currencySign(INSTANCE.currency) }}</template>
-      </VInput>
-    </div>
-
-    <!-- Action -->
-    <div class="topup__action">
-      <VButton
-        variant="primary"
-        size="lg"
-        block
-        :loading="loading"
-        :disabled="!canSubmit"
-        @click="onTopup"
-      >
-        {{ t('user.screens.topup.topupCta', { label: selectedLabel }) }}
+    <!-- The window is open or has just closed: the screen waits for the outcome. -->
+    <div
+      v-if="phase === 'window' || phase === 'waiting'"
+      class="topup__state"
+      role="status"
+      aria-live="polite"
+    >
+      <VLoader size="md" />
+      <p class="topup__state-title">
+        {{
+          phase === 'window'
+            ? t('user.screens.topup.waiting.title')
+            : t('user.screens.topup.waiting.checking')
+        }}
+      </p>
+      <p class="topup__state-text">
+        {{
+          phase === 'window'
+            ? t('user.screens.topup.waiting.text')
+            : t('user.screens.topup.waiting.checkingText')
+        }}
+      </p>
+      <VButton v-if="phase === 'waiting'" variant="outline" @click="flow.reset()">
+        {{ t('user.screens.topup.waiting.back') }}
       </VButton>
     </div>
+
+    <!-- Paid -->
+    <VEmptyState
+      v-else-if="phase === 'paid'"
+      icon="success"
+      :title="t('user.screens.topup.paid.title')"
+      :description="paidText"
+    >
+      <VButton variant="primary" @click="onDone">{{ t('user.screens.topup.paid.done') }}</VButton>
+    </VEmptyState>
+
+    <!-- Failed: the text of the velpay code -->
+    <VEmptyState
+      v-else-if="phase === 'failed'"
+      icon="warning"
+      :title="t('user.screens.topup.failed.title')"
+      :description="failedText"
+    >
+      <div class="topup__state-actions">
+        <VButton v-if="canReopen" variant="primary" @click="flow.reopen()">
+          {{ t('user.screens.topup.failed.retry') }}
+        </VButton>
+        <VButton :variant="canReopen ? 'outline' : 'primary'" @click="flow.reset()">
+          {{ t('user.screens.topup.failed.again') }}
+        </VButton>
+      </div>
+    </VEmptyState>
+
+    <!-- Not confirmed within the waiting budget: nothing is claimed either way -->
+    <VEmptyState
+      v-else-if="phase === 'unconfirmed'"
+      icon="empty"
+      :title="t('user.screens.topup.unconfirmed.title')"
+      :description="t('user.screens.topup.unconfirmed.text')"
+    >
+      <VButton variant="primary" @click="flow.reset()">
+        {{ t('user.screens.topup.unconfirmed.ok') }}
+      </VButton>
+    </VEmptyState>
+
+    <!-- Limits are loading -->
+    <VLoader v-else-if="optionsLoading" class="topup__loader" size="lg" />
+
+    <!-- Limits did not load -->
+    <VEmptyState
+      v-else-if="optionsFailed && !noMethod"
+      icon="warning"
+      :title="t('common.loadError')"
+      :description="optionsError"
+    >
+      <VButton size="sm" @click="optionsQuery.refetch()">
+        {{ t('user.screens.topup.retry') }}
+      </VButton>
+    </VEmptyState>
+
+    <!-- No channel is available: the top-up is closed for now -->
+    <VEmptyState
+      v-else-if="noMethod"
+      icon="empty"
+      :title="t('user.screens.topup.unavailable.title')"
+      :description="t('user.screens.topup.unavailable.text')"
+    >
+      <VButton size="sm" @click="optionsQuery.refetch()">
+        {{ t('user.screens.topup.retry') }}
+      </VButton>
+    </VEmptyState>
+
+    <template v-else-if="limits">
+      <!-- Preset amounts -->
+      <div class="topup__section-title">{{ t('user.screens.topup.amount.title') }}</div>
+      <div v-if="visiblePresets.length" class="topup__presets">
+        <button
+          v-for="preset in visiblePresets"
+          :key="preset"
+          class="topup__preset"
+          :class="{ 'topup__preset--active': selectedCents === preset && !customMode }"
+          @click="selectPreset(preset)"
+        >
+          {{ formatMoney(preset, currency) }}
+        </button>
+      </div>
+
+      <!-- Custom amount -->
+      <div class="topup__custom">
+        <button
+          v-if="visiblePresets.length"
+          type="button"
+          class="topup__custom-toggle"
+          :class="{ 'topup__custom-toggle--active': customMode }"
+          :aria-pressed="customMode"
+          @click="enableCustom"
+        >
+          {{ t('user.screens.topup.otherAmount') }}
+        </button>
+        <VInput
+          v-if="customMode"
+          ref="customInput"
+          v-model="customValue"
+          type="number"
+          step="1"
+          kind="numeric"
+          :error="amountError"
+          @update:model-value="onCustomInput"
+        >
+          <template #prefix>{{ currencySign(currency) }}</template>
+        </VInput>
+        <p class="topup__limits">
+          {{
+            t('user.screens.topup.amount.limits', {
+              min: formatMoney(limits.min, currency),
+              max: formatMoney(limits.max, currency),
+            })
+          }}
+        </p>
+      </div>
+
+      <!-- Action -->
+      <div class="topup__action">
+        <VButton
+          variant="primary"
+          size="lg"
+          block
+          :loading="starting"
+          :disabled="!canSubmit"
+          @click="onTopup"
+        >
+          {{ t('user.screens.topup.topupCta', { label: selectedLabel }) }}
+        </VButton>
+      </div>
+    </template>
+
+    <VelpayWindow
+      :open="phase === 'window'"
+      :url="invoice?.url ?? null"
+      :external-hosts="optionsQuery.data.value?.external_hosts ?? []"
+      @close="flow.windowClosed()"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
-import { ref, computed, nextTick, onMounted } from 'vue'
-import { VButton, VInput } from '@/components/ui'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { useQuery } from '@pinia/colada'
+import { useRoute, useRouter } from 'vue-router'
+import { VButton, VEmptyState, VInput, VLoader } from '@/components/ui'
+import VelpayWindow from '@/components/shared/VelpayWindow.vue'
 import { useBalanceStore } from '@/stores/balance'
 import { useToast } from '@/composables/useToast'
-import { createTopup } from '@/api/payments'
+import { useTopupFlow } from '@/composables/useTopupFlow'
+import { topupOptionsQuery } from '@/composables/queries/payments'
+import { screenQueryState } from '@/composables/queries/screenState'
+import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
+import { historyHasBack } from '@/platform/history'
 import { formatMoney } from '@/utils/format'
-import { amountStringToCents, currencySign } from '@/utils/currency'
+import { amountStringToCents, centsToAmountString, currencySign } from '@/utils/currency'
+import { topupRefusalText } from '@/utils/topupRefusal'
 
+const route = useRoute()
+const router = useRouter()
 const balanceStore = useBalanceStore()
 const toast = useToast()
 
 // -- Constants --
-const PRESETS = [500, 1000, 2000, 5000] // minor units: 5, 10, 20, 50
+/** Quick picks in minor units (5, 10, 20, 50). Not limits: a pick outside the backend's limits is not shown. */
+const PRESETS = [500, 1000, 2000, 5000]
+/** The pick selected first when it fits the limits. */
+const DEFAULT_PRESET = 1000
+/** The ceiling of a number the backend can read (a 32-bit signed integer): it only bounds what ?amount_cents= may carry. */
+const MAX_AMOUNT_CENTS = 2 ** 31 - 1
+
+// -- Data --
+const optionsQuery = useQuery(topupOptionsQuery)
+const { loading: optionsLoading, failed: optionsFailed } = screenQueryState(optionsQuery)
+const flow = useTopupFlow()
+const { phase, invoice, status, failureCode, starting, canReopen } = flow
+
+/** The instance's currency as the options name it (lowercase ISO 4217). */
+const currency = computed(() => optionsQuery.data.value?.currency ?? INSTANCE.currency)
+
+/** The amount limits; null while unknown and when no channel is available. */
+const limits = computed(() => {
+  const options = optionsQuery.data.value
+  if (!options || options.min_cents === null || options.max_cents === null) return null
+  return { min: options.min_cents, max: options.max_cents }
+})
+
+/**
+ * The top-up is closed for now: no channel is available (the options say so,
+ * or the backend refused with `no_payment_method`) or no payment service is
+ * connected (`no_payment_service`). A deliberate state, not a load failure.
+ */
+const noMethod = computed(() => {
+  const error = optionsQuery.error.value
+  if (
+    error instanceof ApiResponseError &&
+    (error.code === 'no_payment_method' || error.code === 'no_payment_service')
+  ) {
+    return true
+  }
+  return optionsQuery.data.value !== undefined && limits.value === null
+})
+
+const optionsError = computed(() =>
+  extractApiError(optionsQuery.error.value, t('user.screens.topup.error.optionsFailed')),
+)
 
 // -- State --
-const selectedCents = ref(1000) // default 10
+const selectedCents = ref(0)
 const customMode = ref(false)
 const customValue = ref('')
-const loading = ref(false)
 const customInput = ref<{ focus: () => void } | null>(null)
 
 // -- Computed --
+const visiblePresets = computed(() => {
+  const range = limits.value
+  if (range === null) return []
+  return PRESETS.filter((cents) => cents >= range.min && cents <= range.max)
+})
+
 // FP-03: amountStringToCents() avoids IEEE-754 float precision trap.
 // parseFloat('0.575') * 100 = 57.499... -> rounds to 57, not 58.
 const customCents = computed(() => amountStringToCents(customValue.value))
 
 const effectiveCents = computed(() => (customMode.value ? customCents.value : selectedCents.value))
 
-const canSubmit = computed(() => effectiveCents.value > 0 && !loading.value)
+/** What is wrong with the typed amount, in the person's words; empty when nothing or nothing yet. */
+const amountError = computed(() => {
+  const range = limits.value
+  if (range === null || !customMode.value || customValue.value === '') return ''
+  if (customCents.value < range.min) {
+    return t('user.screens.topup.amount.tooLow', { min: formatMoney(range.min, currency.value) })
+  }
+  if (customCents.value > range.max) {
+    return t('user.screens.topup.amount.tooHigh', { max: formatMoney(range.max, currency.value) })
+  }
+  return ''
+})
+
+const canSubmit = computed(() => {
+  const range = limits.value
+  if (range === null || starting.value) return false
+  return effectiveCents.value >= range.min && effectiveCents.value <= range.max
+})
 
 const selectedLabel = computed(() => {
   if (effectiveCents.value <= 0) return ''
-  return formatMoney(effectiveCents.value, INSTANCE.currency)
+  return formatMoney(effectiveCents.value, currency.value)
+})
+
+/**
+ * What the failure screen says: the text of the velpay code, and for an
+ * invoice that may still be paid (an unpaid one, or one that has just
+ * expired: a payment can land after it) that a payment on its way is counted.
+ */
+const failedText = computed(() => {
+  const text = topupRefusalText(failureCode.value)
+  const mayStillLand = canReopen.value || status.value?.status === 'expired'
+  return mayStillLand ? `${text} ${t('user.screens.topup.failed.lateHint')}` : text
+})
+
+const paidText = computed(() => {
+  const paidCents = status.value?.amount_cents ?? invoice.value?.amount_cents ?? 0
+  return t('user.screens.topup.paid.text', {
+    amount: formatMoney(paidCents, currency.value),
+    balance: balanceStore.formattedBalance,
+  })
 })
 
 // -- Actions --
+
+/** The shortfall a booking sent along (?amount_cents=), or null when there is none. */
+function shortfallFromRoute(): number | null {
+  const raw = route.query['amount_cents']
+  const text = Array.isArray(raw) ? raw[0] : raw
+  if (typeof text !== 'string' || !/^\d+$/.test(text)) return null
+  const cents = Number(text)
+  return cents > 0 && cents <= MAX_AMOUNT_CENTS ? cents : null
+}
+
+/** Choose the first amount (or a new one when the limits moved under the choice). */
+function seed(range: { min: number; max: number }, withShortfall: boolean): void {
+  const need = withShortfall ? shortfallFromRoute() : null
+  if (need !== null) {
+    customMode.value = true
+    customValue.value = centsToAmountString(Math.min(Math.max(need, range.min), range.max))
+    return
+  }
+  const fits = (cents: number): boolean => cents >= range.min && cents <= range.max
+  const preset =
+    PRESETS.includes(DEFAULT_PRESET) && fits(DEFAULT_PRESET) ? DEFAULT_PRESET : PRESETS.find(fits)
+  if (preset !== undefined) {
+    customMode.value = false
+    customValue.value = ''
+    selectedCents.value = preset
+  } else {
+    customMode.value = true
+    customValue.value = centsToAmountString(range.min)
+  }
+}
+
+let seeded = false
+watch(
+  limits,
+  (range) => {
+    if (range === null) return
+    if (!seeded) {
+      seeded = true
+      seed(range, true)
+    } else if (!customMode.value && !visiblePresets.value.includes(selectedCents.value)) {
+      // The limits moved: the chosen quick pick no longer fits.
+      seed(range, false)
+    }
+  },
+  { immediate: true },
+)
 
 function selectPreset(cents: number): void {
   customMode.value = false
@@ -147,16 +403,28 @@ function onCustomInput(): void {
 }
 
 async function onTopup(): Promise<void> {
-  if (!canSubmit.value || loading.value) return
-
-  loading.value = true
+  if (!canSubmit.value) return
   try {
-    await createTopup(effectiveCents.value)
+    await flow.start(effectiveCents.value)
   } catch (e) {
     toast.error(extractApiError(e, t('user.screens.topup.error.paymentFailed')))
-  } finally {
-    loading.value = false
+    // The limits moved or the channels are gone since the form was drawn:
+    // read the options again (a closed top-up draws "not available").
+    if (
+      e instanceof ApiResponseError &&
+      (e.code === 'amount_out_of_range' ||
+        e.code === 'no_payment_method' ||
+        e.code === 'no_payment_service')
+    ) {
+      void optionsQuery.refetch()
+    }
   }
+}
+
+function onDone(): void {
+  flow.reset()
+  if (historyHasBack()) router.back()
+  else void router.replace({ name: 'user-dashboard' })
 }
 
 // -- Lifecycle --
@@ -269,5 +537,47 @@ onMounted(() => {
 /* Action */
 .topup__action {
   margin-top: var(--space-2);
+}
+/* Limits hint and the waiting / result block */
+.topup__limits {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-on-bg-muted);
+  text-align: center;
+}
+
+.topup__loader {
+  align-self: center;
+}
+
+.topup__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.topup__state-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-20);
+  color: var(--velo-text-primary);
+}
+
+.topup__state-text {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-16);
+  color: var(--velo-text-on-bg-muted);
+}
+
+.topup__state-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 </style>

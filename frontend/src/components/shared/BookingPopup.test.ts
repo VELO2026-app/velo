@@ -27,6 +27,7 @@ import type { PracticeResponse } from '@/api/types'
 const harness = vi.hoisted(() => ({
   routerPush: vi.fn(),
   hasEnough: true,
+  balanceCents: 0,
   purchasePractice: vi.fn<(practiceId: string, promoCode?: string) => Promise<unknown>>(() =>
     Promise.resolve({}),
   ),
@@ -70,6 +71,9 @@ vi.mock('@/composables/useToast', () => ({
 vi.mock('@/stores/balance', () => ({
   useBalanceStore: () => ({
     hasEnough: () => harness.hasEnough,
+    get balanceCents() {
+      return harness.balanceCents
+    },
     refresh: vi.fn(),
     formattedBalance: '100,00 €',
   }),
@@ -118,7 +122,8 @@ function mountPopup(p: PracticeResponse): void {
   app = createApp({ render: () => h(BookingPopup, { practice: p, open: true }) }).use(
     createTestI18n(),
   )
-  app.use(pinia!)
+  if (pinia === null) throw new Error('pinia is not set up')
+  app.use(pinia)
   app.mount(host)
 }
 
@@ -203,6 +208,24 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     mountPopup(practice({ is_free: false, price_cents: 5000 }))
     await flush()
     expect(document.body.textContent).toContain('Пополнить баланс')
+  })
+
+  it('the topup CTA sends the shortfall to the top-up screen (FE-379)', async () => {
+    harness.hasEnough = false
+    harness.balanceCents = 1800
+    onTestFinished(() => {
+      harness.balanceCents = 0
+    })
+    mountPopup(practice({ is_free: false, price_cents: 5000 }))
+    await flush()
+    for (const button of Array.from(document.querySelectorAll('button'))) {
+      if ((button.textContent ?? '').includes('Пополнить баланс')) button.click()
+    }
+    await flush()
+    expect(harness.routerPush).toHaveBeenCalledWith({
+      name: 'user-topup',
+      query: { amount_cents: '3200' },
+    })
   })
 
   it('the payments option OFF: the CTA falls back to «Оплатить», never the dead redirect', async () => {
