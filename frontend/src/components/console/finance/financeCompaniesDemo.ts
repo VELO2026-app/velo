@@ -329,7 +329,6 @@ export function demoSchools(query: ConsoleSchoolsQuery): ConsoleSchoolsList {
     items: found.slice(query.offset, query.offset + query.limit).map(rowOf),
     total: found.length,
     currency: INSTANCE.currency,
-    finance_visible: true,
     counts: {
       all: schools.length,
       school: schools.filter((s) => s.kind === 'school').length,
@@ -344,7 +343,6 @@ export function demoSchool(id: string): ConsoleSchoolDetail {
   const found = findSchool(id)
   return {
     ...rowOf(found),
-    finance_visible: true,
     contact_email: found.email,
     contract_number: found.contractNumber,
     contract_date: found.contractDate,

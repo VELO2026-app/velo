@@ -41,9 +41,7 @@ export function usePracticeExtras(practiceId: string, finished: () => boolean) {
     // The price as it may be shown: null until the facts and the role say so.
     const price = computed(() => {
       const known = facts.data.value
-      return known && maySeeMoney(known.finance_visible)
-        ? formatMoney(known.price_cents, known.currency)
-        : null
+      return known && maySeeMoney() ? formatMoney(known.price_cents, known.currency) : null
     })
 
     const shown = computed(finished)

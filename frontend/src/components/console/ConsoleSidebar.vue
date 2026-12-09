@@ -122,13 +122,13 @@ const adminStats = useAdminStats()
 const { pendingVerifications, pendingModeration } = adminStats
 // The count of the dashboard's payout queue (one entry for both).
 const payouts = consoleFinanceReports()
-  ? useQuery(() => adminPendingWithdrawalsQuery(consoleHasPayments() && maySeeMoney(true)))
+  ? useQuery(() => adminPendingWithdrawalsQuery(consoleHasPayments() && maySeeMoney()))
   : null
 const badges = computed<Record<ConsoleBadgeSource, number>>(() => ({
   pendingVerifications: pendingVerifications.value,
   pendingModeration: pendingModeration.value,
   // The dashboard's queue fills the same entry: reading it is gated too.
-  pendingPayouts: maySeeMoney(true) ? (payouts?.data.value ?? 0) : 0,
+  pendingPayouts: maySeeMoney() ? (payouts?.data.value ?? 0) : 0,
 }))
 onFailedRequest(adminStats.query, (error) =>
   toast.error(extractApiError(error, t('storeErrors.admin.dashboard'))),

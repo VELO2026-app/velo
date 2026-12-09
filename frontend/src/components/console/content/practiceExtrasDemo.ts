@@ -37,7 +37,6 @@ export function demoPracticeExtras(practiceId: string): PracticeExtras {
       ? COMPANY_PRICE
       : (PRICES[seed('price', practiceId) % PRICES.length] as number),
     currency: INSTANCE.currency,
-    finance_visible: true,
   }
 }
 

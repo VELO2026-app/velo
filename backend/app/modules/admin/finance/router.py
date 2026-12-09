@@ -10,6 +10,15 @@
 #   POST /api/v1/admin/finance/masters/{master_id}/rate
 #   GET  /api/v1/admin/finance/companies/{company_id}/price -- a company's
 #   POST /api/v1/admin/finance/companies/{company_id}/price
+#   GET  /api/v1/admin/finance/invoices?month=&half=        -- BE-248
+#   GET  /api/v1/admin/finance/invoices/{company_id}?month=&half=
+#   PUT  /api/v1/admin/finance/invoices/{company_id}?month=&half=
+#
+# INVOICES (BE-248, admin/finance/invoices.py): month `YYYY-MM` of the years
+# 2000..2100, half 1 or 2, else 422. Refusals: 404 company_not_found (an
+# id no school, outcome or mark knows), 404 invoice_not_found (marking an
+# invoice with no billable session), 409 period_open (the half still runs),
+# 409 price_missing (marking an invoice a price is missing from).
 #
 # A POST takes {amount_cents, effective_from} and answers the target as it
 # now stands (PricedResponse). Refusals: 404 company_not_found /
@@ -27,14 +36,25 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
+from app.modules.admin.finance.invoices import (
+    Half,
+    company_invoice,
+    half_of,
+    list_invoices,
+    set_invoice_issued,
+)
 from app.modules.admin.finance.schemas import (
+    CompanyInvoiceDetail,
+    CompanyInvoiceRow,
+    CompanyInvoices,
     FinancePricesResponse,
     PriceChangeRequest,
     PricedResponse,
+    SetInvoiceIssuedRequest,
 )
 from app.modules.admin.finance.service import (
     company_price,
@@ -123,3 +143,53 @@ async def post_company_price(
 ) -> PricedResponse:
     """A company's price from a day on; a closed school only."""
     return await set_company_price(session, admin, company_id, body)
+
+
+# -- Invoices to companies (BE-248) -------------------------------------------
+
+# The years a month may name: local midnights beyond them would leave the
+# range of datetime (core/instance_time.py instance_day_bounds).
+_MONTH = r"^(20\d{2}|2100)-(0[1-9]|1[0-2])$"
+
+
+def _half(
+    month: str = Query(pattern=_MONTH, description="YYYY-MM, 2000-01..2100-12"),
+    # A string of one digit, not an int: lax int parsing would take "1.0".
+    half: str = Query(
+        pattern=r"^[12]$", description="1: days 1-15; 2: day 16 to the end",
+    ),
+) -> Half:
+    return half_of(month, int(half))
+
+
+@router.get("/invoices", response_model=CompanyInvoices)
+async def get_invoices(
+    period: Half = Depends(_half),
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+) -> CompanyInvoices:
+    """Every company's invoice of a half-month, with the totals."""
+    return await list_invoices(session, period)
+
+
+@router.get("/invoices/{company_id}", response_model=CompanyInvoiceDetail)
+async def get_invoice(
+    company_id: UUID,
+    period: Half = Depends(_half),
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+) -> CompanyInvoiceDetail:
+    """One company's invoice of a half-month with every billable session."""
+    return await company_invoice(session, company_id, period)
+
+
+@router.put("/invoices/{company_id}", response_model=CompanyInvoiceRow)
+async def put_invoice_issued(
+    company_id: UUID,
+    body: SetInvoiceIssuedRequest,
+    period: Half = Depends(_half),
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> CompanyInvoiceRow:
+    """Mark a company's invoice of a half-month issued, or take it back."""
+    return await set_invoice_issued(session, admin, company_id, period, body.issued)
