@@ -243,6 +243,11 @@ packages:
   # payments/); a newer minor may carry a section this frontend does not
   # know, so the machine refuses it before the rollout. The upper bound moves
   # with TEXTS_CONTRACT; tests/test_primer_env.py holds the two equal.
+  # Every instance has its own texts package -- the bare VELO too carries
+  # the VELO brand (owner, 09.12, BE-326): the slot is not optional. It
+  # mounts into comms, installed always, so a passport with no texts package
+  # is refused before anything is built (seams_check:package-missing,
+  # machine v0.1.22) -- a refusal that is right, not one to get round.
   texts:
     contract: ">=1,<1.2"
     validate: validate-texts <dir>
@@ -260,29 +265,14 @@ packages:
   # product's own: velpay checks it by its accepts.velpay-config (its
   # primer.yaml), before the rollout, in a throwaway container of its new
   # image. The range is what velpay reads -- the package's contract 1.x
-  # (PACKAGE_CONTRACT_PATTERN of its app/configuration/models.py). A
-  # passport with payments on and no such package gives velpay no
-  # VELPAY_CONFIG_DIR: the machine does not refuse it, velpay does not start.
+  # (PACKAGE_CONTRACT_PATTERN of its app/configuration/models.py). Mounted
+  # into velpay alone, so no validate (the machine refuses one, R10.apply).
+  # Not optional: velpay does not work without its profile, and a passport
+  # that installs velpay (payments on) and names no such package is refused
+  # before anything is built (seams_check:package-missing, machine v0.1.22).
   velpay-config:
     contract: ">=1.0,<2"
     apply: runtime
-    # KNOWN CEILING (BE-310) -- a validate that never runs.
-    #   Mechanics: contract 3 rule 10 of the machine (v0.1.21, R10.apply)
-    #     wants a validate on every slot of apply: runtime, and runs it only
-    #     in a service of the product the slot is mounted into (its steps/
-    #     packages.py: `mounts` skips a dependency's mount, Packages._validate
-    #     goes over the rest). This slot is mounted into velpay alone, so the
-    #     field is a form the machine asks for and never runs; the check of
-    #     the package is velpay's accepts.velpay-config.
-    #   Status: acknowledged by design.
-    #   Task: none -- the form is the machine's (a letter to the DM line,
-    #     BE-310 report); velo has nothing to fix.
-    #   Trigger: a machine release whose rule 10 takes a runtime slot with
-    #     only dependency mounts and no validate.
-    #   Fix: remove the field.
-    #   Rejected: mounting the package into velo's app to give the field a
-    #     check -- it would invent a reader of velpay's data in the product.
-    validate: "true"
     mount:
       - { dependency: velpay, env: VELPAY_CONFIG_DIR }
   # The seed's sets (BE-232): the seeds/ directory of the brand's

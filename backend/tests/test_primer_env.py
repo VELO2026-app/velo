@@ -521,6 +521,24 @@ def test_comms_takes_its_profile_from_this_tree() -> None:
     assert not (profile / "templates").exists(), profile
 
 
+def test_the_texts_and_the_config_of_velpay_are_not_optional() -> None:
+    """BE-326: every instance has its own texts package (owner, 09.12: the
+    bare VELO too carries the VELO brand), and an instance with payments
+    the package of velpay's configuration. Neither slot is optional, so the
+    machine (v0.1.22, seams_check:package-missing {slot, dependency})
+    refuses a passport without the package before anything is built: texts
+    always -- it mounts into comms, which every instance installs; the
+    config with payments on, when velpay is installed. The pair: the slots
+    are there, each mounting into the dependency the rule names."""
+    packages = _primer()["packages"]
+    for slot, dependency in (("texts", "comms"), ("velpay-config", "velpay")):
+        declared = packages[slot]
+        assert "optional" not in declared, slot
+        assert declared["apply"] == "runtime", slot
+        assert any(m.get("dependency") == dependency for m in declared["mount"]), slot
+    assert _primer()["dependencies"]["comms"].get("when") is None
+
+
 def test_the_texts_slot_gives_comms_its_templates() -> None:
     """BE-268 (comms v4.4, part D): the texts package's comms/ directory is
     mounted into comms under the variable comms' own primer.yaml names for
@@ -884,11 +902,18 @@ def test_velo_gives_velpay_the_pages_address_and_the_frontends_origin() -> None:
 def test_the_config_of_velpay_is_mounted_whole_into_it() -> None:
     """The slot velpay-config (contract 1.3): the whole package, no `from`,
     into velpay under the variable its accepts.velpay-config names; the
-    range is what velpay reads (1.x). Its `validate` is the form rule 10
-    asks for and the machine never runs for a slot with no service of
-    velo (KNOWN CEILING in primer.yaml): no mount into velo's own."""
+    range is what velpay reads (1.x); no mount into velo's own. No
+    `validate`: velpay checks the package by its accepts, and the machine
+    refuses a validate on a slot mounted into dependencies alone (v0.1.22,
+    R10.apply). Not optional: a passport that installs velpay and names no
+    package is refused before the build (seams_check:package-missing).
+    From BE-310 to BE-326 the slot carried `validate: "true"` under a KNOWN
+    CEILING -- v0.1.21 asked for the field and never ran it; v0.1.22
+    refuses it, and the field and its marker went whole."""
     slot = _primer()["packages"]["velpay-config"]
-    assert slot["contract"] == ">=1.0,<2"
-    assert slot["apply"] == "runtime"
-    assert slot["mount"] == [{"dependency": "velpay", "env": "VELPAY_CONFIG_DIR"}]
-    assert not [m for m in slot["mount"] if "service" in m]
+    assert slot == {
+        "contract": ">=1.0,<2",
+        "apply": "runtime",
+        "mount": [{"dependency": "velpay", "env": "VELPAY_CONFIG_DIR"}],
+    }
+    assert "KNOWN CEILING" not in PRIMER.read_text(encoding="utf-8")

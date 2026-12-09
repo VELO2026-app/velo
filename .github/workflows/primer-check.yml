@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # The machine velo-dev runs: release v0.1.21 (tag at 5fe03bf5), pinned
+      # The machine velo-dev runs: release v0.1.22 (tag at 1f13d6a0), pinned
       # by its README's recipe -- the tag, the sha256 of its wheel (as the
       # release's SHA256SUMS has it) and of requirements.lock at the tag.
       # v0.1.12 and v0.1.13 added refusals an older pin does not know:
@@ -62,13 +62,15 @@ jobs:
       # their repositories (DM-241); v0.1.21 reads velpay's forms (BE-310):
       # a route into a dependency's service on a domain of an option
       # (DM-264, R4.route-dependency, R38.route-when) and a service chosen by
-      # an option, not also by an edition (rule 41) -- a pin behind the box
-      # lets CI pass a commit the box refuses.
+      # an option, not also by an edition (rule 41); v0.1.22 (BE-326) refuses
+      # a validate on a slot mounted into dependencies alone (R10.apply,
+      # DM-269) and opens a route's paths alone under `only: true` (DM-271)
+      # -- a pin behind the box lets CI pass a commit the box refuses.
       # RULE: this pin is raised by a delivery on every machine release that
       # velo-dev gets (velo-dev updates by its Panel's button, not by this
       # file), so a green CI keeps meaning "the box takes this commit".
-      PRIDEM_TAG: v0.1.21
-      PRIDEM_WHEEL_SHA256: "36b21dafc7ad429d64b926bc6676cc935ffbbb651e04d8e118d2421051bd8b97"
+      PRIDEM_TAG: v0.1.22
+      PRIDEM_WHEEL_SHA256: "06dbac59186ff2fc8d29f7fe25e94d626a394dfa2e953e7f334f07a3df99d2c6"
       PRIDEM_LOCK_SHA256: "a58fcf190835bda62bd2bd8c2bf875a824137de2bb105c8bfefbe8bea024d7b8"
     steps:
       - uses: actions/checkout@v7

@@ -763,7 +763,7 @@ async def test_the_url_is_what_the_machine_gives_velpay_then_the_token(
 ) -> None:
     """The page velo opens is the page velpay is told it is: the machine
     gives velpay VELPAY_PUBLIC_URL as https://<domains.pay><path> of
-    velo's `provides` (pridem 0.1.21, stacks/seams.py product_value), path
+    velo's `provides` (pridem 0.1.22, stacks/seams.py product_value), path
     "/"; velo builds the same from DOMAIN_PAY -- the slash before "#"
     included."""
     primer = yaml.safe_load(
