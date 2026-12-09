@@ -25,6 +25,12 @@ import type { ConsoleSchoolDetail, ConsoleSchoolRow } from '@/api/adminCompanies
 
 vi.mock('@/api/adminCompanies')
 
+// The table runs with every part of a demo build unless a test says it is a
+// normal build: there the table is real and a new company has no form yet.
+const ALL_PARTS = { demo: true, requisites: true, employees: true, invoices: true }
+const caps = vi.hoisted(() => ({ demo: true, requisites: true, employees: true, invoices: true }))
+vi.mock('@/utils/console/companyCapabilities', () => ({ companyCapabilities: () => caps }))
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -195,6 +201,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  Object.assign(caps, ALL_PARTS)
   vi.restoreAllMocks()
   app?.unmount()
   host?.remove()
@@ -468,5 +475,37 @@ describe.each(['manage', 'view'] as const)('the schools list at the level "%s"',
       text(b).startsWith('Добавить'),
     )
     expect(add.length > 0).toBe(may)
+  })
+})
+
+describe('the schools list in a normal build', () => {
+  beforeEach(() => {
+    Object.assign(caps, { demo: false, requisites: false, employees: false, invoices: false })
+  })
+
+  it('writes the real table: no demo mark, no form of a new company, its own note', async () => {
+    await mount()
+
+    expect(text(host?.querySelector('.console-page__title-row'))).not.toContain('Демо-данные')
+    expect(text(host)).not.toContain('Добавить компанию')
+    expect(text(host?.querySelector('.companies-note'))).toBe(
+      'Компания — закрытая школа: её участники видят и записываются только на практики своей школы.',
+    )
+    expect(tabs()).toEqual(['Все · 12', 'Школы · 8', 'Компании · 4', 'Замороженные'])
+    expect(table()).toEqual([
+      ['School 1 компания · B2B', 'Curator 1 HR', '3', '40', '1 500 zł', 'Активна'],
+      ['School 2 школа', 'Curator 2 master', '3', '40', '—', 'Заморожена'],
+    ])
+    expect(companiesApi.getCompanyCandidates).not.toHaveBeenCalled()
+  })
+
+  it('opens the card of a row, a school or a company', async () => {
+    await mount()
+
+    const [, second] = Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? [])
+    ;(second as HTMLElement).click()
+    await flush()
+
+    expect(router.currentRoute.value.fullPath).toBe('/admin/schools/2')
   })
 })

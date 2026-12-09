@@ -2,22 +2,27 @@
 // VELO Frontend -- prices and rates: the data layer (FE-356)
 // =============================================================================
 //
-// PROPOSED CONTRACT, NOT AN EXISTING API. No price endpoint exists: the types
-// below are the frontend's proposal and are not part of generated.ts. When the
-// backend ships them, the generated types replace these and the functions here
-// become HTTP requests; the screens do not change.
+// A company's price is real (BE-246): `GET, POST /admin/finance/companies/{id}/price`
+// answer in every build (FE-357). The rest below is a PROPOSED CONTRACT, NOT AN
+// EXISTING API: the types are the frontend's proposal and are not all part of
+// generated.ts. When the backend ships the other endpoints, the generated types
+// replace these and the functions here become HTTP requests; the screens do not
+// change.
 // The proposal for all the finance screens (Linear):
 // https://linear.app/velo-space/document/goodo-finansy-predlozhennyj-kontrakt-api-6-ekranov-f24c1d6312db
 //
-// Until then only a demo build answers (VITE_FINANCE_DEMO=true at build time):
-// invented figures from a lazy module that a normal build does not contain. A
-// change in the demo lives in memory and a reload forgets it.
+// Until then only a demo build answers the rest (VITE_FINANCE_DEMO=true at build
+// time): invented figures from a lazy module that a normal build does not
+// contain. A change in the demo lives in memory and a reload forgets it.
 //
 // A price holds from a day on, until the next one starts; the day of a change
 // may lie in the past, and which days can no longer change is the server's to
 // say. Money arrives ready (integer minor units plus a currency code); a screen
 // formats it and never adds up or multiplies.
 // =============================================================================
+
+import { api } from '@/api/client'
+import { path } from '@/api/path'
 
 /** One value of a price or a rate and the days it holds. */
 export interface PricePeriod {
@@ -114,13 +119,18 @@ export async function getMasterRate(masterId: string): Promise<Priced> {
   return noSource()
 }
 
-/** One company's price per session, with its history. */
+/**
+ * One company's price per session, with its history.
+ *
+ * @throws ApiResponseError 404 `company_not_found`; 422 `not_a_company` for an
+ *   open school
+ */
 export async function getCompanyPrice(companyId: string): Promise<Priced> {
   if (__FINANCE_DEMO__) {
     const { demoPriced } = await import('@/components/console/finance/financeCompaniesDemo')
     return demoPriced({ kind: 'company', id: companyId })
   }
-  return noSource()
+  return api.get<Priced>(path`/api/v1/admin/finance/companies/${companyId}/price`)
 }
 
 /**
@@ -133,6 +143,10 @@ export async function setPrice(target: PriceTarget, change: PriceChange): Promis
   if (__FINANCE_DEMO__) {
     const { demoSetPrice } = await import('@/components/console/finance/financeCompaniesDemo')
     return demoSetPrice(target, change)
+  }
+  // Only a company's price has its endpoint; the others wait for theirs.
+  if (target.kind === 'company') {
+    return api.post<Priced>(path`/api/v1/admin/finance/companies/${target.id}/price`, change)
   }
   return noSource()
 }
