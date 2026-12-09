@@ -234,6 +234,17 @@ describe('ConsoleShell: the payouts counter', () => {
     expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
   })
 
+  // FE-397: the prices and rates are Finance's own, whatever the instance pays with.
+  it('keeps Finance in the menu on an instance without payments, with no counter', async () => {
+    options.payments = false
+    await mount('console-dashboard')
+    await flush()
+
+    expect(byTestId('console-nav-finance')).not.toBeNull()
+    expect(countOn('finance')).toBeNull()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+  })
+
   it('asks for none on an instance without payments', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
     options.payments = false

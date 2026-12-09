@@ -3,10 +3,11 @@
 // =============================================================================
 //
 // One place that answers "does this instance have payments" for the console:
-// the menu hides Finance by the module's `option` (modules.ts); the screens
-// that stay -- the dashboard, the masters -- hide the money on them with this.
-// A screen reads it once at setup: the option is fixed for the life of the
-// page (the instance config is applied before the app starts).
+// the screens hide the money on them with this -- the dashboard, the masters,
+// and the Finance tabs of payouts and promo codes (the module itself stays: its
+// prices and rates do not need the option, FE-397). A screen reads it once at
+// setup: the option is fixed for the life of the page (the instance config is
+// applied before the app starts).
 // =============================================================================
 
 import { isOptionEnabled } from '@/platform/instance'
