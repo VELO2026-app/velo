@@ -1069,6 +1069,7 @@
         "accruals": "Master fees",
         "withdrawals": "Payouts",
         "promos": "Promo codes",
+        "held": "Held payments",
         "prices": "Prices and rates"
       },
       "withdrawals": {
@@ -1190,6 +1191,86 @@
             "from": "The date cannot be in the past",
             "beforeFrom": "The last day is before the first one"
           }
+        }
+      },
+      "held": {
+        "filter": "Reason it was held",
+        "anyReason": "All reasons",
+        "listLabel": "Held payments",
+        "loadFailed": "Could not load the held payments",
+        "empty": {
+          "title": "No held payments",
+          "text": "Every fact of the payment service has been applied.",
+          "filtered": "No held payments with this reason."
+        },
+        "back": "Back to the list",
+        "pickTitle": "Pick a payment",
+        "pickText": "Its reason, what to do and its details appear here.",
+        "gone": {
+          "title": "The fact left this page",
+          "text": "The list changed: the payment that was open is now on another page or no longer in the list. Pick the payment from the list again."
+        },
+        "heldAt": "Held {time}",
+        "noPerson": "Not identified",
+        "noOrder": "The fact has no payment number",
+        "noMark": "There is no \"refund made\" mark yet: the payment stays in the list.",
+        "rawFact": "The whole fact, as it came",
+        "fields": {
+          "person": "Person",
+          "key": "Invoice key",
+          "invoice": "Invoice",
+          "amount": "Invoice amount",
+          "order": "Payment number (order at the agent)",
+          "factAt": "Fact time",
+          "factType": "Fact type",
+          "factId": "Fact ID"
+        },
+        "invoiceLine": "{status}, {amount}, issued {date}",
+        "invoiceStatus": {
+          "issued": "Awaiting payment",
+          "paid": "Paid",
+          "expired": "Expired",
+          "refused": "Refused"
+        },
+        "reasons": {
+          "overpaid": {
+            "label": "Overpaid",
+            "meaning": "The person paid again for an invoice that was already paid. The second payment is not credited."
+          },
+          "key_already_paid": {
+            "label": "Paid twice",
+            "meaning": "The payment service reported a second payment of an invoice that is already credited. The money of the second report is not credited."
+          },
+          "unknown_key": {
+            "label": "Unknown invoice",
+            "meaning": "The payment service reported an invoice the app does not have. The money is not credited."
+          },
+          "amount_mismatch": {
+            "label": "Amount differs",
+            "meaning": "The amount paid is not the invoice amount. The money is not credited."
+          },
+          "currency_mismatch": {
+            "label": "Currency differs",
+            "meaning": "The currency paid is not the invoice currency. The money is not credited."
+          },
+          "currency_not_instance": {
+            "label": "Other currency",
+            "meaning": "The invoice is not in the instance's currency. The money is not credited."
+          },
+          "bad_field": {
+            "label": "Malformed fact",
+            "meaning": "The fact lacks a required field, or a field has the wrong form. The fact is not applied."
+          },
+          "bad_profile": {
+            "label": "Malformed profile",
+            "meaning": "The payment service's profile came in the wrong form. The fact is not applied."
+          }
+        },
+        "actions": {
+          "refund": "Give back the whole payment of the order at the payment agent: the payment number is below. The amount taken from the person, with the fee, is shown at the agent.",
+          "check_agent": "Check at the payment agent that the money was not taken twice.",
+          "report": "This is a defect of the payment service or the app. Pass the fact to the payment service support.",
+          "service_defect": "This is a defect of the payment service. Pass the fact to the payment service support."
         }
       },
       "demo": {
