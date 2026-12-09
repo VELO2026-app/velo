@@ -287,7 +287,10 @@ describe("the demos' directions are the instance's own (FE-374)", () => {
 describe('the build matrix probe', () => {
   it('looks for a string every demo module really carries', () => {
     const folder = join(process.cwd(), 'src/components/console/finance')
-    const demos = readdirSync(folder).filter((name) => name.endsWith('Demo.ts'))
+    // The held payments' demo has its own probe (api/velpayHeldFacts.test.ts).
+    const demos = readdirSync(folder).filter(
+      (name) => name.endsWith('Demo.ts') && name !== 'financeHeldDemo.ts',
+    )
 
     expect(demos.sort()).toEqual([
       'financeAccrualsDemo.ts',

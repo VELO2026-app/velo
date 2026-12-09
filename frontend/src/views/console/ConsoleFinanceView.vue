@@ -13,8 +13,13 @@
   build has the reports: then it stays on an instance without payments, with
   the reports and the prices alone.
 
+  The held payments (FE-392) -- the payment facts the app did not apply, with
+  the second payments to give back by hand -- are the payments option's too,
+  and exist only where the build has a source for them (api/velpayHeldFacts.ts):
+  today a demo build, on invented facts.
+
   The tab rides the URL
-  (`?tab=report|invoices|accruals|withdrawals|promos|prices`, the first one by
+  (`?tab=report|invoices|accruals|withdrawals|promos|held|prices`, the first one by
   default), so a reload and the back button land where the admin was. The three
   reports are views of one month: `month` and `half` stay across tabs. The number on the Payouts tab is the count of requests awaiting
   a verdict.
@@ -28,7 +33,7 @@
   <ConsolePage
     :title="t('console.modules.finance')"
     :crumbs="t('console.groups.money')"
-    :fill="tab === 'invoices'"
+    :fill="tab === 'invoices' || tab === 'held'"
     testid="console-finance"
   >
     <template v-if="isDemo || !canManage" #title-extra>
@@ -56,6 +61,7 @@
     <AccrualsPanel v-else-if="tab === 'accruals'" />
     <WithdrawalsPanel v-else-if="tab === 'withdrawals'" />
     <PromosPanel v-else-if="tab === 'promos'" />
+    <component :is="heldPanel" v-else-if="tab === 'held'" />
     <PricesPanel v-else />
   </ConsolePage>
 </template>
@@ -75,18 +81,20 @@ import ReportPanel from '@/components/console/finance/ReportPanel.vue'
 import WithdrawalsPanel from '@/components/console/finance/WithdrawalsPanel.vue'
 import { countedLabel } from '@/components/console/finance/financeFormat'
 import PricesPanel from '@/components/console/finance/PricesPanel.vue'
+import { financeHeldPanel } from '@/components/console/finance/financeDemoViews'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { adminPendingWithdrawalsQuery } from '@/composables/queries/admin'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { consoleFinanceReports, consoleHasPayments } from '@/utils/console/options'
 
-type FinanceTab = 'report' | 'invoices' | 'accruals' | 'withdrawals' | 'promos' | 'prices'
+type FinanceTab = 'report' | 'invoices' | 'accruals' | 'withdrawals' | 'promos' | 'held' | 'prices'
 
 const REPORT_TABS: readonly FinanceTab[] = ['report', 'invoices', 'accruals']
 const PAYMENT_TABS: readonly FinanceTab[] = ['withdrawals', 'promos']
 /** The tabs on invented data in a demo build. */
-const DEMO_TABS: readonly FinanceTab[] = [...REPORT_TABS, 'prices']
+const DEMO_TABS: readonly FinanceTab[] = [...REPORT_TABS, 'held', 'prices']
+const heldPanel = financeHeldPanel()
 
 const reports = consoleFinanceReports()
 const payments = consoleHasPayments()
@@ -98,6 +106,8 @@ const canManage = computed(() => manages('finance'))
 const tabList: FinanceTab[] = [
   ...(reports === null ? [] : REPORT_TABS),
   ...(payments ? PAYMENT_TABS : []),
+  // The velpay feed that holds these facts runs on the payments option only.
+  ...(payments && heldPanel !== null ? (['held'] as const) : []),
   'prices',
 ]
 const tabs = tabList as [FinanceTab, ...FinanceTab[]]
@@ -108,6 +118,8 @@ const { value: tab, set: setTab } = useUrlChoice('tab', tabs, [
   'filter',
   'page',
   'company',
+  'reason',
+  'fact',
 ])
 
 // The mark covers the invented figures only: payouts and promo codes are real.
