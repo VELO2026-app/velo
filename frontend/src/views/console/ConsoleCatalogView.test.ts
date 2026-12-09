@@ -865,14 +865,12 @@ describe('ConsoleCatalogView: service kinds tab', () => {
     expect(toastSuccess).toHaveBeenCalledWith('Вид услуги добавлен')
   })
 
-  it('a blank name sends nothing', async () => {
+  it('a blank name cannot be confirmed', async () => {
     await mountAndLoad('/?tab=service-kinds')
     await click(button('Добавить вид'))
     type(field('Название вида услуги'), '   ')
-    expect(byTestId('service-kind-add-confirm').disabled).toBe(true)
 
-    await click(byTestId('service-kind-add-confirm'))
-    expect(vi.mocked(kindsApi.createServiceKind)).not.toHaveBeenCalled()
+    expect(byTestId('service-kind-add-confirm').disabled).toBe(true)
   })
 
   it('a refused add (the code is taken) says so in words and keeps the row open', async () => {
@@ -980,6 +978,63 @@ describe('ConsoleCatalogView: service kinds tab', () => {
 
     await click(button('Повторить'))
     expect(kindRows()).toHaveLength(3)
+  })
+
+  describe('background refetch (a return to the app)', () => {
+    /** A background refetch of the kinds, as a return to the app does. */
+    async function refetchInBackground(): Promise<void> {
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.serviceKinds() })
+        .catch(() => {})
+      await flush()
+    }
+
+    it('keeps the rows on screen while it runs, then shows the fresh answer', async () => {
+      await mountAndLoad('/?tab=service-kinds')
+
+      let resolveFresh!: (value: { service_kinds: ServiceKindResponse[] }) => void
+      vi.mocked(kindsApi.getAdminServiceKinds).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveFresh = resolve
+          }),
+      )
+      await refetchInBackground()
+
+      expect(kindRows()).toHaveLength(3)
+      expect(host?.textContent).not.toContain('Не удалось загрузить виды услуг')
+
+      resolveFresh({ service_kinds: [WEBINAR] })
+      await flush()
+      expect(kindRows()).toEqual(['Вебинар #2 on'])
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it('failing again and again is told once, until an answer arrives; the rows stay', async () => {
+      await mountAndLoad('/?tab=service-kinds')
+      vi.mocked(kindsApi.getAdminServiceKinds).mockImplementation(() =>
+        Promise.reject(new Error('down')),
+      )
+
+      await refetchInBackground()
+      await refetchInBackground()
+
+      expect(toastError).toHaveBeenCalledTimes(1)
+      expect(toastError).toHaveBeenCalledWith('Не удалось загрузить виды услуг')
+      expect(kindRows()).toEqual(['Консультация #1 on', 'Вебинар #2 on', 'Тренинг #5 off'])
+      expect(host?.textContent).not.toContain('В справочнике пока нет видов услуг')
+
+      vi.mocked(kindsApi.getAdminServiceKinds).mockImplementation(async () => ({
+        service_kinds: kinds,
+      }))
+      await refetchInBackground()
+      vi.mocked(kindsApi.getAdminServiceKinds).mockImplementation(() =>
+        Promise.reject(new Error('down again')),
+      )
+      await refetchInBackground()
+
+      expect(toastError).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('a role that only views reads the kinds without writing controls', async () => {

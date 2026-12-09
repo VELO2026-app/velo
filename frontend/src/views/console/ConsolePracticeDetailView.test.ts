@@ -898,15 +898,28 @@ describe('ConsolePracticeDetailView: service kind', () => {
     expect(kindLine()?.textContent?.trim()).toBe('Тренинг')
   })
 
-  it('a catalog that cannot be read shows the held kind as it came, never a control', async () => {
+  it('a catalog that cannot be read names no kind (a machine code is no name) and offers no control', async () => {
     vi.mocked(kindsApi.getAdminServiceKinds).mockRejectedValue(new Error('offline'))
     vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
-      detail({ service_kind: 'webinar' }),
+      detail({
+        service_kind: 'custom_1f2e3d4c',
+        roster: [
+          entry({
+            user_id: 'u_att',
+            name: 'Ксения Морозова',
+            status: 'attended',
+            outcome: 'attended',
+            outcome_service_kind: 'custom_1f2e3d4c',
+          }),
+        ],
+      }),
     )
     await mount()
 
     expect(kindSelect()).toBeNull()
-    expect(kindLine()?.textContent?.trim()).toBe('webinar')
+    expect(kindLine()?.textContent?.trim()).toBe('—')
+    expect(tableRows('Участники практики')).toEqual([['Ксения Морозова', 'Был', '—']])
+    expect(host?.textContent).not.toContain('custom_1f2e3d4c')
   })
 
   it('the roster gets a snapshot column, marked as one, only when an outcome carries a kind', async () => {

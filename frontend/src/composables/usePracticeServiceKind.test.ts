@@ -108,8 +108,10 @@ describe('usePracticeServiceKind', () => {
 
     expect(field.options.value.map((o) => o.value)).toEqual(['webinar', 'old'])
     // Named by what it is, never by its machine value.
-    expect(field.options.value[1]?.label).not.toContain('old')
-    expect(field.hint.value).not.toBe('')
+    expect(field.options.value[1]?.label).toBe('Отключённый вид')
+    expect(field.hint.value).toBe(
+      'Этот вид услуги отключён в справочнике. Можно оставить его или выбрать другой.',
+    )
   })
 
   it('edit: no note while the stored kind is listed, or after another one is picked', () => {
@@ -155,14 +157,14 @@ describe('usePracticeServiceKind', () => {
     const { field } = setup()
 
     expect(field.takeRefusal(badRequest('service_kind_required'))).toBe(true)
-    expect(field.refusal.value).not.toBe('')
+    expect(field.refusal.value).toBe('Выберите вид услуги из списка')
     expect(reload).toHaveBeenCalledTimes(1)
 
     field.clearRefusal()
     expect(field.refusal.value).toBe('')
 
     expect(field.takeRefusal(badRequest('service_kind_not_active'))).toBe(true)
-    expect(field.refusal.value).not.toBe('')
+    expect(field.refusal.value).toBe('Этот вид услуги больше недоступен. Выберите другой.')
 
     field.onPicked()
     expect(field.refusal.value).toBe('')

@@ -567,14 +567,17 @@ const rosterColumns = computed<ConsoleTableColumn[]>(() => [
 
 // -- The service kind of the practice (BE-318) --------------------------------
 // The catalog holds retired kinds too: the name of a kind a practice or an
-// outcome still carries is read from it; a value it does not list (the catalog is
-// not read) is shown as it came.
+// outcome still carries is read from it. While the catalog is not read (not yet,
+// or it failed) a name is a dash: the value is a machine code (custom_xxxxxxxx),
+// not a word to show an admin. A value the read catalog does not list is shown as
+// it came.
 const kindsQuery = useQuery(adminServiceKindsQuery)
 const kindCatalog = computed(() => kindsQuery.data.value ?? [])
 const activeKinds = computed(() => kindCatalog.value.filter((k) => k.is_active))
 
 function kindName(value: string | null | undefined): string {
   if (!value) return ''
+  if (kindsQuery.data.value === undefined) return '—'
   return kindCatalog.value.find((k) => k.value === value)?.label ?? value
 }
 

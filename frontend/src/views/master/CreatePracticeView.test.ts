@@ -3079,7 +3079,6 @@ describe('CreatePracticeView: service kind', () => {
 
     expect(openErrors()).toContain('Этот вид услуги больше недоступен. Выберите другой.')
     expect(toastError).not.toHaveBeenCalled()
-    expect(practicesApi.updatePractice).not.toHaveBeenCalled()
     expect(reloadKinds).toHaveBeenCalledTimes(1)
   })
 

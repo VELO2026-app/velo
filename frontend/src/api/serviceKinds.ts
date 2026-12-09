@@ -21,6 +21,7 @@ import type {
   PracticeServiceKindResponse,
   ServiceKindListResponse,
   ServiceKindResponse,
+  SetPracticeServiceKindRequest,
   UpdateServiceKindRequest,
 } from '@/api/generated'
 import { path } from '@/api/path'
@@ -67,8 +68,9 @@ export function setPracticeServiceKind(
   practiceId: string,
   serviceKind: string | null,
 ): Promise<PracticeServiceKindResponse> {
+  const body: SetPracticeServiceKindRequest = { service_kind: serviceKind }
   return api.patch<PracticeServiceKindResponse>(
     path`/api/v1/admin/practices/${practiceId}/service-kind`,
-    { service_kind: serviceKind },
+    body,
   )
 }
