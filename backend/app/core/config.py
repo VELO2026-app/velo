@@ -48,6 +48,7 @@ from app.core.currency import INSTANCE_CURRENCIES
 from app.core.editions import EDITIONS
 from app.core.i18n import SUPPORTED_LANGUAGES
 from app.core.telegram_links import TELEGRAM_LINK_DOMAIN, normalize_telegram_url
+from app.core.timezones import UnknownTimezoneError, canonical_timezone
 
 # A host of the passport's domains.* (BE-192): a DNS name and nothing else --
 # no scheme, port, path, query or userinfo. Labels of letters, digits and
@@ -493,6 +494,16 @@ class Settings(BaseSettings):
     # is in it, and the start compares it with the money already recorded
     # (core/currency_guard.py).
     currency: str
+
+    # -- The instance's time zone (BE-246) --
+    # One per instance: a param of the passport (params.velo.TIMEZONE), no
+    # default -- an instance without it does not start. An IANA name in the
+    # form velo stores names in (core/timezones.py canonical_timezone):
+    # "Europe/Kyiv", not the old link "Europe/Kiev"; checked below. It says
+    # which calendar day a moment is for the instance's money: the day of a
+    # session (whose price and rate hold), and "today" of a price. Read it
+    # through core/instance_time.py, never as a bare string.
+    timezone: str
 
     # -- Comms integration: reminder orchestration (Phase 6 / T1) --
     # Booking reminders (ID-6): velo schedules the series product-side
@@ -982,6 +993,23 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"CURRENCY={self.currency!r} is not a currency of velo: "
                 f"{', '.join(sorted(INSTANCE_CURRENCIES))} (lowercase ISO 4217)"
+            )
+
+        # BE-246: the instance's time zone, an IANA name in the one form
+        # velo stores (core/timezones.py). An old link name is refused with
+        # the name to give instead: a passport holds one spelling, the one
+        # every reader of it -- Python and Postgres alike -- knows.
+        try:
+            canonical = canonical_timezone(self.timezone)
+        except UnknownTimezoneError:
+            raise ValueError(
+                f"TIMEZONE={self.timezone!r} is not an IANA time zone name "
+                f"(e.g. Europe/Kyiv)"
+            ) from None
+        if canonical != self.timezone:
+            raise ValueError(
+                f"TIMEZONE={self.timezone!r} is an old name of a time zone: "
+                f"give {canonical!r}"
             )
 
         # TELEGRAM_BOT_URL: repair a stale host (2026-07-14). A value still

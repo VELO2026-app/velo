@@ -580,7 +580,30 @@ GET  /api/v1/admin/practices?scope=all|upcoming|past    -- Глобальный 
 GET  /api/v1/admin/practices/{id}                       -- Деталь практики + roster (E9/4c)
 
 POST /api/v1/admin/templates/reload                 -- Перезагрузить шаблоны уведомлений
+
+GET  /api/v1/admin/finance/prices                        -- Цены и ставки: экран целиком (BE-246)
+POST /api/v1/admin/finance/prices/b2c-consultation       -- Тариф B2C с даты (BE-246)
+POST /api/v1/admin/finance/prices/default-master-rate    -- Ставка по умолчанию с даты (BE-246)
+GET  /api/v1/admin/finance/masters/{id}/rate             -- Своя ставка мастера с историей (BE-246)
+POST /api/v1/admin/finance/masters/{id}/rate             -- Своя ставка мастера с даты (BE-246)
+GET  /api/v1/admin/finance/companies/{id}/price          -- Цена компании с историей (BE-246)
+POST /api/v1/admin/finance/companies/{id}/price          -- Цена компании с даты (BE-246)
 ```
+
+> **Цены и ставки (BE-246).** Одна таблица `finance_prices`, четыре вида:
+> `company_price` (цена компании -- закрытой школы, BE-247 -- за участника-сессию),
+> `master_rate` (своя ставка психолога), `default_master_rate` и `b2c_consultation`
+> (инстанса; тариф B2C применяет BE-317). Строка -- значение одного дня начала:
+> действует с `effective_from` включительно до дня перед следующим, последнее -- дальше.
+> День -- календарный день **часового пояса инстанса** (`TIMEZONE`, `core/instance_time.py`).
+> Без внешних ключей: школу куратор удаляет строкой, итог сессии хранит компанию снимком,
+> а цена должна их пережить. Тот же день повторно заменяет значение (аудит
+> `finance_price_set` хранит прежнее); задним числом -- можно (KNOWN CEILING в
+> `finance/prices.py` set_price: замок выставленных периодов -- BE-248). Ставка мастера на
+> день: своя, иначе по умолчанию на этот день, иначе `None`; `None` -- «не задано», не 0.
+> Отчёты читают только `finance/prices.py` (`prices_on`, `master_rates_on` -- пачкой, два
+> запроса на любое число сессий). Цену задают только закрытой школе (422 `not_a_company`),
+> читают -- любой существующей; ставку -- мастеру с профилем любого статуса (иначе 404).
 
 > **E9 (admin-оверсайт).** Все эндпоинты — `get_current_admin` (403 не-админу) +
 > `get_db_reader` (read-only), как саб-роутеры под `/api/v1/admin`. Метрики
@@ -1304,6 +1327,7 @@ Historical description: a set of checks for detecting data desync, run via
 | `MIN_WITHDRAWAL_CENTS` | `5000` | Минимальный вывод (€50.00) |
 | `WITHDRAWAL_FEE_CENTS` | `200` | Комиссия за вывод (€2.00) |
 | `CANCELLATION_DEADLINE_HOURS` | `24` | Дедлайн бесплатной отмены |
+| `TIMEZONE` | нет | Часовой пояс инстанса, параметр паспорта (`params.velo.TIMEZONE`): имя IANA в каноническом виде (`Europe/Kyiv`, не `Europe/Kiev`; `app/core/timezones.py`). Без него `Settings` отказывает в старте, старое имя отклоняется с подсказкой канонического. Задаёт календарный день денег инстанса: день сессии для её цены и ставки, «сегодня» цены (BE-246, `app/core/instance_time.py`). `core/periods.py` и статистика админки остаются в UTC |
 | `CHECKIN_WINDOW_HOURS` | `24` | За сколько часов до открывается check-in (3 -> 24, запрос заказчика 2026-06-03) |
 | `FEEDBACK_WINDOW_HOURS` | `72` | Сколько часов после практики открыт feedback |
 | `SESSION_TTL_DAYS` | `30` | Срок жизни сессии Redis |

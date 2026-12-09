@@ -39,6 +39,8 @@ INSTANCE: dict[str, object] = {
     "currency": "uah",
     # BE-245: the deadline of a late cancel, a param of the passport.
     "cancellation_deadline_hours": 24,
+    # BE-246: the instance's time zone, a param of the passport.
+    "timezone": "Europe/Kyiv",
     "database_url": "postgresql+asyncpg://u:p@h/db",
     "telegram_bot_token": "123456:bot-token",
     "zoom_account_id": "zoom-account",

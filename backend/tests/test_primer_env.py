@@ -227,6 +227,19 @@ def test_the_currency_is_a_param_and_reaches_both_services() -> None:
     assert len(filters) == 1 and "CURRENCY" in filters[0].split("|")
 
 
+def test_the_timezone_is_a_param_and_reaches_the_backend_alone() -> None:
+    """BE-246: the instance's time zone is a param of the passport
+    (params.velo.TIMEZONE), with no default; the backend takes it as
+    exactly ${TIMEZONE:?}. The frontend does not: no screen of it reads the
+    instance's day yet, and a variable it does not render is not passed."""
+    primer = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))
+    assert primer["env"]["TIMEZONE"] == {"source": "param"}
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    assert compose["services"]["app"]["environment"].get("TIMEZONE") == "${TIMEZONE:?}"
+    assert "TIMEZONE" not in compose["services"]["frontend"]["environment"]
+    assert Settings.model_fields["timezone"].is_required()
+
+
 # -- backend/ci.env: the one settings environment of CI (BE-190 fix) ----------
 
 

@@ -1,0 +1,113 @@
+# =============================================================================
+# VELO Backend -- prices and rates, each from a day on (BE-246)
+# =============================================================================
+#
+# ONE TABLE FOR FOUR KINDS, one row per (kind, target, first day):
+#   company_price        -- a company's price of one participant-session; the
+#                           target is the company, a closed school (BE-247);
+#   master_rate          -- a psychologist's own rate of one session; the
+#                           target is the master (users.id);
+#   default_master_rate  -- the instance's rate of a master with no rate of
+#                           their own on that day; no target;
+#   b2c_consultation     -- the instance's B2C tariff of a consultation (its
+#                           use -- an employee's session over the company's
+#                           limit -- is BE-317); no target.
+# A value holds from effective_from, included, until the day before the
+# next row of the same kind and target; the last holds on. A day is a day of
+# the instance's time zone (core/instance_time.py).
+#
+# NO FOREIGN KEYS, ON PURPOSE. A curator deletes a school as a row
+# (schools/service.py), and the outcome of a session keeps its company as a
+# bare id (bookings/outcome_models.py, a snapshot). A cascade from the
+# school would take the price of sessions already held out of the invoices
+# that count them. target_id is therefore an id as it was, like a snapshot.
+#
+# A ROW IS THE VALUE OF ITS DAY, not one entry of a log: setting the same
+# day again replaces amount_cents and set_by (owner ruling, BE-246 gate),
+# and the audit log keeps what it was (finance/prices.py set_price). So the
+# history of a target has one period per first day.
+#
+# Money in minor units of the instance's currency (BE-295) -- like a
+# practice's price, a tariff carries no currency of its own.
+# =============================================================================
+
+import enum
+from datetime import date
+from uuid import UUID
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    Integer,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+from app.core.mixins import TimestampMixin, UUIDMixin
+
+
+class PriceKind(enum.StrEnum):
+    COMPANY_PRICE = "company_price"
+    MASTER_RATE = "master_rate"
+    DEFAULT_MASTER_RATE = "default_master_rate"
+    B2C_CONSULTATION = "b2c_consultation"
+
+
+# The kinds whose value belongs to one company or one master.
+TARGETED_KINDS = frozenset({PriceKind.COMPANY_PRICE, PriceKind.MASTER_RATE})
+
+# The highest amount accepted, in minor units: 10 000 000 of the currency,
+# the bound the admin's screen takes (FE-356). Within Postgres' integer.
+MAX_AMOUNT_CENTS = 1_000_000_000
+
+
+def _sql_list(values: frozenset[PriceKind] | type[PriceKind]) -> str:
+    return ", ".join(repr(v.value) for v in sorted(values))
+
+
+class FinancePrice(UUIDMixin, TimestampMixin, Base):
+    """The value of one price or rate from its first day on."""
+
+    __tablename__ = "finance_prices"
+    __table_args__ = (
+        CheckConstraint(
+            f"kind IN ({_sql_list(PriceKind)})", name="ck_finance_price_kind",
+        ),
+        CheckConstraint(
+            f"(kind IN ({_sql_list(TARGETED_KINDS)})) = (target_id IS NOT NULL)",
+            name="ck_finance_price_target",
+        ),
+        CheckConstraint(
+            f"amount_cents >= 0 AND amount_cents <= {MAX_AMOUNT_CENTS}",
+            name="ck_finance_price_amount",
+        ),
+        # NULLS NOT DISTINCT: the instance's own kinds have no target, and
+        # two NULLs must still be one day of one kind (Postgres 15+).
+        UniqueConstraint(
+            "kind", "target_id", "effective_from",
+            name="uq_finance_prices_day",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    # The company (schools.id) or the master (users.id); NULL for the
+    # instance's own kinds. No FK -- see the header.
+    target_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), nullable=True,
+    )
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    # The admin who set the value of this day last (users.id, no FK).
+    set_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), nullable=False,
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<FinancePrice {self.kind} target={self.target_id} "
+            f"from={self.effective_from} amount={self.amount_cents}>"
+        )

@@ -150,6 +150,11 @@ env:
   # cancel before it is refunded, after it the master keeps the money) and
   # for the session's outcome (late_cancel, billable). Each instance names it.
   CANCELLATION_DEADLINE_HOURS: { source: param }
+  # BE-246: the instance's time zone, an IANA name in its canonical form --
+  # `Europe/Kyiv`, not `Europe/Kiev` (backend core/timezones.py); no
+  # default. The day of a session for its price and rate, and the day
+  # periods of the money reports start. The backend alone takes it.
+  TIMEZONE:                 { source: param }
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }

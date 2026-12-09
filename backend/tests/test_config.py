@@ -85,8 +85,10 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
     a required field left out of them would start on ''. BE-182: the
     variables of an option are checked while it is on (_OPTION_VARS), and
     the option flags and the role are checked by their own form -- so is the
-    currency (BE-295), by its closed list, which refuses '' too -- and the
-    deadline of a late cancel (BE-245), an int that is >= 0."""
+    currency (BE-295), by its closed list, which refuses '' too -- the
+    deadline of a late cancel (BE-245), an int that is >= 0 -- and the time
+    zone (BE-246), by the names core/timezones.py stores, which refuse ''
+    too. Before BE-246 the set held no time zone: the instance had none."""
     no_default = {
         name for name, f in Settings.model_fields.items() if f.is_required()
     }
@@ -96,6 +98,7 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
         "server_role",
         "currency",
         "cancellation_deadline_hours",
+        "timezone",
         *_FLAGS,
     }
 

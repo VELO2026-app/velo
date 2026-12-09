@@ -554,6 +554,13 @@ export interface ClaimMasterInviteResponse {
   claimed_at: string
 }
 
+/** A company -- a closed school (BE-247) -- and its price holding today. */
+export interface CompanyPriceRow {
+  company_id: string
+  company_name: string
+  current: PricePeriodResponse | null
+}
+
 /** PATCH /admin/bookings/{id}/outcome (BE-245): an admin's correction. */
 export interface CorrectOutcomeRequest {
   outcome: 'attended' | 'late_cancel' | 'no_show' | 'not_billable'
@@ -813,6 +820,16 @@ export interface FeedbackResponse {
   comment: string | null
   created_at: string
   updated_at: string | null
+}
+
+/** Everything the "prices and rates" screen shows (FE-356). Not here: the billing rule and the platform's commission -- the session's outcome (BE-245) and the shares (BE-302) own them. */
+export interface FinancePricesResponse {
+  currency: string
+  b2c_consultation: PricedResponse
+  default_master_rate: PricedResponse
+  rate_distribution: RateBucket[]
+  masters_without_rate: number
+  companies: CompanyPriceRow[]
 }
 
 /** POST /masters/me/groups/{id}/invite -- create-or-return the group's reusable join link. Idempotent: repeat calls return the SAME url. */
@@ -1541,6 +1558,27 @@ export interface PreviewPurchaseResponse {
   discount_percent?: number | null
 }
 
+/** A value and the first day it holds. A past day is accepted: the value holds from it on, and the days before it keep theirs. The same first day again replaces that day's value. Strict: an amount is a JSON integer (no 10.0, no "10", no true), a day is a `YYYY-MM-DD` string that names a real day -- not a moment, not another form. */
+export interface PriceChangeRequest {
+  amount_cents: number
+  effective_from: string
+}
+
+/** One value of a price or a rate and the days it holds. */
+export interface PricePeriodResponse {
+  amount_cents: number
+  effective_from: string
+  effective_to: string | null
+  changed_by_name: string
+}
+
+/** A price or a rate with its history. */
+export interface PricedResponse {
+  currency: string
+  current: PricePeriodResponse | null
+  history: PricePeriodResponse[]
+}
+
 /** Full promo record returned to master and admin. */
 export interface PromoResponse {
   id: string
@@ -1599,6 +1637,12 @@ export interface PurchaseWithPracticeResponse {
   created_at: string
   updated_at: string | null
   practice: PracticeSummary
+}
+
+/** How many verified masters are paid one rate today. */
+export interface RateBucket {
+  rate_cents: number
+  masters: number
 }
 
 export interface RatingIn {

@@ -15,6 +15,7 @@
 #   - participants/ -- global participants list (E1)
 #   - taxonomy/     -- direction/style catalog CRUD (R5, batch R)
 #   - schools/ -- read-only oversight of the schools (P4, GT-9)
+#   - finance/  -- prices and rates, each from a day on (BE-246)
 #
 # Direct endpoints on this router:
 #   - POST /announcements -- system.announcement via comms (Phase 6/T1)
@@ -32,6 +33,7 @@ from fastapi import APIRouter, Depends
 from app.modules.admin.schools.router import (            # P4/GT-9
     router as schools_router,
 )
+from app.modules.admin.finance.router import router as finance_router  # BE-246
 from app.modules.admin.masters.router import router as masters_router
 from app.modules.admin.metrics.router import router as metrics_router
 from app.modules.admin.participants.router import router as participants_router
@@ -72,6 +74,7 @@ router.include_router(practices_router)      # E9/4c
 router.include_router(participants_router)   # E1
 router.include_router(taxonomy_router)       # R5
 router.include_router(schools_router)  # P4/GT-9
+router.include_router(finance_router)  # BE-246
 
 
 # ---------------------------------------------------------------------------
