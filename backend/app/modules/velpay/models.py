@@ -5,8 +5,9 @@
 # topup_invoices -- velo's request to top a wallet up (velpay -- contract
 #   for products, section 2): what was signed into the invoice's token, and
 #   where the feed of facts has taken it. The rows are issued by the
-#   invoice endpoint (BE-312); the reader of the feed (facts.py) is the only
-#   writer of `status`, `last_code`, `paid_at`, `paid_fact_id`.
+#   invoice endpoint (invoices.py, BE-312), one per (person, Idempotency-Key);
+#   the reader of the feed (facts.py) is the only writer of `status`,
+#   `last_code`, `paid_at`, `paid_fact_id`.
 # velpay_facts -- every fact of the feed this instance has acted on, by its
 #   id (contract 5.1: a UUID, the same on every delivery). Its row is the
 #   FIRST write of the fact's transaction (facts.py, the claim): a second
@@ -40,12 +41,14 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.comms import IDEMPOTENCY_KEY_MAX
 from app.core.database import Base
 from app.core.mixins import TimestampMixin, UUIDMixin
 
@@ -120,6 +123,13 @@ class TopupInvoice(UUIDMixin, TimestampMixin, Base):
             "(status = 'paid') = (paid_at IS NOT NULL AND paid_fact_id IS NOT NULL)",
             name="ck_topup_invoice_paid",
         ),
+        # BE-312: one invoice per press of "Top up" -- the client's key, the
+        # person's alone (core/comms.py IDEMPOTENCY_HEADER, 1..200 chars).
+        UniqueConstraint(
+            "user_id",
+            "idempotency_key",
+            name="uq_topup_invoices_idempotency_key",
+        ),
     )
 
     # Contract 2.2 `key`: the idempotency key of the invoice in velpay, one
@@ -130,6 +140,8 @@ class TopupInvoice(UUIDMixin, TimestampMixin, Base):
         ForeignKey("users.id", ondelete="RESTRICT"),
         index=True,
     )
+    # The client's Idempotency-Key of the press that issued it (BE-312).
+    idempotency_key: Mapped[str] = mapped_column(String(IDEMPOTENCY_KEY_MAX))
     # `amount`, minor units of `currency`.
     amount_cents: Mapped[int] = mapped_column(Integer)
     # `currency`: lowercase ISO 4217, the one form of a currency inside
