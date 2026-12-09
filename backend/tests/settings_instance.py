@@ -55,7 +55,17 @@ INSTANCE: dict[str, object] = {
     "comms_api_url": "",
     "comms_service_token": "",
     "comms_redis_url": "",
+    # BE-310: velpay's seams, as the machine gives them with payments on.
+    # This instance has payments off, so they are not checked here; a case
+    # turns the option on with PAYMENTS_ON.
+    "velpay_url": "http://velpay-app:8000",
+    "velpay_invoice_key": "minted-velpay-invoice-key",
+    "velpay_api_key": "minted-velpay-api-key",
 }
+
+PAYMENTS_ON: dict[str, object] = {"option_payments": "true", "server_role": "test"}
+"""What turns the option payments on: a role that is not prod -- prod refuses
+payments (BE-182, core/config.py)."""
 
 
 def build_settings(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> Settings:

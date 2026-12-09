@@ -14,15 +14,21 @@
 # no `|| true` after it.
 #
 # WHAT IT DOES NOT SAY.
-#   - primer.lock: only its form and the range are checked; the tag and the
-#     commit are checked by the box over the network. A placeholder commit of
-#     seven hex digits passes here.
+#   - primer.lock: its form and the range, and since v0.1.15 (DM-241) each
+#     tag against its repository by `git ls-remote` over https -- the tag
+#     there and naming the lock's commit (both dependencies are public). A
+#     repository that does not answer is `incomplete`, exit 2: red.
+#   - the pairs of velo and its dependencies: whether velpay accepts a slot
+#     velo mounts into it (accepts), and whether it requires what velo
+#     provides, needs velpay's primer.yaml -- the box's plan checks it, not
+#     this step.
 #   - packages: no package directory is given, so the skin slot is reported
 #     as not checked -- the step stays green.
 #
 # No `paths` filter: what the check reads is named by primer.yaml itself
 # (compose files of the stacks, build contexts, bind sources), so a static
-# list would go stale. The check needs no value and no secret.
+# list would go stale. The check needs no value and no secret; the network
+# only for the lock's tags.
 # =============================================================================
 name: Primer check
 
@@ -47,17 +53,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # The machine velo-dev runs: release v0.1.13 (tag at 7429a3f9), pinned
-      # by its README's recipe -- the tag, the sha256 of its wheel and of
-      # requirements.lock at the tag. v0.1.12 and v0.1.13 added refusals an
-      # older pin does not know: test.services against compose, every name
-      # and port primer.yaml gives compose, nginx:route-target-unknown -- a
-      # pin behind the box lets CI pass a commit the box refuses.
+      # The machine velo-dev runs: release v0.1.21 (tag at 5fe03bf5), pinned
+      # by its README's recipe -- the tag, the sha256 of its wheel (as the
+      # release's SHA256SUMS has it) and of requirements.lock at the tag.
+      # v0.1.12 and v0.1.13 added refusals an older pin does not know:
+      # test.services against compose, every name and port primer.yaml gives
+      # compose, nginx:route-target-unknown; v0.1.15 holds the lock's tags to
+      # their repositories (DM-241); v0.1.21 reads velpay's forms (BE-310):
+      # a route into a dependency's service on a domain of an option
+      # (DM-264, R4.route-dependency, R38.route-when) and a service chosen by
+      # an option, not also by an edition (rule 41) -- a pin behind the box
+      # lets CI pass a commit the box refuses.
       # RULE: this pin is raised by a delivery on every machine release that
       # velo-dev gets (velo-dev updates by its Panel's button, not by this
       # file), so a green CI keeps meaning "the box takes this commit".
-      PRIDEM_TAG: v0.1.13
-      PRIDEM_WHEEL_SHA256: "3205db5a365c075a9e6d31d1b8ed21912d368f1620dd29e2ed285284401fc760"
+      PRIDEM_TAG: v0.1.21
+      PRIDEM_WHEEL_SHA256: "36b21dafc7ad429d64b926bc6676cc935ffbbb651e04d8e118d2421051bd8b97"
       PRIDEM_LOCK_SHA256: "a58fcf190835bda62bd2bd8c2bf875a824137de2bb105c8bfefbe8bea024d7b8"
     steps:
       - uses: actions/checkout@v7

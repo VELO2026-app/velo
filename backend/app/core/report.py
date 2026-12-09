@@ -120,26 +120,48 @@ def _build(name: str) -> str:
     return value
 
 
-PROVIDES = ("PRODUCT_STORAGE_ADDRESS",)
+PROVIDES: dict[str, str | None] = {
+    "PRODUCT_STORAGE_ADDRESS": None,
+    "VELPAY_PUBLIC_URL": "payments",
+    "VELPAY_PRODUCT_ORIGIN": None,
+}
 """The names velo gives other stacks: `provides` of primer.yaml (BE-193 --
-the point of velo-storage for comms). The machine reads them in /health
-after `up` and holds each seam a service requires to one of them. The two
-are kept equal by tests/test_primer_env.py."""
+the point of velo-storage for comms; BE-310 -- the page's address and the
+frontend's origin for velpay), each with the option it exists under, None
+for always. The machine reads them in /health after `up` and holds each seam
+a service requires to one of them (seams_verify): velpay, installed only
+with payments on, requires both of its own. A URL is provided while its
+domain is there: the page's, of the domain pay, only with payments on (the
+passport has no pay without it); the frontend's origin always.
+tests/test_primer_env.py holds the names equal to primer.yaml's `provides`
+and each option to that of its domain."""
 
 
 def seams() -> Seams:
-    """`provides`: PROVIDES.
-    `requires_satisfied`: every seam of comms velo reads is set. On the
-    machine compose refuses to start without them (`${VAR:?}`); empty is
-    reachable where they are not passed -- the test suite, a local run."""
-    required = (
+    """`provides`: the names of PROVIDES whose option is on.
+    `requires_satisfied`: every seam velo reads is set -- comms' always,
+    velpay's while payments is on. On the machine compose refuses to start
+    without them (`${VAR:?}`); empty is reachable where they are not passed
+    -- the test suite, a local run."""
+    required = [
         settings.comms_api_url,
         settings.comms_service_token,
         settings.comms_redis_url,
         settings.telegram_bot_url,
-    )
+    ]
+    if settings.option_payments:
+        required += [
+            settings.velpay_url,
+            settings.velpay_invoice_key,
+            settings.velpay_api_key,
+        ]
     return Seams(
-        provides=list(PROVIDES), requires_satisfied=all(v.strip() for v in required)
+        provides=[
+            name
+            for name, option in PROVIDES.items()
+            if option is None or settings.option_on(option)
+        ],
+        requires_satisfied=all(v.strip() for v in required),
     )
 
 

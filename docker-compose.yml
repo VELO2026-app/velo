@@ -71,6 +71,11 @@ services:
       # The point of comms: address <alias>:<port> and password by seam, the
       # URL is put together here (protocol 4.4).
       COMMS_REDIS_URL: redis://:${COMMS_EVENTS_PASSWORD:?}@${COMMS_EVENTS_ADDRESS:?}/0
+      # Seams of velpay (BE-310), under the option payments: off, the machine
+      # passes its literal and the backend does not read them.
+      VELPAY_URL: ${VELPAY_URL:?}
+      VELPAY_INVOICE_KEY: ${VELPAY_INVOICE_KEY:?}
+      VELPAY_API_KEY: ${VELPAY_API_KEY:?}
       # The point of velo-storage: its address <alias>:<port> from the
       # machine, the URL put together here (protocol 4.4). The reference
       # ${STORAGE_ADDRESS:?} is also what puts this service on the point's

@@ -195,3 +195,73 @@ test('the real base texts: an override of every kind of message passes', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+// -- BE-310: payments/, the Brand of velpay's page; contract 1.1 ---------------
+
+const PAYMENTS = {
+  'payments/skin.json': '\0 not read',
+  'payments/logo.svg': '<svg/>',
+  'payments/texts/uk-UA.json': '{',
+}
+
+test('payments files are kept, never read -- beside ui/ and comms/', () => {
+  const r = check({ ...OK, 'comms/templates/ru.yaml': 'x: y', ...PAYMENTS })
+  assert.deepEqual(r.problems, [])
+  assert.deepEqual(r.warnings, [])
+})
+
+test('a package without payments/ passes too: velo does not ask for it', () => {
+  assert.deepEqual(check({ ...OK, 'comms/templates/ru.yaml': 'x: y' }).problems, [])
+})
+
+test('the pair: a file beside ui/, comms/ and payments/ is still refused', () => {
+  const r = problemsOf({
+    ...OK,
+    ...PAYMENTS,
+    'payment/skin.json': '{}',
+    'pay/x': '1',
+    'Payments/skin.json': '{}',
+    'payments.json': '{}',
+    'x/payments/skin.json': '{}',
+  })
+  for (const file of [
+    'payment/skin.json',
+    'pay/x',
+    'Payments/skin.json',
+    'payments.json',
+    'x/payments/skin.json',
+  ])
+    assert.match(r, new RegExp(`${file.replace(/[./]/g, '\\$&')}: not a file of the texts format`))
+  assert.doesNotMatch(r, /^payments\//m)
+})
+
+test('a symlink or an executable file under payments/ is refused, as under comms/', () => {
+  const root = mkdtempSync(join(tmpdir(), 'texts-'))
+  try {
+    mkdirSync(join(root, 'pkg/payments/texts'), { recursive: true })
+    mkdirSync(join(root, 'base'))
+    writeFileSync(join(root, 'base/ru.json'), '{}')
+    writeFileSync(join(root, 'pkg/primer-package.yaml'), MANIFEST)
+    symlinkSync('/etc/hosts', join(root, 'pkg/payments/texts/en.json'))
+    writeFileSync(join(root, 'pkg/payments/x.sh'), '#!/bin/sh')
+    chmodSync(join(root, 'pkg/payments/x.sh'), 0o755)
+    const text = primer.checkTexts(join(root, 'pkg'), join(root, 'base')).problems.join('\n')
+    assert.match(text, /payments\/texts\/en\.json: a symlink/)
+    assert.match(text, /payments\/x\.sh: executable/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the contract: 1.x up to this product minor -- 1.0 and 1.1 pass, 1.2 and 2.0 do not', () => {
+  assert.equal(primer.TEXTS_CONTRACT, '1.1')
+  const m = (point) =>
+    problemsOf({ ...OK, 'primer-package.yaml': `schema: 1\ncontract: "${point}"\n` })
+  assert.equal(m('1.0'), '')
+  assert.equal(m('1.1'), '')
+  // a 1.0 package may carry payments/: the file list is the gate, not the minor
+  assert.deepEqual(check({ ...OK, ...PAYMENTS }).problems, [])
+  assert.match(m('1.2'), /contract "1\.2": this product reads contract 1\.x up to 1\.1/)
+  assert.match(m('1.10'), /contract "1\.10"/)
+  assert.match(m('2.0'), /reads contract 1\.x up to 1\.1/)
+})

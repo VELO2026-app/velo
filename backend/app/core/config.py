@@ -78,6 +78,12 @@ _OPTION_VARS: dict[str, tuple[str, ...]] = {
         "zoom_sdk_client_id",
         "zoom_sdk_client_secret",
     ),
+    # velpay's seams (BE-310): velpay is installed only with payments on.
+    "payments": (
+        "velpay_url",
+        "velpay_invoice_key",
+        "velpay_api_key",
+    ),
 }
 
 
@@ -447,6 +453,16 @@ class Settings(BaseSettings):
     # and a connection failure to 502 -- comms being down must degrade
     # the bell, never crash velo (T1 handoff constraint).
     comms_http_timeout_seconds: float = 5.0
+
+    # -- velpay, the payment service (BE-310) --
+    # Seams of velpay (velpay -- contract for products 1.2; primer.yaml env,
+    # `source: seam, from: velpay, when: payments`): the internal address of
+    # its API, the key an invoice is signed with, the product's key to the
+    # feed of facts. Under the option `payments`: required while it is on,
+    # neither checked nor read while it is off (_OPTION_VARS).
+    velpay_url: str
+    velpay_invoice_key: str
+    velpay_api_key: str
 
     # -- Object storage (BE-133, BE-193) --
     # The storage's URL, put together by compose from the point the machine

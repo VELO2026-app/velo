@@ -462,18 +462,29 @@ def test_the_texts_package_is_mounted_whole_where_nginx_serves_its_ui() -> None:
 
 def test_the_texts_validate_is_a_command_of_the_frontend_image() -> None:
     """`validate` is validate-texts with the machine's <dir>, and the
-    frontend's image makes that command; the slot's contract is the major
-    the check reads."""
+    frontend's image makes that command; the slot's contract is what the
+    check reads: its major, every minor up to its own (TEXTS_CONTRACT).
+    The test held the major alone (`>=1,<2`) -- right while every 1.x
+    carried the same files; BE-310's 1.1 added payments/, and a newer minor
+    may carry a section this check refuses, so the machine must refuse it
+    first, as the skin slot (BE-286, the next tests)."""
     slot = _texts_slot()
     assert slot["validate"] == "validate-texts <dir>"
     dockerfile = (FRONTEND / "Dockerfile").read_text(encoding="utf-8")
     made = r"^RUN ln -s \S+ /usr/local/bin/validate-texts$"
     assert re.search(made, dockerfile, re.M), "the image makes validate-texts"
     lib = FRONTEND / "scripts" / "lib" / "texts-package.mjs"
-    majors = re.findall(r"^const CONTRACT_MAJOR = (\d+)$", lib.read_text(), re.M)
-    assert len(majors) == 1, majors
-    major = int(majors[0])
-    assert slot["contract"] == f">={major},<{major + 1}"
+    points = re.findall(
+        r"^const TEXTS_CONTRACT = '(\d+)\.(\d+)'$", lib.read_text(), re.M
+    )
+    assert len(points) == 1, points
+    major, minor = (int(part) for part in points[0])
+    contract = slot["contract"]
+    assert contract == f">={major},<{major}.{minor + 1}", contract
+    assert _in_range(f"{major}.0", contract)
+    assert _in_range(f"{major}.{minor}", contract)
+    assert not _in_range(f"{major}.{minor + 1}", contract)
+    assert not _in_range(f"{major + 1}.0", contract)
 
 
 # -- BE-194: comms' profile as data of the machine ------------------------------
@@ -501,14 +512,19 @@ def test_the_texts_slot_gives_comms_its_templates() -> None:
     mounted into comms under the variable comms' own primer.yaml names for
     it (accepts.texts.env) -- the machine's rule 10 wants the env on a
     dependency's mount -- beside the frontend's mount of the whole
-    package; and comms is locked at a version that reads it."""
+    package; and comms is locked at a version that reads it. The slot had
+    these two mounts alone; BE-310 added velpay's (its payments/), so the
+    count is three and the third is held by name here."""
     primer = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))
     mounts = primer["packages"]["texts"]["mount"]
     assert {"service": "frontend", "path": "/srv/texts"} in mounts
     assert {
         "dependency": "comms", "from": "comms", "env": "TEMPLATES_TEXTS_DIR",
     } in mounts
-    assert len(mounts) == 2
+    assert {
+        "dependency": "velpay", "from": "payments", "env": "VELPAY_PAYMENTS_DIR",
+    } in mounts
+    assert len(mounts) == 3
     # BE-290: v4.5 -- the frame of a letter and `validate --languages`.
     assert primer["dependencies"]["comms"]["version"] == ">=4.5,<5"
 
@@ -576,21 +592,33 @@ def _in_range(version: str, spec: str) -> bool:
     return True
 
 
-def test_the_lock_names_a_real_release_of_comms() -> None:
-    """The lock pins comms to its tag v4.0.0 and the tag's full commit. The
-    machine's check reads only the form (7..40 hex: the placeholder 0000000
-    passed it) and leaves the tag to the box's network; this holds the rest:
-    a full commit that is no placeholder, the tag of the version, the
-    version inside the range primer.yaml asks for, no placeholder comment."""
+@pytest.mark.parametrize("name", ["comms", "velpay"])
+def test_the_lock_names_a_real_release_of(name: str) -> None:
+    """The lock pins each dependency to its tag and the tag's full commit.
+    The machine's check reads the form (7..40 hex: the placeholder 0000000
+    passed it) and, since v0.1.15, the tag against its repository over the
+    network; this holds the rest without one: a full commit that is no
+    placeholder, the tag of the version, the version inside the range
+    primer.yaml asks for, no placeholder comment. It was comms' alone;
+    BE-310 locked velpay too, by the same rule -- and the lock pins exactly
+    the dependencies of primer.yaml (the last test)."""
     text = LOCK.read_text(encoding="utf-8")
     assert "PLACEHOLDER" not in text
-    comms = yaml.safe_load(text)["dependencies"].get("comms")
-    assert comms and comms.get("commit"), "the lock pins comms"
-    commit = comms["commit"]
+    locked = yaml.safe_load(text)["dependencies"].get(name)
+    assert locked and locked.get("commit"), f"the lock pins {name}"
+    commit = locked["commit"]
     assert FULL_COMMIT.fullmatch(commit) and set(commit) != {"0"}, commit
-    assert comms["tag"] == f"v{comms['version']}", comms
-    wanted = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["dependencies"]["comms"]
-    assert _in_range(comms["version"], wanted["version"]), (comms, wanted["version"])
+    assert locked["tag"] == f"v{locked['version']}", locked
+    wanted = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["dependencies"][name]
+    assert _in_range(locked["version"], wanted["version"]), (locked, wanted["version"])
+
+
+def test_the_lock_pins_exactly_the_dependencies() -> None:
+    """Rule 3 of the machine, read without it: a dependency of primer.yaml
+    the lock lacks, or a lock entry of none, is the pair of the test above."""
+    locked = yaml.safe_load(LOCK.read_text(encoding="utf-8"))["dependencies"]
+    declared = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["dependencies"]
+    assert set(locked) == set(declared) == {"comms", "velpay"}
 
 
 def test_the_bot_token_is_comms_seam() -> None:
@@ -743,3 +771,105 @@ def test_the_skin_lands_where_the_frontends_build_reads_it() -> None:
 
     read_at = PurePosixPath(directory, public, skin)
     assert place == read_at, (place, read_at)
+
+
+# -- BE-310: velpay, the payment service ----------------------------------------
+
+VELPAY_SEAMS = ("VELPAY_URL", "VELPAY_INVOICE_KEY", "VELPAY_API_KEY")
+
+
+def _primer() -> dict:
+    return yaml.safe_load(PRIMER.read_text(encoding="utf-8"))
+
+
+def _domain_when(primer: dict) -> dict[str, str | None]:
+    """Each domain of host.domains with its option -- None: always."""
+    whens: dict[str, str | None] = {}
+    for domain in primer["host"]["domains"]:
+        if isinstance(domain, str):
+            whens[domain] = None
+        else:
+            whens[domain["name"]] = domain["when"]
+    return whens
+
+
+def test_velpay_is_chosen_by_the_option_payments_alone() -> None:
+    """velpay is installed only with payments on (contract for products 1.1,
+    1.7): its `when`, and no edition lists it -- the machine refuses a
+    service chosen by both (rule 41), and with an edition alone velpay would
+    be installed with payments off. The range stops at velpay 1 (contract
+    9.3: a breaking change is a new major)."""
+    primer = _primer()
+    velpay = primer["dependencies"]["velpay"]
+    assert velpay == {
+        "repo": "git@github.com:VELO2026-app/velpay.git",
+        "version": ">=0.3,<1",
+        "when": "payments",
+    }
+    assert "payments" in primer["options"]
+    assert "payments" not in primer["options_required"]
+    for edition in primer["editions"].values():
+        assert "velpay" not in edition["services"], edition
+
+
+def test_velpays_seams_are_settings_of_the_option_payments() -> None:
+    """The three seams from velpay (contract 1.2): each a seam of velpay
+    under payments in primer.yaml, a key of the app's compose, a field of
+    Settings among the variables of payments (_OPTION_VARS) -- checked while
+    it is on, its literal unread while it is off. The pair: no other
+    variable of primer.yaml comes from velpay, and payments has no other
+    variable."""
+    from app.core.config import _OPTION_VARS
+
+    env = _primer()["env"]
+    for name in VELPAY_SEAMS:
+        assert env[name] == {"source": "seam", "from": "velpay", "when": "payments"}
+    from_velpay = {k for k, v in env.items() if v.get("from") == "velpay"}
+    assert from_velpay == set(VELPAY_SEAMS)
+    app = _app_environment()
+    for name in VELPAY_SEAMS:
+        assert app[name] == f"${{{name}:?}}", app.get(name)
+    assert _OPTION_VARS["payments"] == tuple(n.lower() for n in VELPAY_SEAMS)
+
+
+def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
+    """The page of velpay is on a domain of its own (contract 1.6, DM-264):
+    pay, under payments -- the option of the dependency the route goes
+    into (R38.route-when); the route goes into velpay's `app` on 8000, its
+    stacks.velpay.app at v0.3.0 (service and port of its compose), with the
+    machine's own body limit. The frontend and the API stay always on."""
+    primer = _primer()
+    assert _domain_when(primer) == {"frontend": None, "api": None, "pay": "payments"}
+    routes = primer["host"]["routes"]
+    assert routes["pay"] == {"to": "velpay/app:8000"}
+    dependency, _, _ = routes["pay"]["to"].partition("/")
+    assert primer["dependencies"][dependency]["when"] == _domain_when(primer)["pay"]
+
+
+def test_velo_gives_velpay_the_pages_address_and_the_frontends_origin() -> None:
+    """The two seams velpay requires (contract 1.2): URLs the machine makes
+    from the passport's domains -- the root of pay and of the frontend.
+    /health names each while it is provided (seams_verify of the machine
+    holds velpay's requires to it): report.PROVIDES gives each URL the
+    option of its domain, the storage's point none."""
+    primer = _primer()
+    provides = primer["provides"]
+    assert provides["VELPAY_PUBLIC_URL"] == {"from": "pay", "path": "/"}
+    assert provides["VELPAY_PRODUCT_ORIGIN"] == {"from": "frontend", "path": "/"}
+    whens = _domain_when(primer)
+    for name, offer in provides.items():
+        option = whens[offer["from"]] if "from" in offer else None
+        assert report.PROVIDES[name] == option, name
+
+
+def test_the_config_of_velpay_is_mounted_whole_into_it() -> None:
+    """The slot velpay-config (contract 1.3): the whole package, no `from`,
+    into velpay under the variable its accepts.velpay-config names; the
+    range is what velpay reads (1.x). Its `validate` is the form rule 10
+    asks for and the machine never runs for a slot with no service of
+    velo (KNOWN CEILING in primer.yaml): no mount into velo's own."""
+    slot = _primer()["packages"]["velpay-config"]
+    assert slot["contract"] == ">=1.0,<2"
+    assert slot["apply"] == "runtime"
+    assert slot["mount"] == [{"dependency": "velpay", "env": "VELPAY_CONFIG_DIR"}]
+    assert not [m for m in slot["mount"] if "service" in m]

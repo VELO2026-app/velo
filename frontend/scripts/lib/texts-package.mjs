@@ -8,11 +8,14 @@
 // `validate-texts <dir>` in the frontend's image (nginx/validate.js, the njs
 // CLI of the nginx image), the same shape as primer-blank's.
 //
-// THE PACKAGE (contract "1.x" of the VELO texts slot):
+// THE PACKAGE (contract "1.x" of the VELO texts slot, up to TEXTS_CONTRACT;
+// 1.1 added payments/, BE-310):
 //
-//   primer-package.yaml    block form: `schema: 1`, `contract: "1.0"` -- the
+//   primer-package.yaml    block form: `schema: 1`, `contract: "1.1"` -- the
 //                          contract is a quoted POINT "X.Y" (a range lives
-//                          only in the product's slot)
+//                          only in the product's slot); a minor newer than
+//                          this product's is refused: it may carry a section
+//                          this product does not know
 //   ui/<lang>.json         OVERRIDES only, in the format of the base catalogs
 //                          (src/locales/<lang>/*.json merged root-wise):
 //                          nested objects, string leaves, arrays of strings
@@ -21,6 +24,10 @@
 //   comms/**               overrides of the comms profile. NOT read here --
 //                          `validate --profile` of comms checks it (contract 3
 //                          item 27); this product only keeps it to plain files
+//   payments/**            the Brand of velpay's payment page (velpay --
+//                          contract for products 8). NOT read here --
+//                          velpay's `validate payments` (its accepts.texts)
+//                          checks it; kept to plain files, as comms/
 //   README.md, LICENSE     read past
 //
 // Nothing else: any other file, a symlink, an executable file is refused (a
@@ -44,8 +51,14 @@
 
 import fs from 'fs'
 
-/** The major of the texts contract this product reads (`>=1,<2`). */
-const CONTRACT_MAJOR = 1
+/**
+ * The texts contract this product reads: its major, every minor up to this
+ * one (primer.yaml's slot is `>=1,<1.2`; backend tests/test_primer_env.py
+ * holds the two equal). 1.1 added payments/ (BE-310).
+ */
+const TEXTS_CONTRACT = '1.1'
+const CONTRACT_MAJOR = Number(TEXTS_CONTRACT.split('.')[0])
+const CONTRACT_MINOR = Number(TEXTS_CONTRACT.split('.')[1])
 const MANIFEST = 'primer-package.yaml'
 /** The base catalogs in the image: <lang>.json, written at build. */
 const BUILT_IN_DIR = '/usr/local/lib/primer/texts'
@@ -60,6 +73,7 @@ const MAX_DEPTH = 8
 const TOP_FILES = [/^primer-package\.yaml$/, /^README\.md$/, /^LICENSE$/]
 const LANGUAGE_FILE = /^ui\/([a-z]{2,3})\.json$/
 const COMMS_FILE = /^comms\/([A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/
+const PAYMENTS_FILE = /^payments\/([A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/
 const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype']
 const MARKUP = /<[A-Za-z/!?]/
 // eslint-disable-next-line no-control-regex
@@ -148,13 +162,14 @@ function packageFiles(dir, problems) {
     const ok =
       TOP_FILES.some((pattern) => pattern.test(file)) ||
       LANGUAGE_FILE.test(file) ||
-      COMMS_FILE.test(file)
+      COMMS_FILE.test(file) ||
+      PAYMENTS_FILE.test(file)
     if (!ok) {
       report(
         problems,
         file,
         '',
-        'not a file of the texts format (primer-package.yaml, ui/<lang>.json, comms/...)',
+        'not a file of the texts format (primer-package.yaml, ui/<lang>.json, comms/..., payments/...)',
       )
     }
   })
@@ -209,7 +224,7 @@ function checkManifest(dir, files, problems) {
       'contract must be a quoted point "X.Y" (a range belongs to the product\'s slot), got ' +
         (contract || 'nothing'),
     )
-  } else if (Number(point[1]) !== CONTRACT_MAJOR) {
+  } else if (Number(point[1]) !== CONTRACT_MAJOR || Number(point[2]) > CONTRACT_MINOR) {
     report(
       problems,
       MANIFEST,
@@ -220,7 +235,8 @@ function checkManifest(dir, files, problems) {
         point[2] +
         '": this product reads contract ' +
         CONTRACT_MAJOR +
-        '.x',
+        '.x up to ' +
+        TEXTS_CONTRACT,
     )
   }
 }
@@ -389,4 +405,4 @@ function checkTexts(dir, builtIn) {
   return { problems: problems, warnings: warnings }
 }
 
-export default { checkTexts, parseManifest, BUILT_IN_DIR, CONTRACT_MAJOR }
+export default { checkTexts, parseManifest, BUILT_IN_DIR, CONTRACT_MAJOR, TEXTS_CONTRACT }

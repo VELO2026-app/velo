@@ -19,10 +19,11 @@ from app.core.config import (
     Settings,
     settings,
 )
-from tests.settings_instance import INSTANCE, MISSING, build_settings
+from tests.settings_instance import INSTANCE, MISSING, PAYMENTS_ON, build_settings
 
 # BE-182: the variables of the options (checked while the option is on --
-# INSTANCE has every option but payments on) and the option flags.
+# INSTANCE has every option but payments on; payments' own, velpay's seams
+# since BE-310, with PAYMENTS_ON) and the option flags.
 _OPTION_VAR_NAMES = tuple(n for names in _OPTION_VARS.values() for n in names)
 _FLAGS = tuple(f"option_{o}" for o in OPTIONS)
 
@@ -43,8 +44,13 @@ def test_a_valid_instance_starts_and_builds_its_origins(
 def test_an_empty_instance_value_is_refused_by_name(
     monkeypatch: pytest.MonkeyPatch, name: str, empty: str
 ) -> None:
+    """An option's variable is checked while the option is on. INSTANCE has
+    every option on but payments, whose variables (velpay's seams, BE-310)
+    are checked with it turned on -- before BE-310 payments had none, and
+    the case passed INSTANCE as it is."""
+    on = PAYMENTS_ON if name in _OPTION_VARS["payments"] else {}
     with pytest.raises(ValidationError, match=f"empty: {name.upper()}"):
-        build_settings(monkeypatch, **{name: empty})
+        build_settings(monkeypatch, **on, **{name: empty})
 
 
 def test_every_empty_instance_value_is_named_at_once(
@@ -189,6 +195,26 @@ def test_a_removed_key_is_no_field(removed: str) -> None:
     assert {"server_role", "domain_frontend", "domain_api"} <= set(
         Settings.model_fields
     )
+
+
+@pytest.mark.parametrize("value", ["", "primer-switched-off"])
+def test_velpays_seams_are_not_checked_with_payments_off(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """BE-310: with payments off velpay is not installed and the machine
+    passes its literal for its seams -- empty or the literal, velo starts.
+    The pair: on, an empty one is refused by name
+    (test_an_empty_instance_value_is_refused_by_name), and all three set,
+    velo starts."""
+    s = build_settings(
+        monkeypatch,
+        option_payments="false",
+        velpay_url=value,
+        velpay_invoice_key=value,
+        velpay_api_key=value,
+    )
+    assert not s.option_on("payments")
+    assert build_settings(monkeypatch, **PAYMENTS_ON).option_on("payments")
 
 
 def test_instance_fixture_is_complete() -> None:

@@ -336,6 +336,51 @@ def test_requires_satisfied_needs_every_comms_seam(
     assert report.seams().requires_satisfied is (empty is None)
 
 
+_VELPAY_FIELDS = ("velpay_url", "velpay_invoice_key", "velpay_api_key")
+
+
+def _comms_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("comms_api_url", "comms_service_token", "comms_redis_url"):
+        monkeypatch.setattr(settings, name, "set")
+    monkeypatch.setattr(settings, "telegram_bot_url", "https://t.me/velo_bot")
+
+
+@pytest.mark.parametrize("payments", [True, False])
+def test_velo_provides_velpays_seams_only_with_payments(
+    monkeypatch: pytest.MonkeyPatch, payments: bool
+) -> None:
+    """BE-310: velpay, installed only with payments on, requires the page's
+    address and the frontend's origin, and the machine holds them to this
+    list after `up` (seams_verify). Off, the passport has no domain pay, so
+    velo does not provide the page's address; the frontend's origin and the
+    storage's point are always there."""
+    monkeypatch.setattr(settings, "option_payments", payments)
+    page = ["VELPAY_PUBLIC_URL"] if payments else []
+    assert report.seams().provides == [
+        "PRODUCT_STORAGE_ADDRESS",
+        *page,
+        "VELPAY_PRODUCT_ORIGIN",
+    ]
+
+
+@pytest.mark.parametrize("empty", [None, *_VELPAY_FIELDS])
+@pytest.mark.parametrize("payments", [True, False])
+def test_requires_satisfied_needs_velpays_seams_while_payments_is_on(
+    monkeypatch: pytest.MonkeyPatch, empty: str | None, payments: bool
+) -> None:
+    """BE-310: with payments on velo reads velpay's three seams, and says so
+    only when each is set; off, they hold the machine's literal or nothing,
+    and are not velo's to need."""
+    _comms_set(monkeypatch)
+    monkeypatch.setattr(settings, "option_payments", payments)
+    for name in _VELPAY_FIELDS:
+        monkeypatch.setattr(settings, name, "set")
+    if empty:
+        monkeypatch.setattr(settings, empty, " ")
+
+    assert report.seams().requires_satisfied is (empty is None or not payments)
+
+
 @pytest.mark.parametrize("name", ["PRIMER_RELEASE", "PRIMER_COMMIT"])
 def test_a_build_without_its_identity_refuses(
     monkeypatch: pytest.MonkeyPatch, name: str
