@@ -53,6 +53,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -60,6 +61,7 @@ from sqlalchemy import (
     Text,
     func,
 )
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -83,7 +85,8 @@ class LedgerStatus(enum.StrEnum):
 class CompanyLedgerType(enum.StrEnum):
     """Types of company ledger entries.
 
-    COMMISSION:     platform fee from completed practices (15%).
+    COMMISSION:     the platform's share of completed practices
+                    (PLATFORM_SHARE_PERCENT, snapshotted in the purchase).
     MARKETING:      company-funded promo spending.
     REFUND:         money returned to users from company funds.
     WITHDRAWAL_FEE: fixed fee charged on master withdrawals.
@@ -292,8 +295,14 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
         master_ledger: +paid_cents (credit to master, frozen)
         company_ledger: -discount_cents (marketing, company promo only)
 
-    Double-entry on finalization:
-        master_ledger: unfreeze (UPDATE is_frozen=False)
+    A school's practice, at the purchase (BE-302: of paid_cents, by the
+    share snapshotted here), frozen:
+        master_ledger: -school_share_cents (the master's, "Доля школы")
+        master_ledger: +school_share_cents (the curator's, "Доля школы")
+
+    Double-entry on finalization (the platform's share, of paid_cents):
+        master_ledger: unfreeze (UPDATE is_frozen=False) -- the curator's
+                       share of the practice too
         master_ledger: -commission_cents (debit from master available)
         company_ledger: +commission_cents (credit to company)
 
@@ -305,6 +314,35 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
     """
 
     __tablename__ = "purchases"
+    # BE-302: the shares of the snapshot. Older checks of this table live in
+    # their migrations only (2026_02_21_*, 2026_07_16_d6e7f8a9b0c1).
+    __table_args__ = (
+        CheckConstraint(
+            "platform_share_percent BETWEEN 0 AND 100",
+            name="ck_purchases_platform_share_percent",
+        ),
+        CheckConstraint(
+            "school_share_percent BETWEEN 0 AND 100",
+            name="ck_purchases_school_share_percent",
+        ),
+        CheckConstraint(
+            "platform_share_percent + school_share_percent <= 100",
+            name="ck_purchases_shares_at_most_100",
+        ),
+        CheckConstraint(
+            "school_curator_user_id IS NOT NULL "
+            "OR (school_share_percent = 0 AND school_share_cents = 0)",
+            name="ck_purchases_school_share_has_curator",
+        ),
+        CheckConstraint(
+            "school_share_cents >= 0",
+            name="ck_purchases_school_share_cents_non_negative",
+        ),
+        CheckConstraint(
+            "commission_cents + school_share_cents <= paid_cents",
+            name="ck_purchases_shares_within_paid",
+        ),
+    )
 
     # -- References --
     # CRITICAL-02: RESTRICT on all three -- audit trail must be preserved.
@@ -342,7 +380,40 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
     # written explicitly; the start compares it with the passport
     # (core/currency_guard.py).
     currency: Mapped[str] = mapped_column(String(3))
+    # The platform's share, booked at completion (0 before it).
     commission_cents: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0",
+    )
+
+    # -- The shares at the purchase (BE-302) --
+    # Taken when the purchase is made and never changed after: a share set
+    # later, or the school handed to another curator, does not reach a
+    # purchase already made. platform_share_percent is the passport's
+    # PLATFORM_SHARE_PERCENT of that moment. school_share_percent and
+    # school_curator_user_id are the practice's school's share and its
+    # curator of that moment -- the PERSON who receives the share, not the
+    # school; both 0 / NULL for a practice outside any school.
+    #
+    # NO FOREIGN KEY ON THE CURATOR, as on every snapshot: the purchase
+    # records who it was. The curator's share is written into his
+    # master_ledger at the purchase, and a school is created and accepted by
+    # verified masters only (schools/router.py get_current_master,
+    # accept_transfer), so a curator has a master profile; nothing in the
+    # application deletes one. Were it gone, record_master_ledger refuses
+    # (CRITICAL-3) and the purchase -- or the refund, the completion that
+    # moves his share -- rolls back whole.
+    #
+    # Purchases made before BE-302 carry 15 / 0 / NULL: the constant the
+    # code had, and no school share.
+    platform_share_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    school_share_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    school_curator_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), nullable=True, default=None,
+    )
+    # The school's share in cents, written frozen at the purchase (0 outside
+    # any school). It stays after a refund, as amount_cents and paid_cents
+    # do: the refund's rows return it.
+    school_share_cents: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0",
     )
 

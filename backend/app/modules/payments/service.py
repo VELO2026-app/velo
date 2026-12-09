@@ -140,11 +140,13 @@ async def record_master_ledger(
         notes: Optional human-readable notes.
         title: Human-readable label for the master's transaction feed (E2).
             Pass it ONLY for movements that should appear as a master-facing
-            transaction (sale, commission, refund). Leave None for internal
-            plumbing (frozen<->available reversals, withdrawal holds) so they
-            stay out of the feed and the income sum.
+            transaction (sale, commission, school share, refund). Leave None
+            for internal plumbing (frozen<->available reversals, withdrawal
+            holds) so they stay out of the feed and the income sum.
         counterparty_id: The other party to the movement (the paying student
-            for a sale/refund); None for platform-side rows (commission).
+            for a sale/refund; the curator and the master to each other for
+            a school share and its refund); None for platform-side rows
+            (commission).
 
     Returns:
         The created MasterLedger entry.
@@ -168,35 +170,10 @@ async def record_master_ledger(
     session.add(entry)
     await session.flush()
 
-    # Recalculate both cached fields with row lock (P-07).
-    profile = await session.get(
-        MasterProfile, user_id, with_for_update=True,
+    frozen, available = await refresh_master_balances(
+        user_id=user_id, session=session, amount_cents=amount_cents,
+        reason=reason,
     )
-
-    # CRITICAL-3: Raise if MasterProfile is missing.
-    # A missing profile means cached balance cannot be updated,
-    # which would immediately break consistency semaphores.
-    # Rolling back the entire transaction is safer than silent corruption.
-    if profile is None:
-        logger.error(
-            "master_profile_missing_for_ledger",
-            user_id=str(user_id),
-            amount_cents=amount_cents,
-            reason=reason,
-        )
-        raise BadRequestError(
-            "Cannot record ledger: master profile not found "
-            f"for user_id={user_id}"
-        )
-
-    frozen, available = await _sum_master_balances(user_id, session)
-    # Set via normal assignment so SQLAlchemy tracks the change.
-    # _ledger_update flag suppresses the __setattr__ guard.
-    object.__setattr__(profile, '_ledger_update', True)
-    profile.frozen_cents = frozen
-    profile.available_cents = available
-    object.__setattr__(profile, '_ledger_update', False)
-    await session.flush()
 
     logger.info(
         "master_ledger_recorded",
@@ -254,6 +231,104 @@ async def record_company_ledger(
     )
 
     return entry
+
+
+async def refresh_master_balances(
+    *,
+    user_id: UUID,
+    session: AsyncSession,
+    amount_cents: int | None = None,
+    reason: str | None = None,
+) -> tuple[int, int]:
+    """Lock the master's profile and set its cached frozen_cents and
+    available_cents from the ledger. Returns (frozen, available).
+
+    record_master_ledger calls it after every row. A writer that changes
+    rows without writing one calls it itself for every owner it touched:
+    finalize_purchases' bulk unfreeze flips the frozen rows of a practice
+    -- the curator's school share among them (BE-302) -- and writes no row
+    into the curator's ledger.
+
+    amount_cents and reason name the write that needed the refresh, for the
+    log of a missing profile; None when the refresh is not a write's.
+    """
+    # Recalculate both cached fields with row lock (P-07).
+    profile = await session.get(
+        MasterProfile, user_id, with_for_update=True,
+    )
+
+    # CRITICAL-3: Raise if MasterProfile is missing.
+    # A missing profile means cached balance cannot be updated,
+    # which would immediately break consistency semaphores.
+    # Rolling back the entire transaction is safer than silent corruption.
+    if profile is None:
+        logger.error(
+            "master_profile_missing_for_ledger",
+            user_id=str(user_id),
+            amount_cents=amount_cents,
+            reason=reason,
+        )
+        raise BadRequestError(
+            "Cannot record ledger: master profile not found "
+            f"for user_id={user_id}"
+        )
+
+    frozen, available = await _sum_master_balances(user_id, session)
+    # Set via normal assignment so SQLAlchemy tracks the change.
+    # _ledger_update flag suppresses the __setattr__ guard.
+    object.__setattr__(profile, '_ledger_update', True)
+    profile.frozen_cents = frozen
+    profile.available_cents = available
+    object.__setattr__(profile, '_ledger_update', False)
+    await session.flush()
+    return frozen, available
+
+
+async def lock_ledger_owners(
+    *, user_ids: set[UUID], session: AsyncSession,
+) -> None:
+    """Take the rows of every master ledger a writer is about to write, in
+    ONE order, before its first write (BE-302).
+
+    The users rows FOR KEY SHARE, then the master_profiles rows FOR UPDATE,
+    each in the order of user_id, one statement per row so that the order
+    is the order of the statements.
+
+    WHY. record_master_ledger locks the owner's profile FOR UPDATE at each
+    write and holds it to the commit. A writer of SEVERAL ledgers -- the
+    money of a school's practice moves the master's and the curator's: the
+    purchase, the refund, the late cancel write both, the completion
+    refreshes both (purchase.py LOCKS) -- would take them in the order of
+    its writes. Curation crosses: A curates B's school and B curates A's,
+    and two such writers would take A then B and B then A (40P01). Taken
+    here in one order, they wait.
+
+    WHY THE USERS ROWS FIRST. Each ledger row's INSERT takes KEY SHARE on
+    its owner's users row (and its counterparty's) through the FK, and a
+    purchase holds its buyer's users row FOR UPDATE (purchase.py, P-07)
+    while it waits for the master's profile. Were the profiles taken first,
+    a refund holding master M's profile and waiting for the KEY SHARE on
+    curator C's users row (C's row returning the school's share) would face
+    a purchase BY C of M's other practice holding C's row and waiting for
+    M's profile. Users before profiles is the order users/service.py writes
+    down (ORDER: users -> master_profiles); the KEY SHARE taken here early
+    is the one the writes would take anyway.
+
+    A missing profile locks nothing here; the write that needs it refuses
+    as it always did (CRITICAL-3).
+    """
+    for user_id in sorted(user_ids):
+        await session.execute(
+            select(User.id)
+            .where(User.id == user_id)
+            .with_for_update(key_share=True, read=True)
+        )
+    for user_id in sorted(user_ids):
+        await session.execute(
+            select(MasterProfile.user_id)
+            .where(MasterProfile.user_id == user_id)
+            .with_for_update()
+        )
 
 
 # -- Internal helpers --------------------------------------------------------

@@ -387,7 +387,7 @@ async def test_finalize_paid_practice_commission(
     purchase = result.scalar_one()
     assert purchase.status == PurchaseStatus.COMPLETED.value
 
-    expected_commission = int(10000 * settings.commission_percent / 100)
+    expected_commission = int(10000 * settings.platform_share_percent / 100)
     assert purchase.commission_cents == expected_commission
     assert purchase.completed_at is not None
 
@@ -678,11 +678,20 @@ async def test_booking_endpoint_also_creates_purchase(
 
 
 @pytest.mark.asyncio
-async def test_configurable_commission_percent(
+async def test_configurable_platform_share_percent(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """Commission percent is configurable via settings."""
+    """The platform's share is configurable via settings -- and since BE-302
+    it is the share of the PURCHASE, not of the completion.
+
+    Before BE-302 this test was named for the commission's percent: it
+    patched that setting at the completion, and that was right then --
+    finalize_purchases read the constant as it completed.
+    BE-302 removed the constant: the passport's PLATFORM_SHARE_PERCENT is
+    taken into the purchase when it is made. So the share is set at the
+    booking (20%) and changed before the completion (5%): the purchase's
+    20% wins."""
     master_data = await _make_verified_master(
         client, db_session, telegram_id=75100,
     )
@@ -706,20 +715,21 @@ async def test_configurable_commission_percent(
         )
         await topup_session.commit()
 
-    # Book + join.
-    resp = await client.post(
-        BOOKINGS_URL,
-        json={"practice_id": practice_id},
-        headers=auth_headers(user_data["session_token"]),
-    )
+    # Book (the purchase takes 20%) + join.
+    with patch.object(settings, "platform_share_percent", 20):
+        resp = await client.post(
+            BOOKINGS_URL,
+            json={"practice_id": practice_id},
+            headers=auth_headers(user_data["session_token"]),
+        )
     booking_id = resp.json()["id"]
     await client.post(
         f"{BOOKINGS_URL}/{booking_id}/join",
         headers=auth_headers(user_data["session_token"]),
     )
 
-    # Finalize with custom commission (20%) via the system auto-close path.
-    with patch.object(settings, "commission_percent", 20):
+    # Finalize under another share (5%) via the system auto-close path.
+    with patch.object(settings, "platform_share_percent", 5):
         await auto_finalize_practice(UUID(practice_id), db_session)
         await db_session.commit()
 
@@ -727,4 +737,5 @@ async def test_configurable_commission_percent(
     stmt = select(Purchase).where(Purchase.booking_id == booking_id)
     result = await fresh_execute(stmt)
     purchase = result.scalar_one()
-    assert purchase.commission_cents == 2000  # 20% of 10000
+    assert purchase.platform_share_percent == 20
+    assert purchase.commission_cents == 2000  # 20% of 10000, not 5%

@@ -25,11 +25,13 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     ColumnElement,
     DateTime,
     ForeignKey,
     Identity,
     Index,
+    Integer,
     String,
     Text,
     func,
@@ -120,6 +122,11 @@ class School(UUIDMixin, TimestampMixin, Base):
     # The uniqueness of the name is uq_school_curator_name_key, an
     # EXPRESSION index declared right after this class (it needs the
     # column objects): see school_name_key.
+    __table_args__ = (
+        CheckConstraint(
+            "share_percent BETWEEN 0 AND 100", name="ck_school_share_percent",
+        ),
+    )
 
     curator_user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
@@ -139,6 +146,17 @@ class School(UUIDMixin, TimestampMixin, Base):
     # False is the school as it always was: an open school changes nothing.
     is_closed: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa_false(),
+    )
+
+    # BE-302: the school's share of every paid practice of the school, whole
+    # percent of what the participant paid. Set by an admin (PUT
+    # /admin/schools/{id}/share), never by the curator. The school's share
+    # and the platform's (PLATFORM_SHARE_PERCENT) are at most 100 together
+    # when the admin sets it; the purchase takes both, and the curator of
+    # that moment as the receiver, into itself (payments/purchase.py). 0 is
+    # a school that takes nothing.
+    share_percent: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
     )
 
     def __repr__(self) -> str:

@@ -1627,8 +1627,18 @@ async def _close_school_practices_to(
         revoke_booking_state,
     )
     from app.modules.bookings.service import recalculate_participants
-    from app.modules.payments.refund import refund_booking
+    from app.modules.payments.refund import lock_refund_owners, refund_booking
     from app.modules.zoom.service import cancel_registrant_for_booking
+
+    # BE-302: the ledgers' owners of every refund below -- the masters of
+    # the school's practices and the curators of the purchases -- in one
+    # order, before the first (payments/purchase.py LOCKS). Until BE-302
+    # each refund took its master's profile in the order of this loop.
+    await lock_refund_owners(
+        bookings=[b for b, _p in booking_rows],
+        practices=[p for _b, p in booking_rows],
+        session=session,
+    )
 
     touched_practice_ids: set[UUID] = set()
     for booking, practice in booking_rows:

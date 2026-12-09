@@ -2113,6 +2113,13 @@ export interface SchoolRosterItem {
   joined_at: string
 }
 
+/** The school's share as it is now, and the platform's beside it: the master of the school's practice gets the rest of 100. */
+export interface SchoolShareResponse {
+  school_id: string
+  share_percent: number
+  platform_share_percent: number
+}
+
 /** One PRE check-in the student left on a practice of this school. POST check-ins never appear, and neither do check-ins whose booking was cancelled: both are absent from the practice's own master's roster, and the school does not see deeper than the person who taught. */
 export interface SchoolStudentCheckinItem {
   mood: number
@@ -2234,6 +2241,11 @@ export interface SetSchoolClosedRequest {
 export interface SetSchoolClosedResponse {
   school: AdminSchoolListItem
   bookings_outside: number
+}
+
+/** PUT /admin/schools/{id}/share (BE-302): the school's share of every paid practice of the school, whole percent of what the participant paid. Strict: a JSON integer (no 10.0, no "10", no true); 0..100, and with the platform's share at most 100 (share_over_100). */
+export interface SetSchoolShareRequest {
+  share_percent: number
 }
 
 /** PUT /masters/me/students/{student_user_id}/tag. tag: null clears the tag (deletes the master_student row if it would otherwise be empty -- i.e. not blocked either). */

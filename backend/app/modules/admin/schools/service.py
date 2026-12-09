@@ -5,9 +5,10 @@
 # Oversight of every school on the platform. There is no create, no rename
 # and no delete here by decision (TZ 1, Q-ADMINDEL): a school belongs to its
 # curator, and an admin who could rename or dissolve one would be a second
-# owner nobody agreed to. ONE write, taken on purpose (BE-247, owner
-# 07.12): whether a school is CLOSED -- the platform's decision about a
-# client company, not the curator's about his school (set_school_closed).
+# owner nobody agreed to. TWO writes, taken on purpose (owner 07.12), the
+# platform's decisions about a school, not the curator's about his school:
+# whether it is CLOSED (BE-247, set_school_closed), and its SHARE of what
+# its practices are paid (BE-302, set_school_share).
 #
 # ON THE DUPLICATED PREDICATE. _verified_profile_exists in
 # app/modules/schools/service.py answers exactly the question
@@ -30,11 +31,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.audit import record_audit
-from app.core.exceptions import NotFoundError
+from app.core.config import settings
+from app.core.exceptions import NotFoundError, VeloError
 from app.modules.admin.schools.schemas import (
     AdminSchoolCuratorRef,
     AdminSchoolListItem,
     PaginatedAdminSchoolsResponse,
+    SchoolShareResponse,
     SetSchoolClosedResponse,
 )
 from app.modules.bookings.models import Booking, BookingStatus
@@ -262,3 +265,55 @@ async def set_school_closed(
     curator = await session.get(User, school.curator_user_id)
     (item,) = await _items([(school, curator)], session)
     return SetSchoolClosedResponse(school=item, bookings_outside=bookings_outside)
+
+
+async def set_school_share(
+    school_id: UUID,
+    share_percent: int,
+    admin: User,
+    session: AsyncSession,
+) -> SchoolShareResponse:
+    """Set the school's share of its paid practices (BE-302).
+
+    The school row is locked for the write. The share and the platform's
+    (the passport's PLATFORM_SHARE_PERCENT) are at most 100 together,
+    checked before anything else -- the same share again included: a share
+    the passport has since outgrown is refused again, not confirmed. The
+    same share again then writes nothing, no audit either.
+
+    It reaches the purchases made from now on (payments/purchase.py takes
+    the share into each purchase); a purchase already made keeps its own.
+    """
+    school = await session.get(School, school_id, with_for_update=True)
+    if school is None:
+        raise NotFoundError("School not found", code="school_not_found")
+    platform = settings.platform_share_percent
+    if share_percent + platform > 100:
+        raise VeloError(
+            f"The school's share and the platform's ({platform}%) are "
+            "over 100% together",
+            code="share_over_100",
+            status_code=422,
+        )
+    was = school.share_percent
+    if share_percent != was:
+        school.share_percent = share_percent
+        await session.flush()
+        await record_audit(
+            event="school_share_set",
+            actor_id=admin.id,
+            actor_type="admin",
+            target_type="school",
+            target_id=school_id,
+            data={
+                "share_percent": share_percent,
+                "was_share_percent": was,
+                "platform_share_percent": platform,
+            },
+            session=session,
+        )
+    return SchoolShareResponse(
+        school_id=school_id,
+        share_percent=share_percent,
+        platform_share_percent=platform,
+    )

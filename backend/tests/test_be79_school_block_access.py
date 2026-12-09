@@ -263,12 +263,21 @@ async def _queue_status(entry_id: UUID) -> str:
 
 
 async def _refunds(practice_id: UUID) -> int:
-    """Refund rows of the master ledger for this practice -- one per
-    refunded booking (refund_booking, step 1)."""
+    """Refund rows of the practice's MASTER for this practice -- one per
+    refunded booking (refund_booking, step 1).
+
+    Until BE-302 every refund row of the practice was the master's, and the
+    count took them all. BE-302 writes the school's share at the purchase
+    into the curator's ledger, and refund_booking returns it with a row of
+    the same reason in the curator's ledger (step 1b): this file's
+    practices are a school's, so the count is of the master's rows."""
     return (
         await fresh_execute(
-            select(func.count(MasterLedger.id)).where(
+            select(func.count(MasterLedger.id))
+            .join(Practice, Practice.id == MasterLedger.practice_id)
+            .where(
                 MasterLedger.practice_id == practice_id,
+                MasterLedger.user_id == Practice.master_id,
                 MasterLedger.reason == f"refund:practice={practice_id}",
             )
         )

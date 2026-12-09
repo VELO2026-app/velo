@@ -164,6 +164,10 @@ env:
   # default. The day of a session for its price and rate, and the day
   # periods of the money reports start. The backend alone takes it.
   TIMEZONE:                 { source: param }
+  # BE-302: the platform's share of every paid practice, whole percent
+  # 0..100 of what the participant paid; no default. A school's share is
+  # set per school, the master gets the rest. The backend alone takes it.
+  PLATFORM_SHARE_PERCENT:   { source: param }
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }

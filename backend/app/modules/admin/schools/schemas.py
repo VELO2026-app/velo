@@ -12,7 +12,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AdminSchoolCuratorRef(BaseModel):
@@ -83,3 +83,23 @@ class SetSchoolClosedResponse(BaseModel):
 
     school: AdminSchoolListItem
     bookings_outside: int
+
+
+class SetSchoolShareRequest(BaseModel):
+    """PUT /admin/schools/{id}/share (BE-302): the school's share of every
+    paid practice of the school, whole percent of what the participant
+    paid. Strict: a JSON integer (no 10.0, no "10", no true); 0..100, and
+    with the platform's share at most 100 (share_over_100)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    share_percent: int = Field(strict=True, ge=0, le=100)
+
+
+class SchoolShareResponse(BaseModel):
+    """The school's share as it is now, and the platform's beside it: the
+    master of the school's practice gets the rest of 100."""
+
+    school_id: UUID
+    share_percent: int
+    platform_share_percent: int

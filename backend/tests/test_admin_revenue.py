@@ -240,6 +240,8 @@ async def _add_purchase(
         discount_cents=0,
         paid_cents=paid_cents,
         currency=settings.currency,
+        platform_share_percent=settings.platform_share_percent,
+        school_share_percent=0,
         status=status,
         completed_at=completed_at,
     )

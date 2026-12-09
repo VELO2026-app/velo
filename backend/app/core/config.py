@@ -385,10 +385,14 @@ class Settings(BaseSettings):
     # for exactly what this window does and does not cover.
     practice_duplicate_submit_window_minutes: int = 10
 
-    # -- Commission (Phase 6.4) --
-    # Platform commission deducted from master earnings on practice completion.
-    # Integer percent: 15 = 15%.
-    commission_percent: int = 15
+    # -- The platform's share (BE-302) --
+    # The share of every paid practice the platform keeps, in whole percent
+    # of what the participant paid (Purchase.paid_cents). A param of the
+    # passport (PLATFORM_SHARE_PERCENT), one per instance, no default. A
+    # school's own share (School.share_percent) and this one are taken into
+    # the purchase when it is made (payments/purchase.py); the master gets
+    # the rest. Bounds by the field: an integer 0..100.
+    platform_share_percent: int = Field(ge=0, le=100)
 
     # -- Cancellation (Phase 6.5) --
     # Hours before practice.scheduled_at when free cancellation is allowed.
@@ -1019,16 +1023,6 @@ class Settings(BaseSettings):
         self.telegram_bot_url = normalize_telegram_url(
             self.telegram_bot_url, TELEGRAM_LINK_DOMAIN
         ) or ""
-
-        # CQ-02: commission_percent must be within valid range.
-        # Prevents misconfiguration: negative commission or > 100%
-        # would break integer math in purchase finalization
-        # (paid_cents * commission_percent // 100).
-        if not 0 <= self.commission_percent <= 100:
-            raise ValueError(
-                "commission_percent must be between 0 and 100, "
-                f"got {self.commission_percent}"
-            )
 
         # CQ-06: log_level must be a valid Python logging level, and not
         # DEBUG on any instance -- too noisy, and it may leak sensitive data
