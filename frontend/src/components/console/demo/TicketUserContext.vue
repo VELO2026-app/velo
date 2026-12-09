@@ -84,7 +84,7 @@ const facts = computed(() => {
         ? formatDate(person.next_practice_at, viewerTz.value)
         : t('console.support.user.noNext'),
     },
-    ...(consoleHasPayments() && maySeeMoney(true)
+    ...(consoleHasPayments() && maySeeMoney()
       ? [{ key: 'paid', value: formatMoney(person.paid_cents, person.currency, undefined, true) }]
       : []),
     { key: 'tickets', value: String(person.tickets_count) },

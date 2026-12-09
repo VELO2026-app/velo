@@ -74,7 +74,6 @@ const FACTS: extrasApi.PracticeExtras = {
   segment: 'b2b',
   price_cents: 50_000,
   currency: 'UAH',
-  finance_visible: true,
 }
 
 const review = (n: number, over: Partial<ReviewItem> = {}): ReviewItem => ({
@@ -239,24 +238,11 @@ describe('a demo build', () => {
       expect(testid('about-demo-badge')).not.toBeNull()
     })
 
-    it('keeps a price that may not be shown', async () => {
-      vi.mocked(extrasApi.getPracticeExtras).mockResolvedValue({
-        ...FACTS,
-        finance_visible: false,
-      })
-
-      await mount()
-      await roleLevelsReceived()
-
-      await client()
-      expect(testid('about-price')).toBeNull()
-    })
-
     it('calls nothing demo data while nothing invented is on the card', async () => {
+      mockRoleLevels({ finance: 'none' })
       vi.mocked(extrasApi.getPracticeExtras).mockResolvedValue({
         ...FACTS,
         segment: 'b2c',
-        finance_visible: false,
       })
 
       await mount()

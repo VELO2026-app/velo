@@ -151,13 +151,15 @@ function walk(root, rel, files, problems, seen) {
   })
 }
 
-function packageFiles(dir, problems) {
-  const files = []
-  if (!isDir(dir)) {
-    report(problems, dir, '', 'not a directory')
-    return files
-  }
-  walk(dir, '', files, problems, { count: 0, over: false })
+/**
+ * Refuse every path of `files` (relative, `/`-separated) that is not a file of
+ * the texts format. A pure check of names, so a test can hand it two names
+ * that differ only in case, which a case-folding disk cannot hold.
+ *
+ * @param {string[]} files
+ * @param {string[]} problems
+ */
+function checkFileNames(files, problems) {
   files.forEach((file) => {
     const ok =
       TOP_FILES.some((pattern) => pattern.test(file)) ||
@@ -173,6 +175,16 @@ function packageFiles(dir, problems) {
       )
     }
   })
+}
+
+function packageFiles(dir, problems) {
+  const files = []
+  if (!isDir(dir)) {
+    report(problems, dir, '', 'not a directory')
+    return files
+  }
+  walk(dir, '', files, problems, { count: 0, over: false })
+  checkFileNames(files, problems)
   return files
 }
 
@@ -405,4 +417,11 @@ function checkTexts(dir, builtIn) {
   return { problems: problems, warnings: warnings }
 }
 
-export default { checkTexts, parseManifest, BUILT_IN_DIR, CONTRACT_MAJOR, TEXTS_CONTRACT }
+export default {
+  checkTexts,
+  checkFileNames,
+  parseManifest,
+  BUILT_IN_DIR,
+  CONTRACT_MAJOR,
+  TEXTS_CONTRACT,
+}
