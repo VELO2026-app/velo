@@ -937,6 +937,10 @@ async function remove(): Promise<void> {
   border: none;
   padding: 0;
   margin: 0;
+  /* A fieldset never shrinks below its content (min-inline-size: min-content):
+     a long option label (a service kind named at length) would push the whole
+     form past the screen edge. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0;

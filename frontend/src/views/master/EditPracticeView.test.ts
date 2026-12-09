@@ -2370,7 +2370,7 @@ describe('EditPracticeView: service kind', () => {
     mountCached(practice({ service_kind: 'old' }))
     await flush()
 
-    expect(offered('Вид услуги')).toEqual(['Вебинар', 'Прежний вид услуги (отключён)'])
+    expect(offered('Вид услуги')).toEqual(['Вебинар', 'Отключённый вид'])
     expect(field()?.value).toBe('old')
     expect(text()).toContain('Этот вид услуги отключён в справочнике')
     await editTitle()

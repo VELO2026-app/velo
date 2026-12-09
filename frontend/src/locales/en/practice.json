@@ -111,7 +111,7 @@
     "customVariant": "Specify your own",
     "participantsShort": "{n} participant | {n} participants",
     "serviceKind": {
-      "retiredOption": "Previous service type (switched off)",
+      "retiredOption": "Switched-off type",
       "retiredHint": "This service type is switched off in the catalog. You can keep it or choose another one."
     }
   }

@@ -561,7 +561,7 @@
           "status": "Status",
           "empty": "Nobody has booked yet",
           "serviceKind": "Service type (snapshot)",
-          "snapshotNote": "The type in this column is a snapshot taken when the session outcome was recorded. It can differ from the practice type if the practice type was changed later."
+          "snapshotNote": "The service type in this column is a snapshot taken when the session outcome was recorded. It can differ from the practice's current service type if that was changed later."
         },
         "booking": {
           "confirmed": "Booked",

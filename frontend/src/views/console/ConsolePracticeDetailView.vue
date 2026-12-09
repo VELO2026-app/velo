@@ -806,6 +806,12 @@ function backToList(): void {
   text-align: start;
 }
 
+/* The select reads at the size of the row it sits in, not at the form size of
+   the kit (18 px); the 44 px height stays, it is the tap target. */
+.practice-detail__fact--control :deep(.v-select__field) {
+  font-size: var(--velo-fs-14);
+}
+
 .practice-detail__note {
   margin: 0;
   padding: var(--space-3) var(--space-3) var(--space-2);
