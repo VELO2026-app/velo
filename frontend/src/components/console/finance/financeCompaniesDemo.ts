@@ -4,7 +4,7 @@
 //
 // DEMO ONLY. Reached from api/financePrices.ts and api/adminCompanies.ts behind
 // the __FINANCE_DEMO__ literal, so a normal build does not carry this file. It
-// stands in for the backend: it owns the price history, the billing rule, the
+// stands in for the backend: it owns the price history, the
 // schools and companies with their people, and every change made to them, until
 // the page reloads. Names, prices and the commission are invented; the companies
 // and their prices are the ones of the invoice demo. A change here does not
@@ -30,14 +30,13 @@ import type {
   SchoolKind,
   SchoolPatch,
 } from '@/api/adminCompanies'
+import type { PriceTarget } from '@/api/financePrices'
 import type {
-  BillableRule,
-  FinancePrices,
-  PriceChange,
-  PricePeriod,
-  PriceTarget,
-  Priced,
-} from '@/api/financePrices'
+  FinancePricesResponse,
+  PriceChangeRequest,
+  PricePeriodResponse,
+  PricedResponse,
+} from '@/api/types'
 import { DEMO_MASTER_RATES } from '@/components/console/finance/financeAccrualsDemo'
 import { DEMO_COMPANIES, demoInvoices } from '@/components/console/finance/financeInvoicesDemo'
 
@@ -52,16 +51,16 @@ const refuse = (status: number, code: string): never => {
 // -- prices and rates ---------------------------------------------------------
 
 /** A target's key to its periods, the latest first. */
-const ledger = new Map<string, PricePeriod[]>()
+const ledger = new Map<string, PricePeriodResponse[]>()
 
 const keyOf = (target: PriceTarget): string =>
   'id' in target ? `demo-price:${target.kind}:${target.id}` : `demo-price:${target.kind}`
 
 /** Two periods: the value of the invented reports, and a lower one before it. */
-function seededPeriods(amount: number, before: number): PricePeriod[] {
+function seededPeriods(amount: number, before: number): PricePeriodResponse[] {
   // The reports cover six months at one price: the current one starts before them.
   const from = DateTime.utc().startOf('month').minus({ months: 5 })
-  const period = (cents: number, first: DateTime, last: string | null): PricePeriod => ({
+  const period = (cents: number, first: DateTime, last: string | null): PricePeriodResponse => ({
     amount_cents: cents * 100,
     effective_from: isoDay(first),
     effective_to: last,
@@ -73,7 +72,7 @@ function seededPeriods(amount: number, before: number): PricePeriod[] {
   ]
 }
 
-function seedOf(target: PriceTarget): PricePeriod[] {
+function seedOf(target: PriceTarget): PricePeriodResponse[] {
   if (target.kind === 'b2c_consultation') return seededPeriods(2400, 2200)
   if (target.kind === 'default_master_rate') return seededPeriods(900, 850)
   // Every master of the real list shows the same invented rate.
@@ -82,7 +81,7 @@ function seedOf(target: PriceTarget): PricePeriod[] {
   return company ? seededPeriods(company.price, company.price - 100) : []
 }
 
-function periodsOf(target: PriceTarget): PricePeriod[] {
+function periodsOf(target: PriceTarget): PricePeriodResponse[] {
   const key = keyOf(target)
   const held = ledger.get(key)
   if (held) return held
@@ -92,7 +91,7 @@ function periodsOf(target: PriceTarget): PricePeriod[] {
 }
 
 /** The value that holds today, with the whole history. */
-export function demoPriced(target: PriceTarget): Priced {
+export function demoPriced(target: PriceTarget): PricedResponse {
   const periods = periodsOf(target)
   const current = periods.find((p) => p.effective_from <= today())
   return {
@@ -123,7 +122,7 @@ const dayBefore = (day: string): string =>
  * A new value from a day on, a past day too; it holds until the next one
  * starts. The same day again corrects that value. A settled day is refused.
  */
-export function demoSetPrice(target: PriceTarget, change: PriceChange): Priced {
+export function demoSetPrice(target: PriceTarget, change: PriceChangeRequest): PricedResponse {
   if (change.effective_from <= settledThrough(target)) refuse(409, 'price_period_closed')
   const periods = [
     { ...change, effective_to: null, changed_by_name: AUTHOR },
@@ -139,24 +138,13 @@ export function demoSetPrice(target: PriceTarget, change: PriceChange): Priced {
   return demoPriced(target)
 }
 
-// -- the billing rule and the whole price screen ------------------------------
+// -- the whole price screen ---------------------------------------------------
 
-let rule: BillableRule = {
-  late_cancel_threshold_hours: 24,
-  late_cancel_billable: true,
-  no_show_billable: true,
-  master_paid_late_cancel: true,
-  master_paid_no_show: true,
-}
-
-/** Replace the billing rule, for as long as the page lives. */
-export function demoSetRule(next: BillableRule): BillableRule {
-  rule = { ...next }
-  return { ...rule }
-}
+/** Verified masters the demo gives no rate of their own. */
+const DEMO_MASTERS_WITHOUT_RATE = 3
 
 /** Everything the price screen shows. */
-export function demoPrices(): FinancePrices {
+export function demoPrices(): FinancePricesResponse {
   const atRate = new Map<number, number>()
   for (const rate of DEMO_MASTER_RATES) atRate.set(rate, (atRate.get(rate) ?? 0) + 1)
   return {
@@ -173,8 +161,7 @@ export function demoPrices(): FinancePrices {
         company_name: school.name,
         current: demoPriced({ kind: 'company', id: school.id }).current,
       })),
-    rule: { ...rule },
-    platform_commission_pct: 10,
+    masters_without_rate: DEMO_MASTERS_WITHOUT_RATE,
   }
 }
 
