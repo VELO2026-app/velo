@@ -129,7 +129,7 @@
         </ConsoleCard>
         <MasterProfileForm :master="master" :readonly="!canManage" />
         <MasterRateCard
-          v-if="isVerified && showsMoney()"
+          v-if="isVerified && maySeeMoney()"
           :master-id="master.id"
           :readonly="!canSetRate"
         />
@@ -204,13 +204,11 @@ const { loading, failed } = screenQueryState(query)
 const master = computed(() => query.data.value ?? null)
 
 const { manages, maySeeMoney } = useConsoleAccess()
-// Money is shown to an admin whose role has Finance; every admin has it where no roles exist.
-const showsMoney = (): boolean => maySeeMoney(true)
 const canManage = computed(() => manages('masters'))
 // The rate is money: changing it takes managing Finance as well.
 const canSetRate = computed(() => canManage.value && manages('finance'))
 
-const extras = useMasterCardExtras(() => master.value, showsMoney)
+const extras = useMasterCardExtras(() => master.value)
 const tab = computed(() => extras?.tab.value ?? 'overview')
 // A master who was never admitted has no sessions to count.
 const hasWorked = computed(
@@ -280,7 +278,7 @@ const stats = computed(() => {
     },
   ].filter(
     // Without the demo there are no roles: the balance is the instance's alone.
-    (stat) => stat.key !== 'payout' || (paymentsEnabled && (!extras || showsMoney())),
+    (stat) => stat.key !== 'payout' || (paymentsEnabled && (!extras || maySeeMoney())),
   )
 })
 

@@ -60,7 +60,6 @@ vi.mock('@/components/console/content/practiceExtrasDemo', () => ({
     segment: 'b2c',
     price_cents: 15_000,
     currency: 'UAH',
-    finance_visible: true,
     ...invented.of[id],
   }),
 }))
@@ -291,16 +290,6 @@ describe('a demo build', () => {
 
       await marked()
       expect(headers()).not.toContain('Цена')
-    })
-
-    it('withholds the price of a practice that may not show money', async () => {
-      invented.of.late = { finance_visible: false, price_cents: 50_000 }
-
-      await mount('/admin/practices?scope=all')
-
-      await vi.waitFor(() => expect(headers()).toContain('Цена'))
-      expect(text(cell(0, 'Цена'))).toBe('—')
-      expect(text(cell(1, 'Цена'))).toBe('Бесплатно')
     })
   })
 

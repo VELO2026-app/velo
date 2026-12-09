@@ -287,18 +287,6 @@ describe('the masters list', () => {
     },
   )
 
-  it('keeps the money when the answer says this admin may not see it', async () => {
-    vi.spyOn(extrasApi, 'getMasterRates').mockResolvedValue({
-      currency: 'UAH',
-      finance_visible: false,
-      items: {},
-    })
-    await openList()
-
-    await vi.waitFor(() => expect(headers()).not.toContain('Ставка'))
-    expect(headers()).not.toContain('К выводу')
-  })
-
   it.each([
     ['load', () => new Promise<never>(() => {})],
     [

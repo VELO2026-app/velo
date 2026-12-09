@@ -53,15 +53,12 @@ export interface ConsoleSchoolsList {
   total: number
   /** ISO 4217 code of the prices. */
   currency: string
-  /** Whether this admin may see money: without it no price is shown. */
-  finance_visible: boolean
   /** Rows behind each tab, whatever is searched for. */
   counts: { all: number; school: number; company: number; frozen: number }
 }
 
 /** What the card of one school or company shows. */
 export interface ConsoleSchoolDetail extends ConsoleSchoolRow {
-  finance_visible: boolean
   contact_email: string | null
   contract_number: string | null
   /** `YYYY-MM-DD`. */

@@ -26,12 +26,12 @@ export interface ConsoleAccessState {
   /** The role's name; null where no roles exist. */
   roleName: ComputedRef<string | null>
   /**
-   * Whether a record's money may be shown outside Finance: the record says so
-   * (`finance_visible`) and the role has the Finance module. Unlike `allows`,
-   * levels not received yet show none: a figure shown by mistake cannot be
-   * taken back.
+   * Whether money may be shown outside Finance. Every admin sees it; only a
+   * demo build with roles hides it, from a role without the Finance module.
+   * Unlike `allows`, levels not received yet show none: a figure shown by
+   * mistake cannot be taken back.
    */
-  maySeeMoney: (financeVisible: boolean | undefined) => boolean
+  maySeeMoney: () => boolean
   /** Whether the role may open a module (everything while the levels are unknown). */
   allows: (key: ConsoleModuleKey) => boolean
   /** Whether the role may act in a module (everything while the levels are unknown). */
@@ -46,8 +46,7 @@ export function useConsoleAccess(): ConsoleAccessState {
     return {
       access,
       roleName: computed(() => query.data.value?.role.name ?? null),
-      maySeeMoney: (visible) =>
-        visible === true && access.value !== null && consoleAllows(access.value, 'finance'),
+      maySeeMoney: () => access.value !== null && consoleAllows(access.value, 'finance'),
       allows: (key) => consoleAllows(access.value, key),
       manages: (key) => consoleManages(access.value, key),
     }
@@ -55,7 +54,7 @@ export function useConsoleAccess(): ConsoleAccessState {
   return {
     access: computed(() => null),
     roleName: computed(() => null),
-    maySeeMoney: (visible) => visible === true,
+    maySeeMoney: () => true,
     allows: () => true,
     manages: () => true,
   }

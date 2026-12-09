@@ -819,8 +819,9 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     )
   })
 
-  it('does not wait for a flag of the card: the field is not in the API', async () => {
-    serve({ ...master({ master_status: 'verified' }), finance_visible: false } as AdminMasterDetail)
+  it('is shown to an admin who may see money', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    serve(master({ master_status: 'verified' }))
     await mount()
 
     await vi.waitFor(() => expect(editor()).toBeTruthy())

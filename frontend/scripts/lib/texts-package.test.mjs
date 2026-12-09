@@ -1,7 +1,15 @@
 // FE-133 -- texts package check (Vitest, the `scripts` project; part of `pnpm test`).
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -18,6 +26,21 @@ const BASE = {
   },
   en: { common: { save: 'Save' } },
 }
+
+/**
+ * Whether the temp filesystem folds case (macOS does, Linux does not): there
+ * `Payments/` is the directory `payments/` itself, so a file under that name
+ * cannot be written beside it.
+ */
+const FOLDS_CASE = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'texts-case-'))
+  try {
+    writeFileSync(join(dir, 'a'), '')
+    return existsSync(join(dir, 'A'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})()
 
 /**
  * A package and its base on disk; `files` are the package's.
@@ -220,14 +243,14 @@ test('the pair: a file beside ui/, comms/ and payments/ is still refused', () =>
     ...PAYMENTS,
     'payment/skin.json': '{}',
     'pay/x': '1',
-    'Payments/skin.json': '{}',
+    ...(FOLDS_CASE ? {} : { 'Payments/skin.json': '{}' }),
     'payments.json': '{}',
     'x/payments/skin.json': '{}',
   })
   for (const file of [
     'payment/skin.json',
     'pay/x',
-    'Payments/skin.json',
+    ...(FOLDS_CASE ? [] : ['Payments/skin.json']),
     'payments.json',
     'x/payments/skin.json',
   ])
