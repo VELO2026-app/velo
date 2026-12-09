@@ -23,8 +23,6 @@
 //   - the finance reports (api/financeReports.ts: demo builds only until the
 //     report API exists): the month report, the company invoices and their
 //     "issued" mark, the masters' accruals;
-//   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
-//     demo builds only likewise);
 //   - the price, format, calendar week and reviews of the practices
 //     (api/adminPracticeExtras.ts: demo builds only likewise);
 //   - roles, the admin team and the action journal (api/adminAccess.ts: demo
@@ -107,7 +105,6 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 import { getCancelledBookings } from '@/api/practiceCancellations'
-import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
   CANDIDATE_QUERY_MIN,
@@ -322,9 +319,9 @@ export const ADMIN_INVALIDATES = {
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
   deactivatePromo: [adminKeys.promoPagesAll()],
   /**
-   * The proposed `PUT /admin/practices/{id}/roster/{booking_id}/outcome`
-   * (api/practiceOutcomes.ts; demo builds only): the practice's outcomes and
-   * counts.
+   * `PATCH /admin/bookings/{id}/outcome` (BE-245): an administrator's
+   * correction of one booking's outcome -- the practice's roster carries the
+   * outcomes.
    */
   correctOutcome: [adminKeys.practiceAll()],
   /**
@@ -1134,16 +1131,6 @@ export const adminPracticeQuery = defineQueryOptions((practiceId: string) => ({
 export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceAttendance(practiceId),
   query: () => getAdminZoomAttendance(practiceId),
-  staleTime: 0,
-}))
-
-/**
- * Query options for the outcomes of a finished practice's bookings
- * (api/practiceOutcomes.ts): today only a demo build answers it.
- */
-export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string) => ({
-  key: adminKeys.practiceOutcomes(practiceId),
-  query: () => getPracticeOutcomes(practiceId),
   staleTime: 0,
 }))
 

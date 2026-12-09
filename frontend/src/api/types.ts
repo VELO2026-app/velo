@@ -46,6 +46,8 @@ export type {
   CheckinResponse,
   ClaimMasterInviteRequest,
   ClaimMasterInviteResponse,
+  CorrectOutcomeRequest,
+  CorrectOutcomeResponse,
   CreateBookingRequest,
   CreateCompanyPromoRequest,
   CreateSchoolRequest,

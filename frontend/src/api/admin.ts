@@ -25,6 +25,8 @@
 //   GET  /api/v1/admin/practices/{id}       -- practice detail + roster (E9)
 //   GET  /api/v1/admin/practices/{id}/zoom-attendance -- Zoom meeting status +
 //                                              unmatched bucket (T21-1, PROMPT №541)
+//   PATCH /api/v1/admin/bookings/{id}/outcome -- an admin's correction of a
+//                                              session's outcome (BE-245)
 //   GET  /api/v1/admin/revenue              -- revenue/commission/payout (E9)
 // =============================================================================
 
@@ -49,6 +51,8 @@ import type {
   ReturnMetricResponse,
   PaginatedAdminPracticesResponse,
   AdminPracticeDetailResponse,
+  CorrectOutcomeRequest,
+  CorrectOutcomeResponse,
   InviteMasterResponse,
   PaginatedUsersResponse,
   AdminMasterDetail,
@@ -448,6 +452,18 @@ export function getAdminPractices(
 /** Practice detail with its roster for the admin oversight view. */
 export function getAdminPracticeDetail(id: string): Promise<AdminPracticeDetailResponse> {
   return api.get<AdminPracticeDetailResponse>(path`/api/v1/admin/practices/${id}`)
+}
+
+/**
+ * Correct the outcome of one booking's session (BE-245): the new outcome and
+ * the reason, kept with an audit row. 404 -- no such booking; 409
+ * `outcome_not_decided` -- the system has not decided it yet.
+ */
+export function correctBookingOutcome(
+  bookingId: string,
+  body: CorrectOutcomeRequest,
+): Promise<CorrectOutcomeResponse> {
+  return api.patch<CorrectOutcomeResponse>(path`/api/v1/admin/bookings/${bookingId}/outcome`, body)
 }
 
 /** T21-1 (PROMPT №541): meeting status, per-booking minutes present, and the
