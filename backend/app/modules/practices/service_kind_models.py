@@ -21,6 +21,16 @@
 # A practice stores the row's VALUE (practices.service_kind), not its id --
 # the same choice as the direction (practice_directions.value): the value is
 # the stable name the snapshot and the reports read.
+#
+# billed_per_event (BE-323): a practice of this kind is BILLED AS A WHOLE --
+# an event (a webinar, group therapy, a training) a company pays for at one
+# agreed price, whoever and however many come (owner, PM-33 08.12). Its
+# bookings leave the per-session invoice, and the event is one line of its
+# company's invoice at the price agreed for it (finance/events.py,
+# admin/finance/invoices.py). The flag is read by value, a retired kind
+# included, and changes only while no practice holds the kind (admin/
+# service_kinds/service.py): flipping it under held practices would re-bill
+# halves already invoiced.
 # =============================================================================
 
 from sqlalchemy import Boolean, Integer, String, UniqueConstraint
@@ -51,4 +61,7 @@ class PracticeServiceKind(UUIDMixin, TimestampMixin, Base):
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default="true", nullable=False,
+    )
+    billed_per_event: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False,
     )

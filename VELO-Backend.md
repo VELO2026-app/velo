@@ -596,6 +596,8 @@ POST /api/v1/admin/finance/companies/{id}/price          -- Цена компа�
 GET  /api/v1/admin/finance/invoices?month=&half=         -- Счета компаниям за половину месяца (BE-248)
 GET  /api/v1/admin/finance/invoices/{id}?month=&half=    -- Счёт одной компании с сессиями (BE-248)
 PUT  /api/v1/admin/finance/invoices/{id}?month=&half=    -- Отметка «счёт выставлен» / снятие (BE-248)
+GET  /api/v1/admin/finance/events/{practice_id}         -- Условия мероприятия для компании (BE-323)
+PUT  /api/v1/admin/finance/events/{practice_id}         -- Цена и ставка мероприятия (BE-323)
 
 GET   /api/v1/admin/service-kinds                        -- Справочник видов услуги, с выключенными (BE-318)
 POST  /api/v1/admin/service-kinds                        -- Добавить вид услуги (BE-318)
@@ -647,6 +649,25 @@ GET   /api/v1/service-kinds                              -- Активные в�
 > следующим днём начала), -- 409 `price_period_closed` (`finance/prices.py` set_price).
 > Отметка и цена компании сериализуются advisory-замком компании (`finance/locks.py`).
 > Имя удалённой школы -- из её отметок, иначе `null`.
+>
+> **Мероприятие для компании (BE-323, `finance/events.py`).** Практика, у которой вид услуги
+> «за мероприятие целиком» (`practice_service_kinds.billed_per_event`; флаг меняется, только
+> пока вид никем не взят, иначе 409 `service_kind_in_use`) и школа закрыта (это компания),
+> -- мероприятие для компании; оба признака читаются сейчас, не снимком. Проведённое
+> (`status == completed`) мероприятие, чей день `instance_day(scheduled_at)` в половине, --
+> одна строка счёта компании по согласованной цене; записи на него в посессионный счёт не
+> идут, сколько бы их ни было (гости по ссылке -- без записей). Условия -- таблица
+> `finance_event_terms` (одна строка на практику: `price_cents`, `rate_cents`, NULL -- не
+> согласовано, 0 -- значение); пишет только `set_event_terms` под замком компании: нет поля
+> -- сохраняется, null -- очищает, повтор ничего не пишет, не мероприятие для компании --
+> 409 `not_a_company_event`, новая цена мероприятия в выставленной половине -- 409
+> `price_period_closed` (ставка не запирается). В счёте: `events`, `events_amount_cents`,
+> `amount_cents` -- сессии и мероприятия вместе; `price_state` `events` -- только
+> мероприятия; мероприятие без цены -- `missing`; в детали -- `event_lines`; в списке --
+> `total_events`. Отметка хранит и `events` (CHECK `sessions + events > 0`),
+> `changed_since_issue` сравнивает сессии, мероприятия и сумму. Ставку за мероприятие для
+> начислений (BE-249) читает `event_rates`. Удаление школы делает практику публичной, и
+> мероприятие уходит из счёта.
 
 > **E9 (admin-оверсайт).** Все эндпоинты — `get_current_admin` (403 не-админу) +
 > `get_db_reader` (read-only), как саб-роутеры под `/api/v1/admin`. Метрики

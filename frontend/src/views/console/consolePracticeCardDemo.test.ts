@@ -401,13 +401,21 @@ describe('a demo build', () => {
     it('reads the practice kind without the control to change it (FE-396)', async () => {
       vi.mocked(kindsApi.getAdminServiceKinds).mockResolvedValue({
         service_kinds: [
-          { id: 'k_w', value: 'webinar', label: 'Вебинар', display_order: 1, is_active: true },
+          {
+            id: 'k_w',
+            value: 'webinar',
+            label: 'Вебинар',
+            display_order: 1,
+            is_active: true,
+            billed_per_event: false,
+          },
           {
             id: 'k_c',
             value: 'consultation',
             label: 'Консультация',
             display_order: 2,
             is_active: true,
+            billed_per_event: false,
           },
         ],
       })

@@ -17,6 +17,7 @@
 #   - schools/ -- read-only oversight of the schools (P4, GT-9)
 #   - finance/  -- prices and rates, each from a day on (BE-246)
 #   - service_kinds/ -- the catalog of service kinds (BE-318)
+#   - finance/events_router.py -- the terms of an event for a company (BE-323)
 #
 # Direct endpoints on this router:
 #   - POST /announcements -- system.announcement via comms (Phase 6/T1)
@@ -33,6 +34,9 @@ from fastapi import APIRouter, Depends
 
 from app.modules.admin.schools.router import (            # P4/GT-9
     router as schools_router,
+)
+from app.modules.admin.finance.events_router import (  # BE-323
+    router as finance_events_router,
 )
 from app.modules.admin.finance.router import router as finance_router  # BE-246
 from app.modules.admin.masters.router import router as masters_router
@@ -79,6 +83,7 @@ router.include_router(participants_router)   # E1
 router.include_router(taxonomy_router)       # R5
 router.include_router(schools_router)  # P4/GT-9
 router.include_router(finance_router)  # BE-246
+router.include_router(finance_events_router)  # BE-323
 router.include_router(service_kinds_router)  # BE-318
 
 

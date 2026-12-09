@@ -137,6 +137,7 @@ const serviceKind = (value: string, label: string, order = 1): ServiceKindRespon
   label,
   display_order: order,
   is_active: true,
+  billed_per_event: false,
 })
 
 function serveCatalog(catalog: TaxonomyListResponse): void {

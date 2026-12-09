@@ -13,11 +13,14 @@
 #   GET  /api/v1/admin/finance/invoices?month=&half=        -- BE-248
 #   GET  /api/v1/admin/finance/invoices/{company_id}?month=&half=
 #   PUT  /api/v1/admin/finance/invoices/{company_id}?month=&half=
+# The terms of an event for a company (BE-323) are served by
+# admin/finance/events_router.py: /api/v1/admin/finance/events/{practice_id}.
 #
 # INVOICES (BE-248, admin/finance/invoices.py): month `YYYY-MM` of the years
 # 2000..2100, half 1 or 2, else 422. Refusals: 404 company_not_found (an
 # id no school, outcome or mark knows), 404 invoice_not_found (marking an
-# invoice with no billable session), 409 period_open (the half still runs),
+# invoice with no billable session and no event, BE-323), 409 period_open
+# (the half still runs),
 # 409 price_missing (marking an invoice a price is missing from).
 #
 # A POST takes {amount_cents, effective_from} and answers the target as it

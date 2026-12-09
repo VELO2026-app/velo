@@ -90,7 +90,11 @@ from app.modules.masters.groups_models import (  # noqa: F401  # P1
 from app.modules.mcp.models import McpToken  # noqa: F401  # BE-138
 from app.modules.auth.models import MiniAppSignatureSeen  # noqa: F401  # BE-201
 from app.modules.bookings.outcome_models import SessionOutcomeRow  # noqa: F401  # BE-245
-from app.modules.finance.models import FinancePrice, InvoiceMark  # noqa: F401  # BE-246, BE-248
+from app.modules.finance.models import (  # noqa: F401  # BE-246, BE-248, BE-323
+    EventTerms,
+    FinancePrice,
+    InvoiceMark,
+)
 from app.modules.velpay.models import (  # noqa: F401  # BE-311
     TopupInvoice,
     VelpayFact,

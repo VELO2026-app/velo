@@ -35,6 +35,7 @@ const kind = (value: string, label: string): ServiceKindResponse => ({
   label,
   display_order: 1,
   is_active: true,
+  billed_per_event: false,
 })
 const WEBINAR = kind('webinar', 'Вебинар')
 const TRAINING = kind('training', 'Тренинг')

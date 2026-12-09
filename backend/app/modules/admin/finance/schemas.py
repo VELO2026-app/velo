@@ -112,11 +112,12 @@ class FinancePricesResponse(BaseModel):
 
 # -- Company invoices (BE-248) -------------------------------------------------
 
-# single: every session at one price; mixed: the price changed inside the
-# half; missing: a session has no price -- no sum; empty: no billable session
-# (a company's detail without sessions, or an issued invoice whose sessions
-# were all corrected away).
-InvoicePriceState = Literal["single", "mixed", "missing", "empty"]
+# single: every session at one price (its events, if any, in the sum);
+# mixed: the price changed inside the half; missing: a session has no price,
+# or an event no agreed price -- no sum; events: events alone, every one
+# priced (BE-323); empty: no billable session and no event (a company's
+# detail without either, or an issued invoice whose lines all went away).
+InvoicePriceState = Literal["single", "mixed", "missing", "events", "empty"]
 # open: the half still runs (or lies ahead); due: it ended, not marked;
 # issued: marked.
 InvoiceStatus = Literal["open", "due", "issued"]
@@ -129,12 +130,19 @@ class CompanyInvoiceRow(BaseModel):
     company_id: UUID
     # The school's name; a deleted school's from its marks; null -- neither.
     company_name: str | None
-    # Billable sessions of the half (attended, late cancel, no-show).
+    # Billable sessions of the half (attended, late cancel, no-show); the
+    # bookings of an event are none of them (BE-323).
     sessions: int
+    # Events of the half (BE-323): each one line at its agreed price.
+    events: int
     price_state: InvoicePriceState
     # The price of one session -- only when single.
     unit_price_cents: int | None
-    # The sum to invoice: null when missing, 0 when empty.
+    # The sum of the events alone: null when an event has no agreed price,
+    # 0 without events (BE-323).
+    events_amount_cents: int | None
+    # The sum to invoice, sessions and events: null when missing, 0 when
+    # empty.
     amount_cents: int | None
     status: InvoiceStatus
     # When it was marked; null unless issued.
@@ -153,9 +161,12 @@ class CompanyInvoices(BaseModel):
     period_start: date
     period_end: date
     currency: str
-    # Every company with billable sessions in the half, or with a mark on it.
+    # Every company with billable sessions or events in the half, or with a
+    # mark on it.
     items: list[CompanyInvoiceRow]
     total_sessions: int
+    # BE-323: the events of every company.
+    total_events: int
     # The sum of every company with a sum: those missing a price are not in
     # it -- they are counted in companies_without_price.
     total_amount_cents: int
@@ -186,6 +197,25 @@ class CompanyInvoiceLine(BaseModel):
     price_cents: int | None
 
 
+class CompanyInvoiceEventLine(BaseModel):
+    """One event behind an invoice (BE-323): billed as a whole at its
+    agreed price, whoever and however many came."""
+
+    practice_id: UUID
+    # The practice's title now.
+    practice_title: str
+    # The event's start.
+    scheduled_at: datetime
+    # Its day in the instance's time zone -- the day its half is taken from.
+    session_date: date
+    # The value of its service kind (billed per event).
+    service_kind: str
+    # The psychologist who held it.
+    master_name: str
+    # The company's agreed price of the whole event; null -- not agreed yet.
+    price_cents: int | None
+
+
 class CompanyInvoiceDetail(CompanyInvoiceRow):
     """One company's invoice with the sessions it is checked against."""
 
@@ -195,8 +225,12 @@ class CompanyInvoiceDetail(CompanyInvoiceRow):
     period_end: date
     currency: str
     counts: InvoiceOutcomeCounts
-    # Every billable session of the half, by its moment; not paged.
+    # Every billable session of the half, by its moment; not paged. The
+    # bookings of an event are not here: the event is (BE-323).
     lines: list[CompanyInvoiceLine]
+    # Every event of the half, by its moment; not paged (BE-323). Named
+    # beside `lines`: `events` is the row's count.
+    event_lines: list[CompanyInvoiceEventLine]
 
 
 class SetInvoiceIssuedRequest(BaseModel):

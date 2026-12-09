@@ -561,8 +561,10 @@ export interface CompanyInvoiceDetail {
   company_id: string
   company_name: string | null
   sessions: number
-  price_state: 'single' | 'mixed' | 'missing' | 'empty'
+  events: number
+  price_state: 'single' | 'mixed' | 'missing' | 'events' | 'empty'
   unit_price_cents: number | null
+  events_amount_cents: number | null
   amount_cents: number | null
   status: 'open' | 'due' | 'issued'
   issued_at: string | null
@@ -574,6 +576,18 @@ export interface CompanyInvoiceDetail {
   currency: string
   counts: InvoiceOutcomeCounts
   lines: CompanyInvoiceLine[]
+  event_lines: CompanyInvoiceEventLine[]
+}
+
+/** One event behind an invoice (BE-323): billed as a whole at its agreed price, whoever and however many came. */
+export interface CompanyInvoiceEventLine {
+  practice_id: string
+  practice_title: string
+  scheduled_at: string
+  session_date: string
+  service_kind: string
+  master_name: string
+  price_cents: number | null
 }
 
 /** One billable session behind an invoice. */
@@ -593,8 +607,10 @@ export interface CompanyInvoiceRow {
   company_id: string
   company_name: string | null
   sessions: number
-  price_state: 'single' | 'mixed' | 'missing' | 'empty'
+  events: number
+  price_state: 'single' | 'mixed' | 'missing' | 'events' | 'empty'
   unit_price_cents: number | null
+  events_amount_cents: number | null
   amount_cents: number | null
   status: 'open' | 'due' | 'issued'
   issued_at: string | null
@@ -610,6 +626,7 @@ export interface CompanyInvoices {
   currency: string
   items: CompanyInvoiceRow[]
   total_sessions: number
+  total_events: number
   total_amount_cents: number
   companies_without_price: number
 }
@@ -736,6 +753,7 @@ export interface CreateServiceKindRequest {
   value: string
   label: string
   display_order?: number
+  billed_per_event?: boolean
 }
 
 /** POST /admin/taxonomy/directions/{direction_id}/styles. */
@@ -845,6 +863,21 @@ export interface EmailResetStartRequest {
 export interface EmailStartResponse {
   attempt: string
   expires_at: string
+}
+
+/** PUT /admin/finance/events/{practice_id}. */
+export interface EventTermsRequest {
+  price_cents?: number | null
+  rate_cents?: number | null
+}
+
+/** The terms of a practice and whether it is an event for a company. */
+export interface EventTermsResponse {
+  practice_id: string
+  company_id: string | null
+  price_cents: number | null
+  rate_cents: number | null
+  currency: string
 }
 
 /** Returned when user tries to create a duplicate report. Contains the existing report + a message suggesting to edit it. */
@@ -2159,6 +2192,7 @@ export interface ServiceKindResponse {
   label: string
   display_order: number
   is_active: boolean
+  billed_per_event: boolean
 }
 
 /** GET /api/v1/auth/sessions -- one of the person's live sessions (BE-275). `id` names it for DELETE /auth/sessions/{id}; the token is never shown. `method` and `client` are null for a session opened before BE-275 (auth/service.py, SESSION FORMAT IN REDIS). */
@@ -2452,11 +2486,12 @@ export interface UpdateSchoolRequest {
   avatar_url?: string | null
 }
 
-/** PATCH /admin/service-kinds/{id} -- label / display_order / is_active. is_active=false retires the kind; there is no delete (practices/service_kind_models.py). The value is not editable: practices and the outcomes of their sessions hold it. A field sent as null is refused (422); leave it out to keep it. */
+/** PATCH /admin/service-kinds/{id} -- label / display_order / is_active / billed_per_event. is_active=false retires the kind; there is no delete (practices/service_kind_models.py). The value is not editable: practices and the outcomes of their sessions hold it. A field sent as null is refused (422); leave it out to keep it. */
 export interface UpdateServiceKindRequest {
   label?: string | null
   display_order?: number | null
   is_active?: boolean | null
+  billed_per_event?: boolean | null
 }
 
 /** PATCH direction/style -- partial update. Only the fields the client actually sends are applied (service reads model_dump(exclude_unset=True), same partial-PATCH contract as editMasterProfile). is_active=false is how a direction/style is deactivated -- there is no separate hard-delete endpoint. */

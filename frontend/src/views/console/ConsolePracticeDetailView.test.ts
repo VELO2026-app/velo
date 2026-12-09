@@ -725,6 +725,7 @@ describe('ConsolePracticeDetailView: service kind', () => {
     label: 'Вид',
     display_order: 0,
     is_active: true,
+    billed_per_event: false,
     ...over,
   })
   const CONSULTATION = kind({ id: 'k_c', value: 'consultation', label: 'Консультация' })

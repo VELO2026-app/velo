@@ -25,6 +25,7 @@ const kind = (value: string, label: string) => ({
   label,
   display_order: 1,
   is_active: true,
+  billed_per_event: false,
 })
 
 let app: App | null = null
