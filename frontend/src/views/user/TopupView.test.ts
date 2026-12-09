@@ -286,12 +286,71 @@ describe('TopupView', () => {
       expect(submitBtn()).toBeUndefined()
     })
 
-    it('shows the phrase of no_payment_service when velpay is not connected', async () => {
+    it('says the same when no payment service is connected (no_payment_service)', async () => {
       getOptions.mockRejectedValue(new ApiResponseError(503, 'none', 'no_payment_service'))
       await mountForm()
 
-      expect(text()).toContain('Пополнение пока недоступно — нет работающих платёжных сервисов')
+      expect(text()).toContain('Пополнение сейчас недоступно')
       expect(submitBtn()).toBeUndefined()
+      // A deliberate state, not a load failure: no error state, and the e2e crash detector stays quiet.
+      expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
+      expect(text()).not.toContain('Не удалось загрузить')
+    })
+  })
+
+  // The screen is on Colada with staleTime 0: every return to the app (focus,
+  // visibilitychange) asks the limits again while the cached answer stays.
+  describe('a return to the app (the background refresh of the limits)', () => {
+    function returnToApp(): void {
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    it('keeps the form on screen while the limits are asked again, then takes the new ones', async () => {
+      await mountForm()
+      let answer!: (value: TopupOptions) => void
+      getOptions.mockClear().mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+      returnToApp()
+      await flush()
+
+      expect(getOptions).toHaveBeenCalledTimes(1)
+      expect(host?.querySelector('.topup__loader')).toBeNull()
+      expect(presets()).toHaveLength(4)
+      expect(submitBtn()).toBeDefined()
+
+      answer(options({ min_cents: 2000, max_cents: 50000 }))
+      await flush()
+
+      expect(text()).toContain(`От ${formatMoney(2000, 'eur')} до ${formatMoney(50000, 'eur')}`)
+      expect(submitBtn()?.textContent).toContain('20,00')
+    })
+
+    it('keeps the form when the refresh fails: the failure screen is for a form that never loaded', async () => {
+      await mountForm()
+      getOptions.mockClear().mockRejectedValue(new ApiResponseError(500, 'boom', 'internal_error'))
+
+      returnToApp()
+      await flush()
+
+      expect(getOptions).toHaveBeenCalledTimes(1)
+      expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
+      expect(presets()).toHaveLength(4)
+      expect(submitBtn()).toBeDefined()
+    })
+
+    it('does not touch an open payment window or the invoice under it', async () => {
+      await mountForm()
+      await pressTopup()
+      getOptions.mockClear().mockResolvedValue(options({ min_cents: 2000, max_cents: 50000 }))
+
+      returnToApp()
+      await flush()
+
+      expect(getOptions).toHaveBeenCalledTimes(1)
+      expect(host?.querySelector('.window-stub')?.getAttribute('data-url')).toBe(
+        'https://pay.example.com/#signed.token',
+      )
+      expect(issue).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -680,6 +739,51 @@ describe('TopupView', () => {
         'https://pay.example.com/#signed.token',
       )
       expect(issue).toHaveBeenCalledTimes(1)
+    })
+
+    it('says on the failure screen of an unpaid invoice that a payment on its way is counted, and turns to success when it lands', async () => {
+      read
+        .mockResolvedValueOnce(status({ last_code: 'declined' }))
+        .mockResolvedValueOnce(status({ last_code: 'declined' }))
+        .mockResolvedValue(status({ status: 'paid', last_code: 'declined' }))
+      await mountForm()
+      await pressTopup()
+      closeWindow.emit()
+      await flush()
+      await vi.advanceTimersByTimeAsync(3000)
+      await flush()
+
+      expect(text()).toContain('Платёжная система отклонила оплату')
+      expect(text()).toContain('баланс обновится сам')
+
+      await vi.advanceTimersByTimeAsync(5000)
+      await flush()
+
+      expect(text()).toContain('Баланс пополнен')
+      expect(text()).not.toContain('Платёжная система отклонила оплату')
+    })
+
+    it('says the same on an expired invoice (a payment can land after it) but not on a refused one', async () => {
+      read.mockResolvedValue(status({ status: 'expired', last_code: 'cancelled' }))
+      await mountForm()
+      await pressTopup()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flush()
+
+      expect(text()).toContain('Срок оплаты истёк')
+      expect(text()).not.toContain('Вы закрыли форму оплаты')
+      expect(text()).toContain('баланс обновится сам')
+    })
+
+    it('does not promise a late payment on an invoice the backend refused', async () => {
+      read.mockResolvedValue(status({ status: 'refused', last_code: 'bad_currency' }))
+      await mountForm()
+      await pressTopup()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flush()
+
+      expect(text()).toContain('Оплата в этой валюте здесь недоступна.')
+      expect(text()).not.toContain('баланс обновится сам')
     })
 
     it('goes back to the amount from a failure, with a new invoice on the next press', async () => {

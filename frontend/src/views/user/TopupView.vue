@@ -4,7 +4,9 @@
   Balance top-up through velpay. The person never leaves the app:
     - the amount: preset amounts and a custom one, both kept inside the
       limits the backend gives (GET /payments/topup/options). The screen has
-      NO limit constants: with no answer it shows the failure, not a guess;
+      NO limit constants (the one number it holds is the 32-bit ceiling for
+      reading ?amount_cents=, not a limit of the top-up): with no answer it
+      shows the failure, not a guess;
     - "Top up" issues an invoice (POST /payments/topup, one Idempotency-Key
       per attempt) and shows velpay's payment page in a window over the app
       (VelpayWindow); under the window the screen waits;
@@ -79,7 +81,7 @@
       v-else-if="phase === 'failed'"
       icon="warning"
       :title="t('user.screens.topup.failed.title')"
-      :description="topupRefusalText(failureCode)"
+      :description="failedText"
     >
       <div class="topup__state-actions">
         <VButton v-if="canReopen" variant="primary" @click="flow.reopen()">
@@ -233,7 +235,7 @@ const toast = useToast()
 const PRESETS = [500, 1000, 2000, 5000]
 /** The pick selected first when it fits the limits. */
 const DEFAULT_PRESET = 1000
-/** The backend's ceiling on one amount (a 32-bit signed integer). */
+/** The ceiling of a number the backend can read (a 32-bit signed integer): it only bounds what ?amount_cents= may carry. */
 const MAX_AMOUNT_CENTS = 2 ** 31 - 1
 
 // -- Data --
@@ -252,10 +254,19 @@ const limits = computed(() => {
   return { min: options.min_cents, max: options.max_cents }
 })
 
-/** No payment channel is available right now (the options say so, or the backend refused with it). */
+/**
+ * The top-up is closed for now: no channel is available (the options say so,
+ * or the backend refused with `no_payment_method`) or no payment service is
+ * connected (`no_payment_service`). A deliberate state, not a load failure.
+ */
 const noMethod = computed(() => {
   const error = optionsQuery.error.value
-  if (error instanceof ApiResponseError && error.code === 'no_payment_method') return true
+  if (
+    error instanceof ApiResponseError &&
+    (error.code === 'no_payment_method' || error.code === 'no_payment_service')
+  ) {
+    return true
+  }
   return optionsQuery.data.value !== undefined && limits.value === null
 })
 
@@ -304,6 +315,17 @@ const canSubmit = computed(() => {
 const selectedLabel = computed(() => {
   if (effectiveCents.value <= 0) return ''
   return formatMoney(effectiveCents.value, currency.value)
+})
+
+/**
+ * What the failure screen says: the text of the velpay code, and for an
+ * invoice that may still be paid (an unpaid one, or one that has just
+ * expired: a payment can land after it) that a payment on its way is counted.
+ */
+const failedText = computed(() => {
+  const text = topupRefusalText(failureCode.value)
+  const mayStillLand = canReopen.value || status.value?.status === 'expired'
+  return mayStillLand ? `${text} ${t('user.screens.topup.failed.lateHint')}` : text
 })
 
 const paidText = computed(() => {

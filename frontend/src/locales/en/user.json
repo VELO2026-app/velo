@@ -802,7 +802,8 @@
         "failed": {
           "title": "The payment did not go through",
           "retry": "Pay again",
-          "again": "Choose the amount again"
+          "again": "Choose the amount again",
+          "lateHint": "If you have already paid another way, the balance will update by itself. It can take a minute."
         },
         "unconfirmed": {
           "title": "The payment is not confirmed yet",

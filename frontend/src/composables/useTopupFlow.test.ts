@@ -243,11 +243,13 @@ describe('while the window is open', () => {
     expect(flow.phase.value).toBe('window')
   })
 
-  it('ignores one failed read and keeps asking', async () => {
+  it('ignores one failed read and keeps asking, a little later', async () => {
     read.mockRejectedValueOnce(new ApiNetworkError()).mockResolvedValue(status())
     create()
     await flow.start(5000)
-    await tick(4000)
+    await tick(2000 + 3999)
+    expect(read).toHaveBeenCalledTimes(1)
+    await tick(1)
 
     expect(read).toHaveBeenCalledTimes(2)
     expect(flow.phase.value).toBe('window')
@@ -261,17 +263,50 @@ describe('while the window is open', () => {
 
     expect(flow.phase.value).toBe('failed')
     expect(flow.failureCode.value).toBe('topup_invoice_not_found')
+    await tick(60000)
+    expect(read).toHaveBeenCalledTimes(1) // an invoice that is not ours is not asked for again
   })
 
-  it('gives up after five failed reads in a row without claiming anything', async () => {
+  it('never closes the window on our own trouble: failed reads only slow the poll', async () => {
     read.mockRejectedValue(new ApiNetworkError())
     create()
     await flow.start(5000)
-    await tick(2000 * 5)
 
+    // The gap grows with every failed read: 2, 4, 6, 8, then 10 s at most.
+    await tick(30000)
     expect(read).toHaveBeenCalledTimes(5)
-    expect(flow.phase.value).toBe('unconfirmed')
+    expect(flow.phase.value).toBe('window')
+    await tick(10000)
+    expect(read).toHaveBeenCalledTimes(6)
+    await tick(60000)
+    expect(flow.phase.value).toBe('window')
     expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the quick poll and reaches paid once the backend answers again', async () => {
+    read
+      .mockRejectedValueOnce(new ApiNetworkError())
+      .mockRejectedValueOnce(new ApiNetworkError())
+      .mockResolvedValueOnce(status())
+      .mockResolvedValue(status({ status: 'paid' }))
+    create()
+    await flow.start(5000)
+    await tick(2000 + 4000 + 6000) // two failed reads, then an answer
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(flow.phase.value).toBe('window')
+
+    await tick(2000) // the failures are forgotten: the next gap is two seconds again
+    expect(flow.phase.value).toBe('paid')
+  })
+
+  it('names an expired invoice by its expiry, not by the code of its last attempt', async () => {
+    read.mockResolvedValue(status({ status: 'expired', last_code: 'cancelled' }))
+    create()
+    await flow.start(5000)
+    await tick(2000)
+
+    expect(flow.failureCode.value).toBe('expired')
+    expect(flow.canReopen.value).toBe(false)
   })
 })
 
@@ -343,11 +378,149 @@ describe('windowClosed', () => {
     expect(read.mock.calls.length).toBeLessThanOrEqual(31)
   })
 
+  it('gives up after five failed reads in a row once the window is closed, claiming nothing', async () => {
+    read.mockRejectedValue(new ApiNetworkError())
+    create()
+    await flow.start(5000)
+    flow.windowClosed()
+    await tick(3000 * 4)
+
+    expect(read).toHaveBeenCalledTimes(5)
+    expect(flow.phase.value).toBe('unconfirmed')
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('does not count the failed reads of the open window against the waiting', async () => {
+    read.mockRejectedValue(new ApiNetworkError())
+    create()
+    await flow.start(5000)
+    await tick(2000 + 4000 + 6000 + 8000) // four failed reads under the open window
+    flow.windowClosed() // the fifth read, the first of the waiting
+
+    await tick(0)
+    expect(flow.phase.value).toBe('waiting')
+  })
+
   it('does nothing outside the window phase', async () => {
     create()
     flow.windowClosed()
 
     expect(flow.phase.value).toBe('form')
+    expect(read).not.toHaveBeenCalled()
+  })
+})
+
+describe('an unpaid invoice whose last attempt failed (a stale code is not an answer)', () => {
+  /** Close the window and let the two reads that show the failure pass. */
+  async function failedScreen(): Promise<void> {
+    create()
+    await flow.start(5000)
+    flow.windowClosed()
+    await tick(3000)
+    expect(flow.phase.value).toBe('failed')
+  }
+
+  it('turns to paid when the payment of a second card reaches the backend after the failure was shown', async () => {
+    // First card declined, second card paid, the page closed itself, and the
+    // backend heard of the payment only after the second read.
+    read
+      .mockResolvedValueOnce(status({ last_code: 'declined' }))
+      .mockResolvedValueOnce(status({ last_code: 'declined' }))
+      .mockResolvedValue(status({ status: 'paid', last_code: 'declined' }))
+    await failedScreen()
+    expect(flow.failureCode.value).toBe('declined')
+
+    await tick(5000)
+
+    expect(flow.phase.value).toBe('paid')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await tick(30000)
+    expect(read).toHaveBeenCalledTimes(3) // the poll stopped at paid
+  })
+
+  it('keeps the failure screen while nothing arrives, and rests after about three minutes', async () => {
+    read.mockResolvedValue(status({ last_code: 'declined' }))
+    await failedScreen()
+
+    await tick(5000 * 40)
+
+    expect(flow.phase.value).toBe('failed')
+    expect(read).toHaveBeenCalledTimes(2 + 36)
+    await tick(60000)
+    expect(read).toHaveBeenCalledTimes(2 + 36)
+  })
+
+  it('stops quietly, keeping the failure screen, when five reads in a row fail', async () => {
+    read
+      .mockResolvedValueOnce(status({ last_code: 'declined' }))
+      .mockResolvedValueOnce(status({ last_code: 'declined' }))
+      .mockRejectedValue(new ApiNetworkError())
+    await failedScreen()
+
+    await tick(5000 * 5)
+
+    expect(read).toHaveBeenCalledTimes(2 + 5)
+    expect(flow.phase.value).toBe('failed')
+    expect(flow.failureCode.value).toBe('declined')
+    await tick(60000)
+    expect(read).toHaveBeenCalledTimes(2 + 5)
+  })
+
+  it('shows the failure at the end of the waiting budget too, and still lets "paid" replace it', async () => {
+    // 29 reads with no code, the 30th the last of the budget with a code.
+    let reads = 0
+    read.mockImplementation(() => {
+      reads += 1
+      if (reads < 30) return Promise.resolve(status())
+      if (reads === 30) return Promise.resolve(status({ last_code: 'declined' }))
+      return Promise.resolve(status({ status: 'paid', last_code: 'declined' }))
+    })
+    create()
+    await flow.start(5000)
+    flow.windowClosed()
+    await tick(3000 * 29)
+
+    expect(reads).toBe(30)
+    expect(flow.phase.value).toBe('failed')
+    expect(flow.canReopen.value).toBe(true)
+    await tick(5000)
+    expect(flow.phase.value).toBe('paid')
+  })
+
+  it('asks no more on the failure screen of an invoice that has ended', async () => {
+    read.mockResolvedValue(status({ status: 'refused', last_code: 'no_method' }))
+    create()
+    await flow.start(5000)
+    await tick(2000)
+    expect(flow.phase.value).toBe('failed')
+
+    await tick(60000)
+
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an invoice that expired meanwhile as expired, and stops asking', async () => {
+    read
+      .mockResolvedValueOnce(status({ last_code: 'declined' }))
+      .mockResolvedValueOnce(status({ last_code: 'declined' }))
+      .mockResolvedValue(status({ status: 'expired', last_code: 'declined' }))
+    await failedScreen()
+
+    await tick(5000)
+    expect(flow.failureCode.value).toBe('expired')
+    expect(flow.canReopen.value).toBe(false)
+    await tick(60000)
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops asking when the person leaves the failure screen', async () => {
+    read.mockResolvedValue(status({ last_code: 'declined' }))
+    await failedScreen()
+
+    flow.reset()
+    read.mockClear()
+    await tick(60000)
+
     expect(read).not.toHaveBeenCalled()
   })
 })

@@ -13,7 +13,10 @@
 //               by an outcome). The app still asks the backend.
 //   paid        the backend credited the invoice: balance refreshed.
 //   failed      the invoice expired, was refused, or its last attempt failed;
-//               `failureCode` names the velpay code.
+//               `failureCode` names the velpay code. An invoice that is
+//               still `issued` stays payable: its window may be shown again,
+//               and the poll goes on, slowly, because a payment of another
+//               attempt may still be on its way to the backend.
 //   unconfirmed the backend has not answered "paid" within the waiting
 //               budget. The money may still arrive; nothing is claimed.
 //
@@ -21,6 +24,21 @@
 // signal, a closed window or a return to the app never credits anything and
 // never decides "paid". The status poll is the only thing that moves the
 // flow to paid or failed.
+//
+// THE CODE OF AN EARLIER ATTEMPT IS NOT AN ANSWER (contract 5.2, 5.3): after
+// `invoice.attempt_failed` the invoice can still be paid another way, and the
+// backend knows only facts, so while the invoice is `issued` the `last_code`
+// of the failed attempt stays in its answer until `paid` arrives (the
+// agent's callback and the backend's feed reader both run late). A person
+// whose second card went through must not be told "declined" and handed a
+// second invoice: the failure screen of an `issued` invoice keeps asking and
+// turns to "paid" when the fact arrives.
+//
+// THE WINDOW IS NEVER CLOSED BY OUR OWN TROUBLE: a backend of ours that does
+// not answer while the window is open (a restart, a lost connection) only
+// slows the poll. The page of the agent (a card form, 3-D Secure) is under
+// the person's hands, and velpay works whatever our backend does. The budget
+// of failed reads applies after the window is closed.
 //
 // Idempotency (FE-379): one attempt, one key (api/attemptKeys.ts). A press
 // whose answer was lost keeps its key, so the retry is the same invoice; an
@@ -45,13 +63,19 @@ export type TopupPhase = 'form' | 'window' | 'waiting' | 'paid' | 'failed' | 'un
 
 /** Gap between status reads while the payment window is open. */
 const POLL_WINDOW_MS = 2000
+/** The longest gap between reads while the window is open: failed reads stretch the gap up to it. */
+const POLL_WINDOW_MAX_MS = 10000
 /** Gap between status reads once the window is closed. */
 const POLL_WAITING_MS = 3000
 /** Status reads after the window closes before the outcome is called unconfirmed (about 90 s). */
 const WAITING_POLLS = 30
-/** Reads in a row that report a failed attempt before it is believed (a stale code must not beat "paid"). */
+/** Gap between status reads on the failure screen of an invoice that is still unpaid. */
+const POLL_LATE_MS = 5000
+/** Reads on that screen before the poll rests (about 3 min: past the backend feed reader's pauses). */
+const LATE_POLLS = 36
+/** Reads in a row that report a failed attempt before it is shown (a stale code must not beat "paid"). */
 const FAILURE_CONFIRMATIONS = 2
-/** Failed status reads in a row before the poll gives up (a lost connection). */
+/** Failed status reads in a row after the window is closed before the poll gives up (a lost connection). */
 const MAX_POLL_FAILURES = 5
 
 /** What a top-up flow shows and does. */
@@ -98,6 +122,7 @@ export function useTopupFlow(): TopupFlow {
   let disposed = false
   let readFailures = 0
   let waitingPolls = 0
+  let latePolls = 0
   let failureReads = 0
 
   const canReopen = computed(() => phase.value === 'failed' && status.value?.status === 'issued')
@@ -112,10 +137,20 @@ export function useTopupFlow(): TopupFlow {
     timer = setTimeout(() => void poll(gen), delayMs)
   }
 
-  function failWith(code: string): void {
+  /**
+   * Show the failure. `payable`: the invoice is still `issued`, so an attempt
+   * the backend has not heard of yet may still turn it to paid -- keep asking,
+   * slowly, and let "paid" replace the screen when it comes.
+   */
+  function failWith(code: string, payable = false): void {
     stopPolling()
     failureCode.value = code
     phase.value = 'failed'
+    if (payable) {
+      latePolls = 0
+      readFailures = 0
+      schedule(generation, POLL_LATE_MS)
+    }
   }
 
   /** Whether the backend's answer ended the flow. */
@@ -127,20 +162,22 @@ export function useTopupFlow(): TopupFlow {
       return true
     }
     if (next.status === 'expired') {
-      failWith(next.last_code ?? 'expired')
+      // The code of the last attempt is not why the invoice ended: its time ran out.
+      failWith('expired')
       return true
     }
     if (next.status === 'refused') {
       failWith(next.last_code ?? 'unknown')
       return true
     }
-    // Issued. An unpaid invoice whose last attempt failed is a failure only
-    // once the window is closed and the code has held for a few reads: the
-    // code of an earlier attempt must not hide a payment about to land.
+    // Issued. An unpaid invoice whose last attempt failed is shown as a
+    // failure only once the window is closed and the code has held for a few
+    // reads -- and even then not as final (failWith keeps asking): the code
+    // of an earlier attempt must not hide a payment about to land.
     if (phase.value === 'waiting' && next.last_code !== null) {
       failureReads += 1
       if (failureReads >= FAILURE_CONFIRMATIONS) {
-        failWith(next.last_code)
+        failWith(next.last_code, true)
         return true
       }
     } else {
@@ -153,7 +190,7 @@ export function useTopupFlow(): TopupFlow {
   function giveUp(): void {
     stopPolling()
     const code = status.value?.last_code ?? null
-    if (code !== null) failWith(code)
+    if (code !== null) failWith(code, status.value?.status === 'issued')
     else phase.value = 'unconfirmed'
   }
 
@@ -173,8 +210,15 @@ export function useTopupFlow(): TopupFlow {
         return
       }
       readFailures += 1
-      if (readFailures >= MAX_POLL_FAILURES) {
+      // Only the waiting screen (and the failure screen's late poll) gives up
+      // on a backend that does not answer; under an open window the poll just
+      // slows down (see the file header).
+      if (readFailures >= MAX_POLL_FAILURES && phase.value === 'waiting') {
         giveUp()
+        return
+      }
+      if (readFailures >= MAX_POLL_FAILURES && phase.value === 'failed') {
+        stopPolling()
         return
       }
     }
@@ -185,7 +229,21 @@ export function useTopupFlow(): TopupFlow {
         return
       }
     }
-    schedule(gen, phase.value === 'waiting' ? POLL_WAITING_MS : POLL_WINDOW_MS)
+    if (phase.value === 'failed') {
+      latePolls += 1
+      if (latePolls >= LATE_POLLS) {
+        stopPolling()
+        return
+      }
+    }
+    schedule(gen, nextDelay())
+  }
+
+  /** The gap before the next read, by where the flow stands. */
+  function nextDelay(): number {
+    if (phase.value === 'waiting') return POLL_WAITING_MS
+    if (phase.value === 'failed') return POLL_LATE_MS
+    return Math.min(POLL_WINDOW_MS * (1 + readFailures), POLL_WINDOW_MAX_MS)
   }
 
   function showWindow(): void {
@@ -223,6 +281,7 @@ export function useTopupFlow(): TopupFlow {
     phase.value = 'waiting'
     waitingPolls = 0
     failureReads = 0
+    readFailures = 0
     stopPolling()
     // Ask at once: the page closes itself right after a payment.
     void poll(generation)
