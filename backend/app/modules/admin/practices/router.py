@@ -16,10 +16,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db_reader
+from app.core.database import get_db_reader, get_db_session
 from app.modules.admin.practices.schemas import (
     AdminPracticeDetailResponse,
     AdminZoomAttendanceResponse,
+    CorrectOutcomeRequest,
+    CorrectOutcomeResponse,
     PaginatedAdminPracticesResponse,
 )
 from app.modules.admin.practices.service import (
@@ -28,6 +30,8 @@ from app.modules.admin.practices.service import (
     list_admin_practices,
 )
 from app.modules.auth.dependencies import get_current_admin
+from app.modules.bookings.outcome_models import SessionOutcome
+from app.modules.bookings.outcome_service import correct_session_outcome
 from app.modules.users.models import User
 
 router = APIRouter()
@@ -79,3 +83,25 @@ async def practice_zoom_attendance_endpoint(
     this practice at all (pre-E21, or creation never succeeded).
     """
     return await get_admin_zoom_attendance(practice_id, session)
+
+
+@router.patch("/bookings/{booking_id}/outcome", response_model=CorrectOutcomeResponse)
+async def correct_session_outcome_endpoint(
+    booking_id: UUID,
+    body: CorrectOutcomeRequest,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> CorrectOutcomeResponse:
+    """Correct the outcome of a booking's session (BE-245): a reason, an
+    audit row per correction, the snapshots kept. 404 -- no such booking;
+    409 -- it has no outcome yet (a correction corrects, it does not decide
+    in the system's place)."""
+    row = await correct_session_outcome(
+        session, booking_id, SessionOutcome(body.outcome), body.reason, admin,
+    )
+    return CorrectOutcomeResponse(
+        booking_id=row.booking_id,
+        outcome=row.outcome,
+        decided_by=row.decided_by,
+        reason=row.reason,
+    )

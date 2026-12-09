@@ -93,6 +93,8 @@ async def test_no_column_constraint_or_index_carries_the_old_name(
     )
     assert school_columns == {f"{t}.school_id" for t in _TABLES - {"school"}} | {
         "practices.school_id",
+        # BE-245: the company (a closed school) of a B2B session's outcome.
+        "session_outcomes.school_id",
     }
     assert await _strings(
         db_session,

@@ -43,6 +43,8 @@ services:
       SUPPORT_LANGUAGE: ${SUPPORT_LANGUAGE:?}
       # The instance's currency (BE-295): lowercase ISO 4217, `eur` or `uah`.
       CURRENCY: ${CURRENCY:?}
+      # The deadline of a late cancel in hours (BE-245): money and outcome.
+      CANCELLATION_DEADLINE_HOURS: ${CANCELLATION_DEADLINE_HOURS:?}
       # Instance options of the passport (BE-182): `true` or `false`.
       OPTION_PAYMENTS: ${OPTION_PAYMENTS:?}
       OPTION_SCHOOLS: ${OPTION_SCHOOLS:?}

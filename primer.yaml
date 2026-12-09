@@ -137,6 +137,10 @@ env:
   # (backend core/currency.py); no default, the backend and the frontend
   # (/config.json) both take it.
   CURRENCY:                 { source: param }
+  # BE-245: the deadline of a late cancel, in hours -- ONE for the money (a
+  # cancel before it is refunded, after it the master keeps the money) and
+  # for the session's outcome (late_cancel, billable). Each instance names it.
+  CANCELLATION_DEADLINE_HOURS: { source: param }
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }

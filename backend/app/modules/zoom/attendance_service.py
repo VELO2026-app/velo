@@ -45,6 +45,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.bookings.outcome_models import SessionOutcome
+from app.modules.bookings.outcome_service import record_session_outcome
 from app.modules.practices.models import Practice
 from app.modules.zoom.models import (
     ZoomAttendanceSegment,
@@ -355,6 +357,11 @@ async def ingest_report_for_meeting(
         booking.attendance_decided_via = "zoom_report"
         booking.status = (
             BookingStatus.ATTENDED.value if attended else BookingStatus.NO_SHOW.value
+        )
+        # BE-245: the outcome of the session, with its snapshots.
+        await record_session_outcome(
+            session, booking, practice,
+            SessionOutcome.ATTENDED if attended else SessionOutcome.NO_SHOW,
         )
         outcomes.append((booking.user_id, booking.id, booking.status))
 

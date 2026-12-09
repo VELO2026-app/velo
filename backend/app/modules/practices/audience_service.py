@@ -44,7 +44,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, false, or_, select, true
+from sqlalchemy import ColumnElement, Select, and_, false, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -338,6 +338,26 @@ def _is_school_audience_clause(user_id: UUID) -> ColumnElement[bool]:
     )
 
 
+def closed_schools_of_student(user_id: UUID) -> Select:
+    """SELECT School.id of every closed, ACTIVE school (curator verified,
+    I-6) where `user_id` is a student (kind='student'). The ONE definition
+    of "a closed school's student": the isolation below reads it, and so
+    does the B2B snapshot of a session's outcome (BE-245,
+    bookings/outcome_service.py) -- what a student may see and what his
+    company is billed for cannot part ways."""
+    return select(School.id).where(
+        School.is_closed.is_(True),
+        _curator_profile_verified(School.curator_user_id),
+        select(SchoolMember.id)
+        .where(
+            SchoolMember.school_id == School.id,
+            SchoolMember.user_id == user_id,
+            SchoolMember.kind == SchoolMemberKind.STUDENT.value,
+        )
+        .exists(),
+    )
+
+
 def closed_school_clause(user_id: UUID) -> ColumnElement[bool]:
     """True iff the (correlated) Practice is within what a CLOSED school
     leaves this viewer (BE-247).
@@ -369,17 +389,7 @@ def closed_school_clause(user_id: UUID) -> ColumnElement[bool]:
     """
     if not settings.option_schools:
         return true()
-    closed_schools_of_viewer = select(School.id).where(
-        School.is_closed.is_(True),
-        _curator_profile_verified(School.curator_user_id),
-        select(SchoolMember.id)
-        .where(
-            SchoolMember.school_id == School.id,
-            SchoolMember.user_id == user_id,
-            SchoolMember.kind == SchoolMemberKind.STUDENT.value,
-        )
-        .exists(),
-    )
+    closed_schools_of_viewer = closed_schools_of_student(user_id)
     viewer_is_admin = (
         select(User.id)
         .where(User.id == user_id, User.role == UserRole.ADMIN.value)

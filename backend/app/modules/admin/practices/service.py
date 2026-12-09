@@ -36,6 +36,7 @@ from app.modules.admin.practices.schemas import (
     PaginatedAdminPracticesResponse,
 )
 from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.bookings.outcome_models import SessionOutcomeRow
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.users.helpers import display_name
@@ -177,35 +178,45 @@ async def get_admin_practice_detail(
         )
     ).one()
 
+    # BE-245: every booking, the cancelled ones too, with its outcome.
     roster_rows = (
         await session.execute(
             select(
+                Booking.id,
                 Booking.user_id,
                 Booking.status,
                 User.first_name,
                 User.last_name,
                 User.avatar_url,
+                SessionOutcomeRow.outcome,
+                SessionOutcomeRow.decided_by,
+                SessionOutcomeRow.reason,
             )
             .join(User, Booking.user_id == User.id)
-            .where(
-                Booking.practice_id == practice_id,
-                Booking.status != BookingStatus.CANCELLED.value,
+            .outerjoin(
+                SessionOutcomeRow, SessionOutcomeRow.booking_id == Booking.id,
             )
+            .where(Booking.practice_id == practice_id)
             .order_by(Booking.created_at)
         )
     ).all()
 
     roster = [
         AdminRosterEntry(
+            booking_id=booking_id,
             user_id=user_id,
             name=display_name(first_name, last_name),
             avatar_url=avatar_url,
             status=booking_status,
+            outcome=outcome,
+            outcome_decided_by=decided_by,
+            outcome_reason=reason,
         )
-        for user_id, booking_status, first_name, last_name, avatar_url
-        in roster_rows
+        for (
+            booking_id, user_id, booking_status, first_name, last_name,
+            avatar_url, outcome, decided_by, reason,
+        ) in roster_rows
     ]
-
     return AdminPracticeDetailResponse(
         id=practice.id,
         title=practice.title,

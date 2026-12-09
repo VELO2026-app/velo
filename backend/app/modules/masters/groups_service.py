@@ -1307,6 +1307,13 @@ async def block_student(
         booking.status = BookingStatus.CANCELLED.value
         booking.cancelled_at = now
         booking.cancellation_reason = "Blocked by master"
+        # BE-245: the booking's fate is final -- not billable.
+        from app.modules.bookings.outcome_models import SessionOutcome
+        from app.modules.bookings.outcome_service import record_session_outcome
+
+        await record_session_outcome(
+            session, booking, practice, SessionOutcome.NOT_BILLABLE,
+        )
         await refund_booking(
             booking=booking,
             practice=practice,

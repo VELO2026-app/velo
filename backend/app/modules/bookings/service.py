@@ -71,6 +71,8 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.bookings.outcome_models import SessionOutcome
+from app.modules.bookings.outcome_service import record_session_outcome
 from app.modules.payments.models import Purchase
 from app.modules.payments.purchase import (
     create_purchase_for_booking,
@@ -556,6 +558,9 @@ async def cancel_booking(
             practice=practice,
             session=session,
         )
+        await record_session_outcome(
+            session, booking, practice, SessionOutcome.NOT_BILLABLE,
+        )
     else:
         deadline = practice.scheduled_at - timedelta(
             hours=settings.cancellation_deadline_hours,
@@ -569,6 +574,10 @@ async def cancel_booking(
                 practice=practice,
                 session=session,
             )
+            # BE-245: the same branch of the same deadline as the money.
+            await record_session_outcome(
+                session, booking, practice, SessionOutcome.NOT_BILLABLE,
+            )
             logger.info(
                 "booking_cancelled_with_refund",
                 booking_id=str(booking_id),
@@ -581,6 +590,9 @@ async def cancel_booking(
                 booking=booking,
                 practice=practice,
                 session=session,
+            )
+            await record_session_outcome(
+                session, booking, practice, SessionOutcome.LATE_CANCEL,
             )
             logger.info(
                 "booking_cancelled_no_refund",
@@ -808,6 +820,7 @@ async def resolve_bookings_via_legacy_proxy(
     checked_in_booking_ids = set(checkin_rows.scalars().all())
 
     outcomes: list[tuple[UUID, UUID, str]] = []
+    practice = await session.get(Practice, practice_id) if bookings else None
     for booking in bookings:
         attended = (
             booking.joined_at is not None
@@ -817,6 +830,11 @@ async def resolve_bookings_via_legacy_proxy(
             BookingStatus.ATTENDED.value if attended else BookingStatus.NO_SHOW.value
         )
         booking.attendance_decided_via = "legacy_proxy"
+        # BE-245: the outcome of the session, with its snapshots.
+        await record_session_outcome(
+            session, booking, practice,
+            SessionOutcome.ATTENDED if attended else SessionOutcome.NO_SHOW,
+        )
         outcomes.append((booking.user_id, booking.id, booking.status))
 
     return outcomes

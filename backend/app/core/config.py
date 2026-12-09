@@ -375,7 +375,10 @@ class Settings(BaseSettings):
     # Hours before practice.scheduled_at when free cancellation is allowed.
     # Cancel > N hours before -> 100% refund.
     # Cancel <= N hours before -> 0% refund (early finalize, master keeps money).
-    cancellation_deadline_hours: int = 24
+    # BE-245: a param of the passport (CANCELLATION_DEADLINE_HOURS), no
+    # default -- the same N decides the session's outcome (late_cancel,
+    # billable) in the same branch, bookings/service.py cancel_booking.
+    cancellation_deadline_hours: int = Field(ge=0)
 
     # -- Withdrawals (Phase 6.6) --
     # Minimum withdrawal amount in EUR cents. 5000 = EUR 50.00.

@@ -17,9 +17,10 @@
 # =============================================================================
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 
 class AdminPracticeListItem(BaseModel):
@@ -48,12 +49,43 @@ class PaginatedAdminPracticesResponse(BaseModel):
 
 
 class AdminRosterEntry(BaseModel):
-    """One participant in a practice's roster (non-cancelled booking)."""
+    """One booking of a practice's roster -- cancelled ones too since BE-245:
+    a late cancel is a paid session, an early one is not, and the admin sees
+    both with the outcome that says which."""
 
+    booking_id: UUID
     user_id: UUID
     name: str
     avatar_url: str | None
-    status: str  # booking status: confirmed / attended / no_show / pending
+    status: str  # booking status: confirmed / attended / no_show / cancelled
+    # BE-245: the session's outcome -- attended / late_cancel / no_show /
+    # not_billable -- or null while it is not decided yet (the practice has
+    # not ended, Zoom has not reported). decided_by: system / admin; reason:
+    # the admin's, when corrected.
+    outcome: str | None
+    outcome_decided_by: str | None
+    outcome_reason: str | None
+
+
+class CorrectOutcomeRequest(BaseModel):
+    """PATCH /admin/bookings/{id}/outcome (BE-245): an admin's correction."""
+
+    outcome: Literal["attended", "late_cancel", "no_show", "not_billable"]
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a correction names its reason")
+        return value.strip()
+
+
+class CorrectOutcomeResponse(BaseModel):
+    booking_id: UUID
+    outcome: str
+    decided_by: str
+    reason: str | None
 
 
 class AdminPracticeDetailResponse(BaseModel):

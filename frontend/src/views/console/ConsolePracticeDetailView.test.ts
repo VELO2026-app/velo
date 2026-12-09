@@ -97,7 +97,18 @@ vi.mock('@/composables/useConsoleWidth', async () => {
 const NOW = new Date('2026-11-24T10:00:00Z')
 
 function entry(overrides: Partial<AdminRosterEntry>): AdminRosterEntry {
-  return { user_id: 'u_1', name: 'Участник', avatar_url: null, status: 'confirmed', ...overrides }
+  // BE-245: a roster entry carries its booking and the session's outcome.
+  return {
+    booking_id: `b_${overrides.user_id ?? 'u_1'}`,
+    user_id: 'u_1',
+    name: 'Участник',
+    avatar_url: null,
+    status: 'confirmed',
+    outcome: null,
+    outcome_decided_by: null,
+    outcome_reason: null,
+    ...overrides,
+  }
 }
 
 /** A finished practice: one participant per booking status, and one status nobody knows. */

@@ -305,15 +305,23 @@ async def test_practice_detail_upcoming(
     assert data["master_name"] == "Master"
     assert data["master_verified"] is True
     assert len(data["roster"]) == 2
-    assert {"user_id", "name", "avatar_url", "status"} == set(data["roster"][0].keys())
+    # BE-245: an entry carries its booking and the session's outcome.
+    assert {
+        "booking_id", "user_id", "name", "avatar_url", "status",
+        "outcome", "outcome_decided_by", "outcome_reason",
+    } == set(data["roster"][0].keys())
 
 
 @pytest.mark.asyncio
-async def test_practice_detail_past_split_excludes_cancelled(
+async def test_practice_detail_past_counts_exclude_cancelled_roster_shows_it(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """Past detail: attended/no_show roster; cancelled is excluded entirely."""
+    """Past detail: the counts (booked, attended) leave a cancelled booking
+    out; the roster shows it (BE-245). It used to leave it out of the roster
+    too -- rightly while a cancel was only a cancel; since a late cancel is
+    a paid session (the outcome), the admin sees every booking, the
+    cancelled one with its status."""
     token = await _make_admin(client, db_session)
     master_id = await _make_master(client, db_session)
     practice = await _create_practice(
@@ -333,12 +341,12 @@ async def test_practice_detail_past_split_excludes_cancelled(
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "past"
-    # cancelled excluded from booked and roster.
+    # cancelled excluded from booked and attended; the roster shows it.
     assert data["booked"] == 3
     assert data["attended"] == 2
-    assert len(data["roster"]) == 3
+    assert len(data["roster"]) == 4
     statuses = sorted(r["status"] for r in data["roster"])
-    assert statuses == ["attended", "attended", "no_show"]
+    assert statuses == ["attended", "attended", "cancelled", "no_show"]
 
 
 @pytest.mark.asyncio

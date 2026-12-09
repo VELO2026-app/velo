@@ -229,12 +229,16 @@ export interface AdminRevenueResponse {
   per_master: AdminRevenuePerMaster[]
 }
 
-/** One participant in a practice's roster (non-cancelled booking). */
+/** One booking of a practice's roster -- cancelled ones too since BE-245: a late cancel is a paid session, an early one is not, and the admin sees both with the outcome that says which. */
 export interface AdminRosterEntry {
+  booking_id: string
   user_id: string
   name: string
   avatar_url: string | null
   status: string
+  outcome: string | null
+  outcome_decided_by: string | null
+  outcome_reason: string | null
 }
 
 /** The school's owner, as the admin list shows them. Two fields, not the member-facing three: the admin list is a table, and avatar_url would cost a column nobody reads at this density. The admin who needs more opens the master's own page. */
@@ -548,6 +552,19 @@ export interface ClaimMasterInviteRequest {
 /** POST /masters/invite/claim -- claim confirmation. Claiming only validates + consumes the one-time marker; becoming a master still goes through the regular apply wizard + admin approval. */
 export interface ClaimMasterInviteResponse {
   claimed_at: string
+}
+
+/** PATCH /admin/bookings/{id}/outcome (BE-245): an admin's correction. */
+export interface CorrectOutcomeRequest {
+  outcome: 'attended' | 'late_cancel' | 'no_show' | 'not_billable'
+  reason: string
+}
+
+export interface CorrectOutcomeResponse {
+  booking_id: string
+  outcome: string
+  decided_by: string
+  reason: string | null
 }
 
 /** POST /api/v1/bookings -- request body. Phase 6.7: optional promo_code for discount. Existing clients that omit promo_code continue to work unchanged. */
