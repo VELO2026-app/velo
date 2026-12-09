@@ -87,6 +87,7 @@ import * as cgApi from '@/api/schools'
 import * as mastersApi from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
 import type { TaxonomyListResponse } from '@/api/taxonomy'
+import type { ServiceKindResponse } from '@/api/serviceKinds'
 import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
 import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import type {
@@ -129,6 +130,30 @@ vi.mock('@/composables/queries/taxonomy', () => ({
     reload: () => reloadCatalog(),
   }),
 }))
+
+// The service kinds the screen reads (FE-396): null is "not asked yet", [] an
+// instance without kinds -- the default, so a test that is not about them sees no field.
+const kindsState = reactive<{ kinds: ServiceKindResponse[] | null; failed: boolean }>({
+  kinds: [],
+  failed: false,
+})
+const reloadKinds = vi.fn()
+vi.mock('@/composables/queries/serviceKinds', () => ({
+  useServiceKinds: () => ({
+    kinds: computed(() => kindsState.kinds),
+    loading: computed(() => kindsState.kinds === null && !kindsState.failed),
+    failed: computed(() => kindsState.failed),
+    reload: () => reloadKinds(),
+  }),
+}))
+
+const serviceKind = (value: string, label: string, order = 1): ServiceKindResponse => ({
+  id: `id-${value}`,
+  value,
+  label,
+  display_order: order,
+  is_active: true,
+})
 
 function serveCatalog(catalog: TaxonomyListResponse): void {
   applyTaxonomyCatalog(catalog)
@@ -495,6 +520,8 @@ beforeEach(() => {
   authState.user = { id: 'u1', timezone: 'Europe/Moscow' } as Partial<UserResponse>
   serveCatalog(CATALOG)
   reloadCatalog.mockReset()
+  Object.assign(kindsState, { kinds: [], failed: false })
+  reloadKinds.mockReset()
   // PROMPT №559: status:'draft' -- matches the REAL backend (create_practice
   // always creates as draft; only the follow-up publish PATCH makes it
   // 'scheduled'). Left at the shared factory's default 'scheduled' this
@@ -2944,5 +2971,197 @@ describe('§1.6 delegation: the master context (FE-92)', () => {
     await flush()
     expect(rows()).toBe(before)
     expect(host?.querySelectorAll('.v-field-error--open').length).toBeGreaterThan(0)
+  })
+})
+
+// FE-396 (BE-318): the service kind of a new practice.
+describe('CreatePracticeView: service kind', () => {
+  const field = (): HTMLSelectElement | undefined => selectByPlaceholder('Вид услуги')
+  const kindError = (): string[] => openErrors().filter((m) => m.includes('вид услуги'))
+
+  it('an instance without kinds has no such field, and the body carries no service_kind', async () => {
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(field()).toBeUndefined()
+    submitForm()
+    await flush()
+
+    expect(practicesApi.createPractice).toHaveBeenCalledTimes(1)
+    expect(sentBodyAt(0)).not.toHaveProperty('service_kind')
+  })
+
+  it('kinds on offer: the field lists them in the catalog order and the picked one goes in the body', async () => {
+    kindsState.kinds = [
+      serviceKind('consultation', 'Консультация'),
+      serviceKind('webinar', 'Вебинар', 2),
+    ]
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(Array.from(field()?.options ?? [], (o) => o.textContent?.trim())).toEqual([
+      'Вид услуги',
+      'Консультация',
+      'Вебинар',
+    ])
+    choose(field(), 'webinar')
+    await flush()
+    submitForm()
+    await flush()
+
+    expect(sentBodyAt(0)).toMatchObject({ service_kind: 'webinar' })
+  })
+
+  it('kinds on offer and none picked: the form says so at the field and sends nothing', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация')]
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    submitForm()
+    await flush()
+
+    expect(kindError()).toEqual(['Выберите вид услуги'])
+    expect(practicesApi.createPractice).not.toHaveBeenCalled()
+
+    choose(field(), 'consultation')
+    await flush()
+    expect(kindError()).toEqual([])
+  })
+
+  it('the kinds are not read yet: the field is a disabled loader and the submit is refused', async () => {
+    kindsState.kinds = null
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(selectByPlaceholder('Загрузка…')?.disabled ?? true).toBe(true)
+    submitForm()
+    await flush()
+
+    expect(practicesApi.createPractice).not.toHaveBeenCalled()
+  })
+
+  it('the kinds could not be read: an error with Retry in place of the field, and the submit is refused', async () => {
+    kindsState.kinds = null
+    kindsState.failed = true
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(field()).toBeUndefined()
+    expect(openErrors()).toEqual([])
+    submitForm()
+    await flush()
+    expect(practicesApi.createPractice).not.toHaveBeenCalled()
+    expect(kindError()).toEqual(['Выберите вид услуги'])
+
+    button('Повторить')?.click()
+    await flush()
+    expect(reloadKinds).toHaveBeenCalledTimes(1)
+  })
+
+  it("the backend's refusal of the kind reads at the field, not as a toast; the kinds are asked again", async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    vi.mocked(practicesApi.createPractice).mockRejectedValue(
+      new ApiResponseError(400, 'service_kind is not active', 'service_kind_not_active'),
+    )
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'webinar')
+    await flush()
+
+    submitForm()
+    await flush()
+
+    expect(openErrors()).toContain('Этот вид услуги больше недоступен. Выберите другой.')
+    expect(toastError).not.toHaveBeenCalled()
+    expect(reloadKinds).toHaveBeenCalledTimes(1)
+  })
+
+  it('picking another kind forgets the refusal', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар'), serviceKind('training', 'Тренинг', 2)]
+    vi.mocked(practicesApi.createPractice).mockRejectedValue(
+      new ApiResponseError(400, 'service_kind is not active', 'service_kind_not_active'),
+    )
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'webinar')
+    await flush()
+    submitForm()
+    await flush()
+    expect(kindError()).toHaveLength(1)
+
+    choose(field(), 'training')
+    await flush()
+
+    expect(openErrors()).toEqual([])
+  })
+
+  it('a new submit forgets the previous refusal of the kind', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    vi.mocked(practicesApi.createPractice)
+      .mockRejectedValueOnce(
+        new ApiResponseError(400, 'service_kind is not active', 'service_kind_not_active'),
+      )
+      .mockRejectedValueOnce(new Error('offline'))
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'webinar')
+    await flush()
+    submitForm()
+    await flush()
+    expect(kindError()).toHaveLength(1)
+
+    submitForm()
+    await flush()
+
+    expect(openErrors()).toEqual([])
+  })
+
+  it('a kind the catalog switched off meanwhile is dropped from the pick, not sent', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар'), serviceKind('training', 'Тренинг', 2)]
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'training')
+    await flush()
+
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    await flush()
+
+    expect(field()?.value).toBe('')
+  })
+
+  it('a template brings its kind only while the kind is still active', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    masterState.practices = [
+      practice({ id: 'a', title: 'Живой', service_kind: 'webinar' }),
+      practice({ id: 'b', title: 'Старый', service_kind: 'training' }),
+    ]
+    mount()
+    await flush()
+    host?.querySelector<HTMLElement>('.use-template__head')?.click()
+    await flush()
+
+    const cards = Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card') ?? [])
+    const card = (title: string): HTMLElement | undefined =>
+      cards.find((c) => c.textContent?.includes(title))
+    card('Живой')?.click()
+    await flush()
+    expect(field()?.value).toBe('webinar')
+
+    host?.querySelector<HTMLElement>('.use-template__head')?.click()
+    await flush()
+    Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card') ?? [])
+      .find((c) => c.textContent?.includes('Старый'))
+      ?.click()
+    await flush()
+    expect(field()?.value).toBe('')
   })
 })

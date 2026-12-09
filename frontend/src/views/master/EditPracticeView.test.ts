@@ -82,6 +82,7 @@ import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
 import { ApiResponseError } from '@/api/client'
 import type { TaxonomyListResponse } from '@/api/taxonomy'
+import type { ServiceKindResponse } from '@/api/serviceKinds'
 import type { MasterProfileResponse, PracticeResponse, UpdatePracticeRequest } from '@/api/types'
 import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
 import { catalogOf, TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
@@ -113,6 +114,30 @@ vi.mock('@/composables/queries/taxonomy', () => ({
     reload: () => reloadCatalog(),
   }),
 }))
+
+// The service kinds the screen reads (FE-396): null is "not asked yet", [] an
+// instance without kinds -- the default, so a test that is not about them sees no field.
+const kindsState = reactive<{ kinds: ServiceKindResponse[] | null; failed: boolean }>({
+  kinds: [],
+  failed: false,
+})
+const reloadKinds = vi.fn()
+vi.mock('@/composables/queries/serviceKinds', () => ({
+  useServiceKinds: () => ({
+    kinds: computed(() => kindsState.kinds),
+    loading: computed(() => kindsState.kinds === null && !kindsState.failed),
+    failed: computed(() => kindsState.failed),
+    reload: () => reloadKinds(),
+  }),
+}))
+
+const serviceKind = (value: string, label: string, order = 1): ServiceKindResponse => ({
+  id: `id-${value}`,
+  value,
+  label,
+  display_order: order,
+  is_active: true,
+})
 
 function serveCatalog(catalog: TaxonomyListResponse): void {
   applyTaxonomyCatalog(catalog)
@@ -374,6 +399,8 @@ beforeEach(() => {
   routeParams.id = 'p1'
   serveCatalog(TEST_CATALOG)
   reloadCatalog.mockReset()
+  Object.assign(kindsState, { kinds: [], failed: false })
+  reloadKinds.mockReset()
   vi.mocked(practicesApi.getPractice).mockReset().mockResolvedValue(practice())
   vi.mocked(practicesApi.updatePractice).mockReset().mockResolvedValue(practice())
   // Owner Q15 (PROMPT №613): default to "nobody stranded" so every
@@ -2281,5 +2308,110 @@ describe('EditPracticeView -- «Школы» audience (FE-24 / GT P5; BE-74, FE-
 
     expect(button('Публичная')).toBeTruthy()
     expect(button('Школы')).toBeUndefined()
+  })
+})
+
+// FE-396 (BE-318): the service kind of a stored practice.
+describe('EditPracticeView: service kind', () => {
+  const field = (): HTMLSelectElement | undefined => selectByLabel('Вид услуги')
+  const WEBINAR = serviceKind('webinar', 'Вебинар')
+  const CONSULTATION = serviceKind('consultation', 'Консультация', 2)
+
+  it('an instance without kinds shows no field, whatever the practice holds', async () => {
+    mountCached(practice({ service_kind: 'old' }))
+    await flush()
+
+    expect(field()).toBeUndefined()
+  })
+
+  it('shows the stored kind picked among the active ones; saving another field does not send it', async () => {
+    kindsState.kinds = [WEBINAR, CONSULTATION]
+    mountCached(practice({ service_kind: 'webinar' }))
+    await flush()
+
+    expect(offered('Вид услуги')).toEqual(['Вебинар', 'Консультация'])
+    expect(field()?.value).toBe('webinar')
+    await editTitle()
+    button('Сохранить')?.click()
+    await flush()
+
+    expect(sentBody()).toEqual({ title: 'Новое имя' })
+  })
+
+  it('a changed kind is the only thing sent when it is the only change', async () => {
+    kindsState.kinds = [WEBINAR, CONSULTATION]
+    mountCached(practice({ service_kind: 'webinar' }))
+    await flush()
+
+    choose(field(), 'consultation')
+    await flush()
+    button('Сохранить')?.click()
+    await flush()
+
+    expect(sentBody()).toEqual({ service_kind: 'consultation' })
+  })
+
+  it('a practice stored without a kind stays editable: nothing is required, nothing is sent', async () => {
+    kindsState.kinds = [WEBINAR]
+    mountCached(practice({ service_kind: null }))
+    await flush()
+
+    expect(field()?.value).toBe('')
+    await editTitle()
+    button('Сохранить')?.click()
+    await flush()
+
+    expect(openErrors()).toEqual([])
+    expect(sentBody()).toEqual({ title: 'Новое имя' })
+  })
+
+  it('the stored kind that has been switched off stays on offer, marked, with a note; saving leaves it alone', async () => {
+    kindsState.kinds = [WEBINAR]
+    mountCached(practice({ service_kind: 'old' }))
+    await flush()
+
+    expect(offered('Вид услуги')).toEqual(['Вебинар', 'Отключённый вид'])
+    expect(field()?.value).toBe('old')
+    expect(text()).toContain('Этот вид услуги отключён в справочнике')
+    await editTitle()
+    button('Сохранить')?.click()
+    await flush()
+
+    expect(sentBody()).toEqual({ title: 'Новое имя' })
+  })
+
+  it("the backend's refusal of the kind reads at the field, not as a toast; the kinds are asked again", async () => {
+    kindsState.kinds = [WEBINAR, CONSULTATION]
+    vi.mocked(practicesApi.updatePractice).mockRejectedValue(
+      new ApiResponseError(400, 'not active', 'service_kind_not_active'),
+    )
+    mountCached(practice({ service_kind: 'webinar' }))
+    await flush()
+
+    choose(field(), 'consultation')
+    await flush()
+    button('Сохранить')?.click()
+    await flush()
+
+    expect(openErrors()).toContain('Этот вид услуги больше недоступен. Выберите другой.')
+    expect(toastError).not.toHaveBeenCalled()
+    expect(reloadKinds).toHaveBeenCalledTimes(1)
+  })
+
+  it('the kinds could not be read: an error with Retry, and the rest of the practice still saves', async () => {
+    kindsState.kinds = null
+    kindsState.failed = true
+    mountCached(practice({ service_kind: 'webinar' }))
+    await flush()
+
+    expect(field()).toBeUndefined()
+    await editTitle()
+    button('Сохранить')?.click()
+    await flush()
+    expect(sentBody()).toEqual({ title: 'Новое имя' })
+
+    button('Повторить')?.click()
+    await flush()
+    expect(reloadKinds).toHaveBeenCalledTimes(1)
   })
 })

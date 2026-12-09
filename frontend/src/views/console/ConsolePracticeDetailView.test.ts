@@ -22,10 +22,15 @@ import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsolePracticeDetailView from '@/views/console/ConsolePracticeDetailView.vue'
 import * as adminApi from '@/api/admin'
+import * as kindsApi from '@/api/serviceKinds'
+import type { ServiceKindResponse } from '@/api/serviceKinds'
+import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { ApiResponseError } from '@/api/client'
 import type { AdminPracticeDetailResponse, AdminRosterEntry } from '@/api/types'
 
 vi.mock('@/api/admin')
+// The kinds of the catalog (FE-396); the practice's own and the admin's change of it.
+vi.mock('@/api/serviceKinds')
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
@@ -43,8 +48,9 @@ vi.mock('@/platform/instance', async (importOriginal) => ({
 }))
 
 const toastError = vi.fn()
+const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: toastError, info: vi.fn(), success: vi.fn() }),
+  useToast: () => ({ error: toastError, info: vi.fn(), success: toastSuccess }),
 }))
 
 // The window width classes (composables/useConsoleWidth.ts):
@@ -233,8 +239,12 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.mocked(adminApi.getAdminPracticeDetail).mockReset().mockResolvedValue(detail())
   vi.mocked(adminApi.getAdminZoomAttendance).mockReset().mockResolvedValue(zoomAnswer())
+  // An instance without service kinds, unless a test gives it some.
+  vi.mocked(kindsApi.getAdminServiceKinds).mockReset().mockResolvedValue({ service_kinds: [] })
+  vi.mocked(kindsApi.setPracticeServiceKind).mockReset()
   vi.mocked(adminApi.correctBookingOutcome).mockReset()
   toastError.mockReset()
+  toastSuccess.mockReset()
 })
 
 afterEach(() => {
@@ -243,6 +253,7 @@ afterEach(() => {
   app = null
   host = null
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
 })
@@ -703,5 +714,260 @@ describe('ConsolePracticeDetailView', () => {
       await flush()
       expect(tableRows('Участники практики')).toHaveLength(5)
     })
+  })
+})
+
+// FE-396 (BE-318): the service kind of the practice, and the kind each outcome snapshotted.
+describe('ConsolePracticeDetailView: service kind', () => {
+  const kind = (over: Partial<ServiceKindResponse>): ServiceKindResponse => ({
+    id: 'k_0',
+    value: 'kind',
+    label: 'Вид',
+    display_order: 0,
+    is_active: true,
+    ...over,
+  })
+  const CONSULTATION = kind({ id: 'k_c', value: 'consultation', label: 'Консультация' })
+  const WEBINAR = kind({ id: 'k_w', value: 'webinar', label: 'Вебинар', display_order: 2 })
+  const TRAINING = kind({
+    id: 'k_t',
+    value: 'training',
+    label: 'Тренинг',
+    display_order: 3,
+    is_active: false,
+  })
+
+  function serveKinds(...kinds: ServiceKindResponse[]): void {
+    vi.mocked(kindsApi.getAdminServiceKinds).mockResolvedValue({ service_kinds: kinds })
+  }
+  const kindLine = (): HTMLElement | null =>
+    host?.querySelector<HTMLElement>('[data-testid="about-service-kind"]') ?? null
+  const kindSelect = (): HTMLSelectElement | null => kindLine()?.querySelector('select') ?? null
+  // The kind an outcome snapshotted, as the roster says it under the outcome.
+  const snapshotKinds = (): string[] =>
+    Array.from(host?.querySelectorAll('[data-testid="roster-service-kind"]') ?? [], (el) =>
+      (el.textContent ?? '').trim(),
+    )
+  const kindOptions = (): string[] =>
+    Array.from(kindSelect()?.querySelectorAll('option:not([disabled])') ?? [], (o) =>
+      (o.textContent ?? '').trim(),
+    )
+  async function pick(value: string): Promise<void> {
+    const select = kindSelect()
+    if (!select) throw new Error('no select')
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+  }
+
+  it('an instance without kinds shows no line for a practice that has none', async () => {
+    await mount()
+
+    expect(kindLine()).toBeNull()
+  })
+
+  it('the practice holds a kind and the catalog has active ones: a select with the active kinds, the held one picked', async () => {
+    serveKinds(CONSULTATION, WEBINAR, TRAINING)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'webinar' }),
+    )
+    await mount()
+
+    expect(kindOptions()).toEqual(['Консультация', 'Вебинар'])
+    expect(kindSelect()?.value).toBe('webinar')
+  })
+
+  it('a practice with no kind while the catalog has active ones offers the choice and sends nothing before it is made', async () => {
+    serveKinds(CONSULTATION, WEBINAR)
+    await mount()
+
+    expect(kindSelect()?.value).toBe('')
+    expect(kindsApi.setPracticeServiceKind).not.toHaveBeenCalled()
+  })
+
+  it('a changed kind goes to the practice alone, is told, and the line shows what the refetch returned', async () => {
+    serveKinds(CONSULTATION, WEBINAR)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'webinar' }),
+    )
+    vi.mocked(kindsApi.setPracticeServiceKind).mockImplementation(async (id, value) => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ service_kind: value }))
+      return { practice_id: id, service_kind: value }
+    })
+    await mount()
+
+    await pick('consultation')
+
+    expect(kindsApi.setPracticeServiceKind).toHaveBeenCalledWith('p_1', 'consultation')
+    expect(toastSuccess).toHaveBeenCalledWith('Вид услуги изменён')
+    expect(kindSelect()?.value).toBe('consultation')
+  })
+
+  it('picking the kind the practice already holds sends nothing', async () => {
+    serveKinds(CONSULTATION, WEBINAR)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'webinar' }),
+    )
+    await mount()
+
+    await pick('webinar')
+
+    expect(kindsApi.setPracticeServiceKind).not.toHaveBeenCalled()
+  })
+
+  it('a pick while the previous change is still on its way is not sent', async () => {
+    const SEMINAR = kind({ id: 'k_s', value: 'seminar', label: 'Семинар', display_order: 4 })
+    serveKinds(CONSULTATION, WEBINAR, SEMINAR)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'webinar' }),
+    )
+    let release: () => void = () => {}
+    vi.mocked(kindsApi.setPracticeServiceKind).mockImplementation(
+      (id, value) =>
+        new Promise((resolve) => {
+          release = () => resolve({ practice_id: id, service_kind: value })
+        }),
+    )
+    await mount()
+
+    await pick('consultation')
+    await pick('seminar')
+
+    expect(kindsApi.setPracticeServiceKind).toHaveBeenCalledTimes(1)
+    release()
+    await flush()
+  })
+
+  it('a refusal (the kind was switched off meanwhile) is told in words, the select stays on the held kind, the catalog is read again', async () => {
+    serveKinds(CONSULTATION, WEBINAR)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'webinar' }),
+    )
+    vi.mocked(kindsApi.setPracticeServiceKind).mockRejectedValue(
+      new ApiResponseError(400, 'not active', 'service_kind_not_active'),
+    )
+    await mount()
+    const reads = vi.mocked(kindsApi.getAdminServiceKinds).mock.calls.length
+
+    await pick('consultation')
+
+    expect(toastError).toHaveBeenCalledWith('Этот вид услуги больше недоступен. Выберите другой.')
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(kindSelect()?.value).toBe('webinar')
+    expect(vi.mocked(kindsApi.getAdminServiceKinds).mock.calls.length).toBeGreaterThan(reads)
+  })
+
+  it('a held kind that is switched off stays in the select, marked, named by its label', async () => {
+    serveKinds(CONSULTATION, TRAINING)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'training' }),
+    )
+    await mount()
+
+    expect(kindOptions()).toEqual(['Консультация', 'Тренинг (отключён)'])
+    expect(kindSelect()?.value).toBe('training')
+  })
+
+  it('no active kind in the catalog: the line names the held kind in words and offers no change', async () => {
+    serveKinds(TRAINING)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'training' }),
+    )
+    await mount()
+
+    expect(kindSelect()).toBeNull()
+    expect(kindLine()?.textContent?.trim()).toBe('Тренинг')
+  })
+
+  it('a catalog that cannot be read names no kind (a machine code is no name) and offers no control', async () => {
+    vi.mocked(kindsApi.getAdminServiceKinds).mockRejectedValue(new Error('offline'))
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({
+        service_kind: 'custom_1f2e3d4c',
+        roster: [
+          entry({
+            user_id: 'u_att',
+            name: 'Ксения Морозова',
+            status: 'attended',
+            outcome: 'attended',
+            outcome_service_kind: 'custom_1f2e3d4c',
+          }),
+        ],
+      }),
+    )
+    await mount()
+
+    expect(kindSelect()).toBeNull()
+    expect(kindLine()?.textContent?.trim()).toBe('—')
+    expect(snapshotKinds()).toEqual(['Вид услуги на момент итога: —'])
+    expect(host?.textContent).not.toContain('custom_1f2e3d4c')
+  })
+
+  it('an outcome that carries a kind shows it, named from the catalog, with a note that it is a snapshot', async () => {
+    serveKinds(CONSULTATION, WEBINAR)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({
+        service_kind: 'webinar',
+        roster: [
+          entry({
+            user_id: 'u_att',
+            name: 'Ксения Морозова',
+            status: 'attended',
+            outcome: 'attended',
+            outcome_decided_by: 'system',
+            outcome_service_kind: 'consultation',
+          }),
+          entry({ user_id: 'u_conf', name: 'Юлия Титова', status: 'confirmed' }),
+        ],
+      }),
+    )
+    await mount()
+
+    // The booking still ahead has no outcome and so no kind; no column was added for it.
+    expect(snapshotKinds()).toEqual(['Вид услуги на момент итога: Консультация'])
+    expect(tableRows('Участники практики')).toEqual([
+      ['Ксения Морозова', 'Был', 'ПроведенаВид услуги на момент итога: Консультация', ''],
+      ['Юлия Титова', 'Записан', '—', ''],
+    ])
+    expect(host?.querySelector('[data-testid="roster-snapshot-note"]')?.textContent).toContain(
+      'записан на момент итога сессии',
+    )
+  })
+
+  it('no outcome carries a kind: no kind under an outcome, no note', async () => {
+    serveKinds(CONSULTATION)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({
+        roster: [
+          entry({
+            user_id: 'u_att',
+            name: 'Ксения Морозова',
+            status: 'attended',
+            outcome: 'attended',
+            outcome_decided_by: 'system',
+          }),
+        ],
+      }),
+    )
+    await mount()
+
+    expect(snapshotKinds()).toEqual([])
+    expect(host?.querySelector('[data-testid="roster-snapshot-note"]')).toBeNull()
+  })
+
+  it('a role that only views the practices reads the kind and cannot change it', async () => {
+    // The role's levels come with the demo build.
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ practices: 'view' })
+    serveKinds(CONSULTATION, WEBINAR)
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ service_kind: 'webinar' }),
+    )
+    await mount()
+    await roleLevelsReceived()
+    await flush()
+
+    expect(kindSelect()).toBeNull()
+    expect(kindLine()?.textContent?.trim()).toBe('Вебинар')
   })
 })

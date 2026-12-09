@@ -89,6 +89,10 @@ const ANSWER: CorrectOutcomeResponse = {
 let wrapper: VueWrapper | null = null
 let host: HTMLElement | null = null
 
+// The name of a kind is the screen's (it reads the catalog): here a code is marked, so a
+// test sees the card use the function and not the code it was given.
+const kindName = (value: string): string => `kind:${value}`
+
 async function mount(roster: AdminRosterEntry[] = ROSTER): Promise<void> {
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -96,7 +100,7 @@ async function mount(roster: AdminRosterEntry[] = ROSTER): Promise<void> {
   setActivePinia(pinia)
   wrapper = vtuMount(PracticeRosterCard, {
     attachTo: host,
-    props: { roster },
+    props: { roster, kindName },
     global: { plugins: [createTestI18n(), pinia, [PiniaColada, coladaOptions]] },
   })
   await flush()
@@ -280,6 +284,28 @@ describe('PracticeRosterCard', () => {
       'Исправить итог: Роман Акулов',
       'Исправить итог: Никита Белов',
     ])
+  })
+
+  it('names the service kind an outcome snapshotted under that outcome, with a note that it is one (FE-396)', async () => {
+    await mount([
+      entry({ booking_id: 'b_kind', name: 'Ксения Морозова', outcome_service_kind: 'webinar' }),
+      entry({ booking_id: 'b_bare', name: 'Павел Волков' }),
+    ])
+
+    expect(tableRows()).toEqual([
+      ['Ксения Морозова', 'Был', 'Проведена | Вид услуги на момент итога: kind:webinar', ''],
+      ['Павел Волков', 'Был', 'Проведена', ''],
+    ])
+    expect(words(host?.querySelector('[data-testid="roster-snapshot-note"]'))).toContain(
+      'записан на момент итога сессии',
+    )
+  })
+
+  it('has no kind line and no note where no outcome carries a kind', async () => {
+    await mount()
+
+    expect(host?.querySelector('[data-testid="roster-service-kind"]')).toBeNull()
+    expect(host?.querySelector('[data-testid="roster-snapshot-note"]')).toBeNull()
   })
 
   it('shows an empty practice as empty', async () => {

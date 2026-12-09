@@ -558,7 +558,9 @@
           "label": "Practice participants",
           "name": "Participant",
           "status": "Status",
-          "empty": "Nobody has booked yet"
+          "empty": "Nobody has booked yet",
+          "snapshotKind": "Service type at the outcome: {name}",
+          "snapshotNote": "The service type under an outcome was recorded when the session outcome was decided. It can differ from the practice's current service type if that was changed later."
         },
         "booking": {
           "confirmed": "Booked",
@@ -575,7 +577,8 @@
           "direction": "Direction",
           "seats": "Seats",
           "client": "Client",
-          "price": "Price"
+          "price": "Price",
+          "serviceKind": "Service type"
         },
         "zoom": {
           "title": "Zoom meeting",
@@ -653,6 +656,13 @@
             "status": "Status",
             "when": "Cancelled at"
           }
+        },
+        "serviceKind": {
+          "none": "Not set",
+          "retired": "{name} (switched off)",
+          "changeLabel": "Service type of the practice",
+          "changed": "Service type changed",
+          "changeFailed": "Failed to change the service type"
         }
       },
       "view": {
@@ -670,7 +680,7 @@
       "viewOnly": "View only"
     },
     "catalog": {
-      "title": "Directions and styles",
+      "title": "Catalog",
       "directions": "Directions",
       "directionsLabel": "Directions",
       "stylesCount": "{n} style | {n} styles",
@@ -716,6 +726,27 @@
       },
       "demo": {
         "description": "Practices of “{name}”: how they help and whom they suit."
+      },
+      "tabs": {
+        "label": "Catalog sections",
+        "directions": "Directions",
+        "serviceKinds": "Service types"
+      },
+      "serviceKinds": {
+        "title": "Service types",
+        "label": "Service types",
+        "name": "Name",
+        "order": "Order",
+        "visible": "On",
+        "actions": "Actions",
+        "add": "Add a type",
+        "newPlaceholder": "Service type name",
+        "edit": "Edit service type {name}",
+        "empty": "No service types in the catalog yet",
+        "added": "Service type added",
+        "addFailed": "Failed to add the service type",
+        "loadFailed": "Failed to load the service types",
+        "note": "How a session is sold: consultation, webinar, group therapy, training. A type is never deleted: switch it off, and practices and session outcomes keep it. While the catalog has a type that is on, a master must pick one when creating a practice. Fill the catalog before the first practices."
       }
     },
     "moderation": {

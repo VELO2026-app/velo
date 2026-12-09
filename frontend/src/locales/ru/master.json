@@ -67,7 +67,8 @@
         "master": "Мастер",
         "audience": "Для кого практика",
         "description": "Описание",
-        "school": "Школа"
+        "school": "Школа",
+        "serviceKind": "Вид услуги"
       },
       "audience": {
         "allMyStudents": "Все мои ученики",
@@ -118,7 +119,8 @@
         "chooseGroup": "Выберите хотя бы одну группу",
         "chooseSchool": "Выберите школу",
         "invalidDateTime": "Некорректные дата или время",
-        "chooseDate": "Выберите дату"
+        "chooseDate": "Выберите дату",
+        "chooseServiceKind": "Выберите вид услуги"
       },
       "toast": {
         "created": "Практика создана!",
@@ -210,7 +212,8 @@
         "style": "Вид практики",
         "description": "Описание",
         "date": "Дата",
-        "time": "Время"
+        "time": "Время",
+        "serviceKind": "Вид услуги"
       },
       "placeholder": {
         "healthConditions": "Беременность, сердечно-сосудистые заболевания",

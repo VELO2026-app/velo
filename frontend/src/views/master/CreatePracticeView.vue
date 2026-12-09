@@ -183,6 +183,18 @@
             @retry="retryPickers"
           />
 
+          <!-- The service kind (BE-318): the instance's own list; no list, no field. -->
+          <PracticeServiceKindField
+            v-model="form.service_kind"
+            :name="t('masterScreens.createPractice.fields.serviceKind')"
+            :state="serviceKindState"
+            :options="serviceKindOptions"
+            :error="errors.service_kind || serviceKindRefusal"
+            :hint="serviceKindHint"
+            @picked="onServiceKindPicked"
+            @retry="reloadServiceKinds"
+          />
+
           <!-- Difficulty = difficulty (local masculine-gender labels, Q1=B). -->
           <VSelect
             v-model="form.difficulty"
@@ -471,7 +483,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { historyHasBack } from '@/platform/history'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import {
@@ -502,6 +514,7 @@ import UseTemplateBlock from '@/components/shared/UseTemplateBlock.vue'
 import Banner from '@/components/shared/Banner.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
+import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
 import { DURATION_OPTIONS } from '@/utils/practiceOptions'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { useFormDraft } from '@/composables/useFormDraft'
@@ -509,6 +522,7 @@ import {
   keepConfirmedPick,
   usePracticeTaxonomyOptions,
 } from '@/composables/usePracticeTaxonomyOptions'
+import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
 import {
   SCHOOL_AUDIENCE_KINDS,
   emptyPracticeForm,
@@ -552,10 +566,27 @@ const { profile: masterProfile, failed: profileFailed, reload: reloadProfile } =
 // (usePracticeForm). The timezone is the master's profile zone (the field
 // was removed from the form, operator 2026-06-18); create always requires a
 // start in the future.
-const { form, errors, validate } = usePracticeForm(
-  emptyPracticeForm(authStore.user?.timezone),
-  () => ({ checkFuture: true }),
-)
+//
+// FE-396 (BE-318): the service-kind picker needs the form's values and the form's
+// rules need the picker (the kind is required while the instance has kinds).
+// The values are made reactive first: usePracticeForm keeps an already
+// reactive object as it is.
+const formValues = reactive(emptyPracticeForm(authStore.user?.timezone))
+const {
+  state: serviceKindState,
+  options: serviceKindOptions,
+  required: serviceKindRequired,
+  hint: serviceKindHint,
+  refusal: serviceKindRefusal,
+  reload: reloadServiceKinds,
+  onPicked: onServiceKindPicked,
+  clearRefusal: clearServiceKindRefusal,
+  takeRefusal: takeServiceKindRefusal,
+} = usePracticeServiceKind(formValues)
+const { form, errors, validate } = usePracticeForm(formValues, () => ({
+  checkFuture: true,
+  serviceKindRequired: serviceKindRequired.value,
+}))
 
 // §1.6 delegation: whose practice is being created. `masterId` in the query
 // (the master's public page CTA) names the master; `schoolId` (the school
@@ -963,6 +994,9 @@ function applyTemplate(p: PracticeResponse): void {
     // so only a value still in the CURRENT confirmed set is copied; otherwise
     // the master re-picks from the live, filtered list.
     Object.assign(form, keepConfirmedPick(confirmedMethods.value, p.direction, p.style))
+    // The service kind is copied as it was: the picker (usePracticeServiceKind)
+    // drops one the active kinds no longer hold, in this same flush.
+    form.service_kind = values.service_kind
   })
 }
 
@@ -992,6 +1026,7 @@ async function submit(): Promise<void> {
   }
   submitting.value = true
   clearRefusals()
+  clearServiceKindRefusal()
 
   try {
     // FE-92: for another master the school is ALWAYS sent (the practice
@@ -1007,7 +1042,7 @@ async function submit(): Promise<void> {
       )
     } catch (e) {
       // A catalog refusal reads next to its field, not as a toast.
-      if (takeRefusal(e)) await revealFirstFieldError()
+      if (takeRefusal(e) || takeServiceKindRefusal(e)) await revealFirstFieldError()
       else {
         toast.error(practiceSaveErrorText(e, t('masterScreens.createPractice.toast.createFailed')))
       }
