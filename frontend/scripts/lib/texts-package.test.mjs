@@ -1,15 +1,7 @@
 // FE-133 -- texts package check (Vitest, the `scripts` project; part of `pnpm test`).
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -26,21 +18,6 @@ const BASE = {
   },
   en: { common: { save: 'Save' } },
 }
-
-/**
- * Whether the temp filesystem folds case (macOS does, Linux does not): there
- * `Payments/` is the directory `payments/` itself, so a file under that name
- * cannot be written beside it.
- */
-const FOLDS_CASE = (() => {
-  const dir = mkdtempSync(join(tmpdir(), 'texts-case-'))
-  try {
-    writeFileSync(join(dir, 'a'), '')
-    return existsSync(join(dir, 'A'))
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})()
 
 /**
  * A package and its base on disk; `files` are the package's.
@@ -243,19 +220,35 @@ test('the pair: a file beside ui/, comms/ and payments/ is still refused', () =>
     ...PAYMENTS,
     'payment/skin.json': '{}',
     'pay/x': '1',
-    ...(FOLDS_CASE ? {} : { 'Payments/skin.json': '{}' }),
     'payments.json': '{}',
     'x/payments/skin.json': '{}',
   })
-  for (const file of [
-    'payment/skin.json',
-    'pay/x',
-    ...(FOLDS_CASE ? [] : ['Payments/skin.json']),
-    'payments.json',
-    'x/payments/skin.json',
-  ])
+  for (const file of ['payment/skin.json', 'pay/x', 'payments.json', 'x/payments/skin.json'])
     assert.match(r, new RegExp(`${file.replace(/[./]/g, '\\$&')}: not a file of the texts format`))
   assert.doesNotMatch(r, /^payments\//m)
+})
+
+// In memory, not on disk: macOS and Windows fold `Payments/` into `payments/`,
+// so a package of both names cannot be written there.
+test('the case is part of the name: Payments/ beside payments/ is refused', () => {
+  const problems = []
+  primer.checkFileNames(
+    [
+      'primer-package.yaml',
+      'ui/ru.json',
+      'comms/templates/ru.yaml',
+      'payments/skin.json',
+      'Payments/skin.json',
+      'PAYMENTS/texts/en.json',
+      'UI/en.json',
+      'Comms/x.yaml',
+    ],
+    problems,
+  )
+  assert.deepEqual(
+    problems.map((p) => p.split(':')[0]),
+    ['Payments/skin.json', 'PAYMENTS/texts/en.json', 'UI/en.json', 'Comms/x.yaml'],
+  )
 })
 
 test('a symlink or an executable file under payments/ is refused, as under comms/', () => {

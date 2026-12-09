@@ -326,6 +326,12 @@ export const SWEEP: Record<string, SweepRow> = {
   },
   'console-users': { path: '/admin/users', roles: A, webViewport: CONSOLE_VIEWPORT },
   'console-schools': { path: '/admin/schools', roles: A, webViewport: CONSOLE_VIEWPORT },
+  'console-schools-detail': {
+    path: '/admin/schools/:id',
+    roles: A,
+    params: { id: 'schoolId' },
+    webViewport: CONSOLE_VIEWPORT,
+  },
   'console-practices': { path: '/admin/practices', roles: A, webViewport: CONSOLE_VIEWPORT },
   'console-practices-detail': {
     path: '/admin/practices/:id',

@@ -4,14 +4,19 @@
 # Band 88840-88859 (a free window of the 88xxx space, telegram_id_bands.py).
 #
 # What is under test:
-#   1. POST /api/v1/payments/topup refuses every top-up with 503
-#      no_payment_service and writes nothing: no ledger row, no audit row,
-#      the balance as it was. Repeated, the same. A malformed body is 422,
-#      no session is 401 -- the refusal is not a catch-all.
+#   1. With no profile of velpay stored, POST /api/v1/payments/topup
+#      refuses with 503 no_payment_service and writes nothing: no invoice,
+#      no ledger row, no audit row, the balance as it was. Repeated, the
+#      same. A malformed body is 422, no session is 401 -- the refusal is not
+#      a catch-all. Until BE-312 the route refused EVERY top-up so; since
+#      then it issues velpay's invoices (tests/test_be312_topup_invoice.py),
+#      and no_payment_service is left to the instance velpay has not yet
+#      told its profile, or told one in another currency.
 #   2. The table `payments` is gone (be296a1b2c3d), and the money tables the
 #      approval of a withdrawal writes are there.
 #   3. Settings carries no Stripe or stub attribute, and the role is still
-#      a field (its one remaining use: the prod refusal of `payments`).
+#      a field of the passport (it decides nothing in Settings since BE-312
+#      took the prod refusal of `payments` out).
 #
 # Not here: the option `payments` off -> 404 on this route
 # (tests/test_options.py derives it from the router).
@@ -19,10 +24,11 @@
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.modules.velpay.models import VelpayProfile
 from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
 
 BAND_MIN, BAND_MAX = 88840, 88859
@@ -39,6 +45,15 @@ async def _clean(db_session: AsyncSession):
     yield
     await full_cleanup_range(db_session, BAND_MIN, BAND_MAX, delete_users=True)
     await db_session.commit()
+
+
+async def _invoices(user_id: str) -> int:
+    return (
+        await fresh_execute(
+            text("SELECT count(*) FROM topup_invoices WHERE user_id = :uid"),
+            {"uid": user_id},
+        )
+    ).scalar_one()
 
 
 async def _footprint(user_id: str) -> tuple[int, int, int]:
@@ -59,8 +74,22 @@ async def _footprint(user_id: str) -> tuple[int, int, int]:
 
 
 # ---------------------------------------------------------------------------
-# 1. The refusal
+# 1. The refusal: no profile of velpay stored
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+async def _no_profile(db_session: AsyncSession):
+    """velpay has told this instance no profile yet (only the feed writes the
+    row, velpay/facts.py; the files that store one wipe it after them). The
+    shared cleanup rolls back what came before it, so this runs after it."""
+    await db_session.execute(delete(VelpayProfile))
+    await db_session.commit()
+    yield
+
+
+def _press(headers: dict[str, str], key: str = "press-1") -> dict[str, str]:
+    return {**headers, "Idempotency-Key": key}
 
 
 async def test_a_topup_is_refused_and_writes_nothing(client: AsyncClient) -> None:
@@ -72,12 +101,13 @@ async def test_a_topup_is_refused_and_writes_nothing(client: AsyncClient) -> Non
     resp = await client.post(
         TOPUP_URL,
         json={"amount_cents": 1000},
-        headers=auth_headers(person["session_token"]),
+        headers=_press(auth_headers(person["session_token"])),
     )
 
     assert resp.status_code == 503
     assert resp.json()["error"] == "no_payment_service"
     assert await _footprint(user_id) == before
+    assert await _invoices(user_id) == 0
 
 
 async def test_a_repeated_topup_is_refused_alike(client: AsyncClient) -> None:
@@ -85,13 +115,16 @@ async def test_a_repeated_topup_is_refused_alike(client: AsyncClient) -> None:
     headers = auth_headers(person["session_token"])
 
     answers = [
-        await client.post(TOPUP_URL, json={"amount_cents": 500}, headers=headers)
+        await client.post(
+            TOPUP_URL, json={"amount_cents": 500}, headers=_press(headers)
+        )
         for _ in range(2)
     ]
 
     assert [a.status_code for a in answers] == [503, 503]
     assert {a.json()["error"] for a in answers} == {"no_payment_service"}
     assert await _footprint(person["user"]["id"]) == (0, 0, 0)
+    assert await _invoices(person["user"]["id"]) == 0
 
 
 @pytest.mark.parametrize(
@@ -104,14 +137,16 @@ async def test_a_malformed_body_is_422_not_the_refusal(
     person = await login_user(client, _PERSON)
 
     resp = await client.post(
-        TOPUP_URL, json=body, headers=auth_headers(person["session_token"])
+        TOPUP_URL, json=body, headers=_press(auth_headers(person["session_token"]))
     )
 
     assert resp.status_code == 422
 
 
 async def test_without_a_session_is_401(client: AsyncClient) -> None:
-    resp = await client.post(TOPUP_URL, json={"amount_cents": 1000})
+    resp = await client.post(
+        TOPUP_URL, json={"amount_cents": 1000}, headers={"Idempotency-Key": "k"}
+    )
 
     assert resp.status_code == 401
 

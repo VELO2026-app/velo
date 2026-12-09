@@ -2,8 +2,10 @@
 // VELO Frontend -- the data layer of prices and companies (FE-356, FE-357)
 // =============================================================================
 //
-// A normal build has no source of prices or companies at all; only a demo
-// build answers, with invented ones. The demo stands in for the backend, so
+// A normal build has no source of what the backend lacks (the prices of B2C
+// and of masters, the requisites, the employees, the invoices); only a demo
+// build answers, with invented ones. A company's price, the table and the type
+// are real: api/adminCompanies.test.ts. The demo stands in for the backend, so
 // what the screens rely on must hold in it: a new price keeps the values set
 // before it, a past day is taken unless it is settled, a change is seen by every
 // read, and the refusals a screen words are the ones it answers with. That the demo chunk is absent from a
@@ -57,7 +59,6 @@ describe('prices and companies in a normal build', () => {
     const calls = [
       getFinancePrices(),
       getMasterRate('m1'),
-      getCompanyPrice('c1'),
       setPrice({ kind: 'b2c_consultation' }, change),
       setBillableRule({
         late_cancel_threshold_hours: 24,
@@ -66,10 +67,8 @@ describe('prices and companies in a normal build', () => {
         master_paid_late_cancel: true,
         master_paid_no_show: true,
       }),
-      getConsoleSchools(page),
-      getConsoleSchool('c1'),
       createCompany(draft('x', 'p1')),
-      updateConsoleSchool('c1', { kind: 'school' }),
+      updateConsoleSchool('c1', { contact_email: 'a@b.test' }),
       getCompanyEmployees('c1', 20, 0),
       addCompanyEmployee('c1', 'p1'),
       removeCompanyEmployee('c1', 'p1'),

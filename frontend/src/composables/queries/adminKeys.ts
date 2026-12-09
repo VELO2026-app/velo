@@ -61,8 +61,6 @@ export const adminKeys = {
    */
   practiceAttendance: (practiceId: string) =>
     ['admin', 'practice', practiceId, 'attendance'] as const,
-  /** The outcomes of a finished practice's bookings (api/practiceOutcomes.ts). Under the practice's prefix. */
-  practiceOutcomes: (practiceId: string) => ['admin', 'practice', practiceId, 'outcomes'] as const,
   /** The cancelled bookings of a practice (api/practiceCancellations.ts). Under the practice's prefix. */
   practiceCancellations: (practiceId: string) =>
     ['admin', 'practice', practiceId, 'cancellations'] as const,
@@ -96,8 +94,6 @@ export const adminKeys = {
   catalogExtras: () => ['admin', 'taxonomy', 'extras'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
   schools: () => ['admin', 'schools'] as const,
-  /** `GET /admin/schools` -- one page of the web console's schools table. Under the schools prefix. */
-  schoolsPage: (page: number) => ['admin', 'schools', { page }] as const,
   /** One filtered page of the console's schools and companies table (api/adminCompanies.ts, FE-357). */
   consoleSchools: (tab: string, search: string, page: number) =>
     ['admin', 'schools', 'console', { tab, search, page }] as const,

@@ -8,10 +8,8 @@ import { loadConsoleScreen } from '@/views/console/consoleScreens'
 
 const Practices = defineComponent({ name: 'PracticesStub', render: () => null })
 const Placeholder = defineComponent({ name: 'PlaceholderStub', render: () => null })
-const Schools = defineComponent({ name: 'SchoolsStub', render: () => null })
 const Companies = defineComponent({ name: 'CompaniesStub', render: () => null })
 const Company = defineComponent({ name: 'CompanyStub', render: () => null })
-vi.mock('@/views/console/people/ConsoleSchoolsView.vue', () => ({ default: Schools }))
 vi.mock('@/views/console/people/ConsoleCompaniesView.vue', () => ({ default: Companies }))
 vi.mock('@/views/console/people/ConsoleCompanyDetailView.vue', () => ({ default: Company }))
 vi.mock('@/views/console/ConsolePracticesView.vue', () => ({ default: Practices }))
@@ -79,19 +77,16 @@ describe('the schools module (FE-357)', () => {
   const screenOf = async (name: 'console-schools' | 'console-schools-detail') =>
     (await loadConsoleScreen(name)).default
 
-  it('is the table of schools in a normal build, without a card of its own', async () => {
-    expect(await screenOf('console-schools')).toBe(Schools)
-    expect(await screenOf('console-schools-detail')).toBe(Placeholder)
-    expect(records().hasRoute('console-schools-detail')).toBe(false)
-  })
+  it.each([false, true])(
+    'is schools and companies with a card, under the schools option (demo build: %s)',
+    async (demo) => {
+      vi.stubGlobal('__FINANCE_DEMO__', demo)
 
-  it('is schools and companies with a card in a demo build, under the schools option', async () => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-
-    expect(await screenOf('console-schools')).toBe(Companies)
-    expect(await screenOf('console-schools-detail')).toBe(Company)
-    const card = records().resolve({ name: 'console-schools-detail', params: { id: 'c1' } })
-    expect(card.path).toBe('/admin/schools/c1')
-    expect(card.meta.option).toBe('schools')
-  })
+      expect(await screenOf('console-schools')).toBe(Companies)
+      expect(await screenOf('console-schools-detail')).toBe(Company)
+      const card = records().resolve({ name: 'console-schools-detail', params: { id: 'c1' } })
+      expect(card.path).toBe('/admin/schools/c1')
+      expect(card.meta.option).toBe('schools')
+    },
+  )
 })

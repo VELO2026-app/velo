@@ -121,7 +121,8 @@
 | `practices` | `app/modules/practices/` | CRUD практик, state machine |
 | `bookings` | `app/modules/bookings/` | Бронирования, посещаемость |
 | `waitlist` | `app/modules/waitlist/` | Очередь ожидания |
-| `payments` | `app/modules/payments/` | Журналы, покупки; пополнение -- velpay по контракту, до него отказ `no_payment_service` |
+| `payments` | `app/modules/payments/` | Журналы, покупки; маршруты пополнения через velpay (§4.2) |
+| `velpay` | `app/modules/velpay/` | Договор с velpay: инвойсы пополнения, лента фактов и зачисление, хранимый профиль (§4.2) |
 | `promos` | `app/modules/promos/` | Промокоды (Company + Master) |
 | `withdrawals` | `app/modules/withdrawals/` | Запросы на вывод средств |
 | `reports` | `app/modules/reports/` | Жалобы пользователей |
@@ -386,8 +387,12 @@ GET    /api/v1/practices/{id}/waitlist      -- Список очереди (ма
 ### Payments
 
 ```
-POST /api/v1/payments/topup                 -- Пополнение: до velpay отказ 503 no_payment_service
+GET  /api/v1/payments/topup/options         -- Каналы и лимиты velpay из хранимого профиля
+POST /api/v1/payments/topup                 -- Инвойс одного нажатия (заголовок Idempotency-Key), url страницы velpay
+GET  /api/v1/payments/topup/{invoice_id}    -- Статус своего инвойса для экрана ожидания
 ```
+
+Всё под опцией `payments` (выключена -- 404). Коды отказов -- §4.2.
 
 ### Reports
 
@@ -1268,7 +1273,23 @@ https-странице, картинка всё равно не отобрази
 
 ### 4.2. Пополнение
 
-Пополнение -- velpay по контракту; до него отказ `no_payment_service`.
+Только через velpay (контракт для продуктов, v0.12); заглушки нет ни на одном сервере.
+
+- **Инвойс** -- строка `topup_invoices` (`velpay/models.py`): `key` = `t` + hex своего `id`, сумма, валюта инстанса строчными (сторож старта BE-295), язык `settings.language_of(users.language)`, `iat`/`exp` (срок 24 ч), статус, `last_code`. Один инвойс на пару «человек + `Idempotency-Key`» (1..200 символов): повтор нажатия -- тот же инвойс в любом его статусе; тот же ключ с другой суммой -- 409. Выписку пишет `velpay/invoices.py` (BE-312), статусы ведёт только лента (`velpay/facts.py`, BE-311).
+- **Токен** (контракт 2.3): `<payload>.<signature>`, base64url без `=`; подпись HMAC-SHA256 по строке `payload` ключом `VELPAY_INVOICE_KEY`; валюта в подписи -- верхним регистром. Делается из хранимой строки, повтор даёт тот же токен. `url` = `https://<DOMAIN_PAY>/#<токен>` -- тот же адрес, что машина даёт velpay как `VELPAY_PUBLIC_URL` (`DOMAIN_PAY` -- `domains.pay` паспорта, под опцией `payments`).
+- **Лимиты** -- только из хранимого профиля velpay (`velpay_profile`, пишет лента): своих констант нет.
+- **Зачисление** -- только по факту `invoice.paid` ленты velpay, один раз на инвойс (`velpay/facts.py`); `invoice.overpaid` держится до ручного возврата.
+
+Коды отказов:
+
+| код | статус | когда |
+| -- | -- | -- |
+| `no_payment_service` | 503 | профиля velpay нет или он в чужой валюте (выписка и `options`) |
+| `no_payment_method` | 503 | каналов сейчас нет: `min` или `max` профиля -- `null` (выписка) |
+| `amount_out_of_range` | 422 | сумма вне `[min, max]` профиля; в теле `min_cents`, `max_cents` |
+| `idempotency_key_invalid` | 422 | `Idempotency-Key` нет, пустой, из пробелов или длиннее 200 |
+| `idempotency_conflict` | 409 | ключ уже дан инвойсу на другую сумму |
+| `topup_invoice_not_found` | 404 | инвойс не свой или его нет |
 
 ### 4.3. Вывод средств
 
