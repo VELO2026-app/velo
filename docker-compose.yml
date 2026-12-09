@@ -36,6 +36,8 @@ services:
       # (contract 3 rule 18).
       DOMAIN_FRONTEND: ${DOMAIN_FRONTEND:?}
       DOMAIN_API: ${DOMAIN_API:?}
+      # BE-312: the domain pay (velpay's page), under the option payments.
+      DOMAIN_PAY: ${DOMAIN_PAY:?}
       # The instance's languages and its default among them (protocol
       # 5.2.2, BE-196): LANGUAGES is codes joined by commas, `en,ru,uk`.
       LANGUAGES: ${LANGUAGES:?}
