@@ -16,13 +16,13 @@
   from the list). Not on the backend yet, so not here: rating, writing to the
   master and documents.
 
-  A demo build has, on invented data and marked so: the rate per session
-  (FE-356), the figures on top of the overview and the tabs practices, finance,
-  rights and history (FE-369; the rights move to their tab). An admin who may
-  not see money (a role without Finance) gets no rate
+  The rate per session of a verified master is real (FE-356; BE-246). A demo
+  build has, on invented data and marked so: the figures on top of the
+  overview and the tabs practices, finance, rights and history (FE-369; the
+  rights move to their tab). An admin whose role has no Finance gets no rate
   card, no money figures, no finance tab, no payout balance and no request for
-  any of them. A role that only views Masters reads the card and changes
-  nothing.
+  any of them (roles exist in a demo build only). A role that only views
+  Masters reads the card and changes nothing.
 
   A verdict (verify, reject) leaves for the "under review" tab, the queue the
   admin works through; a revoke stays and the card shows the new status.
@@ -128,9 +128,8 @@
           </p>
         </ConsoleCard>
         <MasterProfileForm :master="master" :readonly="!canManage" />
-        <component
-          :is="rateCard"
-          v-if="rateCard && isVerified && maySeeMoney()"
+        <MasterRateCard
+          v-if="isVerified && maySeeMoney()"
           :master-id="master.id"
           :readonly="!canSetRate"
         />
@@ -172,7 +171,7 @@ import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
 import { useMasterCardExtras } from '@/components/console/people/useMasterCardExtras'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import { masterRateCard } from '@/components/console/finance/financeDemoViews'
+import MasterRateCard from '@/components/console/finance/MasterRateCard.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import {
   DASH,
@@ -194,7 +193,6 @@ import { CONSOLE_BASE } from '@/utils/console/modules'
 
 // The payout balance is the payments option's: without it the stat is not there.
 const paymentsEnabled = consoleHasPayments()
-const rateCard = masterRateCard()
 
 const route = useRoute()
 const router = useRouter()

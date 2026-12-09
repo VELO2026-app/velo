@@ -769,13 +769,13 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     mockRoleLevels()
   })
 
-  it('is not on the card in a normal build', async () => {
+  it('is on the card of a verified master in a normal build, real data, no demo mark', async () => {
     serve(master({ master_status: 'verified' }))
     await mount()
-    await vi.dynamicImportSettled()
 
-    expect(rateCard()).toBeNull()
-    expect(pricesApi.getMasterRate).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(editor()).toBeTruthy())
+    expect(rateCard()?.textContent).not.toContain('Демо-данные')
+    expect(pricesApi.getMasterRate).toHaveBeenCalledWith('m1')
   })
 
   it('is on the card of a verified master in a demo build, marked as demo data', async () => {

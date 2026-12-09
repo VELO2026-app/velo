@@ -1349,7 +1349,7 @@
           "amount": "Amount",
           "by": "Changed by",
           "history": "History of changes",
-          "badAmount": "An amount above zero, two decimals at most",
+          "badAmount": "An amount of zero or more, two decimals at most",
           "unchanged": "This value is already set",
           "tooLarge": "No more than {amount}",
           "noDate": "Choose a date",
@@ -1360,7 +1360,7 @@
         "private": {
           "title": "Private consultation",
           "amount": "Consultation price",
-          "note": "For consultations only. For other formats the master sets the price."
+          "note": "The price of a private client's consultation and of one beyond a company's limit. For other formats the master sets the price. Revenue is counted from real payments, not from this price."
         },
         "companies": {
           "title": "Company prices",
@@ -1377,21 +1377,8 @@
           "default": "Default rate",
           "own": "A master's own rate is set on their card.",
           "now": "Now: {list}.",
+          "without": "With no rate (neither their own nor the default): {n}.",
           "atRate": "{n} master at {rate} | {n} masters at {rate}"
-        },
-        "rule": {
-          "title": "Cancellations and no-shows",
-          "late_cancel_billable": "A late cancellation is billed",
-          "no_show_billable": "A no-show is billed",
-          "master_paid_late_cancel": "The master is paid for a late cancellation",
-          "master_paid_no_show": "The master is paid for a no-show",
-          "pending": "This rule is still being settled",
-          "threshold": "A cancellation is late within",
-          "hours": "h",
-          "save": "Save the rule",
-          "badThreshold": "A whole number of hours from 1 to {max}",
-          "saved": "The rule is saved",
-          "saveFailed": "Could not save the rule"
         },
         "periods": {
           "title": "Periods and currency",
@@ -1399,8 +1386,7 @@
           "month": "by calendar month",
           "invoices": "Company invoices",
           "halves": "1–15 and the 16th to the end of the month",
-          "currency": "Currency",
-          "commission": "Platform commission"
+          "currency": "Currency"
         },
         "master": {
           "title": "Master's rate",

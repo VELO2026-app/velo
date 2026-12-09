@@ -28,10 +28,12 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleFinanceView from '@/views/console/ConsoleFinanceView.vue'
 import { applyInstanceConfig } from '@/platform/instance'
 import * as adminApi from '@/api/admin'
+import * as pricesApi from '@/api/financePrices'
 import type { AdminWithdrawalResponse } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
+vi.mock('@/api/financePrices')
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
@@ -139,6 +141,16 @@ beforeEach(() => {
   vi.mocked(adminApi.getAdminPromos)
     .mockReset()
     .mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 })
+  vi.mocked(pricesApi.getFinancePrices)
+    .mockReset()
+    .mockResolvedValue({
+      currency: 'uah',
+      b2c_consultation: { currency: 'uah', current: null, history: [] },
+      default_master_rate: { currency: 'uah', current: null, history: [] },
+      rate_distribution: [],
+      masters_without_rate: 0,
+      companies: [],
+    })
   toastError.mockReset()
 })
 
@@ -154,16 +166,26 @@ afterEach(() => {
 
 describe('ConsoleFinanceView', () => {
   describe('the reports', () => {
-    it.each(['report', 'invoices', 'accruals', 'prices'])(
+    it.each(['report', 'invoices', 'accruals'])(
       'do not exist in a normal build, whatever the URL asks (%s)',
       async (asked) => {
         await mount(`/admin/finance?tab=${asked}`)
 
-        expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды'])
+        expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды', 'Цены и ставки'])
         expect(panel()).toBe('withdrawals')
         expect(demoBadge()).toBeNull()
       },
     )
+
+    it('the prices exist in a normal build, on real data: no demo mark', async () => {
+      await mount('/admin/finance?tab=prices')
+      await vi.dynamicImportSettled()
+      await flush()
+
+      expect(panel()).toBe('prices')
+      expect(demoBadge()).toBeNull()
+      expect(pricesApi.getFinancePrices).toHaveBeenCalledTimes(1)
+    })
 
     it('opens first in a demo build, marked as demo data; the mark goes with it', async () => {
       vi.stubGlobal('__FINANCE_DEMO__', true)
@@ -247,7 +269,7 @@ describe('ConsoleFinanceView', () => {
     it('has the payout tab, with the count awaiting a verdict, and the promo tab; the payouts open first', async () => {
       await mount()
 
-      expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды'])
+      expect(moduleTabs()).toEqual(['Выплаты · 3', 'Промокоды', 'Цены и ставки'])
       expect(panel()).toBe('withdrawals')
     })
 
@@ -255,7 +277,7 @@ describe('ConsoleFinanceView', () => {
       pending = []
       await mount()
 
-      expect(moduleTabs()).toEqual(['Выплаты', 'Промокоды'])
+      expect(moduleTabs()).toEqual(['Выплаты', 'Промокоды', 'Цены и ставки'])
     })
 
     it('a failed counter leaves the tab without a number and says nothing: the list tells its own failures', async () => {
@@ -266,7 +288,7 @@ describe('ConsoleFinanceView', () => {
       )
       await mount()
 
-      expect(moduleTabs()).toEqual(['Выплаты', 'Промокоды'])
+      expect(moduleTabs()).toEqual(['Выплаты', 'Промокоды', 'Цены и ставки'])
       expect(panel()).toBe('withdrawals')
       expect(toastError).not.toHaveBeenCalled()
     })

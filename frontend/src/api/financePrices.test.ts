@@ -2,21 +2,27 @@
 // VELO Frontend -- the data layer of prices and companies (FE-356, FE-357)
 // =============================================================================
 //
-// A normal build has no source of prices or companies at all; only a demo
-// build answers, with invented ones. The demo stands in for the backend, so
-// what the screens rely on must hold in it: a new price keeps the values set
-// before it, a past day is taken unless it is settled, a change is seen by every
-// read, and the refusals a screen words are the ones it answers with. That the demo chunk is absent from a
-// built dist/ is the build matrix's check.
+// A normal build asks the API for prices and rates (BE-246): the table below
+// pins the request each function sends against the backend's router
+// (backend/app/modules/admin/finance/router.py), because the screens mock this
+// module whole and a wrong path or method would pass every screen test. A
+// normal build still has no source of companies; only a demo build answers
+// for them, and for prices too, with invented ones. The demo stands in for the
+// backend, so what the screens rely on must hold in it: a new price keeps the
+// values set before it, a past day is taken unless it is settled, a change is
+// seen by every read, the refusals a screen words are the ones it answers with,
+// and the price screen has the API's shape. That the demo chunk is absent from
+// a built dist/ is the build matrix's check.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiResponseError, api } from '@/api/client'
 import {
   getCompanyPrice,
   getFinancePrices,
   getMasterRate,
-  setBillableRule,
   setPrice,
+  type PriceTarget,
 } from '@/api/financePrices'
 import {
   addCompanyEmployee,
@@ -31,9 +37,16 @@ import {
   type CompanyDraft,
 } from '@/api/adminCompanies'
 
+vi.mock('@/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/client')>()
+  return { ...actual, api: { get: vi.fn(), post: vi.fn() } }
+})
+
 const page = { limit: 50, offset: 0 }
 
 beforeEach(() => {
+  vi.mocked(api.get).mockReset()
+  vi.mocked(api.post).mockReset()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-20T12:00:00Z'))
 })
@@ -51,21 +64,71 @@ const draft = (name: string, curator: string): CompanyDraft => ({
   contract_date: null,
 })
 
-describe('prices and companies in a normal build', () => {
+describe('prices and rates in a normal build', () => {
+  const answer = { currency: 'uah', current: null, history: [] }
+  const change = { amount_cents: 2_400_00, effective_from: '2026-12-10' }
+
+  it('reads the price screen from the API and gives its answer as it is', async () => {
+    const screen = { currency: 'uah', masters_without_rate: 2 }
+    vi.mocked(api.get).mockResolvedValue(screen)
+
+    await expect(getFinancePrices()).resolves.toBe(screen)
+
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/api/v1/admin/finance/prices']])
+  })
+
+  it("reads one master's rate and one company's price by their ids", async () => {
+    vi.mocked(api.get).mockResolvedValue(answer)
+
+    await expect(getMasterRate('m1')).resolves.toBe(answer)
+    await expect(getCompanyPrice('c1')).resolves.toBe(answer)
+
+    expect(vi.mocked(api.get).mock.calls).toEqual([
+      ['/api/v1/admin/finance/masters/m1/rate'],
+      ['/api/v1/admin/finance/companies/c1/price'],
+    ])
+  })
+
+  it.each([
+    [{ kind: 'b2c_consultation' }, '/api/v1/admin/finance/prices/b2c-consultation'],
+    [{ kind: 'default_master_rate' }, '/api/v1/admin/finance/prices/default-master-rate'],
+    [{ kind: 'master', id: 'm1' }, '/api/v1/admin/finance/masters/m1/rate'],
+    [{ kind: 'company', id: 'c1' }, '/api/v1/admin/finance/companies/c1/price'],
+  ] as [PriceTarget, string][])(
+    'posts a change of %o to %s with the value and the day',
+    async (target, url) => {
+      vi.mocked(api.post).mockResolvedValue(answer)
+
+      await expect(setPrice(target, change)).resolves.toBe(answer)
+
+      expect(vi.mocked(api.post).mock.calls).toEqual([[url, change]])
+    },
+  )
+
+  it('does not let an id change the route it is put into', async () => {
+    vi.mocked(api.get).mockResolvedValue(answer)
+
+    await expect(getMasterRate('a/b')).rejects.toThrow('unsafe path segment')
+    await expect(setPrice({ kind: 'company', id: '..' }, change)).rejects.toThrow(
+      'unsafe path segment',
+    )
+    expect(api.get).not.toHaveBeenCalled()
+    expect(api.post).not.toHaveBeenCalled()
+    await getCompanyPrice('a?b')
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/api/v1/admin/finance/companies/a%3Fb/price']])
+  })
+
+  it('lets a refusal of the API reach the screen unchanged', async () => {
+    const refusal = new ApiResponseError(409, 'closed', 'price_period_closed')
+    vi.mocked(api.post).mockRejectedValue(refusal)
+
+    await expect(setPrice({ kind: 'master', id: 'm1' }, change)).rejects.toBe(refusal)
+  })
+})
+
+describe('companies in a normal build', () => {
   it('have nothing to give and nothing to take', async () => {
-    const change = { amount_cents: 1, effective_from: '2026-12-01' }
     const calls = [
-      getFinancePrices(),
-      getMasterRate('m1'),
-      getCompanyPrice('c1'),
-      setPrice({ kind: 'b2c_consultation' }, change),
-      setBillableRule({
-        late_cancel_threshold_hours: 24,
-        late_cancel_billable: true,
-        no_show_billable: true,
-        master_paid_late_cancel: true,
-        master_paid_no_show: true,
-      }),
       getConsoleSchools(page),
       getConsoleSchool('c1'),
       createCompany(draft('x', 'p1')),
@@ -185,16 +248,18 @@ describe('the demo', () => {
     expect(listed?.current?.amount_cents).toBe(77_00)
   })
 
-  it('keeps the billing rule it was given', async () => {
-    const { rule } = await getFinancePrices()
+  it('answers the price screen in the shape of the API, with no billing rule', async () => {
+    const screen = await getFinancePrices()
 
-    await setBillableRule({ ...rule, late_cancel_threshold_hours: 6, no_show_billable: false })
-
-    expect((await getFinancePrices()).rule).toEqual({
-      ...rule,
-      late_cancel_threshold_hours: 6,
-      no_show_billable: false,
-    })
+    expect(Object.keys(screen).sort()).toEqual([
+      'b2c_consultation',
+      'companies',
+      'currency',
+      'default_master_rate',
+      'masters_without_rate',
+      'rate_distribution',
+    ])
+    expect(screen.masters_without_rate).toBeGreaterThan(0)
   })
 
   it('filters the table by type, state and search, and counts the tabs apart from them', async () => {

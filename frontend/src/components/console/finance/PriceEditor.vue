@@ -64,7 +64,8 @@ import { MAX_PRICE_CENTS, amountText, parseAmount } from '@/components/console/f
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { currencySign } from '@/utils/currency'
 import { ApiResponseError } from '@/api/client'
-import { setPrice, type PriceChange, type PriceTarget, type Priced } from '@/api/financePrices'
+import { setPrice, type PriceTarget } from '@/api/financePrices'
+import type { PriceChangeRequest, PricedResponse } from '@/api/types'
 import { ADMIN_INVALIDATES, useAdminMutation, writePrice } from '@/composables/queries/admin'
 import { invalidateKeys } from '@/composables/queries/invalidation'
 import { extractApiError } from '@/composables/useApiError'
@@ -73,7 +74,7 @@ import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
 const props = defineProps<{
   /** The value with its history. */
-  priced: Priced
+  priced: PricedResponse
   /** Which price or rate a save changes; the owner keys the editor by it. */
   target: PriceTarget
   /** Label of the amount field. */
@@ -97,7 +98,7 @@ const touched = ref(false)
 /** A date without a time reads the same in every zone when written in UTC. */
 const date = (day: string): string => formatDay(day, 'UTC')
 
-function takeServerValues(priced: Priced = props.priced): void {
+function takeServerValues(priced: PricedResponse = props.priced): void {
   const current = priced.current
   amount.value = current ? amountText(current.amount_cents) : ''
   from.value = todayIn(zone.value)
@@ -167,13 +168,14 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 
 const { mutateAsync, asyncStatus } = useAdminMutation(
   'setPrice',
-  ({ target, change }: { target: PriceTarget; change: PriceChange }) => setPrice(target, change),
+  ({ target, change }: { target: PriceTarget; change: PriceChangeRequest }) =>
+    setPrice(target, change),
   { write: (priced, { target }) => writePrice(queryCache, target, priced) },
 )
 const saving = computed(() => asyncStatus.value === 'loading')
 
 /** The change the form asks for, or null with the reason next to its field. */
-function change(): PriceChange | null {
+function change(): PriceChangeRequest | null {
   const cents = parseAmount(amount.value)
   // The history is the latest first, and `YYYY-MM-DD` strings order as the days do.
   const inForce = props.priced.history.find((p) => p.effective_from <= from.value)

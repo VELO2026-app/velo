@@ -16,13 +16,14 @@ export const MAX_PRICE_CENTS = 1_000_000_000
 
 /**
  * A typed amount in minor units: digits with at most two decimals after a dot
- * or a comma, more than zero. Anything else is null.
+ * or a comma, zero included (the API takes 0 as a value, a free session). Anything
+ * else is null.
  */
 export function parseAmount(text: string): number | null {
   const value = text.trim().replace(',', '.')
   if (!/^\d{1,9}(\.\d{1,2})?$/.test(value)) return null
   // The parser reads the digits as integers: no floating-point multiplication.
-  return amountStringToCents(value) || null
+  return amountStringToCents(value)
 }
 
 /** Minor units as the field writes them: "1600", "1600.50". */

@@ -1,12 +1,13 @@
 // =============================================================================
-// VELO Frontend -- PricesPanel, PriceEditor and BillableRuleCard tests (FE-356)
+// VELO Frontend -- PricesPanel and PriceEditor tests (FE-356)
 // =============================================================================
 //
 // What the price screen owns: it writes the data layer's values as they come
 // (in the data's currency), sends a new value with the day it starts on -- any
 // day, the server says which are closed --, refuses what is not a change before
-// asking, shows a saved value even when reading it back fails, keeps what was
-// typed over a background refetch, and saves the billing rule as one piece.
+// asking, shows a saved value even when reading it back fails, and keeps what
+// was typed over a background refetch. The billing rule and the platform's
+// share are not on this screen: the session's outcome and the shares own them.
 // The invented values of the demo are api/financePrices.test.ts. The seam
 // mocked is @/api/financePrices.
 // =============================================================================
@@ -21,7 +22,7 @@ import { coladaOptions } from '@/composables/queries/setup'
 import PricesPanel from '@/components/console/finance/PricesPanel.vue'
 import { ApiResponseError } from '@/api/client'
 import * as pricesApi from '@/api/financePrices'
-import type { FinancePrices, Priced } from '@/api/financePrices'
+import type { FinancePricesResponse, PricedResponse } from '@/api/types'
 import { applyInstanceConfig } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
@@ -34,7 +35,7 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
 }))
 
-function priced(cents: number, from = '2026-06-01'): Priced {
+function priced(cents: number, from = '2026-06-01'): PricedResponse {
   const current = {
     amount_cents: cents,
     effective_from: from,
@@ -56,9 +57,9 @@ function priced(cents: number, from = '2026-06-01'): Priced {
   }
 }
 
-let data: FinancePrices
+let data: FinancePricesResponse
 
-function fixture(): FinancePrices {
+function fixture(): FinancePricesResponse {
   return {
     currency: 'PLN',
     b2c_consultation: priced(2_400_00),
@@ -71,14 +72,7 @@ function fixture(): FinancePrices {
       { company_id: 'c1', company_name: 'Company one', current: priced(1_500_00).current },
       { company_id: 'c2', company_name: 'Company two', current: null },
     ],
-    rule: {
-      late_cancel_threshold_hours: 24,
-      late_cancel_billable: true,
-      no_show_billable: false,
-      master_paid_late_cancel: true,
-      master_paid_no_show: false,
-    },
-    platform_commission_pct: 12,
+    masters_without_rate: 4,
   }
 }
 
@@ -93,14 +87,15 @@ async function flush(): Promise<void> {
 
 let refetch: () => Promise<void>
 
-async function mount(): Promise<void> {
+/** `cards: false` -- a build without the company card (a normal build today). */
+async function mount({ cards = true }: { cards?: boolean } = {}): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/admin/finance', name: 'console-finance' },
       { path: '/admin/masters', name: 'console-masters' },
       { path: '/admin/schools', name: 'console-schools' },
-      { path: '/admin/schools/:id', name: 'console-schools-detail' },
+      ...(cards ? [{ path: '/admin/schools/:id', name: 'console-schools-detail' }] : []),
     ].map((route) => ({ ...route, component: { render: () => null } })),
   })
   await router.push('/admin/finance')
@@ -164,7 +159,6 @@ async function save(scope = 'prices-b2c'): Promise<void> {
 /** The reasons on screen: a closed row keeps its last text while it folds. */
 const errors = (scope: string) =>
   Array.from(card(scope).querySelectorAll('.v-field-error--open')).map((el) => text(el))
-const toggle = (key: string) => get<HTMLButtonElement>(`[data-testid="rule-${key}"]`)
 const sent = () => vi.mocked(pricesApi.setPrice).mock.calls
 
 beforeEach(() => {
@@ -180,12 +174,6 @@ beforeEach(() => {
   vi.mocked(pricesApi.setPrice)
     .mockReset()
     .mockImplementation(async (_target, change) => priced(change.amount_cents))
-  vi.mocked(pricesApi.setBillableRule)
-    .mockReset()
-    .mockImplementation(async (rule) => {
-      data.rule = { ...rule }
-      return { ...rule }
-    })
 })
 
 afterEach(() => {
@@ -221,7 +209,27 @@ describe('PricesPanel', () => {
       'Сейчас: 1 мастер по 1 200 zł, 5 мастеров по 900 zł.',
     )
     expect(text(card('prices-periods'))).toContain('PLN')
-    expect(text(card('prices-periods'))).toContain('12%')
+  })
+
+  it('has no billing rule and no commission: the session and the shares own them', async () => {
+    await mount()
+
+    expect(host?.querySelector('[data-testid="billable-rule"]')).toBeNull()
+    expect(text(host)).not.toContain('Комиссия')
+    expect(text(host)).not.toContain('Отмены и неявки')
+  })
+
+  it('counts the masters who have no rate at all, own or default', async () => {
+    await mount()
+
+    expect(text(card('prices-rates'))).toContain('Без ставки (ни личной, ни по умолчанию): 4.')
+
+    app?.unmount()
+    host?.remove()
+    data.masters_without_rate = 0
+    await mount()
+
+    expect(text(card('prices-rates'))).not.toContain('Без ставки')
   })
 
   it('names the currency as a code is written, not as the instance stores it', async () => {
@@ -253,6 +261,13 @@ describe('PricesPanel', () => {
     await mount()
 
     expect(card('prices-companies').querySelectorAll('a')).toHaveLength(0)
+  })
+
+  it('has no pen and no link where the build has no company card', async () => {
+    await mount({ cards: false })
+
+    expect(card('prices-companies').querySelectorAll('a')).toHaveLength(0)
+    expect(text(card('prices-companies'))).toContain('Company one')
   })
 
   it('a failed load offers a retry', async () => {
@@ -289,7 +304,7 @@ describe('PriceEditor', () => {
 
   it('drops the reason of a field as soon as the field is typed in', async () => {
     await mount()
-    await type(field('prices-b2c', 'Цена консультации'), '0')
+    await type(field('prices-b2c', 'Цена консультации'), 'abc')
     await type(field('prices-b2c', 'Действует с'), '2026-06-01')
     await save()
     expect(errors('prices-b2c')).toHaveLength(1)
@@ -311,15 +326,17 @@ describe('PriceEditor', () => {
     await type(field('prices-b2c', 'Действует с'), '2026-05-01')
     expect(errors('prices-b2c')).toEqual([])
 
-    await type(field('prices-b2c', 'Цена консультации'), '0')
+    await type(field('prices-b2c', 'Цена консультации'), '-5')
     await save()
     await type(field('prices-b2c', 'Действует с'), '2026-05-02')
-    expect(errors('prices-b2c')).toEqual(['Сумма больше нуля, не более двух знаков после запятой'])
+    expect(errors('prices-b2c')).toEqual([
+      'Сумма не меньше нуля, не более двух знаков после запятой',
+    ])
   })
 
   it.each([
-    ['', '2026-11-20', 'Сумма больше нуля, не более двух знаков после запятой'],
-    ['0', '2026-11-20', 'Сумма больше нуля, не более двух знаков после запятой'],
+    ['', '2026-11-20', 'Сумма не меньше нуля, не более двух знаков после запятой'],
+    ['-5', '2026-11-20', 'Сумма не меньше нуля, не более двух знаков после запятой'],
     ['2400', '2026-11-20', 'Это значение уже задано'],
     // The value in force on that day, not the latest one.
     ['2300', '2025-07-01', 'Это значение уже задано'],
@@ -341,6 +358,8 @@ describe('PriceEditor', () => {
     ['2400', '2026-05-01'],
     ['2500', '2024-01-01'],
     ['10000000', '2026-11-20'],
+    // The API takes 0 as a value: a free consultation, not "not set".
+    ['0', '2026-11-20'],
   ])('leaves amount "%s" from "%s" to the server', async (amount, from) => {
     await mount()
 
@@ -439,90 +458,15 @@ describe('PriceEditor', () => {
   })
 })
 
-describe('BillableRuleCard', () => {
-  const saveRule = () => button('billable-rule', 'Сохранить правило')
-
-  it('saves the whole rule, and only once something changed', async () => {
-    await mount()
-    expect(saveRule().disabled).toBe(true)
-
-    toggle('no_show_billable').click()
-    await type(field('billable-rule', 'Отмена поздняя'), '12')
-    expect(saveRule().disabled).toBe(false)
-    saveRule().click()
-    await flush()
-
-    expect(vi.mocked(pricesApi.setBillableRule).mock.calls).toEqual([
-      [{ ...fixture().rule, no_show_billable: true, late_cancel_threshold_hours: 12 }],
-    ])
-    expect(toastSuccess).toHaveBeenCalledWith('Правило сохранено')
-    expect(saveRule().disabled).toBe(true)
-  })
-
-  it.each(['0', '721', '1,5', ''])('refuses a threshold of "%s" hours', async (hours) => {
-    await mount()
-
-    await type(field('billable-rule', 'Отмена поздняя'), hours)
-    saveRule().click()
-    await flush()
-
-    expect(errors('billable-rule')).toEqual(['Целое число часов от 1 до 720'])
-    expect(pricesApi.setBillableRule).not.toHaveBeenCalled()
-    await type(field('billable-rule', 'Отмена поздняя'), '48')
-    expect(errors('billable-rule')).toEqual([])
-  })
-
-  it('sends one rule for two presses', async () => {
-    await mount()
-    toggle('no_show_billable').click()
-    await flush()
-
-    saveRule().click()
-    saveRule().click()
-    await flush()
-
-    expect(pricesApi.setBillableRule).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps the edits over a background refetch, and follows it when untouched', async () => {
-    await mount()
-
-    data.rule = { ...data.rule, late_cancel_billable: false }
-    await refetch()
-    expect(toggle('late_cancel_billable').getAttribute('aria-checked')).toBe('false')
-
-    toggle('master_paid_no_show').click()
-    data.rule = { ...data.rule, late_cancel_billable: true }
-    await refetch()
-
-    expect(toggle('master_paid_no_show').getAttribute('aria-checked')).toBe('true')
-    expect(toggle('late_cancel_billable').getAttribute('aria-checked')).toBe('false')
-  })
-
-  it('a refusal leaves the edits in place', async () => {
-    vi.mocked(pricesApi.setBillableRule).mockRejectedValue(new Error('down'))
-    await mount()
-
-    toggle('no_show_billable').click()
-    await flush()
-    saveRule().click()
-    await flush()
-
-    expect(toastError).toHaveBeenCalledWith('Не удалось сохранить правило')
-    expect(toggle('no_show_billable').getAttribute('aria-checked')).toBe('true')
-    expect(saveRule().disabled).toBe(false)
-  })
-})
-
-// FE-371: the prices and the rule are changed by a role that manages Finance;
+// FE-371: the prices are changed by a role that manages Finance;
 // a company's price is changed on its card, which takes managing the schools too.
 describe.each([
-  { finance: 'manage', schools: 'manage', forms: 2, save: true, pens: 2 },
-  { finance: 'manage', schools: 'view', forms: 2, save: true, pens: 0 },
-  { finance: 'view', schools: 'manage', forms: 0, save: false, pens: 0 },
+  { finance: 'manage', schools: 'manage', forms: 2, pens: 2 },
+  { finance: 'manage', schools: 'view', forms: 2, pens: 0 },
+  { finance: 'view', schools: 'manage', forms: 0, pens: 0 },
 ] as const)(
   'PricesPanel at Finance "$finance", schools "$schools"',
-  ({ finance, schools, forms, save, pens }) => {
+  ({ finance, schools, forms, pens }) => {
     it('offers the changes the role may make', async () => {
       vi.stubGlobal('__FINANCE_DEMO__', true)
       mockRoleLevels({ finance, schools })
@@ -531,8 +475,6 @@ describe.each([
       await flush()
 
       expect(host?.querySelectorAll('form')).toHaveLength(forms)
-      expect(host?.querySelector('.billable-rule__save') !== null).toBe(save)
-      expect(toggle('no_show_billable').disabled).toBe(!save)
       expect(host?.querySelectorAll('.finance-prices__pen')).toHaveLength(pens)
     })
   },
