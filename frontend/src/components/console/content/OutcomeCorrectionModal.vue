@@ -2,14 +2,16 @@
   VELO Frontend -- OutcomeCorrectionModal (FE-358)
 
   An administrator's correction of one booking's outcome: the new outcome and
-  the reason for it, both required. Owns its fields; the panel owns the request
-  and the pending state.
+  the reason for it, both required. Owns its fields; the roster card owns the
+  request and the pending state. While the request runs the window stays open
+  and cannot be left: it closes on the answer (the card), or stays with the
+  fields as typed when the request failed.
 -->
 
 <template>
   <VModal
     :open="entry !== null"
-    :dismissible="guard.dismissible.value"
+    :dismissible="guard.dismissible.value && !loading"
     @dismiss-attempt="guard.ask"
     @close="emit('close')"
   >
@@ -35,7 +37,9 @@
         @update:model-value="type"
       />
       <div class="correction__actions">
-        <VButton variant="ghost" @click="guard.leave">{{ t('ui.cancel') }}</VButton>
+        <VButton variant="ghost" :disabled="loading" @click="guard.leave">{{
+          t('ui.cancel')
+        }}</VButton>
         <VButton :loading="loading" data-testid="outcome-save" @click="submit">{{
           t('ui.save')
         }}</VButton>
@@ -56,29 +60,29 @@ import { computed, ref, watch } from 'vue'
 import { VButton, VModal, VSelect, VTextarea } from '@/components/ui'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
+import type { AdminRosterEntry, CorrectOutcomeRequest } from '@/api/types'
 import {
-  BOOKING_OUTCOMES,
-  type BookingOutcome,
-  type OutcomeCorrection,
-  type PracticeOutcomeEntry,
-} from '@/api/practiceOutcomes'
+  SESSION_OUTCOMES,
+  isSessionOutcome,
+  type SessionOutcome,
+} from '@/utils/console/sessionOutcome'
 
 /** The server's limit of an admin note (`admin_action_note_max_length`), taken for the reason. */
 const REASON_MAX_LENGTH = 1000
 
 const props = defineProps<{
-  /** The booking being corrected; null -- the dialog is closed. */
-  entry: PracticeOutcomeEntry | null
+  /** The booking being corrected (one with an outcome); null -- the dialog is closed. */
+  entry: AdminRosterEntry | null
   /** The correction is being sent. */
   loading: boolean
 }>()
 
 const emit = defineEmits<{
-  submit: [correction: OutcomeCorrection]
+  submit: [correction: CorrectOutcomeRequest]
   close: []
 }>()
 
-const outcome = ref<BookingOutcome>('attended')
+const outcome = ref<SessionOutcome>('attended')
 const reason = ref('')
 const outcomeError = ref('')
 const reasonError = ref('')
@@ -88,7 +92,10 @@ watch(
   () => props.entry,
   (entry) => {
     if (!entry) return
-    outcome.value = entry.outcome
+    // An outcome this screen has no word for starts from the first one offered
+    // (attended): the select shows it, and the reason is still required.
+    outcome.value =
+      entry.outcome != null && isSessionOutcome(entry.outcome) ? entry.outcome : 'attended'
     reason.value = ''
     outcomeError.value = ''
     reasonError.value = ''
@@ -97,14 +104,14 @@ watch(
 )
 
 const options = computed(() =>
-  BOOKING_OUTCOMES.map((value) => ({
+  SESSION_OUTCOMES.map((value) => ({
     value,
     label: t(`console.practices.detail.outcomes.value.${value}`),
   })),
 )
 
 function pick(value: string): void {
-  outcome.value = value as BookingOutcome
+  if (isSessionOutcome(value)) outcome.value = value
   outcomeError.value = ''
 }
 
@@ -126,7 +133,8 @@ function submit(): void {
 }
 
 // A changed field is unsaved work: leaving asks first. While the correction is
-// being sent the dialog closes without asking.
+// being sent the dialog cannot be left at all (see `dismissible` and the cancel
+// button), so it asks nothing then.
 const guard = useDiscardGuard({
   dirty: () =>
     props.entry !== null &&
