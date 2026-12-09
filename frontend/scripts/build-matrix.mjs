@@ -133,6 +133,10 @@ export const ADMIN_DEMO_MARKER = 'demo-admin-'
  *  PracticeB2bMark.vue; FE-370). */
 export const PRACTICE_DEMO_MARKER = 'demo-practice:'
 
+/** The same probe for the invented held payment facts of the finance demo
+ *  (src/components/console/finance/financeHeldDemo.ts, FE-392). */
+export const HELD_DEMO_MARKER = 'demo-velpay:'
+
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
  *  (BE-182 left `ai`) -- a skin repaints the whole product, whatever the
@@ -636,6 +640,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
       ADMIN_DEMO_MARKER,
       EXTRAS_DEMO_MARKER,
       PRACTICE_DEMO_MARKER,
+      HELD_DEMO_MARKER,
     ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [

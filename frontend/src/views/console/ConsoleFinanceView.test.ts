@@ -118,7 +118,15 @@ function moduleTab(label: string): HTMLButtonElement {
 function demoBadge(): string | null {
   return host?.querySelector('[data-testid="finance-demo-badge"]')?.textContent?.trim() ?? null
 }
-const PANELS = ['report', 'invoices', 'accruals', 'withdrawals', 'promos', 'prices'] as const
+const PANELS = [
+  'report',
+  'invoices',
+  'accruals',
+  'withdrawals',
+  'promos',
+  'held',
+  'prices',
+] as const
 function panel(): (typeof PANELS)[number] | null {
   return PANELS.find((name) => host?.querySelector(`[data-testid="finance-${name}"]`)) ?? null
 }
@@ -154,7 +162,7 @@ afterEach(() => {
 
 describe('ConsoleFinanceView', () => {
   describe('the reports', () => {
-    it.each(['report', 'invoices', 'accruals', 'prices'])(
+    it.each(['report', 'invoices', 'accruals', 'held', 'prices'])(
       'do not exist in a normal build, whatever the URL asks (%s)',
       async (asked) => {
         await mount(`/admin/finance?tab=${asked}`)
@@ -169,7 +177,13 @@ describe('ConsoleFinanceView', () => {
       vi.stubGlobal('__FINANCE_DEMO__', true)
       await mount()
 
-      expect(moduleTabs()).toEqual([...REPORT_TABS, 'Выплаты · 3', 'Промокоды', 'Цены и ставки'])
+      expect(moduleTabs()).toEqual([
+        ...REPORT_TABS,
+        'Выплаты · 3',
+        'Промокоды',
+        'Отложенные платежи',
+        'Цены и ставки',
+      ])
       expect(panel()).toBe('report')
       expect(demoBadge()).toBe('Демо-данные')
 
@@ -188,7 +202,14 @@ describe('ConsoleFinanceView', () => {
       expect(panel()).toBe('withdrawals')
       expect(demoBadge()).toBeNull()
 
-      // The price screen comes as a chunk of its own.
+      // The held payments and the prices come as chunks of their own (FE-392).
+      moduleTab('Отложенные платежи').click()
+      await flush()
+      await vi.dynamicImportSettled()
+      await flush()
+      expect(panel()).toBe('held')
+      expect(demoBadge()).toBe('Демо-данные')
+
       moduleTab('Цены и ставки').click()
       await flush()
       await vi.dynamicImportSettled()
@@ -292,6 +313,16 @@ describe('ConsoleFinanceView', () => {
 
     it('a new tab drops the status, the filter and the page of the old one', async () => {
       await mount('/admin/finance?tab=withdrawals&status=approved&page=2')
+
+      moduleTab('Промокоды').click()
+      await flush()
+
+      expect(router.currentRoute.value.query).toEqual({ tab: 'promos' })
+    })
+
+    it('a new tab drops the reason and the open fact of the held payments', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      await mount('/admin/finance?tab=held&reason=overpaid&fact=demo-velpay:held-1&page=2')
 
       moduleTab('Промокоды').click()
       await flush()
