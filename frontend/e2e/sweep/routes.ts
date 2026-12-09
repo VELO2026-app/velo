@@ -204,7 +204,20 @@ export const SWEEP: Record<string, SweepRow> = {
   },
   'user-ai-connections': { path: '/user/profile/ai-connections', roles: S },
   'user-ai-summary': { path: '/user/ai-summary', roles: S },
-  'user-topup': { path: '/user/topup', roles: S },
+  'user-topup': {
+    path: '/user/topup',
+    roles: S,
+    allow: () => [
+      {
+        reason:
+          'FE-379: the top-up form reads its limits from GET /payments/topup/options, which is ' +
+          'BE-312 and is not on this stack yet: the backend answers 404 and the screen shows its ' +
+          'load-failure state. Remove this allowance with the merge of BE-312.',
+        api: [{ method: 'GET', path: /^\/api\/v1\/payments\/topup\/options$/, status: 404 }],
+        screen: ['screen-error'],
+      },
+    ],
+  },
 
   // --- master zone (mira) --------------------------------------------------------
   'master-dashboard': { path: '/master/dashboard', roles: M },

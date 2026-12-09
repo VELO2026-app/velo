@@ -135,6 +135,11 @@ COPY frontend/nginx/config.json.template /etc/nginx/templates/config.json.templa
 # FE-155: instance part of the manifest (lang, description) at start.
 COPY --chmod=755 frontend/nginx/40-manifest-locale.sh /docker-entrypoint.d/40-manifest-locale.sh
 
+# FE-379: the payment page's frame-src source of the CSP. The map ships empty
+# and the entrypoint script writes the instance's `pay` origin into it.
+COPY frontend/nginx/00-pay-frame.conf /etc/nginx/conf.d/00-velo-pay-frame.conf
+COPY --chmod=755 frontend/nginx/45-pay-frame.sh /docker-entrypoint.d/45-pay-frame.sh
+
 # Copy our nginx config.
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 
