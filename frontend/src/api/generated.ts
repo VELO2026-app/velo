@@ -55,6 +55,37 @@ export interface AISummaryResponse {
   generated_at: string
 }
 
+export interface AccrualRow {
+  master_id: string
+  name: string
+  methods: string[]
+  attended: number
+  late_cancel_and_no_show: number
+  payable_sessions: number
+  events: number
+  rate_state: string
+  rate_cents: number | null
+  accrued_cents: number | null
+}
+
+export interface AccrualTotals {
+  masters: number
+  attended: number
+  late_cancel_and_no_show: number
+  payable_sessions: number
+  events: number
+  accrued_cents: number
+  masters_without_rate: number
+  average_rate_cents: number | null
+}
+
+export interface Accruals {
+  month: string
+  currency: string
+  items: AccrualRow[]
+  totals: AccrualTotals
+}
+
 /** POST /masters/me/groups/{id}/members. */
 export interface AddGroupMemberRequest {
   student_user_id: string
@@ -1087,6 +1118,19 @@ export interface MasterApplyResponse {
 /** PATCH /api/v1/masters/me/languages -- freely-editable language set (E16). Q2=A: no moderation (unlike methods). Replaces data.profile.languages wholesale with the sent flat list. Empty list clears it. */
 export interface MasterLanguagesUpdate {
   languages?: string[]
+}
+
+/** The tiles of a master's card for a month. */
+export interface MasterMonthAccrual {
+  master_id: string
+  month: string
+  currency: string
+  sessions: number
+  sessions_change: number
+  events: number
+  rate_state: string
+  rate_cents: number | null
+  accrued_cents: number | null
 }
 
 /** Self-only master profile representation (GET/PATCH /masters/me/*). NOT public -- carries financial fields (frozen_cents, available_cents, payout) and is only ever returned from get_current_master-gated endpoints. MasterPublicResponse below is the actual public schema and MUST stay financial-field-free (see its own docstring). F7: payout field added -- extracted from data.get("payout"). None when master has not configured payout details yet. CR-01: min_withdrawal_cents and withdrawal_fee_cents added from settings so frontend does not hardcode financial constants. */
