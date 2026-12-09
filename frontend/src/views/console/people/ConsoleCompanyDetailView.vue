@@ -1,16 +1,20 @@
 <!--
   VELO Frontend -- ConsoleCompanyDetailView (FE-357)
 
-  The card of a school or company in a demo build (console-schools-detail,
-  /admin/schools/:id; Figma "People / company card / 1440"):
+  The card of a school or company (console-schools-detail, /admin/schools/:id;
+  Figma "People / company card / 1440"):
 
-    overview  -- the requisites, with the change of type; for a company, and
-                 only for an admin who may see money (a role that has Finance),
-                 the session price and the invoices next to them (CompanyMoney);
-    employees -- a company only (CompanyEmployees).
+    overview  -- the facts, with the change of type; for a company, and only
+                 for an admin who may see money (a role that has Finance), the
+                 session price and, where the build has them, the invoices next
+                 to them (CompanyMoney);
+    employees -- a company only, where the build has them (CompanyEmployees).
 
-  DATA IS INVENTED until the API exists (api/adminCompanies.ts), and the page
-  says so. A normal build has no such screen.
+  In a normal build the type (a company is a closed school), its change and the
+  price are real. The requisites, the employees and the invoices have no
+  endpoint yet: a demo build shows them, and the rest of the card, on invented
+  data and the page says so (utils/console/companyCapabilities.ts); a normal
+  build leaves them out.
 
   A role that only views the schools (FE-371) reads the card: no editing, no
   change of type, no adding or removing of employees.
@@ -26,7 +30,9 @@
     testid="console-company-detail"
   >
     <template #title-extra>
-      <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
+      <ConsoleBadge v-if="caps.demo" tone="warning">{{
+        t('console.finance.demo.badge')
+      }}</ConsoleBadge>
       <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
         t('console.viewOnly')
       }}</ConsoleBadge>
@@ -46,7 +52,7 @@
     <template #actions>
       <VButton variant="ghost" @click="back">{{ t('console.companies.card.back') }}</VButton>
     </template>
-    <template v-if="school && isCompany" #tabs>
+    <template v-if="school && isCompany && caps.employees" #tabs>
       <VSegment v-model="tabModel" :options="tabOptions" compact />
     </template>
 
@@ -71,15 +77,27 @@
     </VEmptyState>
 
     <CompanyEmployees
-      v-else-if="school && isCompany && tab === 'employees'"
+      v-else-if="school && isCompany && caps.employees && tab === 'employees'"
       :company-id="school.id"
       :readonly="!canManage"
     />
 
     <div v-else-if="school" class="company-card" :class="{ 'company-card--money': showMoney }">
       <ConsoleCard :title="t('console.companies.card.requisites')" data-testid="company-requisites">
-        <template v-if="isCompany && canManage" #header-right>
-          <VButton variant="ghost" size="sm" @click="editing = true">
+        <template v-if="!caps.demo || (isCompany && canManage && caps.requisites)" #header-right>
+          <!-- The curator's card holds the one lever on a school: the verification. -->
+          <ConsoleCardLink
+            v-if="!caps.demo"
+            :to="{ name: 'console-masters-detail', params: { id: school.curator.user_id } }"
+          >
+            {{ t('console.companies.card.curatorCard') }}
+          </ConsoleCardLink>
+          <VButton
+            v-if="isCompany && canManage && caps.requisites"
+            variant="ghost"
+            size="sm"
+            @click="editing = true"
+          >
             {{ t('console.companies.card.edit') }}
           </VButton>
         </template>
@@ -100,11 +118,16 @@
           {{ t(`console.companies.card.to.${nextKind}`) }}
         </VButton>
       </ConsoleCard>
-      <CompanyMoney v-if="showMoney" :key="school.id" :company-id="school.id" />
+      <CompanyMoney
+        v-if="showMoney"
+        :key="school.id"
+        :company-id="school.id"
+        :invoices="caps.invoices"
+      />
     </div>
 
     <CompanyModal
-      v-if="school"
+      v-if="school && caps.requisites"
       :open="editing"
       :company="school"
       @close="editing = false"
@@ -125,20 +148,26 @@
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@pinia/colada'
+import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VConfirmDialog, VEmptyState, VSegment } from '@/components/ui'
 import CompanyEmployees from '@/components/console/companies/CompanyEmployees.vue'
 import CompanyModal from '@/components/console/companies/CompanyModal.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import ConsoleCardLink from '@/components/console/ConsoleCardLink.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import CompanyMoney from '@/components/console/finance/CompanyMoney.vue'
 import { countedLabel, formatDay } from '@/components/console/finance/financeFormat'
 import { DASH } from '@/components/console/people/peopleTable'
-import { updateConsoleSchool, type SchoolKind } from '@/api/adminCompanies'
+import {
+  updateConsoleSchool,
+  type ConsoleSchoolDetail,
+  type SchoolKind,
+} from '@/api/adminCompanies'
 import { ApiResponseError } from '@/api/client'
 import { consoleSchoolQuery, onFailedRequest, useAdminMutation } from '@/composables/queries/admin'
+import { adminKeys } from '@/composables/queries/adminKeys'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlTab } from '@/composables/console/useUrlTab'
@@ -146,12 +175,14 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { host } from '@/platform/host'
 import { routeParam } from '@/router/routeParam'
+import { companyCapabilities } from '@/utils/console/companyCapabilities'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
+const caps = companyCapabilities()
 const schoolId = routeParam(route, 'id')
 const query = useQuery(() => consoleSchoolQuery(schoolId))
 const { loading, failed } = screenQueryState(query)
@@ -210,16 +241,23 @@ const facts = computed(() => {
     .join(' · ')
   return [
     ...common,
-    fact('contact', s.contact_email || DASH),
-    fact('contract', contract || DASH),
-    fact(
-      'employees',
-      t('console.companies.card.employeesValue', {
-        total: s.employees_count,
-        active: s.active_employees_count,
-      }),
-    ),
+    ...(caps.requisites
+      ? [fact('contact', s.contact_email || DASH), fact('contract', contract || DASH)]
+      : []),
+    ...(caps.employees
+      ? [
+          fact(
+            'employees',
+            t('console.companies.card.employeesValue', {
+              total: s.employees_count ?? 0,
+              active: s.active_employees_count ?? 0,
+            }),
+          ),
+        ]
+      : []),
     fact('masters', String(s.masters_count)),
+    // Without the list of employees, the members of a closed school are the people.
+    ...(caps.employees ? [] : [fact('students', String(s.students_count))]),
   ]
 })
 
@@ -229,17 +267,27 @@ const editing = ref(false)
 // -- The change of type --
 const retyping = ref(false)
 const nextKind = computed<SchoolKind>(() => (isCompany.value ? 'school' : 'company'))
-const mutation = useAdminMutation('changeCompany', (kind: SchoolKind) =>
-  updateConsoleSchool(schoolId, { kind }),
+const queryCache = useQueryCache()
+// The answer is written at once: the badge flips even when the re-read fails.
+const mutation = useAdminMutation(
+  'changeCompany',
+  (kind: SchoolKind) => updateConsoleSchool(schoolId, { kind }),
+  { write: (saved) => queryCache.setQueryData(adminKeys.consoleSchool(schoolId), saved) },
 )
 const saving = computed(() => mutation.asyncStatus.value === 'loading')
 
 async function retype(): Promise<void> {
   if (saving.value) return
   try {
-    await mutation.mutateAsync(nextKind.value)
+    const saved: ConsoleSchoolDetail = await mutation.mutateAsync(nextKind.value)
     retyping.value = false
-    toast.success(t('console.companies.card.retyped'))
+    // The students keep the bookings they hold outside a school made a company.
+    const outside = saved.bookings_outside ?? 0
+    toast.success(
+      outside > 0
+        ? t('console.companies.card.retypedOutside', { count: outside })
+        : t('console.companies.card.retyped'),
+    )
   } catch (e) {
     toast.error(extractApiError(e, t('console.companies.card.retypeFailed')))
   }

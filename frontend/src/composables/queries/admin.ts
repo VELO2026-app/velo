@@ -96,7 +96,6 @@ import {
   type AdminPromoTypeFilter,
   type UserResponse,
 } from '@/api/admin'
-import { getAdminSchools } from '@/api/schools'
 import {
   getFinanceAccruals,
   getFinanceInvoice,
@@ -1444,13 +1443,6 @@ export const consoleUsersCountQuery = defineQueryOptions(
     staleTime: 0,
   }),
 )
-
-/** Query options for one page of the console schools table (`GET /admin/schools`). */
-export const consoleSchoolsPageQuery = defineQueryOptions((page: number) => ({
-  key: adminKeys.schoolsPage(page),
-  query: () => getAdminSchools(CONSOLE_PAGE_SIZE, pageOffset(page)),
-  staleTime: 0,
-}))
 
 /** A tab of the console's schools and companies table. */
 export type ConsoleSchoolsTab = 'all' | SchoolKind | 'frozen'
