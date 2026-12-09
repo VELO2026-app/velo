@@ -5,9 +5,9 @@
   Figma "People / company card / 1440"):
 
     overview  -- the facts, with the change of type; for a company, and only
-                 for an admin who may see money (`finance_visible` and a role
-                 that has Finance), the session price and, where the build has
-                 them, the invoices next to them (CompanyMoney);
+                 for an admin who may see money (a role that has Finance), the
+                 session price and, where the build has them, the invoices next
+                 to them (CompanyMoney);
     employees -- a company only, where the build has them (CompanyEmployees).
 
   In a normal build the type (a company is a closed school), its change and the
@@ -204,7 +204,7 @@ const isCompany = computed(() => school.value?.kind === 'company')
 const { maySeeMoney, manages } = useConsoleAccess()
 // A role that only views the schools reads the card and changes nothing.
 const canManage = computed(() => manages('schools'))
-const showMoney = computed(() => isCompany.value && maySeeMoney(school.value?.finance_visible))
+const showMoney = computed(() => isCompany.value && maySeeMoney())
 const crumbs = computed(() => `${t('console.groups.people')} · ${t('console.modules.schools')}`)
 
 const { tab, tabModel } = useUrlTab(['overview', 'employees'])

@@ -443,6 +443,10 @@
           "email_open": {
             "title": "\"Open\" link in letters",
             "hint": "From a letter into the app"
+          },
+          "login": {
+            "title": "Browser sign-in",
+            "hint": "Telegram sign-in and linking, always on"
           }
         }
       },

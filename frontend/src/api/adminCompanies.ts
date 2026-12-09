@@ -72,15 +72,12 @@ export interface ConsoleSchoolsList {
   total: number
   /** ISO 4217 code of the prices. */
   currency: string
-  /** Whether this admin may see money: without it no price is shown. */
-  finance_visible: boolean
   /** Rows behind each tab, whatever is searched for. */
   counts: { all: number; school: number; company: number; frozen: number }
 }
 
 /** What the card of one school or company shows. */
 export interface ConsoleSchoolDetail extends ConsoleSchoolRow {
-  finance_visible: boolean
   contact_email: string | null
   contract_number: string | null
   /** `YYYY-MM-DD`. */
@@ -208,8 +205,6 @@ function rowOf(school: AdminSchoolListItem, prices: Map<string, number | null>):
 function detailOf(row: ConsoleSchoolRow): ConsoleSchoolDetail {
   return {
     ...row,
-    // Every admin sees the finance (owner, 09.12): nothing to withhold.
-    finance_visible: true,
     contact_email: null,
     contract_number: null,
     contract_date: null,
@@ -238,7 +233,6 @@ export async function getConsoleSchools(query: ConsoleSchoolsQuery): Promise<Con
     items: found.slice(query.offset, query.offset + query.limit),
     total: found.length,
     currency: prices.currency,
-    finance_visible: true,
     counts: {
       all: rows.length,
       school: rows.filter((row) => row.kind === 'school').length,

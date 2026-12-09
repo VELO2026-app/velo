@@ -77,7 +77,10 @@ logger = structlog.get_logger()
 # lock's (users/service.py ADMIN_ROSTER_LOCK_KEY 4_701_202_000_202), which
 # name this one back: any other lock on this number would keep the reader
 # idle while held. Four advisory locks exist in this database; a new one
-# picks another number and says so in all four places.
+# picks another number and says so in all four places. Beside them, in the
+# two-int4 key space Postgres keeps apart from this one, the finance lock
+# of a company (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248,
+# BE-248).
 _READER_ADVISORY_LOCK_KEY = 4_701_311_000_311
 
 _LOCK_RETRY_SECONDS = 15.0

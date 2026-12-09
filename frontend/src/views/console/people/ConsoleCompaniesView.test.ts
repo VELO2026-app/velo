@@ -54,7 +54,6 @@ function row(id: string, over: Partial<ConsoleSchoolRow> = {}): ConsoleSchoolRow
 
 let rows: ConsoleSchoolRow[]
 let total: number
-let financeVisible: boolean
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -180,7 +179,6 @@ beforeEach(() => {
     row('2', { is_active: false }),
   ]
   total = rows.length
-  financeVisible = true
   toastError.mockReset()
   toastSuccess.mockReset()
   vi.mocked(companiesApi.getConsoleSchools)
@@ -189,7 +187,6 @@ beforeEach(() => {
       items: rows,
       total,
       currency: 'PLN',
-      finance_visible: financeVisible,
       counts: { all: 12, school: 8, company: 4, frozen: 0 },
     }))
   vi.mocked(companiesApi.getCompanyCandidates)
@@ -222,13 +219,6 @@ describe('ConsoleCompaniesView', () => {
       ['School 1 компания · B2B', 'Curator 1 HR', '3', '40', '1 500 zł', 'Активна'],
       ['School 2 школа', 'Curator 2 master', '3', '40', '—', 'Заморожена'],
     ])
-  })
-
-  it('has no price column for an admin who may not see money', async () => {
-    financeVisible = false
-    await mount()
-
-    expect(head()).toEqual(['Название', 'Куратор', 'Мастеров', 'Участников', 'Статус'])
   })
 
   it('has no price column for a role without Finance', async () => {

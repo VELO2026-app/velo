@@ -5,8 +5,8 @@
   (Figma "People / schools and companies / 1440"), tabs by type and for the
   frozen ones, a search by name or curator, and, where the build has it, the
   form of a new company. A row opens the card of the school or company. The
-  price of a session is there only for an admin who may see money
-  (`finance_visible` and a role that has Finance).
+  price of a session is there for an admin who may see money (a role that has
+  Finance).
 
   In a normal build the table is real: a company is a closed school (BE-247),
   its price is the real one (BE-246). The form of a new company has no endpoint
@@ -205,7 +205,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     align: 'end',
     secondary: true,
   },
-  ...(maySeeMoney(query.data.value?.finance_visible)
+  ...(maySeeMoney()
     ? [{ key: 'price', label: t('console.companies.price'), width: 100, align: 'end' as const }]
     : []),
   { key: 'status', label: t('console.schools.columns.status'), width: 130 },

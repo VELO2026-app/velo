@@ -75,7 +75,9 @@ logger = structlog.get_logger()
 # ADMIN_ROSTER_LOCK_KEY 4_701_202_000_202, BE-202) and the reader of
 # velpay's feed (velpay/reader.py _READER_ADVISORY_LOCK_KEY
 # 4_701_311_000_311, BE-311); a new one picks another number and says so
-# in all four places.
+# in all four places. Beside them, in the two-int4 key space Postgres
+# keeps apart from this one, the finance lock of a company
+# (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248, BE-248).
 _LISTENER_ADVISORY_LOCK_KEY = 4_701_134_000_134
 
 CHANGES_PATH = "/api/v1/notifications/changes"

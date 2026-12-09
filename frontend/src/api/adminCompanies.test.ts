@@ -165,7 +165,6 @@ describe('the card of a school or company', () => {
       id: 'c1',
       kind: 'company',
       session_price_cents: 4_500,
-      finance_visible: true,
       contact_email: null,
       contract_number: null,
       contract_date: null,

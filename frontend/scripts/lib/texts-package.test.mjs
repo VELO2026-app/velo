@@ -28,6 +28,21 @@ const BASE = {
 }
 
 /**
+ * Whether the temp filesystem folds case (macOS does, Linux does not): there
+ * `Payments/` is the directory `payments/` itself, so a file under that name
+ * cannot be written beside it.
+ */
+const FOLDS_CASE = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'texts-case-'))
+  try {
+    writeFileSync(join(dir, 'a'), '')
+    return existsSync(join(dir, 'A'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})()
+
+/**
  * A package and its base on disk; `files` are the package's.
  *
  * @param {Record<string, string>} files
@@ -49,21 +64,6 @@ function check(files, base = BASE) {
     rmSync(root, { recursive: true, force: true })
   }
 }
-
-/**
- * Whether the filesystem under the temp directory folds case (macOS by
- * default): there `Payments/` and `payments/` are one directory, so a package
- * cannot hold the first beside the second and the row below cannot be written.
- */
-const FOLDS_CASE = (() => {
-  const root = mkdtempSync(join(tmpdir(), 'texts-case-'))
-  try {
-    writeFileSync(join(root, 'a'), '')
-    return existsSync(join(root, 'A'))
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
-})()
 
 const OK = { 'primer-package.yaml': MANIFEST, 'ui/ru.json': '{"common":{"save":"Принять"}}' }
 const ui = (body) => ({ ...OK, 'ui/ru.json': body })

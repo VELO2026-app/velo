@@ -52,7 +52,6 @@ function company(over: Partial<ConsoleSchoolDetail> = {}): ConsoleSchoolDetail {
     session_price_cents: 1_500_00,
     is_active: true,
     created_at: '2026-05-01T00:00:00Z',
-    finance_visible: true,
     contact_email: 'hr@example.com',
     contract_number: '14/2026',
     contract_date: '2026-06-01',
@@ -288,19 +287,6 @@ describe('ConsoleCompanyDetailView', () => {
     expect(section('company-money')).toBeNull()
     expect(text(section('company-requisites'))).not.toContain('Изменить')
     expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
-  })
-
-  it('shows no money to an admin who may not see it, and asks for none', async () => {
-    // The card says no although the role has Finance.
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    mockRoleLevels()
-    card = company({ finance_visible: false })
-    await mount()
-    await roleLevelsReceived()
-
-    expect(section('company-money')).toBeNull()
-    expect(pricesApi.getCompanyPrice).not.toHaveBeenCalled()
-    expect(companiesApi.getCompanyInvoiceHistory).not.toHaveBeenCalled()
   })
 
   it.each<[string, boolean, unknown]>([
