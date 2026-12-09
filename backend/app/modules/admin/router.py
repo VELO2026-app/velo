@@ -16,6 +16,7 @@
 #   - taxonomy/     -- direction/style catalog CRUD (R5, batch R)
 #   - schools/ -- read-only oversight of the schools (P4, GT-9)
 #   - finance/  -- prices and rates, each from a day on (BE-246)
+#   - service_kinds/ -- the catalog of service kinds (BE-318)
 #
 # Direct endpoints on this router:
 #   - POST /announcements -- system.announcement via comms (Phase 6/T1)
@@ -41,6 +42,9 @@ from app.modules.admin.practices.router import router as practices_router
 from app.modules.admin.revenue.router import router as revenue_router
 from app.modules.admin.promos.router import router as promos_router
 from app.modules.admin.reports.router import router as reports_router
+from app.modules.admin.service_kinds.router import (  # BE-318
+    router as service_kinds_router,
+)
 from app.modules.admin.stats.router import router as stats_router
 from app.modules.admin.stats.overview_router import (              # E7
     router as stats_overview_router,
@@ -75,6 +79,7 @@ router.include_router(participants_router)   # E1
 router.include_router(taxonomy_router)       # R5
 router.include_router(schools_router)  # P4/GT-9
 router.include_router(finance_router)  # BE-246
+router.include_router(service_kinds_router)  # BE-318
 
 
 # ---------------------------------------------------------------------------

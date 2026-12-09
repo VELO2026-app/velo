@@ -97,6 +97,7 @@ from app.modules.velpay.models import (  # noqa: F401  # BE-311
     VelpayHeldFact,
     VelpayProfile,
 )
+from app.modules.practices.service_kind_models import PracticeServiceKind  # noqa: F401  # BE-318
 
 # ---------------------------------------------------------------------------
 # Alembic Config object — provides access to alembic.ini values.

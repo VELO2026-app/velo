@@ -167,6 +167,10 @@ from app.modules.practices.series_service import (
     _TERMINAL_CHILD_STATUSES,
     generate_series_occurrences,
 )
+from app.modules.practices.service_kinds import (
+    check_service_kind_change,
+    check_service_kind_choice,
+)
 from app.modules.practices.taxonomy_models import TaxonomyDirection, TaxonomyStyle
 from app.modules.schools.models import (
     School,
@@ -1834,6 +1838,11 @@ async def create_practice(
         master_id, body.direction, body.style, session,
         own=not for_another_master,
     )
+    # BE-318: the service kind, by the one rule (practices/service_kinds.py)
+    # -- required while the catalog has an active kind, refused while it
+    # has none. A manually attached child of a series names its own, as it
+    # names its own direction.
+    await check_service_kind_choice(body.service_kind, session)
     price_cents = _enforce_pricing(body.is_free, body.price_cents)
     if not body.is_free:
         _refuse_paid_without_payments()
@@ -1929,6 +1938,7 @@ async def create_practice(
         price_cents=price_cents,
         audience_kind=effective_audience_kind,
         school_id=effective_school_id,
+        service_kind=body.service_kind,
         # BE-102 publish (owner, 3 October): a practice a school's curator
         # creates for one of its masters is born PUBLISHED -- there is no
         # approval step for the master. Everything else starts a draft.
@@ -2576,6 +2586,16 @@ async def update_practice(
             ).scalars().all()
         )
         groups_unchanged = stored_group_ids == set(group_ids_value)
+
+    # BE-318: the service kind is a column and reaches the setattr loop
+    # below as is -- but only after the one rule (practices/service_kinds.py)
+    # has passed it, here, before anything of the request is applied. The
+    # stored value resent (the edit form resends every field) is not taken
+    # anew and is not checked; a change, null included, is.
+    if "service_kind" in update_data:
+        await check_service_kind_change(
+            practice.service_kind, update_data["service_kind"], session,
+        )
 
     # Guard NOT NULL fields against explicit null (P-02).
     for field in _NOT_NULL_FIELDS:

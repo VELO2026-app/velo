@@ -5,9 +5,12 @@
 # ENDPOINTS:
 #   GET /api/v1/admin/practices?scope=all|upcoming|past  -- global list
 #   GET /api/v1/admin/practices/{practice_id}            -- detail + roster
+#   PATCH /api/v1/admin/practices/{practice_id}/service-kind -- its service
+#                                                    kind (BE-318)
 #
 # ROUTE ORDER: static /practices before dynamic /practices/{id}.
-# AUTH: get_current_admin. SESSION: get_db_reader -- read-only.
+# AUTH: get_current_admin. SESSION: get_db_reader for a GET, get_db_session
+# for a PATCH.
 # =============================================================================
 
 from typing import Literal
@@ -23,11 +26,14 @@ from app.modules.admin.practices.schemas import (
     CorrectOutcomeRequest,
     CorrectOutcomeResponse,
     PaginatedAdminPracticesResponse,
+    PracticeServiceKindResponse,
+    SetPracticeServiceKindRequest,
 )
 from app.modules.admin.practices.service import (
     get_admin_practice_detail,
     get_admin_zoom_attendance,
     list_admin_practices,
+    set_practice_service_kind,
 )
 from app.modules.auth.dependencies import get_current_admin
 from app.modules.bookings.outcome_models import SessionOutcome
@@ -83,6 +89,29 @@ async def practice_zoom_attendance_endpoint(
     this practice at all (pre-E21, or creation never succeeded).
     """
     return await get_admin_zoom_attendance(practice_id, session)
+
+
+@router.patch(
+    "/practices/{practice_id}/service-kind",
+    response_model=PracticeServiceKindResponse,
+)
+async def set_practice_service_kind_endpoint(
+    practice_id: UUID,
+    body: SetPracticeServiceKindRequest,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> PracticeServiceKindResponse:
+    """Set the service kind of one practice (BE-318), by the rule every
+    writer of it reads, with an audit row. 404 -- no such practice or a
+    deleted one; 400 service_kind_not_active -- not an active kind of the
+    catalog; 400 service_kind_required -- null while the catalog has an
+    active kind. The stored kind sent again changes nothing."""
+    practice = await set_practice_service_kind(
+        practice_id, body.service_kind, admin, session,
+    )
+    return PracticeServiceKindResponse(
+        practice_id=practice.id, service_kind=practice.service_kind,
+    )
 
 
 @router.patch("/bookings/{booking_id}/outcome", response_model=CorrectOutcomeResponse)

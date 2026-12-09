@@ -77,6 +77,7 @@ from app.modules.practices.models import (
     PracticeStatus,
     PracticeType,
 )
+from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 
 
 # BE-74: the two audiences a school practice may carry. Named once: the
@@ -227,6 +228,14 @@ class CreatePracticeRequest(BaseModel):
     difficulty: str
     style: str | None = Field(
         default=None, max_length=settings.practice_style_max_length,
+    )
+
+    # -- Service kind (BE-318, a column) --
+    # Optional HERE: whether it is required depends on the instance's
+    # catalog -- required while it has an active kind, refused while it has
+    # none -- which only the service can read (practices/service_kinds.py).
+    service_kind: str | None = Field(
+        default=None, min_length=1, max_length=SERVICE_KIND_VALUE_LENGTH,
     )
 
     # -- Recurrence (E3, series only) --
@@ -436,6 +445,14 @@ class UpdatePracticeRequest(BaseModel):
     difficulty: str | None = None
     style: str | None = Field(
         default=None, max_length=settings.practice_style_max_length,
+    )
+
+    # -- Service kind (BE-318, a column) --
+    # Not sent: unchanged. Sent: the stored value again is a no-op, a change
+    # (null included) is checked against the catalog by the service
+    # (practices/service_kinds.py check_service_kind_change).
+    service_kind: str | None = Field(
+        default=None, min_length=1, max_length=SERVICE_KIND_VALUE_LENGTH,
     )
 
     # -- Audience (Master GROUPS P5, PROMPT №594) --
@@ -705,6 +722,9 @@ class PracticeResponse(BaseModel):
     direction: str | None = None
     style: str | None = None
     difficulty: str | None = None
+
+    # -- Service kind (BE-318): the column, read by model_validate --
+    service_kind: str | None = None
 
     # -- Audience (Master GROUPS P5, PROMPT №594) --
     # audience_kind: model_validate() auto-populates this from the ORM

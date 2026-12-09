@@ -12,10 +12,11 @@
 # SNAPSHOTS, taken when the outcome is written and never re-derived: the
 # segment and the company (B2B -- a student of a closed, active school on a
 # practice of that school, BE-247; else B2C), the direction (the practice's
-# stored catalog value, BE-303), the session's date, the master, the
-# student, the practice. A student who left the company before the session,
-# a direction retired later, a practice moved later -- the row keeps what
-# was true at the outcome.
+# stored catalog value, BE-303), the service kind (the practice's stored
+# value, BE-318), the session's date, the master, the student, the
+# practice. A student who left the company before the session, a direction
+# or a service kind retired or changed later, a practice moved later -- the
+# row keeps what was true at the outcome.
 #
 # "Billable" is not stored: it is the outcome (BILLABLE_OUTCOMES), one rule.
 #
@@ -41,6 +42,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.core.mixins import TimestampMixin, UUIDMixin
+from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 
 
 class SessionOutcome(enum.StrEnum):
@@ -110,6 +112,11 @@ class SessionOutcomeRow(UUIDMixin, TimestampMixin, Base):
     segment: Mapped[str] = mapped_column(String(3), nullable=False)
     # practice.data.taxonomy.direction (a practice_directions.value).
     direction: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # practice.service_kind (a practice_service_kinds.value, BE-318); NULL
+    # for a practice without one.
+    service_kind: Mapped[str | None] = mapped_column(
+        String(SERVICE_KIND_VALUE_LENGTH), nullable=True,
+    )
     session_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True,
     )

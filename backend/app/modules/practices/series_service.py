@@ -136,9 +136,9 @@ def _build_child_occurrence(
 
     The child links back via parent_practice_id=root.id, starts already
     SCHEDULED (it is created at publication time), and carries only the root's
-    taxonomy in its data sandbox -- NOT the recurrence spec (that lives on the
-    root alone) and NOT any seed marker. current_participants resets to 0 (the
-    ORM default).
+    taxonomy in its data sandbox and its service kind (BE-318) -- NOT the
+    recurrence spec (that lives on the root alone) and NOT any seed marker.
+    current_participants resets to 0 (the ORM default).
     """
     child = Practice(
         master_id=root.master_id,
@@ -168,6 +168,11 @@ def _build_child_occurrence(
         # push down. Copied for every audience, public included: a public
         # course of a school is the school's in each of its sessions.
         school_id=root.school_id,
+        # BE-318: the service kind, as the taxonomy below -- copied at birth,
+        # unchecked (the root's passed the rule when the root took it). A
+        # later change of the root's kind does not reach a child born
+        # before it: each session keeps its own (owner, BE-318 gate).
+        service_kind=root.service_kind,
     )
     taxonomy = (root.data or {}).get("taxonomy")
     if taxonomy is not None:

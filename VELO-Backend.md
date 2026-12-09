@@ -588,6 +588,12 @@ GET  /api/v1/admin/finance/masters/{id}/rate             -- Своя ставк�
 POST /api/v1/admin/finance/masters/{id}/rate             -- Своя ставка мастера с даты (BE-246)
 GET  /api/v1/admin/finance/companies/{id}/price          -- Цена компании с историей (BE-246)
 POST /api/v1/admin/finance/companies/{id}/price          -- Цена компании с даты (BE-246)
+
+GET   /api/v1/admin/service-kinds                        -- Справочник видов услуги, с выключенными (BE-318)
+POST  /api/v1/admin/service-kinds                        -- Добавить вид услуги (BE-318)
+PATCH /api/v1/admin/service-kinds/{id}                   -- Название, порядок, выключить/включить (BE-318)
+PATCH /api/v1/admin/practices/{id}/service-kind          -- Вид услуги одной практики (BE-318)
+GET   /api/v1/service-kinds                              -- Активные виды услуги -- для формы практики (BE-318)
 ```
 
 > **Цены и ставки (BE-246).** Одна таблица `finance_prices`, четыре вида:
@@ -604,6 +610,19 @@ POST /api/v1/admin/finance/companies/{id}/price          -- Цена компа�
 > Отчёты читают только `finance/prices.py` (`prices_on`, `master_rates_on` -- пачкой, два
 > запроса на любое число сессий). Цену задают только закрытой школе (422 `not_a_company`),
 > читают -- любой существующей; ставку -- мастеру с профилем любого статуса (иначе 404).
+
+> **Вид услуги (BE-318).** Как продаётся сессия: консультация, вебинар, групповая терапия,
+> тренинг. Не направление (у клиента это школы терапии) и не `practice_type` (формат).
+> Справочник инстанса -- таблица `practice_service_kinds` (value, label, display_order,
+> is_active), ведёт админ; удаления нет, только выключение. У VELO может быть пуст.
+> У практики -- колонка `practices.service_kind` (value строки, без FK, NULL -- без вида).
+> Одно правило для всех писателей (`practices/service_kinds.py`): пока в справочнике есть
+> активный вид -- практика обязана взять активный (400 `service_kind_required`); вид, которого
+> нет или выключенный, -- 400 `service_kind_not_active`; сохранённое значение, присланное
+> повторно (в том числе выключенное или NULL старой практики), не проверяется (T21-8).
+> Дети серии получают вид корня при рождении; правка корня до рождённых детей не доходит.
+> Снимок -- `session_outcomes.service_kind`, пишет `record_session_outcome` вместе с
+> направлением; потом не пересчитывается.
 
 > **E9 (admin-оверсайт).** Все эндпоинты — `get_current_admin` (403 не-админу) +
 > `get_db_reader` (read-only), как саб-роутеры под `/api/v1/admin`. Метрики

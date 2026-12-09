@@ -15,7 +15,14 @@
 #   (each entry carries its booking status; the frontend buckets attended /
 #   no_show for past practices). 404 when missing or soft-deleted.
 #
-# SESSION RULES: read-only, no commit (P-01), ORM-only.
+# SERVICE KIND (PATCH /admin/practices/{id}/service-kind, BE-318):
+#   the one write of this module -- the admin sets the kind of one practice,
+#   by the rule every writer of the column reads (practices/service_kinds.py),
+#   with an audit row. The practice is taken FOR UPDATE: update_practice
+#   takes it the same way, so the two writers of the column queue, and this
+#   path takes no other row.
+#
+# SESSION RULES: no commit (P-01), ORM-only; read-only but for the above.
 # =============================================================================
 
 from datetime import UTC, datetime
@@ -25,6 +32,7 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import record_audit
 from app.core.exceptions import NotFoundError
 from app.modules.admin.practices.schemas import (
     AdminPracticeDetailResponse,
@@ -39,6 +47,7 @@ from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.outcome_models import SessionOutcomeRow
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.service_kinds import check_service_kind_change
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User
 from app.modules.zoom.models import ZoomAttendanceSegment, ZoomMeeting
@@ -191,6 +200,7 @@ async def get_admin_practice_detail(
                 SessionOutcomeRow.outcome,
                 SessionOutcomeRow.decided_by,
                 SessionOutcomeRow.reason,
+                SessionOutcomeRow.service_kind,
             )
             .join(User, Booking.user_id == User.id)
             .outerjoin(
@@ -211,16 +221,18 @@ async def get_admin_practice_detail(
             outcome=outcome,
             outcome_decided_by=decided_by,
             outcome_reason=reason,
+            outcome_service_kind=outcome_service_kind,
         )
         for (
             booking_id, user_id, booking_status, first_name, last_name,
-            avatar_url, outcome, decided_by, reason,
+            avatar_url, outcome, decided_by, reason, outcome_service_kind,
         ) in roster_rows
     ]
     return AdminPracticeDetailResponse(
         id=practice.id,
         title=practice.title,
         direction=practice.direction,
+        service_kind=practice.service_kind,
         master_name=_master_name(profile, user),
         master_verified=_master_verified(profile),
         scheduled_at=practice.scheduled_at,
@@ -232,6 +244,54 @@ async def get_admin_practice_detail(
         attended=attended,
         roster=roster,
     )
+
+
+# -- Service kind (BE-318) --
+
+
+async def set_practice_service_kind(
+    practice_id: UUID,
+    service_kind: str | None,
+    admin: User,
+    session: AsyncSession,
+) -> Practice:
+    """The admin sets the service kind of one practice (module header).
+
+    404 -- no such practice, or a deleted one. The stored kind sent again
+    writes nothing and audits nothing; a change is checked by the one rule
+    (400 service_kind_not_active / service_kind_required) and audited from
+    -> to. One practice: a series root's kind does not reach its children
+    already born (owner, BE-318 gate), each is set on its own.
+    """
+    practice = (
+        await session.execute(
+            select(Practice).where(Practice.id == practice_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if practice is None or practice.status == PracticeStatus.DELETED.value:
+        raise NotFoundError("Practice not found")
+
+    before = practice.service_kind
+    if not await check_service_kind_change(before, service_kind, session):
+        return practice
+    practice.service_kind = service_kind
+    await session.flush()
+    await record_audit(
+        event="practice_service_kind_set",
+        actor_id=admin.id,
+        actor_type="admin",
+        target_type="practice",
+        target_id=practice.id,
+        data={"from": before, "to": service_kind},
+        session=session,
+    )
+    logger.info(
+        "practice_service_kind_set",
+        practice_id=str(practice.id),
+        admin_id=str(admin.id),
+        service_kind=service_kind,
+    )
+    return practice
 
 
 # -- Zoom attendance (E21 step G, PROMPT №521) --

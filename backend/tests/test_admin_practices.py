@@ -306,10 +306,16 @@ async def test_practice_detail_upcoming(
     assert data["master_verified"] is True
     assert len(data["roster"]) == 2
     # BE-245: an entry carries its booking and the session's outcome.
+    # BE-318 widened the exact key set by one -- the service kind the
+    # outcome snapshotted -- and the detail by the practice's own kind; both
+    # null here: no kind on the practice, no outcome yet.
     assert {
         "booking_id", "user_id", "name", "avatar_url", "status",
         "outcome", "outcome_decided_by", "outcome_reason",
+        "outcome_service_kind",
     } == set(data["roster"][0].keys())
+    assert data["roster"][0]["outcome_service_kind"] is None
+    assert data["service_kind"] is None
 
 
 @pytest.mark.asyncio

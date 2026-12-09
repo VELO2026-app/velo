@@ -62,6 +62,9 @@ from app.modules.reports.router import router as reports_router
 from app.modules.practices.router import public_router as practices_public_router
 from app.modules.practices.router import router as practices_router
 from app.modules.practices.taxonomy_router import router as taxonomy_router  # R5 stage 3a
+from app.modules.practices.service_kind_router import (  # BE-318
+    router as service_kinds_router,
+)
 from app.modules.bookings.router import (
     practices_attendance_router,  # Phase 5.4
     router as bookings_router,
@@ -371,6 +374,7 @@ app.include_router(practices_router)
 app.include_router(practices_public_router)       # T-35
 app.include_router(invite_links_router)           # BE-267: /i/{startapp}
 app.include_router(taxonomy_router)               # R5 stage 3a
+app.include_router(service_kinds_router)          # BE-318
 app.include_router(bookings_router)
 app.include_router(practices_waitlist_router)    # Phase 5.3
 app.include_router(waitlist_router)               # Phase 5.3

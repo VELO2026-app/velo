@@ -162,6 +162,7 @@ export interface AdminPracticeDetailResponse {
   id: string
   title: string
   direction: string | null
+  service_kind?: string | null
   master_name: string
   master_verified: boolean
   scheduled_at: string
@@ -239,6 +240,7 @@ export interface AdminRosterEntry {
   outcome: string | null
   outcome_decided_by: string | null
   outcome_reason: string | null
+  outcome_service_kind?: string | null
 }
 
 /** The school's owner, as the admin list shows them. Two fields, not the member-facing three: the admin list is a table, and avatar_url would cost a column nobody reads at this density. The admin who needs more opens the master's own page. */
@@ -650,6 +652,7 @@ export interface CreatePracticeRequest {
   direction: string
   difficulty: string
   style?: string | null
+  service_kind?: string | null
   recurrence?: RecurrenceSpec | null
   audience_kind?: AudienceKind
   group_ids?: string[]
@@ -668,6 +671,13 @@ export interface CreateReportRequest {
 export interface CreateSchoolRequest {
   name: string
   description?: string | null
+}
+
+/** POST /admin/service-kinds. */
+export interface CreateServiceKindRequest {
+  value: string
+  label: string
+  display_order?: number
 }
 
 /** POST /admin/taxonomy/directions/{direction_id}/styles. */
@@ -1495,6 +1505,7 @@ export interface PracticeResponse {
   direction?: string | null
   style?: string | null
   difficulty?: string | null
+  service_kind?: string | null
   audience_kind?: AudienceKind
   audience_group_names?: string[]
   school_id?: string | null
@@ -1514,6 +1525,11 @@ export interface PracticeResponse {
   zoom_meeting_status?: string | null
   deduplicated?: boolean
   currency: string
+}
+
+export interface PracticeServiceKindResponse {
+  practice_id: string
+  service_kind: string | null
 }
 
 /** Compact practice representation for embedding in related responses. Used inside BookingWithPracticeResponse, WaitlistWithPracticeResponse, and PurchaseWithPracticeResponse to give the frontend enough data for list-view cards without a separate GET /practices/{id} call. CR-01: timezone added -- Practice ORM has timezone as NOT NULL, model_validate() picks it up automatically via from_attributes. Without this field, frontend fell back to Europe/Berlin for all practices regardless of actual timezone. status added -- lets list views (my bookings, dashboard nearest card) tell a live practice from a scheduled one without a separate GET /practices/{id} call. Picked up automatically via from_attributes (Practice ORM status is NOT NULL with a default). */
@@ -2067,6 +2083,20 @@ export interface SeriesPoint {
   value: number
 }
 
+/** The catalog: every row for the admin, the active ones for the rest. */
+export interface ServiceKindListResponse {
+  service_kinds: ServiceKindResponse[]
+}
+
+/** One service kind of the catalog. */
+export interface ServiceKindResponse {
+  id: string
+  value: string
+  label: string
+  display_order: number
+  is_active: boolean
+}
+
 /** GET /api/v1/auth/sessions -- one of the person's live sessions (BE-275). `id` names it for DELETE /auth/sessions/{id}; the token is never shown. `method` and `client` are null for a session opened before BE-275 (auth/service.py, SESSION FORMAT IN REDIS). */
 export interface SessionItem {
   id: string
@@ -2085,6 +2115,11 @@ export interface SessionsClosedResponse {
 /** PATCH /admin/masters/{user_id}/can-create-schools -- request body. GT-15. ONE toggle rather than a grant endpoint and a revoke endpoint: the thing being set is a single boolean, and a pair of verbs would make "grant twice" and "revoke what was never granted" two separate questions to answer instead of one idempotent write. Not routed through a second verification: verify_master goes through _load_pending_profile, which answers 409 on anything that is not pending -- so an already-verified master could never be reached that way, which is precisely the master this endpoint exists for. */
 export interface SetMasterSchoolRightRequest {
   can_create_schools: boolean
+}
+
+/** PATCH /admin/practices/{id}/service-kind (BE-318): the admin sets the kind of one practice. The key is required; null is "no kind", which the rule refuses while the catalog has an active one. */
+export interface SetPracticeServiceKindRequest {
+  service_kind: string | null
 }
 
 /** PATCH /admin/schools/{id} (BE-247): close or open a school. */
@@ -2286,6 +2321,7 @@ export interface UpdatePracticeRequest {
   direction?: string | null
   difficulty?: string | null
   style?: string | null
+  service_kind?: string | null
   audience_kind?: AudienceKind | null
   group_ids?: string[] | null
   school_id?: string | null
@@ -2301,6 +2337,13 @@ export interface UpdateSchoolRequest {
   name: string
   description?: string | null
   avatar_url?: string | null
+}
+
+/** PATCH /admin/service-kinds/{id} -- label / display_order / is_active. is_active=false retires the kind; there is no delete (practices/service_kind_models.py). The value is not editable: practices and the outcomes of their sessions hold it. A field sent as null is refused (422); leave it out to keep it. */
+export interface UpdateServiceKindRequest {
+  label?: string | null
+  display_order?: number | null
+  is_active?: boolean | null
 }
 
 /** PATCH direction/style -- partial update. Only the fields the client actually sends are applied (service reads model_dump(exclude_unset=True), same partial-PATCH contract as editMasterProfile). is_active=false is how a direction/style is deactivated -- there is no separate hard-delete endpoint. */

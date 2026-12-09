@@ -8,6 +8,9 @@
 # PaginatedAdminPracticesResponse: paginated list.
 # AdminRosterEntry:                one participant in the detail roster.
 # AdminPracticeDetailResponse:     GET /admin/practices/{id} (detail + roster).
+# SetPracticeServiceKindRequest /
+# PracticeServiceKindResponse:     PATCH /admin/practices/{id}/service-kind
+#                                  (BE-318).
 #
 # status is a temporal split ("upcoming" if scheduled_at >= now, else "past").
 # Times are raw (scheduled_at + duration_minutes); the frontend formats them.
@@ -20,7 +23,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 
 
 class AdminPracticeListItem(BaseModel):
@@ -65,6 +70,12 @@ class AdminRosterEntry(BaseModel):
     outcome: str | None
     outcome_decided_by: str | None
     outcome_reason: str | None
+    # BE-318: the service kind the outcome snapshotted -- the practice's at
+    # that moment, not now; null while there is no outcome, or for a
+    # practice that had no kind. Defaulted, so optional in generated.ts:
+    # the console's typed fixtures of this entry predate it and are the
+    # frontend line's to extend.
+    outcome_service_kind: str | None = None
 
 
 class CorrectOutcomeRequest(BaseModel):
@@ -94,6 +105,9 @@ class AdminPracticeDetailResponse(BaseModel):
     id: UUID
     title: str
     direction: str | None
+    # BE-318: the practice's service kind now; null -- none. Defaulted for
+    # the same reason as AdminRosterEntry.outcome_service_kind.
+    service_kind: str | None = None
     master_name: str
     master_verified: bool
     scheduled_at: datetime
@@ -104,6 +118,23 @@ class AdminPracticeDetailResponse(BaseModel):
     timezone: str  # IANA tz of the practice; FE renders local wall-clock time
     attended: int
     roster: list[AdminRosterEntry]
+
+
+class SetPracticeServiceKindRequest(BaseModel):
+    """PATCH /admin/practices/{id}/service-kind (BE-318): the admin sets the
+    kind of one practice. The key is required; null is "no kind", which the
+    rule refuses while the catalog has an active one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    service_kind: str | None = Field(
+        min_length=1, max_length=SERVICE_KIND_VALUE_LENGTH,
+    )
+
+
+class PracticeServiceKindResponse(BaseModel):
+    practice_id: UUID
+    service_kind: str | None
 
 
 # -- Zoom attendance (E21 step G, PROMPT №521) --

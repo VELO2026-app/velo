@@ -42,6 +42,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.core.mixins import JSONBMixin, TimestampMixin, UUIDMixin
+from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 
 
 class PracticeType(enum.StrEnum):
@@ -245,6 +246,24 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         ),
         default=None,
         index=True,
+    )
+
+    # -- Service kind (BE-318) --
+    # What the session is sold as -- a consultation, a webinar, ... -- the
+    # VALUE of a practice_service_kinds row (service_kind_models.py), no FK:
+    # a retired kind stays on the practices that took it. NULL: no kind --
+    # the instance has none, or the practice predates them. A column, not a
+    # key of data.taxonomy: it is not a facet of the calendar, and every
+    # PracticeResponse built from the row carries it.
+    #
+    # WRITERS: create_practice and update_practice (the master, or a
+    # curator for him), the admin's set_practice_service_kind -- all three
+    # under the one rule of practices/service_kinds.py -- and the series
+    # generator, which copies the root's at a child's birth. A later change
+    # of the root's kind does not reach the children already born, as for
+    # the direction (owner, BE-318 gate): each session keeps its own.
+    service_kind: Mapped[str | None] = mapped_column(
+        String(SERVICE_KIND_VALUE_LENGTH), default=None,
     )
 
     # -- Zoom --

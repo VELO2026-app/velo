@@ -23,10 +23,12 @@
 #     schools/service.py -- blocked in the school: not_billable
 #     masters/groups_service.py -- blocked by the master: not_billable
 #
-# The snapshots (outcome_models.py header) are taken here, at the outcome:
-# B2B when the practice's school is one of the closed, active schools the
-# student belongs to right now -- closed_schools_of_student, the one
-# definition the isolation of BE-247 reads too.
+# The snapshots (outcome_models.py header) are taken here, at the outcome.
+# The direction and the service kind (BE-318) are the practice's stored
+# values, whatever the catalogs say of them now. B2B when the practice's
+# school is one of the closed, active schools the student belongs to right
+# now -- closed_schools_of_student, the one definition the isolation of
+# BE-247 reads too.
 #
 # correct_session_outcome -- an admin's correction: a reason, an audit row
 # (from, to, reason) per correction; the snapshots stay. A booking without an
@@ -94,6 +96,7 @@ async def record_session_outcome(
             school_id=company,
             segment=(Segment.B2B if company else Segment.B2C).value,
             direction=_direction_of(practice),
+            service_kind=practice.service_kind,
             session_at=practice.scheduled_at,
             outcome=SessionOutcome(outcome).value,
             decided_by=DecidedBy.SYSTEM.value,
