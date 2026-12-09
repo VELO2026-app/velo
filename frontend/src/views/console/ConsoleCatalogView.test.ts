@@ -975,6 +975,8 @@ describe('ConsoleCatalogView: service kinds tab', () => {
 
     expect(host?.textContent).toContain('Не удалось загрузить виды услуг')
     expect(host?.textContent).not.toContain('В справочнике пока нет видов услуг')
+    // The error is on the screen, with Retry: a toast would say it a second time.
+    expect(toastError).not.toHaveBeenCalled()
 
     await click(button('Повторить'))
     expect(kindRows()).toHaveLength(3)
