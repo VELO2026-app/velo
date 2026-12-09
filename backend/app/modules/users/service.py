@@ -167,10 +167,11 @@ async def lock_user_row(session: AsyncSession, user_id: UUID) -> User | None:
 # constant, like the relay's and the push listener's
 # (core/events/relay.py _RELAY_ADVISORY_LOCK_KEY 4_701_047_000_047,
 # core/comms_listener.py _LISTENER_ADVISORY_LOCK_KEY 4_701_134_000_134,
-# which name this one back): any other advisory lock on this number would
-# hold every admin drop while held. Three advisory locks exist in this
-# database -- those two and this one; a new one picks another number and
-# says so in all three places.
+# velpay/reader.py _READER_ADVISORY_LOCK_KEY 4_701_311_000_311, which name
+# this one back): any other advisory lock on this number would hold every
+# admin drop while held. Four advisory locks exist in this database --
+# those three and this one; a new one picks another number and says so in
+# all four places.
 ADMIN_ROSTER_LOCK_KEY = 4_701_202_000_202
 
 

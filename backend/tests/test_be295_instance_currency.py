@@ -121,10 +121,18 @@ def test_no_currency_refuses_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_money_tables_are_the_purchases_and_the_withdrawals() -> None:
-    """The start's check reads every mapped table with a `currency` column;
-    today that is these two, and a practice is not among them."""
-    assert [t.name for t in money_tables()] == ["purchases", "withdrawals"]
+def test_the_money_tables_are_the_purchases_the_invoices_and_the_withdrawals() -> None:
+    """The start's check reads every mapped table with a `currency` column,
+    and a practice is not among them. It was purchases and withdrawals;
+    BE-311's top-up invoices (velpay/models.py) are money of the instance
+    too and joined, in velo's lowercase form -- an invoice in another
+    currency is money recorded in it. velpay's stored profile has no column
+    of the name: its currency is velpay's, not velo's money."""
+    assert [t.name for t in money_tables()] == [
+        "purchases",
+        "topup_invoices",
+        "withdrawals",
+    ]
     assert "currency" not in Base.metadata.tables["practices"].c
 
 

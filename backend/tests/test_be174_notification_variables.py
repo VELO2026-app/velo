@@ -14,7 +14,8 @@
 #      violation, that it is wired, and that it sees a real emit.
 #   wallet.topup_confirmed -- {balance}, the wallet after the topup -- was
 #   the fourth, through the Stripe path; it left with Stripe (BE-296) and
-#   comes back with the credit by a velpay fact.
+#   came back with the credit by a velpay fact (BE-311,
+#   tests/test_be311_velpay_feed.py).
 # =============================================================================
 
 from datetime import UTC, datetime, timedelta

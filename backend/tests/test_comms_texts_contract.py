@@ -50,15 +50,17 @@ def test_the_types_velo_sends_none_of() -> None:
     line out, as this test said it would.
 
     wallet.topup_confirmed joined in BE-296: its only sender was the Stripe
-    path (Stripe and the stub left velo whole). The set without it was right
-    while Stripe credited; the credit by a velpay fact sends the type again
-    and takes this line out."""
+    path (Stripe and the stub left velo whole). The set with it was right
+    while velo credited nothing; BE-311's credit by a velpay fact sends it
+    again (velpay/facts.py), took its line out as this test said it would,
+    and the type is held to be SENT: one credit writes exactly one job of
+    it (tests/test_be311_velpay_feed.py)."""
     silent = {t for t, r in CONTRACT.items() if r.get("emitted") is False}
     assert silent == {
         "prompt.leave_review",
         "login.email_code",
-        "wallet.topup_confirmed",
     }
+    assert "wallet.topup_confirmed" in CONTRACT
 
 
 def test_comms_fills_the_link_open_in_every_letter() -> None:

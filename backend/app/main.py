@@ -120,6 +120,7 @@ from app.modules.zoom.models import (  # noqa: F401  # E21 + GT-21
 # pipeline -- the old modules/notifications processor is gone, ID-1/ID-8).
 from app.core.comms_listener import run_listener  # BE-134
 from app.core.events.relay import run_relay  # Phase 6 / T0
+from app.modules.velpay.reader import reader_wanted, run_reader  # BE-311
 from app.core.events.models import OutboxEvent  # noqa: F401  # Phase 6 / T0
 
 # Practice auto-finalizer (Batch 1).
@@ -159,6 +160,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     zoom_retry_task: asyncio.Task | None = None
     zoom_report_task: asyncio.Task | None = None
     spam_purge_task: asyncio.Task | None = None
+    velpay_reader_task: asyncio.Task | None = None
     try:
         await init_redis()
 
@@ -240,6 +242,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             )
         else:
             logger.info("support_spam_purge_disabled")
+        # BE-311: the reader of velpay's feed -- the credit of a top-up. Only
+        # with the option payments on (velpay is installed with it alone,
+        # primer.yaml); gated like every worker here. One per worker, one
+        # active (velpay/reader.py).
+        if reader_wanted():
+            velpay_reader_task = asyncio.create_task(
+                run_reader(), name="velpay_feed_reader",
+            )
+        else:
+            logger.info("velpay_feed_reader_disabled")
 
         logger.info(
             "app_started",
@@ -296,6 +308,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 await spam_purge_task
             except asyncio.CancelledError:
                 pass
+        if velpay_reader_task is not None and not velpay_reader_task.done():
+            velpay_reader_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await velpay_reader_task
 
         await close_redis()
         await dispose_engine()

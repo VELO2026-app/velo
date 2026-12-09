@@ -91,6 +91,12 @@ from app.modules.mcp.models import McpToken  # noqa: F401  # BE-138
 from app.modules.auth.models import MiniAppSignatureSeen  # noqa: F401  # BE-201
 from app.modules.bookings.outcome_models import SessionOutcomeRow  # noqa: F401  # BE-245
 from app.modules.finance.models import FinancePrice  # noqa: F401  # BE-246
+from app.modules.velpay.models import (  # noqa: F401  # BE-311
+    TopupInvoice,
+    VelpayFact,
+    VelpayHeldFact,
+    VelpayProfile,
+)
 
 # ---------------------------------------------------------------------------
 # Alembic Config object — provides access to alembic.ini values.

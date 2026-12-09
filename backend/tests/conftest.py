@@ -76,6 +76,9 @@ async def setup_infrastructure():
     # Phase 6 / T0: relay tests drive relay_pending_batch manually --
     # the same no-background-race rationale as the workers above.
     settings.comms_relay_enabled = False
+    # BE-311: the reader of velpay's feed -- its tests drive the reader on a
+    # fake feed; a live loop would read velpay's address in the suite.
+    settings.velpay_feed_enabled = False
     # PROMPT №543: pin Zoom to stub mode for the whole suite. Several tests
     # once asserted on a server that happened to have no Zoom keys instead of
     # pinning the stub, and took the opposite branch the day real keys

@@ -467,6 +467,10 @@ class Settings(BaseSettings):
     velpay_url: str
     velpay_invoice_key: str
     velpay_api_key: str
+    # BE-311: the reader of velpay's feed (velpay/reader.py), a background
+    # task of the lifespan with the option on. The suite turns it off and
+    # drives the reader by hand (conftest.py), as the workers below.
+    velpay_feed_enabled: bool = True
 
     # -- Object storage (BE-133, BE-193) --
     # The storage's URL, put together by compose from the point the machine

@@ -74,6 +74,7 @@ from app.modules.practices.models import Practice, PracticeAudienceGroup
 from app.modules.promos.models import Promo
 from app.modules.reports.models import Report
 from app.modules.users.models import User, UserRole
+from app.modules.velpay.models import TopupInvoice
 from app.modules.waitlist.models import Waitlist
 from app.modules.withdrawals.models import Withdrawal
 
@@ -375,6 +376,10 @@ async def full_cleanup_range(
     withdrawal_ids_subq = select(Withdrawal.id).where(
         Withdrawal.user_id.in_(user_ids_subq)
     )
+    # BE-311: a top-up invoice's credit names it in company_ledger.
+    topup_ids_subq = select(TopupInvoice.id).where(
+        TopupInvoice.user_id.in_(user_ids_subq)
+    )
 
     # String-cast subqueries for JSONB / text-value comparisons.
     user_ids_str_subq = select(cast(User.id, String)).where(tid_clause)
@@ -446,8 +451,8 @@ async def full_cleanup_range(
 
     # -----------------------------------------------------------------------
     # 6. company_ledger
-    #    No user FK. reference_id points to purchases, practices, or
-    #    withdrawals in this range.
+    #    No user FK. reference_id points to purchases, practices,
+    #    withdrawals or top-up invoices (BE-311) in this range.
     # ADD NEW TABLES HERE (before company_ledger if they reference it)
     # -----------------------------------------------------------------------
     await session.execute(
@@ -456,6 +461,7 @@ async def full_cleanup_range(
                 CompanyLedger.reference_id.in_(purchase_ids_subq),
                 CompanyLedger.reference_id.in_(practice_ids_subq),
                 CompanyLedger.reference_id.in_(withdrawal_ids_subq),
+                CompanyLedger.reference_id.in_(topup_ids_subq),
             )
         )
     )
@@ -469,6 +475,14 @@ async def full_cleanup_range(
     )
     await session.execute(
         delete(UserLedger).where(UserLedger.user_id.in_(user_ids_subq))
+    )
+
+    # -----------------------------------------------------------------------
+    # 8a. topup_invoices  FK -> users.id (RESTRICT). BE-311; after
+    #     company_ledger, whose rows name an invoice by reference_id.
+    # -----------------------------------------------------------------------
+    await session.execute(
+        delete(TopupInvoice).where(TopupInvoice.user_id.in_(user_ids_subq))
     )
 
     # -----------------------------------------------------------------------

@@ -8,7 +8,7 @@
 # the platform, and the approved Withdrawal row is its only record.
 #
 # THREE LEDGERS:
-#   UserLedger    -- all movements on a user's wallet (purchase, refund)
+#   UserLedger    -- all movements on a user's wallet (top-up, purchase, refund)
 #   MasterLedger  -- all movements on a master's earnings (sale, commission, withdrawal)
 #   CompanyLedger -- platform revenue (commissions, marketing spend, refunds, fees)
 #
@@ -87,12 +87,15 @@ class CompanyLedgerType(enum.StrEnum):
     MARKETING:      company-funded promo spending.
     REFUND:         money returned to users from company funds.
     WITHDRAWAL_FEE: fixed fee charged on master withdrawals.
+    TOPUP:          money a person paid in through velpay, owed to them
+                    (-N against the user's +N; velpay/facts.py, BE-311).
     """
 
     COMMISSION = "commission"
     MARKETING = "marketing"
     REFUND = "refund"
     WITHDRAWAL_FEE = "withdrawal_fee"
+    TOPUP = "topup"
 
 
 class PurchaseStatus(enum.StrEnum):
