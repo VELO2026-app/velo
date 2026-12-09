@@ -236,9 +236,13 @@ async function onPurchase(): Promise<void> {
   // the payments option is on, FE-151; otherwise the attempt falls through
   // to the backend's own insufficient-funds error -- never a 404 redirect).
   if (insufficientBalance.value && topupAvailable) {
+    // FE-379: the shortfall goes along; the top-up screen puts it in the
+    // amount field (inside the limits velpay gives). Insufficient balance
+    // means the total is above the balance, so it is always positive.
+    const shortfallCents = totalCents.value - balanceStore.balanceCents
     resetState()
     emit('close')
-    void router.push({ name: 'user-topup' })
+    void router.push({ name: 'user-topup', query: { amount_cents: String(shortfallCents) } })
     return
   }
 
