@@ -250,6 +250,43 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
     expect(Object.keys(template.options)).toEqual([...OPTION_NAMES])
   })
 
+  it('every option flag reaches /config.json: the template, the image filter and its smoke', async () => {
+    // BE-284 fix: OPTION_LOGIN was in the template but not in the image's
+    // envsubst filter, so the rendered /config.json kept ${OPTION_LOGIN} on
+    // every server; the image's smoke did not name it either. Each place
+    // that lists the flags is held to primer.yaml's options here.
+    const { OPTION_NAMES } = await loadInstance()
+    const flag = (name: string) => `OPTION_${name.toUpperCase()}`
+    const wanted = OPTION_NAMES.map(flag)
+
+    const template = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'frontend/nginx/config.json.template'), 'utf8'),
+    ) as { options: Record<string, string> }
+    expect(template.options).toEqual(
+      Object.fromEntries(OPTION_NAMES.map((name) => [name, `\${${flag(name)}}`])),
+    )
+
+    // frontend/Dockerfile: envsubst renders only the names its filter lets
+    // through; a flag outside it stays a placeholder.
+    const dockerfile = readFileSync(resolve(REPO_ROOT, 'frontend/Dockerfile'), 'utf8')
+    const filters = [...dockerfile.matchAll(/NGINX_ENVSUBST_FILTER='\^\(([^)]*)\)\$'/g)]
+    expect(filters).toHaveLength(1)
+    const filtered = (filters[0]?.[1] ?? '').split('|')
+    expect(filtered.filter((name) => name.startsWith('OPTION_'))).toEqual(wanted)
+
+    // .github/scripts/docker-smoke.mjs: the environment it starts the image
+    // with, and the config.json key each flag must land in.
+    const smoke = readFileSync(resolve(REPO_ROOT, '.github/scripts/docker-smoke.mjs'), 'utf8')
+    const block = (name: string) =>
+      /\{([^}]*)\}/.exec(smoke.split(`const ${name} = `)[1] ?? '')?.[1] ?? ''
+    const env = [...block('ENV').matchAll(/^\s*(OPTION_[A-Z_]+):/gm)].map((m) => m[1])
+    expect(env).toEqual(wanted)
+    const config = [...block('CONFIG').matchAll(/'options\.([a-z_]+)':\s*'([A-Z_]+)'/g)].map(
+      (m) => [m[1], m[2]],
+    )
+    expect(config).toEqual(OPTION_NAMES.map((name) => [name, flag(name)]))
+  })
+
   it('login_email follows its flag like any other option', async () => {
     const { applyInstanceConfig, isOptionEnabled } = await loadInstance()
     expect(isOptionEnabled('login_email')).toBe(true)
