@@ -4,10 +4,12 @@
 //
 // The console is the instance admin, a web app at CONSOLE_BASE (/admin). A module
 // is one menu item and the unit of access: a module the instance does not
-// have (an instance option is off) is not in the menu at all -- Finance
-// is the payments option's admin surface (promo codes, payouts) unless the
-// build has the finance reports (consoleModuleOption), Schools the
-// schools option's. The permissions of the admin's role join the same filter
+// have (an instance option is off) is not in the menu at all -- Schools is the
+// schools option's. Finance is always there (FE-397): the prices and rates are
+// the instance's own and the API serves them without the payments option; the
+// payouts and promo codes inside it are the payments option's and drop out of
+// the screen's tabs alone (views/console/ConsoleFinanceView.vue). The
+// permissions of the admin's role join the same filter
 // (consoleModuleVisible, FE-270). The backend has no roles yet, so only a demo
 // build has levels to filter by (api/adminAccess.ts); elsewhere the admin
 // role sees every module.
@@ -21,7 +23,6 @@
 // =============================================================================
 
 import type { OptionName } from '@/platform/instance'
-import { consoleFinanceReports } from '@/utils/console/options'
 
 /** A console module key: the menu item and the access unit. */
 export type ConsoleModuleKey =
@@ -53,7 +54,8 @@ export interface ConsoleModule {
   readonly key: ConsoleModuleKey
   /** Menu group the item sits in. */
   readonly group: ConsoleGroupKey
-  /** Instance option the module needs; off -- the module is not there. */
+  /** Instance option the module needs; off -- the module is not there. A
+   *  module without one is always there. */
   readonly option?: OptionName
   /** Live counter shown next to the item. */
   readonly badge?: ConsoleBadgeSource
@@ -79,20 +81,10 @@ export const CONSOLE_MODULES: readonly ConsoleModule[] = [
   { key: 'catalog', group: 'content' },
   { key: 'moderation', group: 'requests', badge: 'pendingModeration' },
   { key: 'support', group: 'requests' },
-  { key: 'finance', group: 'money', option: 'payments', badge: 'pendingPayouts' },
+  { key: 'finance', group: 'money', badge: 'pendingPayouts' },
   { key: 'analytics', group: 'growth' },
   { key: 'settings', group: 'system' },
 ]
-
-/**
- * The instance option a module needs in this build. Finance is the payments
- * option's until the build also has the finance reports: they work without
- * payments, so the module stays.
- */
-export function consoleModuleOption(module: ConsoleModule): OptionName | undefined {
-  if (module.key === 'finance' && consoleFinanceReports() !== null) return undefined
-  return module.option
-}
 
 /**
  * Whether the admin's role may open a module: any level but `none`.
@@ -130,8 +122,7 @@ export function consoleModuleVisible(
   optionEnabled: (option: OptionName) => boolean,
   access: ModuleAccess | null,
 ): boolean {
-  const option = consoleModuleOption(module)
-  if (option !== undefined && !optionEnabled(option)) return false
+  if (module.option !== undefined && !optionEnabled(module.option)) return false
   return consoleAllows(access, module.key)
 }
 

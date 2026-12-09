@@ -2,13 +2,12 @@
 // VELO Frontend -- ConsoleFinanceView screen tests (FE-262, slice 4, FE-267)
 // =============================================================================
 //
-// The Finance module of the web console is two tabs over what the API has
-// today: the payout queue and the promo codes. An instance without the
-// payments option never reaches the screen of a normal build: the menu and the
-// router drop the module (utils/console/modules.test.ts, router/routes.test.ts).
-// A demo build (FE-353) adds the three reports -- the month report, the company
-// invoices, the master accruals -- and the prices and rates (FE-356), and keeps
-// the module without payments. The tables
+// The Finance module of the web console is three tabs over what the API has
+// today: the payout queue, the promo codes and the prices and rates (FE-356).
+// An instance without the payments option keeps the module (FE-397; the menu
+// and the router do: utils/console/modules.test.ts, router/routes.test.ts) with
+// the prices alone. A demo build (FE-353) adds the three reports -- the month
+// report, the company invoices, the master accruals. The tables
 // themselves are tested with their panels (components/console/finance/*.test.ts);
 // this file proves what the screen owns: which tabs exist, which one opens,
 // that the tab rides the URL and that the number on the payout tab is the
@@ -271,6 +270,23 @@ describe('ConsoleFinanceView', () => {
 
         const row = host?.querySelector('.console-page__tabs [role="tablist"]')
         expect(row?.hasAttribute('data-velo-scrollable')).toBe(scrolls)
+      },
+    )
+
+    // FE-397: the prices need no payments option, so a normal build keeps them.
+    it.each(['/admin/finance', '/admin/finance?tab=withdrawals', '/admin/finance?tab=promos'])(
+      'a normal build without payments has the prices alone, with no payout or promo request (%s)',
+      async (url) => {
+        applyInstanceConfig({ options: { payments: 'false' } })
+        await mount(url)
+
+        // One tab is no row of tabs.
+        expect(moduleTabs()).toEqual([])
+        expect(panel()).toBe('prices')
+        expect(demoBadge()).toBeNull()
+        expect(pricesApi.getFinancePrices).toHaveBeenCalledTimes(1)
+        expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+        expect(adminApi.getAdminPromos).not.toHaveBeenCalled()
       },
     )
 

@@ -9,9 +9,11 @@
   invented figures that the title marks "demo data". A demo build keeps the
   prices on invented figures as well, so they agree with its invented companies.
 
-  The module is the payments option's (utils/console/modules.ts) unless the
-  build has the reports: then it stays on an instance without payments, with
-  the reports and the prices alone.
+  The module is always in the menu (utils/console/modules.ts, FE-397): the
+  prices and rates are the instance's own and the API serves them without the
+  payments option. An instance without payments gets no Payouts and no Promo
+  codes tab, so the prices tab is its only one (a demo build adds the
+  reports) and the row of tabs is not drawn.
 
   The held payments (FE-392) -- the payment facts the app did not apply, with
   the second payments to give back by hand -- are the payments option's too,
@@ -101,8 +103,7 @@ const payments = consoleHasPayments()
 const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('finance'))
 
-// The router lets this screen open only with the reports or with payments
-// (consoleModuleOption), so the list is never empty.
+// The prices tab is in every build and on every instance: the list is never empty.
 const tabList: FinanceTab[] = [
   ...(reports === null ? [] : REPORT_TABS),
   ...(payments ? PAYMENT_TABS : []),
