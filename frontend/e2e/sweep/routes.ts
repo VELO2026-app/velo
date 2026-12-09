@@ -204,17 +204,24 @@ export const SWEEP: Record<string, SweepRow> = {
   },
   'user-ai-connections': { path: '/user/profile/ai-connections', roles: S },
   'user-ai-summary': { path: '/user/ai-summary', roles: S },
-  // The top-up form reads its limits from GET /payments/topup/options, which
-  // is BE-312 and is not on the e2e stack yet: the backend answers 404 and the
-  // screen shows its load-failure state, so the sweep cannot open it. Quarantine
-  // with the task that brings it back (docs/testing.md, 22): delete this row
-  // with the merge of BE-312 and the screen is visited again. While the row is
-  // a skip the a11y sweep does not open the screen either: put 'user-topup'
-  // back into the gold primary-button entry of e2e/a11y/allowlist.ts (FE-252)
-  // if axe reports it on the form.
+  // Not a `skip` row (docs/testing.md, 22) although the screen cannot load on
+  // the stack until BE-312: Visual shoots this screen from its own HAR (it
+  // takes the row through rowOf in e2e/visual/screens.ts, which refuses a
+  // skip) and e2e/a11y/allowlist.ts names it. Remove the allowance with the
+  // merge of BE-312.
   'user-topup': {
     path: '/user/topup',
-    skip: 'BE-312 the top-up options endpoint (GET /payments/topup/options) is not on the e2e stack yet, the form cannot load',
+    roles: S,
+    allow: () => [
+      {
+        reason:
+          'FE-379: the top-up form reads its limits from GET /payments/topup/options, which is ' +
+          'BE-312 and is not on this stack yet: the backend answers 404 and the screen shows its ' +
+          'load-failure state. Remove this allowance with the merge of BE-312.',
+        api: [{ method: 'GET', path: /^\/api\/v1\/payments\/topup\/options$/, status: 404 }],
+        screen: ['screen-error'],
+      },
+    ],
   },
 
   // --- master zone (mira) --------------------------------------------------------

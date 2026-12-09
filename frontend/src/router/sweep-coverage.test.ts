@@ -16,8 +16,8 @@ import { PARAM_KEYS, SWEEP } from '../../e2e/sweep/routes'
 
 /**
  * A skip reason that names its task: the key of one of our teams, a space,
- * then the why. The predicate is pinned on examples below as well as on the
- * table's own skip rows.
+ * then the why. The table has no skip row today, so the predicate is pinned
+ * on examples below as well.
  */
 function startsWithTask(reason: string): boolean {
   return /^(?:FE|BE|PM|DSGN|DM|MEET)-\d+ \S/.test(reason)

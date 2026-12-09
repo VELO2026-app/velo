@@ -317,6 +317,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
       'user-feedback',
       'user-reflection',
       'user-timezone',
+      'user-topup',
     ],
     detail: '#ffffff on #627a9c',
     skins: ['gold'],
