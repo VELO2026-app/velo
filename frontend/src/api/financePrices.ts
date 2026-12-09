@@ -58,7 +58,12 @@ export async function getMasterRate(masterId: string): Promise<PricedResponse> {
   return api.get<PricedResponse>(path`${BASE_RAW}/masters/${masterId}/rate`)
 }
 
-/** One company's price per session, with its history. */
+/**
+ * One company's price per session, with its history.
+ *
+ * @throws ApiResponseError 404 `company_not_found`; 422 `not_a_company` for an
+ *   open school
+ */
 export async function getCompanyPrice(companyId: string): Promise<PricedResponse> {
   if (__FINANCE_DEMO__) {
     const { demoPriced } = await import('@/components/console/finance/financeCompaniesDemo')

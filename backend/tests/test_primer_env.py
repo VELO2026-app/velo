@@ -832,7 +832,9 @@ def test_velpays_seams_are_settings_of_the_option_payments() -> None:
     Settings among the variables of payments (_OPTION_VARS) -- checked while
     it is on, its literal unread while it is off. The pair: no other
     variable of primer.yaml comes from velpay, and payments has no other
-    variable."""
+    variable but the host of velpay's page, DOMAIN_PAY (BE-312: velo
+    builds the page's address from the passport's domains.pay; the seams
+    were payments' all its variables until then)."""
     from app.core.config import _OPTION_VARS
 
     env = _primer()["env"]
@@ -843,14 +845,17 @@ def test_velpays_seams_are_settings_of_the_option_payments() -> None:
     app = _app_environment()
     for name in VELPAY_SEAMS:
         assert app[name] == f"${{{name}:?}}", app.get(name)
-    assert _OPTION_VARS["payments"] == tuple(n.lower() for n in VELPAY_SEAMS)
+    assert _OPTION_VARS["payments"] == (
+        *(n.lower() for n in VELPAY_SEAMS),
+        "domain_pay",
+    )
 
 
 def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     """The page of velpay is on a domain of its own (contract 1.6, DM-264):
     pay, under payments -- the option of the dependency the route goes
     into (R38.route-when); the route goes into velpay's `app` on 8000, its
-    stacks.velpay.app at v0.3.0 (service and port of its compose), with the
+    stacks.velpay.app at v0.4.0 (service and port of its compose), with the
     machine's own body limit. The frontend and the API stay always on."""
     primer = _primer()
     assert _domain_when(primer) == {"frontend": None, "api": None, "pay": "payments"}

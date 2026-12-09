@@ -247,6 +247,7 @@ async def invoice(
     row = TopupInvoice(
         key=f"t{uuid4().hex}",
         user_id=user_id,
+        idempotency_key=uuid4().hex,
         amount_cents=amount,
         currency=currency or settings.currency,
         lang="en",
@@ -1249,6 +1250,7 @@ async def test_a_key_is_one_invoice(person: UUID) -> None:
             TopupInvoice(
                 key=first.key,
                 user_id=person,
+                idempotency_key=uuid4().hex,
                 amount_cents=1,
                 currency=settings.currency,
                 lang="en",

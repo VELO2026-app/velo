@@ -6,13 +6,15 @@
 // pins the request each function sends against the backend's router
 // (backend/app/modules/admin/finance/router.py), because the screens mock this
 // module whole and a wrong path or method would pass every screen test. A
-// normal build still has no source of companies; only a demo build answers
-// for them, and for prices too, with invented ones. The demo stands in for the
-// backend, so what the screens rely on must hold in it: a new price keeps the
-// values set before it, a past day is taken unless it is settled, a change is
-// seen by every read, the refusals a screen words are the ones it answers with,
-// and the price screen has the API's shape. That the demo chunk is absent from
-// a built dist/ is the build matrix's check.
+// normal build has no source of what the backend lacks (the requisites, the
+// employees, the invoices); only a demo build answers for them, and for prices
+// too, with invented ones. A company's table and type are real:
+// api/adminCompanies.test.ts. The demo stands in for the backend, so what the
+// screens rely on must hold in it: a new price keeps the values set before it,
+// a past day is taken unless it is settled, a change is seen by every read, the
+// refusals a screen words are the ones it answers with, and the price screen
+// has the API's shape. That the demo chunk is absent from a built dist/ is the
+// build matrix's check.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -129,10 +131,8 @@ describe('prices and rates in a normal build', () => {
 describe('companies in a normal build', () => {
   it('have nothing to give and nothing to take', async () => {
     const calls = [
-      getConsoleSchools(page),
-      getConsoleSchool('c1'),
       createCompany(draft('x', 'p1')),
-      updateConsoleSchool('c1', { kind: 'school' }),
+      updateConsoleSchool('c1', { contact_email: 'a@b.test' }),
       getCompanyEmployees('c1', 20, 0),
       addCompanyEmployee('c1', 'p1'),
       removeCompanyEmployee('c1', 'p1'),

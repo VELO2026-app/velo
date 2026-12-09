@@ -2,4 +2,4 @@ schema: 1
 resolved_at: 2026-12-09T00:00:00Z
 dependencies:
   comms: { version: "4.5.0", tag: v4.5.0, commit: "e84f37c9af42303ed78515bc8ab8d70e190f2a50" }
-  velpay: { version: "0.3.0", tag: v0.3.0, commit: "a54a4a26be09b20a271bae8c5370e1f64234ec98" }
+  velpay: { version: "0.4.0", tag: v0.4.0, commit: "508dffe52f118f31b64a459c4d8c862a8f55c90e" }
