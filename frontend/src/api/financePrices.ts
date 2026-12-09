@@ -82,14 +82,6 @@ export interface FinancePrices {
   platform_commission_pct: number
 }
 
-/**
- * PROPOSED field of `GET /admin/masters/{id}`: whether this admin may see money,
- * the flag the school and company answers carry. Today's card has none.
- */
-export interface MasterMoneyAccess {
-  finance_visible?: boolean
-}
-
 /** A normal build has no source of prices. */
 function noSource(): never {
   throw new Error('finance prices: this build has no data source')

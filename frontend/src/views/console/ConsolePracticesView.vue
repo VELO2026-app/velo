@@ -240,12 +240,14 @@ const rows = computed(() => {
 })
 const total = computed(() => listQuery.data.value?.total ?? 0)
 
-// Money outside Finance: the column is there when a row's price may be shown.
+// Money outside Finance: the column is there when a row carries a price.
 const { maySeeMoney } = useConsoleAccess()
-const showsPrice = computed(() => rows.value.some((row) => maySeeMoney(row.finance_visible)))
+const showsPrice = computed(
+  () => maySeeMoney() && rows.value.some((row) => row.price_cents !== undefined),
+)
 
 function priceOf(row: Partial<PracticeExtras>): string {
-  return row.price_cents !== undefined && row.currency && maySeeMoney(row.finance_visible)
+  return row.price_cents !== undefined && row.currency && maySeeMoney()
     ? formatMoney(row.price_cents, row.currency)
     : '—'
 }

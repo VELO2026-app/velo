@@ -19,7 +19,7 @@
   A demo build has, on invented data and marked so: the rate per session
   (FE-356), the figures on top of the overview and the tabs practices, finance,
   rights and history (FE-369; the rights move to their tab). An admin who may
-  not see money (`finance_visible`, or a role without Finance) gets no rate
+  not see money (a role without Finance) gets no rate
   card, no money figures, no finance tab, no payout balance and no request for
   any of them. A role that only views Masters reads the card and changes
   nothing.
@@ -130,7 +130,7 @@
         <MasterProfileForm :master="master" :readonly="!canManage" />
         <component
           :is="rateCard"
-          v-if="rateCard && isVerified && showsMoney(master)"
+          v-if="rateCard && isVerified && maySeeMoney()"
           :master-id="master.id"
           :readonly="!canSetRate"
         />
@@ -172,10 +172,7 @@ import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
 import { useMasterCardExtras } from '@/components/console/people/useMasterCardExtras'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import {
-  masterRateCard,
-  useMasterMoneyVisible,
-} from '@/components/console/finance/financeDemoViews'
+import { masterRateCard } from '@/components/console/finance/financeDemoViews'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import {
   DASH,
@@ -198,7 +195,6 @@ import { CONSOLE_BASE } from '@/utils/console/modules'
 // The payout balance is the payments option's: without it the stat is not there.
 const paymentsEnabled = consoleHasPayments()
 const rateCard = masterRateCard()
-const showsMoney = useMasterMoneyVisible()
 
 const route = useRoute()
 const router = useRouter()
@@ -209,12 +205,12 @@ const query = useQuery(() => adminMasterQuery(masterId))
 const { loading, failed } = screenQueryState(query)
 const master = computed(() => query.data.value ?? null)
 
-const { manages } = useConsoleAccess()
+const { manages, maySeeMoney } = useConsoleAccess()
 const canManage = computed(() => manages('masters'))
 // The rate is money: changing it takes managing Finance as well.
 const canSetRate = computed(() => canManage.value && manages('finance'))
 
-const extras = useMasterCardExtras(() => master.value, showsMoney)
+const extras = useMasterCardExtras(() => master.value)
 const tab = computed(() => extras?.tab.value ?? 'overview')
 // A master who was never admitted has no sessions to count.
 const hasWorked = computed(
@@ -284,7 +280,7 @@ const stats = computed(() => {
     },
   ].filter(
     // Without the demo there are no roles: the balance is the instance's alone.
-    (stat) => stat.key !== 'payout' || (paymentsEnabled && (!extras || showsMoney(m))),
+    (stat) => stat.key !== 'payout' || (paymentsEnabled && (!extras || maySeeMoney())),
   )
 })
 

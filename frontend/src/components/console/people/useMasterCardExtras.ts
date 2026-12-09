@@ -6,9 +6,9 @@
 // figures on top of the overview. They exist only where the build has a source
 // for them (api/adminMasterExtras.ts); a normal build gets null and the card
 // stays one page. The tab rides the URL (`?tab=`). Finance is a tab only for an
-// admin who may see the master's money, practices only for a role that may open
-// the Practices module: with the levels unknown there is no such tab and no
-// request for its rows.
+// admin who may see money (every admin does, but a demo role without Finance),
+// practices only for a role that may open the Practices module: with the
+// levels unknown there is no such tab and no request for its rows.
 // =============================================================================
 
 import { computed, defineAsyncComponent } from 'vue'
@@ -36,19 +36,12 @@ const CARD_TABS: readonly [MasterCardTab, ...MasterCardTab[]] = [
  * in the screen's setup.
  *
  * @param master - the master on screen, null while loading
- * @param showsMoney - whether this admin may see a master's money
  */
-export function useMasterCardExtras(
-  master: () => AdminMasterDetail | null,
-  showsMoney: (master: AdminMasterDetail) => boolean,
-) {
+export function useMasterCardExtras(master: () => AdminMasterDetail | null) {
   if (__FINANCE_DEMO__) {
     const choice = useUrlChoice('tab', CARD_TABS)
-    const money = computed(() => {
-      const m = master()
-      return m !== null && showsMoney(m)
-    })
-    const { access } = useConsoleAccess()
+    const { access, maySeeMoney } = useConsoleAccess()
+    const money = computed(() => master() !== null && maySeeMoney())
     const practices = computed(
       () => access.value !== null && consoleAllows(access.value, 'practices'),
     )
