@@ -588,6 +588,9 @@ GET  /api/v1/admin/finance/masters/{id}/rate             -- Своя ставк�
 POST /api/v1/admin/finance/masters/{id}/rate             -- Своя ставка мастера с даты (BE-246)
 GET  /api/v1/admin/finance/companies/{id}/price          -- Цена компании с историей (BE-246)
 POST /api/v1/admin/finance/companies/{id}/price          -- Цена компании с даты (BE-246)
+GET  /api/v1/admin/finance/invoices?month=&half=         -- Счета компаниям за половину месяца (BE-248)
+GET  /api/v1/admin/finance/invoices/{id}?month=&half=    -- Счёт одной компании с сессиями (BE-248)
+PUT  /api/v1/admin/finance/invoices/{id}?month=&half=    -- Отметка «счёт выставлен» / снятие (BE-248)
 
 GET   /api/v1/admin/service-kinds                        -- Справочник видов услуги, с выключенными (BE-318)
 POST  /api/v1/admin/service-kinds                        -- Добавить вид услуги (BE-318)
@@ -604,8 +607,8 @@ GET   /api/v1/service-kinds                              -- Активные в�
 > День -- календарный день **часового пояса инстанса** (`TIMEZONE`, `core/instance_time.py`).
 > Без внешних ключей: школу куратор удаляет строкой, итог сессии хранит компанию снимком,
 > а цена должна их пережить. Тот же день повторно заменяет значение (аудит
-> `finance_price_set` хранит прежнее); задним числом -- можно (KNOWN CEILING в
-> `finance/prices.py` set_price: замок выставленных периодов -- BE-248). Ставка мастера на
+> `finance_price_set` хранит прежнее); задним числом -- можно, кроме дней выставленных
+> счетов (замок BE-248, ниже). Ставка мастера на
 > день: своя, иначе по умолчанию на этот день, иначе `None`; `None` -- «не задано», не 0.
 > Отчёты читают только `finance/prices.py` (`prices_on`, `master_rates_on` -- пачкой, два
 > запроса на любое число сессий). Цену задают только закрытой школе (422 `not_a_company`),
@@ -623,6 +626,22 @@ GET   /api/v1/service-kinds                              -- Активные в�
 > Дети серии получают вид корня при рождении; правка корня до рождённых детей не доходит.
 > Снимок -- `session_outcomes.service_kind`, пишет `record_session_outcome` вместе с
 > направлением; потом не пересчитывается.
+
+> **Счета компаниям (BE-248, `admin/finance/invoices.py`).** Половина месяца -- дни 1-15 или
+> 16-конец **в поясе инстанса**; сессия в периоде по `instance_day(session_at)` (запросом --
+> по границам `instance_day_bounds`). В счёте -- оплачиваемые B2B-итоги компании, каждый по
+> цене компании на день сессии; считается от сессий и цен при каждом чтении. `price_state`:
+> `empty` (нет сессий, сумма 0), `missing` (у сессии нет цены, суммы нет), `single`,
+> `mixed`. Статус: `issued` при отметке, иначе `open`, пока половина идёт (и для будущих),
+> иначе `due`. Отметка -- таблица `invoice_marks` (без FK, одна строка на компанию и
+> половину) со снимком `sessions` / `amount_cents` / `company_name`; ответ сравнивает
+> текущий счёт со снимком (`changed_since_issue`). Нельзя отметить: идущую половину (409
+> `period_open`), счёт без сессий (404 `invoice_not_found`), счёт без цены (409
+> `price_missing`). Снятие удаляет строку (аудит `invoice_unissued`). **Замок цен:** пока
+> отметка стоит, цена компании, затрагивающая её дни (от `effective_from` до дня перед
+> следующим днём начала), -- 409 `price_period_closed` (`finance/prices.py` set_price).
+> Отметка и цена компании сериализуются advisory-замком компании (`finance/locks.py`).
+> Имя удалённой школы -- из её отметок, иначе `null`.
 
 > **E9 (admin-оверсайт).** Все эндпоинты — `get_current_admin` (403 не-админу) +
 > `get_db_reader` (read-only), как саб-роутеры под `/api/v1/admin`. Метрики

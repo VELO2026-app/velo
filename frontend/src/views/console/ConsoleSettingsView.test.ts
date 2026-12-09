@@ -540,6 +540,36 @@ describe('ConsoleSettingsView', () => {
     expect(panel?.querySelector('button, input, select')).toBeNull()
   })
 
+  it('FE-393: every option row reads in words, and the login option reads as always on', async () => {
+    applyInstanceConfig({ options: { login: 'true' } })
+
+    await mount('/admin/settings?tab=instance')
+    await vi.waitFor(() => expect(optionRows()).toHaveLength(OPTION_NAMES.length))
+
+    // A raw key in a row is a label the catalog lacks (the createTestI18n
+    // composer renders a missing key as the key itself).
+    for (const row of optionRows()) expect(row).not.toContain('console.settings.instance.option')
+    const login = optionRows()[OPTION_NAMES.indexOf('login')]
+    expect(login).toMatch(/^Вход в браузере.*всегда включён.*Включена$/)
+  })
+
+  it('FE-393: en, ru and uk each label every instance option with a title and a hint', () => {
+    const catalogs = import.meta.glob<{
+      console: {
+        settings: { instance: { option: Record<string, { title?: string; hint?: string }> } }
+      }
+    }>('../../locales/*/admin.json', { eager: true, import: 'default' })
+    const locales = Object.keys(catalogs).map((path) => path.split('/').at(-2))
+    expect(locales.sort()).toEqual(['en', 'ru', 'uk'])
+    for (const [path, catalog] of Object.entries(catalogs)) {
+      const labels = catalog.console.settings.instance.option
+      for (const name of OPTION_NAMES) {
+        expect(labels[name]?.title?.trim(), `${path}: ${name}.title`).toBeTruthy()
+        expect(labels[name]?.hint?.trim(), `${path}: ${name}.hint`).toBeTruthy()
+      }
+    }
+  })
+
   it('writes a bot address that is no plain Telegram link as it is', async () => {
     applyInstanceConfig({ telegramBotUrl: 'https://t.me/some_bot/app' })
 

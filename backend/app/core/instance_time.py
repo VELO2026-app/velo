@@ -5,7 +5,8 @@
 # The instance's time zone is a param of the passport (settings.timezone,
 # TIMEZONE; core/config.py checks it is an IANA name in velo's one form).
 # This module is the ONE place that turns a moment into a day of the
-# instance: the day of a session -- whose company price and psychologist's
+# instance, and days into the moments that bound them (instance_day_bounds,
+# BE-248): the day of a session -- whose company price and psychologist's
 # rate hold (finance/prices.py) and, with BE-248...BE-250, which half of a
 # month and which month a session counts in -- and "today" of a price.
 #
@@ -19,7 +20,7 @@
 # its report. The instance's money is counted here.
 # =============================================================================
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.config import settings
@@ -45,3 +46,20 @@ def instance_day(moment: datetime) -> date:
 def instance_today(now: datetime | None = None) -> date:
     """Today in the instance's time zone; `now` for a test's clock."""
     return instance_day(now if now is not None else datetime.now(UTC))
+
+
+def instance_day_bounds(first: date, last: date) -> tuple[datetime, datetime]:
+    """The moments that bound the days first..last (both included) of the
+    instance: [first's local midnight, the local midnight after last).
+
+    A moment falls in the range exactly when instance_day of it is one of
+    those days -- the same rule, made a range an index can serve (a query
+    on session_at instead of a day computed per row). A local midnight
+    that a summer-time switch skips is read with the offset before the
+    switch (PEP 495, fold=0): the instant of the switch itself, whose day
+    is the new day -- so the two readings still agree.
+    """
+    zone = instance_zone()
+    start = datetime.combine(first, time(0), tzinfo=zone)
+    end = datetime.combine(last + timedelta(days=1), time(0), tzinfo=zone)
+    return start.astimezone(UTC), end.astimezone(UTC)
