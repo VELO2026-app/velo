@@ -12,8 +12,7 @@
   "adminScreens": {
     "adminSchools": {
       "active": "Active",
-      "frozen": "Frozen",
-      "emptyNote": "No schools yet. A school is created by a verified master themselves — there is no separate permission grant (the admin's lever is master verification)."
+      "frozen": "Frozen"
     },
     "adminMasterInvite": {
       "title": "Invite a master",
@@ -924,7 +923,6 @@
         "curator": "Curator",
         "masters": "Masters",
         "students": "Members",
-        "created": "Created",
         "status": "Status"
       }
     },
@@ -1399,6 +1397,7 @@
       "search": "Name or curator",
       "empty": "Nothing found",
       "note": "A company is a school with requisites, employees, a session price and invoices.",
+      "noteClosed": "A company is a closed school: its members see and book only the practices of their school.",
       "price": "Session price",
       "curatorMaster": "master",
       "kind": {
@@ -1447,6 +1446,8 @@
           "company": "Make “{name}” a company?"
         },
         "retyped": "The type is changed",
+        "retypedOutside": "Type changed. Future bookings its members hold outside the company: {count}. They stay; no new ones can be made.",
+        "curatorCard": "Curator's card",
         "retypeFailed": "Could not change the type",
         "type": "Type",
         "curator": "Curator",
