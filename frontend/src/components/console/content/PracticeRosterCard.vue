@@ -16,7 +16,7 @@
 -->
 
 <template>
-  <div class="roster" data-testid="practice-roster">
+  <div class="roster" :class="{ 'roster--outcomes': showOutcomes }" data-testid="practice-roster">
     <ConsoleCard :title="t('console.practices.detail.participants.title')" flush>
       <ConsoleTable
         :columns="columns"
@@ -109,11 +109,18 @@ const rows = computed(() => props.roster.map((entry) => ({ ...entry })))
 // A practice with no outcome decided has no outcome column: it would be empty.
 const showOutcomes = computed(() => rosterHasOutcomes(props.roster))
 
+// Without outcomes the table is the one the practice card always had (the
+// status column is 180 px wide). With them the status and outcome columns are
+// narrower, so that a long name keeps a line of its own at 744 px.
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'name', label: t('console.practices.detail.participants.name') },
-  { key: 'status', label: t('console.practices.detail.participants.status'), width: 150 },
+  {
+    key: 'status',
+    label: t('console.practices.detail.participants.status'),
+    width: showOutcomes.value ? 140 : 180,
+  },
   ...(showOutcomes.value
-    ? [{ key: 'outcome', label: t('console.practices.detail.outcomes.column'), width: 220 }]
+    ? [{ key: 'outcome', label: t('console.practices.detail.outcomes.column'), width: 200 }]
     : []),
   // No header text: each button names its participant.
   ...(showOutcomes.value && canCorrect.value
@@ -172,7 +179,9 @@ async function save(correction: CorrectOutcomeRequest): Promise<void> {
   min-width: 0;
 }
 
-.roster :deep(.console-table__row) {
+/* With the outcome column the row has more cells to keep apart; without it the
+   table is the one the practice card always had. */
+.roster--outcomes :deep(.console-table__row) {
   gap: var(--space-3);
 }
 
