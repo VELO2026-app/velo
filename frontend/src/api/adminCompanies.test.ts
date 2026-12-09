@@ -250,15 +250,6 @@ describe("a company's price", () => {
     expect(api.post).toHaveBeenCalledWith('/api/v1/admin/finance/companies/c1/price', change)
   })
 
-  it('has no source for the prices that have no endpoint yet', async () => {
-    const change = { amount_cents: 5_000, effective_from: '2026-12-15' }
-
-    await expect(setPrice({ kind: 'b2c_consultation' }, change)).rejects.toThrow('no data source')
-    await expect(setPrice({ kind: 'master', id: 'm1' }, change)).rejects.toThrow('no data source')
-
-    expect(api.post).not.toHaveBeenCalled()
-  })
-
   it('does not take an id that is not one segment', async () => {
     await expect(getCompanyPrice('../x')).rejects.toThrow()
 

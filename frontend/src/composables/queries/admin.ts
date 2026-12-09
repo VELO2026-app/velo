@@ -122,9 +122,7 @@ import {
   getCompanyPrice,
   getFinancePrices,
   getMasterRate,
-  type FinancePrices,
   type PriceTarget,
-  type Priced,
 } from '@/api/financePrices'
 import {
   getMasterHistory,
@@ -177,9 +175,11 @@ import type {
   AdminStatsResponse,
   CheckinMetricResponse,
   FeedbackMetricResponse,
+  FinancePricesResponse,
   PaginatedAdminPracticesResponse,
   PaginatedMethodChangeRequestsResponse,
   PaginatedReportsResponse,
+  PricedResponse,
   ReturnMetricResponse,
 } from '@/api/types'
 import { adminKeys } from '@/composables/queries/adminKeys'
@@ -457,13 +457,6 @@ export const ADMIN_INVALIDATES = {
   setPrice: [
     adminKeys.financePricesAll(),
     adminKeys.schools(),
-    adminKeys.financeInvoicesAll(),
-    adminKeys.financeAccrualsAll(),
-    adminKeys.financeReportAll(),
-  ],
-  /** The billing rule replaced: the price screen shows it, and the sums follow it. */
-  setBillableRule: [
-    adminKeys.financePricesAll(),
     adminKeys.financeInvoicesAll(),
     adminKeys.financeAccrualsAll(),
     adminKeys.financeReportAll(),
@@ -827,7 +820,7 @@ export const adminFinanceAccrualsQuery = defineQueryOptions((month: string) => (
   staleTime: 0,
 }))
 
-/** Query options for the prices, rates and billing rule (api/financePrices.ts). */
+/** Query options for the prices and rates (api/financePrices.ts). */
 export const adminFinancePricesQuery = defineQueryOptions(() => ({
   key: adminKeys.financePrices(),
   query: () => getFinancePrices(),
@@ -853,7 +846,11 @@ export const adminCompanyPriceQuery = defineQueryOptions((companyId: string) => 
  * the price screen. A read failing afterwards must not leave the old value on
  * screen.
  */
-export function writePrice(queryCache: QueryCache, target: PriceTarget, priced: Priced): void {
+export function writePrice(
+  queryCache: QueryCache,
+  target: PriceTarget,
+  priced: PricedResponse,
+): void {
   if (target.kind === 'master') {
     queryCache.setQueryData(adminKeys.financeMasterRate(target.id), priced)
     return
@@ -861,10 +858,10 @@ export function writePrice(queryCache: QueryCache, target: PriceTarget, priced: 
   if (target.kind === 'company') {
     queryCache.setQueryData(adminKeys.financeCompanyPrice(target.id), priced)
   }
-  const held = queryCache.getQueryData<FinancePrices>(adminKeys.financePrices())
+  const held = queryCache.getQueryData<FinancePricesResponse>(adminKeys.financePrices())
   // The price screen not read yet: nothing of it to correct.
   if (!held) return
-  const patch: Partial<FinancePrices> =
+  const patch: Partial<FinancePricesResponse> =
     target.kind === 'company'
       ? {
           companies: held.companies.map((company) =>
