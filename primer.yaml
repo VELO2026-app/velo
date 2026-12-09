@@ -129,6 +129,10 @@ env:
   SERVER_ROLE:          { source: passport, key: server.role }
   DOMAIN_FRONTEND:      { source: passport, key: domains.frontend }
   DOMAIN_API:           { source: passport, key: domains.api }
+  # BE-312: the host of velpay's payment page -- the domain pay, there only
+  # with payments on (host.domains below); the app builds the page's address
+  # from it, the one velpay gets as VELPAY_PUBLIC_URL.
+  DOMAIN_PAY:           { source: passport, key: domains.pay, when: payments }
   API_BASE_URL:         { source: passport, key: domains.api }
   OPTION_PAYMENTS:      { source: passport, key: options.payments }
   OPTION_SCHOOLS:       { source: passport, key: options.schools }
