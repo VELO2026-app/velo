@@ -5,8 +5,7 @@
   companies in one table (Figma "People / schools and companies / 1440"), tabs
   by type and for the frozen ones, a search by name or curator, and the form of
   a new company. A row opens the card of the school or company. The price of a
-  session is there only for an admin who may see money (`finance_visible` and a
-  role that has Finance).
+  session is there for an admin who may see money (a role that has Finance).
 
   DATA IS INVENTED until the API exists (api/adminCompanies.ts), and the page
   says so. A normal build has the real, read-only table instead
@@ -194,7 +193,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     align: 'end',
     secondary: true,
   },
-  ...(maySeeMoney(query.data.value?.finance_visible)
+  ...(maySeeMoney()
     ? [{ key: 'price', label: t('console.companies.price'), width: 100, align: 'end' as const }]
     : []),
   { key: 'status', label: t('console.schools.columns.status'), width: 130 },
