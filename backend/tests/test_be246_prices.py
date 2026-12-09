@@ -385,19 +385,25 @@ async def test_the_instance_kinds_keep_one_row_per_day_without_a_target(
 
 
 async def test_two_admins_on_one_new_day_leave_one_row_and_the_later_value(
-    client: AsyncClient, admin: dict, company: UUID, monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient, admin: dict, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The holder inserts the day and is paused before its audit; the rival
     finds no row (uncommitted), inserts into the same key and waits on it.
     Released, the holder commits; the rival's insert does nothing, takes the
-    holder's row and replaces it. One row, the rival's value, two audits."""
+    holder's row and replaces it. One row, the rival's value, two audits.
+
+    On the default rate since BE-248: a company's price now takes the
+    company's finance lock first (finance/locks.py), so two writers of one
+    company wait there and never reach this ON CONFLICT path -- BE-248's
+    tests race that lock. The kinds without a company still meet here."""
     other = await _person(client, 5, role=UserRole.ADMIN, first_name="Taras")
 
     def _as(admin_id: UUID, amount: int):
         async def call(s: AsyncSession) -> None:
             await set_price(
-                s, admin=await s.get(User, admin_id), kind=PriceKind.COMPANY_PRICE,
-                target_id=company, effective_from=D1, amount_cents=amount,
+                s, admin=await s.get(User, admin_id),
+                kind=PriceKind.DEFAULT_MASTER_RATE,
+                target_id=None, effective_from=D1, amount_cents=amount,
             )
         return call
 
@@ -410,7 +416,7 @@ async def test_two_admins_on_one_new_day_leave_one_row_and_the_later_value(
     assert_no_deadlock(result)
     assert result.rival_waited
     assert result.holder.committed and result.rival.committed
-    [row] = await _rows(PriceKind.COMPANY_PRICE, company)
+    [row] = await _rows(PriceKind.DEFAULT_MASTER_RATE, None)
     assert (row.amount_cents, row.set_by_user_id) == (130, other["id"])
     assert [
         (a.data["amount_cents"], a.data["previous_amount_cents"])
