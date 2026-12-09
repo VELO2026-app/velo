@@ -2344,7 +2344,51 @@ export interface TopUser {
   practices_count: number
 }
 
-/** POST /api/v1/payments/topup -- request body. No bounds beyond "more than zero": top-up limits come from velpay per payment channel, not from velo. */
+/** A way to pay a top-up -- shown before the amount is chosen; the choice itself is made on velpay's page. */
+export interface TopupChannel {
+  id: string
+  kind: string
+  min_cents: number | null
+  max_cents: number | null
+  fee: TopupFee
+}
+
+/** A channel's fee (velpay -- contract for products 4.8). */
+export interface TopupFee {
+  percent: string
+  fixed_cents: number
+  payer: string
+}
+
+/** The invoice of one press of "Top up" -- the same for the same Idempotency-Key, in whatever state it is now. */
+export interface TopupInvoiceResponse {
+  invoice_id: string
+  status: 'issued' | 'paid' | 'expired' | 'refused'
+  amount_cents: number
+  currency: string
+  url: string
+  expires_at: string
+}
+
+/** The state of the person's own invoice, as velpay's feed left it. */
+export interface TopupInvoiceStatusResponse {
+  invoice_id: string
+  status: 'issued' | 'paid' | 'expired' | 'refused'
+  last_code: string | null
+  amount_cents: number
+  currency: string
+}
+
+/** velpay's channels and limits, from the stored profile. min_cents and max_cents null, no channel: a top-up is not possible now. */
+export interface TopupOptionsResponse {
+  currency: string
+  min_cents: number | null
+  max_cents: number | null
+  channels: TopupChannel[]
+  external_hosts: string[]
+}
+
+/** POST /api/v1/payments/topup -- request body. An integer in minor units, strictly: "500" or 500.0 is not one. Its limits are velpay's profile's (amount_out_of_range), not velo's: the bounds here are only "more than zero" and what the column holds. */
 export interface TopupRequest {
   amount_cents: number
 }

@@ -95,14 +95,18 @@ def test_the_two_words_are_read(
     assert build_settings(monkeypatch, option_llm=value).option_on("llm") is on
 
 
-def test_prod_may_not_turn_payments_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(ValidationError, match="no payments on prod"):
-        build_settings(monkeypatch, option_payments="true")
-    # the same flag on another role starts; off on prod starts
-    assert build_settings(
-        monkeypatch, option_payments="true", server_role="test"
-    ).option_payments
-    assert not build_settings(monkeypatch, option_payments="false").option_payments
+@pytest.mark.parametrize("role", ["test", "preview", "prod"])
+@pytest.mark.parametrize(("value", "on"), [("true", True), ("false", False)])
+def test_every_role_may_turn_payments_on_or_off(
+    monkeypatch: pytest.MonkeyPatch, role: str, value: str, on: bool
+) -> None:
+    """BE-312: payments on prod as on every role. Until then prod refused
+    the option (BE-182, "no payments on prod until the external Payments
+    module") -- a ruling that held while no payment service was connected;
+    velpay is that module, and the refusal went whole with its connection."""
+    s = build_settings(monkeypatch, server_role=role, option_payments=value)
+    assert s.option_on("payments") is on
+    assert s.server_role == role
 
 
 @pytest.mark.parametrize("value", ["", "primer-switched-off"])
@@ -130,10 +134,11 @@ def test_an_unknown_option_is_a_programming_error() -> None:
 def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> None:
     s = build_settings(monkeypatch, option_mcp="false", option_llm="false")
     # BE-268: email and email_open joined the options (comms v4.4); BE-284:
-    # login, comms' sign-in module.
+    # login, comms' sign-in module; BE-312: payments, on in the test
+    # instance since prod no longer refuses it.
     assert s.enabled_options == [
-        "email", "email_open", "login", "login_email", "schools", "telegram",
-        "zoom",
+        "email", "email_open", "login", "login_email", "payments", "schools",
+        "telegram", "zoom",
     ]
 
 
