@@ -5,8 +5,8 @@
 // DEMO ONLY. Reached from api/velpayHeldFacts.ts behind the __FINANCE_DEMO__
 // literal, so a normal build does not carry this file. It stands in for the
 // backend: it joins the invoice and the person to each fact, reads the amount,
-// the time and the order link out of the fact, and filters and pages. The
-// facts, people, keys and order links are invented, and the times count back
+// the time and the payment number out of the fact, and filters and pages. The
+// facts, people, keys and payment numbers are invented, and the times count back
 // from now. Delete this file when the API ships.
 // =============================================================================
 
@@ -101,7 +101,8 @@ function heldFact(reason: HeldFactReason, index: number, now: number): HeldFact 
   const carriesAmount = reason !== 'bad_profile' && reason !== 'bad_field'
   const factAmount = reason === 'amount_mismatch' ? invoiceAmount - 50_00 : invoiceAmount
   const factCurrency = reason === 'currency_mismatch' ? other : currency
-  const payment = reason === 'overpaid' ? `https://agent.example.test/orders/${900 + n}` : null
+  // A number, as velpay gives it: not an address.
+  const payment = reason === 'overpaid' ? `pay-${9000 + n}` : null
 
   const type = typeOf(reason)
   const fact: Record<string, unknown> = {

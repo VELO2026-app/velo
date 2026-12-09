@@ -3,14 +3,20 @@
 
   The payment facts the app did not apply and keeps for a person: a list on the
   left, the open fact (what it means, what to do, who and what invoice, the
-  order at the agent) next to it. The main case is a second payment of a paid
-  invoice: the money is not credited and the admin gives it back by hand at the
-  agent, with the order link and the amount of the fact in front of them.
+  payment number at the agent) next to it. The main case is a second payment of
+  a paid invoice: the money is not credited and the admin gives the whole
+  payment back by hand at the agent, with its number in front of them.
 
   The reason filter (a select), the page and the open fact ride the URL (`?reason=`,
   `?page=`, `?fact=<id>`); without a fact, a wide window opens the first of the
-  page and a narrow one shows the list until one is picked. The fact is read
-  from the page's answer: the API joins the invoice and the person to it.
+  page and a narrow one shows the list until one is picked. A fact the URL names
+  but the page does not hold (it moved to another page, or left the list) is
+  not replaced by the first one: the card says it is gone, so a refund is never
+  read off another person's fact. The fact is read from the page's answer: the
+  API joins the invoice and the person to it.
+
+  The fact is a third party's: a currency or a time that cannot be written shows
+  as a dash, the row and the tab stay.
 
   The panel only shows. There is no "refund made" mark yet: the data has no
   place for it, so a fact stays in the list, and the open fact says so.
@@ -169,7 +175,7 @@
               }}</template>
             </dd>
           </div>
-          <div v-if="selected.fact_at" class="held-facts__row">
+          <div v-if="selected.fact_at" class="held-facts__row" data-testid="held-fact-at">
             <dt>{{ t('console.finance.held.fields.factAt') }}</dt>
             <dd>{{ fullStamp(selected.fact_at) }}</dd>
           </div>
@@ -191,6 +197,12 @@
           <summary>{{ t('console.finance.held.rawFact') }}</summary>
           <pre class="held-raw__body" data-testid="held-raw">{{ rawFact }}</pre>
         </details>
+      </ConsoleCard>
+      <!-- Own markup, not VEmptyState: that one is the e2e crash detector's
+           "screen-error" for a warning, and its texts are under 4.5:1 on gold. -->
+      <ConsoleCard v-else-if="gone" class="held-gone" data-testid="held-gone" role="status">
+        <p class="held-gone__title">{{ t('console.finance.held.gone.title') }}</p>
+        <p class="held-gone__text">{{ t('console.finance.held.gone.text') }}</p>
       </ConsoleCard>
       <ConsoleCard v-else class="held-pick">
         <VEmptyState
@@ -290,9 +302,19 @@ const picked = computed<HeldFact | null>(
 )
 const layout = useSplitLayout(() => picked.value !== null)
 
-/** The open fact: the one picked, else the first of the page (a narrow window waits for a pick). */
+/**
+ * The open fact: the one picked, else the first of the page (a narrow window
+ * waits for a pick). A fact the URL names is never swapped for another one.
+ */
 const selected = computed<HeldFact | null>(
-  () => picked.value ?? (layout.single.value ? null : (items.value[0] ?? null)),
+  () =>
+    picked.value ??
+    (layout.single.value || factInUrl.urlId.value !== null ? null : (items.value[0] ?? null)),
+)
+/** The URL names a fact the loaded page does not hold: it moved to another page or left the list. */
+const gone = computed(
+  () =>
+    factInUrl.urlId.value !== null && picked.value === null && listQuery.data.value !== undefined,
 )
 
 function open(item: HeldFact): void {
@@ -303,23 +325,38 @@ const action = computed(() => (selected.value ? HELD_REASON_ACTIONS[selected.val
 const orderHref = computed(() => orderLink(selected.value?.payment ?? null))
 const rawFact = computed(() => JSON.stringify(selected.value?.fact ?? null, null, 2))
 
+/** What shows where a value is missing or cannot be written. */
+const NO_VALUE = '—'
+
 function personName(fact: HeldFact): string {
   return fact.person?.name ?? t('console.finance.held.noPerson')
 }
 
-/** The amount the fact carries, with its own currency; a dash where it carries none. */
+/**
+ * The amount the fact carries, with its own currency; a dash where it carries
+ * none or where the currency is not one `Intl` can write (a third party's fact
+ * may name any string, and `Intl` throws on it).
+ */
 function factMoney(fact: HeldFact): string {
-  if (fact.amount_cents === null || fact.currency === null) return '—'
-  return formatReportMoney(fact.amount_cents, fact.currency)
+  if (fact.amount_cents === null || fact.currency === null) return NO_VALUE
+  try {
+    return formatReportMoney(fact.amount_cents, fact.currency)
+  } catch {
+    return NO_VALUE
+  }
 }
 
-/** A moment with its day and time, in the admin's time zone. */
+/** A moment with its day and time, in the admin's time zone; a dash for one that is no date. */
 function fullStamp(iso: string): string {
-  return new Intl.DateTimeFormat(getLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    ...(zone.value === undefined ? {} : { timeZone: zone.value }),
-  }).format(new Date(iso))
+  try {
+    return new Intl.DateTimeFormat(getLocale(), {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      ...(zone.value === undefined ? {} : { timeZone: zone.value }),
+    }).format(new Date(iso))
+  } catch {
+    return NO_VALUE
+  }
 }
 </script>
 
@@ -512,5 +549,29 @@ function fullStamp(iso: string): string {
 .held-pick {
   flex: 1 1 auto;
   justify-content: center;
+}
+
+.held-gone {
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.held-gone__title,
+.held-gone__text {
+  margin: 0;
+  color: var(--velo-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.held-gone__title {
+  font-size: var(--velo-fs-16);
+  font-weight: var(--velo-fw-medium);
+}
+
+.held-gone__text {
+  font-size: var(--velo-fs-14);
 }
 </style>

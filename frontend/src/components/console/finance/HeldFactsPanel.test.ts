@@ -3,11 +3,13 @@
 // =============================================================================
 //
 // What the held payments own: they write the data layer's facts as they come
-// (the person, the sum and the order link of the API, nothing worked out here),
-// say what each reason means and what to do about it, keep the reason, the page
-// and the open fact in the URL, link an order only when its address is an
-// https one, show a narrow window the list and the fact in turn, and keep the
-// list on screen over a failed refetch. The invented facts of the demo are
+// (the person, the sum and the payment number of the API, nothing worked out
+// here), say what each reason means and what to do about it, keep the reason,
+// the page and the open fact in the URL, never swap an open fact for another
+// one that moved off its page, show a dash for a currency or a time of a third
+// party's fact that cannot be written, link a payment number only when it is an
+// https address, show a narrow window the list and the fact in turn, and keep
+// the list on screen over a failed refetch. The invented facts of the demo are
 // api/velpayHeldFacts.test.ts. The seam mocked is @/api/velpayHeldFacts.
 // =============================================================================
 
@@ -56,7 +58,7 @@ function fact(id: string, over: Partial<HeldFact> = {}): HeldFact {
     // Not the invoice's sum on purpose: the screen writes the fact's own.
     amount_cents: 1_234_00,
     currency: 'UAH',
-    payment: `https://agent.example.test/orders/${id}`,
+    payment: `pay-${id}`,
     invoice: {
       id: `inv-${id}`,
       status: 'paid',
@@ -177,29 +179,39 @@ describe('HeldFactsPanel', () => {
     expect(rowTexts()).toEqual([
       'Переплата 08.12, 12:30 Person 1 1 234 ₴',
       'Повторная оплата 08.12, 12:30 Person 2 1 234 ₴',
-      'Неизвестный инвойс 08.12, 12:30 Человек не найден 1 234 ₴',
+      'Неизвестный инвойс 08.12, 12:30 Не определён 1 234 ₴',
     ])
     expect(asked()).toEqual([['', ADMIN_HELD_FACTS_PAGE_SIZE, 0]])
   })
 
-  it('opens the first fact: what it means, what to do, who, the sum and the order to refund at', async () => {
+  it('opens the first fact: what it means, what to do, who, the sum and the payment to refund', async () => {
     await mount()
 
     expect(text(get('[data-testid="held-meaning"]'))).toBe(
       'Человек заплатил ещё раз по уже оплаченному инвойсу. Второй платёж не зачислен.',
     )
     expect(text(get('[data-testid="held-action"]'))).toBe(
-      'Сделайте возврат вручную у платёжного агента: ссылка на заказ и сумма ниже.',
+      'Верните весь платёж по заказу у платёжного агента: номер платежа ниже. Сумму с комиссией, списанную с человека, видно у агента.',
     )
     expect(field('held-person')).toBe('Person 1')
+    expect(text(get('[data-testid="held-amount"] dt'))).toBe('Сумма инвойса')
     expect(field('held-amount')).toBe('1 234 ₴')
     expect(field('held-invoice')).toBe('Оплачен, 1 234 ₴, выписан 07.12.2026')
+    // The payment number is an id, not an address: text, not a link.
+    expect(field('held-order')).toBe('pay-1')
+    expect(host?.querySelector('[data-testid="held-order"] a')).toBeNull()
+    // No mark of a made refund exists: the screen says why the fact stays.
+    expect(text(detail())).toContain('Отметки «возврат сделан» пока нет')
+  })
+
+  it('links the payment when it is an https address', async () => {
+    held = [fact('1', { payment: 'https://agent.example.test/orders/1' })]
+    await mount()
+
     const link = get<HTMLAnchorElement>('[data-testid="held-order"] a')
     expect(link.getAttribute('href')).toBe('https://agent.example.test/orders/1')
     expect(link.getAttribute('rel')).toBe('noopener noreferrer')
     expect(link.getAttribute('target')).toBe('_blank')
-    // No mark of a made refund exists: the screen says why the fact stays.
-    expect(text(detail())).toContain('Отметки «возврат сделан» пока нет')
   })
 
   it('writes the sum in the currency of the fact, not the invoice', async () => {
@@ -229,11 +241,43 @@ describe('HeldFactsPanel', () => {
     expect(field('held-order')).toBe(payment)
   })
 
-  it('says a second payment has no order link, as a dash row, when the fact has none', async () => {
+  it('says a second payment has no payment number when the fact has none', async () => {
     held = [fact('1', { payment: null })]
     await mount()
 
-    expect(field('held-order')).toBe('В факте нет ссылки на заказ')
+    expect(field('held-order')).toBe('В факте нет номера платежа')
+  })
+
+  it.each([
+    ['an empty one', ''],
+    ['a word', 'hryvnia'],
+    ['four letters', 'UAHX'],
+  ])(
+    'writes a fact with %s as its currency as a dash and keeps the list and the tab',
+    async (_name, currency) => {
+      held = [fact('1', { currency }), fact('2')]
+      await mount()
+
+      expect(rowTexts()).toEqual([
+        'Переплата 08.12, 12:30 Person 1 —',
+        'Переплата 08.12, 12:30 Person 2 1 234 ₴',
+      ])
+      expect(field('held-amount')).toBe('—')
+    },
+  )
+
+  it('writes a time of the fact that is no date as a dash and keeps the card', async () => {
+    held = [fact('1', { fact_at: 'not a date' })]
+    await mount()
+
+    expect(field('held-fact-at')).toBe('—')
+    expect(field('held-person')).toBe('Person 1')
+  })
+
+  it('writes the time of the fact in the admin zone when it is a date', async () => {
+    await mount()
+
+    expect(field('held-fact-at')).toContain('2026')
   })
 
   it('names the step only where the reason has one, and not the order of a fact that is not a refund', async () => {
@@ -251,6 +295,28 @@ describe('HeldFactsPanel', () => {
     expect(text(get('[data-testid="held-action"]'))).toContain('поддержку платёжного сервиса')
   })
 
+  it('calls a malformed fact and a malformed profile a defect of the payment service, and no other reason', async () => {
+    held = [
+      fact('1', { reason: 'bad_field', payment: null }),
+      fact('2', { reason: 'bad_profile', payment: null }),
+      fact('3', { reason: 'amount_mismatch', payment: null }),
+    ]
+    await mount()
+
+    const step = async (row: number): Promise<string> => {
+      rows()[row]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await flush()
+      return text(get('[data-testid="held-action"]'))
+    }
+    expect(await step(0)).toBe(
+      'Это дефект платёжного сервиса. Передайте факт в поддержку платёжного сервиса.',
+    )
+    expect(await step(1)).toBe(
+      'Это дефект платёжного сервиса. Передайте факт в поддержку платёжного сервиса.',
+    )
+    expect(await step(2)).toContain('дефект платёжного сервиса или приложения')
+  })
+
   it('opens another fact on a click, and the choice rides the URL', async () => {
     await mount()
 
@@ -258,7 +324,7 @@ describe('HeldFactsPanel', () => {
     await flush()
 
     expect(router.currentRoute.value.query).toEqual({ tab: 'held', fact: '3' })
-    expect(field('held-person')).toBe('Человек не найден')
+    expect(field('held-person')).toBe('Не определён')
     expect(host?.querySelector('[data-testid="held-invoice"]')).toBeNull()
     expect(get('[data-testid="held-row"][aria-current="true"]')).toBe(rows()[2])
   })
@@ -269,10 +335,31 @@ describe('HeldFactsPanel', () => {
     expect(text(get('[data-testid="held-meaning"]'))).toContain('второй раз сообщил')
   })
 
-  it('opens the first fact when the one named is not on the page', async () => {
+  it('does not open the first fact when the one named is not on the page: it says the fact is gone', async () => {
     await mount('/admin/finance?tab=held&fact=gone')
 
-    expect(field('held-person')).toBe('Person 1')
+    expect(detail()).toBeNull()
+    expect(text(get('[data-testid="held-gone"]'))).toContain('Факт ушёл с этой страницы')
+    // Not the e2e crash detector's error state.
+    expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
+    expect(host?.querySelector('[data-testid="held-person"]')).toBeNull()
+    // No row claims to be open, and the URL still names the fact.
+    expect(host?.querySelector('[aria-current="true"]')).toBeNull()
+    expect(router.currentRoute.value.query.fact).toBe('gone')
+
+    // A pick replaces it.
+    rows()[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(host?.querySelector('[data-testid="held-gone"]')).toBeNull()
+    expect(field('held-person')).toBe('Person 2')
+  })
+
+  it('does not say a fact is gone while the list is not there yet, or when it failed to load', async () => {
+    vi.mocked(heldApi.getHeldFacts).mockRejectedValueOnce(new Error('down'))
+    await mount('/admin/finance?tab=held&fact=2')
+
+    expect(host?.querySelector('[data-testid="held-gone"]')).toBeNull()
+    expect(text(host)).toContain('Выберите платёж')
   })
 
   it('shows the raw fact as text, whatever it holds', async () => {
@@ -320,6 +407,8 @@ describe('HeldFactsPanel', () => {
       await flush()
       expect(text(host)).toContain('Отложенных платежей нет')
       expect(text(host)).toContain('Все факты платёжного сервиса применены.')
+      // No fact was open, so none is gone.
+      expect(host?.querySelector('[data-testid="held-gone"]')).toBeNull()
     })
   })
 
@@ -369,6 +458,14 @@ describe('HeldFactsPanel', () => {
       await flush()
       expect(rows()).toHaveLength(3)
       expect(router.currentRoute.value.query.fact).toBeUndefined()
+    })
+
+    it('shows the list, not a fact, when the one named is not on the page', async () => {
+      await mount('/admin/finance?tab=held&fact=gone')
+
+      expect(rows()).toHaveLength(3)
+      expect(detail()).toBeNull()
+      expect(host?.querySelector('[data-testid="held-person"]')).toBeNull()
     })
   })
 
@@ -428,6 +525,23 @@ describe('HeldFactsPanel', () => {
 
       expect(rows()).toHaveLength(4)
       expect(field('held-person')).toBe('Person 2')
+    })
+
+    it('a refetch that pushes the open fact to the next page says it is gone, not another fact', async () => {
+      held = Array.from({ length: ADMIN_HELD_FACTS_PAGE_SIZE }, (_, n) => fact(String(n + 1)))
+      await mount(`/admin/finance?tab=held&fact=${ADMIN_HELD_FACTS_PAGE_SIZE}`)
+      expect(field('held-person')).toBe(`Person ${ADMIN_HELD_FACTS_PAGE_SIZE}`)
+
+      // A new fact comes in at the top: the open one is the 21st now.
+      held = [fact('99'), ...held]
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flush()
+
+      expect(rows()).toHaveLength(ADMIN_HELD_FACTS_PAGE_SIZE)
+      expect(detail()).toBeNull()
+      expect(host?.querySelector('[data-testid="held-gone"]')).not.toBeNull()
+      expect(host?.querySelector('[data-testid="held-person"]')).toBeNull()
+      expect(router.currentRoute.value.query.fact).toBe(String(ADMIN_HELD_FACTS_PAGE_SIZE))
     })
   })
 })

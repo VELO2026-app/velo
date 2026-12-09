@@ -15,8 +15,14 @@
 //
 // The server reads the fact and joins what the screen shows, so the screen
 // never opens a third party's JSON to find an amount: the invoice by `key`,
-// the person by the invoice's user, the fact's own amount, time and order link.
-// The fact whole stays in `fact`, for a defect the fields above do not explain.
+// the person by the invoice's user, the fact's own amount, time and payment
+// number. The fact whole stays in `fact`, for a defect the fields above do not
+// explain.
+//
+// The fact is a third party's, so the server cleans what it hands over:
+// `currency` is three capital letters (`[A-Z]{3}`) or null, never any other
+// string. The screen does not trust it, though: an amount or a time it cannot
+// write shows as a dash.
 //
 // Until then only a demo build answers (VITE_FINANCE_DEMO=true at build time):
 // invented facts from a lazy module that a normal build does not contain.
@@ -77,11 +83,22 @@ export interface HeldFact {
   fact_at: string | null
   /** The invoice's `key`, when the fact has one. */
   key: string | null
-  /** The amount the fact carries (`fact.data.amount`), minor units; null -- none. */
+  /**
+   * The invoice's amount as the fact states it (`fact.data.amount`), minor
+   * units; null -- none. It is not the sum taken from the person: the agent
+   * takes a fee on top, and only the agent shows that sum.
+   */
   amount_cents: number | null
-  /** The currency the fact carries (`fact.data.currency`); null -- none. */
+  /**
+   * The currency the fact carries (`fact.data.currency`): three capital
+   * letters (`[A-Z]{3}`), else null.
+   */
   currency: string | null
-  /** The order at the agent (`fact.data.payment`) a refund is made against; null -- none. */
+  /**
+   * The payment's number (`fact.data.payment`), which at the agent is also the
+   * order's number: what a refund is made against; null -- none. It is an id,
+   * not an address; the screen links it only when it is an `https` one.
+   */
   payment: string | null
   /** The invoice the key finds; null -- the app has none (or the fact has no key). */
   invoice: HeldFactInvoice | null

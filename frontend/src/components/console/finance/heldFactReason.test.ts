@@ -3,8 +3,8 @@
 // =============================================================================
 //
 // What this table owns: every reason the API can name has a tone and a step
-// decision, a refund is never lost among defects, and an order address from a
-// third party becomes a link only when it is an https one.
+// decision, a refund is never lost among defects, and a payment value from a
+// third party becomes a link only when it is an https address.
 // =============================================================================
 
 import { describe, expect, it } from 'vitest'
@@ -25,6 +25,13 @@ describe('the reason tables', () => {
     expect(HELD_REASON_ACTIONS.overpaid).toBe('refund')
     for (const reason of HELD_FACT_REASONS.filter((r) => r !== 'overpaid'))
       expect(HELD_REASON_ACTIONS[reason]).not.toBe('refund')
+  })
+
+  it('call a malformed fact and a malformed profile a defect of the service, and the other mismatches the same step', () => {
+    expect(HELD_REASON_ACTIONS.bad_field).toBe('service_defect')
+    expect(HELD_REASON_ACTIONS.bad_profile).toBe('service_defect')
+    for (const reason of ['unknown_key', 'amount_mismatch', 'currency_mismatch'] as const)
+      expect(HELD_REASON_ACTIONS[reason]).toBe('report')
   })
 
   it("name no step for a currency that is not the instance's: the card names none", () => {
@@ -49,13 +56,13 @@ describe('orderLink', () => {
     ['plain http', 'http://agent.example.test/orders/1'],
     ['a script', 'javascript:alert(1)'],
     ['a data address', 'data:text/html,<b>x</b>'],
-    ['an order number', 'order 1042'],
+    ['a payment number', 'pay-1042'],
     ['an empty string', ''],
   ])('drops %s', (_name, payment) => {
     expect(orderLink(payment)).toBeNull()
   })
 
-  it('has no link where there is no order', () => {
+  it('has no link where there is no payment', () => {
     expect(orderLink(null)).toBeNull()
   })
 })

@@ -103,12 +103,12 @@ describe('the demo held facts', () => {
     }
   })
 
-  it('gives a second payment its order link and the sum the money is given back by', async () => {
+  it('gives a second payment its payment number, not an address, and the invoice sum', async () => {
     const second = (await every()).filter((f) => f.reason === 'overpaid')
 
     expect(second.length).toBeGreaterThan(0)
     for (const held of second) {
-      expect(held.payment).toMatch(/^https:\/\//)
+      expect(held.payment).toMatch(/^pay-\d+$/)
       expect(held.amount_cents).toBe(held.invoice?.amount_cents)
       expect(held.invoice?.status).toBe('paid')
     }

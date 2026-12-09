@@ -1239,17 +1239,21 @@
         "back": "Back to the list",
         "pickTitle": "Pick a payment",
         "pickText": "Its reason, what to do and its details appear here.",
+        "gone": {
+          "title": "The fact left this page",
+          "text": "The list changed: the payment that was open is now on another page or no longer in the list. Pick the payment from the list again."
+        },
         "heldAt": "Held {time}",
-        "noPerson": "Person not found",
-        "noOrder": "The fact has no order link",
+        "noPerson": "Not identified",
+        "noOrder": "The fact has no payment number",
         "noMark": "There is no \"refund made\" mark yet: the payment stays in the list.",
         "rawFact": "The whole fact, as it came",
         "fields": {
           "person": "Person",
           "key": "Invoice key",
           "invoice": "Invoice",
-          "amount": "Amount in the fact",
-          "order": "Order at the agent",
+          "amount": "Invoice amount",
+          "order": "Payment number (order at the agent)",
           "factAt": "Fact time",
           "factType": "Fact type",
           "factId": "Fact ID"
@@ -1296,9 +1300,10 @@
           }
         },
         "actions": {
-          "refund": "Give the money back by hand at the payment agent: the order link and the amount are below.",
+          "refund": "Give back the whole payment of the order at the payment agent: the payment number is below. The amount taken from the person, with the fee, is shown at the agent.",
           "check_agent": "Check at the payment agent that the money was not taken twice.",
-          "report": "This is a defect of the payment service or the app. Pass the fact to the payment service support."
+          "report": "This is a defect of the payment service or the app. Pass the fact to the payment service support.",
+          "service_defect": "This is a defect of the payment service. Pass the fact to the payment service support."
         }
       },
       "demo": {
