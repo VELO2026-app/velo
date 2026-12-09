@@ -171,7 +171,9 @@ async def lock_user_row(session: AsyncSession, user_id: UUID) -> User | None:
 # this one back): any other advisory lock on this number would hold every
 # admin drop while held. Four advisory locks exist in this database --
 # those three and this one; a new one picks another number and says so in
-# all four places.
+# all four places. Beside them, in the two-int4 key space that Postgres
+# keeps apart from this one, the finance lock of a company
+# (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248, BE-248).
 ADMIN_ROSTER_LOCK_KEY = 4_701_202_000_202
 
 
