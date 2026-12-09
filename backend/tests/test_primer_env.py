@@ -855,7 +855,7 @@ def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     """The page of velpay is on a domain of its own (contract 1.6, DM-264):
     pay, under payments -- the option of the dependency the route goes
     into (R38.route-when); the route goes into velpay's `app` on 8000, its
-    stacks.velpay.app at v0.3.0 (service and port of its compose), with the
+    stacks.velpay.app at v0.4.0 (service and port of its compose), with the
     machine's own body limit. The frontend and the API stay always on."""
     primer = _primer()
     assert _domain_when(primer) == {"frontend": None, "api": None, "pay": "payments"}

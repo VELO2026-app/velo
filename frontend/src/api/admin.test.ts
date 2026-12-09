@@ -252,6 +252,11 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
     ['get', '/api/v1/admin/practices/p1/zoom-attendance'],
   ],
   [
+    'correct the outcome of a booking',
+    () => admin.correctBookingOutcome('b1', { outcome: 'no_show', reason: 'Did not join' }),
+    ['patch', '/api/v1/admin/bookings/b1/outcome', { outcome: 'no_show', reason: 'Did not join' }],
+  ],
+  [
     'inactive company promos',
     () => admin.getAdminPromos('company', false),
     ['get', '/api/v1/admin/promos?type=company&is_active=false&limit=20&offset=0'],

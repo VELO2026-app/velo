@@ -23,8 +23,6 @@
 //   - the finance reports (api/financeReports.ts: demo builds only until the
 //     report API exists): the month report, the company invoices and their
 //     "issued" mark, the masters' accruals;
-//   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
-//     demo builds only likewise);
 //   - the price, format, calendar week and reviews of the practices
 //     (api/adminPracticeExtras.ts: demo builds only likewise);
 //   - roles, the admin team and the action journal (api/adminAccess.ts: demo
@@ -98,7 +96,6 @@ import {
   type AdminPromoTypeFilter,
   type UserResponse,
 } from '@/api/admin'
-import { getAdminSchools } from '@/api/schools'
 import {
   getFinanceAccruals,
   getFinanceInvoice,
@@ -106,8 +103,8 @@ import {
   getFinanceMonthReport,
   type FinanceHalf,
 } from '@/api/financeReports'
+import { getHeldFacts, type HeldFactReason } from '@/api/velpayHeldFacts'
 import { getCancelledBookings } from '@/api/practiceCancellations'
-import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
   CANDIDATE_QUERY_MIN,
@@ -322,9 +319,9 @@ export const ADMIN_INVALIDATES = {
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
   deactivatePromo: [adminKeys.promoPagesAll()],
   /**
-   * The proposed `PUT /admin/practices/{id}/roster/{booking_id}/outcome`
-   * (api/practiceOutcomes.ts; demo builds only): the practice's outcomes and
-   * counts.
+   * `PATCH /admin/bookings/{id}/outcome` (BE-245): an administrator's
+   * correction of one booking's outcome -- the practice's roster carries the
+   * outcomes.
    */
   correctOutcome: [adminKeys.practiceAll()],
   /**
@@ -1138,16 +1135,6 @@ export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: stri
 }))
 
 /**
- * Query options for the outcomes of a finished practice's bookings
- * (api/practiceOutcomes.ts): today only a demo build answers it.
- */
-export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string) => ({
-  key: adminKeys.practiceOutcomes(practiceId),
-  query: () => getPracticeOutcomes(practiceId),
-  staleTime: 0,
-}))
-
-/**
  * Query options for the cancelled bookings of a practice
  * (api/practiceCancellations.ts, BE-257): today only a demo build answers it.
  */
@@ -1458,13 +1445,6 @@ export const consoleUsersCountQuery = defineQueryOptions(
   }),
 )
 
-/** Query options for one page of the console schools table (`GET /admin/schools`). */
-export const consoleSchoolsPageQuery = defineQueryOptions((page: number) => ({
-  key: adminKeys.schoolsPage(page),
-  query: () => getAdminSchools(CONSOLE_PAGE_SIZE, pageOffset(page)),
-  staleTime: 0,
-}))
-
 /** A tab of the console's schools and companies table. */
 export type ConsoleSchoolsTab = 'all' | SchoolKind | 'frozen'
 
@@ -1671,6 +1651,23 @@ export const adminWithdrawalsPageQuery = defineQueryOptions(
           (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
         ),
       ),
+    staleTime: 0,
+  }),
+)
+
+/** Held payment facts per page of the screen's list. */
+export const ADMIN_HELD_FACTS_PAGE_SIZE = 20
+
+/**
+ * Query options for one page (1-based) of the payment facts the app holds back
+ * (api/velpayHeldFacts.ts): today only a demo build answers it. The reason
+ * filter and the page are part of the key.
+ */
+export const adminHeldFactsPageQuery = defineQueryOptions(
+  ({ reason, page }: { reason: HeldFactReason | ''; page: number }) => ({
+    key: adminKeys.heldFactsPage(reason, page),
+    query: () =>
+      getHeldFacts(reason, ADMIN_HELD_FACTS_PAGE_SIZE, (page - 1) * ADMIN_HELD_FACTS_PAGE_SIZE),
     staleTime: 0,
   }),
 )
