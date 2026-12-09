@@ -2,8 +2,9 @@
 // VELO Frontend -- prices and rates: the data layer (FE-356)
 // =============================================================================
 //
-// A company's price is real (BE-246): `GET, POST /admin/finance/companies/{id}/price`
-// answer in every build (FE-357). The rest below is a PROPOSED CONTRACT, NOT AN
+// A company's price is real (BE-246): in a normal build `GET, POST
+// /admin/finance/companies/{id}/price` answer it (FE-357); a demo build answers
+// it from invented data like the rest. The rest below is a PROPOSED CONTRACT, NOT AN
 // EXISTING API: the types are the frontend's proposal and are not all part of
 // generated.ts. When the backend ships the other endpoints, the generated types
 // replace these and the functions here become HTTP requests; the screens do not

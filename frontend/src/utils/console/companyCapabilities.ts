@@ -2,15 +2,16 @@
 // VELO Frontend -- what the schools and companies screens can do on real data (FE-357)
 // =============================================================================
 //
-// The schools table and the company card run on the real API in every build:
+// In a normal build the schools table and the company card run on the real API:
 // the list, the type (a company is a closed school, BE-247), the change of the
 // type and the price of a session with its history (BE-246). The rest of the
-// screens has no endpoint yet and answers only in a demo build, on invented
-// data: a new company and its requisites, the employees with their limit and
-// mail domains (BE-315, BE-317), the invoices by half-months (BE-248).
+// screens has no endpoint yet and shows only in a demo build
+// (VITE_FINANCE_DEMO=true), which answers all of it, the real parts too, from
+// invented data: a new company and its requisites, the employees with their
+// limit and mail domains (BE-315, BE-317), the invoices by half-months (BE-248).
 //
 // One record keeps the line in one place. When an endpoint ships, its flag
-// becomes true in every build and the demo branch of its function in
+// turns on in a normal build and the demo branch of its function in
 // api/adminCompanies.ts goes.
 // =============================================================================
 

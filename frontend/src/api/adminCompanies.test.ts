@@ -211,6 +211,18 @@ describe('the change of the type', () => {
     expect(card).toMatchObject({ kind: 'school', session_price_cents: null })
   })
 
+  it('keeps the answer when the prices cannot be read after the change', async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error('down'))
+    vi.mocked(api.patch).mockResolvedValue({
+      school: school('c1', { is_closed: true }),
+      bookings_outside: 3,
+    })
+
+    const card = await updateConsoleSchool('c1', { kind: 'company' })
+
+    expect(card).toMatchObject({ kind: 'company', session_price_cents: null, bookings_outside: 3 })
+  })
+
   it('has no source for the requisites yet, and sends nothing', async () => {
     await expect(updateConsoleSchool('c1', { contact_email: 'a@b.test' })).rejects.toThrow(
       'no data source',

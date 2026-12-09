@@ -10,10 +10,11 @@
                  them, the invoices next to them (CompanyMoney);
     employees -- a company only, where the build has them (CompanyEmployees).
 
-  The type (a company is a closed school), its change and the price are real
-  in every build. The requisites, the employees and the invoices have no
-  endpoint yet: a demo build shows them on invented data and the page says so
-  (utils/console/companyCapabilities.ts); a normal build leaves them out.
+  In a normal build the type (a company is a closed school), its change and the
+  price are real. The requisites, the employees and the invoices have no
+  endpoint yet: a demo build shows them, and the rest of the card, on invented
+  data and the page says so (utils/console/companyCapabilities.ts); a normal
+  build leaves them out.
 
   A role that only views the schools (FE-371) reads the card: no editing, no
   change of type, no adding or removing of employees.
@@ -147,7 +148,7 @@
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@pinia/colada'
+import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VConfirmDialog, VEmptyState, VSegment } from '@/components/ui'
 import CompanyEmployees from '@/components/console/companies/CompanyEmployees.vue'
 import CompanyModal from '@/components/console/companies/CompanyModal.vue'
@@ -166,6 +167,7 @@ import {
 } from '@/api/adminCompanies'
 import { ApiResponseError } from '@/api/client'
 import { consoleSchoolQuery, onFailedRequest, useAdminMutation } from '@/composables/queries/admin'
+import { adminKeys } from '@/composables/queries/adminKeys'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlTab } from '@/composables/console/useUrlTab'
@@ -265,8 +267,12 @@ const editing = ref(false)
 // -- The change of type --
 const retyping = ref(false)
 const nextKind = computed<SchoolKind>(() => (isCompany.value ? 'school' : 'company'))
-const mutation = useAdminMutation('changeCompany', (kind: SchoolKind) =>
-  updateConsoleSchool(schoolId, { kind }),
+const queryCache = useQueryCache()
+// The answer is written at once: the badge flips even when the re-read fails.
+const mutation = useAdminMutation(
+  'changeCompany',
+  (kind: SchoolKind) => updateConsoleSchool(schoolId, { kind }),
+  { write: (saved) => queryCache.setQueryData(adminKeys.consoleSchool(schoolId), saved) },
 )
 const saving = computed(() => mutation.asyncStatus.value === 'loading')
 

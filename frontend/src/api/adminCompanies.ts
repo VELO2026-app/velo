@@ -5,8 +5,9 @@
 // A company is a closed school (BE-247): `GET /admin/schools` carries
 // `is_closed`, `PATCH /admin/schools/{id}` sets it, and the price of a company's
 // session lives in `GET, POST /admin/finance/companies/{id}/price`
-// (api/financePrices.ts). In every build the table, the card, the change of type
-// and the price run on those.
+// (api/financePrices.ts). In a normal build the table, the card, the change of
+// type and the price run on those; a demo build answers all of them from
+// invented data.
 //
 // What the API has no endpoint for yet is a PROPOSED CONTRACT, not an existing
 // API: a new company with its requisites, the employees with their limit and
@@ -284,9 +285,11 @@ export async function updateConsoleSchool(
   if (patch.kind === undefined) return noSource()
   const body: SetSchoolClosedRequest = { is_closed: patch.kind === 'company' }
   const answer = await api.patch<SetSchoolClosedResponse>(path`/api/v1/admin/schools/${id}`, body)
-  const prices = await readCompanyPrices()
+  // The type is changed by now: a price that cannot be read must not turn the
+  // answer into a failure. The card does not show it, the table asks again.
+  const prices = await readCompanyPrices().catch(() => null)
   return {
-    ...detailOf(rowOf(answer.school, prices.byCompany)),
+    ...detailOf(rowOf(answer.school, prices?.byCompany ?? new Map<string, number | null>())),
     bookings_outside: answer.bookings_outside,
   }
 }

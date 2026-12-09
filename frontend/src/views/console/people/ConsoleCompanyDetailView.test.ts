@@ -373,6 +373,20 @@ describe('ConsoleCompanyDetailView', () => {
     expect(section('company-money')).toBeNull()
   })
 
+  it('shows the new type under the toast even when the card cannot be read again', async () => {
+    await mount()
+    vi.mocked(companiesApi.getConsoleSchool).mockRejectedValue(new Error('down'))
+
+    button(host, 'Сделать школой').click()
+    await flush()
+    button(dialog(), 'Сделать школой').click()
+    await flush()
+
+    expect(toastSuccess).toHaveBeenCalledWith('Тип изменён')
+    expect(badges()).toContain('школа')
+    expect(badges()).not.toContain('компания · B2B')
+  })
+
   it('sends one change for two presses, and tells a failed one', async () => {
     let fail = (): void => {}
     vi.mocked(companiesApi.updateConsoleSchool).mockImplementation(

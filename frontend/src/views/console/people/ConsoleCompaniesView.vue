@@ -8,10 +8,10 @@
   price of a session is there only for an admin who may see money
   (`finance_visible` and a role that has Finance).
 
-  The table is real in every build: a company is a closed school (BE-247), its
-  price is the real one (BE-246). The form of a new company has no endpoint yet:
-  a demo build shows it on invented data and the page says so
-  (utils/console/companyCapabilities.ts).
+  In a normal build the table is real: a company is a closed school (BE-247),
+  its price is the real one (BE-246). The form of a new company has no endpoint
+  yet: a demo build shows it, and the whole table, on invented data and the page
+  says so (utils/console/companyCapabilities.ts).
 
   The tab, the search and the page live in the URL.
 -->
