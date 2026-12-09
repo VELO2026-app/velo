@@ -154,6 +154,20 @@
             @retry="retryPickers"
           />
 
+          <!-- The service kind (BE-318). The stored kind stays on offer when it has been
+               switched off; a practice stored without one stays editable. -->
+          <PracticeServiceKindField
+            v-model="form.service_kind"
+            labelled
+            :name="t('masterScreens.editPractice.fields.serviceKind')"
+            :state="serviceKindState"
+            :options="serviceKindOptions"
+            :error="errors.service_kind || serviceKindRefusal"
+            :hint="serviceKindHint"
+            @picked="onServiceKindPicked"
+            @retry="reloadServiceKinds"
+          />
+
           <!-- Date — DS picker (decision V: returned by logic — rescheduling a
                practice is a normal operation; the native type=date was
                replaced with the branded picker). Time — 24h, 5-minute step.
@@ -383,6 +397,7 @@ import {
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
+import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
 import PracticeSchedulePicker from '@/components/shared/PracticeSchedulePicker.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import { useToast } from '@/composables/useToast'
@@ -404,6 +419,7 @@ import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
 import { DURATION_OPTIONS } from '@/utils/practiceOptions'
 import { usePracticeTaxonomyOptions } from '@/composables/usePracticeTaxonomyOptions'
+import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
 import {
   SCHOOL_AUDIENCE_KINDS,
   emptyPracticeForm,
@@ -564,6 +580,19 @@ const {
       ? { direction: practice.value.direction ?? '', style: practice.value.style ?? '' }
       : null,
 )
+
+// FE-396 (BE-318): the service-kind picker. The stored kind stays on offer, and
+// the field is optional here: the backend checks only a change of the kind.
+const {
+  state: serviceKindState,
+  options: serviceKindOptions,
+  hint: serviceKindHint,
+  refusal: serviceKindRefusal,
+  reload: reloadServiceKinds,
+  onPicked: onServiceKindPicked,
+  clearRefusal: clearServiceKindRefusal,
+  takeRefusal: takeServiceKindRefusal,
+} = usePracticeServiceKind(form, () => practice.value?.service_kind ?? '')
 
 // FE-256: the options stay closed until the caller's profile has answered
 // (usePracticeTaxonomyOptions), whichever methods they are filtered by; when
@@ -752,6 +781,7 @@ async function commitSave(): Promise<void> {
   saving.value = true
   confirmDialog.loading = true
   clearRefusals()
+  clearServiceKindRefusal()
   try {
     const body = baseline ? toPracticePatch(form, baseline, audienceChanged()) : null
     if (body === undefined) {
@@ -777,7 +807,7 @@ async function commitSave(): Promise<void> {
   } catch (e) {
     // A catalog refusal reads next to its field, not as a toast -- and not
     // behind the audience confirmation that may have sent the save.
-    if (takeRefusal(e)) {
+    if (takeRefusal(e) || takeServiceKindRefusal(e)) {
       confirmDialog.visible = false
       await revealFirstFieldError()
     } else {

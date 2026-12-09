@@ -32,6 +32,11 @@ import '@/components/console/content/PracticeReviewsPanel.vue'
 import '@/components/console/content/PracticeB2bMark.vue'
 
 vi.mock('@/api/admin')
+// The service kinds of the catalog (FE-396): this instance has none.
+vi.mock('@/api/serviceKinds', () => ({
+  getAdminServiceKinds: vi.fn(async () => ({ service_kinds: [] })),
+  setPracticeServiceKind: vi.fn(),
+}))
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')

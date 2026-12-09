@@ -67,7 +67,8 @@
         "master": "Майстер",
         "audience": "Для кого практика",
         "description": "Опис",
-        "school": "Школа"
+        "school": "Школа",
+        "serviceKind": "Вид послуги"
       },
       "audience": {
         "allMyStudents": "Усі мої учні",
@@ -118,7 +119,8 @@
         "chooseGroup": "Виберіть хоча б одну групу",
         "chooseSchool": "Виберіть школу",
         "invalidDateTime": "Некоректні дата або час",
-        "chooseDate": "Виберіть дату"
+        "chooseDate": "Виберіть дату",
+        "chooseServiceKind": "Виберіть вид послуги"
       },
       "toast": {
         "created": "Практику створено!",
@@ -210,7 +212,8 @@
         "style": "Вид практики",
         "description": "Опис",
         "date": "Дата",
-        "time": "Час"
+        "time": "Час",
+        "serviceKind": "Вид послуги"
       },
       "placeholder": {
         "healthConditions": "Вагітність, серцево-судинні захворювання",

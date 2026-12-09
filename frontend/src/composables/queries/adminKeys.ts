@@ -94,6 +94,8 @@ export const adminKeys = {
   taxonomy: () => ['admin', 'taxonomy'] as const,
   /** The icon, description and usage of the catalog (api/adminCatalogExtras.ts). Under the catalog's prefix. */
   catalogExtras: () => ['admin', 'taxonomy', 'extras'] as const,
+  /** `GET /admin/service-kinds` -- the service-kind catalog with its retired kinds (FE-396). */
+  serviceKinds: () => ['admin', 'serviceKinds'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
   schools: () => ['admin', 'schools'] as const,
   /** `GET /admin/schools` -- one page of the web console's schools table. Under the schools prefix. */

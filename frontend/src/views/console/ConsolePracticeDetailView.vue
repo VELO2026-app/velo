@@ -28,6 +28,13 @@
   B2B mark of a company's session and, for a role that may see money, the price
   among the practice's data, and a "reviews" tab on a finished practice. A role that
   only views the practices cannot correct an outcome, and the title says so.
+
+  The service kind (FE-396, BE-318): "About" names the practice's kind, and a role
+  that manages the practices changes it from the active kinds of the catalog
+  (`PATCH /admin/practices/{id}/service-kind`); with no active kind there is
+  nothing to choose and the line shows the kind the practice holds, if any. The
+  live roster has a column with the kind each booking's outcome snapshotted,
+  marked as a snapshot: it can differ from the practice's kind.
 -->
 
 <template>
@@ -160,8 +167,16 @@
             <template #cell-status="{ row }">
               <BookingStatusBadge :status="row.status" />
             </template>
+            <template #cell-outcome_service_kind="{ row }">
+              <span data-testid="roster-service-kind">{{
+                row.outcome_service_kind ? kindName(row.outcome_service_kind) : '—'
+              }}</span>
+            </template>
             <template #empty>{{ t('console.practices.detail.participants.empty') }}</template>
           </ConsoleTable>
+          <p v-if="showSnapshot" class="practice-detail__note" data-testid="roster-snapshot-note">
+            {{ t('console.practices.detail.participants.snapshotNote') }}
+          </p>
         </ConsoleCard>
 
         <component
@@ -324,6 +339,27 @@
                 <dd data-testid="about-price">{{ extras.facts.price }}</dd>
               </div>
             </template>
+            <div
+              v-if="practice.service_kind || canSetKind"
+              class="practice-detail__fact"
+              :class="{ 'practice-detail__fact--control': canSetKind }"
+            >
+              <dt>{{ t('console.practices.detail.about.serviceKind') }}</dt>
+              <dd data-testid="about-service-kind">
+                <VSelect
+                  v-if="canSetKind"
+                  flush
+                  outlined
+                  :model-value="practice.service_kind ?? ''"
+                  :options="kindOptions"
+                  :placeholder="t('console.practices.detail.serviceKind.none')"
+                  :aria-label="t('console.practices.detail.serviceKind.changeLabel')"
+                  :disabled="savingKind"
+                  @update:model-value="changeKind"
+                />
+                <template v-else>{{ kindName(practice.service_kind) }}</template>
+              </dd>
+            </div>
             <div class="practice-detail__fact">
               <dt>{{ t('console.practices.detail.about.seats') }}</dt>
               <dd>{{ practice.capacity ?? '∞' }}</dd>
@@ -355,7 +391,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import { routeParam } from '@/router/routeParam'
 import { isOptionEnabled } from '@/platform/instance'
-import { VAvatar, VButton, VEmptyState, VSegment } from '@/components/ui'
+import { VAvatar, VButton, VEmptyState, VSegment, VSelect } from '@/components/ui'
 import type { SegmentOption } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
@@ -373,8 +409,11 @@ import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import {
   adminPracticeAttendanceQuery,
   adminPracticeQuery,
+  adminServiceKindsQuery,
   onFailedRequest,
+  useAdminMutation,
 } from '@/composables/queries/admin'
+import { setPracticeServiceKind } from '@/api/serviceKinds'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -507,10 +546,74 @@ function reviewsLabel(count: number | undefined): string {
   return count === undefined ? label : `${label} · ${formatCount(count)}`
 }
 
+// The kind each booking's outcome snapshotted (BE-318): a column only where the
+// roster carries one -- an instance without kinds has none, and a column of dashes
+// would say nothing.
+const showSnapshot = computed(() => roster.value.some((r) => !!r.outcome_service_kind))
+
 const rosterColumns = computed<ConsoleTableColumn[]>(() => [
   { key: 'name', label: t('console.practices.detail.participants.name') },
   { key: 'status', label: t('console.practices.detail.participants.status'), width: 180 },
+  ...(showSnapshot.value
+    ? [
+        {
+          key: 'outcome_service_kind',
+          label: t('console.practices.detail.participants.serviceKind'),
+          width: 200,
+        },
+      ]
+    : []),
 ])
+
+// -- The service kind of the practice (BE-318) --------------------------------
+// The catalog holds retired kinds too: the name of a kind a practice or an
+// outcome still carries is read from it; a value it does not list (the catalog is
+// not read) is shown as it came.
+const kindsQuery = useQuery(adminServiceKindsQuery)
+const kindCatalog = computed(() => kindsQuery.data.value ?? [])
+const activeKinds = computed(() => kindCatalog.value.filter((k) => k.is_active))
+
+function kindName(value: string | null | undefined): string {
+  if (!value) return ''
+  return kindCatalog.value.find((k) => k.value === value)?.label ?? value
+}
+
+/** The admin may set the kind, and there is a kind to set. */
+const canSetKind = computed(() => manages('practices') && activeKinds.value.length > 0)
+
+// The active kinds, and the practice's own when it is switched off: the select
+// must show what is stored, and it stays unchanged until the admin picks another.
+const kindOptions = computed(() => {
+  const options = activeKinds.value.map((k) => ({ value: k.value, label: k.label }))
+  const stored = practice.value?.service_kind
+  if (stored && !options.some((o) => o.value === stored)) {
+    options.push({
+      value: stored,
+      label: t('console.practices.detail.serviceKind.retired', { name: kindName(stored) }),
+    })
+  }
+  return options
+})
+
+const setKind = useAdminMutation('setPracticeServiceKind', (value: string) =>
+  setPracticeServiceKind(practiceId, value),
+)
+const savingKind = ref(false)
+
+async function changeKind(value: string): Promise<void> {
+  if (savingKind.value || value === '' || value === practice.value?.service_kind) return
+  savingKind.value = true
+  try {
+    await setKind.mutateAsync(value)
+    toast.success(t('console.practices.detail.serviceKind.changed'))
+  } catch (e) {
+    toast.error(extractApiError(e, t('console.practices.detail.serviceKind.changeFailed')))
+    // A refusal names a kind that was switched off meanwhile: the list on screen is stale.
+    void kindsQuery.refetch()
+  } finally {
+    savingKind.value = false
+  }
+}
 
 // null: no ZoomMeeting row was ever made for the practice (backend router docstring).
 const meetingStatus = computed<{ label: string; tone: ConsoleTone }>(() => {
@@ -689,6 +792,26 @@ function backToList(): void {
 
 .practice-detail__error {
   color: var(--velo-error-text);
+}
+
+/* The kind's select takes what the label leaves of the row. */
+.practice-detail__fact--control {
+  align-items: center;
+  padding: var(--space-1) 0;
+}
+
+.practice-detail__fact--control dd {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+}
+
+.practice-detail__note {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  font-size: var(--velo-fs-14);
+  line-height: 1.45;
+  color: var(--velo-text-secondary);
 }
 
 .practice-detail__rule {

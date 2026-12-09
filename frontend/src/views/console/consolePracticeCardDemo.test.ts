@@ -22,6 +22,7 @@ import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import * as extrasApi from '@/api/adminPracticeExtras'
 import * as outcomesApi from '@/api/practiceOutcomes'
+import * as kindsApi from '@/api/serviceKinds'
 import type { AdminPracticeDetailResponse, PaginatedReviewsResponse, ReviewItem } from '@/api/types'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
@@ -30,6 +31,11 @@ import '@/components/console/content/PracticeReviewsPanel.vue'
 import '@/components/console/content/PracticeB2bMark.vue'
 
 vi.mock('@/api/admin')
+// The service kinds of the catalog (FE-396): this instance has none.
+vi.mock('@/api/serviceKinds', () => ({
+  getAdminServiceKinds: vi.fn(async () => ({ service_kinds: [] })),
+  setPracticeServiceKind: vi.fn(),
+}))
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
@@ -412,6 +418,31 @@ describe('a demo build', () => {
       await vi.waitFor(() => expect(editButtons()).toEqual([]))
       expect(text(testid('practice-view-only'))).toBe('Только просмотр')
       expect(text(testid('practice-outcomes'))).toContain('Павел Волков')
+    })
+
+    it('reads the practice kind without the control to change it (FE-396)', async () => {
+      vi.mocked(kindsApi.getAdminServiceKinds).mockResolvedValue({
+        service_kinds: [
+          { id: 'k_w', value: 'webinar', label: 'Вебинар', display_order: 1, is_active: true },
+          {
+            id: 'k_c',
+            value: 'consultation',
+            label: 'Консультация',
+            display_order: 2,
+            is_active: true,
+          },
+        ],
+      })
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ service_kind: 'webinar' }),
+      )
+      mockRoleLevels({ practices: 'view' })
+      await mount()
+      await roleLevelsReceived()
+
+      await vi.waitFor(() => expect(testid('about-service-kind')).not.toBeNull())
+      expect(testid('about-service-kind')?.querySelector('select')).toBeNull()
+      expect(text(testid('about-service-kind'))).toBe('Вебинар')
     })
 
     it('says nothing where there is nothing to correct', async () => {

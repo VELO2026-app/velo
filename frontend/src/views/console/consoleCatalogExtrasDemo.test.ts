@@ -12,6 +12,7 @@
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
@@ -88,12 +89,20 @@ async function flush(): Promise<void> {
 }
 
 async function mount(): Promise<void> {
+  // The tab of the catalog rides the URL, so the screen needs a router.
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: { render: () => null } }],
+  })
+  await router.push('/')
+  await router.isReady()
   host = document.createElement('div')
   document.body.appendChild(host)
   pinia = createPinia()
   setActivePinia(pinia)
   app = createApp(ConsoleCatalogView)
     .use(createTestI18n())
+    .use(router)
     .use(pinia)
     .use(PiniaColada, coladaOptions)
   app.mount(host)

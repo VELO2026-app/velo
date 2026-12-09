@@ -171,6 +171,7 @@ import {
   type SupportMessage,
 } from '@/api/support'
 import { getFullTaxonomy } from '@/api/taxonomy'
+import { getAdminServiceKinds } from '@/api/serviceKinds'
 import { getCatalogExtras } from '@/api/adminCatalogExtras'
 import { withMasterNames } from '@/api/adminWithdrawalNames'
 import { getAnalyticsCharts, getDashboardCharts } from '@/api/adminCharts'
@@ -317,6 +318,18 @@ export const ADMIN_INVALIDATES = {
   changeTaxonomy: [adminKeys.taxonomy(), keys.taxonomy.root()],
   /** A direction's icon or description (api/adminCatalogExtras.ts, BE-261). */
   saveDirectionExtras: [adminKeys.catalogExtras()],
+  /**
+   * `POST /admin/service-kinds`, `PATCH /admin/service-kinds/{id}`: a kind added,
+   * renamed, reordered, switched off or on (FE-396) -- the console's catalog
+   * and the active kinds the practice forms read (./serviceKinds.ts).
+   */
+  changeServiceKinds: [adminKeys.serviceKinds(), keys.serviceKinds.root()],
+  /**
+   * `PATCH /admin/practices/{id}/service-kind`: the kind of one practice
+   * (FE-396) -- its detail in the console, and the master's own practice
+   * lists that carry the kind.
+   */
+  setPracticeServiceKind: [adminKeys.practiceAll(), keys.practices.root()],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
   createPromo: [adminKeys.promoPagesAll()],
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
@@ -1067,6 +1080,18 @@ async function primeTaxonomy(): Promise<void> {
 export function useTaxonomyMutation<TVars, TData>(mutation: (vars: TVars) => Promise<TData>) {
   return useAdminMutation('changeTaxonomy', mutation)
 }
+
+/** A write to the service-kind catalog (ADMIN_INVALIDATES.changeServiceKinds). */
+export function useServiceKindsMutation<TVars, TData>(mutation: (vars: TVars) => Promise<TData>) {
+  return useAdminMutation('changeServiceKinds', mutation)
+}
+
+/** Query options for the whole service-kind catalog, retired kinds included (`GET /admin/service-kinds`). */
+export const adminServiceKindsQuery = defineQueryOptions(() => ({
+  key: adminKeys.serviceKinds(),
+  query: async () => (await getAdminServiceKinds()).service_kinds,
+  staleTime: 0,
+}))
 
 /** Query options for the full method catalog, inactive items included (`GET /admin/taxonomy`). */
 export const adminTaxonomyQuery = defineQueryOptions(() => ({

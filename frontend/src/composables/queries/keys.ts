@@ -134,6 +134,13 @@ export const keys = {
     /** `GET /taxonomy` -- the active rows, the signed-in master's private ones included. */
     active: () => ['taxonomy', 'active'] as const,
   },
+  /** The service kinds of the practice form (composables/queries/serviceKinds.ts, FE-396). */
+  serviceKinds: {
+    /** Prefix of every service-kind key. */
+    root: () => ['serviceKinds'] as const,
+    /** `GET /service-kinds` -- the active kinds. */
+    active: () => ['serviceKinds', 'active'] as const,
+  },
   /** The user-zone bell. */
   notifications: {
     /** Prefix of every notification key. */
