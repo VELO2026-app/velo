@@ -874,13 +874,80 @@ def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     pay, under payments -- the option of the dependency the route goes
     into (R38.route-when); the route goes into velpay's `app` on 8000, its
     stacks.velpay.app at v0.4.0 (service and port of its compose), with the
-    machine's own body limit. The frontend and the API stay always on."""
+    machine's own body limit. The frontend and the API stay always on.
+
+    Until BE-327 the route was exactly `{"to": "velpay/app:8000"}` -- the
+    whole of velpay on the domain, all machine 0.1.21 could say. BE-327
+    opens the public paths alone (`only` and `paths`, held by the next
+    test); the target and the body limit stay as they were."""
     primer = _primer()
     assert _domain_when(primer) == {"frontend": None, "api": None, "pay": "payments"}
     routes = primer["host"]["routes"]
-    assert routes["pay"] == {"to": "velpay/app:8000"}
+    assert routes["pay"]["to"] == "velpay/app:8000"
+    assert set(routes["pay"]) == {"to", "only", "paths"}
     dependency, _, _ = routes["pay"]["to"].partition("/")
     assert primer["dependencies"][dependency]["when"] == _domain_when(primer)["pay"]
+
+
+# Contract for products v0.13, 1.6: the public paths of velpay on the domain
+# pay -- its payment page and the callbacks of the agents.
+VELPAY_PUBLIC_PATHS = frozenset(
+    {"/", "/page.css", "/logic.js", "/page.js", "/brand/", "/v1/page/", "/v1/callback/"}
+)
+# Contract 4.1: the feed and the profile, never reached from outside.
+VELPAY_FEED_PATHS = ("/v1/facts", "/v1/facts/ack", "/v1/profile")
+# velpay v0.4.0 (the lock): the routes its page and the agents call, one
+# address for the callback's `{connection}`.
+VELPAY_PAGE_REQUESTS = (
+    "/",
+    "/page.css",
+    "/logic.js",
+    "/page.js",
+    "/brand/skin.css",
+    "/brand/logo.svg",
+    "/v1/page/texts",
+    "/v1/page/invoice",
+    "/v1/page/payment",
+    "/v1/callback/some-connection",
+)
+
+
+def _reaches_velpay(paths: frozenset[str], request: str) -> bool:
+    """Whether a request path gets through a route of `only: true` with
+    these `paths` -- the locations machine v0.1.22 writes for it
+    (stacks/routes.py `_paths`, `_walls`, `_server`): a path ending in "/"
+    other than "/" is a prefix (`location /p/`), any other path an exact
+    one (`location = /p`); `/p` of an undeclared twin and everything else
+    (`location /`) answer 404 at the entry."""
+    for path in paths:
+        if path != "/" and path.endswith("/"):
+            if request.startswith(path):
+                return True
+        elif request == path:
+            return True
+    return False
+
+
+def test_the_domain_pay_opens_the_public_paths_of_velpay_alone() -> None:
+    """BE-327 (contract v0.13, 1.6 and 4.1; machine v0.1.22, DM-271): the
+    route of pay is `only: true`, its paths are exactly the contract's list
+    and none has a knob. Every route of velpay's page and callbacks gets
+    through; the pair -- the feed and the profile, also with a trailing
+    slash or deeper -- does not, nor do the prefixes without their slash or
+    velpay's /health and /ready."""
+    route = _primer()["host"]["routes"]["pay"]
+    assert route["only"] is True
+    paths = frozenset(route["paths"])
+    assert paths == VELPAY_PUBLIC_PATHS
+    for path, knobs in route["paths"].items():
+        assert knobs == {}, path
+    for request in VELPAY_PAGE_REQUESTS:
+        assert _reaches_velpay(paths, request), request
+    for feed in VELPAY_FEED_PATHS:
+        for request in (feed, f"{feed}/", f"{feed}/x"):
+            assert not _reaches_velpay(paths, request), request
+    for request in ("/brand", "/v1/page", "/v1/callback", "/v1/", "/health", "/ready"):
+        assert not _reaches_velpay(paths, request), request
 
 
 def test_velo_gives_velpay_the_pages_address_and_the_frontends_origin() -> None:

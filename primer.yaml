@@ -308,12 +308,32 @@ egress:
 # (domain-off). The route goes into velpay's app as its own compose and
 # primer.yaml have it -- the service `app`, port 8000 (stacks.velpay.app);
 # the dependency is under the same `when` (R38.route-when).
+# The route opens the public paths of velpay alone (BE-327; contract for
+# products v0.13, 1.6 and 4.1): `only: true` of machine v0.1.22 (DM-271).
+# Anything else on pay -- the feed and the profile (/v1/facts,
+# /v1/facts/ack, /v1/profile) among it -- nginx answers 404 itself, and
+# velpay never sees the request. This is one wall of the feed; velpay
+# keeps the other itself (DM-270), and neither stands in for the other.
+# "/" is the exact root, a path ending in "/" a prefix, any other path an
+# exact address; no path has a knob of its own. The list is the
+# contract's: a new public path of velpay comes with a new version of the
+# contract and a new line here.
 host:
   domains: [frontend, api, { name: pay, when: payments }]
   routes:
     frontend: { to: "frontend:3000" }
     api:      { to: "app:8000", max_body: 3M }
-    pay:      { to: "velpay/app:8000" }
+    pay:
+      to: "velpay/app:8000"
+      only: true
+      paths:
+        "/": {}
+        "/page.css": {}
+        "/logic.js": {}
+        "/page.js": {}
+        "/brand/": {}
+        "/v1/page/": {}
+        "/v1/callback/": {}
 
 # Each arg reaches the command as one value, in the order listed (BE-195).
 verbs:
