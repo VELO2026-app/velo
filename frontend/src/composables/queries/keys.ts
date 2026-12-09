@@ -176,6 +176,13 @@ export const keys = {
     /** `GET /auth/sessions` -- the person's live sessions, most recently used first. */
     list: () => ['sessions', 'list'] as const,
   },
+  /** The velpay top-up (FE-379). */
+  payments: {
+    /** Prefix of every payments key. */
+    root: () => ['payments'] as const,
+    /** `GET /payments/topup/options` -- amount limits, channels and the trusted external hosts. */
+    topupOptions: () => ['payments', 'topup-options'] as const,
+  },
   /** Bookings of the signed-in user and what is derived from them. */
   bookings: {
     /** Prefix of every booking key. */

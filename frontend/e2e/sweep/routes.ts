@@ -204,7 +204,25 @@ export const SWEEP: Record<string, SweepRow> = {
   },
   'user-ai-connections': { path: '/user/profile/ai-connections', roles: S },
   'user-ai-summary': { path: '/user/ai-summary', roles: S },
-  'user-topup': { path: '/user/topup', roles: S },
+  // The e2e stack has no velpay profile (no payment service is connected), so
+  // the top-up options answer 503 `no_payment_service` and the form draws its
+  // deliberate "top-up is not available" state. That 503 is the stack's normal
+  // answer here, not a defect: nothing else on the screen is allowed. (Not a
+  // `skip` row: Visual shoots this screen from its own HAR through rowOf in
+  // e2e/visual/screens.ts, which refuses a skip, and e2e/a11y/allowlist.ts names it.)
+  'user-topup': {
+    path: '/user/topup',
+    roles: S,
+    allow: () => [
+      {
+        reason:
+          'FE-379: the e2e stack has no velpay profile, so GET /payments/topup/options answers ' +
+          '503 no_payment_service and the screen shows "top-up is not available", a state it ' +
+          'draws on purpose (not the load-failure state).',
+        api: [{ method: 'GET', path: /^\/api\/v1\/payments\/topup\/options$/, status: 503 }],
+      },
+    ],
+  },
 
   // --- master zone (mira) --------------------------------------------------------
   'master-dashboard': { path: '/master/dashboard', roles: M },

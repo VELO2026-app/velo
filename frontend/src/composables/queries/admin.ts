@@ -103,6 +103,7 @@ import {
   getFinanceMonthReport,
   type FinanceHalf,
 } from '@/api/financeReports'
+import { getHeldFacts, type HeldFactReason } from '@/api/velpayHeldFacts'
 import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
@@ -1675,6 +1676,23 @@ export const adminWithdrawalsPageQuery = defineQueryOptions(
           (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
         ),
       ),
+    staleTime: 0,
+  }),
+)
+
+/** Held payment facts per page of the screen's list. */
+export const ADMIN_HELD_FACTS_PAGE_SIZE = 20
+
+/**
+ * Query options for one page (1-based) of the payment facts the app holds back
+ * (api/velpayHeldFacts.ts): today only a demo build answers it. The reason
+ * filter and the page are part of the key.
+ */
+export const adminHeldFactsPageQuery = defineQueryOptions(
+  ({ reason, page }: { reason: HeldFactReason | ''; page: number }) => ({
+    key: adminKeys.heldFactsPage(reason, page),
+    query: () =>
+      getHeldFacts(reason, ADMIN_HELD_FACTS_PAGE_SIZE, (page - 1) * ADMIN_HELD_FACTS_PAGE_SIZE),
     staleTime: 0,
   }),
 )
