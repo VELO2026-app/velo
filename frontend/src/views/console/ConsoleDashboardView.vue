@@ -195,7 +195,7 @@ const reportMonth = computed(() => money?.month.value ?? '')
 // Each tile is also its module's, and the engagement is the analytics'.
 const paymentsEnabled = consoleHasPayments()
 const tiles = computed(() => ({
-  revenue: paymentsEnabled && maySeeMoney(true),
+  revenue: paymentsEnabled && maySeeMoney(),
   practices: allows('practices'),
   users: allows('users'),
   masters: allows('masters'),

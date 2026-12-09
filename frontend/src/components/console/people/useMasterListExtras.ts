@@ -46,7 +46,7 @@ export function useMasterFigures(masters: () => readonly AdminMasterListItem[]) 
     const sessions = useQuery(() => adminMasterSessionsQuery(refs.value))
     // An admin without Finance asks for no money.
     const rates = useQuery(() =>
-      adminMasterRatesQuery({ masters: refs.value, enabled: maySeeMoney(true) }),
+      adminMasterRatesQuery({ masters: refs.value, enabled: maySeeMoney() }),
     )
     const tell = (e: unknown) => toast.error(extractApiError(e, t('common.loadError')))
     onFailedRequest(sessions, tell)
@@ -54,7 +54,7 @@ export function useMasterFigures(masters: () => readonly AdminMasterListItem[]) 
     return {
       /** Whether money is shown at all: the answer and the role. No answer yet,
        *  or a failed one, shows none. */
-      money: computed(() => maySeeMoney(rates.data.value?.finance_visible)),
+      money: computed(() => rates.data.value !== undefined && maySeeMoney()),
       /** The header of the sessions column, naming the month. */
       sessionsLabel: computed(() =>
         t('console.masters.figures.sessions', {

@@ -6,8 +6,7 @@
 // `/admin/practices/{id}` carry no price and no client segment, and the admin
 // has no endpoint of a practice's reviews (the one that exists is the
 // master's own). The frontend's proposal, not part of generated.ts:
-//   practice rows and the practice: `segment`, `price_cents`, `currency`,
-//     `finance_visible` (the server withholds the money otherwise);
+//   practice rows and the practice: `segment`, `price_cents`, `currency`;
 //   GET /admin/practices/{id}/reviews?limit=&offset= -- the shape of the
 //     master's `GET /practices/{id}/reviews`.
 // The rows of the list carry the same facts (api/adminListSearch.ts). When the
@@ -27,8 +26,6 @@ export interface PracticeExtras {
   /** The price of a place; 0 -- free. */
   price_cents: number
   currency: string
-  /** Whether the money of this practice may be shown. */
-  finance_visible: boolean
 }
 
 const NO_SOURCE = 'practice extras: this build has no data source'

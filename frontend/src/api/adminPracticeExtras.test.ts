@@ -60,7 +60,7 @@ describe('a demo build', () => {
     expect(new Set(facts.filter((f) => f.segment === 'b2b').map((f) => f.price_cents))).toEqual(
       new Set([50_000]),
     )
-    expect(facts.every((f) => f.currency === 'uah' && f.finance_visible)).toBe(true)
+    expect(facts.every((f) => f.currency === 'uah')).toBe(true)
   })
 
   it('pages the reviews of a practice, newest first and all after it ended', async () => {

@@ -74,8 +74,6 @@ export interface WeekActivity {
 export interface DashboardCharts {
   /** ISO 4217 code of the amounts. */
   currency: string
-  /** The viewer's role may be shown the money; false -- `money` is empty. */
-  finance_visible: boolean
   money: WeekMoney[]
   activity: WeekActivity[]
 }

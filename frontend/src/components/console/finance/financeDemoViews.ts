@@ -9,9 +9,6 @@
 // =============================================================================
 
 import { defineAsyncComponent, type Component } from 'vue'
-import type { AdminMasterDetail } from '@/api/admin'
-import type { MasterMoneyAccess } from '@/api/financePrices'
-import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 
 /** The "prices and rates" tab, or null in a build without it. */
 export function financePricesPanel(): Component | null {
@@ -19,24 +16,6 @@ export function financePricesPanel(): Component | null {
     return defineAsyncComponent(() => import('@/components/console/finance/PricesPanel.vue'))
   }
   return null
-}
-
-/**
- * Whether a master's card shows their money: `maySeeMoney` on the card's
- * `finance_visible` (FE-368). A card without the field is shown by a demo
- * build only, where the figures are invented; when the API ships the field, a
- * card without it shows none. Call it in a screen's setup.
- *
- * @returns the answer for one master, reactive on the role's levels
- */
-export function useMasterMoneyVisible(): (
-  master: AdminMasterDetail & MasterMoneyAccess,
-) => boolean {
-  if (__FINANCE_DEMO__) {
-    const { maySeeMoney } = useConsoleAccess()
-    return (master) => maySeeMoney(master.finance_visible ?? true)
-  }
-  return () => false
 }
 
 /** The rate card of a master, or null in a build without it. */

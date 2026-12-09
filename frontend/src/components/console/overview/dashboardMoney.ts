@@ -56,7 +56,7 @@ export function useDashboardMoney(window: () => AdminPeriodWindow): DashboardMon
     const { maySeeMoney } = useConsoleAccess()
     const zone = useViewerTimezone()
     return {
-      shown: computed(() => maySeeMoney(true)),
+      shown: computed(() => maySeeMoney()),
       month: computed(() => moneyMonth(window(), DateTime.now().setZone(zone.value))),
       MarginTile: defineAsyncComponent(
         () => import('@/components/console/overview/MarginTile.vue'),
