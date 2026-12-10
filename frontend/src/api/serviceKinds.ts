@@ -9,7 +9,7 @@
 // GET   /api/v1/service-kinds                          -- the active kinds, for the practice form
 // GET   /api/v1/admin/service-kinds                    -- every kind, retired ones too
 // POST  /api/v1/admin/service-kinds                    -- add a kind
-// PATCH /api/v1/admin/service-kinds/{id}               -- name, order, on / off (no delete)
+// PATCH /api/v1/admin/service-kinds/{id}               -- name, order, billing, on / off (no delete)
 // PATCH /api/v1/admin/practices/{id}/service-kind      -- the kind of one practice
 //
 // The types are the backend's own (generated.ts).
@@ -49,7 +49,12 @@ export function createServiceKind(body: CreateServiceKindRequest): Promise<Servi
   return api.post<ServiceKindResponse>('/api/v1/admin/service-kinds', body)
 }
 
-/** Rename, reorder, switch off or on. The `value` is never edited; a field sent as null is a 422. */
+/**
+ * Rename, reorder, switch off or on, change the billing. The `value` is never
+ * edited; a field sent as null is a 422. `billed_per_event` of a kind a
+ * practice holds is a 409 `service_kind_in_use`, and nothing of the PATCH is
+ * applied.
+ */
 export function updateServiceKind(
   id: string,
   body: UpdateServiceKindRequest,
