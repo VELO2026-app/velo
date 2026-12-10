@@ -31,6 +31,12 @@ export const DURATION_OPTIONS: { label: string; value: string }[] = [
     },
   },
   {
+    value: '50',
+    get label(): string {
+      return t('practice.durationMinutes', { n: 50 })
+    },
+  },
+  {
     value: '60',
     get label(): string {
       return t('practice.durationMinutes', { n: 60 })
