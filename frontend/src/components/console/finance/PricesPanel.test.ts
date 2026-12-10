@@ -369,7 +369,10 @@ describe('PriceEditor', () => {
 
     expect(errors('prices-b2c')).toEqual([])
     expect(sent()).toEqual([
-      [{ kind: 'default_practice_price' }, { amount_cents: Number(amount) * 100, effective_from: from }],
+      [
+        { kind: 'default_practice_price' },
+        { amount_cents: Number(amount) * 100, effective_from: from },
+      ],
     ])
   })
 
