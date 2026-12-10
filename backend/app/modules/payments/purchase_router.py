@@ -34,6 +34,7 @@ from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.options import option_dependency
 from app.modules.auth.dependencies import get_current_user
 from app.modules.bookings.service import create_booking
+from app.modules.company_limits.service import decide_payer
 from app.modules.payments.models import Purchase
 from app.modules.payments.purchase import list_user_purchases
 from app.modules.payments.schemas import (
@@ -122,7 +123,8 @@ async def preview_purchase_endpoint(
     """Preview purchase pricing with optional promo code.
 
     Read-only endpoint -- no booking, no purchase, no ledger entries.
-    Shows what the user would pay with/without a promo code.
+    Shows what the user would pay with/without a promo code -- 0 and the
+    company when his company would pay the booking (BE-317).
     """
     stmt = select(Practice).where(Practice.id == practice_id)
     result = await session.execute(stmt)
@@ -150,6 +152,23 @@ async def preview_purchase_endpoint(
             practice=practice,
             user_id=user.id,
             session=session,
+        )
+
+    # BE-317: who would pay a booking made now -- the decision the booking
+    # takes (company_limits/service.py decide_payer), here without the
+    # buyer's lock: a preview, not a promise. The company pays: 0, and the
+    # promo, checked above as at the purchase, is not applied.
+    company_school_id = await decide_payer(
+        session, user_id=user.id, practice=practice,
+    )
+    if company_school_id is not None:
+        return PreviewPurchaseResponse(
+            practice_id=practice.id,
+            amount_cents=0,
+            discount_cents=0,
+            paid_cents=0,
+            currency=settings.currency,
+            company_school_id=company_school_id,
         )
 
     if promo:

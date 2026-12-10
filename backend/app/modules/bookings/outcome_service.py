@@ -25,10 +25,14 @@
 #
 # The snapshots (outcome_models.py header) are taken here, at the outcome.
 # The direction and the service kind (BE-318) are the practice's stored
-# values, whatever the catalogs say of them now. B2B when the practice's
-# school is one of the closed, active schools the student belongs to right
-# now -- closed_schools_of_student, the one definition the isolation of
-# BE-247 reads too.
+# values, whatever the catalogs say of them now. The segment and the company
+# are the booking's purchase's (BE-317): B2B, of that company, when the
+# company pays it -- Purchase.company_school_id, decided when the booking was
+# made (company_limits/service.py decide_payer) -- else B2C. Not the
+# school's membership at the outcome: a company that agreed to pay a
+# booking pays it after its employee left it, or after the school was
+# opened or deleted; an employee's booking past the limit is B2C although
+# he is still the company's.
 #
 # correct_session_outcome -- an admin's correction: a reason, an audit row
 # (from, to, reason) per correction; the snapshots stay. A booking without an
@@ -53,23 +57,17 @@ from app.modules.bookings.outcome_models import (
     SessionOutcome,
     SessionOutcomeRow,
 )
+from app.modules.payments.models import Purchase
 from app.modules.practices.models import Practice
-from app.modules.schools.models import School
 from app.modules.users.models import User
 
 
-async def _company_of(
-    session: AsyncSession, user_id: UUID, practice: Practice,
-) -> UUID | None:
-    """The company (closed, active school) of a B2B session, else None."""
-    if practice.school_id is None:
-        return None
-    from app.modules.practices.audience_service import closed_schools_of_student
-
-    found = await session.execute(
-        closed_schools_of_student(user_id).where(School.id == practice.school_id)
+async def _company_of(session: AsyncSession, booking: Booking) -> UUID | None:
+    """The company that pays the booking -- its purchase's snapshot -- else
+    None (module header)."""
+    return await session.scalar(
+        select(Purchase.company_school_id).where(Purchase.booking_id == booking.id)
     )
-    return practice.school_id if found.first() is not None else None
 
 
 def _direction_of(practice: Practice) -> str | None:
@@ -85,7 +83,7 @@ async def record_session_outcome(
     outcome: SessionOutcome,
 ) -> None:
     """The system's outcome of `booking`, with its snapshots -- once."""
-    company = await _company_of(session, booking.user_id, practice)
+    company = await _company_of(session, booking)
     await session.execute(
         pg_insert(SessionOutcomeRow)
         .values(

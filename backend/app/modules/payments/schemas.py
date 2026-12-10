@@ -139,6 +139,9 @@ class PurchaseResponse(BaseModel):
     paid_cents: int
     currency: str
     commission_cents: int
+    # BE-317: the company that pays this purchase -- the buyer paid 0;
+    # null -- the buyer paid himself.
+    company_school_id: UUID | None
     status: str
     completed_at: datetime | None
     created_at: datetime
@@ -213,3 +216,6 @@ class PreviewPurchaseResponse(BaseModel):
     promo_code: str | None = None
     promo_type: str | None = None
     discount_percent: int | None = None
+    # BE-317: the company that would pay a booking made now -- paid_cents
+    # is then 0 and no promo is applied; null -- the caller would pay.
+    company_school_id: UUID | None = None

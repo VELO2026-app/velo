@@ -8,7 +8,10 @@
 # owner nobody agreed to. TWO writes, taken on purpose (owner 07.12), the
 # platform's decisions about a school, not the curator's about his school:
 # whether it is CLOSED (BE-247, set_school_closed), and its SHARE of what
-# its practices are paid (BE-302, set_school_share).
+# its practices are paid (BE-302, set_school_share). A closed school, a
+# company, holds a third (BE-317, set_school_session_limit): how many
+# consultations it pays per employee and period; opening the school clears
+# it.
 #
 # ON THE DUPLICATED PREDICATE. _verified_profile_exists in
 # app/modules/schools/service.py answers exactly the question
@@ -24,6 +27,7 @@
 # sloppiness.
 # =============================================================================
 
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import Select, case, func, or_, select
@@ -32,15 +36,24 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.audit import record_audit
 from app.core.config import settings
-from app.core.exceptions import NotFoundError, VeloError
+from app.core.exceptions import ConflictError, NotFoundError, VeloError
 from app.modules.admin.schools.schemas import (
     AdminSchoolCuratorRef,
     AdminSchoolListItem,
     PaginatedAdminSchoolsResponse,
+    PaginatedSessionLimitEmployees,
+    SchoolSessionLimitResponse,
     SchoolShareResponse,
+    SessionLimitEmployee,
+    SessionLimitUsageResponse,
     SetSchoolClosedResponse,
 )
 from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.company_limits.service import (
+    period_days,
+    remaining_of,
+    used_sessions,
+)
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
@@ -225,7 +238,19 @@ async def set_school_closed(
         raise NotFoundError("School not found")
     was_closed = school.is_closed
     school.is_closed = is_closed
+    # BE-317: opening a school clears its session limit (owner 10.12) -- an
+    # open school is no company, and a school closed again has none until
+    # an admin sets one. Under the same lock, in the same flush:
+    # ck_school_session_limit_closed refuses an open school with a limit.
+    cleared = _limit_of(school) if not is_closed else None
+    if cleared is not None:
+        school.session_limit = None
+        school.session_limit_period = None
     await session.flush()
+    if cleared is not None:
+        await _audit_session_limit(
+            session, admin, school_id, cleared, None, reason="school_opened",
+        )
 
     bookings_outside = 0
     if is_closed:
@@ -316,4 +341,165 @@ async def set_school_share(
         school_id=school_id,
         share_percent=share_percent,
         platform_share_percent=platform,
+    )
+
+
+# -- The session limit of a company (BE-317) --
+
+
+def _limit_of(school: School) -> dict | None:
+    """The school's limit as the audit writes it; None -- no limit."""
+    if school.session_limit is None:
+        return None
+    return {
+        "session_limit": school.session_limit,
+        "period": school.session_limit_period,
+    }
+
+
+async def _audit_session_limit(
+    session: AsyncSession,
+    admin: User,
+    school_id: UUID,
+    was: dict | None,
+    now: dict | None,
+    *,
+    reason: str | None = None,
+) -> None:
+    """school_session_limit_set {from, to} -- the one kind of event of a
+    limit's history: set, changed, removed by an admin, cleared by the
+    opening of the school (reason school_opened)."""
+    data: dict = {"from": was, "to": now}
+    if reason is not None:
+        data["reason"] = reason
+    await record_audit(
+        event="school_session_limit_set",
+        actor_id=admin.id,
+        actor_type="admin",
+        target_type="school",
+        target_id=school_id,
+        data=data,
+        session=session,
+    )
+
+
+async def _closed_school(
+    session: AsyncSession, school_id: UUID, *, lock: bool,
+) -> School:
+    """The school of a session limit: 404 school_not_found; an open school
+    is no company, 409 school_not_closed."""
+    school = await session.get(School, school_id, with_for_update=lock)
+    if school is None:
+        raise NotFoundError("School not found", code="school_not_found")
+    if not school.is_closed:
+        raise ConflictError(
+            "An open school is no company: it has no session limit",
+            code="school_not_closed",
+        )
+    return school
+
+
+async def set_school_session_limit(
+    school_id: UUID,
+    session_limit: int | None,
+    period: str | None,
+    admin: User,
+    session: AsyncSession,
+) -> SchoolSessionLimitResponse:
+    """Set, change or remove the company's session limit (BE-317).
+
+    The pair is both or neither, 422 limit_period_mismatch, before
+    anything else. The school row is locked for the write, the lock its
+    opening takes (set_school_closed): a limit and an opening never pass
+    each other. The same limit
+    again writes nothing, no audit either. It reaches the bookings made
+    from now on (company_limits/service.py); a booking made keeps what it
+    was decided.
+    """
+    if (session_limit is None) != (period is None):
+        raise VeloError(
+            "A session limit and its period are set together or removed "
+            "together",
+            code="limit_period_mismatch",
+            status_code=422,
+        )
+    school = await _closed_school(session, school_id, lock=True)
+    was = _limit_of(school)
+    if (school.session_limit, school.session_limit_period) != (
+        session_limit,
+        period,
+    ):
+        school.session_limit = session_limit
+        school.session_limit_period = period
+        await session.flush()
+        await _audit_session_limit(
+            session, admin, school_id, was, _limit_of(school),
+        )
+    return SchoolSessionLimitResponse(
+        school_id=school_id, session_limit=session_limit, period=period,
+    )
+
+
+async def get_school_session_limit(
+    school_id: UUID,
+    on: date,
+    session: AsyncSession,
+    *,
+    limit: int,
+    offset: int,
+) -> SessionLimitUsageResponse:
+    """The company's limit and its employees' use of it in the period of
+    the day `on` (BE-317).
+
+    The employees are the school's students now, and those who are not any
+    more but hold a seat of the period (is_student false) -- by name. used
+    is what the count gives, above the limit included (company_limits/
+    service.py used_sessions, KNOWN CEILING); remaining is never below 0.
+    Without a limit there is no period: its bounds and the counts are null.
+    """
+    school = await _closed_school(session, school_id, lock=False)
+    students = select(SchoolMember.user_id).where(
+        SchoolMember.school_id == school_id,
+        SchoolMember.kind == SchoolMemberKind.STUDENT.value,
+    )
+    first = last = None
+    used: dict[UUID, int] = {}
+    if school.session_limit is not None:
+        first, last = period_days(school.session_limit_period, on)
+        used = await used_sessions(session, school_id, first, last)
+    student_ids = set((await session.execute(students)).scalars().all())
+    ids = student_ids | set(used)
+    total = len(ids)
+    rows = (
+        await session.execute(
+            select(User.id, User.first_name, User.last_name)
+            .where(User.id.in_(ids))
+            .order_by(User.first_name, User.last_name, User.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all() if ids else []
+    items = [
+        SessionLimitEmployee(
+            user_id=row.id,
+            display_name=display_name(row.first_name, row.last_name),
+            is_student=row.id in student_ids,
+            used=used.get(row.id, 0) if school.session_limit is not None else None,
+            remaining=(
+                remaining_of(school.session_limit, used.get(row.id, 0))
+                if school.session_limit is not None
+                else None
+            ),
+        )
+        for row in rows
+    ]
+    return SessionLimitUsageResponse(
+        school_id=school_id,
+        session_limit=school.session_limit,
+        period=school.session_limit_period,
+        period_start=first,
+        period_end=last,
+        employees=PaginatedSessionLimitEmployees(
+            items=items, total=total, limit=limit, offset=offset,
+        ),
     )
