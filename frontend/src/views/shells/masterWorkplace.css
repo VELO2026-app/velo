@@ -35,9 +35,12 @@ html.velo-master-web .master-web {
 }
 
 html.velo-master-web .master-web__main {
-  /* The reading column of the phone screens on a wide window (DSGN-40, B). */
+  /* The reading column of the phone screens on a wide window (DSGN-40, B). It
+     starts where the admin console's content does (--space-8, ConsolePage.vue),
+     so the two workplaces share one left edge. */
   --velo-web-column: 640px;
-  --velo-web-gutter: max(0px, (100% - var(--velo-web-column)) / 2);
+  --velo-web-start: calc(var(--space-8) - var(--velo-rail-pad-x));
+  --velo-web-rest: max(0px, 100% - var(--velo-web-column) - var(--velo-web-start));
 
   display: flex;
   flex: 1 1 auto;
@@ -55,18 +58,32 @@ html.velo-master-web .master-web__main > .mobile-layout {
 /* The scroller stays as wide as the window (the wheel works over the empty
    sides); the column is its padding. */
 html.velo-master-web .master-web__main .mobile-layout__main:not(.mobile-layout__main--fill) {
-  padding-inline: calc(var(--velo-web-gutter) + var(--velo-rail-pad-x));
+  padding-inline: var(--space-8) calc(var(--velo-web-rest) + var(--velo-rail-pad-x));
 }
 
 html.velo-master-web .master-web__main .mobile-layout__island {
-  inset-inline: var(--velo-web-gutter);
+  inset-inline: var(--velo-web-start) var(--velo-web-rest);
 }
 
 /* A fill screen (the chat) owns its layout: the whole of it sits in the column. */
 html.velo-master-web .master-web__main .mobile-layout__main--fill > * {
   width: 100%;
   max-width: var(--velo-web-column);
-  margin-inline: auto;
+  margin-inline: var(--velo-web-start) auto;
+}
+
+/* The screen's title as the console writes a page title (ConsolePage.vue), at
+   the same height. */
+html.velo-master-web .master-web__main .v-header--floating {
+  padding-block: var(--space-5) var(--space-4);
+}
+
+html.velo-master-web .master-web__main .v-header__title,
+html.velo-master-web .master-web__main .master-dashboard__title {
+  font-size: var(--velo-fs-28);
+  font-weight: inherit;
+  color: var(--velo-text-primary);
+  -webkit-text-stroke: var(--velo-text-stroke-strong);
 }
 
 /* A bottom sheet is a thumb's reach gesture: on a computer it is a window in

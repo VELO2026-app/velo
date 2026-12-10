@@ -28,7 +28,13 @@
       >
         {{ copyLabel }}
       </VButton>
-      <VButton variant="secondary" block data-testid="console-stub-user-mode" @click="toUserMode">
+      <VButton
+        v-if="!noUserZone"
+        variant="secondary"
+        block
+        data-testid="console-stub-user-mode"
+        @click="toUserMode"
+      >
         {{ t('console.stub.userMode') }}
       </VButton>
     </div>
@@ -40,6 +46,7 @@ import { t } from '@/locales'
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { VButton, VeloLogo } from '@/components/ui'
+import { userZoneClosed } from '@/utils/masterWeb'
 import { platform } from '@/platform'
 import { host } from '@/platform/host'
 import { useUiStore } from '@/stores/ui'
@@ -87,6 +94,9 @@ async function copy(): Promise<void> {
   clearTimeout(resetTimer)
   resetTimer = setTimeout(() => (copyState.value = 'idle'), COPY_FEEDBACK_MS)
 }
+
+// FE-411: a narrowed window of a computer has no user mode to offer.
+const noUserZone = userZoneClosed()
 
 // The router sends an admin on a user screen back to the admin zone unless
 // the UI mode is «user» (zoneHomeGuard).

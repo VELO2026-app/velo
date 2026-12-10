@@ -4,7 +4,10 @@
   The web console's left menu (SideMenu): the module groups
   (utils/console/nav.ts -- only the modules this instance has and the admin's
   role may open), and at the
-  bottom the way back to the user mode and who is signed in. Masters and Moderation carry the live
+  bottom the way back to the user mode and who is signed in. FE-411: at a
+  computer with the master's workplace built, instead of the user mode, the
+  switch to that workplace and sign-out (composables/useStaffMenu.ts).
+  Masters and Moderation carry the live
   counters of the admin stats query (queries/admin.ts); a
   failed load says so once per run of failures. A demo build (FE-371) also
   counts on Finance the payout requests awaiting a verdict, for a role that
@@ -21,7 +24,15 @@
     :groups="menu"
     :actions="actions"
     :me="{ name: meName, caption: roleName ?? t('console.role'), avatar: meAvatar }"
-    @action="toUserMode"
+    @action="onAction"
+  />
+  <VConfirmDialog
+    :open="signOutAsked"
+    :message="t('auth.web.signOutConfirm')"
+    :confirm-label="t('auth.web.signOut')"
+    :loading="signingOut"
+    @confirm="signOut"
+    @cancel="signOutAsked = false"
   />
 </template>
 
@@ -31,6 +42,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import SideMenu from '@/components/layout/SideMenu.vue'
+import { VConfirmDialog } from '@/components/ui'
 import type { SideMenuGroup } from '@/components/layout/sideMenu'
 import { IconUserMode } from '@/components/icons'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
@@ -40,10 +52,12 @@ import {
   useAdminStats,
 } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
+import { useStaffMenu } from '@/composables/useStaffMenu'
 import { useToast } from '@/composables/useToast'
 import { isOptionEnabled } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
+import { userZoneClosed } from '@/utils/masterWeb'
 import {
   consoleModuleOf,
   consoleRouteName,
@@ -94,9 +108,16 @@ const menu = computed<SideMenuGroup[]>(() =>
   })),
 )
 
-const actions = computed(() => [
-  { key: 'user-mode', label: t('console.userMode'), icon: IconUserMode },
-])
+// FE-411: at a computer with the master's workplace built there is no user mode;
+// the menu ends as the master's does (composables/useStaffMenu.ts).
+const noUserZone = userZoneClosed()
+const staff = useStaffMenu('master', () => t('console.masterCabinet'))
+const actions = computed(() =>
+  noUserZone
+    ? staff.actions.value
+    : [{ key: 'user-mode', label: t('console.userMode'), icon: IconUserMode }],
+)
+const { asked: signOutAsked, leaving: signingOut, signOut } = staff
 
 const meName = computed(() => {
   const user = auth.user
@@ -107,7 +128,8 @@ const meAvatar = computed(() => auth.user?.avatar_url ?? undefined)
 
 // The router sends an admin on a user screen back to the admin zone unless
 // the UI mode is «user» (zoneHomeGuard).
-function toUserMode(): void {
+function onAction(key: string): void {
+  if (key !== 'user-mode') return staff.onAction(key)
   uiStore.setUiMode('user')
   void router.push({ name: 'user-dashboard' })
 }

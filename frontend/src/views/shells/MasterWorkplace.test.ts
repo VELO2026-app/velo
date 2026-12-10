@@ -4,8 +4,8 @@
 //
 // What the computer workplace decides: where it opens (a browser with a large
 // window) and where the phone shell stays (Telegram, a small window), what its
-// menu offers, the way to the student mode, and what it leaves behind when it
-// goes. Plus the build switch that mounts it at all (router/routes/master.ts).
+// menu offers -- the switch to the console and sign-out, no student mode --
+// and what it leaves behind when it goes. Plus the build switch that mounts it at all (router/routes/master.ts).
 // Real MasterShell, menu, router and Pinia Colada; the platform, the window
 // size, the instance options and the API are the mocked boundaries.
 // =============================================================================
@@ -23,6 +23,7 @@ import { masterRoutes } from '@/router/routes/master'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { masterWebWide } from '@/utils/masterWeb'
+import type { UserResponse } from '@/api/types'
 
 const env = vi.hoisted(() => ({
   name: 'standalone' as 'standalone' | 'telegram',
@@ -76,6 +77,7 @@ function buildRouter(): Router {
         name: 'master-practice-live',
         component: StubChild,
       },
+      { path: '/', name: 'root', component: StubChild },
       { path: '/user/dashboard', name: 'user-dashboard', component: StubChild },
       { path: '/admin/dashboard', name: 'console-dashboard', component: StubChild },
     ],
@@ -96,6 +98,7 @@ async function flush(): Promise<void> {
 async function mount(
   path = '/master/dashboard',
   role: 'master' | 'admin' = 'master',
+  allowed: ('user' | 'master' | 'admin')[] = ['user', 'master'],
 ): Promise<HTMLElement> {
   router = buildRouter()
   await router.push(path)
@@ -103,7 +106,7 @@ async function mount(
     id: 'u1',
     role,
     first_name: 'Test',
-    role_switch: { allowed_roles: ['user', 'master'] },
+    role_switch: { allowed_roles: allowed },
   } as never
   root = document.createElement('div')
   document.body.appendChild(root)
@@ -200,31 +203,63 @@ describe('MasterWorkplace on a computer', () => {
     expect(sections()).toContain('students')
   })
 
-  it('goes to the student mode and leaves nothing of itself behind', async () => {
+  it('offers no student mode, and the console only to an account with that role', async () => {
     await mount()
 
-    byTestId('master-web-student-mode')?.click()
+    expect(byTestId('master-web-student-mode')).toBeNull()
+    expect(byTestId('master-web-switch-role')).toBeNull()
+    expect(byTestId('master-web-sign-out')).not.toBeNull()
+  })
+
+  // An admin who switched to the master role keeps the way back.
+  it.each(['master', 'admin'] as const)(
+    'switches an admin in the %s role to the console in one press',
+    async (role) => {
+      useUiStore().setUiMode('user')
+      await mount('/master/dashboard', role, ['user', 'master', 'admin'])
+      const switchRole = vi
+        .spyOn(useAuthStore(pinia), 'switchRole')
+        .mockResolvedValue({} as UserResponse)
+
+      byTestId('master-web-switch-role')?.click()
+      await flush()
+
+      expect(switchRole.mock.calls).toEqual(role === 'admin' ? [] : [['admin']])
+      expect(router.currentRoute.value.name).toBe('console-dashboard')
+      expect(useUiStore().uiMode).toBe('default')
+    },
+  )
+
+  it('asks before it signs out, then goes to the root', async () => {
+    await mount()
+    const logout = vi.spyOn(useAuthStore(pinia), 'logout').mockResolvedValue(undefined)
+    const answer = (nth: number): void =>
+      document.querySelectorAll<HTMLElement>('.v-confirm__actions button')[nth]?.click()
+
+    byTestId('master-web-sign-out')?.click()
+    await flush()
+    answer(0)
+    await flush()
+    expect(logout).not.toHaveBeenCalled()
+
+    byTestId('master-web-sign-out')?.click()
+    await flush()
+    answer(1)
     await flush()
 
-    expect(useUiStore().uiMode).toBe('user')
-    expect(router.currentRoute.value.name).toBe('user-dashboard')
+    expect(logout).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.name).toBe('root')
+  })
+
+  it('leaves nothing of itself behind when it goes', async () => {
+    await mount()
+    expect(rootHasClass()).toBe(true)
 
     unmount()
+
     vi.stubGlobal('__MASTER_WEB__', true)
     expect(masterWebWide()).toBe(false)
     expect(rootHasClass()).toBe(false)
-  })
-
-  it('offers the instance admin to an admin only', async () => {
-    await mount()
-    expect(byTestId('master-web-console')).toBeNull()
-    unmount()
-
-    await mount('/master/dashboard', 'admin')
-    byTestId('master-web-console')?.click()
-    await flush()
-
-    expect(router.currentRoute.value.name).toBe('console-dashboard')
   })
 
   it('runs the live meeting without the menu', async () => {

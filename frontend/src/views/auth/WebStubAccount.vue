@@ -2,10 +2,11 @@
   VELO -- WebStubAccount (FE-411)
 
   What a signed-in visitor of the web stub can still do on a computer, where the
-  app is for masters (composables/useMastersOnlyStub.ts): see which account it
-  is, sign out, look at their master application, and -- an admin -- go back to
-  the web console. Nothing for a guest. Only in a build with VITE_MASTER_WEB
-  (views/auth/webStub.ts).
+  app is for the master and the admin roles (composables/useMastersOnlyStub.ts):
+  see which account it is, switch to one of those roles if the account has it
+  (a press, never by itself: the role is the account's, Telegram included), look
+  at their master application, and sign out. Nothing for a guest. Only in a
+  build with VITE_MASTER_WEB (views/auth/webStub.ts).
 -->
 
 <template>
@@ -14,20 +15,30 @@
     <p class="web-stub-account__line">{{ t('auth.web.mastersOnly') }}</p>
     <div class="web-stub-account__actions">
       <VButton
+        v-if="auth.allowedRoles.includes('master')"
+        variant="outline"
+        :loading="switching"
+        data-testid="web-stub-cabinet"
+        @click="switchTo('master')"
+      >
+        {{ t('auth.web.cabinet') }}
+      </VButton>
+      <VButton
+        v-if="auth.allowedRoles.includes('admin')"
+        variant="outline"
+        :loading="switching"
+        data-testid="web-stub-console"
+        @click="switchTo('admin')"
+      >
+        {{ t('auth.web.console') }}
+      </VButton>
+      <VButton
         v-if="hasApplication"
         variant="outline"
         data-testid="web-stub-application"
         @click="openApplication"
       >
         {{ t('auth.web.application') }}
-      </VButton>
-      <VButton
-        v-if="auth.role === 'admin'"
-        variant="outline"
-        data-testid="web-stub-console"
-        @click="openConsole"
-      >
-        {{ t('auth.web.console') }}
       </VButton>
       <VButton variant="ghost" :loading="leaving" data-testid="web-stub-sign-out" @click="signOut">
         {{ t('auth.web.signOut') }}
@@ -40,13 +51,13 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VButton } from '@/components/ui'
+import { useRoleSwitch } from '@/composables/useRoleSwitch'
 import { t } from '@/locales'
 import { useAuthStore } from '@/stores/auth'
-import { useUiStore } from '@/stores/ui'
 
 const auth = useAuthStore()
-const uiStore = useUiStore()
 const router = useRouter()
+const { switching, switchTo } = useRoleSwitch()
 
 const name = computed(() => [auth.user?.first_name, auth.user?.last_name].filter(Boolean).join(' '))
 /** An application that still has something to say: under review or refused. */
@@ -57,11 +68,6 @@ const hasApplication = computed(() => {
 
 function openApplication(): void {
   void router.push({ name: 'master-pending' })
-}
-
-function openConsole(): void {
-  uiStore.setUiMode('default')
-  void router.push({ name: 'console-dashboard' })
 }
 
 const leaving = ref(false)

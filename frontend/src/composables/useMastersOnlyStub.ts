@@ -3,19 +3,23 @@
 // =============================================================================
 //
 // Owner 11.12: in a build with the master's computer workplace the app in a
-// computer browser is for masters. Anyone else signed in gets the web stub
-// (views/auth/WebStubView.vue) instead of the app in a phone column. Not
-// affected: a phone, Telegram, a build without VITE_MASTER_WEB.
+// computer browser is for the master and the admin roles, and there is no user
+// mode there. Anyone else signed in gets the web stub
+// (views/auth/WebStubView.vue) instead of the app in a phone column; an account
+// that has one of the two roles but is in the user role switches from the stub
+// (views/auth/WebStubAccount.vue). Not affected: a phone, Telegram, a build
+// without VITE_MASTER_WEB.
 //
-// A computer here is a browser with a mouse or with a window large enough:
-// narrowing the window does not open the app.
+// A computer is a browser with a mouse or with a window large enough
+// (utils/masterWeb.ts, isComputer): narrowing the window does not open the app.
 //
 // Open to anyone signed in, so that no way to the role and no link dies here:
 // the master invitation and application, the school and group invitations, and
 // the web console (its own guard decides who is in).
 //
-// While login_email is on nothing is stubbed: an account made by e-mail has no
-// other way into the app from a browser (owner 1.12, views/auth/webStub.ts).
+// While login_email is on, an account with neither role is not stubbed: one made
+// by e-mail has no other way into the app from a browser (owner 1.12,
+// views/auth/webStub.ts).
 // =============================================================================
 
 import { computed, ref, type Ref } from 'vue'
@@ -38,17 +42,6 @@ const OPEN_TO_ALL: ReadonlySet<unknown> = new Set([
 ])
 
 /**
- * Whether the account has the master role: it is in it now, its master profile
- * is verified, or it is an admin who switched to the user role (offered the
- * master role, and needs the app to switch back).
- */
-function hasMasterRole(auth: ReturnType<typeof useAuthStore>): boolean {
-  if (auth.role === 'master') return true
-  if (auth.masterApplication?.status === 'verified') return true
-  return auth.role === 'user' && auth.allowedRoles.includes('master')
-}
-
-/**
  * Whether the signed-in visitor gets the web stub on the current screen.
  * Call it in a component's setup.
  *
@@ -64,10 +57,11 @@ export function useMastersOnlyStub(): Readonly<Ref<boolean>> {
   return computed(() => {
     if (platform.name === 'telegram') return false
     if (!large.value && !isMouseBrowser()) return false
-    if (isOptionEnabled('login_email')) return false
     // No name: the first navigation is not resolved yet.
     if (route.meta.web === true || route.name === undefined) return false
     if (OPEN_TO_ALL.has(route.name)) return false
-    return !hasMasterRole(auth)
+    if (auth.role === 'master' || auth.role === 'admin') return false
+    const staff = auth.allowedRoles.includes('master') || auth.allowedRoles.includes('admin')
+    return staff || !isOptionEnabled('login_email')
   })
 }

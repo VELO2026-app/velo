@@ -3,9 +3,10 @@
 
   The left menu of the master's computer workplace (SideMenu): every section
   of the master zone, the money sections only on an instance with payments,
-  «Schools» under the tab bar's own condition. At the bottom: the student
-  mode (the way back is the row of the student profile), the instance admin
-  for an admin, and the account card, which opens the master profile.
+  «Schools» under the tab bar's own condition. At the bottom, as in the admin
+  console's menu (composables/useStaffMenu.ts): the switch to the console for an
+  account that has the role, sign-out, and the account card, which opens the
+  master profile. No student mode on a computer (owner 11.12).
 -->
 
 <template>
@@ -18,19 +19,23 @@
     :me="me"
     @action="onAction"
   />
+  <VConfirmDialog
+    :open="signOutAsked"
+    :message="t('auth.web.signOutConfirm')"
+    :confirm-label="t('auth.web.signOut')"
+    :loading="signingOut"
+    @confirm="signOut"
+    @cancel="signOutAsked = false"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { t } from '@/locales'
 import SideMenu from '@/components/layout/SideMenu.vue'
-import type {
-  SideMenuAction,
-  SideMenuGroup,
-  SideMenuItem,
-  SideMenuMe,
-} from '@/components/layout/sideMenu'
+import { VConfirmDialog } from '@/components/ui'
+import type { SideMenuGroup, SideMenuItem, SideMenuMe } from '@/components/layout/sideMenu'
 import {
   IconAnalytics,
   IconBell,
@@ -38,24 +43,20 @@ import {
   IconFinance,
   IconGroup,
   IconHome,
-  IconLock,
   IconMessages,
   IconPromo,
   IconSchool,
   IconSupport,
-  IconUserMode,
   IconUsers,
 } from '@/components/icons'
 import { useMasterProfile } from '@/composables/queries/master'
 import { useMasterSchoolsEntry } from '@/composables/useMasterSchoolsEntry'
+import { useStaffMenu } from '@/composables/useStaffMenu'
 import { isOptionEnabled } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
-import { useUiStore } from '@/stores/ui'
 
 const route = useRoute()
-const router = useRouter()
 const auth = useAuthStore()
-const uiStore = useUiStore()
 // GET /masters/me answers only a role=master account.
 const { profile } = useMasterProfile(() => auth.role === 'master')
 const hasSchools = useMasterSchoolsEntry()
@@ -101,12 +102,14 @@ const menu = computed<SideMenuGroup[]>(() => {
   ]
 })
 
-const actions = computed<SideMenuAction[]>(() => [
-  { key: 'student-mode', label: t('masterScreens.masterWeb.studentMode'), icon: IconUserMode },
-  ...(auth.role === 'admin'
-    ? [{ key: 'console', label: t('masterScreens.masterWeb.console'), icon: IconLock }]
-    : []),
-])
+// The same bottom as the admin console's menu (composables/useStaffMenu.ts).
+const {
+  actions,
+  onAction,
+  asked: signOutAsked,
+  leaving: signingOut,
+  signOut,
+} = useStaffMenu('admin', () => t('masterScreens.masterWeb.console'))
 
 const me = computed<SideMenuMe>(() => {
   const name =
@@ -121,15 +124,4 @@ const me = computed<SideMenuMe>(() => {
     active: within('/master/profile'),
   }
 })
-
-function onAction(key: string): void {
-  if (key === 'console') {
-    void router.push({ name: 'console-dashboard' })
-    return
-  }
-  // The router sends a master on the student dashboard back to the master zone
-  // unless the UI mode is «user» (zoneHomeGuard).
-  uiStore.setUiMode('user')
-  void router.push({ name: 'user-dashboard' })
-}
 </script>

@@ -229,7 +229,7 @@ const screen = computed<GateScreen>(() => {
     if (inTelegram) return 'telegram-stub'
     return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : 'login'
   }
-  // FE-411: with the computer workplace built, the app at a computer is for masters.
+  // FE-411: with the computer workplace built, the app at a computer is for the master and the admin roles.
   if (mastersOnly.value) return 'web-stub'
   return stage.value
 })

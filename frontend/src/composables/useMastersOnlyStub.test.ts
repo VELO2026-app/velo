@@ -2,9 +2,11 @@
 // VELO Frontend -- useMastersOnlyStub tests (FE-411)
 // =============================================================================
 //
-// Who gets the web stub instead of the app on a computer, and where it never
-// reaches: a phone, Telegram, a build without the switch, the invitation and
-// application screens, the console, an instance with login_email.
+// Who gets the web stub instead of the app on a computer (anyone not in the
+// master or the admin role), and where it never reaches: a phone, Telegram, a
+// build without the switch, the invitation and application screens, the
+// console, and -- for an account with neither role -- an instance with
+// login_email.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -109,19 +111,15 @@ describe('who gets the app on a computer', () => {
     ['a student', { role: 'user' }, true],
     ['an applicant under review', { role: 'user', application: 'pending' }, true],
     ['a refused applicant', { role: 'user', application: 'rejected' }, true],
-    ['a verified master in the user role', { role: 'user', application: 'verified' }, false],
-    ['a master', { role: 'master' }, false],
+    // The user role has no app at a computer, whatever else the account has.
     [
-      'an admin without a master profile',
-      { role: 'admin', allowed: ['user', 'master', 'admin'] },
+      'a verified master in the user role',
+      { role: 'user', application: 'verified', allowed: ['user', 'master'] },
       true,
     ],
-    ['an admin with a verified master profile', { role: 'admin', application: 'verified' }, false],
-    [
-      'an admin switched to the user role',
-      { role: 'user', allowed: ['user', 'master', 'admin'] },
-      false,
-    ],
+    ['an admin in the user role', { role: 'user', allowed: ['user', 'master', 'admin'] }, true],
+    ['a master', { role: 'master' }, false],
+    ['an admin', { role: 'admin', allowed: ['user', 'master', 'admin'] }, false],
   ])('%s: stub = %#', async (_who, account, expected) => {
     expect(await stubbed(account)).toBe(expected)
   })
@@ -162,6 +160,15 @@ describe('where the stub never reaches', () => {
 
     expect(await stubbed({ role: 'user' })).toBe(false)
   })
+
+  it.each<['master' | 'admin']>([['master'], ['admin']])(
+    'login_email does not open the user app to an account with the %s role',
+    async (role) => {
+      env.loginEmail = true
+
+      expect(await stubbed({ role: 'user', allowed: ['user', role] })).toBe(true)
+    },
+  )
 
   it.each([
     { size: 'a narrowed window with a mouse', large: false, mouse: true },

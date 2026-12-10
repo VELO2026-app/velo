@@ -316,6 +316,26 @@ describe('SchoolPageView -- relation matrix', () => {
     })
   })
 
+  // FE-411: happy-dom is a browser with a large window. The calendar and the
+  // practice screen are in the user zone, which a computer does not have.
+  it('MASTER zone at a computer: no way to the calendar or to a practice', async () => {
+    vi.stubGlobal('__MASTER_WEB__', true)
+    routeState.name = 'master-school'
+    mockHappyLoad('curator')
+    mount()
+    await flush()
+
+    expect(rowWith('Предстоящие практики')).toBeFalsy()
+    const card = Array.from(document.querySelectorAll<HTMLElement>('.cgp__still')).find((el) =>
+      el.textContent?.includes('Практика p1'),
+    )
+    expect(card).toBeTruthy()
+    card?.click()
+    await flush()
+    expect(push).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
   it('«Предстоящие практики» opens the school-scoped calendar (owner 2026-10-01)', async () => {
     // Was a scroll to the feed below; the owner moved the entry point onto
     // the calendar view, which carries the school's full upcoming list.

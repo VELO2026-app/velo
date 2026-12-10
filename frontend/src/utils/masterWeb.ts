@@ -53,6 +53,26 @@ export function isMouseBrowser(): boolean {
   return __MASTER_WEB__ && platform.name !== 'telegram' && matches(MOUSE_QUERY)
 }
 
+/**
+ * Whether this is a computer: a browser, not Telegram, with a mouse or a window
+ * large enough. Narrowing the window of a mouse computer does not change it.
+ *
+ * @returns always false in Telegram
+ */
+export function isComputer(): boolean {
+  return platform.name !== 'telegram' && (matches(MOUSE_QUERY) || matches(CONSOLE_WIDE_QUERY))
+}
+
+/**
+ * Owner 11.12: at a computer there is no user zone and no user mode, only the
+ * master's workplace and the admin console.
+ *
+ * @returns always false in a build without VITE_MASTER_WEB
+ */
+export function userZoneClosed(): boolean {
+  return __MASTER_WEB__ && isComputer()
+}
+
 function matches(query: string): boolean {
   return typeof host.matchMedia === 'function' && host.matchMedia(query).matches
 }

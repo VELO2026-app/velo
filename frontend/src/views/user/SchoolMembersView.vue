@@ -134,6 +134,7 @@
             v-for="member in rosterItems"
             :key="member.user_id"
             :member="member"
+            :no-profile="kind === 'master' && !userZoneLinks"
             @open="openMember"
           />
         </template>
@@ -198,6 +199,7 @@ import { useToast } from '@/composables/useToast'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { extractApiError } from '@/composables/useApiError'
 import { formatShortDate } from '@/utils/format'
+import { userZoneClosed } from '@/utils/masterWeb'
 
 // §1.11 (owner 2026-09-22): the active roster rides ?kind= -- server truth
 // in the URL, so a refresh or a deep link reopens the same list. The third
@@ -228,6 +230,10 @@ const schoolId = computed(() => optionalRouteParam(route, 'id') ?? '')
 /** The zone decides only navigation targets -- the data and the row set come
  *  from the server, exactly like on SchoolPageView. */
 const inMasterZone = computed(() => String(route.name ?? '').startsWith('master'))
+// FE-411: at a computer the cabinet has no way into the user zone (owner
+// 11.12), and a school master's page is there, so those rows are off.
+const noUserZone = userZoneClosed()
+const userZoneLinks = computed(() => !(inMasterZone.value && noUserZone))
 
 // -- Who is looking (BE-76) -----------------------------------------------------
 //

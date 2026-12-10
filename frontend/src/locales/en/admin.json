@@ -290,6 +290,7 @@
     "navLabel": "Admin sections",
     "role": "Administrator",
     "userMode": "User mode",
+    "masterCabinet": "Master workplace",
     "viewOnly": "View only",
     "groups": {
       "people": "People",

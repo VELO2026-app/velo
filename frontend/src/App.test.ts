@@ -424,7 +424,7 @@ describe('App entry gate (FE-39)', () => {
   // FE-283: a Telegram the instance does not know (the door's 409, login_email
   // on) is a question for the person, in the Mini App and in the browser --
   // neither the stub of a failed Telegram sign-in nor the login screen.
-  describe('FE-411: the computer app is for masters (VITE_MASTER_WEB)', () => {
+  describe('FE-411: the computer app is for the master and the admin roles (VITE_MASTER_WEB)', () => {
     beforeEach(() => {
       applyInstanceConfig({ options: { login_email: 'false' } })
     })
