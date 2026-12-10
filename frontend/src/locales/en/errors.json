@@ -54,6 +54,7 @@
     "service_kind_required": "Choose a service type from the list",
     "service_kind_not_active": "This service type is no longer available. Choose another one.",
     "service_kind_exists": "A service type with this code is already in the catalog",
+    "service_kind_in_use": "A practice already has this service type: its billing cannot change",
     "no_payment_method": "Top-up is not available yet — no payment method is available",
     "amount_out_of_range": "The amount is outside the allowed top-up range",
     "idempotency_key_invalid": "Could not start the payment. Try again",

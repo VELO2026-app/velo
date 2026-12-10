@@ -8,8 +8,8 @@
     1. Profile   -- display_name (required), email, phone + privacy consent
     2. Experience -- methods (VChip pills + the custom option
                     (i18n:methodPicker.custom)), experience_years
-                    (VSelect), bio (kept), language (Russian/English -- sent
-                    as experience.languages, E16)
+                    (VSelect), bio (kept), practice languages
+                    (utils/languages.ts -- sent as experience.languages, E16)
     3. Documents -- passport / certificates / profile-photo upload zones
                     (honest stub → Zod E13: tap shows the unavailable toast
                     (i18n:masterScreens.masterApply.upload.unavailable),
@@ -126,8 +126,13 @@
             t('masterScreens.masterApply.fields.language')
           }}</label>
           <VCard class="apply-view__langs" padding="none">
-            <VCheckbox v-model="langRu" :label="LANGUAGES[0]" />
-            <VCheckbox v-model="langEn" :label="LANGUAGES[1]" />
+            <VCheckbox
+              v-for="l in LANGUAGES"
+              :key="l"
+              :model-value="checkedLanguages.has(l)"
+              :label="l"
+              @update:model-value="toggleLanguage(l)"
+            />
           </VCard>
         </div>
 
@@ -331,15 +336,16 @@ const methods = ref<string[]>([])
 const experienceLabel = ref('')
 
 // Languages the master runs practices in (E16). Sent with the application as
-// experience.languages (flat list); surfaced + freely editable on the profile.
-const langRu = ref(true)
-const langEn = ref(false)
-const selectedLanguages = computed((): string[] => {
-  const langs: string[] = []
-  if (langRu.value) langs.push(LANGUAGES[0]) // the Russian endonym
-  if (langEn.value) langs.push(LANGUAGES[1]) // English
-  return langs
-})
+// experience.languages (flat list, in the order of LANGUAGES, whatever the
+// order of the taps); freely editable later on the profile. The first one
+// starts checked.
+const checkedLanguages = ref(new Set<string>([LANGUAGES[0]]))
+const selectedLanguages = computed((): string[] =>
+  LANGUAGES.filter((l) => checkedLanguages.value.has(l)),
+)
+function toggleLanguage(language: string): void {
+  if (!checkedLanguages.value.delete(language)) checkedLanguages.value.add(language)
+}
 
 // Certificates chip list — empty until E13 file storage ships (no faked data).
 const uploadedCerts = ref<string[]>([])

@@ -26,6 +26,12 @@
   LOOK IS A PLACEHOLDER (the ticket's own words: the sheet's look is a
   design task): functional, on the existing components and --velo-* tokens.
   Until the mockup arrives, only behaviour is contractual here.
+
+  ONE ruled part of the look (FE-404, owner 10.12): the submit button
+  (i18n:chat.rating.submit) is a positive action, so it takes the primary
+  fill and the later button the quiet one. The sheet's default pair would
+  paint submit with --velo-error, which reads as a warning where a skin sets
+  a true red.
 -->
 
 <template>
@@ -35,7 +41,9 @@
     compact-title
     :save-label="t('chat.rating.submit')"
     :save-disabled="stars === null || sending"
+    save-variant="primary"
     :cancel-label="t('chat.rating.later')"
+    cancel-variant="secondary"
     @save="onSubmit"
     @close="onLater"
   >

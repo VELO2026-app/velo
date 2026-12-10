@@ -802,6 +802,29 @@ describe('ConsoleCatalogView: service kinds tab', () => {
     vi.mocked(kindsApi.updateServiceKind).mockReset()
   })
 
+  /** The billing column, row by row (BE-323). */
+  function billing(): (string | undefined)[] {
+    return Array.from(
+      host?.querySelectorAll('[role="table"] [data-testid="console-table-row"]') ?? [],
+    ).map((row) => row.querySelectorAll('[role="cell"]')[2]?.textContent?.trim())
+  }
+  /** The billing checkbox of the row being edited (`table`) or of the add row. */
+  function checkbox(where: 'table' | 'add' = 'table'): HTMLButtonElement {
+    const scope = where === 'table' ? '[role="table"]' : '[data-testid="service-kind-add-row"]'
+    const el = host?.querySelector<HTMLButtonElement>(`${scope} [role="checkbox"]`)
+    if (!el) throw new Error(`no checkbox in ${where}`)
+    return el
+  }
+  const ticked = (where?: 'table' | 'add'): string | null =>
+    checkbox(where).getAttribute('aria-checked')
+  /** The server takes a PATCH and the next read shows it. */
+  function acceptUpdates(): void {
+    vi.mocked(kindsApi.updateServiceKind).mockImplementation(async (id, body) => {
+      kinds = kinds.map((k) => (k.id === id ? { ...k, ...body } : k) as ServiceKindResponse)
+      return kinds.find((k) => k.id === id) as ServiceKindResponse
+    })
+  }
+
   function kindRows(): string[] {
     return Array.from(
       host?.querySelectorAll('[role="table"] [data-testid="console-table-row"]') ?? [],
@@ -859,7 +882,11 @@ describe('ConsoleCatalogView: service kinds tab', () => {
     await click(byTestId('service-kind-add-confirm'))
 
     const body = vi.mocked(kindsApi.createServiceKind).mock.calls[0]?.[0]
-    expect(body).toMatchObject({ label: 'Групповая терапия', display_order: 6 })
+    expect(body).toMatchObject({
+      label: 'Групповая терапия',
+      display_order: 6,
+      billed_per_event: false,
+    })
     expect(body?.value).toMatch(SLUG)
     expect(kindRows()).toContain('Групповая терапия #6 on')
     expect(has('service-kind-add-row')).toBe(false)
@@ -970,6 +997,113 @@ describe('ConsoleCatalogView: service kinds tab', () => {
     })
   })
 
+  it('says how each kind is billed', async () => {
+    kinds = [CONSULTATION, { ...WEBINAR, billed_per_event: true }, RETIRED]
+    await mountAndLoad('/?tab=service-kinds')
+
+    expect(billing()).toEqual(['За участника', 'За мероприятие', 'За участника'])
+  })
+
+  it('adds a kind billed per event; the next add starts unticked', async () => {
+    await mountAndLoad('/?tab=service-kinds')
+    vi.mocked(kindsApi.createServiceKind).mockImplementation(async (body) => {
+      const created = kind({ id: 'k_new', ...body } as Partial<ServiceKindResponse>)
+      kinds = [...kinds, created]
+      return created
+    })
+
+    await click(button('Добавить вид'))
+    type(field('Название вида услуги'), 'Супервизия')
+    await click(checkbox('add'))
+    await click(byTestId('service-kind-add-confirm'))
+
+    expect(vi.mocked(kindsApi.createServiceKind).mock.calls[0]?.[0]).toMatchObject({
+      label: 'Супервизия',
+      billed_per_event: true,
+    })
+    expect(billing().at(-1)).toBe('За мероприятие')
+
+    await click(button('Добавить вид'))
+    expect(ticked('add')).toBe('false')
+  })
+
+  it('edits the billing; only the flag goes to the PATCH', async () => {
+    await mountAndLoad('/?tab=service-kinds')
+    acceptUpdates()
+
+    await click(byLabel('Изменить вид услуги Вебинар'))
+    await click(checkbox())
+    await click(byLabel('Сохранить'))
+
+    expect(vi.mocked(kindsApi.updateServiceKind)).toHaveBeenCalledWith('k_w', {
+      billed_per_event: true,
+    })
+    expect(billing()).toEqual(['За участника', 'За мероприятие', 'За участника'])
+  })
+
+  it('a cancelled click on the billing does not travel to the next row', async () => {
+    await mountAndLoad('/?tab=service-kinds')
+
+    await click(byLabel('Изменить вид услуги Вебинар'))
+    await click(checkbox())
+    await click(byLabel('Отмена'))
+    await click(byLabel('Изменить вид услуги Консультация'))
+
+    expect(ticked()).toBe('false')
+  })
+
+  it('a kind a practice holds keeps its billing: told why, the checkbox locks, the rest saves', async () => {
+    await mountAndLoad('/?tab=service-kinds')
+    vi.mocked(kindsApi.updateServiceKind).mockRejectedValue(
+      new ApiResponseError(409, 'held', 'service_kind_in_use'),
+    )
+
+    await click(byLabel('Изменить вид услуги Вебинар'))
+    type(field('Название'), 'Онлайн-вебинар')
+    await click(checkbox())
+    await click(byLabel('Сохранить'))
+
+    expect(vi.mocked(kindsApi.updateServiceKind)).toHaveBeenCalledWith('k_w', {
+      label: 'Онлайн-вебинар',
+      billed_per_event: true,
+    })
+    expect(toastError).toHaveBeenCalledWith(
+      'Этот вид услуги уже есть у практики: расчёт за него не меняется',
+    )
+    expect(checkbox().disabled).toBe(true)
+    expect(ticked()).toBe('false')
+    expect(host?.textContent).toContain('Уже есть практики')
+
+    // The name typed is still there; saved again, it goes without the flag.
+    acceptUpdates()
+    await click(byLabel('Сохранить'))
+    expect(vi.mocked(kindsApi.updateServiceKind)).toHaveBeenLastCalledWith('k_w', {
+      label: 'Онлайн-вебинар',
+    })
+
+    // The lock stays with that kind, and with that kind only.
+    await click(byLabel('Изменить вид услуги Онлайн-вебинар'))
+    expect(checkbox().disabled).toBe(true)
+    await click(byLabel('Отмена'))
+    await click(byLabel('Изменить вид услуги Консультация'))
+    expect(checkbox().disabled).toBe(false)
+    expect(host?.textContent).not.toContain('Уже есть практики')
+  })
+
+  it('another failure leaves the checkbox open, with the choice for a retry', async () => {
+    await mountAndLoad('/?tab=service-kinds')
+    vi.mocked(kindsApi.updateServiceKind).mockRejectedValue(
+      new ApiResponseError(500, 'boom', 'internal_error'),
+    )
+
+    await click(byLabel('Изменить вид услуги Вебинар'))
+    await click(checkbox())
+    await click(byLabel('Сохранить'))
+
+    expect(checkbox().disabled).toBe(false)
+    expect(ticked()).toBe('true')
+  })
+
   it('a failed first read is an error with Retry, not an empty catalog', async () => {
     vi.mocked(kindsApi.getAdminServiceKinds).mockRejectedValueOnce(new Error('offline'))
     await mountAndLoad('/?tab=service-kinds')
@@ -1011,6 +1145,22 @@ describe('ConsoleCatalogView: service kinds tab', () => {
       await flush()
       expect(kindRows()).toEqual(['Вебинар #2 on'])
       expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it('an untouched billing checkbox follows the fresh answer and is not sent', async () => {
+      await mountAndLoad('/?tab=service-kinds')
+      acceptUpdates()
+      await click(byLabel('Изменить вид услуги Вебинар'))
+
+      kinds = [CONSULTATION, { ...WEBINAR, billed_per_event: true }, RETIRED]
+      await refetchInBackground()
+      expect(ticked()).toBe('true')
+
+      type(field('Название'), 'Онлайн-вебинар')
+      await click(byLabel('Сохранить'))
+      expect(vi.mocked(kindsApi.updateServiceKind)).toHaveBeenCalledWith('k_w', {
+        label: 'Онлайн-вебинар',
+      })
     })
 
     it('failing again and again is told once, until an answer arrives; the rows stay', async () => {
@@ -1057,6 +1207,8 @@ describe('ConsoleCatalogView: service kinds tab', () => {
         (el) => el.disabled,
       ),
     ).toEqual([true, true, true])
+    expect(billing()).toEqual(['За участника', 'За участника', 'За участника'])
+    expect(host?.querySelector('[role="checkbox"]')).toBeNull()
     expect(host?.querySelector('button[aria-label^="Изменить вид услуги"]')).toBeNull()
     vi.unstubAllGlobals()
   })
