@@ -113,10 +113,10 @@ test('signs up with email: details, the code in the same place, back on the page
   expect(stored).not.toContain(PASSWORD)
 })
 
-// FE-289 / FE-81: a school's invitation link in a browser (the /i/ page's
-// "Open in the browser" button, backend app_links.py) is the app's entry for a
-// NEW account: the invitation comes first, the onboarding after the join. The
-// Telegram launch has the startapp for that; here the address is the link.
+// FE-289 / FE-81: a school's invitation address in a browser
+// (/schools/join/<token>) is the app's entry for a NEW account: the invitation
+// comes first, the onboarding after the join. The Telegram launch has the
+// startapp for that; here the address is the link.
 const INVITE_TOKEN = 'tok_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const INVITE_PATH = `/schools/join/${INVITE_TOKEN}`
 const INVITE_TITLE = 'You have been invited to a school!'

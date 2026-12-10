@@ -1052,6 +1052,16 @@ export interface JoinSchoolResponse {
   already_member: boolean
 }
 
+/** One service kind of the B2C segment (BE-318). */
+export interface KindFigures {
+  service_kind: string | null
+  label: string | null
+  sessions: number
+  revenue_cents: number
+  share_pct: number | null
+  change_pct: number | null
+}
+
 /** A practice with a low check-in rate in the period. */
 export interface LowCheckinPractice {
   id: string
@@ -1262,6 +1272,32 @@ export interface MethodChangeRequest {
 /** POST /masters/me/method-change-request -- proposed flat method set. M3 ships FLAT: the request carries a plain list of method strings (same shape/limits as MasterApplyExperience.methods). The two-level direction->kind taxonomy (E19) is deferred / out of scope. */
 export interface MethodChangeRequestSubmit {
   proposed_methods: string[]
+}
+
+/** One month of the series. */
+export interface MonthPoint {
+  month: string
+  revenue_cents: number
+  margin_cents: number
+}
+
+/** GET /admin/finance/report?month=YYYY-MM. */
+export interface MonthReport {
+  month: string
+  currency: string
+  segments: SegmentFigures[]
+  revenue_cents: number
+  revenue_change_pct: number | null
+  billable_sessions: number
+  late_cancel_and_no_show_sessions: number
+  companies_without_price: number
+  master_costs_cents: number
+  masters_without_rate: number
+  master_costs_share_pct: number | null
+  margin_cents: number
+  margin_share_pct: number | null
+  margin_change_pct: number | null
+  series: MonthPoint[]
 }
 
 /** POST /masters/me/schools/{id}/transfer. to_user_id only: the eligible set is the school's visible masters, and the service checks membership against exactly the roster it shows, so there is nothing else for the caller to state. */
@@ -2223,6 +2259,17 @@ export interface ScoreZoneCounts {
   neutral: number
   good: number
   fire: number
+}
+
+/** One segment of the month: b2b, then b2c -- always both. */
+export interface SegmentFigures {
+  segment: 'b2b' | 'b2c'
+  sessions: number
+  events: number
+  revenue_cents: number
+  share_pct: number | null
+  change_pct: number | null
+  service_kinds: KindFigures[]
 }
 
 /** One bar in the check-in weekly chart (label = bucket date, value = %). */
