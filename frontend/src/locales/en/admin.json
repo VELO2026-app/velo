@@ -505,7 +505,6 @@
       "title": "Open the admin on a tablet or a computer",
       "telegram": "The admin does not open in Telegram. Open the link in a browser on a tablet or a computer.",
       "narrow": "The screen is too small for the admin. Open it on a tablet or a computer.",
-      "openBrowser": "Open in browser",
       "copy": "Copy link",
       "copied": "Link copied",
       "userMode": "Go to user mode",

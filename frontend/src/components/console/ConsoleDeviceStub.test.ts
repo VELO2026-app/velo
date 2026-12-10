@@ -2,13 +2,11 @@
 // ticket link opens that ticket in the browser), without the hash Telegram
 // may put its signed launch data in; the console's home for anything else.
 import { createTestI18n } from '@/locales/testing'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, h, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createPinia } from 'pinia'
 import ConsoleDeviceStub from '@/components/console/ConsoleDeviceStub.vue'
-
-vi.mock('@/platform', () => ({ platform: { name: 'telegram', openLink: vi.fn() } }))
 
 let app: App | null = null
 let root: HTMLElement | null = null
@@ -56,5 +54,17 @@ describe('ConsoleDeviceStub: the console link', () => {
 
   it('is the console home for an address outside the console', async () => {
     expect(await linkAt('/user/dashboard')).toBe(`${location.origin}/admin`)
+  })
+})
+
+describe('ConsoleDeviceStub: the buttons inside Telegram', () => {
+  it('are copy (primary) and the user mode, with none that opens the link', async () => {
+    await linkAt('/admin')
+
+    const buttons = [...(root?.querySelectorAll('button') ?? [])]
+    expect(buttons.map((b) => [b.dataset.testid, b.dataset.veloVariant])).toEqual([
+      ['console-stub-copy', 'primary'],
+      ['console-stub-user-mode', 'secondary'],
+    ])
   })
 })
