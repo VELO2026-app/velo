@@ -738,6 +738,11 @@
         "name": "Name",
         "order": "Order",
         "visible": "On",
+        "billing": "Billing",
+        "perEvent": "Per event",
+        "perParticipant": "Per participant",
+        "addPerEvent": "Billed per event",
+        "held": "Has practices",
         "actions": "Actions",
         "add": "Add a type",
         "newPlaceholder": "Service type name",
@@ -746,7 +751,8 @@
         "added": "Service type added",
         "addFailed": "Failed to add the service type",
         "loadFailed": "Failed to load the service types",
-        "note": "How a session is sold: consultation, webinar, group therapy, training. A type is never deleted: switch it off, and practices and session outcomes keep it. While the catalog has a type that is on, a master must pick one when creating a practice. Fill the catalog before the first practices."
+        "note": "How a session is sold: consultation, webinar, group therapy, training. A type is never deleted: switch it off, and practices and session outcomes keep it. While the catalog has a type that is on, a master must pick one when creating a practice. Fill the catalog before the first practices.",
+        "billingNote": "Billing per event is for webinars, group therapy and trainings for companies: the company pays one agreed price for the whole event, the master gets one rate, and the number of participants does not change the amount. Billing can be changed only while no practice has this type."
       }
     },
     "moderation": {

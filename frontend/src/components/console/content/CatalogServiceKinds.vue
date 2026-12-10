@@ -1,14 +1,20 @@
 <!--
   VELO Frontend -- CatalogServiceKinds (FE-396, BE-318)
 
-  The service-kind catalog of the instance as a table in a card: name, order, a
-  switch that retires or brings back a kind and an edit button; "Add" over it
-  opens a one-line form. A service kind is how a session is sold (a
+  The service-kind catalog of the instance as a table in a card: name, order,
+  billing, a switch that retires or brings back a kind and an edit button; "Add"
+  over it opens a one-line form. A service kind is how a session is sold (a
   consultation, a webinar, a group therapy, a training); a practice carries
   one, and the report of revenue by kind reads it. A kind is never deleted,
   only switched off: practices and the outcomes of their sessions keep the
   value. While at least one kind is on, a master must pick one for a new
   practice; with none on, the practice form has no such field.
+
+  Billing (BE-323, `billed_per_event`): a company event of a flagged kind is
+  billed as a whole instead of per participant. The flag is set when a kind is
+  added, and edited only while no practice holds the kind. The catalog does not
+  say which kinds are held, so the screen learns it from the PATCH refusal (409
+  `service_kind_in_use`) and locks the checkbox of that kind.
 
   Data: `GET /admin/service-kinds` (retired kinds included), one Colada entry.
   Every write goes through useServiceKindsMutation, which refetches it and
@@ -48,7 +54,13 @@
         testid="service-kind-add"
         @submit="addKind"
         @cancel="cancelAdd"
-      />
+      >
+        <VCheckbox
+          v-model="newPerEvent"
+          size="sm"
+          :label="t('console.catalog.serviceKinds.addPerEvent')"
+        />
+      </ConsoleAddRow>
 
       <ConsoleTable
         :columns="columns"
@@ -81,6 +93,25 @@
             @keydown.esc="cancelEdit"
           />
           <template v-else>{{ row.display_order }}</template>
+        </template>
+        <template #cell-billed_per_event="{ row }">
+          <div v-if="canManage && editingId === row.id" class="catalog-service-kinds__billing">
+            <VCheckbox
+              :model-value="billingDraft(row)"
+              size="sm"
+              :disabled="heldIds.has(row.id)"
+              :label="t('console.catalog.serviceKinds.perEvent')"
+              @update:model-value="draftPerEvent = $event"
+            />
+            <span v-if="heldIds.has(row.id)" class="catalog-service-kinds__held">{{
+              t('console.catalog.serviceKinds.held')
+            }}</span>
+          </div>
+          <template v-else>{{
+            row.billed_per_event
+              ? t('console.catalog.serviceKinds.perEvent')
+              : t('console.catalog.serviceKinds.perParticipant')
+          }}</template>
         </template>
         <template #cell-is_active="{ row }">
           <VSwitch
@@ -125,6 +156,7 @@
     </template>
 
     <p class="catalog-service-kinds__note">{{ t('console.catalog.serviceKinds.note') }}</p>
+    <p class="catalog-service-kinds__note">{{ t('console.catalog.serviceKinds.billingNote') }}</p>
   </ConsoleCard>
 </template>
 
@@ -132,7 +164,7 @@
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { useQuery } from '@pinia/colada'
-import { VButton, VEmptyState, VInput, VSwitch } from '@/components/ui'
+import { VButton, VCheckbox, VEmptyState, VInput, VSwitch } from '@/components/ui'
 import { IconCheck, IconClose, IconPen } from '@/components/icons'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
@@ -147,6 +179,7 @@ import {
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
+import { ApiResponseError } from '@/api/client'
 import { useToast } from '@/composables/useToast'
 import {
   createServiceKind,
@@ -189,10 +222,11 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   {
     key: 'display_order',
     label: t('console.catalog.serviceKinds.order'),
-    width: 110,
+    width: 80,
     align: 'end',
   },
-  { key: 'is_active', label: t('console.catalog.serviceKinds.visible'), width: 110 },
+  { key: 'billed_per_event', label: t('console.catalog.serviceKinds.billing'), width: 165 },
+  { key: 'is_active', label: t('console.catalog.serviceKinds.visible'), width: 80 },
   ...(props.canManage
     ? [
         {
@@ -208,10 +242,12 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 // -- Add -------------------------------------------------------------------
 const adding = ref(false)
 const newLabel = ref('')
+const newPerEvent = ref(false)
 const creating = ref(false)
 
 function startAdd(): void {
   newLabel.value = ''
+  newPerEvent.value = false
   adding.value = true
 }
 function cancelAdd(): void {
@@ -228,6 +264,7 @@ async function addKind(): Promise<void> {
       label,
       // A new kind goes last (the API's default order, 0, would put it first).
       display_order: nextDisplayOrder(rows.value.map((r) => r.display_order)),
+      billed_per_event: newPerEvent.value,
     })
     adding.value = false
     toast.success(t('console.catalog.serviceKinds.added'))
@@ -238,10 +275,15 @@ async function addKind(): Promise<void> {
   }
 }
 
-// -- Edit (name and order) -------------------------------------------------
+// -- Edit (name, order and billing) ----------------------------------------
 const editingId = ref<string | null>(null)
 const draftLabel = ref('')
 const draftOrder = ref('')
+// Null until the checkbox is clicked: an untouched flag follows the catalog
+// (a background refetch may change it) and is never sent.
+const draftPerEvent = ref<boolean | null>(null)
+// The kinds the server refused to re-bill: a practice holds them.
+const heldIds = ref(new Set<string>())
 // One write at a time per kind: a switch and an edit of a row never overlap.
 const busyId = ref<string | null>(null)
 
@@ -251,9 +293,16 @@ function startEdit(row: KindRow): void {
   editingId.value = row.id
   draftLabel.value = row.label
   draftOrder.value = String(row.display_order)
+  draftPerEvent.value = null
 }
 function cancelEdit(): void {
   editingId.value = null
+}
+
+/** The flag the edit row shows and saves: a held kind keeps the stored one. */
+function billingDraft(row: KindRow): boolean {
+  if (heldIds.value.has(row.id)) return row.billed_per_event
+  return draftPerEvent.value ?? row.billed_per_event
 }
 
 async function saveEdit(row: KindRow): Promise<void> {
@@ -264,6 +313,8 @@ async function saveEdit(row: KindRow): Promise<void> {
   const body: UpdateServiceKindRequest = {}
   if (label !== row.label) body.label = label
   if (order !== row.display_order) body.display_order = order
+  const perEvent = billingDraft(row)
+  if (perEvent !== row.billed_per_event) body.billed_per_event = perEvent
   if (Object.keys(body).length === 0) {
     editingId.value = null
     return
@@ -274,6 +325,11 @@ async function saveEdit(row: KindRow): Promise<void> {
     editingId.value = null
     toast.success(t('ui.saved'))
   } catch (e) {
+    // The refusal drops the whole PATCH: the row stays open with the typed name
+    // and order, the checkbox goes back to the stored flag and locks.
+    if (e instanceof ApiResponseError && e.code === 'service_kind_in_use') {
+      heldIds.value.add(row.id)
+    }
     toast.error(extractApiError(e, t('console.catalog.saveFailed')))
   } finally {
     busyId.value = null
@@ -306,6 +362,18 @@ async function setActive(row: KindRow, active: boolean): Promise<void> {
 }
 
 .catalog-service-kinds__off {
+  color: var(--velo-text-secondary);
+}
+
+.catalog-service-kinds__billing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.catalog-service-kinds__held {
+  font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }
 
