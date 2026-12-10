@@ -12,7 +12,8 @@
     - Video placeholder (the meeting itself takes over the whole page once
       entered -- client view draws its own full-page UI)
     - Info card: title + master + the live badge
-      (i18n:user.screens.practiceLive.liveBadge)
+      (i18n:user.screens.practiceLive.liveBadge), the badge only while the
+      practice runs (FE-403)
     - Actions, by the server's answer (GET /practices/{id}/zoom/resolve):
         personal  -- join (i18n:user.screens.practiceLive.join): join (sets
                      joined_at), then the SDK as attendee
@@ -68,7 +69,7 @@
           })
         }}
       </p>
-      <span class="live__badge">
+      <span v-if="isLive" class="live__badge">
         <span class="live__badge-dot" />
         {{ t('user.screens.practiceLive.liveBadge') }}
       </span>
@@ -221,6 +222,7 @@ import {
   zoomSdkLoaded,
 } from '@/platform/zoom-sdk'
 import { useSafeArea } from '@/composables/useSafeArea'
+import { practiceHasEnded } from '@/utils/practiceStatus'
 import { VButton, VBackButton, VCard, VBadge, VEmptyState } from '@/components/ui'
 import PracticePlaceholder from '@/components/shared/PracticePlaceholder.vue'
 import { joinZoomSdk, resolveZoomEntry } from '@/api/practices'
@@ -245,7 +247,8 @@ const isMasterZone = route.name === 'master-practice-live'
 const entering = ref(false)
 
 /** Reactive clock (60s tick -- the PracticeDetailView pattern) so the check-in
- * button disappears live if the start time passes while the screen is open. */
+ * button and the live badge follow the start and end while the screen is
+ * open. */
 const now = useNow(60_000)
 
 /** F4 fix: the top safe area the meeting's root keeps clear -- the SAME
@@ -259,7 +262,11 @@ watch(contentSafeTopCss, (value) => {
   if (inMeeting) setZoomInsetTop(value)
 })
 
-const practice = computed(() => practicesStore.selected)
+/** The route's practice only: the store may still hold the one another screen
+ * opened until this one has loaded. */
+const practice = computed(() =>
+  practicesStore.selected?.id === practiceId ? practicesStore.selected : null,
+)
 
 /** The current user's booking for this practice (any active-ish status). */
 const myBooking = computed(() =>
@@ -278,6 +285,20 @@ const alreadyCheckedIn = computed(() => !!myBooking.value?.has_checkin)
 const practiceStarted = computed((): boolean => {
   if (!practice.value) return false
   return new Date(practice.value.scheduled_at).getTime() <= now.value
+})
+
+/**
+ * FE-403: whether the practice is running now. The way here is open long
+ * before the start (the dashboard's Zoom button, check-in, zoom__ links), so
+ * being on this screen says nothing about the time. The window is the
+ * dashboard card's (utils/bookingStatus.isLiveNow): start `<=` now `<` start +
+ * duration by the client clock, since the server's 'live' status may lag it.
+ * The status only rules out a practice that is cancelled or already closed.
+ */
+const isLive = computed((): boolean => {
+  const p = practice.value
+  if (!p || (p.status !== 'scheduled' && p.status !== 'live')) return false
+  return practiceStarted.value && !practiceHasEnded(p, now.value)
 })
 
 /**
@@ -450,9 +471,10 @@ onBeforeRouteLeave(() => {
 })
 
 onMounted(async () => {
-  if (practicesStore.selected?.id !== practiceId) {
-    void practicesStore.fetchPractice(practiceId)
-  }
+  // Always refetched (a cached copy shows meanwhile): the live badge reads the
+  // time and status, and a copy an earlier screen left may predate a move or a
+  // cancellation (FE-403).
+  void practicesStore.fetchPractice(practiceId)
   await loadEntry()
 })
 </script>
