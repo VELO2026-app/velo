@@ -6,9 +6,9 @@ afterEach(() => {
 })
 
 describe('LANGUAGES', () => {
-  it('lists the two practice languages from the seed as endonyms', async () => {
+  it('lists the practice languages from the seed as endonyms, in order', async () => {
     const { LANGUAGES } = await import('./languages')
-    expect(LANGUAGES).toEqual(['Русский', 'English'])
+    expect(LANGUAGES).toEqual(['Русский', 'English', 'Українська'])
   })
 
   it('fails loudly when the seed lists fewer than two languages', async () => {
