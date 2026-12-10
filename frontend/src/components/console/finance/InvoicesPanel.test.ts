@@ -258,6 +258,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('InvoicesPanel', () => {
@@ -388,6 +389,18 @@ describe('InvoicesPanel', () => {
       expect(get<HTMLAnchorElement>('.invoice-card__events a').getAttribute('href')).toBe(
         '/admin/practices/e1',
       )
+    })
+
+    // Late on the 15th for the instance, the 16th already for this viewer (Kyiv).
+    it('are dated by the instance, whatever the zones of the viewer and the device', async () => {
+      // A device west of UTC reads a bare date as the day before unless told otherwise.
+      vi.stubEnv('TZ', 'America/Los_Angeles')
+      eventLines = [
+        event('e1', { scheduled_at: '2026-11-15T23:30:00Z', session_date: '2026-11-15' }),
+      ]
+      await mount()
+
+      expect(eventRows()[0]?.[0]).toBe('15.11')
     })
 
     // The demo's events are invented: there is no practice to open.
@@ -585,6 +598,21 @@ describe('InvoicesPanel', () => {
       expect(companyRows()[0]?.[3]).toBe('—')
     })
 
+    it('a 404 for an invoice with nothing left says so and reads the list again', async () => {
+      list = [company('a'), company('b')]
+      vi.mocked(reportsApi.setFinanceInvoiceIssued).mockRejectedValue(
+        new ApiResponseError(404, 'not_found', 'invoice_not_found'),
+      )
+      await mount()
+      list = [company('b')]
+
+      button('Отметить: счёт выставлен').click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('У этой компании нет сессий и мероприятий за период')
+      expect(companyRows().map((row) => row[0])).toEqual(['Company b', 'Итого'])
+    })
+
     it('is off while a price is missing, and says why', async () => {
       list = [company('a', { price_state: 'missing', amount_cents: null })]
       await mount()
@@ -627,14 +655,19 @@ describe('InvoicesPanel', () => {
       )
     })
 
-    it('another failure is told and leaves the invoice as it was', async () => {
-      vi.mocked(reportsApi.setFinanceInvoiceIssued).mockRejectedValue(new Error('down'))
+    it.each([
+      ['a network failure', new Error('down')],
+      ['a server error', new ApiResponseError(500, 'boom')],
+    ])('%s is told and leaves the invoice as it was', async (_name, failure) => {
+      vi.mocked(reportsApi.setFinanceInvoiceIssued).mockRejectedValue(failure)
       await mount()
 
       button('Отметить: счёт выставлен').click()
       await flush()
 
-      expect(toastError).toHaveBeenCalledWith('Не удалось изменить отметку')
+      expect(toastError).toHaveBeenCalledWith(
+        expect.stringContaining('Не удалось изменить отметку'),
+      )
       expect(toastSuccess).not.toHaveBeenCalled()
       expect(companyRows()[0]?.[4]).toBe('К выставлению')
     })

@@ -7,7 +7,8 @@
 // queue, the promo codes and the prices and rates (FE-356). An instance without
 // the payments option keeps the module (FE-397; the menu and the router do:
 // utils/console/modules.test.ts, router/routes.test.ts) without the payouts and
-// the promo codes. A demo build adds the month report (FE-353). The tables
+// the promo codes, and opens on the invoices. A demo build adds the month report
+// (FE-353). The tables
 // themselves are tested with their panels (components/console/finance/*.test.ts);
 // this file proves what the screen owns: which tabs exist, which one opens,
 // that the tab rides the URL and that the number on the payout tab is the
@@ -140,7 +141,9 @@ function panel(): (typeof PANELS)[number] | null {
 /** The two reports on the API: in every build. */
 const API_TABS = ['К выставлению', 'Начисления мастерам']
 const REPORT_TABS = ['Отчёт за месяц', ...API_TABS]
-const NORMAL_TABS = [...API_TABS, 'Выплаты · 3', 'Промокоды', 'Цены и ставки']
+/** A normal build with payments: the payout queue opens, so it stands first. */
+const NORMAL_TABS = ['Выплаты · 3', 'Промокоды', ...API_TABS, 'Цены и ставки']
+const NORMAL_TABS_NO_COUNT = ['Выплаты', 'Промокоды', ...API_TABS, 'Цены и ставки']
 
 let pending: AdminWithdrawalResponse[]
 
@@ -217,7 +220,7 @@ describe('ConsoleFinanceView', () => {
         await mount(`/admin/finance?tab=${asked}`)
 
         expect(moduleTabs()).toEqual(NORMAL_TABS)
-        expect(panel()).toBe('invoices')
+        expect(panel()).toBe('withdrawals')
         expect(demoBadge()).toBeNull()
       },
     )
@@ -357,18 +360,18 @@ describe('ConsoleFinanceView', () => {
   })
 
   describe('the tabs', () => {
-    it('has the payout tab, with the count awaiting a verdict, and the promo tab; the invoices open first', async () => {
+    it('has the payout tab, with the count awaiting a verdict, and the promo tab; the payouts open first', async () => {
       await mount()
 
       expect(moduleTabs()).toEqual(NORMAL_TABS)
-      expect(panel()).toBe('invoices')
+      expect(panel()).toBe('withdrawals')
     })
 
     it('shows no number when no request awaits a verdict', async () => {
       pending = []
       await mount()
 
-      expect(moduleTabs()).toEqual([...API_TABS, 'Выплаты', 'Промокоды', 'Цены и ставки'])
+      expect(moduleTabs()).toEqual(NORMAL_TABS_NO_COUNT)
     })
 
     it('a failed counter leaves the tab without a number and says nothing: the list tells its own failures', async () => {
@@ -379,7 +382,7 @@ describe('ConsoleFinanceView', () => {
       )
       await mount('/admin/finance?tab=withdrawals')
 
-      expect(moduleTabs()).toEqual([...API_TABS, 'Выплаты', 'Промокоды', 'Цены и ставки'])
+      expect(moduleTabs()).toEqual(NORMAL_TABS_NO_COUNT)
       expect(panel()).toBe('withdrawals')
       expect(toastError).not.toHaveBeenCalled()
     })
@@ -422,10 +425,10 @@ describe('ConsoleFinanceView', () => {
       expect(router.currentRoute.value.query).toEqual({ tab: 'promos' })
     })
 
-    it('a tab the URL cannot mean opens the invoices', async () => {
+    it('a tab the URL cannot mean opens the payouts', async () => {
       await mount('/admin/finance?tab=revenue')
 
-      expect(panel()).toBe('invoices')
+      expect(panel()).toBe('withdrawals')
     })
   })
 })

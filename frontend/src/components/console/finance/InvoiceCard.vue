@@ -12,7 +12,9 @@
   its price is agreed. Sums and counts arrive ready (api/financeReports.ts).
 
   The mark is off while the period runs and while a price is missing; the API
-  answers 409 to both. An invoice marked issued says when its lines or its sum
+  answers 409 to both, and 404 to a mark of an invoice with nothing left to
+  bill. Each of the three means the invoice on screen is old: the list and the
+  card are read again. An invoice marked issued says when its lines or its sum
   have changed since.
 
   The caller keys the card by company and period, so the filter and a running
@@ -281,7 +283,8 @@ const hasSessions = computed(() => {
 const eventRows = computed<EventRow[]>(() =>
   (invoice.value?.event_lines ?? []).map((event) => ({
     id: event.practice_id,
-    date: formatDayMonth(event.scheduled_at, zone.value),
+    // The instance's day, the one the price and the half are picked by: no zone moves it.
+    date: formatDayMonth(event.session_date, 'UTC'),
     title: event.practice_title,
     master: event.master_name,
     price:
@@ -348,6 +351,17 @@ const columns = computed<ConsoleTableColumn[]>(() => {
 
 const hintId = useId()
 
+/** Why the server refused because its invoice differs from the one on screen, or null. */
+function outdatedReason(e: unknown): string | null {
+  if (!(e instanceof ApiResponseError)) return null
+  // Its last session or event left the half after the card was read.
+  if (e.code === 'invoice_not_found') return t('console.finance.invoices.notInPeriod')
+  if (e.status !== 409) return null
+  return e.code === 'price_missing'
+    ? t('console.finance.invoices.priceMissingHint')
+    : t('console.finance.invoices.periodOpen')
+}
+
 const { mutateAsync, asyncStatus } = useAdminMutation('setInvoiceIssued', (issued: boolean) =>
   setFinanceInvoiceIssued(props.companyId, props.month, props.half, issued),
 )
@@ -361,13 +375,9 @@ async function mark(issued: boolean): Promise<void> {
       issued ? t('console.finance.invoices.marked') : t('console.finance.invoices.unmarked'),
     )
   } catch (e) {
-    if (e instanceof ApiResponseError && e.status === 409) {
-      // The server's invoice differs from the one on screen: say why, read it again.
-      toast.error(
-        e.code === 'price_missing'
-          ? t('console.finance.invoices.priceMissingHint')
-          : t('console.finance.invoices.periodOpen'),
-      )
+    const outdated = outdatedReason(e)
+    if (outdated !== null) {
+      toast.error(outdated)
       void invalidateKeys(queryCache, ADMIN_INVALIDATES.setInvoiceIssued)
       return
     }

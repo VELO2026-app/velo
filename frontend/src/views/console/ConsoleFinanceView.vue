@@ -22,7 +22,9 @@
 
   The tab rides the URL
   (`?tab=report|invoices|accruals|withdrawals|promos|held|prices`, the first one by
-  default), so a reload and the back button land where the admin was. The three
+  default), so a reload and the back button land where the admin was. The first
+  one is the month report in a demo build; else Payouts, the queue that waits
+  for a verdict; else, on an instance without payments, the invoices. The three
   reports are views of one month: `month` and `half` stay across tabs. The
   number on the Payouts tab is the count of requests awaiting a verdict.
 
@@ -93,6 +95,8 @@ import { consoleFinanceReports, consoleHasPayments } from '@/utils/console/optio
 type FinanceTab = 'report' | 'invoices' | 'accruals' | 'withdrawals' | 'promos' | 'held' | 'prices'
 
 const PAYMENT_TABS: readonly FinanceTab[] = ['withdrawals', 'promos']
+/** The reports the API serves, with or without the payments option. */
+const API_REPORT_TABS: readonly FinanceTab[] = ['invoices', 'accruals']
 /** The tabs on invented data in a demo build. */
 const DEMO_TABS: readonly FinanceTab[] = ['report', 'invoices', 'accruals', 'held', 'prices']
 const heldPanel = financeHeldPanel()
@@ -102,12 +106,13 @@ const payments = consoleHasPayments()
 const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('finance'))
 
-// Invoices, accruals and prices are in every build and on every instance: the list is never empty.
+const payoutTabs = payments ? PAYMENT_TABS : []
+// The first tab opens by default (module header). Invoices, accruals and prices
+// are in every build and on every instance: the list is never empty.
 const tabList: FinanceTab[] = [
-  ...(reports === null ? [] : (['report'] as const)),
-  'invoices',
-  'accruals',
-  ...(payments ? PAYMENT_TABS : []),
+  ...(reports === null
+    ? [...payoutTabs, ...API_REPORT_TABS]
+    : (['report', ...API_REPORT_TABS, ...payoutTabs] as const)),
   // The velpay feed that holds these facts runs on the payments option only.
   ...(payments && heldPanel !== null ? (['held'] as const) : []),
   'prices',
