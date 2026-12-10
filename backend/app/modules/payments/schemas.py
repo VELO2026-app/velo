@@ -170,6 +170,9 @@ class PurchaseWithPracticeResponse(BaseModel):
     paid_cents: int
     currency: str
     commission_cents: int
+    # BE-345: as PurchaseResponse.company_school_id (BE-317) -- the company
+    # that pays this purchase, the buyer paid 0; null -- he paid himself.
+    company_school_id: UUID | None
     status: str
     completed_at: datetime | None
     created_at: datetime

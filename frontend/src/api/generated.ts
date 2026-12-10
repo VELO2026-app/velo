@@ -464,6 +464,7 @@ export interface BookingDetailResponse {
   left_at: string | null
   created_at: string
   updated_at: string | null
+  company_school_id: string | null
   practice: PracticeResponse
 }
 
@@ -506,6 +507,7 @@ export interface BookingWithPracticeResponse {
   has_feedback: boolean
   has_checkin: boolean
   has_reflection: boolean
+  company_school_id: string | null
   practice: PracticeSummary
   zoom_registrant_ready?: boolean
   zoom_registrant_link_unavailable?: boolean
@@ -1855,6 +1857,7 @@ export interface PurchaseWithPracticeResponse {
   paid_cents: number
   currency: string
   commission_cents: number
+  company_school_id: string | null
   status: string
   completed_at: string | null
   created_at: string

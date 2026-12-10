@@ -1194,6 +1194,34 @@ async def get_attendance(
 # ===================================================================
 
 
+async def companies_of_bookings(
+    session: AsyncSession,
+    booking_ids: list[UUID],
+) -> dict[UUID, UUID | None]:
+    """Per booking: the company that pays it -- its purchase's snapshot
+    (BE-317, Purchase.company_school_id) -- else None (BE-345).
+
+    One query for the page, none for an empty one. Read through
+    Purchase.booking_id, the way the outcome's writer reads the snapshot
+    (outcome_service.py _company_of): one road to it in the whole code. A
+    booking without a purchase -- written by the seed (scripts/seed.py
+    ensure_booking) -- is None, as is one whose buyer pays himself. Shared
+    by both lists of the bookings and the booking's detail (bookings/
+    router.py), so they cannot disagree; list_user_bookings' row stays as
+    it is -- the MCP calendar unpacks it."""
+    companies: dict[UUID, UUID | None] = dict.fromkeys(booking_ids)
+    if not booking_ids:
+        return companies
+    rows = await session.execute(
+        select(Purchase.booking_id, Purchase.company_school_id).where(
+            Purchase.booking_id.in_(booking_ids)
+        )
+    )
+    for booking_id, company_school_id in rows.all():
+        companies[booking_id] = company_school_id
+    return companies
+
+
 async def _registrant_link_states(
     booking_ids: list[UUID],
     session: AsyncSession,

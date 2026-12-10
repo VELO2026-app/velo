@@ -253,6 +253,7 @@ async def list_my_purchases_endpoint(
                 paid_cents=p.paid_cents,
                 currency=p.currency,
                 commission_cents=p.commission_cents,
+                company_school_id=p.company_school_id,
                 status=p.status,
                 promo_id=p.promo_id,
                 completed_at=p.completed_at,

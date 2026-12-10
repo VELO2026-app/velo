@@ -60,6 +60,7 @@ from app.modules.bookings.service import (
     has_unread_messages,
     join_booking,
     leave_booking,
+    companies_of_bookings,
     list_upcoming_bookings,
     list_user_bookings,
     skip_checkin,
@@ -192,6 +193,8 @@ async def list_my_bookings_endpoint(
     zoom_meeting_statuses = await get_zoom_meeting_statuses(
         [row[1].id for row in items], session,
     )
+    # BE-345: who pays each booking of the page, one query.
+    companies = await companies_of_bookings(session, [row[0].id for row in items])
 
     return PaginatedBookingsResponse(
         items=[
@@ -211,6 +214,7 @@ async def list_my_bookings_endpoint(
                 has_feedback=has_feedback,
                 has_checkin=has_checkin,
                 has_reflection=has_reflection,
+                company_school_id=companies[booking.id],
                 # T-35: the summary carries no Zoom URL at all any more --
                 # the zoom_link column and its fail-closed gate are gone, and
                 # since Standalone F4 nothing on this response is a URL: the
@@ -281,6 +285,8 @@ async def list_my_upcoming_bookings_endpoint(
     zoom_meeting_statuses = await get_zoom_meeting_statuses(
         [row[1].id for row in items], session,
     )
+    # BE-345: who pays each booking of the page, one query.
+    companies = await companies_of_bookings(session, [row[0].id for row in items])
 
     return [
         BookingWithPracticeResponse(
@@ -299,6 +305,7 @@ async def list_my_upcoming_bookings_endpoint(
             has_feedback=has_feedback,
             has_checkin=has_checkin,
             has_reflection=has_reflection,
+            company_school_id=companies[booking.id],
             practice=PracticeSummary.from_practice(
                 practice,
                 master_name=master_names[practice.master_id],
@@ -364,6 +371,9 @@ async def get_booking_detail_endpoint(
     booking, practice = await get_booking_by_id(
         booking_id, user, session,
     )
+    # BE-345: the same for its master as for its booker (owner 10.12) --
+    # his ledger already shows what the booking paid.
+    companies = await companies_of_bookings(session, [booking.id])
 
     return BookingDetailResponse(
         id=booking.id,
@@ -377,6 +387,7 @@ async def get_booking_detail_endpoint(
         left_at=booking.left_at,
         created_at=booking.created_at,
         updated_at=booking.updated_at,
+        company_school_id=companies[booking.id],
         # T-35: nothing to null here any more. This used to strip zoom_link
         # from the embedded practice; the column is gone, and the response
         # carries no Zoom URL of any kind. An authorized viewer asks
