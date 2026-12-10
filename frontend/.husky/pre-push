@@ -1,6 +1,31 @@
 # Pre-push gate (FE-157): cheap and changed-only. Type-check of EVERY
 # workspace member (frontend + @velo/ui; vue-tsc, incremental) plus the unit
-# tests that the diff against origin/test touches (vitest --changed). The
-# full verify and the production builds run in CI and before handing a task
+# tests that the diff against origin/deploy-machine touches (vitest --changed).
+# The full verify and the production builds run in CI and before handing a task
 # over (`pnpm verify`). The hook runs from the workspace root, hence no cd.
-pnpm -r typecheck && pnpm -r exec vitest run --changed origin/test --passWithNoTests
+#
+# FE-408: in a linked worktree git exports GIT_DIR to the hook. With it, git run
+# from a member directory takes that directory for the repository root, so
+# `--changed` saw every file as changed and ran the whole suite. The variables
+# go first; git then finds the repository by itself.
+unset $(git rev-parse --local-env-vars)
+
+# The whole suite runs where a changed-only run would skip tests in silence.
+tests="--changed origin/deploy-machine --passWithNoTests"
+
+# No common ancestor with the base (no such ref, a cut or unrelated history):
+# vitest drops git's error, finds no changed file and passes.
+git merge-base origin/deploy-machine HEAD >/dev/null 2>&1 || tests=
+
+# A pushed commit that is not HEAD (`git push origin other`, `--all`):
+# `--changed` looks at HEAD alone. Git writes a line per ref on stdin, "<local
+# ref> <local sha> <remote ref> <remote sha>"; a deleted ref has all zeros.
+head=$(git rev-parse HEAD)
+while read -r _ sha _; do
+  case "$sha" in
+    "$head") ;;
+    *[!0]*) tests= ;;
+  esac
+done
+
+pnpm -r typecheck && pnpm -r exec vitest run $tests
