@@ -7,20 +7,25 @@
   (MasterWebSidebar) beside MasterShell with its tab bar off, the frame
   full width. Inside Telegram or in a small window it is MasterShell as every
   other build mounts it. The screens, their queries and stores are the
-  phone's; only the shell differs. Crossing the window rule remounts the
-  screen.
+  phone's; only the shell differs, and crossing the window rule keeps the
+  screen that is open.
 
   The live meeting is a focus screen: no menu to leave it by accident.
 -->
 
 <template>
-  <div v-if="web" class="master-web" data-testid="master-web-shell">
-    <MasterWebSidebar v-if="route.name !== 'master-practice-live'" />
-    <div class="master-web__main">
-      <MasterShell web />
+  <!-- One MasterShell in one place at every size: crossing the threshold keeps
+       the screen and what is typed in it. In a phone window the two wrappers
+       only pass the frame's box down. -->
+  <div
+    :class="web ? 'master-web' : 'master-web-phone'"
+    :data-testid="web ? 'master-web-shell' : undefined"
+  >
+    <MasterWebSidebar v-if="web && route.name !== 'master-practice-live'" />
+    <div :class="web ? 'master-web__main' : 'master-web-phone'">
+      <MasterShell :web="web" />
     </div>
   </div>
-  <MasterShell v-else />
 </template>
 
 <script setup lang="ts">

@@ -36,7 +36,11 @@ vi.mock('@/platform', () => ({
     },
   },
 }))
-vi.mock('@/composables/useMediaQuery', () => ({ useMediaQuery: () => ref(env.large) }))
+const media = vi.hoisted(() => ({ ref: null as { value: boolean } | null }))
+vi.mock('@/composables/useMediaQuery', async () => {
+  const { ref: vueRef } = await import('vue')
+  return { useMediaQuery: () => (media.ref ??= vueRef(env.large)) }
+})
 vi.mock('@/platform/instance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/platform/instance')>()
   return {
@@ -54,7 +58,7 @@ vi.mock('@/composables/useKeyboardOpen', () => ({
   useKeyboardOpen: () => ({ keyboardOpen: ref(false) }),
 }))
 
-const StubChild = { template: '<div class="stub-child" />' }
+const StubChild = { template: '<div class="stub-child"><input /></div>' }
 
 function buildRouter(): Router {
   return createRouter({
@@ -135,6 +139,7 @@ function unmount(): void {
 }
 
 beforeEach(() => {
+  media.ref = null
   env.name = 'standalone'
   env.large = true
   env.payments = true
@@ -246,6 +251,33 @@ describe('MasterWorkplace where the phone shell stays', () => {
     expect(rootHasClass()).toBe(false)
     vi.stubGlobal('__MASTER_WEB__', true)
     expect(masterWebWide()).toBe(false)
+  })
+})
+
+describe('MasterWorkplace when the window crosses the rule', () => {
+  function resize(large: boolean): void {
+    if (!media.ref) throw new Error('nothing asked for the window size')
+    media.ref.value = large
+  }
+
+  it('keeps the open screen and what is typed in it, both ways', async () => {
+    const host = await mount('/master/groups/new-draft')
+    const input = (): HTMLInputElement =>
+      host.querySelector('.stub-child input') as HTMLInputElement
+    const typed = input()
+    typed.value = 'a draft'
+
+    resize(false)
+    await nextTick()
+    expect(host.querySelector('[data-testid="master-web-shell"]')).toBeNull()
+    expect(masterWebWide()).toBe(false)
+    expect(input()).toBe(typed)
+
+    resize(true)
+    await nextTick()
+    expect(host.querySelector('[data-testid="master-web-shell"]')).not.toBeNull()
+    expect(input()).toBe(typed)
+    expect(input().value).toBe('a draft')
   })
 })
 

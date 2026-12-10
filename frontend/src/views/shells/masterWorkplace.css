@@ -3,9 +3,23 @@
    =============================================================================
 
    Loaded with MasterWorkplace only. Not scoped: the sheets are teleported to
-   <body>. Every rule is under html.velo-master-web, which the workplace sets
-   while it is on screen, so nothing here reaches a phone or another zone.
+   <body>. The workplace's own rules are under html.velo-master-web, which it
+   sets while it is on screen, so they reach neither a phone nor another zone.
    ========================================================================== */
+
+/* A phone window: the workplace's two wrappers pass the app frame's box down to
+   the shell, as if the shell were the frame's child (AppFrame.vue). */
+.master-web-phone {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.master-web-phone > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 
 /* A computer window is resized and has no soft keyboard: the app follows its
    height instead of the one frozen at start (useBackgroundStabilizer). The

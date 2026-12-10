@@ -69,6 +69,8 @@
       </div>
 
       <WebStubQr v-if="wide" class="web-stub__qr" :url="botUrl" />
+
+      <component :is="WEB_STUB_ACCOUNT" v-if="WEB_STUB_ACCOUNT" />
     </div>
   </div>
 </template>
@@ -83,7 +85,7 @@ import { INSTANCE } from '@/platform/instance'
 import { host } from '@/platform/host'
 import { selectElementText } from '@/platform/dom'
 import { botNameBreaks, telegramBotName } from '@/utils/telegramBot'
-import { stubBotUrl } from './webStub'
+import { WEB_STUB_ACCOUNT, stubBotUrl } from './webStub'
 
 const props = defineProps<{
   /** Where a sign-in would land (loginDestination): an `/open/<value>` address is handed to the bot. */

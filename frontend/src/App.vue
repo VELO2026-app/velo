@@ -113,6 +113,7 @@ import LoadingErrorView from '@/views/auth/LoadingErrorView.vue'
 import TelegramStubView from '@/views/auth/TelegramStubView.vue'
 import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
 import { showsWebStub } from '@/views/auth/webStub'
+import { useMastersOnlyStub } from '@/composables/useMastersOnlyStub'
 import { masterWebWide } from '@/utils/masterWeb'
 import BotAccessHint from '@/views/auth/BotAccessHint.vue'
 import WelcomeView from '@/views/auth/WelcomeView.vue'
@@ -201,6 +202,8 @@ watch(unreachableNavigations, () => toast.error(t('common.connProblem')))
 type EntryStage = 'welcome' | 'onboarding' | 'app'
 const stage = ref<EntryStage | null>(null)
 
+const mastersOnly = useMastersOnlyStub()
+
 /** The screen the gate shows (the order of the header's list). */
 type GateScreen =
   'loading' | 'error' | 'pending' | 'telegram-stub' | 'web-stub' | 'login' | EntryStage
@@ -226,6 +229,8 @@ const screen = computed<GateScreen>(() => {
     if (inTelegram) return 'telegram-stub'
     return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : 'login'
   }
+  // FE-411: with the computer workplace built, the app at a computer is for masters.
+  if (mastersOnly.value) return 'web-stub'
   return stage.value
 })
 

@@ -23,17 +23,26 @@
 //   - The sign-in screen on a computer in a build with the master's computer
 //     workplace (FE-411, VITE_MASTER_WEB): the browser is a way in there.
 //
+// In that build the stub also meets a SIGNED-IN visitor who is not a master
+// (composables/useMastersOnlyStub.ts) and carries WEB_STUB_ACCOUNT.
+//
 // FE-297: the stub does not lose a link. A visitor on `/open/<value>` (the
 // "Open" button of a notification e-mail, FE-287) is led to the bot with
 // `?startapp=<value>` -- the button, the name and the QR code -- so the Mini App
 // opens on the screen the letter meant (stubBotUrl).
 // =============================================================================
 
+import { defineAsyncComponent } from 'vue'
 import type { LoginNotice } from '@/composables/useAuth'
 import { isOptionEnabled } from '@/platform/instance'
 import { isOpenValue } from '@/router/deepLinks'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 import { isComputerWindow } from '@/utils/masterWeb'
+
+/** FE-411: what a signed-in visitor can do from the stub; null without VITE_MASTER_WEB. */
+export const WEB_STUB_ACCOUNT = __MASTER_WEB__
+  ? defineAsyncComponent(() => import('./WebStubAccount.vue'))
+  : null
 
 /**
  * The address of an e-mail's "Open" button: `/open/<one segment>`, as the router matches it

@@ -10,7 +10,7 @@ import {
 } from '@/platform/dom'
 import { onMounted, onBeforeUnmount, ref, readonly, watch } from 'vue'
 import { platform } from '@/platform'
-import { noScreenKeyboard } from '@/utils/masterWeb'
+import { isMouseBrowser } from '@/utils/masterWeb'
 import { getTmaViewport } from '@/platform/tma-viewport'
 import { onRouteChange } from '@/router/routeEvents'
 import { KEYBOARD_VIEWPORT_THRESHOLD } from '@/utils/constants'
@@ -249,7 +249,7 @@ function publish(vv: VisualViewport): void {
   // FE-411: with a mouse there is no on-screen keyboard to detect: a lower
   // window is a resize, and the screens must not lay out for a keyboard.
   _keyboardOpen.value =
-    !noScreenKeyboard() &&
+    !isMouseBrowser() &&
     isKeyboardOpenFrom(
       decidingDelta,
       host.innerHeight,

@@ -11,6 +11,7 @@
 // What the rest of the app needs to know about it lives here: App.vue widens
 // the frame, views/auth/webStub.ts lets a guest at a computer sign in,
 // composables/useViewportGeometry.ts stops taking a resize for a keyboard.
+// Who gets the app there at all is composables/useMastersOnlyStub.ts.
 // =============================================================================
 
 import { ref } from 'vue'
@@ -43,12 +44,12 @@ export function isComputerWindow(): boolean {
 }
 
 /**
- * Whether a shorter window here can only be a resize. A browser driven by a
- * mouse has no on-screen keyboard that takes height from the page.
+ * Whether this is a browser driven by a mouse: a computer whatever the size of
+ * its window, with no on-screen keyboard that takes height from the page.
  *
  * @returns always false in a build without VITE_MASTER_WEB, and in Telegram
  */
-export function noScreenKeyboard(): boolean {
+export function isMouseBrowser(): boolean {
   return __MASTER_WEB__ && platform.name !== 'telegram' && matches(MOUSE_QUERY)
 }
 
