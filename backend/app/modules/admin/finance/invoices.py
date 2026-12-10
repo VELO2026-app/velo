@@ -20,7 +20,7 @@
 # line of its company's invoice at the price agreed for it, whoever and
 # however many came, guests by a link included. Its bookings are no session
 # of any invoice: an outcome of a practice whose kind is billed per event
-# leaves the per-session count whatever its segment (_lines), so the event
+# leaves the per-session count whatever its segment (_session_rows), so the event
 # and its bookings are never billed twice -- and both are decided by the
 # practice's kind NOW, not by the outcome's snapshot of it (BE-323 gate).
 #
@@ -53,14 +53,22 @@
 #
 # A COMPANY IS KNOWN when it is a school, or any outcome or mark names it;
 # an id none of them knows is 404 company_not_found.
+#
+# THE ARITHMETIC OF B2B is one: b2b_period gives the billable B2B sessions,
+# each at its company's price on its day, and the company events, each at its
+# agreed price, of any days; invoice_figures turns one invoice's prices into
+# its price state and sum. An invoice is them over a half; the month report
+# (admin/finance/report.py, BE-250) is them over a month, summed by company
+# and half -- so its B2B revenue is the sum of the invoices by construction.
 # =============================================================================
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import exists, select
+from sqlalchemy import Row, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -117,7 +125,10 @@ def half_of(month: str, half: int) -> Half:
 
 
 @dataclass(frozen=True)
-class _Line:
+class B2BSession:
+    """A billable B2B session: its booking, company, day and outcome, and
+    the company's price on that day (None -- no price that day)."""
+
     booking_id: UUID
     practice_id: UUID
     company_id: UUID
@@ -126,14 +137,77 @@ class _Line:
     day: date
     member_name: str
     outcome: str
+    price_cents: int | None
 
 
-async def _lines(
-    session: AsyncSession, half: Half, company_id: UUID | None = None,
-) -> list[_Line]:
-    """The billable B2B sessions of the half, by their moment -- of one
-    company, or of all."""
-    start, end = instance_day_bounds(half.start, half.end)
+@dataclass(frozen=True)
+class B2BEvent:
+    """A company event held on a day of the period, at its agreed price
+    (None -- not agreed)."""
+
+    practice_id: UUID
+    company_id: UUID
+    practice_title: str
+    scheduled_at: datetime
+    day: date
+    service_kind: str
+    master_name: str
+    price_cents: int | None
+
+
+@dataclass(frozen=True)
+class B2BPeriod:
+    """The billable B2B sessions and the company events of some days, each
+    by its moment (module header, THE ARITHMETIC OF B2B)."""
+
+    sessions: list[B2BSession]
+    events: list[B2BEvent]
+
+
+async def b2b_period(
+    session: AsyncSession,
+    start: date,
+    end: date,
+    company_id: UUID | None = None,
+) -> B2BPeriod:
+    """The billable B2B sessions and the company events of the days `start`
+    to `end` of the instance's time zone, both included -- of one company,
+    or of all. Four queries, whatever the period holds."""
+    rows = await _session_rows(session, start, end, company_id)
+    prices = await prices_on(
+        session, PriceKind.COMPANY_PRICE,
+        [(row.school_id, instance_day(row.session_at)) for row in rows],
+    )
+    sessions = []
+    for row in rows:
+        day = instance_day(row.session_at)
+        sessions.append(
+            B2BSession(
+                booking_id=row.booking_id,
+                practice_id=row.practice_id,
+                company_id=row.school_id,
+                practice_title=row.title,
+                session_at=row.session_at,
+                day=day,
+                member_name=display_name(row.first_name, row.last_name),
+                outcome=row.outcome,
+                price_cents=prices[(row.school_id, day)],
+            )
+        )
+    return B2BPeriod(
+        sessions=sessions,
+        events=await _events(session, start, end, company_id),
+    )
+
+
+async def _session_rows(
+    session: AsyncSession,
+    start_day: date,
+    end_day: date,
+    company_id: UUID | None,
+) -> Sequence[Row]:
+    """The billable B2B outcomes of the days, by their moment."""
+    start, end = instance_day_bounds(start_day, end_day)
     query = (
         select(
             SessionOutcomeRow.booking_id,
@@ -160,39 +234,18 @@ async def _lines(
     )
     if company_id is not None:
         query = query.where(SessionOutcomeRow.school_id == company_id)
-    return [
-        _Line(
-            booking_id=row.booking_id,
-            practice_id=row.practice_id,
-            company_id=row.school_id,
-            practice_title=row.title,
-            session_at=row.session_at,
-            day=instance_day(row.session_at),
-            member_name=display_name(row.first_name, row.last_name),
-            outcome=row.outcome,
-        )
-        for row in (await session.execute(query)).all()
-    ]
-
-
-@dataclass(frozen=True)
-class _Event:
-    practice_id: UUID
-    company_id: UUID
-    practice_title: str
-    scheduled_at: datetime
-    day: date
-    service_kind: str
-    master_name: str
-    price_cents: int | None
+    return (await session.execute(query)).all()
 
 
 async def _events(
-    session: AsyncSession, half: Half, company_id: UUID | None = None,
-) -> list[_Event]:
-    """The company events held in the half, by their moment, each with its
-    agreed price -- of one company, or of all (module header, EVENTS)."""
-    start, end = instance_day_bounds(half.start, half.end)
+    session: AsyncSession,
+    start_day: date,
+    end_day: date,
+    company_id: UUID | None,
+) -> list[B2BEvent]:
+    """The company events held on the days, by their moment, each with its
+    agreed price (module header, EVENTS)."""
+    start, end = instance_day_bounds(start_day, end_day)
     query = (
         select(
             Practice.id,
@@ -217,7 +270,7 @@ async def _events(
     rows = (await session.execute(query)).all()
     terms = await terms_of(session, [row.id for row in rows])
     return [
-        _Event(
+        B2BEvent(
             practice_id=row.id,
             company_id=row.school_id,
             practice_title=row.title,
@@ -231,16 +284,7 @@ async def _events(
     ]
 
 
-async def _prices(
-    session: AsyncSession, lines: list[_Line],
-) -> dict[tuple[UUID, date], int | None]:
-    return await prices_on(
-        session, PriceKind.COMPANY_PRICE,
-        [(line.company_id, line.day) for line in lines],
-    )
-
-
-def _figures(
+def invoice_figures(
     prices: list[int | None], event_prices: list[int | None],
 ) -> tuple[str, int | None, int | None]:
     """(price_state, unit_price_cents, amount_cents) of an invoice's session
@@ -310,7 +354,7 @@ def _row(
     half: Half,
     today: date,
 ) -> CompanyInvoiceRow:
-    state, unit, amount = _figures(prices, event_prices)
+    state, unit, amount = invoice_figures(prices, event_prices)
     events_amount = (
         None if any(p is None for p in event_prices) else sum(event_prices)
     )
@@ -343,18 +387,16 @@ async def list_invoices(session: AsyncSession, half: Half) -> CompanyInvoices:
     """Every company's invoice of the half: those with billable sessions or
     events, and those with a mark on it even if none is billable any more."""
     today = instance_today()
-    lines = await _lines(session, half)
-    prices = await _prices(session, lines)
-    events = await _events(session, half)
+    period = await b2b_period(session, half.start, half.end)
     marks = await _marks(session, half)
     by_company: dict[UUID, tuple[list[int | None], list[int | None]]] = {
         company: ([], []) for company in marks
     }
-    for line in lines:
+    for line in period.sessions:
         by_company.setdefault(line.company_id, ([], []))[0].append(
-            prices[(line.company_id, line.day)]
+            line.price_cents
         )
-    for event in events:
+    for event in period.events:
         by_company.setdefault(event.company_id, ([], []))[1].append(
             event.price_cents
         )
@@ -401,27 +443,20 @@ async def _require_known_company(session: AsyncSession, company_id: UUID) -> Non
 
 async def _company(
     session: AsyncSession, company_id: UUID, half: Half,
-) -> tuple[
-    CompanyInvoiceRow,
-    list[_Line],
-    dict[tuple[UUID, date], int | None],
-    list[_Event],
-]:
-    lines = await _lines(session, half, company_id)
-    prices = await _prices(session, lines)
-    events = await _events(session, half, company_id)
+) -> tuple[CompanyInvoiceRow, B2BPeriod]:
+    period = await b2b_period(session, half.start, half.end, company_id)
     marks = await _marks(session, half, company_id)
     names = await _names(session, {company_id}, marks)
     row = _row(
         company_id,
         names[company_id],
-        [prices[(line.company_id, line.day)] for line in lines],
-        [event.price_cents for event in events],
+        [line.price_cents for line in period.sessions],
+        [event.price_cents for event in period.events],
         marks.get(company_id),
         half,
         instance_today(),
     )
-    return row, lines, prices, events
+    return row, period
 
 
 async def company_invoice(
@@ -430,8 +465,8 @@ async def company_invoice(
     """One company's invoice of the half with every billable session and
     every event."""
     await _require_known_company(session, company_id)
-    row, lines, prices, events = await _company(session, company_id, half)
-    counts = Counter(line.outcome for line in lines)
+    row, period = await _company(session, company_id, half)
+    counts = Counter(line.outcome for line in period.sessions)
     return CompanyInvoiceDetail(
         **row.model_dump(),
         month=half.month,
@@ -453,9 +488,9 @@ async def company_invoice(
                 session_date=line.day,
                 member_name=line.member_name,
                 outcome=line.outcome,
-                price_cents=prices[(line.company_id, line.day)],
+                price_cents=line.price_cents,
             )
-            for line in lines
+            for line in period.sessions
         ],
         event_lines=[
             CompanyInvoiceEventLine(
@@ -467,7 +502,7 @@ async def company_invoice(
                 master_name=event.master_name,
                 price_cents=event.price_cents,
             )
-            for event in events
+            for event in period.events
         ],
     )
 
@@ -491,7 +526,7 @@ async def set_invoice_issued(
     mark = (await _marks(session, half, company_id)).get(company_id)
 
     if issued and mark is None:
-        row, _, _, _ = await _company(session, company_id, half)
+        row, _ = await _company(session, company_id, half)
         if row.sessions == 0 and row.events == 0:
             raise NotFoundError(
                 "The company has no billable session and no event in this half",
@@ -521,7 +556,7 @@ async def set_invoice_issued(
         await session.delete(mark)
         await session.flush()
 
-    row, _, _, _ = await _company(session, company_id, half)
+    row, _ = await _company(session, company_id, half)
     return row
 
 
