@@ -3,8 +3,8 @@
 
   What the web console shows where it does not open (views/console/
   utils/console/access.ts): inside Telegram, or in a browser window smaller
-  than a tablet. It names the reason, gives the console link (open it in
-  the browser from Telegram, or copy it) and the way back to the user mode.
+  than a tablet. It names the reason, gives the console link with a button
+  to copy it, and the way back to the user mode.
   Same look as the sign-in stubs: logo, title, pill buttons.
 -->
 
@@ -17,15 +17,7 @@
         {{ reason === 'telegram' ? t('console.stub.telegram') : t('console.stub.narrow') }}
       </p>
       <p class="console-stub__link" data-testid="console-stub-link">{{ consoleUrl }}</p>
-      <VButton v-if="reason === 'telegram'" block @click="platform.openLink(consoleUrl)">
-        {{ t('console.stub.openBrowser') }}
-      </VButton>
-      <VButton
-        :variant="reason === 'telegram' ? 'secondary' : 'primary'"
-        block
-        data-testid="console-stub-copy"
-        @click="copy"
-      >
+      <VButton block data-testid="console-stub-copy" @click="copy">
         {{ copyLabel }}
       </VButton>
       <VButton variant="secondary" block data-testid="console-stub-user-mode" @click="toUserMode">
@@ -40,7 +32,6 @@ import { t } from '@/locales'
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { VButton, VeloLogo } from '@/components/ui'
-import { platform } from '@/platform'
 import { host } from '@/platform/host'
 import { useUiStore } from '@/stores/ui'
 import type { ConsoleBlock } from '@/utils/console/access'
