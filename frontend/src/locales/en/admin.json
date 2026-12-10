@@ -663,6 +663,17 @@
           "changeLabel": "Service type of the practice",
           "changed": "Service type changed",
           "changeFailed": "Failed to change the service type"
+        },
+        "eventTerms": {
+          "title": "Company event",
+          "price": "Price for the company",
+          "rate": "Master's rate",
+          "note": "Amounts for the whole event; the number of participants does not change them. An empty field means not set.",
+          "save": "Save",
+          "saved": "Event terms saved",
+          "saveFailed": "Could not save the terms",
+          "closed": "Not saved: the invoice for this period is issued. Remove the mark to change the price.",
+          "notAnEvent": "This is no longer a company event"
         }
       },
       "view": {
@@ -1316,7 +1327,8 @@
           "morning": "Morning practice",
           "evening": "Evening practice",
           "review": "Case review",
-          "workshop": "Workshop"
+          "workshop": "Workshop",
+          "webinar": "Team webinar"
         }
       },
       "report": {
@@ -1380,7 +1392,10 @@
           "status": "Status"
         },
         "total": "Total",
-        "empty": "No billable sessions in this period",
+        "eventsCount": "{n} event | {n} events",
+        "withoutPrice": "{n} company has no price and is not in the total | {n} companies have no price and are not in the total",
+        "deletedCompany": "Deleted company",
+        "empty": "No billable sessions or events in this period",
         "status": {
           "open": "Period running",
           "due": "To invoice",
@@ -1389,9 +1404,18 @@
         "sum": {
           "single": "{n} session × {price} | {n} sessions × {price}",
           "mixed": "{n} session, prices vary | {n} sessions, prices vary",
-          "missing": "{n} session, price not set | {n} sessions, price not set"
+          "events": "{n} event for {amount} | {n} events for {amount}",
+          "noPrice": "Not every session and event has a price",
+          "nothing": "No sessions or events"
         },
         "issuedOn": "Marked as invoiced on {date}",
+        "changed": "The lines or the sum changed after the mark",
+        "events": {
+          "label": "Company events",
+          "date": "Date",
+          "event": "Event · master",
+          "price": "Price"
+        },
         "filterLabel": "Session outcome",
         "filter": {
           "all": "All",
@@ -1415,13 +1439,14 @@
         "mark": "Mark as invoiced",
         "unmark": "Remove the mark",
         "openHint": "Can be marked once the period is over",
+        "priceMissingHint": "Can be marked once every session and event has a price",
         "exportCompany": "Excel for this company",
         "marked": "Marked as invoiced",
         "unmarked": "Mark removed",
         "markFailed": "Could not change the mark",
         "periodOpen": "The period is still running",
         "back": "Back to companies",
-        "notInPeriod": "This company has no billable sessions in the period"
+        "notInPeriod": "This company has no sessions or events in the period"
       },
       "accruals": {
         "tableLabel": "Master fees",
@@ -1430,9 +1455,9 @@
           "attended": "Attended",
           "late": "Late cancellations and no-shows",
           "payable": "Payable",
+          "events": "Events",
           "rate": "Rate",
-          "accrued": "Accrued",
-          "payout": "Payout"
+          "accrued": "Accrued"
         },
         "total": "Total · {n} master | Total · {n} masters",
         "tiles": {
@@ -1442,16 +1467,12 @@
           "allMasters": "across all masters",
           "average": "Average rate",
           "perSession": "per session",
-          "paid": "Paid out",
-          "remaining": "{amount} left"
-        },
-        "payout": {
-          "paid": "Paid",
-          "partial": "Partly",
-          "due": "To pay"
+          "events": "Events",
+          "eventsNote": "each at its own rate",
+          "withoutRate": "without a rate: {n}"
         },
         "empty": "No fees this month",
-        "info": "Fees are counted from sessions and rates, not from payments."
+        "info": "Fees are counted from sessions, events and rates, not from payments. A company event is paid at its own rate; participants do not change the sum."
       },
       "prices": {
         "fromDate": "A new value applies from the chosen date; the values before it stay as they were.",

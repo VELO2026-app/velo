@@ -22,6 +22,7 @@ import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import * as extrasApi from '@/api/adminPracticeExtras'
 import * as kindsApi from '@/api/serviceKinds'
+import * as eventsApi from '@/api/financeEvents'
 import type {
   AdminPracticeDetailResponse,
   AdminRosterEntry,
@@ -48,6 +49,7 @@ vi.mock('@/api/taxonomy', async () => {
   }
 })
 vi.mock('@/api/adminPracticeExtras')
+vi.mock('@/api/financeEvents')
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -243,6 +245,40 @@ describe('a demo build', () => {
       expect(testid('about-price')).toBeNull()
       expect(testid('about-demo-badge')).not.toBeNull()
     })
+
+    it.each([
+      ['asks', 'manage', 1],
+      ['keeps', 'none', 0],
+    ])(
+      "%s an event's price and rate with Finance at %s (FE-388)",
+      async (_verb, finance, reads) => {
+        mockRoleLevels({ finance })
+        vi.mocked(kindsApi.getAdminServiceKinds).mockResolvedValue({
+          service_kinds: [
+            {
+              id: 'k_w',
+              value: 'webinar',
+              label: 'Вебинар',
+              display_order: 0,
+              is_active: true,
+              billed_per_event: true,
+            },
+          ],
+        })
+        vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+          detail({ service_kind: 'webinar' }),
+        )
+        vi.mocked(eventsApi.getEventTerms)
+          .mockReset()
+          .mockReturnValue(new Promise(() => {}))
+
+        await mount()
+        await roleLevelsReceived()
+        // The catalog is read once the kind has its name.
+        await vi.waitFor(() => expect(text(testid('about-service-kind'))).toContain('Вебинар'))
+        await vi.waitFor(() => expect(eventsApi.getEventTerms).toHaveBeenCalledTimes(reads))
+      },
+    )
 
     it('calls nothing demo data while nothing invented is on the card', async () => {
       mockRoleLevels({ finance: 'none' })

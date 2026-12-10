@@ -29,6 +29,11 @@
   among the practice's data, and a "reviews" tab on a finished practice. A role that
   only views the practices cannot correct an outcome, and the title says so.
 
+  An event for a company (FE-388, BE-323): for a practice of a kind billed per
+  event an admin who may see money gets the card of its terms under "About" --
+  the company's price of the whole event and the psychologist's rate for it
+  (PracticeEventTermsCard); the server says whether the practice is one now.
+
   The service kind (FE-396, BE-318): "About" names the practice's kind, and a role
   that manages the practices changes it from the active kinds of the catalog
   (`PATCH /admin/practices/{id}/service-kind`); with no active kind there is
@@ -309,6 +314,8 @@
             </div>
           </dl>
         </ConsoleCard>
+
+        <PracticeEventTermsCard v-if="mayBeEvent" :practice-id="practiceId" />
       </aside>
     </div>
   </ConsolePage>
@@ -333,6 +340,7 @@ import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
 import { usePracticeCancellations } from '@/components/console/content/usePracticeCancellations'
 import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
 import PracticeRosterCard from '@/components/console/content/PracticeRosterCard.vue'
+import PracticeEventTermsCard from '@/components/console/content/PracticeEventTermsCard.vue'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { ApiResponseError } from '@/api/client'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
@@ -434,7 +442,7 @@ const inventedFacts = computed(
   () => !!extras && (extras.facts.price !== null || extras.facts.data?.segment === 'b2b'),
 )
 const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')
-const { manages } = useConsoleAccess()
+const { manages, maySeeMoney } = useConsoleAccess()
 
 const roster = computed(() => practice.value?.roster ?? [])
 const noShowCount = computed(() => roster.value.filter((r) => r.status === 'no_show').length)
@@ -483,6 +491,15 @@ function kindName(value: string | null | undefined): string {
   if (kindsQuery.data.value === undefined) return '—'
   return kindCatalog.value.find((k) => k.value === value)?.label ?? value
 }
+
+// An event for a company is a practice of a kind billed per event (BE-323). With
+// the catalog failed the server is asked anyway: its answer says.
+const mayBeEvent = computed(() => {
+  const value = practice.value?.service_kind
+  if (!value || !maySeeMoney()) return false
+  if (kindsQuery.data.value === undefined) return kindsQuery.error.value != null
+  return kindCatalog.value.some((k) => k.value === value && k.billed_per_event)
+})
 
 /** The admin may set the kind, and there is a kind to set. */
 const canSetKind = computed(() => manages('practices') && activeKinds.value.length > 0)

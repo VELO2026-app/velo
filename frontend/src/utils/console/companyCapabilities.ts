@@ -8,7 +8,8 @@
 // screens has no endpoint yet and shows only in a demo build
 // (VITE_FINANCE_DEMO=true), which answers all of it, the real parts too, from
 // invented data: a new company and its requisites, the employees with their
-// limit and mail domains (BE-315, BE-317), the invoices by half-months (BE-248).
+// limit and mail domains (BE-315, BE-317), the invoices of one company by
+// half-months (the API has no history of one company).
 //
 // One record keeps the line in one place. When an endpoint ships, its flag
 // turns on in a normal build and the demo branch of its function in

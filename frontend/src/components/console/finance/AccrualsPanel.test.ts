@@ -3,11 +3,12 @@
 // =============================================================================
 //
 // What the master accruals own: they write the data layer's figures as they
-// come (in the data's currency, adding nothing up), show payouts only while the
-// data has them, and have their loading, error, empty and background-refetch
-// states. The month in the URL is the finance bar's, tested in ReportPanel. The
-// invented figures of the demo are api/financeReports.test.ts. The seam mocked
-// is @/api/financeReports.
+// come (in the data's currency, adding nothing up), count the company events
+// apart from the sessions (FE-388), say where a rate is missing, and have their
+// loading, error, empty and background-refetch states. The month in the URL is
+// the finance bar's, tested in ReportPanel. The invented figures of the demo are
+// api/financeReports.test.ts. The seam mocked is the requests of
+// @/api/financeReports: its type guard stays real.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -19,16 +20,19 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import AccrualsPanel from '@/components/console/finance/AccrualsPanel.vue'
 import * as reportsApi from '@/api/financeReports'
-import type { FinanceAccrualRow, FinanceAccruals } from '@/api/financeReports'
+import type { AccrualRow, Accruals } from '@/api/types'
 
-vi.mock('@/api/financeReports')
+vi.mock('@/api/financeReports', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/financeReports')>()),
+  getFinanceAccruals: vi.fn(),
+}))
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: vi.fn(), info: vi.fn() }),
 }))
 
-function master(id: string, over: Partial<FinanceAccrualRow> = {}): FinanceAccrualRow {
+function master(id: string, over: Partial<AccrualRow> = {}): AccrualRow {
   return {
     master_id: id,
     name: `Master ${id}`,
@@ -37,49 +41,35 @@ function master(id: string, over: Partial<FinanceAccrualRow> = {}): FinanceAccru
     late_cancel_and_no_show: 2,
     // Not 10 + 2 and not payable x rate: the screen writes what it is told.
     payable_sessions: 11,
+    events: 0,
     rate_state: 'single',
     rate_cents: 25_00,
     accrued_cents: 999_00,
-    paid_cents: 999_00,
-    payout_status: 'paid',
     ...over,
   }
 }
 
-function accruals(over: Partial<FinanceAccruals> = {}): FinanceAccruals {
+function accruals(over: Partial<Accruals> = {}): Accruals {
   return {
     month: '2026-11',
     currency: 'PLN',
     items: [
-      master('a'),
-      master('b', {
-        methods: [],
-        rate_state: 'mixed',
-        rate_cents: null,
-        payout_status: 'partial',
-      }),
-      master('c', { rate_state: 'missing', rate_cents: null, payout_status: 'due' }),
+      master('a', { events: 2 }),
+      master('b', { methods: [], rate_state: 'mixed', rate_cents: null }),
+      master('c', { events: 1, rate_state: 'missing', rate_cents: null, accrued_cents: null }),
     ],
     totals: {
       masters: 38,
       attended: 374,
       late_cancel_and_no_show: 38,
       payable_sessions: 400,
+      // Not the 2 + 1 of the rows.
+      events: 5,
       accrued_cents: 10_480_00,
+      masters_without_rate: 1,
       average_rate_cents: 25_40,
-      paid_cents: 6_200_00,
-      remaining_cents: 4_000_00,
     },
     ...over,
-  }
-}
-
-function withoutPayouts(): FinanceAccruals {
-  const full = accruals()
-  return {
-    ...full,
-    items: full.items.map((item) => ({ ...item, paid_cents: null, payout_status: null })),
-    totals: { ...full.totals, paid_cents: null, remaining_cents: null },
   }
 }
 
@@ -161,10 +151,14 @@ describe('AccrualsPanel', () => {
   it('writes the figures over all masters', async () => {
     await mount()
 
-    expect(tile('accrued')).toEqual(['Начислено за месяц', '10 480 zł', '38 мастеров'])
+    expect(tile('accrued')).toEqual([
+      'Начислено за месяц',
+      '10 480 zł',
+      '38 мастеров · без ставки: 1',
+    ])
     expect(tile('payable')).toEqual(['Сессий к начислению', '400', 'по всем мастерам'])
     expect(tile('average')).toEqual(['Средняя ставка', '25,40 zł', 'за сессию'])
-    expect(tile('paid')).toEqual(['Уже выплачено', '6 200 zł', 'остаток 4 000 zł'])
+    expect(tile('events')).toEqual(['Мероприятий', '5', 'по своей ставке каждое'])
   })
 
   it('writes one row per master and the totals under them, as they came', async () => {
@@ -175,27 +169,31 @@ describe('AccrualsPanel', () => {
       'Проведено',
       'Поздние отмены и неявки',
       'К начислению',
+      'Мероприятий',
       'Ставка',
       'Начислено',
-      'Выплата',
     ])
     expect(masterRows()).toEqual([
-      ['MA Master a Yoga, Breath', '10', '2', '11', '25 zł', '999 zł', 'Выплачено'],
-      ['MB Master b', '10', '2', '11', 'разные', '999 zł', 'Частично'],
-      ['MC Master c Yoga, Breath', '10', '2', '11', 'не задана', '999 zł', 'К выплате'],
+      ['MA Master a Yoga, Breath', '10', '2', '11', '2', '25 zł', '999 zł'],
+      ['MB Master b', '10', '2', '11', '0', 'разные', '999 zł'],
+      // A rate is missing: no sum.
+      ['MC Master c Yoga, Breath', '10', '2', '11', '1', 'не задана', '—'],
     ])
-    expect(footer()).toEqual(['Итого · 38 мастеров', '374', '38', '400', '', '10 480 zł', ''])
+    expect(footer()).toEqual(['Итого · 38 мастеров', '374', '38', '400', '5', '', '10 480 zł'])
   })
 
-  it('without a source of payouts has neither the payout column nor its tile', async () => {
-    vi.mocked(reportsApi.getFinanceAccruals).mockResolvedValue(withoutPayouts())
+  it('writes no rate for events alone, and none for a state it has no word for', async () => {
+    vi.mocked(reportsApi.getFinanceAccruals).mockResolvedValue(
+      accruals({
+        items: [
+          master('a', { events: 1, payable_sessions: 0, rate_state: 'events', rate_cents: null }),
+          master('b', { rate_state: 'something_new', rate_cents: 25_00 }),
+        ],
+      }),
+    )
     await mount()
 
-    expect(head()).not.toContain('Выплата')
-    expect(masterRows()[0]).toHaveLength(6)
-    expect(footer()).toHaveLength(6)
-    expect(host?.querySelector('[data-testid="accruals-tile-paid"]')).toBeNull()
-    expect(host?.querySelector('[data-testid="accruals-tile-accrued"]')).not.toBeNull()
+    expect(masterRows().map((row) => row[5])).toEqual(['—', '—'])
   })
 
   it('a month without sessions keeps its zero figures and says so', async () => {
@@ -207,10 +205,10 @@ describe('AccrualsPanel', () => {
           attended: 0,
           late_cancel_and_no_show: 0,
           payable_sessions: 0,
+          events: 0,
           accrued_cents: 0,
+          masters_without_rate: 0,
           average_rate_cents: null,
-          paid_cents: 0,
-          remaining_cents: 0,
         },
       }),
     )

@@ -20,16 +20,17 @@
 //     page, the method-change queue.
 //   - the metric drill-ins and the revenue: the dashboard's window queries,
 //     read through adminFigures;
-//   - the finance reports (api/financeReports.ts: demo builds only until the
-//     report API exists): the month report, the company invoices and their
-//     "issued" mark, the masters' accruals;
+//   - the finance reports (api/financeReports.ts: the month report, demo
+//     builds only until its API exists; the company invoices with their
+//     "issued" mark and the masters' accruals) and the terms of an event for a
+//     company (api/financeEvents.ts);
 //   - the price, format, calendar week and reviews of the practices
 //     (api/adminPracticeExtras.ts: demo builds only likewise);
 //   - roles, the admin team and the action journal (api/adminAccess.ts: demo
 //     builds only likewise);
 //   - the prices and rates (api/financePrices.ts) and the schools and
-//     companies with their people (api/adminCompanies.ts), demo builds only
-//     likewise;
+//     companies with their people (api/adminCompanies.ts; the parts without
+//     an endpoint in demo builds only);
 //   - the list search, the moderation names and the support extras
 //     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
 //     builds only likewise);
@@ -103,6 +104,7 @@ import {
   getFinanceMonthReport,
   type FinanceHalf,
 } from '@/api/financeReports'
+import { getEventTerms } from '@/api/financeEvents'
 import { getHeldFacts, type HeldFactReason } from '@/api/velpayHeldFacts'
 import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
@@ -176,6 +178,7 @@ import type {
   AdminStatsResponse,
   CheckinMetricResponse,
   FeedbackMetricResponse,
+  EventTermsResponse,
   FinancePricesResponse,
   PaginatedAdminPracticesResponse,
   PaginatedMethodChangeRequestsResponse,
@@ -324,9 +327,17 @@ export const ADMIN_INVALIDATES = {
   /**
    * `PATCH /admin/practices/{id}/service-kind`: the kind of one practice
    * (FE-396) -- its detail in the console, and the master's own practice
-   * lists that carry the kind.
+   * lists that carry the kind. A kind billed per event makes the practice an
+   * event for a company (BE-323): its terms, and the invoices and accruals
+   * that count it.
    */
-  setPracticeServiceKind: [adminKeys.practiceAll(), keys.practices.root()],
+  setPracticeServiceKind: [
+    adminKeys.practiceAll(),
+    keys.practices.root(),
+    adminKeys.financeEventTermsAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+  ],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
   createPromo: [adminKeys.promoPagesAll()],
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
@@ -334,9 +345,13 @@ export const ADMIN_INVALIDATES = {
   /**
    * `PATCH /admin/bookings/{id}/outcome` (BE-245): an administrator's
    * correction of one booking's outcome -- the practice's roster carries the
-   * outcomes.
+   * outcomes, and the company invoices and the accruals count them.
    */
-  correctOutcome: [adminKeys.practiceAll()],
+  correctOutcome: [
+    adminKeys.practiceAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+  ],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
    * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
@@ -475,10 +490,29 @@ export const ADMIN_INVALIDATES = {
     adminKeys.financeReportAll(),
   ],
   /**
-   * A company written down, or a type or requisites changed
-   * (api/adminCompanies.ts): the schools, and the companies of the price screen.
+   * `PUT /admin/finance/events/{id}` (BE-323): the agreed price or rate of an
+   * event for a company -- its terms (the answer is also written in place),
+   * and every sum that counts it.
    */
-  changeCompany: [adminKeys.schools(), adminKeys.financePricesAll()],
+  setEventTerms: [
+    adminKeys.financeEventTermsAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
+  /**
+   * A company written down, or a type or requisites changed
+   * (api/adminCompanies.ts): the schools, the companies of the price screen,
+   * and, a company being a closed school, which practices are events for a
+   * company (BE-323) with the invoices and accruals that count them.
+   */
+  changeCompany: [
+    adminKeys.schools(),
+    adminKeys.financePricesAll(),
+    adminKeys.financeEventTermsAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+  ],
   /**
    * An employee added or taken out: the company's people, its counts, and who
    * is left to pick.
@@ -832,6 +866,21 @@ export const adminFinanceAccrualsQuery = defineQueryOptions((month: string) => (
   query: () => getFinanceAccruals(month),
   staleTime: 0,
 }))
+
+/** Query options for the terms of an event for a company (api/financeEvents.ts). */
+export const adminEventTermsQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.financeEventTerms(practiceId),
+  query: () => getEventTerms(practiceId),
+  staleTime: 0,
+}))
+
+/**
+ * Write saved terms of an event into their entry. A read failing afterwards
+ * must not leave the old amounts on screen.
+ */
+export function writeEventTerms(queryCache: QueryCache, view: EventTermsResponse): void {
+  queryCache.setQueryData(adminKeys.financeEventTerms(view.practice_id), view)
+}
 
 /** Query options for the prices and rates (api/financePrices.ts). */
 export const adminFinancePricesQuery = defineQueryOptions(() => ({

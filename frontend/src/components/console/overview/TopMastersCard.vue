@@ -5,7 +5,7 @@
   accruals of the month, with the sessions behind them. The link opens the
   month's accruals. A row opens nothing: the demo's masters have no card.
 
-  DATA IS INVENTED until the report API exists (api/financeReports.ts), and the
+  DATA IS INVENTED: only a demo build has the card (dashboardMoney.ts), and the
   card says so. A background refetch keeps the rows, a failed one is told once.
 -->
 
@@ -84,13 +84,17 @@ const rows = computed(() => {
   const accruals = figures.data.value
   if (accruals === null) return []
   return [...accruals.items]
-    .sort((a, b) => b.accrued_cents - a.accrued_cents)
+    .sort((a, b) => (b.accrued_cents ?? -1) - (a.accrued_cents ?? -1))
     .slice(0, SHOWN)
     .map((item) => ({
       id: item.master_id,
       name: item.name,
       sessions: item.payable_sessions,
-      money: formatReportMoney(item.accrued_cents, accruals.currency),
+      // No sum while a rate is missing.
+      money:
+        item.accrued_cents === null
+          ? '—'
+          : formatReportMoney(item.accrued_cents, accruals.currency),
     }))
 })
 </script>
