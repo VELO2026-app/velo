@@ -20,7 +20,8 @@ import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import * as reportsApi from '@/api/financeReports'
 import * as supportApi from '@/api/support'
-import type { FinanceAccruals, FinanceMonthReport } from '@/api/financeReports'
+import type { FinanceMonthReport } from '@/api/financeReports'
+import type { Accruals } from '@/api/types'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 // The lazy blocks, loaded up front: a wait must not include their first transform.
@@ -78,7 +79,7 @@ function report(over: Partial<FinanceMonthReport> = {}): FinanceMonthReport {
   }
 }
 
-function accruals(count = 5): FinanceAccruals {
+function accruals(count = 5): Accruals {
   // Served smallest first: the block orders them itself.
   return {
     month: '2026-11',
@@ -90,21 +91,20 @@ function accruals(count = 5): FinanceAccruals {
       attended: i + 1,
       late_cancel_and_no_show: 0,
       payable_sessions: i + 1,
-      rate_state: 'single' as const,
+      events: 0,
+      rate_state: 'single',
       rate_cents: 1000,
       accrued_cents: (i + 1) * 1000,
-      paid_cents: null,
-      payout_status: null,
     })),
     totals: {
       masters: count,
       attended: 0,
       late_cancel_and_no_show: 0,
       payable_sessions: 0,
+      events: 0,
       accrued_cents: 0,
+      masters_without_rate: 0,
       average_rate_cents: null,
-      paid_cents: null,
-      remaining_cents: null,
     },
   }
 }
@@ -256,6 +256,24 @@ describe('the dashboard money blocks', () => {
     expect(items('masters')[0]).toContain(money(5000))
     expect(items('masters')[3]).toContain('Master 1')
     expect([readReport.mock.calls, readAccruals.mock.calls]).toEqual([[['2026-11']], [['2026-11']]])
+  })
+
+  // BE-249: a master with a session or an event without a rate has no sum.
+  it('puts a master without a sum after the others, with a dash', async () => {
+    readAccruals.mockImplementation(async () => {
+      const answer = accruals(3)
+      return {
+        ...answer,
+        items: answer.items.map((row, i) => (i === 2 ? { ...row, accrued_cents: null } : row)),
+      }
+    })
+
+    await open()
+
+    await vi.waitFor(() => expect(items('masters')).toHaveLength(3))
+    expect(items('masters')[0]).toContain('Master 1')
+    expect(items('masters')[2]).toContain('Master 2')
+    expect(items('masters')[2]).toContain('—')
   })
 
   it('opens the report and the accruals of the same month', async () => {

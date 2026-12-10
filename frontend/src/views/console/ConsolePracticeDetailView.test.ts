@@ -23,6 +23,7 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsolePracticeDetailView from '@/views/console/ConsolePracticeDetailView.vue'
 import * as adminApi from '@/api/admin'
 import * as kindsApi from '@/api/serviceKinds'
+import * as eventsApi from '@/api/financeEvents'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { ApiResponseError } from '@/api/client'
@@ -31,6 +32,8 @@ import type { AdminPracticeDetailResponse, AdminRosterEntry } from '@/api/types'
 vi.mock('@/api/admin')
 // The kinds of the catalog (FE-396); the practice's own and the admin's change of it.
 vi.mock('@/api/serviceKinds')
+// The card of an event's terms (PracticeEventTermsCard.test.ts) reads this one.
+vi.mock('@/api/financeEvents')
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
@@ -242,6 +245,13 @@ beforeEach(() => {
   // An instance without service kinds, unless a test gives it some.
   vi.mocked(kindsApi.getAdminServiceKinds).mockReset().mockResolvedValue({ service_kinds: [] })
   vi.mocked(kindsApi.setPracticeServiceKind).mockReset()
+  vi.mocked(eventsApi.getEventTerms).mockReset().mockResolvedValue({
+    practice_id: 'p_1',
+    company_id: 'c_1',
+    price_cents: null,
+    rate_cents: null,
+    currency: 'PLN',
+  })
   vi.mocked(adminApi.correctBookingOutcome).mockReset()
   toastError.mockReset()
   toastSuccess.mockReset()
@@ -760,6 +770,64 @@ describe('ConsolePracticeDetailView: service kind', () => {
     select.dispatchEvent(new Event('change', { bubbles: true }))
     await flush()
   }
+
+  // FE-388: an event for a company is a practice of a kind billed per event.
+  describe('the terms of an event for a company', () => {
+    const PER_EVENT = kind({ ...WEBINAR, billed_per_event: true })
+    const termsCard = () => host?.querySelector('[data-testid="event-terms"]') ?? null
+    const practiceOfKind = (value: string | null) =>
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ service_kind: value }))
+
+    it('are on the card of a practice of a kind billed per event', async () => {
+      serveKinds(CONSULTATION, PER_EVENT)
+      practiceOfKind('webinar')
+
+      await mount()
+
+      expect(eventsApi.getEventTerms).toHaveBeenCalledExactlyOnceWith('p_1')
+      expect(termsCard()).not.toBeNull()
+    })
+
+    it.each([
+      ['a kind billed per booking', 'consultation'],
+      ['no kind', null],
+    ])('are not asked for a practice of %s', async (_name, value) => {
+      serveKinds(CONSULTATION, PER_EVENT)
+      practiceOfKind(value)
+
+      await mount()
+
+      expect(eventsApi.getEventTerms).not.toHaveBeenCalled()
+      expect(termsCard()).toBeNull()
+    })
+
+    it('are not asked while the catalog is on its way', async () => {
+      vi.mocked(kindsApi.getAdminServiceKinds).mockReturnValue(new Promise(() => {}))
+      practiceOfKind('webinar')
+
+      await mount()
+
+      expect(eventsApi.getEventTerms).not.toHaveBeenCalled()
+    })
+
+    it('are not asked for a practice of no kind when the catalog cannot be read', async () => {
+      vi.mocked(kindsApi.getAdminServiceKinds).mockRejectedValue(new Error('offline'))
+      practiceOfKind(null)
+
+      await mount()
+
+      expect(eventsApi.getEventTerms).not.toHaveBeenCalled()
+    })
+
+    it('are asked of the server when the catalog cannot be read: its answer says', async () => {
+      vi.mocked(kindsApi.getAdminServiceKinds).mockRejectedValue(new Error('offline'))
+      practiceOfKind('webinar')
+
+      await mount()
+
+      expect(termsCard()).not.toBeNull()
+    })
+  })
 
   it('an instance without kinds shows no line for a practice that has none', async () => {
     await mount()

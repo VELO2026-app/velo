@@ -1,12 +1,13 @@
 // =============================================================================
-// VELO Frontend -- the finance reports data layer tests (FE-353, 354, 355)
+// VELO Frontend -- the finance reports data layer tests (FE-353, 354, 355, 388)
 // =============================================================================
 //
-// The one rule that matters: a normal build has no source of money figures at
-// all; only a demo build answers, with invented ones. The demo stands in for
-// the backend, so its own figures must hang together, inside a screen and
-// across the three of them. That the demo chunks are absent from a built dist/
-// is the build matrix's check (FINANCE_DEMO_MARKERS).
+// Two sources. A normal build reads the invoices and the accruals from the API
+// and has no source of the month report; a demo build answers all three with
+// invented figures and asks the API nothing. The demo stands in for the
+// backend, so its own figures must hang together, inside a screen and across
+// the three of them. That the demo chunks are absent from a built dist/ is the
+// build matrix's check (FINANCE_DEMO_MARKERS).
 // =============================================================================
 
 import { readdirSync, readFileSync } from 'node:fs'
@@ -20,6 +21,8 @@ import {
   setFinanceInvoiceIssued,
   type FinanceHalf,
 } from '@/api/financeReports'
+import { api } from '@/api/client'
+import { DEMO_EVENT_SESSIONS } from '@/components/console/finance/financeInvoicesDemo'
 // @ts-expect-error -- *.mjs modules carry no type information
 import { COMPANIES_DEMO_MARKER, FINANCE_DEMO_MARKERS } from '../../scripts/build-matrix.mjs'
 import { applyInstanceConfig } from '@/platform/instance'
@@ -45,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   applyInstanceConfig(null)
 })
@@ -52,20 +56,54 @@ afterEach(() => {
 const total = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
 describe('a normal build', () => {
+  it('has nothing to give for the month report', async () => {
+    await expect(getFinanceMonthReport('2026-11')).rejects.toThrow('no data source')
+  })
+
+  const INVOICE = '/api/v1/admin/finance/invoices/c-1?month=2026-11&half=2'
+
   it.each([
-    ['the month report', () => getFinanceMonthReport('2026-11')],
-    ['the invoices', () => getFinanceInvoices('2026-11', 1)],
-    ['one invoice', () => getFinanceInvoice('demo-company-1', '2026-11', 1)],
-    ['the issued mark', () => setFinanceInvoiceIssued('demo-company-1', '2026-11', 1, true)],
-    ['the accruals', () => getFinanceAccruals('2026-11')],
-  ])('has nothing to give for %s', async (_name, ask) => {
-    await expect(ask()).rejects.toThrow('no data source')
+    [
+      'the invoices',
+      () => getFinanceInvoices('2026-11', 2),
+      '/api/v1/admin/finance/invoices?month=2026-11&half=2',
+    ],
+    ['one invoice', () => getFinanceInvoice('c-1', '2026-11', 2), INVOICE],
+    [
+      'the accruals',
+      () => getFinanceAccruals('2026-11'),
+      '/api/v1/admin/finance/accruals?month=2026-11',
+    ],
+  ])('reads %s from the API', async (_name, ask, url) => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue('answer')
+
+    await expect(ask()).resolves.toBe('answer')
+    expect(get).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
+  it.each([true, false])('writes the issued mark %s to the API', async (issued) => {
+    const put = vi.spyOn(api, 'put').mockResolvedValue('row')
+
+    await expect(setFinanceInvoiceIssued('c-1', '2026-11', 2, issued)).resolves.toBe('row')
+    expect(put).toHaveBeenCalledExactlyOnceWith(INVOICE, { issued })
   })
 })
 
 describe('the demo invoices', () => {
   beforeEach(() => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
+  })
+
+  it('asks the API nothing', async () => {
+    const get = vi.spyOn(api, 'get')
+    const put = vi.spyOn(api, 'put')
+
+    await getFinanceInvoices('2026-10', 1)
+    await getFinanceInvoice('demo-company-1', '2026-10', 1)
+    await setFinanceInvoiceIssued('demo-company-1', '2026-07', 1, true)
+    await getFinanceAccruals('2026-10')
+
+    expect([get.mock.calls, put.mock.calls]).toEqual([[], []])
   })
 
   it.each([
@@ -82,28 +120,41 @@ describe('the demo invoices', () => {
     const halves = [await getFinanceInvoices(month, 1), await getFinanceInvoices(month, 2)]
     const b2b = (await getFinanceMonthReport(month)).segments[0]
 
-    expect(total(halves.map((h) => h.total_sessions))).toBe(b2b?.sessions)
+    // An event stands for some of the sessions of the report.
+    const billed = (h: (typeof halves)[number]) =>
+      h.total_sessions + h.total_events * DEMO_EVENT_SESSIONS
+    expect(total(halves.map(billed))).toBe(b2b?.sessions)
     expect(total(halves.map((h) => h.total_amount_cents))).toBe(b2b?.revenue_cents)
     for (const half of halves) {
       expect(total(half.items.map((row) => row.amount_cents ?? 0))).toBe(half.total_amount_cents)
     }
   })
 
-  it('every sum can be checked against its sessions, none of them in the future', async () => {
+  it('every sum can be checked against its lines, none of them in the future', async () => {
     const month = '2026-11'
     const { items, period_start, period_end } = await getFinanceInvoices(month, 1)
 
     for (const row of items) {
       const invoice = await getFinanceInvoice(row.company_id, month, 1)
       expect(invoice.lines).toHaveLength(row.sessions)
-      expect(total(invoice.lines.map((l) => l.price_cents ?? 0))).toBe(row.amount_cents)
+      expect(invoice.event_lines).toHaveLength(row.events)
+      const events = total(invoice.event_lines.map((l) => l.price_cents ?? 0))
+      expect(events).toBe(row.events_amount_cents)
+      expect(total(invoice.lines.map((l) => l.price_cents ?? 0)) + events).toBe(row.amount_cents)
       expect(total(Object.values(invoice.counts))).toBe(row.sessions)
-      for (const line of invoice.lines) {
+      for (const line of [...invoice.lines, ...invoice.event_lines]) {
         const day = line.scheduled_at.slice(0, 10)
         expect(day >= period_start && day <= period_end).toBe(true)
         expect(Date.parse(line.scheduled_at)).toBeLessThan(Date.now())
       }
     }
+  })
+
+  it('bills one company an event beside its sessions', async () => {
+    const { items, total_events } = await getFinanceInvoices('2026-10', 1)
+
+    expect(items.map((row) => row.events)).toEqual([0, 0, 1, 0])
+    expect(total_events).toBe(1)
   })
 
   it('shows nothing in a half that has not begun', async () => {
@@ -160,21 +211,30 @@ describe('the demo accruals', () => {
       expect(totals.accrued_cents).toBe(report.master_costs_cents)
       expect(totals.payable_sessions).toBe(report.billable_sessions)
       expect(totals.late_cancel_and_no_show).toBe(report.late_cancel_and_no_show_sessions)
-      expect(total(items.map((row) => row.accrued_cents))).toBe(totals.accrued_cents)
+      expect(total(items.map((row) => row.accrued_cents ?? 0))).toBe(totals.accrued_cents)
       expect(total(items.map((row) => row.payable_sessions))).toBe(totals.payable_sessions)
+      expect(total(items.map((row) => row.events))).toBe(totals.events)
       expect(totals.masters).toBe(items.length)
-      expect((totals.paid_cents ?? 0) + (totals.remaining_cents ?? 0)).toBe(totals.accrued_cents)
       // The master with a changed rate takes the rest: it must still look like a rate.
-      for (const row of items) {
-        expect(row.accrued_cents / row.payable_sessions).toBeGreaterThan(700_00)
-        expect(row.accrued_cents / row.payable_sessions).toBeLessThan(1600_00)
+      for (const row of items.filter((r) => r.events === 0)) {
+        expect((row.accrued_cents ?? 0) / row.payable_sessions).toBeGreaterThan(700_00)
+        expect((row.accrued_cents ?? 0) / row.payable_sessions).toBeLessThan(1600_00)
       }
     },
   )
 
-  it('settles the months before the current one', async () => {
-    expect((await getFinanceAccruals('2026-10')).totals.remaining_cents).toBe(0)
-    expect((await getFinanceAccruals('2026-11')).totals.remaining_cents).toBeGreaterThan(0)
+  it("pays an event at its own rate, outside the sessions' average", async () => {
+    const { items, totals } = await getFinanceAccruals('2026-10')
+    const [first] = items
+
+    expect([totals.events, first?.events]).toEqual([1, 1])
+    // 3000 for the event beside the rate of each session.
+    expect(first?.accrued_cents).toBe(
+      (first?.rate_cents ?? 0) * (first?.payable_sessions ?? 0) + 3000_00,
+    )
+    expect(totals.average_rate_cents).toBe(
+      Math.floor(((totals.accrued_cents ?? 0) - 3000_00) / totals.payable_sessions),
+    )
   })
 
   it('has nothing for a month outside its half year', async () => {

@@ -4,9 +4,9 @@
  * the same; the run answers the app's `/config.json` with that instance's
  * options, as the deploy machine's nginx would. What it proves:
  *
- * - the menu keeps Finance (FE-397: the prices and rates need no payments
- *   option), and `/admin/finance` opens on the prices alone, with no payout or
- *   promo tab;
+ * - the menu keeps Finance (FE-397: the invoices, the accruals and the prices
+ *   need no payments option), and `/admin/finance` opens on the invoices, with
+ *   no payout or promo tab;
  * - the dashboard has no revenue tile and no payout queue, the masters list
  *   has no payout column -- the money the instance does not have is not shown;
  * - every other console screen opens and passes the layout detector in a
@@ -31,7 +31,7 @@ test.describe('console of an instance without payments', () => {
     await signIn(page, 'admin')
   })
 
-  test('the menu keeps Finance, and its screen is the prices alone', async ({ page }) => {
+  test('the menu keeps Finance, with no payout or promo tab', async ({ page }) => {
     const tracker = trackApi(page)
     await page.goto('/admin/dashboard')
     await settle(page, tracker)
@@ -42,10 +42,10 @@ test.describe('console of an instance without payments', () => {
     await page.goto('/admin/finance?tab=withdrawals')
     await settle(page, tracker)
     await expect(page).toHaveURL(/\/admin\/finance/)
-    await expect(page.getByTestId('finance-prices')).toBeVisible()
-    // One tab is no row of tabs: no payouts, no promo codes.
+    await expect(page.getByTestId('finance-invoices')).toBeVisible()
+    // The invoices, the accruals and the prices: no payouts, no promo codes.
     await expect(page.getByTestId('finance-withdrawals')).toHaveCount(0)
-    await expect(page.locator('.console-page__tabs [role="tab"]')).toHaveCount(0)
+    await expect(page.locator('.console-page__tabs [role="tab"]')).toHaveCount(3)
   })
 
   test('the dashboard has no revenue tile and no payout queue', async ({ page }) => {

@@ -4,9 +4,10 @@
 //
 // What the company invoices own: they write the data layer's figures as they
 // come (in the data's currency, multiplying and adding nothing), keep the
-// month, the half and the open company in the URL, show the sessions a sum is
-// checked against, and set the "issued" mark. The invented figures of the demo
-// are api/financeReports.test.ts. The seam mocked is @/api/financeReports.
+// month, the half and the open company in the URL, show the events and the
+// sessions a sum is checked against, and set the "issued" mark. The invented
+// figures of the demo are api/financeReports.test.ts. The seam mocked is
+// @/api/financeReports.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -19,13 +20,14 @@ import { coladaOptions } from '@/composables/queries/setup'
 import InvoicesPanel from '@/components/console/finance/InvoicesPanel.vue'
 import { ApiResponseError } from '@/api/client'
 import * as reportsApi from '@/api/financeReports'
+import type { FinanceHalf } from '@/api/financeReports'
 import type {
-  FinanceHalf,
-  FinanceInvoiceDetail,
-  FinanceInvoiceLine,
-  FinanceInvoiceRow,
-  FinanceInvoices,
-} from '@/api/financeReports'
+  CompanyInvoiceDetail,
+  CompanyInvoiceEventLine,
+  CompanyInvoiceLine,
+  CompanyInvoiceRow,
+  CompanyInvoices,
+} from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
@@ -47,24 +49,28 @@ vi.mock('@/composables/useMediaQuery', async () => {
   }
 })
 
-function company(id: string, over: Partial<FinanceInvoiceRow> = {}): FinanceInvoiceRow {
+function company(id: string, over: Partial<CompanyInvoiceRow> = {}): CompanyInvoiceRow {
   return {
     company_id: id,
     company_name: `Company ${id}`,
     sessions: 3,
+    events: 0,
     price_state: 'single',
     unit_price_cents: 40_00,
+    events_amount_cents: 0,
     // Not 3 x 40 on purpose: a screen that multiplied would show another sum.
     amount_cents: 999_00,
     status: 'due',
     issued_at: null,
+    changed_since_issue: false,
     ...over,
   }
 }
 
-let list: FinanceInvoiceRow[]
+let list: CompanyInvoiceRow[]
+let totals: Pick<CompanyInvoices, 'total_events' | 'companies_without_price'>
 
-function invoices(month: string, half: FinanceHalf): FinanceInvoices {
+function invoices(month: string, half: FinanceHalf): CompanyInvoices {
   return {
     month,
     half,
@@ -75,15 +81,17 @@ function invoices(month: string, half: FinanceHalf): FinanceInvoices {
     // Not the sums of the rows either.
     total_sessions: 77,
     total_amount_cents: 5_000_00,
+    ...totals,
   }
 }
 
-function line(id: string, over: Partial<FinanceInvoiceLine> = {}): FinanceInvoiceLine {
+function line(id: string, over: Partial<CompanyInvoiceLine> = {}): CompanyInvoiceLine {
   return {
     booking_id: id,
     practice_id: 'p1',
     practice_title: `Practice ${id}`,
     scheduled_at: '2026-11-14T10:00:00Z',
+    session_date: '2026-11-14',
     member_name: `Member ${id}`,
     outcome: 'attended',
     price_cents: 40_00,
@@ -91,19 +99,37 @@ function line(id: string, over: Partial<FinanceInvoiceLine> = {}): FinanceInvoic
   }
 }
 
-let lines: FinanceInvoiceLine[]
+let lines: CompanyInvoiceLine[]
 
-function detail(companyId: string, month: string, half: FinanceHalf): FinanceInvoiceDetail {
+function event(id: string, over: Partial<CompanyInvoiceEventLine> = {}): CompanyInvoiceEventLine {
+  return {
+    practice_id: id,
+    practice_title: `Event ${id}`,
+    scheduled_at: '2026-11-10T10:00:00Z',
+    session_date: '2026-11-10',
+    service_kind: 'webinar',
+    master_name: `Master ${id}`,
+    price_cents: 200_00,
+    ...over,
+  }
+}
+
+let eventLines: CompanyInvoiceEventLine[]
+
+function detail(companyId: string, month: string, half: FinanceHalf): CompanyInvoiceDetail {
   const row = list.find((item) => item.company_id === companyId)
   if (!row) throw new Error('no such invoice')
   return {
     ...row,
     month,
     half,
+    period_start: half === 1 ? `${month}-01` : `${month}-16`,
+    period_end: half === 1 ? `${month}-15` : `${month}-30`,
     currency: 'PLN',
     // Not the counts of the lines: the screen writes what it is told.
     counts: { attended: 7, late_cancel: 2, no_show: 1 },
     lines,
+    event_lines: eventLines,
   }
 }
 
@@ -120,7 +146,14 @@ async function flush(): Promise<void> {
 async function mount(url = '/admin/finance?month=2026-10'): Promise<void> {
   router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/admin/finance', component: { render: () => null } }],
+    routes: [
+      { path: '/admin/finance', component: { render: () => null } },
+      {
+        path: '/admin/practices/:id',
+        name: 'console-practices-detail',
+        component: { render: () => null },
+      },
+    ],
   })
   await router.push(url)
   await router.isReady()
@@ -167,6 +200,7 @@ function words(el: Element): string {
 }
 const companyRows = () => rowsOf('.finance-invoices__table')
 const sessionRows = () => rowsOf('.invoice-card__lines')
+const eventRows = () => rowsOf('.invoice-card__events')
 function button(label: string): HTMLButtonElement {
   const found = Array.from(host?.querySelectorAll('button') ?? []).find((b) =>
     text(b).startsWith(label),
@@ -190,6 +224,8 @@ beforeEach(() => {
     line('2', { outcome: 'late_cancel', scheduled_at: '2026-11-12T10:00:00Z' }),
     line('3', { outcome: 'no_show' }),
   ]
+  eventLines = []
+  totals = { total_events: 0, companies_without_price: 0 }
   toastError.mockReset()
   toastSuccess.mockReset()
   vi.mocked(reportsApi.getFinanceInvoices)
@@ -210,7 +246,7 @@ beforeEach(() => {
             }
           : item,
       )
-      return list.find((item) => item.company_id === id) as FinanceInvoiceRow
+      return list.find((item) => item.company_id === id) as CompanyInvoiceRow
     })
 })
 
@@ -300,7 +336,7 @@ describe('InvoicesPanel', () => {
   describe('one price does not cover the sessions', () => {
     it.each([
       ['mixed', 'разные', '3 сессии, цены разные', '999 zł', 999_00],
-      ['missing', 'не задана', '3 сессии, цена не задана', '—', null],
+      ['missing', 'не задана', 'Не у всех сессий и мероприятий задана цена', '—', null],
     ] as const)(
       '%s: says so and puts a price on every session',
       async (price_state, inList, formula, amount, amount_cents) => {
@@ -316,6 +352,126 @@ describe('InvoicesPanel', () => {
         ])
       },
     )
+  })
+
+  // FE-388: an event for a company is billed as a whole, on a line of its own.
+  describe('the events of a company', () => {
+    beforeEach(() => {
+      list = [company('a', { events: 2, events_amount_cents: 450_00 })]
+      totals = { total_events: 5, companies_without_price: 0 }
+      eventLines = [event('e1'), event('e2', { price_cents: 250_00 })]
+    })
+
+    it('are counted under the company and under the total', async () => {
+      await mount()
+
+      expect(companyRows()).toEqual([
+        ['Company a 2 мероприятия', '3', '40 zł', '999 zł', 'К выставлению'],
+        ['Итого 5 мероприятий', '77', '', '5 000 zł', ''],
+      ])
+    })
+
+    it('are lines of their own beside the sessions, with their sum in the formula', async () => {
+      await mount()
+
+      expect(sum()).toEqual(['3 сессии × 40 zł + 2 мероприятия на 450 zł', '999 zł'])
+      expect(eventRows()).toEqual([
+        ['10.11', 'Event e1 Master e1', '200 zł'],
+        ['10.11', 'Event e2 Master e2', '250 zł'],
+      ])
+      expect(sessionRows()).toHaveLength(3)
+    })
+
+    it('lead to the practice, where the price is agreed', async () => {
+      await mount()
+
+      expect(get<HTMLAnchorElement>('.invoice-card__events a').getAttribute('href')).toBe(
+        '/admin/practices/e1',
+      )
+    })
+
+    // The demo's events are invented: there is no practice to open.
+    it('lead nowhere in a demo build', async () => {
+      vi.stubGlobal('__FINANCE_DEMO__', true)
+      await mount()
+
+      expect(eventRows()).toHaveLength(2)
+      expect(host?.querySelector('.invoice-card__events a')).toBeNull()
+    })
+
+    it('alone leave no session filter or table, and no price of a session', async () => {
+      list = [
+        company('a', {
+          sessions: 0,
+          events: 1,
+          price_state: 'events',
+          unit_price_cents: null,
+          events_amount_cents: 200_00,
+          amount_cents: 200_00,
+        }),
+      ]
+      lines = []
+      eventLines = [event('e1')]
+      await mount()
+
+      expect(companyRows()[0]).toEqual([
+        'Company a 1 мероприятие',
+        '0',
+        '—',
+        '200 zł',
+        'К выставлению',
+      ])
+      expect(sum()).toEqual(['1 мероприятие на 200 zł', '200 zł'])
+      expect(eventRows()).toHaveLength(1)
+      expect(host?.querySelector('[data-testid="invoice-card"] [role="tablist"]')).toBeNull()
+      expect(host?.querySelector('.invoice-card__lines')).toBeNull()
+    })
+
+    it('without a price say so on the line, and the total names the company left out', async () => {
+      list = [
+        company('a', {
+          events: 1,
+          price_state: 'missing',
+          events_amount_cents: null,
+          amount_cents: null,
+        }),
+      ]
+      totals = { total_events: 1, companies_without_price: 1 }
+      eventLines = [event('e1', { price_cents: null })]
+      await mount()
+
+      expect(eventRows()).toEqual([['10.11', 'Event e1 Master e1', 'не задана']])
+      expect(text(get('[data-testid="invoices-without-price"]'))).toBe(
+        'Без цены: 1 компания, её сумма не входит в итог',
+      )
+    })
+  })
+
+  // A company whose invoice was marked and then lost every billable booking.
+  it('says there is nothing left to bill on an emptied invoice', async () => {
+    list = [
+      company('a', {
+        sessions: 0,
+        price_state: 'empty',
+        unit_price_cents: null,
+        amount_cents: 0,
+        status: 'issued',
+        issued_at: '2026-11-18T09:00:00Z',
+        changed_since_issue: true,
+      }),
+    ]
+    lines = []
+    await mount()
+
+    expect(sum()).toEqual(['Нет сессий и мероприятий', '0 zł'])
+  })
+
+  it('names a deleted company that left no name', async () => {
+    list = [company('a', { company_name: null })]
+    await mount()
+
+    expect(companyRows()[0]?.[0]).toBe('Удалённая компания')
+    expect(cardTitle()).toBe('Удалённая компания · 1–15 октября')
   })
 
   describe('the half of the month', () => {
@@ -382,7 +538,7 @@ describe('InvoicesPanel', () => {
     })
 
     it('is sent once however often it is pressed while it runs', async () => {
-      let done: (row: FinanceInvoiceRow) => void = () => {}
+      let done: (row: CompanyInvoiceRow) => void = () => {}
       vi.mocked(reportsApi.setFinanceInvoiceIssued).mockImplementation(
         () => new Promise((resolve) => (done = resolve)),
       )
@@ -411,6 +567,64 @@ describe('InvoicesPanel', () => {
 
       expect(toastError).toHaveBeenCalledWith('Период ещё идёт')
       expect(companyRows()[0]?.[4]).toBe('Период идёт')
+    })
+
+    it('a 409 for a missing price says so and reads the invoice again', async () => {
+      vi.mocked(reportsApi.setFinanceInvoiceIssued).mockRejectedValue(
+        new ApiResponseError(409, 'conflict', 'price_missing'),
+      )
+      await mount()
+      list = [company('a', { price_state: 'missing', amount_cents: null })]
+
+      button('Отметить: счёт выставлен').click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith(
+        'Отметить можно, когда у всех сессий и мероприятий есть цена',
+      )
+      expect(companyRows()[0]?.[3]).toBe('—')
+    })
+
+    it('is off while a price is missing, and says why', async () => {
+      list = [company('a', { price_state: 'missing', amount_cents: null })]
+      await mount()
+
+      const mark = get<HTMLButtonElement>('[data-testid="invoice-mark"]')
+      expect(mark.disabled).toBe(true)
+      expect(text(document.getElementById(mark.getAttribute('aria-describedby') ?? ''))).toBe(
+        'Отметить можно, когда у всех сессий и мероприятий есть цена',
+      )
+    })
+
+    // A line without a price can join an invoice that is already marked.
+    it('says nothing about marking on an issued invoice with a price missing', async () => {
+      list = [
+        company('a', {
+          status: 'issued',
+          issued_at: '2026-11-18T09:00:00Z',
+          price_state: 'missing',
+          amount_cents: null,
+        }),
+      ]
+      await mount()
+
+      expect(button('Снять отметку').disabled).toBe(false)
+      expect(text(host)).not.toContain('Отметить можно')
+    })
+
+    it('says when an issued invoice has changed since the mark', async () => {
+      list = [
+        company('a', {
+          status: 'issued',
+          issued_at: '2026-11-18T09:00:00Z',
+          changed_since_issue: true,
+        }),
+      ]
+      await mount()
+
+      expect(text(get('[data-testid="invoice-changed"]'))).toBe(
+        'Состав или сумма изменились после отметки',
+      )
     })
 
     it('another failure is told and leaves the invoice as it was', async () => {
@@ -450,7 +664,7 @@ describe('InvoicesPanel', () => {
     it('a company the period does not have says so, with the way back', async () => {
       await mount('/admin/finance?month=2026-10&company=gone')
 
-      expect(text(host)).toContain('У этой компании нет оплачиваемых сессий за период')
+      expect(text(host)).toContain('У этой компании нет сессий и мероприятий за период')
       expect(get('[data-testid="invoices-back"]')).toBeTruthy()
     })
   })
@@ -460,7 +674,7 @@ describe('InvoicesPanel', () => {
     await mount('/admin/finance?month=2026-10&company=a')
 
     expect(text(host?.querySelector('.console-table__empty'))).toBe(
-      'За этот период нет оплачиваемых сессий',
+      'За этот период нет оплачиваемых сессий и мероприятий',
     )
     expect(companyRows()).toEqual([])
     expect(host?.querySelector('[data-testid="invoice-card"]')).toBeNull()
