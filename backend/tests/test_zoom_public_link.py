@@ -518,12 +518,14 @@ async def test_landing_renders_og_tags_and_every_way_in(
     assert 'property="og:title"' in resp.text
     assert 'property="og:description"' in resp.text
     assert "Практика по ссылке" in resp.text
-    # Three ways in: the app through Telegram (deep link carrying the SAME
-    # code), the app in the browser (its practice-live screen, BE-267 -- the
-    # page leads on without Telegram too) and guest.
+    # Two ways in: the app through Telegram (deep link carrying the SAME
+    # code) and guest.
     assert f"startapp=zoom__{code}" in resp.text
-    assert f"{settings.frontend_origin}/user/practice-live/{practice_id}" in resp.text
     assert f"/z/{code}/guest" in resp.text
+    assert resp.text.count("<a ") == 2
+    # FE-412: neither a way into the browser app nor a word about a browser.
+    assert settings.frontend_origin not in resp.text
+    assert "браузер" not in resp.text.lower()
 
 
 @pytest.mark.asyncio
@@ -621,7 +623,7 @@ async def test_landing_guest_button_follows_the_guest_pages_decision(
     assert (f"/z/{code}/guest" in resp.text) is button
     assert ("Гостевой вход сейчас недоступен" in resp.text) is (not button)
     assert f"startapp=zoom__{code}" in resp.text
-    assert f"/user/practice-live/{practice_id}" in resp.text  # BE-267
+    assert "/user/practice-live/" not in resp.text  # FE-412
 
 
 @pytest.mark.asyncio

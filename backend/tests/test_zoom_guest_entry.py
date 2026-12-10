@@ -361,7 +361,7 @@ async def test_page_claims_a_name_that_outlives_the_request(
     assert resp.headers["cache-control"] == "no-store"
     assert "так посещение будет засчитано" in resp.text
     assert f"startapp=zoom__{code}" in resp.text
-    assert f"/user/practice-live/{practice_id}" in resp.text  # BE-267
+    assert "/user/practice-live/" not in resp.text  # FE-412
 
 
 @pytest.mark.asyncio
