@@ -648,7 +648,7 @@ describe('MasterApplyView', () => {
       expect(call.profile.phone).toBe('+79991234567')
     })
 
-    it('toggling English ON alongside the default Русский sends BOTH languages', async () => {
+    it('sends the checked languages in list order, not tap order, alongside the default', async () => {
       mount()
       await flush()
       await fillStep1()
@@ -660,6 +660,8 @@ describe('MasterApplyView', () => {
       await flush()
       setValue(bioField(), 'Бэкграунд.')
       await flush()
+      checkboxByLabel('Українська').click()
+      await flush()
       checkboxByLabel('English').click()
       await flush()
       nextBtn().click()
@@ -670,10 +672,10 @@ describe('MasterApplyView', () => {
       await flush()
 
       const call = firstApplication()
-      expect(call.experience.languages).toEqual(['Русский', 'English'])
+      expect(call.experience.languages).toEqual(['Русский', 'English', 'Українська'])
     })
 
-    it('unchecking the default Русский (both off) sends an EMPTY languages list -- an edge case, not a validation rule', async () => {
+    it('unchecking the default Русский (all off) sends an EMPTY languages list -- an edge case, not a validation rule', async () => {
       mount()
       await flush()
       await fillStep1()
