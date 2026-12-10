@@ -77,3 +77,22 @@ export const PairedActionsInverted: Story = {
     `,
   }),
 }
+
+export const PairedActionsPositive: Story = {
+  render: () => ({
+    components: { VBottomSheet },
+    template: `
+      <VBottomSheet
+        :open="true"
+        title="How did we help?"
+        compact-title
+        save-label="Send"
+        cancel-label="Later"
+        cancel-variant="secondary"
+        save-variant="primary"
+      >
+        <p>A positive action on the right: quiet cancel left, primary save right.</p>
+      </VBottomSheet>
+    `,
+  }),
+}
