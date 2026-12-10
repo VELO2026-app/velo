@@ -3,7 +3,8 @@
 // =============================================================================
 //
 // Margin, revenue by direction and the masters of the month. They read the
-// finance reports (api/financeReports.ts), which only a demo build can answer,
+// finance reports (api/financeReports.ts); the month report behind two of them
+// only a demo build can answer, so the blocks are the demo's,
 // and they belong to the Finance module: a role without it sees none of them
 // and nothing asks for them. The reports are monthly while the dashboard steps
 // by week or month, so the blocks show the month of the window and name it.

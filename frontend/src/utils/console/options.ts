@@ -24,11 +24,11 @@ export function consoleHasPayments(): boolean {
 }
 
 /**
- * Where this build's finance reports come from. No report API exists yet
- * (api/financeReports.ts): only a demo build has a source, invented figures
- * that the screen marks as such. A normal build has none, so no report tab
- * exists in it, whatever the instance options say. The reports count sessions
- * and prices, not payments, so they do not need the payments option.
+ * Whether this build has invented finance figures. The month report has no API
+ * yet (api/financeReports.ts), so only a demo build has its tab, whatever the
+ * instance options say; the company invoices and the accruals are on the API in
+ * every other build, and invented in a demo one. The reports count sessions and
+ * prices, not payments, so they do not need the payments option.
  *
  * @returns 'demo' in a demo build, else null
  */

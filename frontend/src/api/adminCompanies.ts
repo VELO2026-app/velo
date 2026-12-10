@@ -11,7 +11,8 @@
 //
 // What the API has no endpoint for yet is a PROPOSED CONTRACT, not an existing
 // API: a new company with its requisites, the employees with their limit and
-// mail domains (BE-315, BE-317), the invoices by half-months (BE-248). Those
+// mail domains (BE-315, BE-317), the invoices of one company by half-months
+// (the API has the invoices of one half, not a company's history). Those
 // types are the frontend's proposal and are not part of generated.ts. When the
 // backend ships one, the generated types replace its proposal and its function
 // becomes an HTTP request; the screens do not change. Until then only a demo

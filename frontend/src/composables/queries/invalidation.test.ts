@@ -92,6 +92,7 @@ const SAMPLE = {
   adminFinanceInvoices: adminKeys.financeInvoices('2026-11', 1) as EntryKey,
   adminFinanceInvoice: adminKeys.financeInvoice('c1', '2026-11', 1) as EntryKey,
   adminFinanceAccruals: adminKeys.financeAccruals('2026-11') as EntryKey,
+  adminFinanceEventTerms: adminKeys.financeEventTerms('p1') as EntryKey,
   adminCompanyInvoices: adminKeys.financeCompanyInvoices('c1') as EntryKey,
   adminCompanyCandidates: adminKeys.companyCandidates() as EntryKey,
 }
@@ -156,13 +157,21 @@ describe('INVALIDATES', () => {
   }
 })
 
+/** The invoices (every period, company and card) and the accruals. */
+const SUMS: Domain[] = [
+  'adminFinanceInvoices',
+  'adminFinanceInvoice',
+  'adminCompanyInvoices',
+  'adminFinanceAccruals',
+]
+
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras', 'taxonomy'],
   saveDirectionExtras: ['adminCatalogExtras'],
   changeServiceKinds: ['adminServiceKinds', 'serviceKinds'],
-  setPracticeServiceKind: ['adminPractice', 'practices'],
-  correctOutcome: ['adminPractice'],
+  setPracticeServiceKind: ['adminPractice', 'practices', 'adminFinanceEventTerms', ...SUMS],
+  correctOutcome: ['adminPractice', ...SUMS],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],
   inviteMaster: ['adminMasterInvites'],
@@ -251,7 +260,15 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminFinanceAccruals',
     'adminFinanceReport',
   ],
-  changeCompany: ['adminSchools', 'adminSchoolCard', 'adminFinancePrices', 'adminMasterRate'],
+  setEventTerms: ['adminFinanceEventTerms', 'adminFinanceReport', ...SUMS],
+  changeCompany: [
+    'adminSchools',
+    'adminSchoolCard',
+    'adminFinancePrices',
+    'adminMasterRate',
+    'adminFinanceEventTerms',
+    ...SUMS,
+  ],
   changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminCompanyCandidates'],
   setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
   createRole: ['adminRoles', 'adminAudit'],

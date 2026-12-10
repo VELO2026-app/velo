@@ -146,6 +146,8 @@ export const ERROR_CODES = [
   'service_kind_required',
   'service_kind_not_active',
   'service_kind_exists',
+  // BE-323: 409 on changing how a kind is billed while a practice holds it.
+  'service_kind_in_use',
   // BE-312 / FE-379: the top-up options and invoice. 503 when velpay has no
   // available channel, 422 for an amount outside the limits or a missing
   // Idempotency-Key, 409 for the same key with another amount, 404 for an

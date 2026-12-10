@@ -157,6 +157,19 @@ describe('what the sheet opens on', () => {
 
     expect(supportApi.listPendingRatings).not.toHaveBeenCalled()
   })
+
+  // FE-404: submit is a positive action. The sheet's default pair paints it
+  // with the error colour, so the two variants must be asked for by name.
+  it('submit takes the primary fill and the later button the quiet one', async () => {
+    vi.mocked(supportApi.listPendingRatings).mockResolvedValue({ tickets: [pending('t_1')] })
+    mount()
+    await flush()
+
+    const variant = (selector: string): string | null | undefined =>
+      document.body.querySelector(selector)?.getAttribute('data-velo-variant')
+    expect(variant('.v-sheet__save')).toBe('primary')
+    expect(variant('.v-sheet__cancel')).toBe('secondary')
+  })
 })
 
 describe('a submit', () => {

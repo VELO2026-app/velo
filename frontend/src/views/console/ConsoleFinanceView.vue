@@ -1,19 +1,19 @@
 <!--
-  VELO Frontend -- ConsoleFinanceView (FE-262, slice 4, FE-267, FE-353-356)
+  VELO Frontend -- ConsoleFinanceView (FE-262, slice 4, FE-267, FE-353-356, FE-388)
 
-  The Finance module of the web console. Payouts (the withdrawal queue), Promo
-  codes and the prices and rates (FE-356) are on what the API has today. The
-  reports -- the month report (FE-353), the company invoices (FE-354) and the
-  master accruals (FE-355) -- exist only where the build has a source for them
-  (utils/console/options.ts consoleFinanceReports): today a demo build, with
-  invented figures that the title marks "demo data". A demo build keeps the
-  prices on invented figures as well, so they agree with its invented companies.
+  The Finance module of the web console. The company invoices (FE-354), the
+  master accruals (FE-355), Payouts (the withdrawal queue), Promo codes and the
+  prices and rates (FE-356) are on what the API has today. The month report
+  (FE-353) has no API: only a demo build has it
+  (utils/console/options.ts consoleFinanceReports), with invented figures that
+  the title marks "demo data". A demo build keeps the invoices, the accruals
+  and the prices on invented figures as well, so they agree with its invented
+  companies.
 
   The module is always in the menu (utils/console/modules.ts, FE-397): the
-  prices and rates are the instance's own and the API serves them without the
-  payments option. An instance without payments gets no Payouts and no Promo
-  codes tab, so the prices tab is its only one (a demo build adds the
-  reports) and the row of tabs is not drawn.
+  invoices, the accruals and the prices are the instance's own and the API
+  serves them without the payments option. An instance without payments gets no
+  Payouts and no Promo codes tab.
 
   The held payments (FE-392) -- the payment facts the app did not apply, with
   the second payments to give back by hand -- are the payments option's too,
@@ -22,9 +22,11 @@
 
   The tab rides the URL
   (`?tab=report|invoices|accruals|withdrawals|promos|held|prices`, the first one by
-  default), so a reload and the back button land where the admin was. The three
-  reports are views of one month: `month` and `half` stay across tabs. The number on the Payouts tab is the count of requests awaiting
-  a verdict.
+  default), so a reload and the back button land where the admin was. The first
+  one is the month report in a demo build; else Payouts, the queue that waits
+  for a verdict; else, on an instance without payments, the invoices. The three
+  reports are views of one month: `month` and `half` stay across tabs. The
+  number on the Payouts tab is the count of requests awaiting a verdict.
 
   A role that only views Finance (FE-371; roles exist in a demo build only)
   sees everything and changes nothing: the title says so, and each panel hides
@@ -47,7 +49,7 @@
       }}</ConsoleBadge>
     </template>
 
-    <template v-if="tabs.length > 1" #tabs>
+    <template #tabs>
       <VSegment
         compact
         :scrollable="scrollableTabs"
@@ -92,10 +94,11 @@ import { consoleFinanceReports, consoleHasPayments } from '@/utils/console/optio
 
 type FinanceTab = 'report' | 'invoices' | 'accruals' | 'withdrawals' | 'promos' | 'held' | 'prices'
 
-const REPORT_TABS: readonly FinanceTab[] = ['report', 'invoices', 'accruals']
 const PAYMENT_TABS: readonly FinanceTab[] = ['withdrawals', 'promos']
+/** The reports the API serves, with or without the payments option. */
+const API_REPORT_TABS: readonly FinanceTab[] = ['invoices', 'accruals']
 /** The tabs on invented data in a demo build. */
-const DEMO_TABS: readonly FinanceTab[] = [...REPORT_TABS, 'held', 'prices']
+const DEMO_TABS: readonly FinanceTab[] = ['report', 'invoices', 'accruals', 'held', 'prices']
 const heldPanel = financeHeldPanel()
 
 const reports = consoleFinanceReports()
@@ -103,10 +106,13 @@ const payments = consoleHasPayments()
 const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('finance'))
 
-// The prices tab is in every build and on every instance: the list is never empty.
+const payoutTabs = payments ? PAYMENT_TABS : []
+// The first tab opens by default (module header). Invoices, accruals and prices
+// are in every build and on every instance: the list is never empty.
 const tabList: FinanceTab[] = [
-  ...(reports === null ? [] : REPORT_TABS),
-  ...(payments ? PAYMENT_TABS : []),
+  ...(reports === null
+    ? [...payoutTabs, ...API_REPORT_TABS]
+    : (['report', ...API_REPORT_TABS, ...payoutTabs] as const)),
   // The velpay feed that holds these facts runs on the payments option only.
   ...(payments && heldPanel !== null ? (['held'] as const) : []),
   'prices',

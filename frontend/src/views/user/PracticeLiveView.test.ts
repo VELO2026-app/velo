@@ -23,13 +23,12 @@
 // Grepped the template -- no VLoader, no v-if on any loading/error flag.
 // Every field access goes through `practice?.x ?? fallback` (.vue:47-48), so
 // the screen renders its full shape immediately and swaps in real values once
-// the store resolves; there is nothing that "shows a loader" to assert. NO
-// status branching either: the live badge (i18n:user.screens.practiceLive.liveBadge,
-// .vue:51) is unconditional --
-// this screen trusts whatever navigated it here (only reached from a
-// dashboard/booking CTA gated on the practice actually being live) and does
-// not itself re-check practice.status. Both confirmed by reading the full
-// template, not assumed from the screen's name.
+// the store resolves; there is nothing that "shows a loader" to assert.
+//
+// FE-403: the live badge (i18n:user.screens.practiceLive.liveBadge) is NOT a
+// given of this screen -- the way here is open hours before the start. It
+// shows only inside start <= now < start + duration, for a scheduled or live
+// practice, and only from the practice the route names.
 //
 // VEmptyState is used for three T-35 states (host / cancelled / resolve-404),
 // not as a general loading/error ladder. FE-49 (product decision
@@ -310,6 +309,9 @@ function enterBtn(): HTMLButtonElement | null {
 function checkinBtn(): HTMLButtonElement | null {
   return host?.querySelector<HTMLButtonElement>('.v-btn--secondary') ?? null
 }
+function liveBadge(): HTMLElement | null {
+  return host?.querySelector<HTMLElement>('.live__badge') ?? null
+}
 function backBtn(): HTMLButtonElement | null {
   return host?.querySelector<HTMLButtonElement>('.live__back') ?? null
 }
@@ -363,6 +365,7 @@ afterEach(() => {
   app = null
   host = null
   vi.clearAllMocks()
+  vi.useRealTimers()
 })
 
 describe('PracticeLiveView', () => {
@@ -375,13 +378,72 @@ describe('PracticeLiveView', () => {
       expect(text()).toContain('с Мастером')
     })
 
-    it('with the practice loaded: renders its real title, master, and the "В эфире" badge unconditionally', () => {
+    it('with the practice loaded: renders its real title and master', () => {
       practicesState.selected = practice({ title: 'Вечерняя йога', master_name: 'Анна' })
       mount()
 
       expect(text()).toContain('Вечерняя йога')
       expect(text()).toContain('с Анна')
-      expect(text()).toContain('В эфире')
+    })
+
+    it("another screen's practice still in the store: the fallback, not its title or badge", () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-07-20T10:30:00Z'))
+      practicesState.selected = practice({ id: 'p2', title: 'Вечерняя йога' })
+      mount()
+
+      expect(text()).toContain('Практика')
+      expect(text()).not.toContain('Вечерняя йога')
+      expect(liveBadge()).toBeNull()
+    })
+  })
+
+  // ===========================================================================
+  // FE-403. The default fixture runs 2026-07-20 10:00-11:00 UTC.
+  describe('live badge: only while the practice runs', () => {
+    function at(iso: string): void {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(iso))
+    }
+
+    it.each([
+      ['ten hours before the start', '2026-07-20T00:00:00Z', false],
+      ['at the start', '2026-07-20T10:00:00Z', true],
+      ['a second before the end', '2026-07-20T10:59:59Z', true],
+      ['at the end', '2026-07-20T11:00:00Z', false],
+    ])('%s: shown = %s', (_label, time, shown) => {
+      at(time)
+      practicesState.selected = practice()
+      mount()
+
+      expect(liveBadge() !== null).toBe(shown)
+    })
+
+    it.each([
+      // The server flips to 'live' on a poll, so it can lag the start.
+      ['scheduled', true],
+      ['live', true],
+      ['completed', false],
+      ['cancelled', false],
+    ] as const)('inside the window, status %s: shown = %s', (status, shown) => {
+      at('2026-07-20T10:30:00Z')
+      practicesState.selected = practice({ status })
+      mount()
+
+      expect(liveBadge() !== null).toBe(shown)
+    })
+
+    it('follows the clock while the screen stays open: appears at the start, goes at the end', async () => {
+      at('2026-07-20T09:59:00Z')
+      practicesState.selected = practice({ status: 'scheduled' })
+      mount()
+      expect(liveBadge()).toBeNull()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(liveBadge()?.textContent).toContain('В эфире')
+
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(liveBadge()).toBeNull()
     })
   })
 
@@ -393,11 +455,11 @@ describe('PracticeLiveView', () => {
       expect(fetchPractice).toHaveBeenCalledWith('p1')
     })
 
-    it('skips re-fetching the practice when it is already the selected one (cache hit)', () => {
+    it('refetches even the already selected practice: it may have moved since (FE-403)', () => {
       practicesState.selected = practice({ id: 'p1' })
       mount()
 
-      expect(fetchPractice).not.toHaveBeenCalled()
+      expect(fetchPractice).toHaveBeenCalledWith('p1')
     })
   })
   // ===========================================================================
@@ -555,7 +617,7 @@ describe('PracticeLiveView', () => {
       expect(emptyState()?.textContent).not.toContain('Практика не найдена')
 
       resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
-      buttonByText('Повторить')!.click()
+      buttonByText('Повторить')?.click()
       await flush()
 
       expect(emptyState()).toBeNull()
@@ -589,7 +651,7 @@ describe('PracticeLiveView', () => {
       expect(toastError).not.toHaveBeenCalled()
       expect(hapticFeedback).toHaveBeenCalledWith('medium')
       expect(joinBooking.mock.invocationCallOrder[0]).toBeLessThan(
-        joinZoomSdk.mock.invocationCallOrder[0]!,
+        joinZoomSdk.mock.invocationCallOrder[0] ?? 0,
       )
       expect(enterZoomMeeting).toHaveBeenCalledTimes(1)
       expect(openLink).not.toHaveBeenCalled()
@@ -905,11 +967,11 @@ describe('PracticeLiveView', () => {
       expect(leaveGuard).not.toBeNull()
 
       sdkState.loaded = false
-      expect(leaveGuard!()).toBe(true)
+      expect(leaveGuard?.()).toBe(true)
       expect(leaveZoomMeeting).not.toHaveBeenCalled()
 
       sdkState.loaded = true
-      expect(leaveGuard!()).toBe(false)
+      expect(leaveGuard?.()).toBe(false)
       expect(leaveZoomMeeting).toHaveBeenCalledTimes(1)
     })
   })

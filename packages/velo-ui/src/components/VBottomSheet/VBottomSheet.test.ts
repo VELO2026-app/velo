@@ -121,9 +121,17 @@ function titleEl(): HTMLHeadingElement | null {
   return liveSheet()?.querySelector('h2.v-sheet__title') ?? null
 }
 
-function buttonWith(label: string): HTMLButtonElement | undefined {
-  return Array.from(liveSheet()?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
-    (b) => b.textContent?.trim() === label,
+/** A node the case is about to use: a missing one fails here, not on a later line. */
+function must<T extends Element>(el: T | null | undefined): T {
+  if (!el) throw new Error('the sheet has no such element')
+  return el
+}
+
+function buttonWith(label: string): HTMLButtonElement {
+  return must(
+    Array.from(liveSheet()?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
+      (b) => b.textContent?.trim() === label,
+    ),
   )
 }
 
@@ -233,7 +241,7 @@ describe('VBottomSheet (footers)', () => {
     expect(liveSheet()?.querySelector('.v-sheet__actions')).toBeNull()
     expect(liveSheet()?.querySelectorAll('button')).toHaveLength(1)
 
-    const save = buttonWith('Сохранить')!
+    const save = buttonWith('Сохранить')
     expect(save.classList.contains('v-sheet__save')).toBe(true)
     expect(save.getAttribute('type')).toBe('button')
 
@@ -248,7 +256,7 @@ describe('VBottomSheet (footers)', () => {
     mountSheet({ open: true, props: { saveLabel: 'Отправить', saveDisabled: true } })
     await flush()
 
-    const save = buttonWith('Отправить')!
+    const save = buttonWith('Отправить')
     expect(save.disabled).toBe(true)
     // The §7.2 additive state hook rides alongside the disabled attribute.
     expect(save.getAttribute('data-velo-disabled')).toBe('true')
@@ -264,12 +272,12 @@ describe('VBottomSheet (footers)', () => {
     expect(liveSheet()?.querySelector('.v-sheet__actions')).not.toBeNull()
     expect(liveSheet()?.querySelectorAll('button')).toHaveLength(2)
 
-    buttonWith('Отмена')!.click()
+    buttonWith('Отмена').click()
     await flush()
     expect(closed).toHaveBeenCalledTimes(1)
     expect(saved).not.toHaveBeenCalled()
 
-    buttonWith('Отправить')!.click()
+    buttonWith('Отправить').click()
     await flush()
     expect(saved).toHaveBeenCalledTimes(1)
   })
@@ -278,9 +286,10 @@ describe('VBottomSheet (footers)', () => {
     mountSheet({ open: true, props: { saveLabel: 'Отправить', cancelLabel: 'Отмена' } })
     await flush()
 
-    const cancel = buttonWith('Отмена')!
-    const save = buttonWith('Отправить')!
+    const cancel = buttonWith('Отмена')
+    const save = buttonWith('Отправить')
     expect(cancel.classList.contains('v-sheet__cancel--danger')).toBe(false)
+    expect(cancel.classList.contains('v-sheet__cancel--secondary')).toBe(false)
     expect(save.classList.contains('v-sheet__save--primary')).toBe(false)
 
     app?.unmount()
@@ -298,11 +307,24 @@ describe('VBottomSheet (footers)', () => {
 
     // The one owner-ruled exception (Modal E): classes only -- colours are
     // var() tokens and are NOT asserted here (tz-ui-package §4 P6).
-    expect(buttonWith('Отмена')!.classList.contains('v-sheet__cancel--danger')).toBe(true)
-    expect(buttonWith('Добавить')!.classList.contains('v-sheet__save--primary')).toBe(true)
+    expect(buttonWith('Отмена').classList.contains('v-sheet__cancel--danger')).toBe(true)
+    expect(buttonWith('Добавить').classList.contains('v-sheet__save--primary')).toBe(true)
     // The §7.2 additive variant hooks mirror the BEM modifiers.
-    expect(buttonWith('Отмена')!.getAttribute('data-velo-variant')).toBe('danger')
-    expect(buttonWith('Добавить')!.getAttribute('data-velo-variant')).toBe('primary')
+    expect(buttonWith('Отмена').getAttribute('data-velo-variant')).toBe('danger')
+    expect(buttonWith('Добавить').getAttribute('data-velo-variant')).toBe('primary')
+  })
+
+  it('a secondary cancel takes its own modifier and hook, not the danger one (FE-404)', async () => {
+    mountSheet({
+      open: true,
+      props: { saveLabel: 'Отправить', cancelLabel: 'Позже', cancelVariant: 'secondary' },
+    })
+    await flush()
+
+    const cancel = buttonWith('Позже')
+    expect(cancel.classList.contains('v-sheet__cancel--secondary')).toBe(true)
+    expect(cancel.classList.contains('v-sheet__cancel--danger')).toBe(false)
+    expect(cancel.getAttribute('data-velo-variant')).toBe('secondary')
   })
 })
 
@@ -311,7 +333,7 @@ describe('VBottomSheet (close events)', () => {
     mountSheet({ open: true })
     await flush()
 
-    liveSheet()!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    must(liveSheet()).dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flush()
 
     expect(closed).toHaveBeenCalledTimes(1)
@@ -321,8 +343,8 @@ describe('VBottomSheet (close events)', () => {
     mountSheet({ open: true, props: { title: 'Дата практики' } })
     await flush()
 
-    titleEl()!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    panel()!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    must(titleEl()).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    must(panel()).dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flush()
 
     expect(closed).not.toHaveBeenCalled()
@@ -332,7 +354,7 @@ describe('VBottomSheet (close events)', () => {
     mountSheet({ open: true, props: { closeOnOverlay: false } })
     await flush()
 
-    liveSheet()!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    must(liveSheet()).dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flush()
 
     expect(closed).not.toHaveBeenCalled()
@@ -375,8 +397,8 @@ describe('VBottomSheet (swipe-to-close from the grab zone)', () => {
     mountSheet({ open: true })
     await flush()
 
-    point('pointerdown', handle()!, 100)
-    point('pointerup', handle()!, 100)
+    point('pointerdown', must(handle()), 100)
+    point('pointerup', must(handle()), 100)
     await flush()
 
     expect(closed).not.toHaveBeenCalled()
@@ -387,9 +409,9 @@ describe('VBottomSheet (swipe-to-close from the grab zone)', () => {
     mountSheet({ open: true })
     await flush()
 
-    point('pointerdown', handle()!, 100)
-    point('pointermove', handle()!, 40)
-    point('pointerup', handle()!, 40)
+    point('pointerdown', must(handle()), 100)
+    point('pointermove', must(handle()), 40)
+    point('pointerup', must(handle()), 40)
     await flush()
 
     expect(closed).not.toHaveBeenCalled()
@@ -399,8 +421,8 @@ describe('VBottomSheet (swipe-to-close from the grab zone)', () => {
     mountSheet({ open: true })
     await flush()
 
-    point('pointerdown', handle()!, 100)
-    point('pointermove', handle()!, 160)
+    point('pointerdown', must(handle()), 100)
+    point('pointermove', must(handle()), 160)
     await flush()
 
     // Inline transform set by the component (JS style, not a var() token):
@@ -411,7 +433,7 @@ describe('VBottomSheet (swipe-to-close from the grab zone)', () => {
     // ANY positive travel is "past the quarter". The real threshold maths is
     // a layout fact this DOM cannot express -- what is pinned here is that a
     // travelled drag ends in close and a motionless one does not.
-    point('pointerup', handle()!, 160)
+    point('pointerup', must(handle()), 160)
     await flush()
 
     expect(closed).toHaveBeenCalledTimes(1)
@@ -421,9 +443,9 @@ describe('VBottomSheet (swipe-to-close from the grab zone)', () => {
     mountSheet({ open: true })
     await flush()
 
-    point('pointerdown', handle()!, 100)
-    point('pointermove', handle()!, 180)
-    point('pointercancel', handle()!, 180)
+    point('pointerdown', must(handle()), 100)
+    point('pointermove', must(handle()), 180)
+    point('pointercancel', must(handle()), 180)
     await flush()
 
     expect(closed).not.toHaveBeenCalled()
