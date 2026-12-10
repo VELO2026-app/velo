@@ -10,4 +10,22 @@
 # go first; git then finds the repository by itself.
 unset $(git rev-parse --local-env-vars)
 
-pnpm -r typecheck && pnpm -r exec vitest run --changed origin/deploy-machine --passWithNoTests
+# The whole suite runs where a changed-only run would skip tests in silence.
+tests="--changed origin/deploy-machine --passWithNoTests"
+
+# No common ancestor with the base (no such ref, a cut or unrelated history):
+# vitest drops git's error, finds no changed file and passes.
+git merge-base origin/deploy-machine HEAD >/dev/null 2>&1 || tests=
+
+# A pushed commit that is not HEAD (`git push origin other`, `--all`):
+# `--changed` looks at HEAD alone. Git writes a line per ref on stdin, "<local
+# ref> <local sha> <remote ref> <remote sha>"; a deleted ref has all zeros.
+head=$(git rev-parse HEAD)
+while read -r _ sha _; do
+  case "$sha" in
+    "$head") ;;
+    *[!0]*) tests= ;;
+  esac
+done
+
+pnpm -r typecheck && pnpm -r exec vitest run $tests

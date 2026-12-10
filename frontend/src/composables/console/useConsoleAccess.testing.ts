@@ -28,14 +28,14 @@ export function mockRoleLevels(levels: Partial<Record<ConsoleModuleKey, unknown>
 }
 
 /**
- * Wait until the mounted screen has the levels: something found absent before
- * that says nothing about the role.
+ * Wait for the faked answer to the levels request and for the screen to take
+ * it: something found absent before that says nothing about the role.
  *
  * @remarks
- * Waits for the answer to the request `mockRoleLevels` fakes, not for a query
- * cache: `useQueryCache()` reads the ACTIVE Pinia, and a late answer to a
- * request of an earlier test makes that test's Pinia the active one again. The
- * levels then never "arrive", however long the wait (FE-408).
+ * Needs `mockRoleLevels`. It does not look into a query cache:
+ * `useQueryCache()` reads the ACTIVE Pinia, and a late answer to a request of
+ * an earlier test makes that test's Pinia the active one again. The levels then
+ * never "arrive", however long the wait (FE-408).
  */
 export async function roleLevelsReceived(): Promise<void> {
   const asked = vi.mocked(accessApi.getMyAdminAccess)
