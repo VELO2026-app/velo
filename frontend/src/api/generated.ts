@@ -826,6 +826,12 @@ export interface CustomActivityNamesResponse {
   items: string[]
 }
 
+/** The price a new paid practice starts with in its form, holding today (BE-344); null when none holds today. Minor units of `currency`. */
+export interface DefaultPracticePriceResponse {
+  currency: string
+  amount_cents: number | null
+}
+
 /** Single diary entry in API responses. */
 export interface DiaryEntryResponse {
   id: string
@@ -979,7 +985,7 @@ export interface FeedbackResponse {
 /** Everything the "prices and rates" screen shows (FE-356). Not here: the billing rule and the platform's commission -- the session's outcome (BE-245) and the shares (BE-302) own them. */
 export interface FinancePricesResponse {
   currency: string
-  b2c_consultation: PricedResponse
+  default_practice_price: PricedResponse
   default_master_rate: PricedResponse
   rate_distribution: RateBucket[]
   masters_without_rate: number

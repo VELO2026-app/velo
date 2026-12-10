@@ -36,8 +36,8 @@
         <ConsoleCard :title="t('console.finance.prices.private.title')" data-testid="prices-b2c">
           <PriceEditor
             :readonly="!canManage"
-            :priced="prices.b2c_consultation"
-            :target="{ kind: 'b2c_consultation' }"
+            :priced="prices.default_practice_price"
+            :target="{ kind: 'default_practice_price' }"
             :amount-label="t('console.finance.prices.private.amount')"
           />
           <p class="finance-prices__note">{{ t('console.finance.prices.private.note') }}</p>

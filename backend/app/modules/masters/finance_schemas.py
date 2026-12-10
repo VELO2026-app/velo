@@ -7,6 +7,7 @@
 # IncomeResponse:                GET /masters/me/income -- period income + delta.
 # MasterTransactionItem:         one title-tagged ledger movement.
 # PaginatedTransactionsResponse: GET /masters/me/transactions -- paginated feed.
+# DefaultPracticePriceResponse:  GET /masters/me/default-practice-price (BE-344).
 #
 # Only title-tagged ledger rows (sale / commission / refund) surface here;
 # internal plumbing (frozen<->available reversals, withdrawal holds) is NULL
@@ -63,3 +64,11 @@ class PaginatedTransactionsResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class DefaultPracticePriceResponse(BaseModel):
+    """The price a new paid practice starts with in its form, holding today
+    (BE-344); null when none holds today. Minor units of `currency`."""
+
+    currency: str
+    amount_cents: int | None

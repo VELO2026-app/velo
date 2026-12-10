@@ -258,7 +258,8 @@ async def set_price(
     which a later first day already cuts off, passes. A replacement of a day
     is judged the same way. The same value again changes nothing and is not
     refused. Taking the mark back opens the days again. The rates and the
-    B2C tariff close no day: nothing is issued against them.
+    default price of a practice close no day: nothing is issued against
+    them.
 
     The check and the mark are serialised on the company's finance lock
     (finance/locks.py), taken first: a mark and a price of one company never

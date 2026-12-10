@@ -40,7 +40,7 @@ function school(id: string, over: Partial<AdminSchoolListItem> = {}): AdminSchoo
 
 const PRICES: FinancePricesResponse = {
   currency: 'UAH',
-  b2c_consultation: { currency: 'UAH', current: null, history: [] },
+  default_practice_price: { currency: 'UAH', current: null, history: [] },
   default_master_rate: { currency: 'UAH', current: null, history: [] },
   rate_distribution: [],
   masters_without_rate: 0,

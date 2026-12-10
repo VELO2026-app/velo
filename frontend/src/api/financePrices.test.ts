@@ -92,7 +92,7 @@ describe('prices and rates in a normal build', () => {
   })
 
   it.each([
-    [{ kind: 'b2c_consultation' }, '/api/v1/admin/finance/prices/b2c-consultation'],
+    [{ kind: 'default_practice_price' }, '/api/v1/admin/finance/prices/default-practice-price'],
     [{ kind: 'default_master_rate' }, '/api/v1/admin/finance/prices/default-master-rate'],
     [{ kind: 'master', id: 'm1' }, '/api/v1/admin/finance/masters/m1/rate'],
     [{ kind: 'company', id: 'c1' }, '/api/v1/admin/finance/companies/c1/price'],
@@ -226,7 +226,7 @@ describe('the demo', () => {
 
   it('takes any day for a private consultation', async () => {
     const after = await setPrice(
-      { kind: 'b2c_consultation' },
+      { kind: 'default_practice_price' },
       { amount_cents: 1_00, effective_from: '2020-01-01' },
     )
 
@@ -252,10 +252,10 @@ describe('the demo', () => {
     const screen = await getFinancePrices()
 
     expect(Object.keys(screen).sort()).toEqual([
-      'b2c_consultation',
       'companies',
       'currency',
       'default_master_rate',
+      'default_practice_price',
       'masters_without_rate',
       'rate_distribution',
     ])

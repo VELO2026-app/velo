@@ -1059,12 +1059,12 @@ async def test_replacing_a_day_that_holds_the_issued_half_is_refused_unless_the_
     assert (row.amount_cents, row.updated_at) == (100, None)
 
 
-async def test_rates_and_the_tariff_close_no_day(
+async def test_rates_and_the_default_practice_price_close_no_day(
     client: AsyncClient,
     world: dict,
     issued: UUID,
 ) -> None:
-    for path in ("prices/default-master-rate", "prices/b2c-consultation"):
+    for path in ("prices/default-master-rate", "prices/default-practice-price"):
         resp = await client.post(
             f"/api/v1/admin/finance/{path}",
             json={"amount_cents": 900, "effective_from": "2025-03-10"},
