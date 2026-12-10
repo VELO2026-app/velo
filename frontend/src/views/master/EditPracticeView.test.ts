@@ -1624,17 +1624,18 @@ describe('EditPracticeView', () => {
     })
 
     it("sends a changed duration as a NUMBER, not the select's string", async () => {
-      // form.duration_minutes is a string from VSelect; shipping "60" to a
-      // backend expecting an int is a 422.
+      // form.duration_minutes is a string from VSelect; shipping "50" to a
+      // backend expecting an int is a 422. 50 is the Goodo consultation
+      // (FE-399): choose() throws if not offered.
       mountCached(practice({ duration_minutes: 90 }))
       await flush()
-      choose(selectByLabel('Длительность'), '60')
+      choose(selectByLabel('Длительность'), '50')
       await flush()
 
       button('Сохранить')?.click()
       await flush()
 
-      expect(sentBody()).toEqual({ duration_minutes: 60 })
+      expect(sentBody()).toEqual({ duration_minutes: 50 })
     })
 
     it('on success: reports it and invalidates the list cache', async () => {

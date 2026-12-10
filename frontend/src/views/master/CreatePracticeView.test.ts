@@ -1147,17 +1147,18 @@ describe('CreatePracticeView', () => {
     })
 
     it("sends duration as a NUMBER, not the select's string", async () => {
-      // parseInt (:838). Shipping "90" to a backend expecting an int is a 422.
+      // parseInt (:838). Shipping "50" to a backend expecting an int is a 422.
+      // 50 is the Goodo consultation (FE-399): choose() throws if not offered.
       mount()
       await flush()
       await fillMinimalForm()
-      choose(selectByPlaceholder('Длительность'), '90')
+      choose(selectByPlaceholder('Длительность'), '50')
       await flush()
 
       submitForm()
       await flush()
 
-      expect(sentBody().duration_minutes).toBe(90)
+      expect(sentBody().duration_minutes).toBe(50)
     })
 
     it('trims the title and nulls out every blank optional field', async () => {
