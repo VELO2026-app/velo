@@ -113,6 +113,7 @@ import LoadingErrorView from '@/views/auth/LoadingErrorView.vue'
 import TelegramStubView from '@/views/auth/TelegramStubView.vue'
 import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
 import { showsWebStub } from '@/views/auth/webStub'
+import { masterWebWide } from '@/utils/masterWeb'
 import BotAccessHint from '@/views/auth/BotAccessHint.vue'
 import WelcomeView from '@/views/auth/WelcomeView.vue'
 import OnboardingView from '@/views/auth/OnboardingView.vue'
@@ -230,10 +231,13 @@ const screen = computed<GateScreen>(() => {
 
 // FE-262: a web screen (route meta.web -- the /admin zone) spans the whole
 // window instead of the phone column, once the app itself is on screen. So
-// does the web stub (FE-293): two columns on a laptop.
+// does the web stub (FE-293): two columns on a laptop. And so does the
+// master's computer workplace while it is open (FE-411, a build switch).
 const route = useRoute()
 const wideFrame = computed(
-  () => screen.value === 'web-stub' || (screen.value === 'app' && route.meta.web === true),
+  () =>
+    screen.value === 'web-stub' ||
+    (screen.value === 'app' && (route.meta.web === true || masterWebWide())),
 )
 
 /**

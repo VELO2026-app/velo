@@ -1,5 +1,13 @@
 {
   "masterScreens": {
+    "masterWeb": {
+      "brandSub": "Master workspace",
+      "navLabel": "Master sections",
+      "money": "Money",
+      "studentMode": "Student mode",
+      "console": "Instance admin",
+      "profile": "Profile and settings"
+    },
     "masterMessages": {
       "empty": {
         "text": "Conversations with your students will appear here",

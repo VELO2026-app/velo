@@ -20,6 +20,9 @@
 //     (owner 1.12): an account made by e-mail has no other way in from a
 //     browser. Read from /config.json like every option: no request of its own.
 //
+//   - The sign-in screen on a computer in a build with the master's computer
+//     workplace (FE-411, VITE_MASTER_WEB): the browser is a way in there.
+//
 // FE-297: the stub does not lose a link. A visitor on `/open/<value>` (the
 // "Open" button of a notification e-mail, FE-287) is led to the bot with
 // `?startapp=<value>` -- the button, the name and the QR code -- so the Mini App
@@ -30,6 +33,7 @@ import type { LoginNotice } from '@/composables/useAuth'
 import { isOptionEnabled } from '@/platform/instance'
 import { isOpenValue } from '@/router/deepLinks'
 import { CONSOLE_BASE } from '@/utils/console/modules'
+import { isComputerWindow } from '@/utils/masterWeb'
 
 /**
  * The address of an e-mail's "Open" button: `/open/<one segment>`, as the router matches it
@@ -50,12 +54,13 @@ function isConsoleAddress(address: string): boolean {
  * @param destination - where a sign-in would land (loginDestination); null
  *   for the root and the sign-in return
  * @param notice - why the last attempt did not get in (loginNotice), or null
- * @returns false for the console's sign-in, with a notice to show, and
- *   while login_email is on
+ * @returns false for the console's sign-in, with a notice to show, while
+ *   login_email is on, and on a computer in a VITE_MASTER_WEB build
  */
 export function showsWebStub(destination: string | null, notice: LoginNotice | null): boolean {
   if (isOptionEnabled('login_email')) return false
   if (notice !== null) return false
+  if (__MASTER_WEB__ && isComputerWindow()) return false
   return destination === null || !isConsoleAddress(destination)
 }
 

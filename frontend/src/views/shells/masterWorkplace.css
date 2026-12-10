@@ -1,0 +1,73 @@
+/* =============================================================================
+   VELO Frontend -- the master's computer workplace (FE-411)
+   =============================================================================
+
+   Loaded with MasterWorkplace only. Not scoped: the sheets are teleported to
+   <body>. Every rule is under html.velo-master-web, which the workplace sets
+   while it is on screen, so nothing here reaches a phone or another zone.
+   ========================================================================== */
+
+/* A computer window is resized and has no soft keyboard: the app follows its
+   height instead of the one frozen at start (useBackgroundStabilizer). The
+   !important beats the inline style that publishes the frozen value. */
+html.velo-master-web {
+  --velo-frozen-vh: 100dvh !important;
+}
+
+html.velo-master-web .master-web {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+html.velo-master-web .master-web__main {
+  /* The reading column of the phone screens on a wide window (DSGN-40, B). */
+  --velo-web-column: 640px;
+  --velo-web-gutter: max(0px, (100% - var(--velo-web-column)) / 2);
+
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  background: var(--velo-glass-white-35);
+}
+
+html.velo-master-web .master-web__main > .mobile-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The scroller stays as wide as the window (the wheel works over the empty
+   sides); the column is its padding. */
+html.velo-master-web .master-web__main .mobile-layout__main:not(.mobile-layout__main--fill) {
+  padding-inline: calc(var(--velo-web-gutter) + var(--velo-rail-pad-x));
+}
+
+html.velo-master-web .master-web__main .mobile-layout__island {
+  inset-inline: var(--velo-web-gutter);
+}
+
+/* A fill screen (the chat) owns its layout: the whole of it sits in the column. */
+html.velo-master-web .master-web__main .mobile-layout__main--fill > * {
+  width: 100%;
+  max-width: var(--velo-web-column);
+  margin-inline: auto;
+}
+
+/* A bottom sheet is a thumb's reach gesture: on a computer it is a window in
+   the middle (DSGN-40, B). */
+html.velo-master-web .v-sheet__overlay {
+  align-items: center;
+  padding: var(--space-4);
+}
+
+html.velo-master-web .v-sheet__panel {
+  max-height: 85vh;
+  border-radius: var(--radius-md);
+  padding-top: var(--space-4);
+}
+
+html.velo-master-web .v-sheet__handle {
+  display: none;
+}

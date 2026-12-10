@@ -10,6 +10,7 @@ import {
 } from '@/platform/dom'
 import { onMounted, onBeforeUnmount, ref, readonly, watch } from 'vue'
 import { platform } from '@/platform'
+import { noScreenKeyboard } from '@/utils/masterWeb'
 import { getTmaViewport } from '@/platform/tma-viewport'
 import { onRouteChange } from '@/router/routeEvents'
 import { KEYBOARD_VIEWPORT_THRESHOLD } from '@/utils/constants'
@@ -245,13 +246,17 @@ function publish(vv: VisualViewport): void {
   const nativeDelta = nativeKeyboardDelta()
   const decidingDelta = baselineDelta ?? nativeDelta
   _signal.value = baselineDelta !== null ? 'baseline' : nativeDelta !== null ? 'native' : 'browser'
-  _keyboardOpen.value = isKeyboardOpenFrom(
-    decidingDelta,
-    host.innerHeight,
-    vv.height,
-    KEYBOARD_VIEWPORT_THRESHOLD,
-    scale,
-  )
+  // FE-411: with a mouse there is no on-screen keyboard to detect: a lower
+  // window is a resize, and the screens must not lay out for a keyboard.
+  _keyboardOpen.value =
+    !noScreenKeyboard() &&
+    isKeyboardOpenFrom(
+      decidingDelta,
+      host.innerHeight,
+      vv.height,
+      KEYBOARD_VIEWPORT_THRESHOLD,
+      scale,
+    )
 
   // [VV-PAN] Clamp the pan to the physically-possible range while the
   // keyboard is open: the visual viewport can slide at most by the height

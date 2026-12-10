@@ -489,9 +489,11 @@ export default defineConfig(({ mode }) => {
     // tz-whitelabel §4: the per-module literals from `defines` above.
     // FE-353: __FINANCE_DEMO__ is true only for the exact string 'true'; anything else -- unset,
     // empty, a typo -- is a normal build without the demo figures.
+    // FE-411: __MASTER_WEB__, the master's computer workplace, reads the same way.
     define: {
       ...defines,
       __FINANCE_DEMO__: JSON.stringify(instanceEnv.VITE_FINANCE_DEMO === 'true'),
+      __MASTER_WEB__: JSON.stringify(instanceEnv.VITE_MASTER_WEB === 'true'),
     },
 
     resolve: {
