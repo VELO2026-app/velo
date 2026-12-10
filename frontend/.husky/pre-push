@@ -1,6 +1,13 @@
 # Pre-push gate (FE-157): cheap and changed-only. Type-check of EVERY
 # workspace member (frontend + @velo/ui; vue-tsc, incremental) plus the unit
-# tests that the diff against origin/test touches (vitest --changed). The
-# full verify and the production builds run in CI and before handing a task
+# tests that the diff against origin/deploy-machine touches (vitest --changed).
+# The full verify and the production builds run in CI and before handing a task
 # over (`pnpm verify`). The hook runs from the workspace root, hence no cd.
-pnpm -r typecheck && pnpm -r exec vitest run --changed origin/test --passWithNoTests
+#
+# FE-408: in a linked worktree git exports GIT_DIR to the hook. With it, git run
+# from a member directory takes that directory for the repository root, so
+# `--changed` saw every file as changed and ran the whole suite. The variables
+# go first; git then finds the repository by itself.
+unset $(git rev-parse --local-env-vars)
+
+pnpm -r typecheck && pnpm -r exec vitest run --changed origin/deploy-machine --passWithNoTests
