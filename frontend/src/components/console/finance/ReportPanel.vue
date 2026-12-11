@@ -14,7 +14,7 @@
 
   A company with no price, or a master with no rate, leaves the revenue or the
   fees incomplete: a notice over the figures says how many. The Excel button
-  stays off until the screen can build the file (FE-419).
+  saves the table of the month on screen (financeSheets.ts).
 
   Background refetch keeps the figures on screen; a failed one is told once. A
   month with nothing in it shows its zero figures and says so in the table's
@@ -23,7 +23,7 @@
 
 <template>
   <div class="finance-report" data-testid="finance-report">
-    <FinanceBar />
+    <FinanceBar :sheet="sheet" />
 
     <ConsoleLoading v-if="loading" />
 
@@ -117,16 +117,20 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
+import {
+  reportGaps,
+  reportLines,
+  reportVersus,
+  type ReportLine,
+} from '@/components/console/finance/financeRows'
+import { reportSheet } from '@/components/console/finance/financeSheets'
 import FinanceTiles, { type FinanceTile } from '@/components/console/finance/FinanceTiles.vue'
 import MonthsChart from '@/components/console/finance/MonthsChart.vue'
 import {
   capitalize,
   formatChange,
   formatReportMoney,
-  kindLines,
-  previousMonthNumber,
 } from '@/components/console/finance/reportFormat'
-import type { KindFigures, MonthReport, SegmentFigures } from '@/api/types'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { adminFigures, adminFinanceReportQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -136,10 +140,10 @@ import { formatCount } from '@/utils/format'
 /** One table row: a revenue line, or the total, the fees and the margin under them. */
 interface ReportRow extends Record<string, unknown> {
   id: string
-  kind: 'segment' | 'service' | 'total' | 'costs' | 'margin'
+  kind: ReportLine['kind']
   label: string
-  /** "2 events" under the label; absent -- the line has none. */
-  events?: string | undefined
+  /** "2 events" under the label; empty -- the line has none. */
+  events: string
   sessions: string
   revenue: string
   /** undefined -- the row has no share cell; null -- no figure (a dash). */
@@ -162,10 +166,13 @@ const {
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )
 
-/** "vs October": the month before the one on screen (i18n:console.finance.report.versus.m10). */
-const versus = computed(() =>
-  t(`console.finance.report.versus.m${previousMonthNumber(month.value)}`),
-)
+const sheet = computed(() => {
+  const r = report.value
+  return r ? () => reportSheet(r) : null
+})
+
+/** "vs October": the month before the one on screen. */
+const versus = computed(() => reportVersus(month.value))
 
 function money(cents: number): string {
   return formatReportMoney(cents, report.value?.currency ?? '')
@@ -177,19 +184,7 @@ function shareNote(percent: number | null): string {
   return t('console.finance.report.ofRevenue', { percent: String(percent).replace('-', '−') })
 }
 
-/** What the revenue or the fees are missing: companies with no price, masters with no rate. */
-const gaps = computed<string[]>(() => {
-  const r = report.value
-  if (!r) return []
-  const list: string[] = []
-  if (r.companies_without_price > 0) {
-    list.push(t('console.finance.report.withoutPrice', { n: r.companies_without_price }))
-  }
-  if (r.masters_without_rate > 0) {
-    list.push(t('console.finance.report.withoutRate', { n: r.masters_without_rate }))
-  }
-  return list
-})
+const gaps = computed<string[]>(() => (report.value ? reportGaps(report.value) : []))
 
 /** A margin is coloured by its sign: gain, loss, or neither at zero. */
 function marginTone(cents: number): 'gain' | 'loss' | undefined {
@@ -236,91 +231,21 @@ const tiles = computed<FinanceTile[]>(() => {
   ]
 })
 
-function lineRow(
-  id: string,
-  kind: 'segment' | 'service',
-  label: string,
-  line: SegmentFigures | KindFigures,
-): ReportRow {
+function toRow(line: ReportLine): ReportRow {
   return {
-    id,
-    kind,
-    label,
-    sessions: formatCount(line.sessions),
+    id: line.id,
+    kind: line.kind,
+    label: line.label,
+    events: line.events,
+    sessions: line.sessions === null ? '' : formatCount(line.sessions),
     revenue: money(line.revenue_cents),
-    share: line.share_pct,
-    change: line.change_pct,
+    share: line.share,
+    change: line.change,
+    tone: line.kind === 'margin' ? marginTone(line.revenue_cents) : undefined,
   }
 }
 
-function segmentRows(segment: SegmentFigures): ReportRow[] {
-  const own = lineRow(
-    segment.segment,
-    'segment',
-    t(`console.finance.report.segments.${segment.segment}`),
-    segment,
-  )
-  if (segment.events > 0) {
-    own.events = t('console.finance.invoices.eventsCount', { n: segment.events })
-  }
-  return [
-    own,
-    ...kindLines(segment).map((line) =>
-      lineRow(
-        // A kind's value is never empty: the line without one cannot collide.
-        `${segment.segment}:${line.service_kind ?? ''}`,
-        'service',
-        line.label ?? t('console.finance.report.noKind'),
-        line,
-      ),
-    ),
-  ]
-}
-
-/** The two segments always arrive, so an empty month is told by its figures. */
-function isEmpty(r: MonthReport): boolean {
-  return (
-    r.billable_sessions === 0 &&
-    r.revenue_cents === 0 &&
-    r.master_costs_cents === 0 &&
-    r.segments.every((segment) => segment.events === 0)
-  )
-}
-
-const rows = computed<ReportRow[]>(() => {
-  const r = report.value
-  if (!r || isEmpty(r)) return []
-  const blank = { sessions: '', share: undefined, change: undefined }
-  return [
-    ...r.segments.flatMap(segmentRows),
-    {
-      ...blank,
-      id: 'total',
-      kind: 'total',
-      label: t('console.finance.report.total'),
-      sessions: formatCount(r.billable_sessions),
-      revenue: money(r.revenue_cents),
-      change: r.revenue_change_pct,
-    },
-    {
-      ...blank,
-      id: 'costs',
-      kind: 'costs',
-      label: t('console.finance.report.costs'),
-      // Shown as money going out; `|| 0` keeps a zero from reading "-0".
-      revenue: money(-r.master_costs_cents || 0),
-    },
-    {
-      ...blank,
-      id: 'margin',
-      kind: 'margin',
-      label: t('console.finance.report.margin'),
-      revenue: money(r.margin_cents),
-      change: r.margin_change_pct,
-      tone: marginTone(r.margin_cents),
-    },
-  ]
-})
+const rows = computed<ReportRow[]>(() => (report.value ? reportLines(report.value).map(toRow) : []))
 
 const columns = computed<ConsoleTableColumn[]>(() => {
   return [

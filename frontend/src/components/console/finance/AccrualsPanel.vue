@@ -12,15 +12,15 @@
   leave such a master out and say how many such there are.
 
   Every count and sum arrives ready from the data layer (api/financeReports.ts);
-  the panel only writes them. The Excel button stays off until the backend
-  exports the file (BE-251).
+  the panel only writes them. The Excel button saves the table of the month on
+  screen (financeSheets.ts).
 
   Background refetch keeps the figures on screen; a failed one is told once.
 -->
 
 <template>
   <div class="finance-accruals" data-testid="finance-accruals">
-    <FinanceBar />
+    <FinanceBar :sheet="sheet" />
 
     <ConsoleLoading v-if="loading" />
 
@@ -69,10 +69,11 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
+import { accrualRate } from '@/components/console/finance/financeRows'
+import { accrualsSheet } from '@/components/console/finance/financeSheets'
 import FinanceTiles, { type FinanceTile } from '@/components/console/finance/FinanceTiles.vue'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import PersonCell from '@/components/console/people/PersonCell.vue'
-import { isAccrualRateState } from '@/api/financeReports'
 import type { AccrualRow } from '@/api/types'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { adminFigures, adminFinanceAccrualsQuery } from '@/composables/queries/admin'
@@ -107,6 +108,11 @@ const {
   useQuery(() => adminFinanceAccrualsQuery(month.value)),
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )
+
+const sheet = computed(() => {
+  const a = accruals.value
+  return a ? () => accrualsSheet(a) : null
+})
 
 function money(cents: number): string {
   return formatReportMoney(cents, accruals.value?.currency ?? '')
@@ -150,13 +156,9 @@ const tiles = computed<FinanceTile[]>(() => {
   ]
 })
 
-/** The rate of one session; events alone and nothing at all have none. */
 function rate(item: AccrualRow): string {
-  const state = item.rate_state
-  // A state a newer backend sends and the screen has no word for.
-  if (!isAccrualRateState(state)) return '—'
-  if (state === 'mixed' || state === 'missing') return t(`console.finance.unit.${state}`)
-  return item.rate_cents === null ? '—' : money(item.rate_cents)
+  const value = accrualRate(item)
+  return typeof value === 'number' ? money(value) : value
 }
 
 const rows = computed<AccrualTableRow[]>(() =>
