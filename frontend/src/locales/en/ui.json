@@ -43,6 +43,11 @@
       "ru": "Русский",
       "en": "English",
       "uk": "Українська"
+    },
+    "practiceLanguageNames": {
+      "ru": "Russian",
+      "en": "English",
+      "uk": "Ukrainian"
     }
   }
 }

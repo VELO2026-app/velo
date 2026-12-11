@@ -130,7 +130,7 @@
               v-for="l in LANGUAGES"
               :key="l"
               :model-value="checkedLanguages.has(l)"
-              :label="l"
+              :label="practiceLanguageName(l)"
               @update:model-value="toggleLanguage(l)"
             />
           </VCard>
@@ -276,7 +276,7 @@ import { useToast } from '@/composables/useToast'
 import { applyMaster } from '@/api/masters'
 import { extractApiError } from '@/composables/useApiError'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
-import { LANGUAGES } from '@/utils/languages'
+import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import { loadMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'

@@ -660,9 +660,10 @@ describe('MasterApplyView', () => {
       await flush()
       setValue(bioField(), 'Бэкграунд.')
       await flush()
-      checkboxByLabel('Українська').click()
+      // A box is named in the interface language, the payload holds the stored value.
+      checkboxByLabel('Украинский').click()
       await flush()
-      checkboxByLabel('English').click()
+      checkboxByLabel('Английский').click()
       await flush()
       nextBtn().click()
       await flush()
