@@ -56,13 +56,12 @@
 // is stable in every runner zone. That is the property under test; Moscow is
 // UTC+3 with no DST since 2014, so the arithmetic is a constant.
 //
-// NO NBSP NORMALISATION, deliberately. This screen renders no formatMoney at
-// all -- there is no price field in the template (the price is carried in `form`
-// and shipped unchanged on save, :548), and CancelPracticeDialog shows title /
-// when / participant count, no amounts. The one money assertion here is on the
-// PATCH BODY's integer cents, not on rendered text, so the ru U+00A0 trap
-// (velo-idiom §11) cannot bite. If a price field is ever added to this form,
-// this paragraph stops being true.
+// NO NBSP NORMALISATION, deliberately. This screen renders no formatMoney: the
+// price is typed into a plain field next to the currency's sign (FE-420), and
+// CancelPracticeDialog shows title / when / participant count, no amounts. The
+// money assertions are on the PATCH BODY's integer cents and on the field's
+// value, so the ru U+00A0 trap (velo-idiom §11) cannot bite. Prices here are
+// invented.
 //
 // THE TAXONOMY CATALOG IS SEAMED AT useTaxonomyCatalog(), like the master's
 // queries: it is a dependency here. serveCatalog() sets what the screen reads
@@ -80,7 +79,9 @@ import EditPracticeView from '@/views/master/EditPracticeView.vue'
 import * as practicesApi from '@/api/practices'
 import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
+import * as mastersApi from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
+import { applyInstanceConfig } from '@/platform/instance'
 import type { TaxonomyListResponse } from '@/api/taxonomy'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
 import type { MasterProfileResponse, PracticeResponse, UpdatePracticeRequest } from '@/api/types'
@@ -97,6 +98,9 @@ vi.mock('@/api/groups')
 
 // FE-24 (GT P5): the schools fetch for the fourth option -- same reason.
 vi.mock('@/api/schools')
+
+// FE-420: the default price the payment block reads on mount.
+vi.mock('@/api/masters')
 
 // The catalog the screen reads (see the banner); serveCatalog() fills it.
 const catalogState = reactive<{
@@ -415,6 +419,9 @@ beforeEach(() => {
     .mockResolvedValue(practice({ status: 'cancelled' }))
   vi.mocked(groupsApi.getGroups).mockReset().mockResolvedValue({ items: [] })
   vi.mocked(cgApi.getMySchools).mockReset().mockResolvedValue({ items: [] })
+  vi.mocked(mastersApi.getDefaultPracticePrice)
+    .mockReset()
+    .mockResolvedValue({ currency: 'eur', amount_cents: null })
   myPracticesChanged.mockReset().mockResolvedValue(undefined)
   push.mockReset()
   back.mockReset()
@@ -444,6 +451,7 @@ afterEach(() => {
     .forEach((el) => el.remove())
 
   window.history.replaceState({}, '')
+  applyInstanceConfig(null)
   vi.useRealTimers()
   vi.clearAllMocks()
 })
@@ -1538,7 +1546,7 @@ describe('EditPracticeView', () => {
 
   describe('saving: the PATCH body', () => {
     it('an edit of the title alone leaves price, schedule and audience out of the body', async () => {
-      // MONEY. There is no price field on this form, and a PATCH built from the
+      // MONEY. A PATCH built from the
       // whole form used to write the price it had loaded back on every Save --
       // a stale price over a concurrent change, for students already paid up.
       // Now only what the master touched travels.
@@ -1749,6 +1757,249 @@ describe('EditPracticeView', () => {
 
       resolve(practice())
       await flush()
+    })
+  })
+
+  describe('free or paid, and the price (FE-420)', () => {
+    const LOCKED = 'Цену нельзя изменить, пока есть записи'
+
+    function option(label: string): HTMLButtonElement | undefined {
+      return Array.from(
+        host?.querySelectorAll<HTMLButtonElement>('button[role="radio"]') ?? [],
+      ).find((b) => b.textContent?.trim() === label)
+    }
+    const priceField = (): HTMLInputElement | null => field('[data-testid="practice-price"]')
+
+    /** A practice nobody has booked: its price may change. */
+    const unbooked = (overrides: Partial<PracticeResponse> = {}): PracticeResponse =>
+      practice({ current_participants: 0, ...overrides })
+    const unbookedFree = (): PracticeResponse => unbooked({ is_free: true, price_cents: 0 })
+
+    async function save(): Promise<void> {
+      button('Сохранить')?.click()
+      await flush()
+    }
+
+    it('shows the stored price and sends a changed one in minor units', async () => {
+      mountCached(unbooked())
+      await flush()
+      expect(option('Платно')?.getAttribute('aria-checked')).toBe('true')
+      expect(priceField()?.value).toBe('25.99')
+
+      typeInto(priceField(), '31,5')
+      await flush()
+      await save()
+
+      expect(sentBody()).toEqual({ is_free: false, price_cents: 3150 })
+    })
+
+    it("a free practice made paid starts with the admin's default", async () => {
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockResolvedValue({
+        currency: 'eur',
+        amount_cents: 11_100,
+      })
+      mountCached(unbookedFree())
+      await flush()
+      expect(priceField()).toBeNull()
+
+      option('Платно')?.click()
+      await flush()
+      expect(priceField()?.value).toBe('111')
+      await save()
+
+      expect(sentBody()).toEqual({ is_free: false, price_cents: 11_100 })
+    })
+
+    it('a paid practice made free sends price 0', async () => {
+      mountCached(unbooked())
+      await flush()
+
+      option('Бесплатно')?.click()
+      await flush()
+      await save()
+
+      expect(sentBody()).toEqual({ is_free: true, price_cents: 0 })
+    })
+
+    it('there and back again is no change: no request', async () => {
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockResolvedValue({
+        currency: 'eur',
+        amount_cents: 11_100,
+      })
+      mountCached(unbookedFree())
+      await flush()
+
+      option('Платно')?.click()
+      await flush()
+      option('Бесплатно')?.click()
+      await flush()
+      await save()
+
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+    })
+
+    it('a paid practice with an emptied price is not saved', async () => {
+      mountCached(unbooked())
+      await flush()
+
+      typeInto(priceField(), '')
+      await flush()
+      await save()
+
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(openErrors()).toContain('Укажите цену больше нуля')
+    })
+
+    it('with somebody booked, both controls are off and the screen says why', async () => {
+      mountCached(practice())
+      await flush()
+
+      expect(priceField()?.disabled).toBe(true)
+      expect(option('Бесплатно')?.disabled).toBe(true)
+      expect(option('Платно')?.disabled).toBe(true)
+      expect(text()).toContain(LOCKED)
+
+      await editTitle()
+      await save()
+      expect(sentBody()).toEqual({ title: 'Новое имя' })
+    })
+
+    it('a booking the server copy reports takes back a price typed over the placeholder', async () => {
+      let answer: (p: PracticeResponse) => void = () => {}
+      masterState.practices = [unbooked()]
+      vi.mocked(practicesApi.getPractice).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      mount()
+      await flush()
+      typeInto(priceField(), '77')
+      await editTitle()
+
+      answer(practice({ current_participants: 2 }))
+      await flush()
+
+      expect(priceField()?.value).toBe('25.99')
+      expect(priceField()?.disabled).toBe(true)
+      expect(titleField()?.value).toBe('Новое имя')
+    })
+
+    it('a booking made meanwhile: says so, puts the price back, keeps the other edits', async () => {
+      mountCached(unbooked())
+      await flush()
+      typeInto(priceField(), '77')
+      await editTitle()
+      vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
+        new ApiResponseError(400, 'Cannot change price with active bookings', 'bad_request'),
+      )
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ current_participants: 1 }))
+
+      await save()
+
+      expect(toastError).toHaveBeenCalledWith(LOCKED)
+      expect(priceField()?.value).toBe('25.99')
+      expect(priceField()?.disabled).toBe(true)
+
+      await save()
+      expect(vi.mocked(practicesApi.updatePractice).mock.calls[1]?.[1]).toEqual({
+        title: 'Новое имя',
+      })
+    })
+
+    it('another refusal of a price change keeps what was typed and reads as any 400', async () => {
+      mountCached(unbooked())
+      await flush()
+      typeInto(priceField(), '77')
+      await flush()
+      vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
+        new ApiResponseError(400, 'Something else', 'bad_request'),
+      )
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(unbooked())
+
+      await save()
+
+      expect(toastError).toHaveBeenCalledWith('Некорректный запрос')
+      expect(priceField()?.value).toBe('77')
+    })
+
+    it('a locked screen of a finished practice does not talk about the price', async () => {
+      mountCached(practice({ status: 'completed' }))
+      await flush()
+
+      expect(text()).not.toContain(LOCKED)
+    })
+
+    it('a refused edit that carried no price is not blamed on the bookings', async () => {
+      mountCached(practice())
+      await flush()
+      await editTitle()
+      vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
+        new ApiResponseError(400, 'Something else', 'bad_request'),
+      )
+
+      await save()
+
+      expect(toastError).toHaveBeenCalledWith('Некорректный запрос')
+      expect(practicesApi.getPractice).toHaveBeenCalledTimes(1)
+    })
+
+    it('a failure other than a refusal is not read as a booking', async () => {
+      mountCached(unbooked())
+      await flush()
+      typeInto(priceField(), '77')
+      await flush()
+      vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
+        new ApiResponseError(500, 'boom', 'internal_error'),
+      )
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ current_participants: 1 }))
+
+      await save()
+
+      expect(toastError).not.toHaveBeenCalledWith(LOCKED)
+      expect(priceField()?.value).toBe('77')
+      expect(practicesApi.getPractice).toHaveBeenCalledTimes(1)
+    })
+
+    it('when the record cannot be read again, the refusal reads as any 400', async () => {
+      mountCached(unbooked())
+      await flush()
+      typeInto(priceField(), '77')
+      await flush()
+      vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
+        new ApiResponseError(400, 'Cannot change price with active bookings', 'bad_request'),
+      )
+      vi.mocked(practicesApi.getPractice).mockRejectedValue(new TypeError('offline'))
+
+      await save()
+
+      expect(toastError).toHaveBeenCalledWith('Некорректный запрос')
+      expect(priceField()?.value).toBe('77')
+    })
+
+    it('without the option `payments` a free practice cannot be made paid', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      mountCached(unbookedFree())
+      await flush()
+
+      expect(option('Бесплатно')).toBeDefined()
+      expect(option('Платно')).toBeUndefined()
+      expect(mastersApi.getDefaultPracticePrice).not.toHaveBeenCalled()
+    })
+
+    it('without the option a practice stored paid keeps its price, and may become free', async () => {
+      // The backend refuses only BECOMING paid (409 payments_unavailable).
+      applyInstanceConfig({ options: { payments: 'false' } })
+      mountCached(unbooked())
+      await flush()
+
+      expect(priceField()?.value).toBe('25.99')
+      option('Бесплатно')?.click()
+      await flush()
+      expect(option('Платно')).toBeDefined()
+      await save()
+
+      expect(sentBody()).toEqual({ is_free: true, price_cents: 0 })
     })
   })
 

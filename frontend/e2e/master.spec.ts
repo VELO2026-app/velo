@@ -2,6 +2,7 @@
  * Master scenario (FE-157 5A.2): a verified master fills the create-practice
  * form and publishes.
  */
+import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
 import {
@@ -13,7 +14,11 @@ import {
   seedSession,
 } from './support/fixtures'
 
-test('master creates and publishes a practice', async ({ page }) => {
+/** The default price the form reads (invented). */
+const DEFAULT_PRICE = { currency: 'eur', amount_cents: 11_100 }
+
+/** A verified master on a filled create form, one tap away from creating. */
+async function filledCreateForm(page: Page) {
   const api = await mockApi(page)
   const master = makeUser({ role: 'master' })
   mockSignedIn(api, master)
@@ -45,6 +50,7 @@ test('master creates and publishes a practice', async ({ page }) => {
       },
     ],
   })
+  api.on('GET', '/api/v1/masters/me/default-practice-price', DEFAULT_PRICE)
   const created = makePractice({ status: 'draft', title: 'Evening Meditation' })
   api.on('POST', '/api/v1/practices', () => ({ status: 201, body: created }))
   api.on('PATCH', `/api/v1/practices/${created.id as string}`, () => ({
@@ -68,6 +74,12 @@ test('master creates and publishes a practice', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByRole('combobox', { name: 'Duration' }).selectOption('60')
 
+  return { api, created }
+}
+
+test('master creates and publishes a practice', async ({ page }) => {
+  const { api, created } = await filledCreateForm(page)
+
   await page.getByRole('button', { name: 'Create the practice' }).click()
 
   await expect(page).toHaveURL(/\/master\/practices$/)
@@ -84,6 +96,22 @@ test('master creates and publishes a practice', async ({ page }) => {
   // A fresh practice is published at once: the draft -> scheduled PATCH.
   expect(api.bodies('PATCH', `/api/v1/practices/${created.id as string}`)).toEqual([
     { status: 'scheduled' },
+  ])
+  expect(api.unhandled).toEqual([])
+})
+
+test('master creates a paid practice, starting from the default price', async ({ page }) => {
+  const { api } = await filledCreateForm(page)
+
+  await page.getByRole('radio', { name: 'Paid' }).click()
+  const price = page.getByRole('textbox', { name: 'Price' })
+  await expect(price).toHaveValue('111')
+  await price.fill('222,50')
+  await page.getByRole('button', { name: 'Create the practice' }).click()
+
+  await expect(page).toHaveURL(/\/master\/practices$/)
+  expect(api.bodies('POST', '/api/v1/practices')).toEqual([
+    expect.objectContaining({ is_free: false, price_cents: 22_250 }),
   ])
   expect(api.unhandled).toEqual([])
 })

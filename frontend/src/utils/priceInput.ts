@@ -1,9 +1,10 @@
 // =============================================================================
-// VELO Frontend -- an amount typed into a price field (FE-356)
+// VELO Frontend -- an amount typed into a price field (FE-356, FE-420)
 // =============================================================================
 //
-// What goes to the server is the number the admin typed, in minor units. No
-// money is computed here.
+// What goes to the server is the number the person typed, in minor units: the
+// admin's prices and rates, and a master's price of a practice. No money is
+// computed here.
 // =============================================================================
 
 import { amountStringToCents } from '@/utils/currency'

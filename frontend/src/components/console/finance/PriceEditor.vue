@@ -2,7 +2,7 @@
   VELO Frontend -- PriceEditor (FE-356)
 
   One price or rate: the new value and the day it holds from, then every value
-  it has had. Used for the private consultation price, the default master rate,
+  it has had. Used for the default practice price, the default master rate,
   a master's rate and a company's session price.
 
   The day may be any, a past one too: which days can no longer change is the
@@ -60,7 +60,7 @@ import { useQueryCache } from '@pinia/colada'
 import { VButton, VInput } from '@/components/ui'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import { formatDay, todayIn } from '@/components/console/finance/financeFormat'
-import { MAX_PRICE_CENTS, amountText, parseAmount } from '@/components/console/finance/priceInput'
+import { MAX_PRICE_CENTS, amountText, parseAmount } from '@/utils/priceInput'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { currencySign } from '@/utils/currency'
 import { ApiResponseError } from '@/api/client'

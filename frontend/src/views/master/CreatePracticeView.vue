@@ -8,7 +8,9 @@
     BASICS      -- title (required), practice_type (required)
     SCHEDULE    -- date, time (combined -> scheduled_at UTC), duration, timezone
     PARTICIPANTS -- max_participants (null = unlimited)
-    PRICE       -- is_free toggle; if paid: price_cents
+    PRICE       -- free or paid; a paid one takes a price in the instance's
+                   currency, starting from the admin's default (usePracticePrice).
+                   Without the option `payments` only "free" is offered.
     DESCRIPTION -- description, what_to_prepare, contraindications (optional)
 
   T-35: the CONNECTION section is GONE. There is no manual Zoom link to
@@ -382,20 +384,23 @@
         </div>
 
         <!-- ================================================================
-           Payment (the paid option was removed — free only
-           (i18n:common.free) for now, operator 2026-06-18 Q2=A; the paid
-           option + price return as one line if ever needed)
+           Payment: free or paid (back by the owner, 10.12 -- FE-420; it was
+           removed on 2026-06-18). The price is required for a paid practice,
+           hence the star then.
            ================================================================ -->
         <div class="create-practice__section">
           <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.sections.payment') }}
+            {{ t('masterScreens.createPractice.sections.payment')
+            }}<span v-if="!form.is_free" class="cp-req">*</span>
           </h2>
 
-          <div>
-            <VCard class="create-practice__repeat" padding="none">
-              <VRadioGroup :model-value="'free'" :options="PAYMENT_OPTIONS" />
-            </VCard>
-          </div>
+          <PracticePaymentFields
+            v-model:is-free="form.is_free"
+            v-model:price="form.price_raw"
+            :name="t('masterScreens.createPractice.sections.payment')"
+            :paid-offered="paidOffered"
+            :error="errors.price"
+          />
         </div>
 
         <!-- ================================================================
@@ -515,6 +520,7 @@ import Banner from '@/components/shared/Banner.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
 import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
+import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
 import { DURATION_OPTIONS } from '@/utils/practiceOptions'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { useFormDraft } from '@/composables/useFormDraft'
@@ -523,6 +529,7 @@ import {
   usePracticeTaxonomyOptions,
 } from '@/composables/usePracticeTaxonomyOptions'
 import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
+import { usePracticePrice } from '@/composables/usePracticePrice'
 import {
   SCHOOL_AUDIENCE_KINDS,
   emptyPracticeForm,
@@ -587,6 +594,8 @@ const { form, errors, validate } = usePracticeForm(formValues, () => ({
   checkFuture: true,
   serviceKindRequired: serviceKindRequired.value,
 }))
+// FE-420: whether "paid" is on offer, and the starting price of the field.
+const { paidOffered } = usePracticePrice(form)
 
 // §1.6 delegation: whose practice is being created. `masterId` in the query
 // (the master's public page CTA) names the master; `schoolId` (the school
@@ -895,9 +904,6 @@ const RECURRENCE_END_OPTIONS = [
   { label: t('masterScreens.createPractice.recurrence.afterCount'), value: 'after_count' },
 ]
 
-// The paid option was removed (operator 2026-06-18 Q2=A) — free practices only for now.
-const PAYMENT_OPTIONS = [{ value: 'free', label: t('common.free') }]
-
 // Difficulty — local masculine-gender labels agreeing with the word "level"
 // (Q1=B); the global DIFFICULTY_LABEL (feminine, agreeing with "practice")
 // stays untouched.
@@ -997,6 +1003,12 @@ function applyTemplate(p: PracticeResponse): void {
     // The service kind is copied as it was: the picker (usePracticeServiceKind)
     // drops one the active kinds no longer hold, in this same flush.
     form.service_kind = values.service_kind
+    // Free or paid as the template was: repeating a paid practice must not
+    // publish it free. A free template leaves the price field alone, so
+    // "paid" still starts from the default. Without the option `payments` the
+    // form is held free (usePracticePrice).
+    form.is_free = p.is_free
+    if (!p.is_free) form.price_raw = values.price_raw
   })
 }
 

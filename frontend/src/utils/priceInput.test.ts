@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountText, parseAmount } from '@/components/console/finance/priceInput'
+import { amountText, parseAmount } from '@/utils/priceInput'
 
 describe('an amount typed into a price field', () => {
   it.each([

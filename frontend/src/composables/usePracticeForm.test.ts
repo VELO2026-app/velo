@@ -180,6 +180,18 @@ describe('toPracticePatch: only what changed, coupled fields in pairs', () => {
       is_free: true,
       price_cents: 0,
     })
+    expect(toPracticePatch({ ...base, price_raw: '31,5' }, base, false)).toEqual({
+      is_free: false,
+      price_cents: 3150,
+    })
+  })
+
+  it('the price is compared as money, not as the text of the field (FE-420)', () => {
+    const round = { ...base, price_raw: '25' }
+    expect(toPracticePatch({ ...round, price_raw: '25.00' }, round, false)).toBeNull()
+    // A price left in the field of a free practice is not a change of it.
+    const free = { ...base, is_free: true, price_raw: '' }
+    expect(toPracticePatch({ ...free, price_raw: '99' }, free, false)).toBeNull()
   })
 
   it('a new direction takes the style with it, even one that reads the same (FE-374)', () => {
@@ -251,6 +263,10 @@ describe('toCreatePayload / practiceToForm', () => {
       service_kind: 'webinar',
     })
     expect(toCreatePayload(filled())).not.toHaveProperty('service_kind')
+  })
+
+  it('a draft where only "paid" was chosen is worth offering back (FE-420)', () => {
+    expect(isMeaningfulPracticeDraft({ ...emptyPracticeForm('UTC'), is_free: false })).toBe(true)
   })
 
   it('a draft holding only a picked service kind is worth offering back; one of defaults is not (BE-318)', () => {

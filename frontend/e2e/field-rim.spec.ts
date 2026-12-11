@@ -39,6 +39,10 @@ async function openForm(page: Page): Promise<void> {
   })
   api.on('GET', '/api/v1/masters/me/practices', paged([]))
   api.on('GET', '/api/v1/masters/me/groups', { items: [] })
+  api.on('GET', '/api/v1/masters/me/default-practice-price', {
+    currency: 'eur',
+    amount_cents: null,
+  })
   api.on('GET', '/api/v1/taxonomy', {
     directions: [
       {
