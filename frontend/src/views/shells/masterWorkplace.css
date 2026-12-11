@@ -198,6 +198,23 @@ html.velo-master-web
   grid-column: auto;
 }
 
+/* The classic analytics list is `display: contents` on a phone and takes the
+   section's gap; as a grid it has to carry that gap itself. The alt layout's list
+   (.velo-items) brings its own. */
+html.velo-master-web .master-web__main .analytics__list {
+  gap: var(--space-3);
+}
+
+/* The "+ N more" pill under a grid of cards: a row of its own, as wide as its
+   label and centred, as the phone draws it (VShowMore). */
+html.velo-master-web
+  .master-web__main
+  :is(.students__content, .groups__content, .analytics div:has(> .analytics__practice))
+  > .v-show-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
 /* The dashboard's figures: the two numbers and the groups row side by side. */
 html.velo-master-web .master-web__main .master-dashboard > .velo-items--column {
   display: grid;
