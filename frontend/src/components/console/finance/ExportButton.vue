@@ -1,9 +1,9 @@
 <!--
   VELO Frontend -- ExportButton (FE-353)
 
-  The Excel button of the finance screens. It stays off until the backend
-  exports the files (BE-251) and says so: as a tooltip for the mouse, as the
-  button's description for a screen reader.
+  The Excel button of the finance screens. It stays off until the screens build
+  the files (FE-419) and says so: as a tooltip for the mouse, as the button's
+  description for a screen reader.
 -->
 
 <template>

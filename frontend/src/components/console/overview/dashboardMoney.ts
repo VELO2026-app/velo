@@ -2,12 +2,12 @@
 // VELO Frontend -- the money blocks of the dashboard (FE-371)
 // =============================================================================
 //
-// Margin, revenue by direction and the masters of the month. They read the
-// finance reports (api/financeReports.ts); the month report behind two of them
-// only a demo build can answer, so the blocks are the demo's,
-// and they belong to the Finance module: a role without it sees none of them
-// and nothing asks for them. The reports are monthly while the dashboard steps
-// by week or month, so the blocks show the month of the window and name it.
+// Margin, revenue by service kind and the masters of the month. They read the
+// finance reports (api/financeReports.ts) and are the demo build's only
+// (FE-371). They belong to the Finance module: a role without it sees none of
+// them and nothing asks for them. The reports are monthly while the dashboard
+// steps by week or month, so the blocks show the month of the window and name
+// it.
 //
 // The build literal guards the imports: a normal build carries no block.
 // =============================================================================
@@ -41,7 +41,7 @@ export interface DashboardMoney {
   month: ComputedRef<string>
   /** The margin figure, a tile of the figures row. */
   MarginTile: Component
-  /** Revenue by direction. */
+  /** Revenue by service kind. */
   DirectionsCard: Component
   /** The masters of the month. */
   TopMastersCard: Component

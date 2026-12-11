@@ -2,14 +2,15 @@
 // VELO Frontend -- ConsoleFinanceView screen tests (FE-262, slice 4, FE-267)
 // =============================================================================
 //
-// The Finance module of the web console is five tabs over what the API has
-// today: the company invoices and the master accruals (FE-388), the payout
-// queue, the promo codes and the prices and rates (FE-356). An instance without
-// the payments option keeps the module (FE-397; the menu and the router do:
-// utils/console/modules.test.ts, router/routes.test.ts) without the payouts and
-// the promo codes, and opens on the invoices. A demo build adds the month report
-// (FE-353). The tables
-// themselves are tested with their panels (components/console/finance/*.test.ts);
+// The Finance module of the web console is six tabs over what the API has
+// today: the month report (FE-353), the company invoices and the master
+// accruals (FE-388), the payout queue, the promo codes and the prices and rates
+// (FE-356). An instance without the payments option keeps the module (FE-397;
+// the menu and the router do: utils/console/modules.test.ts,
+// router/routes.test.ts) without the payouts and the promo codes. A demo build
+// marks the tabs it answers with invented figures and adds the held payments.
+// The tables themselves are tested with their panels
+// (components/console/finance/*.test.ts);
 // this file proves what the screen owns: which tabs exist, which one opens,
 // that the tab rides the URL and that the number on the payout tab is the
 // count of requests awaiting a verdict.
@@ -37,6 +38,7 @@ vi.mock('@/api/admin')
 vi.mock('@/api/financePrices')
 vi.mock('@/api/financeReports', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/financeReports')>()),
+  getFinanceMonthReport: vi.fn(),
   getFinanceInvoices: vi.fn(),
   getFinanceAccruals: vi.fn(),
 }))
@@ -138,12 +140,11 @@ const PANELS = [
 function panel(): (typeof PANELS)[number] | null {
   return PANELS.find((name) => host?.querySelector(`[data-testid="finance-${name}"]`)) ?? null
 }
-/** The two reports on the API: in every build. */
-const API_TABS = ['К выставлению', 'Начисления мастерам']
-const REPORT_TABS = ['Отчёт за месяц', ...API_TABS]
-/** A normal build with payments: the payout queue opens, so it stands first. */
-const NORMAL_TABS = ['Выплаты · 3', 'Промокоды', ...API_TABS, 'Цены и ставки']
-const NORMAL_TABS_NO_COUNT = ['Выплаты', 'Промокоды', ...API_TABS, 'Цены и ставки']
+/** The three reports: in every build, the month report opening. */
+const REPORT_TABS = ['Отчёт за месяц', 'К выставлению', 'Начисления мастерам']
+/** A normal build with payments. */
+const NORMAL_TABS = [...REPORT_TABS, 'Выплаты · 3', 'Промокоды', 'Цены и ставки']
+const NORMAL_TABS_NO_COUNT = [...REPORT_TABS, 'Выплаты', 'Промокоды', 'Цены и ставки']
 
 let pending: AdminWithdrawalResponse[]
 
@@ -170,6 +171,23 @@ beforeEach(() => {
       masters_without_rate: 0,
       companies: [],
     })
+  vi.mocked(reportsApi.getFinanceMonthReport).mockReset().mockResolvedValue({
+    month: '2026-11',
+    currency: 'uah',
+    segments: [],
+    revenue_cents: 0,
+    revenue_change_pct: null,
+    billable_sessions: 0,
+    late_cancel_and_no_show_sessions: 0,
+    companies_without_price: 0,
+    master_costs_cents: 0,
+    masters_without_rate: 0,
+    master_costs_share_pct: null,
+    margin_cents: 0,
+    margin_share_pct: null,
+    margin_change_pct: null,
+    series: [],
+  })
   vi.mocked(reportsApi.getFinanceInvoices).mockReset().mockResolvedValue({
     month: '2026-11',
     half: 1,
@@ -214,18 +232,15 @@ afterEach(() => {
 
 describe('ConsoleFinanceView', () => {
   describe('the reports', () => {
-    it.each(['report', 'held'])(
-      'a tab of invented figures does not exist in a normal build, whatever the URL asks (%s)',
-      async (asked) => {
-        await mount(`/admin/finance?tab=${asked}`)
+    it('a tab of invented figures does not exist in a normal build, whatever the URL asks', async () => {
+      await mount('/admin/finance?tab=held')
 
-        expect(moduleTabs()).toEqual(NORMAL_TABS)
-        expect(panel()).toBe('withdrawals')
-        expect(demoBadge()).toBeNull()
-      },
-    )
+      expect(moduleTabs()).toEqual(NORMAL_TABS)
+      expect(panel()).toBe('report')
+      expect(demoBadge()).toBeNull()
+    })
 
-    it.each(['invoices', 'accruals'] as const)(
+    it.each(['report', 'invoices', 'accruals'] as const)(
       'the %s exist in a normal build, on the API: no demo mark',
       async (asked) => {
         await mount(`/admin/finance?tab=${asked}`)
@@ -233,6 +248,7 @@ describe('ConsoleFinanceView', () => {
         expect(panel()).toBe(asked)
         expect(demoBadge()).toBeNull()
         const read = {
+          report: reportsApi.getFinanceMonthReport,
           invoices: reportsApi.getFinanceInvoices,
           accruals: reportsApi.getFinanceAccruals,
         }[asked]
@@ -313,8 +329,9 @@ describe('ConsoleFinanceView', () => {
       [true, true, 'true', true],
       [false, true, 'true', false],
       [true, false, 'true', true],
-      // Three tabs fit.
-      [true, false, 'false', false],
+      // The reports and the prices alone are four tabs already.
+      [true, false, 'false', true],
+      [false, false, 'false', false],
     ])(
       'the row of tabs scrolls only when it cannot fit (narrow %s, demo %s, payments %s)',
       async (narrow, demo, payments, scrolls) => {
@@ -339,8 +356,8 @@ describe('ConsoleFinanceView', () => {
         applyInstanceConfig({ options: { payments: 'false' } })
         await mount(url)
 
-        expect(moduleTabs()).toEqual([...API_TABS, 'Цены и ставки'])
-        expect(panel()).toBe('invoices')
+        expect(moduleTabs()).toEqual([...REPORT_TABS, 'Цены и ставки'])
+        expect(panel()).toBe('report')
         expect(demoBadge()).toBeNull()
         expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
         expect(adminApi.getAdminPromos).not.toHaveBeenCalled()
@@ -360,11 +377,11 @@ describe('ConsoleFinanceView', () => {
   })
 
   describe('the tabs', () => {
-    it('has the payout tab, with the count awaiting a verdict, and the promo tab; the payouts open first', async () => {
+    it('has the payout tab, with the count awaiting a verdict, and the promo tab; the report opens first', async () => {
       await mount()
 
       expect(moduleTabs()).toEqual(NORMAL_TABS)
-      expect(panel()).toBe('withdrawals')
+      expect(panel()).toBe('report')
     })
 
     it('shows no number when no request awaits a verdict', async () => {
@@ -425,10 +442,10 @@ describe('ConsoleFinanceView', () => {
       expect(router.currentRoute.value.query).toEqual({ tab: 'promos' })
     })
 
-    it('a tab the URL cannot mean opens the payouts', async () => {
+    it('a tab the URL cannot mean opens the month report', async () => {
       await mount('/admin/finance?tab=revenue')
 
-      expect(panel()).toBe('withdrawals')
+      expect(panel()).toBe('report')
     })
   })
 })

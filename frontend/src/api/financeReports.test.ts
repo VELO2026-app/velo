@@ -2,12 +2,11 @@
 // VELO Frontend -- the finance reports data layer tests (FE-353, 354, 355, 388)
 // =============================================================================
 //
-// Two sources. A normal build reads the invoices and the accruals from the API
-// and has no source of the month report; a demo build answers all three with
-// invented figures and asks the API nothing. The demo stands in for the
-// backend, so its own figures must hang together, inside a screen and across
-// the three of them. That the demo chunks are absent from a built dist/ is the
-// build matrix's check (FINANCE_DEMO_MARKERS).
+// Two sources. A normal build reads all three reports from the API; a demo
+// build answers them with invented figures and asks the API no report. The demo
+// stands in for the backend, so its own figures must hang together, inside a
+// screen and across the three of them. That the demo chunks are absent from a
+// built dist/ is the build matrix's check (FINANCE_DEMO_MARKERS).
 // =============================================================================
 
 import { readdirSync, readFileSync } from 'node:fs'
@@ -26,11 +25,14 @@ import { DEMO_EVENT_SESSIONS } from '@/components/console/finance/financeInvoice
 // @ts-expect-error -- *.mjs modules carry no type information
 import { COMPANIES_DEMO_MARKER, FINANCE_DEMO_MARKERS } from '../../scripts/build-matrix.mjs'
 import { applyInstanceConfig } from '@/platform/instance'
+import * as serviceKindsApi from '@/api/serviceKinds'
 import * as taxonomyApi from '@/api/taxonomy'
 import { catalogOf, type DirectionRow } from '@/utils/taxonomy.test.fixture'
 
-// The demos name their directions from the instance's catalog (FE-374).
+// The demos name their directions and service kinds from the instance's
+// catalogs (FE-374, BE-318).
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/serviceKinds')
 
 const ROWS: DirectionRow[] = [
   ['meditation', 'Медитация'],
@@ -40,7 +42,24 @@ const ROWS: DirectionRow[] = [
   ['dance', 'Танец'],
 ]
 
+const KINDS = ['Консультация', 'Вебинар', 'Группа', 'Тренинг', 'Разбор']
+
+/** The active catalog of the first `count` service kinds. */
+function kindCatalog(count = KINDS.length) {
+  return {
+    service_kinds: KINDS.slice(0, count).map((label, i) => ({
+      id: `kind-${i}`,
+      value: `kind_${i}`,
+      label,
+      display_order: i,
+      billed_per_event: false,
+      is_active: true,
+    })),
+  }
+}
+
 beforeEach(() => {
+  vi.mocked(serviceKindsApi.getActiveServiceKinds).mockResolvedValue(kindCatalog())
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockResolvedValue(catalogOf(...ROWS))
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-15T12:00:00Z'))
@@ -56,13 +75,14 @@ afterEach(() => {
 const total = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
 describe('a normal build', () => {
-  it('has nothing to give for the month report', async () => {
-    await expect(getFinanceMonthReport('2026-11')).rejects.toThrow('no data source')
-  })
-
   const INVOICE = '/api/v1/admin/finance/invoices/c-1?month=2026-11&half=2'
 
   it.each([
+    [
+      'the month report',
+      () => getFinanceMonthReport('2026-11'),
+      '/api/v1/admin/finance/report?month=2026-11',
+    ],
     [
       'the invoices',
       () => getFinanceInvoices('2026-11', 2),
@@ -258,7 +278,7 @@ describe('getFinanceMonthReport', () => {
     expect(report.segments.map((s) => s.segment)).toEqual(['b2b', 'b2c'])
     expect(total(report.segments.map((s) => s.revenue_cents))).toBe(report.revenue_cents)
     const b2c = report.segments[1]
-    expect(total(b2c?.directions.map((d) => d.revenue_cents) ?? [])).toBe(b2c?.revenue_cents)
+    expect(total(b2c?.service_kinds.map((k) => k.revenue_cents) ?? [])).toBe(b2c?.revenue_cents)
     expect(total(report.segments.map((s) => s.sessions))).toBe(report.billable_sessions)
     expect(report.revenue_cents - report.master_costs_cents).toBe(report.margin_cents)
     expect(report.series.map((p) => p.month)).toEqual([
@@ -289,46 +309,50 @@ describe('getFinanceMonthReport', () => {
     expect(report.series.at(-1)?.month).toBe('2026-11')
   })
 
-  it('leaves a month outside its half year empty, with nothing to compare with', async () => {
+  it('leaves a month outside its half year at zero, with nothing to compare with', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
 
     const report = await getFinanceMonthReport('2026-05')
 
-    expect(report.segments).toEqual([])
+    expect(report.segments.map((s) => [s.segment, s.revenue_cents, s.service_kinds])).toEqual([
+      ['b2b', 0, []],
+      ['b2c', 0, []],
+    ])
     expect([report.revenue_cents, report.billable_sessions]).toEqual([0, 0])
     expect([report.revenue_change_pct, report.margin_share_pct]).toEqual([null, null])
   })
 })
 
-describe("the demos' directions are the instance's own (FE-374)", () => {
+describe("the demos' catalogs are the instance's own (FE-374, BE-318)", () => {
   beforeEach(() => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
   })
 
   const b2cLines = async () => (await getFinanceMonthReport('2026-11')).segments[1]
 
-  it('the report splits by the first four directions of the catalog', async () => {
+  it('the report splits by the first four service kinds of the catalog', async () => {
     const b2c = await b2cLines()
 
-    expect(b2c?.directions.map((d) => d.label)).toEqual([
-      'Медитация',
-      'Йога',
-      'Дыхательные практики',
-      'Круги',
+    expect(b2c?.service_kinds.map((k) => [k.service_kind, k.label])).toEqual([
+      ['kind_0', 'Консультация'],
+      ['kind_1', 'Вебинар'],
+      ['kind_2', 'Группа'],
+      ['kind_3', 'Тренинг'],
     ])
   })
 
   it.each([
-    [2, ['Медитация', 'Йога', 'Другое направление']],
-    [0, ['Другое направление']],
-  ])('a catalog of %d keeps the lines adding up to the segment', async (rows, labels) => {
-    vi.mocked(taxonomyApi.getActiveTaxonomy).mockResolvedValue(catalogOf(...ROWS.slice(0, rows)))
+    [2, ['Консультация', 'Вебинар', 'Без вида услуги']],
+    // With no catalog the one line has no kind, as the API's.
+    [0, [null]],
+  ])('a catalog of %d keeps the lines adding up to the segment', async (count, labels) => {
+    vi.mocked(serviceKindsApi.getActiveServiceKinds).mockResolvedValue(kindCatalog(count))
 
     const b2c = await b2cLines()
 
-    expect(b2c?.directions.map((d) => d.label)).toEqual(labels)
-    expect(total(b2c?.directions.map((d) => d.revenue_cents) ?? [])).toBe(b2c?.revenue_cents)
-    expect(total(b2c?.directions.map((d) => d.sessions) ?? [])).toBe(b2c?.sessions)
+    expect(b2c?.service_kinds.map((k) => k.label)).toEqual(labels)
+    expect(total(b2c?.service_kinds.map((k) => k.revenue_cents) ?? [])).toBe(b2c?.revenue_cents)
+    expect(total(b2c?.service_kinds.map((k) => k.sessions) ?? [])).toBe(b2c?.sessions)
   })
 
   it.each([
