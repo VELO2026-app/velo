@@ -1449,7 +1449,9 @@
           "member": "Employee",
           "session": "Session",
           "event": "Event",
-          "master": "Master"
+          "master": "Master",
+          "events": "Events",
+          "allOutcomes": "Sessions of every outcome: the screen's filter is not applied to the file"
         },
         "marked": "Marked as invoiced",
         "unmarked": "Mark removed",

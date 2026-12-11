@@ -8,7 +8,11 @@
 // figures pass through as they arrived.
 // =============================================================================
 
-import { formatReportMoney, kindLines, previousMonthNumber } from './reportFormat'
+import {
+  formatReportMoney,
+  kindLines,
+  previousMonthNumber,
+} from '@/components/console/finance/reportFormat'
 import { isAccrualRateState } from '@/api/financeReports'
 import type {
   AccrualRow,

@@ -8,6 +8,8 @@
 // A cell of text stays text -- a name that starts with "=" is not a formula.
 //
 // The library that writes the file is loaded on the click (a chunk of its own).
+// It compresses a large sheet in a worker made from a blob: URL; a write that
+// does not answer fails instead of holding the button (see inTime).
 // =============================================================================
 
 import { DateTime } from 'luxon'
@@ -44,9 +46,9 @@ export function headerCell(label: string): ExcelValue {
   return { value: label, bold: true }
 }
 
-/** The lines under a table, after an empty row: its period, and what it is missing. */
+/** The lines under a table, after an empty row; an empty note takes no line. */
 export function noteRows(notes: readonly string[]): ExcelCell[][] {
-  return [[], ...notes.map((note) => [note])]
+  return [[], ...notes.filter(Boolean).map((note) => [note])]
 }
 
 /** A whole number. */
@@ -148,10 +150,28 @@ function toLibraryCell(cell: ExcelCell): Cell {
   }
 }
 
+/** Far longer than writing any finance file takes. */
+const WRITE_TIMEOUT_MS = 20_000
+
+/**
+ * The write, or a failure once it is late. A Content-Security-Policy that
+ * refuses a worker from a blob: URL leaves the library's promise unsettled for
+ * good: its compressor listens for no error of the worker.
+ */
+function inTime<T>(writing: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const late = setTimeout(
+      () => reject(new Error('The Excel file was not written in time')),
+      WRITE_TIMEOUT_MS,
+    )
+    writing.then(resolve, reject).finally(() => clearTimeout(late))
+  })
+}
+
 /** Write the sheet into an .xlsx and save it to the user's downloads. */
 export async function saveExcel(sheet: ExcelSheet): Promise<void> {
   const { default: writeExcelFile } = await import('write-excel-file/browser')
-  const blob = await writeExcelFile(
+  const writing = writeExcelFile(
     sheet.rows.map((row) => row.map(toLibraryCell)),
     {
       sheet: safeSheetTitle(sheet.title),
@@ -160,5 +180,6 @@ export async function saveExcel(sheet: ExcelSheet): Promise<void> {
     // Named, or the file carries no font at all and each program picks its own.
     { fontFamily: 'Calibri', fontSize: 11 },
   ).toBlob()
+  const blob = await inTime(writing)
   downloadFile(blob, `${safeFileName(sheet.name)}.xlsx`)
 }

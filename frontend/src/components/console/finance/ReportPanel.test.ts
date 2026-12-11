@@ -396,7 +396,10 @@ describe('ReportPanel', () => {
       await flush()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось выгрузить файл')
-      expect(reportError).toHaveBeenCalledWith(failure, { source: 'vue', info: 'finance export' })
+      expect(reportError).toHaveBeenCalledWith(failure, {
+        source: 'action',
+        info: 'finance export',
+      })
       excel().click()
       await flush()
       expect(saveExcel).toHaveBeenCalledTimes(2)

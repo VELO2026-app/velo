@@ -9,8 +9,11 @@
 // from financeRows.ts. Every amount is the API's: nothing is added up here.
 //
 // The header is the first row of a file; the period and what a table is
-// missing stand under it. A company's file has the screen's two tables: its
-// events, then its sessions -- all of them, whatever outcome the screen shows.
+// missing stand under it. A company's cell holds its name alone, so a count of
+// events is a column: the accounting program matches a company by that cell.
+// A company's file has the screen's two tables in the screen's column order:
+// its events, then its sessions -- all of them, whatever outcome the screen
+// shows, and a line under the tables says so.
 // =============================================================================
 
 import {
@@ -23,10 +26,9 @@ import {
   shareCell,
   type ExcelCell,
   type ExcelSheet,
-} from './excelFile'
+} from '@/components/console/finance/excelFile'
 import {
   accrualRate,
-  eventsNote,
   invoiceCompanyName,
   invoiceFormula,
   invoiceHasSessions,
@@ -35,9 +37,9 @@ import {
   reportLines,
   reportVersus,
   type ReportLine,
-} from './financeRows'
-import { formatDay } from './financeFormat'
-import { capitalize, formatMonth, formatPeriod } from './reportFormat'
+} from '@/components/console/finance/financeRows'
+import { formatDay } from '@/components/console/finance/financeFormat'
+import { capitalize, formatMonth, formatPeriod } from '@/components/console/finance/reportFormat'
 import type { Accruals, CompanyInvoiceDetail, CompanyInvoices, MonthReport } from '@/api/types'
 import { t } from '@/locales'
 
@@ -90,30 +92,34 @@ export function reportSheet(report: MonthReport): ExcelSheet {
   }
 }
 
-/** The invoices of a half of a month: company, sessions, price, sum, status. */
+/** The invoices of a half of a month: company, sessions, events, price, sum, status. */
 export function invoicesSheet(invoices: CompanyInvoices): ExcelSheet {
   const title = t('console.finance.tabs.invoices')
   const { currency } = invoices
-  const header = ['company', 'sessions', 'price', 'amount', 'status'].map((key) =>
-    headerCell(t(`console.finance.invoices.columns.${key}`)),
-  )
+  const header = [
+    'columns.company',
+    'columns.sessions',
+    'file.events',
+    'columns.price',
+    'columns.amount',
+    'columns.status',
+  ].map((key) => headerCell(t(`console.finance.invoices.${key}`)))
 
   const items = invoices.items.map((item): ExcelCell[] => {
     const price = invoiceUnitPrice(item)
     return [
-      withEvents(invoiceCompanyName(item.company_name), eventsNote(item.events)),
+      invoiceCompanyName(item.company_name),
       countCell(item.sessions),
+      countCell(item.events),
       typeof price === 'number' ? moneyCell(price, currency) : price,
       item.amount_cents === null ? '—' : moneyCell(item.amount_cents, currency),
       t(`console.finance.invoices.status.${item.status}`),
     ]
   })
   const total: ExcelCell[] = [
-    {
-      value: withEvents(t('console.finance.invoices.total'), eventsNote(invoices.total_events)),
-      bold: true,
-    },
+    { value: t('console.finance.invoices.total'), bold: true },
     countCell(invoices.total_sessions),
+    countCell(invoices.total_events),
     null,
     moneyCell(invoices.total_amount_cents, currency),
     null,
@@ -123,7 +129,7 @@ export function invoicesSheet(invoices: CompanyInvoices): ExcelSheet {
   return {
     name: `${title} ${periodStamp(invoices.period_start, invoices.period_end)}`,
     title,
-    widths: [36, 10, 16, 16, 20],
+    widths: [36, 10, 14, 16, 16, 20],
     rows: [
       header,
       ...(items.length > 0 ? [...items, total] : [[t('console.finance.invoices.empty')]]),
@@ -137,7 +143,7 @@ export function invoicesSheet(invoices: CompanyInvoices): ExcelSheet {
 
 /**
  * One company's invoice: its events at their agreed prices, then its sessions
- * (date, employee, session, outcome, price) and the sum under them.
+ * (date, employee, session, price, outcome) and the sum under them.
  *
  * @param name - the company as the screen names it
  * @param timeZone - the admin's zone: the day of the "issued" mark is read in it
@@ -155,38 +161,32 @@ export function invoiceSheet(
   const price = (cents: number | null): ExcelCell =>
     cents === null ? t('console.finance.unit.missing') : moneyCell(cents, currency)
   const rows: ExcelCell[][] = []
+  const hasSessions = invoiceHasSessions(invoice)
 
   if (invoice.event_lines.length > 0) {
-    rows.push([
-      column('events.date'),
-      column('file.event'),
-      column('file.master'),
-      null,
-      column('events.price'),
-    ])
+    rows.push(['events.date', 'file.event', 'file.master', 'events.price'].map(column))
     for (const event of invoice.event_lines) {
       rows.push([
         day(event.session_date),
         event.practice_title,
         event.master_name,
-        null,
         price(event.price_cents),
       ])
     }
   }
 
-  if (invoiceHasSessions(invoice)) {
+  if (hasSessions) {
     if (rows.length > 0) rows.push([])
     rows.push(
-      ['lines.date', 'file.member', 'file.session', 'lines.outcome', 'lines.price'].map(column),
+      ['lines.date', 'file.member', 'file.session', 'lines.price', 'lines.outcome'].map(column),
     )
     for (const line of invoice.lines) {
       rows.push([
         day(line.session_date),
         line.member_name,
         line.practice_title,
-        t(`console.finance.invoices.outcome.${line.outcome}`),
         price(line.price_cents),
+        t(`console.finance.invoices.outcome.${line.outcome}`),
       ])
     }
     if (invoice.lines.length === 0) rows.push([t('console.finance.invoices.lines.empty')])
@@ -200,7 +200,7 @@ export function invoiceSheet(
   return {
     name: `${name} ${periodStamp(invoice.period_start, invoice.period_end)}`,
     title: name,
-    widths: [12, 28, 36, 18, 14],
+    widths: [12, 28, 36, 14, 18],
     rows: [
       ...rows,
       [],
@@ -208,11 +208,11 @@ export function invoiceSheet(
         { value: t('console.finance.invoices.total'), bold: true },
         null,
         null,
-        null,
         invoice.amount_cents === null ? '—' : moneyCell(invoice.amount_cents, currency),
       ],
       ...noteRows([
         `${name} · ${period}`,
+        ...(hasSessions ? [t('console.finance.invoices.file.allOutcomes')] : []),
         invoiceFormula(invoice),
         ...issued,
         ...(invoice.changed_since_issue ? [t('console.finance.invoices.changed')] : []),

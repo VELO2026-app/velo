@@ -40,7 +40,7 @@ async function save(): Promise<void> {
   try {
     await saveExcel(props.sheet())
   } catch (e) {
-    reportError(e, { source: 'vue', info: 'finance export' })
+    reportError(e, { source: 'action', info: 'finance export' })
     toast.error(t('console.finance.report.exportFailed'))
   } finally {
     saving.value = false

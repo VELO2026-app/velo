@@ -170,17 +170,17 @@ const invoices: CompanyInvoices = {
 }
 
 describe('invoicesSheet', () => {
-  it('writes every company with its states, the totals and the period', () => {
+  it('writes every company by its name alone, with its states, the totals and the period', () => {
     const sheet = invoicesSheet(invoices)
 
     expect(sheet.name).toBe('К выставлению 2026-11 16-30')
     expect(values(sheet)).toEqual([
-      ['Компания', 'Сессий', 'Цена', 'Сумма', 'Статус'],
-      ['Acme', 3, '40 zł', '120 zł', 'Период идёт'],
-      ['Mixed', 3, 'разные', '120 zł', 'К выставлению'],
-      ['No price', 3, 'не задана', '—', 'К выставлению'],
-      ['Удалённая компания · 1 мероприятие', 0, '—', '120 zł', 'Выставлен'],
-      ['Итого · 5 мероприятий', 50, null, '999 zł', null],
+      ['Компания', 'Сессий', 'Мероприятий', 'Цена', 'Сумма', 'Статус'],
+      ['Acme', 3, 0, '40 zł', '120 zł', 'Период идёт'],
+      ['Mixed', 3, 0, 'разные', '120 zł', 'К выставлению'],
+      ['No price', 3, 0, 'не задана', '—', 'К выставлению'],
+      ['Удалённая компания', 0, 1, '—', '120 zł', 'Выставлен'],
+      ['Итого', 50, 5, null, '999 zł', null],
       [],
       ['16–30 ноября'],
       ['Без цены: 1 компания, её сумма не входит в итог'],
@@ -246,21 +246,22 @@ const invoice: CompanyInvoiceDetail = {
 }
 
 describe('invoiceSheet', () => {
-  it('writes the events, then the sessions, the sum and what the card says about it', () => {
+  it("writes the events, then the sessions in the card's column order, the sum and the notes", () => {
     const sheet = invoiceSheet(invoice, 'Acme', 'Europe/Kyiv')
 
     expect(sheet.name).toBe('Acme 2026-11 01-15')
     expect(values(sheet)).toEqual([
-      ['Дата', 'Мероприятие', 'Мастер', null, 'Цена'],
-      ['2026-11-12', 'Team day', 'Olha', null, '900 zł'],
+      ['Дата', 'Мероприятие', 'Мастер', 'Цена'],
+      ['2026-11-12', 'Team day', 'Olha', '900 zł'],
       [],
-      ['Дата', 'Сотрудник', 'Сессия', 'Итог', 'Цена'],
-      ['2026-11-04', 'Anna', 'Consultation', 'Проведена', '40 zł'],
-      ['2026-11-10', 'Boris', 'Group', 'Поздняя отмена', 'не задана'],
+      ['Дата', 'Сотрудник', 'Сессия', 'Цена', 'Итог'],
+      ['2026-11-04', 'Anna', 'Consultation', '40 zł', 'Проведена'],
+      ['2026-11-10', 'Boris', 'Group', 'не задана', 'Поздняя отмена'],
       [],
-      ['Итого', null, null, null, '999 zł'],
+      ['Итого', null, null, '999 zł'],
       [],
       ['Acme · 1–15 ноября'],
+      ['Сессии всех итогов: фильтр экрана к файлу не применяется'],
       ['3 сессии × 40 zł + 1 мероприятие на 900 zł'],
       ['Отмечен выставленным 02.12.2026'],
       ['Состав или сумма изменились после отметки'],
@@ -275,7 +276,7 @@ describe('invoiceSheet', () => {
     )
 
     expect(values(sheet).slice(0, 3)).toEqual([
-      ['Дата', 'Сотрудник', 'Сессия', 'Итог', 'Цена'],
+      ['Дата', 'Сотрудник', 'Сессия', 'Цена', 'Итог'],
       ['Таких сессий в этом периоде нет'],
       [],
     ])
@@ -298,10 +299,10 @@ describe('invoiceSheet', () => {
     )
 
     expect(values(sheet)).toEqual([
-      ['Дата', 'Мероприятие', 'Мастер', null, 'Цена'],
-      ['2026-11-12', 'Team day', 'Olha', null, 'не задана'],
+      ['Дата', 'Мероприятие', 'Мастер', 'Цена'],
+      ['2026-11-12', 'Team day', 'Olha', 'не задана'],
       [],
-      ['Итого', null, null, null, '—'],
+      ['Итого', null, null, '—'],
       [],
       ['Acme · 1–15 ноября'],
       ['Не у всех сессий и мероприятий задана цена'],

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   dayCell,
   moneyCell,
+  noteRows,
   safeSheetTitle,
   saveExcel,
   type ExcelSheet,
@@ -42,7 +43,7 @@ afterEach(() => {
 
 describe('saveExcel', () => {
   it('downloads an .xlsx with figures as numbers and text that stays text', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let blob: Blob | undefined
     vi.spyOn(URL, 'createObjectURL').mockImplementation((made) => {
       blob = made as Blob
@@ -85,8 +86,37 @@ describe('saveExcel', () => {
     expect(files['xl/styles.xml']).toMatch(/<alignment (?=[^>]*horizontal="left")[^>]*indent="1"/)
 
     expect(revoke).not.toHaveBeenCalled()
+    // Only the revoke waits: the write's own deadline went with the write.
+    expect(vi.getTimerCount()).toBe(1)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(revoke).toHaveBeenCalledWith('blob:file')
+  })
+
+  it('gives up on a writer that never answers, and saves nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let asked = (): void => {}
+    const writing = new Promise<void>((resolve) => (asked = resolve))
+    // What a policy that refuses the compressor's blob: worker leaves behind.
+    vi.doMock('write-excel-file/browser', () => ({
+      default: () => ({
+        toBlob: () => {
+          asked()
+          return new Promise<Blob>(() => {})
+        },
+      }),
+    }))
+    const made = vi.spyOn(URL, 'createObjectURL')
+    const failure = vi.fn()
+
+    void saveExcel({ name: 'a', title: 'a', widths: [], rows: [] }).catch(failure)
+    await writing
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(failure).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(failure).toHaveBeenCalledWith(new Error('The Excel file was not written in time'))
+    expect(made).not.toHaveBeenCalled()
+    vi.doUnmock('write-excel-file/browser')
   })
 })
 
@@ -94,6 +124,10 @@ describe('the cells', () => {
   it('writes money with the sign where the locale puts it, minor units only when there are', () => {
     expect(moneyCell(736_800_00, 'UAH', 'uk')).toEqual({ value: 736_800, format: '#,##0 "₴"' })
     expect(moneyCell(-12_50, 'USD', 'en')).toEqual({ value: -12.5, format: '"$"#,##0.00' })
+  })
+
+  it('leaves no line for an empty note', () => {
+    expect(noteRows(['period', '', 'issued'])).toEqual([[], ['period'], ['issued']])
   })
 
   it("reads a moment's day in the zone and orders it as the locale does", () => {
