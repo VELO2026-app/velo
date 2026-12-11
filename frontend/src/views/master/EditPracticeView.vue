@@ -43,7 +43,6 @@
     W-5: confirm dialog overlay click blocked while confirmDialog.loading is true
     W-6: price cents <-> amount string without float arithmetic (usePracticeForm).
     W-8: the date picker never offers a day before today (PracticeSchedulePicker).
-    W-9: commission calc uses COMMISSION_RATE from @/utils/commission
     A4 V3 (PROMPT №571): direction/style options filtered to the master's own
         CONFIRMED methods, and the taxonomy rejection codes
         (direction_not_confirmed/style_not_confirmed) get the same translated

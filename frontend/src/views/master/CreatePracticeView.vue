@@ -31,7 +31,6 @@
 
   Fixes:
     W-2: DURATION_OPTIONS / TIMEZONE_OPTIONS imported from @/utils/practiceOptions
-    W-9: commission calc uses COMMISSION_RATE from @/utils/commission
 
   FE-157 (stage 4, 4A): the form model, its validation and the POST body
   live in composables/usePracticeForm.ts (shared with EditPracticeView); the
@@ -929,7 +928,7 @@ const DIFFICULTY_OPTIONS_CREATE = [
 // preferred when present. MEASURED, not assumed: series_service.py's
 // _build_child_occurrence copies title, description, what_to_prepare,
 // contraindications, duration_minutes, max_participants,
-// is_free, price_cents, currency and the full taxonomy (direction,
+// is_free, price_cents and the full taxonomy (direction,
 // difficulty, style) VERBATIM from the root to every child at generation
 // time (no per-child override of any of these anywhere in that function) --
 // exactly the field set applyTemplate() below actually copies. So which
