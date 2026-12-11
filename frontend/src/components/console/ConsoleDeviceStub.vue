@@ -4,7 +4,9 @@
   What the web console shows where it does not open (views/console/
   utils/console/access.ts): inside Telegram, or in a browser window smaller
   than a tablet. It names the reason, gives the console link with a button
-  to copy it, and the way back to the user mode.
+  to copy it, and the way back to the user mode. A computer of a build with
+  the master workplace (FE-411) has no user mode, so there the second button
+  is sign-out.
   Same look as the sign-in stubs: logo, title, pill buttons.
 -->
 
@@ -21,7 +23,16 @@
         {{ copyLabel }}
       </VButton>
       <VButton
-        v-if="!noUserZone"
+        v-if="noUserZone"
+        variant="secondary"
+        block
+        data-testid="console-stub-sign-out"
+        @click="signOutAsked = true"
+      >
+        {{ t('auth.web.signOut') }}
+      </VButton>
+      <VButton
+        v-else
         variant="secondary"
         block
         data-testid="console-stub-user-mode"
@@ -30,6 +41,15 @@
         {{ t('console.stub.userMode') }}
       </VButton>
     </div>
+    <VConfirmDialog
+      v-if="noUserZone"
+      :open="signOutAsked"
+      :message="t('auth.web.signOutConfirm')"
+      :confirm-label="t('auth.web.signOut')"
+      :loading="signingOut"
+      @confirm="signOut"
+      @cancel="signOutAsked = false"
+    />
   </div>
 </template>
 
@@ -37,7 +57,8 @@
 import { t } from '@/locales'
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { VButton, VeloLogo } from '@/components/ui'
+import { VButton, VConfirmDialog, VeloLogo } from '@/components/ui'
+import { useSignOut } from '@/composables/useStaffMenu'
 import { userZoneClosed } from '@/utils/masterWeb'
 import { host } from '@/platform/host'
 import { useUiStore } from '@/stores/ui'
@@ -86,8 +107,10 @@ async function copy(): Promise<void> {
   resetTimer = setTimeout(() => (copyState.value = 'idle'), COPY_FEEDBACK_MS)
 }
 
-// FE-411: a narrowed window of a computer has no user mode to offer.
+// FE-411: a narrowed window of a computer has no user mode to offer, and
+// no menu to sign out from.
 const noUserZone = userZoneClosed()
+const { asked: signOutAsked, leaving: signingOut, signOut } = useSignOut()
 
 // The router sends an admin on a user screen back to the admin zone unless
 // the UI mode is «user» (zoneHomeGuard).

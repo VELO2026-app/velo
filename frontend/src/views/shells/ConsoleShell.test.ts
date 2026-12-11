@@ -303,6 +303,7 @@ describe('ConsoleShell: the way to the user mode', () => {
     env.large = false
     await mount('console-dashboard')
 
+    expect(byTestId('console-stub-sign-out')).toBeNull()
     byTestId('console-stub-user-mode')?.click()
     await flush()
 
@@ -356,12 +357,27 @@ describe('ConsoleShell: a computer with the master workplace built (FE-411)', ()
     expect(logout).toHaveBeenCalledTimes(1)
   })
 
-  it('offers no user mode on the stub of a narrowed window', async () => {
+  it('signs out from the stub of a narrowed window, which has no user mode', async () => {
     env.large = false
     await mountBuilt(['user', 'master', 'admin'])
-
-    expect(byTestId('console-stub')).not.toBeNull()
+    const logout = vi.spyOn(useAuthStore(), 'logout').mockResolvedValue(undefined)
     expect(byTestId('console-stub-user-mode')).toBeNull()
+
+    byTestId('console-stub-sign-out')?.click()
+    await flush()
+    expect(logout).not.toHaveBeenCalled()
+    document.querySelectorAll<HTMLElement>('.v-confirm__actions button')[1]?.click()
+    await flush()
+
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the stub inside Telegram as it was: user mode, no sign-out', async () => {
+    env.name = 'telegram'
+    await mountBuilt(['user', 'master', 'admin'])
+
+    expect(byTestId('console-stub-user-mode')).not.toBeNull()
+    expect(byTestId('console-stub-sign-out')).toBeNull()
   })
 })
 

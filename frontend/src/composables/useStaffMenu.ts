@@ -16,6 +16,38 @@ import { t } from '@/locales'
 import { useAuthStore } from '@/stores/auth'
 
 /**
+ * Sign-out behind its question: the staff menus and the console's stub of a
+ * small window. Call it in a component's setup.
+ *
+ * @returns whether the question is open, whether sign-out is on its way, and
+ *   the sign-out itself
+ */
+export function useSignOut(): {
+  asked: Ref<boolean>
+  leaving: Ref<boolean>
+  signOut: () => Promise<void>
+} {
+  const auth = useAuthStore()
+  const router = useRouter()
+  const asked = ref(false)
+  const leaving = ref(false)
+
+  async function signOut(): Promise<void> {
+    if (leaving.value) return
+    leaving.value = true
+    try {
+      await auth.logout()
+      await router.replace({ path: '/' })
+    } finally {
+      leaving.value = false
+      asked.value = false
+    }
+  }
+
+  return { asked, leaving, signOut }
+}
+
+/**
  * The footer actions of a staff menu. Call it in a component's setup.
  *
  * @param other - the role the menu switches to
@@ -33,10 +65,8 @@ export function useStaffMenu(
   signOut: () => Promise<void>
 } {
   const auth = useAuthStore()
-  const router = useRouter()
   const { switchTo } = useRoleSwitch()
-  const asked = ref(false)
-  const leaving = ref(false)
+  const { asked, leaving, signOut } = useSignOut()
 
   const actions = computed<SideMenuAction[]>(() => [
     ...(auth.allowedRoles.includes(other)
@@ -48,18 +78,6 @@ export function useStaffMenu(
   function onAction(key: string): void {
     if (key === 'switch-role') void switchTo(other)
     if (key === 'sign-out') asked.value = true
-  }
-
-  async function signOut(): Promise<void> {
-    if (leaving.value) return
-    leaving.value = true
-    try {
-      await auth.logout()
-      await router.replace({ path: '/' })
-    } finally {
-      leaving.value = false
-      asked.value = false
-    }
   }
 
   return { actions, onAction, asked, leaving, signOut }
