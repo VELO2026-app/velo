@@ -140,7 +140,7 @@ export function invoicesSheet(invoices: CompanyInvoices): ExcelSheet {
  * (date, employee, session, outcome, price) and the sum under them.
  *
  * @param name - the company as the screen names it
- * @param timeZone - the admin's zone: the day of a session is read in it
+ * @param timeZone - the admin's zone: the day of the "issued" mark is read in it
  */
 export function invoiceSheet(
   invoice: CompanyInvoiceDetail,
@@ -149,6 +149,11 @@ export function invoiceSheet(
 ): ExcelSheet {
   const { currency } = invoice
   const column = (key: string): ExcelCell => headerCell(t(`console.finance.invoices.${key}`))
+  // A line's `session_date` is the instance's day, the one its price and its half
+  // are picked by: written as it is, no zone moves it.
+  const day = (sessionDate: string): ExcelCell => dayCell(sessionDate, 'UTC')
+  const price = (cents: number | null): ExcelCell =>
+    cents === null ? t('console.finance.unit.missing') : moneyCell(cents, currency)
   const rows: ExcelCell[][] = []
 
   if (invoice.event_lines.length > 0) {
@@ -161,14 +166,11 @@ export function invoiceSheet(
     ])
     for (const event of invoice.event_lines) {
       rows.push([
-        // The instance's day, the one the price and the half are picked by: no zone moves it.
-        dayCell(event.session_date, 'UTC'),
+        day(event.session_date),
         event.practice_title,
         event.master_name,
         null,
-        event.price_cents === null
-          ? t('console.finance.unit.missing')
-          : moneyCell(event.price_cents, currency),
+        price(event.price_cents),
       ])
     }
   }
@@ -180,11 +182,11 @@ export function invoiceSheet(
     )
     for (const line of invoice.lines) {
       rows.push([
-        dayCell(line.scheduled_at, timeZone),
+        day(line.session_date),
         line.member_name,
         line.practice_title,
         t(`console.finance.invoices.outcome.${line.outcome}`),
-        line.price_cents === null ? '—' : moneyCell(line.price_cents, currency),
+        price(line.price_cents),
       ])
     }
     if (invoice.lines.length === 0) rows.push([t('console.finance.invoices.lines.empty')])

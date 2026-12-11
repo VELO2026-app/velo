@@ -200,7 +200,8 @@ describe('invoicesSheet', () => {
 
 const invoice: CompanyInvoiceDetail = {
   ...company({ events: 1, price_state: 'single', amount_cents: 999_00, changed_since_issue: true }),
-  issued_at: '2026-12-02T09:00:00Z',
+  // 23:30 UTC on the 1st is the 2nd in Kyiv.
+  issued_at: '2026-12-01T23:30:00Z',
   events_amount_cents: 900_00,
   month: '2026-11',
   half: 1,
@@ -213,9 +214,9 @@ const invoice: CompanyInvoiceDetail = {
       booking_id: 'b1',
       practice_id: 'p1',
       practice_title: 'Consultation',
-      // 23:30 UTC on the 4th is the 5th in Kyiv.
+      // The 5th in the admin's Kyiv; the instance counts it to the 4th.
       scheduled_at: '2026-11-04T23:30:00Z',
-      session_date: '2026-11-05',
+      session_date: '2026-11-04',
       member_name: 'Anna',
       outcome: 'attended',
       price_cents: 40_00,
@@ -254,8 +255,8 @@ describe('invoiceSheet', () => {
       ['2026-11-12', 'Team day', 'Olha', null, '900 zł'],
       [],
       ['Дата', 'Сотрудник', 'Сессия', 'Итог', 'Цена'],
-      ['2026-11-05', 'Anna', 'Consultation', 'Проведена', '40 zł'],
-      ['2026-11-10', 'Boris', 'Group', 'Поздняя отмена', '—'],
+      ['2026-11-04', 'Anna', 'Consultation', 'Проведена', '40 zł'],
+      ['2026-11-10', 'Boris', 'Group', 'Поздняя отмена', 'не задана'],
       [],
       ['Итого', null, null, null, '999 zł'],
       [],
