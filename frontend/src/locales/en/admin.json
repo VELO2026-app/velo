@@ -290,6 +290,7 @@
     "navLabel": "Admin sections",
     "role": "Administrator",
     "userMode": "User mode",
+    "masterCabinet": "Master workplace",
     "viewOnly": "View only",
     "groups": {
       "people": "People",
@@ -505,9 +506,9 @@
       "title": "Open the admin on a tablet or a computer",
       "telegram": "The admin does not open in Telegram. Open the link in a browser on a tablet or a computer.",
       "narrow": "The screen is too small for the admin. Open it on a tablet or a computer.",
-      "openBrowser": "Open in browser",
       "copy": "Copy link",
       "copied": "Link copied",
+      "masterMode": "Go to master mode",
       "userMode": "Go to user mode",
       "copyFailed": "Could not copy"
     },
@@ -1008,7 +1009,6 @@
       "figures": {
         "title": "Figures",
         "loadFailed": "Failed to load the figures",
-        "revenue": "Revenue",
         "practices": "Practices",
         "newUsers": "New users",
         "newMasters": "New masters"
@@ -1019,7 +1019,7 @@
       "money": {
         "margin": "Margin · {month}",
         "marginNote": "after the masters' fees",
-        "directions": "By direction",
+        "directions": "By service type",
         "report": "Month report",
         "topMasters": "Masters of the month",
         "accruals": "All accruals",
@@ -1333,23 +1333,26 @@
       },
       "report": {
         "export": "Export to Excel",
-        "exportHint": "Excel export is not available yet",
+        "exportFailed": "Could not export the file",
         "revenue": "Revenue",
         "costs": "Master fees",
         "margin": "Margin",
         "sessions": "Billable sessions",
         "ofRevenue": "{percent}% of revenue",
         "lateOfThem": "including {n} late cancellation or no-show | including {n} late cancellations and no-shows",
+        "withoutPrice": "{n} company has no price. The revenue is incomplete. | {n} companies have no price. The revenue is incomplete.",
+        "withoutRate": "{n} master has no rate. The fees and the margin are incomplete. | {n} masters have no rate. The fees and the margin are incomplete.",
         "total": "Total revenue",
+        "noKind": "No service type",
         "empty": "No billable sessions this month",
-        "info": "Revenue is counted from sessions and prices. B2B and B2C are separate lines.",
+        "info": "B2B is counted from sessions and company prices, an event at its agreed price. B2C is the money paid in the app.",
         "segments": {
           "b2b": "Companies (B2B)",
           "b2c": "Private clients (B2C)"
         },
         "table": {
-          "title": "Revenue by direction",
-          "note": "counted from sessions and prices",
+          "title": "Revenue by service type",
+          "note": "B2B from sessions, B2C from payments",
           "line": "Item",
           "sessions": "Sessions",
           "share": "Share"
@@ -1441,6 +1444,14 @@
         "openHint": "Can be marked once the period is over",
         "priceMissingHint": "Can be marked once every session and event has a price",
         "exportCompany": "Excel for this company",
+        "file": {
+          "member": "Employee",
+          "session": "Session",
+          "event": "Event",
+          "master": "Master",
+          "events": "Events",
+          "allOutcomes": "Sessions of every outcome: the screen's filter is not applied to the file"
+        },
         "marked": "Marked as invoiced",
         "unmarked": "Mark removed",
         "markFailed": "Could not change the mark",
@@ -1495,9 +1506,9 @@
           "saveFailed": "Could not save"
         },
         "private": {
-          "title": "Private consultation",
-          "amount": "Consultation price",
-          "note": "The price of a private client's consultation and of one beyond a company's limit. For other formats the master sets the price. Revenue is counted from real payments, not from this price."
+          "title": "Default practice price",
+          "amount": "Practice price",
+          "note": "The price field starts with this price when a master makes a practice paid; the master can change it. Practices already created keep their price. A value below 1 is not put into the field. Revenue is counted from real payments, not from this price."
         },
         "companies": {
           "title": "Company prices",

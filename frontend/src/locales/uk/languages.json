@@ -1,6 +1,10 @@
 {
   "languages": {
-    "_comment": "Endonyms -- storage canon, identical in every locale.",
-    "list": ["Русский", "English", "Українська"]
+    "_comment": "Stored endonyms and their name codes -- storage canon, identical in every locale.",
+    "list": [
+      { "value": "Русский", "code": "ru" },
+      { "value": "English", "code": "en" },
+      { "value": "Українська", "code": "uk" }
+    ]
   }
 }

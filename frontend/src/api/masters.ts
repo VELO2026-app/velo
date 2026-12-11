@@ -12,6 +12,7 @@
 //   PATCH  /api/v1/masters/me/payout       -- update payout details (F7)
 //   POST   /api/v1/masters/me/withdraw     -- create a PAYOUT withdrawal request (F7)
 //   GET    /api/v1/masters/me/withdrawals  -- list my payout withdrawals (F7)
+//   GET    /api/v1/masters/me/default-practice-price  -- a new paid practice's starting price (BE-344)
 //
 // NB: "withdraw" is two unrelated concepts here -- withdrawMasterApplication
 // (F4, pull back an application) vs createWithdrawal (F7, request a payout).
@@ -22,6 +23,7 @@ import { api } from '@/api/client'
 import { buildQuery } from '@/api/utils'
 import type {
   ClaimMasterInviteResponse,
+  DefaultPracticePriceResponse,
   MasterApplyRequest,
   MasterApplyResponse,
   MasterProfileResponse,
@@ -231,6 +233,16 @@ export function getIncome(period: MasterAnalyticsPeriod = 'week'): Promise<Incom
 export function getTransactions(limit = 20, offset = 0): Promise<PaginatedTransactionsResponse> {
   const query = buildQuery({ limit, offset })
   return api.get<PaginatedTransactionsResponse>(`/api/v1/masters/me/transactions${query}`)
+}
+
+/**
+ * The price a new paid practice starts with in its form (BE-344): the admin's
+ * default, holding on the instance's today. `amount_cents` is null when none
+ * holds, and 0 when the admin switched the starting value off. Closed with the
+ * option `payments` (404); verified masters only, others get 403.
+ */
+export function getDefaultPracticePrice(): Promise<DefaultPracticePriceResponse> {
+  return api.get<DefaultPracticePriceResponse>('/api/v1/masters/me/default-practice-price')
 }
 
 // =============================================================================

@@ -65,6 +65,9 @@ from app.modules.practices.taxonomy_router import router as taxonomy_router  # R
 from app.modules.practices.service_kind_router import (  # BE-318
     router as service_kinds_router,
 )
+from app.modules.company_limits.router import (  # BE-317
+    router as company_sessions_router,
+)
 from app.modules.bookings.router import (
     practices_attendance_router,  # Phase 5.4
     router as bookings_router,
@@ -382,6 +385,7 @@ app.include_router(practices_attendance_router)   # Phase 5.4
 app.include_router(payments_router)               # Phase 6.3
 app.include_router(purchase_router)               # Phase 6.4
 app.include_router(purchases_user_router)         # Frontend Backlog
+app.include_router(company_sessions_router)       # BE-317
 app.include_router(withdrawals_router)            # Phase 6.6
 app.include_router(promos_router)                 # Phase 6.7
 app.include_router(practices_checkin_router)      # Phase 8.1

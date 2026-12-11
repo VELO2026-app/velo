@@ -9,10 +9,12 @@
 # than shown "in the shadow".
 # =============================================================================
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.schools.models import SessionLimitPeriod
 
 
 class AdminSchoolCuratorRef(BaseModel):
@@ -103,3 +105,67 @@ class SchoolShareResponse(BaseModel):
     school_id: UUID
     share_percent: int
     platform_share_percent: int
+
+
+# -- The session limit of a company (BE-317) --
+
+class SetSchoolSessionLimitRequest(BaseModel):
+    """PUT /admin/schools/{id}/session-limit (BE-317): how many
+    consultations the company pays per employee and calendar period.
+
+    Both keys are required, nothing else is taken: {session_limit: N,
+    period: P} sets the limit, {session_limit: null, period: null} removes
+    it -- the company pays every consultation. One without the other is
+    422 limit_period_mismatch (admin/schools/service.py
+    set_school_session_limit). session_limit is a JSON integer (no 3.0, no
+    "3", no true), 0..1000; 0 is a value -- the company pays its events
+    only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_limit: int | None = Field(strict=True, ge=0, le=1000)
+    period: SessionLimitPeriod | None
+
+
+class SchoolSessionLimitResponse(BaseModel):
+    """The company's session limit as it is now; both null -- none."""
+
+    school_id: UUID
+    session_limit: int | None
+    period: SessionLimitPeriod | None
+
+
+class SessionLimitEmployee(BaseModel):
+    """One employee's use of the company's limit in the period asked.
+
+    is_student false -- no longer the school's student, but holding a seat
+    of the period. used is what the count gives, above the limit included;
+    remaining is never below 0. Both null without a limit."""
+
+    user_id: UUID
+    display_name: str
+    is_student: bool
+    used: int | None
+    remaining: int | None
+
+
+class PaginatedSessionLimitEmployees(BaseModel):
+    """A page of a company's employees, by name."""
+
+    items: list[SessionLimitEmployee]
+    total: int
+    limit: int
+    offset: int
+
+
+class SessionLimitUsageResponse(BaseModel):
+    """GET /admin/schools/{id}/session-limit (BE-317): the company's limit,
+    the period of the day asked, and its employees' use of it. Without a
+    limit the period's bounds are null."""
+
+    school_id: UUID
+    session_limit: int | None
+    period: SessionLimitPeriod | None
+    period_start: date | None
+    period_end: date | None
+    employees: PaginatedSessionLimitEmployees

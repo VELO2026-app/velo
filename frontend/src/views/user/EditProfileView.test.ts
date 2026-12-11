@@ -706,7 +706,8 @@ describe('EditProfileView', () => {
 
       expect(languagesSaveBtn()?.disabled).toBe(true)
 
-      languageChip('English')?.click()
+      // A chip is named in the interface language, the save sends the stored value.
+      languageChip('Английский')?.click()
       await flush()
       expect(languagesSaveBtn()?.disabled).toBe(false)
 

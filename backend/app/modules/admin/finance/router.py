@@ -4,7 +4,8 @@
 #
 # ENDPOINTS (paths of the frontend's proposed contract, FE-356 / FE-357):
 #   GET  /api/v1/admin/finance/prices                       -- the screen
-#   POST /api/v1/admin/finance/prices/b2c-consultation      -- B2C tariff
+#   POST /api/v1/admin/finance/prices/default-practice-price -- a new paid
+#                                                            practice's price
 #   POST /api/v1/admin/finance/prices/default-master-rate   -- default rate
 #   GET  /api/v1/admin/finance/masters/{master_id}/rate     -- a master's own
 #   POST /api/v1/admin/finance/masters/{master_id}/rate
@@ -79,19 +80,23 @@ async def get_finance_prices(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
 ) -> FinancePricesResponse:
-    """The B2C tariff, the default rate, the masters by their rate today
-    and every company with its price today."""
+    """The default price of a practice, the default rate, the masters by
+    their rate today and every company with its price today."""
     return await finance_prices(session)
 
 
-@router.post("/prices/b2c-consultation", response_model=PricedResponse)
-async def set_b2c_consultation(
+@router.post("/prices/default-practice-price", response_model=PricedResponse)
+async def set_default_practice_price(
     body: PriceChangeRequest,
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
 ) -> PricedResponse:
-    """The B2C tariff of a consultation from a day on (applied by BE-317)."""
-    return await set_instance_price(session, admin, PriceKind.B2C_CONSULTATION, body)
+    """The price a new paid practice starts with, from a day on (BE-344).
+    The master reads it for his form (masters/finance_router.py); a
+    practice already made keeps its own price."""
+    return await set_instance_price(
+        session, admin, PriceKind.DEFAULT_PRACTICE_PRICE, body,
+    )
 
 
 @router.post("/prices/default-master-rate", response_model=PricedResponse)

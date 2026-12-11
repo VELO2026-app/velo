@@ -1,5 +1,12 @@
 {
   "masterScreens": {
+    "masterWeb": {
+      "brandSub": "Кабінет майстра",
+      "navLabel": "Розділи майстра",
+      "money": "Гроші",
+      "console": "Адмінка",
+      "profile": "Профіль і налаштування"
+    },
     "masterMessages": {
       "empty": {
         "text": "Тут з'являться листування з учнями",
@@ -120,7 +127,10 @@
         "chooseSchool": "Виберіть школу",
         "invalidDateTime": "Некоректні дата або час",
         "chooseDate": "Виберіть дату",
-        "chooseServiceKind": "Виберіть вид послуги"
+        "chooseServiceKind": "Виберіть вид послуги",
+        "enterPrice": "Укажіть ціну не меншу за {min}",
+        "badPrice": "Уведіть ціну числом, не більше двох знаків після коми",
+        "priceTooLarge": "Занадто велика ціна"
       },
       "toast": {
         "created": "Практику створено!",
@@ -213,7 +223,8 @@
         "description": "Опис",
         "date": "Дата",
         "time": "Час",
-        "serviceKind": "Вид послуги"
+        "serviceKind": "Вид послуги",
+        "payment": "Оплата"
       },
       "placeholder": {
         "healthConditions": "Вагітність, серцево-судинні захворювання",
@@ -314,6 +325,7 @@
         "chooseDirection": "Виберіть хоча б один напрямок",
         "chooseExperience": "Виберіть досвід викладання",
         "tellAboutYourself": "Будь ласка, розкажіть про себе",
+        "chooseLanguage": "Виберіть хоча б одну мову",
         "consentRequired": "Необхідно дати згоду на обробку документів"
       },
       "toast": {

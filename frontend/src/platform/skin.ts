@@ -74,6 +74,9 @@ export interface SkinPackage {
    *  resolved over the package's overrides. The font preload follows it, so
    *  the heading face is fetched with the first paint. Null = no number. */
   headingWeight: number | null
+  /** The format of the photo backdrop the package ships (skinBackgroundFormat),
+   *  for the image preload in index.html (FE-426). Null = no photo. */
+  background: 'webp' | 'png' | null
 }
 
 /** The no-skin build: the neutral core (FE-230). Colors mirror
@@ -92,6 +95,7 @@ export const CORE_SKIN: SkinPackage = {
   moodIcons: null,
   layouts: {},
   headingWeight: null,
+  background: null,
 }
 
 /** Loads public/skin/ with the engine; throws on the first problems. */
@@ -133,6 +137,7 @@ export function readSkin(publicDir: string): SkinPackage | null {
     moodIcons: pkg.moodIcons,
     layouts: brand.layouts ?? {},
     headingWeight: pkg.headingWeight,
+    background: skinBackgroundFormat(publicDir),
   }
 }
 

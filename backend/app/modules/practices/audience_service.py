@@ -342,9 +342,10 @@ def closed_schools_of_student(user_id: UUID) -> Select:
     """SELECT School.id of every closed, ACTIVE school (curator verified,
     I-6) where `user_id` is a student (kind='student'). The ONE definition
     of "a closed school's student": the isolation below reads it, and so
-    does the B2B snapshot of a session's outcome (BE-245,
-    bookings/outcome_service.py) -- what a student may see and what his
-    company is billed for cannot part ways."""
+    does the decision whether the company pays a booking (BE-317,
+    company_limits/service.py decide_payer), which the outcome's B2B
+    snapshot then reads from the purchase -- what a student may see and
+    what his company pays for cannot part ways."""
     return select(School.id).where(
         School.is_closed.is_(True),
         _curator_profile_verified(School.curator_user_id),
@@ -367,8 +368,10 @@ def closed_school_clause(user_id: UUID) -> ColumnElement[bool]:
     school(s): practice.school_id one of them. Everything else (practices
     outside any school, of other schools, of open schools he also belongs
     to) is hidden and refused, through every door this module serves. That
-    is what makes a booking's B2B-ness unambiguous: a closed school's
-    student can only ever book his company's practices.
+    is what makes a booking's company unambiguous: a closed school's
+    student can only ever book his company's practices -- whether the
+    company pays a booking is decided when it is made (BE-317,
+    company_limits/service.py decide_payer).
 
     Not isolated, so the clause is true for them:
       - a person who is no closed school's student -- every school open

@@ -3,21 +3,27 @@
 
   The month report of the Finance module (Figma "Finance / month report /
   1440"): the month in the URL, four figures (revenue, the masters' fees,
-  margin, billable sessions), the revenue by segment and direction, and six
-  months of revenue and margin.
+  margin, billable sessions), the revenue by segment -- the private clients'
+  split by service kind -- and six months of revenue and margin.
 
   Every figure arrives ready from the data layer (api/financeReports.ts); the
-  panel only writes them. The Excel button stays off until the backend exports
-  the file (BE-251).
+  panel only writes them. The two segments are counted differently (BE-250):
+  the companies' from sessions and prices, the private clients' from the money
+  paid in the app, so a kind may carry money with no billable session. A company
+  event is not a session: the companies' line counts events apart.
+
+  A company with no price, or a master with no rate, leaves the revenue or the
+  fees incomplete: a notice over the figures says how many. The Excel button
+  saves the table of the month on screen (financeSheets.ts).
 
   Background refetch keeps the figures on screen; a failed one is told once. A
-  month with no billable sessions shows its zero figures and says so in the
-  table's place.
+  month with nothing in it shows its zero figures and says so in the table's
+  place.
 -->
 
 <template>
   <div class="finance-report" data-testid="finance-report">
-    <FinanceBar />
+    <FinanceBar :sheet="sheet" />
 
     <ConsoleLoading v-if="loading" />
 
@@ -31,6 +37,10 @@
     </VEmptyState>
 
     <template v-else-if="report">
+      <ul v-if="gaps.length" class="finance-report__gaps" data-testid="report-gaps">
+        <li v-for="gap in gaps" :key="gap">{{ gap }}</li>
+      </ul>
+
       <FinanceTiles :tiles="tiles" testid="report-tile" />
 
       <div class="finance-report__cards">
@@ -47,7 +57,10 @@
               <span
                 class="finance-report__cell"
                 :class="[`finance-report__cell--${row.kind}`, toneClass(row.tone)]"
-                >{{ row.label }}</span
+                >{{ row.label
+                }}<span v-if="row.events" class="finance-report__events">{{
+                  row.events
+                }}</span></span
               >
             </template>
             <template #cell-sessions="{ row }">
@@ -104,15 +117,20 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
+import {
+  reportGaps,
+  reportLines,
+  reportVersus,
+  type ReportLine,
+} from '@/components/console/finance/financeRows'
+import { reportSheet } from '@/components/console/finance/financeSheets'
 import FinanceTiles, { type FinanceTile } from '@/components/console/finance/FinanceTiles.vue'
 import MonthsChart from '@/components/console/finance/MonthsChart.vue'
 import {
   capitalize,
   formatChange,
   formatReportMoney,
-  previousMonthNumber,
 } from '@/components/console/finance/reportFormat'
-import type { FinanceRevenueFigures } from '@/api/financeReports'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { adminFigures, adminFinanceReportQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -122,8 +140,10 @@ import { formatCount } from '@/utils/format'
 /** One table row: a revenue line, or the total, the fees and the margin under them. */
 interface ReportRow extends Record<string, unknown> {
   id: string
-  kind: 'segment' | 'direction' | 'total' | 'costs' | 'margin'
+  kind: ReportLine['kind']
   label: string
+  /** "2 events" under the label; empty -- the line has none. */
+  events: string
   sessions: string
   revenue: string
   /** undefined -- the row has no share cell; null -- no figure (a dash). */
@@ -146,18 +166,25 @@ const {
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )
 
-/** "vs October": the month before the one on screen (i18n:console.finance.report.versus.m10). */
-const versus = computed(() =>
-  t(`console.finance.report.versus.m${previousMonthNumber(month.value)}`),
-)
+const sheet = computed(() => {
+  const r = report.value
+  return r ? () => reportSheet(r) : null
+})
+
+/** "vs October": the month before the one on screen. */
+const versus = computed(() => reportVersus(month.value))
 
 function money(cents: number): string {
   return formatReportMoney(cents, report.value?.currency ?? '')
 }
 
+/** "43% of revenue"; a loss takes the same minus sign as the amounts. */
 function shareNote(percent: number | null): string {
-  return percent === null ? '' : t('console.finance.report.ofRevenue', { percent })
+  if (percent === null) return ''
+  return t('console.finance.report.ofRevenue', { percent: String(percent).replace('-', '−') })
 }
+
+const gaps = computed<string[]>(() => (report.value ? reportGaps(report.value) : []))
 
 /** A margin is coloured by its sign: gain, loss, or neither at zero. */
 function marginTone(cents: number): 'gain' | 'loss' | undefined {
@@ -204,68 +231,21 @@ const tiles = computed<FinanceTile[]>(() => {
   ]
 })
 
-function lineRow(
-  id: string,
-  kind: 'segment' | 'direction',
-  label: string,
-  line: FinanceRevenueFigures,
-): ReportRow {
+function toRow(line: ReportLine): ReportRow {
   return {
-    id,
-    kind,
-    label,
-    sessions: formatCount(line.sessions),
+    id: line.id,
+    kind: line.kind,
+    label: line.label,
+    events: line.events,
+    sessions: line.sessions === null ? '' : formatCount(line.sessions),
     revenue: money(line.revenue_cents),
-    share: line.share_pct,
-    change: line.change_pct,
+    share: line.share,
+    change: line.change,
+    tone: line.kind === 'margin' ? marginTone(line.revenue_cents) : undefined,
   }
 }
 
-const rows = computed<ReportRow[]>(() => {
-  const r = report.value
-  if (!r || r.segments.length === 0) return []
-  const lines = r.segments.flatMap((segment) => [
-    lineRow(
-      segment.segment,
-      'segment',
-      t(`console.finance.report.segments.${segment.segment}`),
-      segment,
-    ),
-    ...segment.directions.map((d) =>
-      lineRow(`${segment.segment}-${d.direction}`, 'direction', d.label, d),
-    ),
-  ])
-  const blank = { sessions: '', share: undefined, change: undefined }
-  return [
-    ...lines,
-    {
-      ...blank,
-      id: 'total',
-      kind: 'total',
-      label: t('console.finance.report.total'),
-      sessions: formatCount(r.billable_sessions),
-      revenue: money(r.revenue_cents),
-      change: r.revenue_change_pct,
-    },
-    {
-      ...blank,
-      id: 'costs',
-      kind: 'costs',
-      label: t('console.finance.report.costs'),
-      // Shown as money going out; `|| 0` keeps a zero from reading "-0".
-      revenue: money(-r.master_costs_cents || 0),
-    },
-    {
-      ...blank,
-      id: 'margin',
-      kind: 'margin',
-      label: t('console.finance.report.margin'),
-      revenue: money(r.margin_cents),
-      change: r.margin_change_pct,
-      tone: marginTone(r.margin_cents),
-    },
-  ]
-})
+const rows = computed<ReportRow[]>(() => (report.value ? reportLines(report.value).map(toRow) : []))
 
 const columns = computed<ConsoleTableColumn[]>(() => {
   return [
@@ -314,13 +294,32 @@ function changeClass(change: number | null): string {
   font-weight: var(--velo-fw-medium);
 }
 
-.finance-report__cell--direction {
+.finance-report__cell--service {
   color: var(--velo-text-secondary);
 }
 
-/* The directions sit under their segment. */
-:deep(.console-table__cell:first-child) .finance-report__cell--direction {
+/* The service kinds sit under their segment. */
+:deep(.console-table__cell:first-child) .finance-report__cell--service {
   padding-left: var(--space-3);
+}
+
+.finance-report__events {
+  display: block;
+  font-size: var(--velo-fs-12);
+  font-weight: var(--velo-fw-body);
+  color: var(--velo-text-secondary);
+}
+
+/* The notice of the incomplete figures, as the console's other notices. */
+.finance-report__gaps {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--velo-warning-bg);
+  font-size: var(--velo-fs-14);
+  line-height: 1.5;
+  list-style: none;
+  color: var(--velo-text-primary);
 }
 
 .finance-report__cell--costs {

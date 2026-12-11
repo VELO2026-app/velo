@@ -73,7 +73,7 @@ function seededPeriods(amount: number, before: number): PricePeriodResponse[] {
 }
 
 function seedOf(target: PriceTarget): PricePeriodResponse[] {
-  if (target.kind === 'b2c_consultation') return seededPeriods(2400, 2200)
+  if (target.kind === 'default_practice_price') return seededPeriods(2400, 2200)
   if (target.kind === 'default_master_rate') return seededPeriods(900, 850)
   // Every master of the real list shows the same invented rate.
   if (target.kind === 'master') return seededPeriods(1000, 900)
@@ -107,7 +107,7 @@ export function demoPriced(target: PriceTarget): PricedResponse {
  * master's rate. A private consultation has neither.
  */
 function settledThrough(target: PriceTarget): string {
-  if (target.kind === 'b2c_consultation') return ''
+  if (target.kind === 'default_practice_price') return ''
   if (target.kind === 'company') {
     const { items } = demoInvoiceHistory(target.id)
     return items.find((item) => item.status === 'issued')?.period_end ?? ''
@@ -149,7 +149,7 @@ export function demoPrices(): FinancePricesResponse {
   for (const rate of DEMO_MASTER_RATES) atRate.set(rate, (atRate.get(rate) ?? 0) + 1)
   return {
     currency: INSTANCE.currency,
-    b2c_consultation: demoPriced({ kind: 'b2c_consultation' }),
+    default_practice_price: demoPriced({ kind: 'default_practice_price' }),
     default_master_rate: demoPriced({ kind: 'default_master_rate' }),
     rate_distribution: [...atRate]
       .sort(([a], [b]) => b - a)

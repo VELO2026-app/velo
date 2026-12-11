@@ -11,9 +11,11 @@
 #                           target is the master (users.id);
 #   default_master_rate  -- the instance's rate of a master with no rate of
 #                           their own on that day; no target;
-#   b2c_consultation     -- the instance's B2C tariff of a consultation (its
-#                           use -- an employee's session over the company's
-#                           limit -- is BE-317); no target.
+#   default_practice_price -- the price a new paid practice starts with in
+#                           its form (BE-344): the master changes it as he
+#                           likes, and a practice already made keeps its own
+#                           -- a starting value, not a price anyone pays by
+#                           itself (owner, 10.12); no target.
 # A value holds from effective_from, included, until the day before the
 # next row of the same kind and target; the last holds on. A day is a day of
 # the instance's time zone (core/instance_time.py).
@@ -30,7 +32,7 @@
 # history of a target has one period per first day.
 #
 # Money in minor units of the instance's currency (BE-295) -- like a
-# practice's price, a tariff carries no currency of its own.
+# practice's price, a value here carries no currency of its own.
 # =============================================================================
 
 import enum
@@ -58,7 +60,7 @@ class PriceKind(enum.StrEnum):
     COMPANY_PRICE = "company_price"
     MASTER_RATE = "master_rate"
     DEFAULT_MASTER_RATE = "default_master_rate"
-    B2C_CONSULTATION = "b2c_consultation"
+    DEFAULT_PRACTICE_PRICE = "default_practice_price"
 
 
 # The kinds whose value belongs to one company or one master.

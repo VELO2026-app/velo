@@ -14,13 +14,14 @@
   have, a wide window opens the first; a narrow one shows the list until a
   company is picked.
 
-  Every sum arrives ready from the data layer (api/financeReports.ts).
+  Every sum arrives ready from the data layer (api/financeReports.ts). The
+  Excel button saves the list of the half on screen (financeSheets.ts).
   Background refetch keeps the list on screen; a failed one is told once.
 -->
 
 <template>
   <div class="finance-invoices" data-testid="finance-invoices">
-    <FinanceBar>
+    <FinanceBar :sheet="sheet">
       <VSegment
         compact
         :model-value="String(half)"
@@ -100,7 +101,7 @@
           v-if="selected"
           :key="`${selected.company_id}:${month}:${half}`"
           :company-id="selected.company_id"
-          :name="companyName(selected)"
+          :name="invoiceCompanyName(selected.company_name)"
           :month="month"
           :half="half"
           :period="period"
@@ -127,6 +128,12 @@ import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
+import {
+  eventsNote,
+  invoiceCompanyName,
+  invoiceUnitPrice,
+} from '@/components/console/finance/financeRows'
+import { invoicesSheet } from '@/components/console/finance/financeSheets'
 import InvoiceCard from '@/components/console/finance/InvoiceCard.vue'
 import { INVOICE_STATUS_TONES } from '@/components/console/finance/invoiceStatus'
 import { formatPeriod, formatReportMoney } from '@/components/console/finance/reportFormat'
@@ -190,6 +197,11 @@ const {
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )
 
+const sheet = computed(() => {
+  const i = invoices.value
+  return i ? () => invoicesSheet(i) : null
+})
+
 const period = computed(() =>
   invoices.value ? formatPeriod(invoices.value.period_start, invoices.value.period_end) : '',
 )
@@ -219,26 +231,15 @@ function money(cents: number): string {
   return formatReportMoney(cents, invoices.value?.currency ?? '')
 }
 
-// A deleted school has no name left unless an invoice of it was marked.
-function companyName(item: CompanyInvoiceRow): string {
-  return item.company_name ?? t('console.finance.invoices.deletedCompany')
-}
-
-/** The price of one session; events alone and an empty row have none. */
 function price(item: CompanyInvoiceRow): string {
-  const state = item.price_state
-  if (state === 'mixed' || state === 'missing') return t(`console.finance.unit.${state}`)
-  return item.unit_price_cents === null ? '—' : money(item.unit_price_cents)
-}
-
-function eventsNote(count: number): string {
-  return count > 0 ? t('console.finance.invoices.eventsCount', { n: count }) : ''
+  const value = invoiceUnitPrice(item)
+  return typeof value === 'number' ? money(value) : value
 }
 
 const rows = computed<CompanyRow[]>(() =>
   (invoices.value?.items ?? []).map((item) => ({
     id: item.company_id,
-    company: companyName(item),
+    company: invoiceCompanyName(item.company_name),
     events: eventsNote(item.events),
     sessions: formatCount(item.sessions),
     price: price(item),

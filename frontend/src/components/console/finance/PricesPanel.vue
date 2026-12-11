@@ -2,8 +2,9 @@
   VELO Frontend -- PricesPanel (FE-356)
 
   The "prices and rates" tab of Finance (Figma "Finance / prices and rates /
-  1440"): the private consultation price, the companies' session prices, the
-  default master rate, and the periods and currency the reports are made in.
+  1440"): the default price of a paid practice (BE-344), the companies' session
+  prices, the default master rate, and the periods and currency the reports are
+  made in.
   Which sessions are billed (the billing rule) and the platform's share are not
   here: the session's outcome and the shares own them.
 
@@ -36,8 +37,8 @@
         <ConsoleCard :title="t('console.finance.prices.private.title')" data-testid="prices-b2c">
           <PriceEditor
             :readonly="!canManage"
-            :priced="prices.b2c_consultation"
-            :target="{ kind: 'b2c_consultation' }"
+            :priced="prices.default_practice_price"
+            :target="{ kind: 'default_practice_price' }"
             :amount-label="t('console.finance.prices.private.amount')"
           />
           <p class="finance-prices__note">{{ t('console.finance.prices.private.note') }}</p>

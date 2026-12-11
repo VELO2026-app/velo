@@ -46,6 +46,16 @@ from app.core.database import Base
 from app.core.mixins import TimestampMixin, UUIDMixin
 
 
+class SessionLimitPeriod(enum.StrEnum):
+    """The calendar period of a company's session limit (BE-317): days of
+    the instance's time zone, the owner's 10.12 -- a calendar month;
+    January-June and July-December; a year from January 1."""
+
+    MONTH = "month"
+    HALF_YEAR = "half_year"
+    YEAR = "year"
+
+
 class SchoolMemberKind(enum.StrEnum):
     """What kind of relation one membership row describes.
 
@@ -126,6 +136,22 @@ class School(UUIDMixin, TimestampMixin, Base):
         CheckConstraint(
             "share_percent BETWEEN 0 AND 100", name="ck_school_share_percent",
         ),
+        # BE-317: the session limit and its period (SessionLimitPeriod).
+        CheckConstraint(
+            "(session_limit IS NULL) = (session_limit_period IS NULL)",
+            name="ck_school_session_limit_with_period",
+        ),
+        CheckConstraint(
+            "session_limit >= 0", name="ck_school_session_limit_non_negative",
+        ),
+        CheckConstraint(
+            "session_limit_period IN ('month', 'half_year', 'year')",
+            name="ck_school_session_limit_period",
+        ),
+        CheckConstraint(
+            "is_closed OR (session_limit IS NULL AND session_limit_period IS NULL)",
+            name="ck_school_session_limit_closed",
+        ),
     )
 
     curator_user_id: Mapped[UUID] = mapped_column(
@@ -157,6 +183,22 @@ class School(UUIDMixin, TimestampMixin, Base):
     # a school that takes nothing.
     share_percent: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0",
+    )
+
+    # BE-317: the consultations the company pays per employee and calendar
+    # period (company_limits/service.py): N sessions a month, a half-year
+    # (January-June, July-December) or a year. Both NULL -- no limit, the
+    # company pays every consultation; a limit of 0 is a value -- it pays
+    # none, only its events. Set by an admin (PUT
+    # /admin/schools/{id}/session-limit); held by a CLOSED school only:
+    # opening one clears it (admin/schools/service.py set_school_closed,
+    # owner 10.12), and ck_school_session_limit_closed makes a forgotten
+    # clearing an error of the database rather than a silent limit.
+    session_limit: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=None,
+    )
+    session_limit_period: Mapped[str | None] = mapped_column(
+        String(10), nullable=True, default=None,
     )
 
     def __repr__(self) -> str:

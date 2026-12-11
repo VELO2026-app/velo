@@ -13,9 +13,9 @@
 import { isOptionEnabled } from '@/platform/instance'
 
 /**
- * Whether the instance has the payments option: its revenue figure, the
- * payout balance of a master, the payout queue. Without it none of them is
- * shown and nothing asks the API for them.
+ * Whether the instance has the payments option: the payout balance of a
+ * master, the payout queue. Without it none of them is shown and nothing asks
+ * the API for them.
  *
  * @returns true when payments are on
  */
@@ -24,11 +24,10 @@ export function consoleHasPayments(): boolean {
 }
 
 /**
- * Whether this build has invented finance figures. The month report has no API
- * yet (api/financeReports.ts), so only a demo build has its tab, whatever the
- * instance options say; the company invoices and the accruals are on the API in
- * every other build, and invented in a demo one. The reports count sessions and
- * prices, not payments, so they do not need the payments option.
+ * Whether this build has invented finance figures. Every build shows the three
+ * reports (api/financeReports.ts); a demo build answers them with its own
+ * figures instead of the API. The reports count sessions, prices and what was
+ * paid, so they do not need the payments option.
  *
  * @returns 'demo' in a demo build, else null
  */

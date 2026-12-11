@@ -2,7 +2,8 @@
   VELO Frontend -- FinanceBar (FE-353)
 
   The row over a finance screen: the month (kept in the URL, useUrlMonth), a
-  slot for a narrower period inside it, and the Excel button on the right.
+  slot for a narrower period inside it, and the Excel button on the right
+  (`sheet`: the file of the screen under the bar, null until it has figures).
 
   Slots: default (after the month).
 -->
@@ -19,16 +20,22 @@
       />
       <slot />
     </div>
-    <ExportButton :label="t('console.finance.report.export')" />
+    <ExportButton :label="t('console.finance.report.export')" :sheet="sheet" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { t } from '@/locales'
 import ConsoleStepper from '@/components/console/ConsoleStepper.vue'
+import type { ExcelSheet } from '@/components/console/finance/excelFile'
 import ExportButton from '@/components/console/finance/ExportButton.vue'
 import { formatMonth } from '@/components/console/finance/reportFormat'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
+
+defineProps<{
+  /** The Excel file of the screen, built on the click; null -- nothing to export yet. */
+  sheet: (() => ExcelSheet) | null
+}>()
 
 const { month, isCurrent, step } = useUrlMonth()
 </script>

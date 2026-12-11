@@ -21,7 +21,12 @@
   the PRESENCE of the curator's fields and renders no subtitle without them.
 -->
 <template>
-  <VListRow :title="member.name" :subtitle="subtitle" clickable @click="$emit('open', member)">
+  <VListRow
+    :title="member.name"
+    :subtitle="subtitle"
+    :clickable="!noProfile"
+    @click="$emit('open', member)"
+  >
     <template #lead>
       <VAvatar :name="member.name" :url="member.avatar_url ?? undefined" size="md" />
     </template>
@@ -37,6 +42,8 @@ import { VAvatar, VListRow } from '@/components/ui'
 
 const props = defineProps<{
   member: SchoolRosterItem | SchoolMemberItem
+  /** The row has no screen to open (FE-411, a school master at a computer). */
+  noProfile?: boolean
 }>()
 
 defineEmits<{

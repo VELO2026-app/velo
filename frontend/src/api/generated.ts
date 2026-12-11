@@ -36,6 +36,9 @@ export type PracticeType = 'live' | 'series' | 'one_on_one' | 'replay'
 /** The five zones of a 1..10 mood / rating score (BE-77). Not stored -- Checkin.mood and Feedback.rating keep the raw score; the zone is derived on read by diary.insights_service.score_zone, which owns the boundaries. A StrEnum rather than a Literal so the OpenAPI document carries ONE named component the frontend's moodScale.ts keys are type-checked against. Member order is the scale order, low to high. */
 export type ScoreZone = 'bad' | 'low' | 'neutral' | 'good' | 'fire'
 
+/** The calendar period of a company's session limit (BE-317): days of the instance's time zone, the owner's 10.12 -- a calendar month; January-June and July-December; a year from January 1. */
+export type SessionLimitPeriod = 'month' | 'half_year' | 'year'
+
 /** User roles in the platform. USER: default role, can browse and book practices. MASTER: verified facilitator, can create and host practices. ADMIN: platform operator, can manage users and content. */
 export type UserRole = 'user' | 'master' | 'admin'
 
@@ -461,6 +464,7 @@ export interface BookingDetailResponse {
   left_at: string | null
   created_at: string
   updated_at: string | null
+  company_school_id: string | null
   practice: PracticeResponse
 }
 
@@ -503,6 +507,7 @@ export interface BookingWithPracticeResponse {
   has_feedback: boolean
   has_checkin: boolean
   has_reflection: boolean
+  company_school_id: string | null
   practice: PracticeSummary
   zoom_registrant_ready?: boolean
   zoom_registrant_link_unavailable?: boolean
@@ -669,6 +674,23 @@ export interface CompanyPriceRow {
   current: PricePeriodResponse | null
 }
 
+/** An employee's limit in one company (company_limits/service.py CompanySessions): the limit, its period holding the day asked, and what he used and has left of it. Without a limit -- the company pays every consultation -- the period and the counts are null. used is what the count gives, above the limit included; remaining is never below 0. */
+export interface CompanySessionsItem {
+  school_id: string
+  school_name: string
+  session_limit: number | null
+  period: SessionLimitPeriod | null
+  period_start: string | null
+  period_end: string | null
+  used: number | null
+  remaining: number | null
+}
+
+/** GET /api/v1/company-sessions/me: one item per company the caller is an employee of now, by name; none -- he is no company's employee. */
+export interface CompanySessionsResponse {
+  items: CompanySessionsItem[]
+}
+
 /** PATCH /admin/bookings/{id}/outcome (BE-245): an admin's correction. */
 export interface CorrectOutcomeRequest {
   outcome: 'attended' | 'late_cancel' | 'no_show' | 'not_billable'
@@ -802,6 +824,12 @@ export interface CreateWithdrawalRequest {
 /** GET /api/v1/diary/external-activities/custom-names. The person's own custom activity names, most recently used first, at most settings.external_activity_name_suggestions of them. Spellings that differ only in case are one name here, shown as it was typed the last time; an empty list means they have never used a custom type, not that something went wrong. */
 export interface CustomActivityNamesResponse {
   items: string[]
+}
+
+/** The price a new paid practice starts with in its form, holding today (BE-344); null when none holds today. Minor units of `currency`. */
+export interface DefaultPracticePriceResponse {
+  currency: string
+  amount_cents: number | null
 }
 
 /** Single diary entry in API responses. */
@@ -957,7 +985,7 @@ export interface FeedbackResponse {
 /** Everything the "prices and rates" screen shows (FE-356). Not here: the billing rule and the platform's commission -- the session's outcome (BE-245) and the shares (BE-302) own them. */
 export interface FinancePricesResponse {
   currency: string
-  b2c_consultation: PricedResponse
+  default_practice_price: PricedResponse
   default_master_rate: PricedResponse
   rate_distribution: RateBucket[]
   masters_without_rate: number
@@ -1521,6 +1549,14 @@ export interface PaginatedSchoolRosterResponse {
   offset: number
 }
 
+/** A page of a company's employees, by name. */
+export interface PaginatedSessionLimitEmployees {
+  items: SessionLimitEmployee[]
+  total: number
+  limit: number
+  offset: number
+}
+
 /** GET /api/v1/masters/me/students -- paginated, searchable list. */
 export interface PaginatedStudentsResponse {
   items: StudentListItem[]
@@ -1749,6 +1785,7 @@ export interface PreviewPurchaseResponse {
   promo_code?: string | null
   promo_type?: string | null
   discount_percent?: number | null
+  company_school_id?: string | null
 }
 
 /** A value and the first day it holds. A past day is accepted: the value holds from it on, and the days before it keep theirs. The same first day again replaces that day's value. Strict: an amount is a JSON integer (no 10.0, no "10", no true), a day is a `YYYY-MM-DD` string that names a real day -- not a moment, not another form. */
@@ -1807,6 +1844,7 @@ export interface PurchaseResponse {
   paid_cents: number
   currency: string
   commission_cents: number
+  company_school_id: string | null
   status: string
   completed_at: string | null
   created_at: string
@@ -1825,6 +1863,7 @@ export interface PurchaseWithPracticeResponse {
   paid_cents: number
   currency: string
   commission_cents: number
+  company_school_id: string | null
   status: string
   completed_at: string | null
   created_at: string
@@ -2193,6 +2232,13 @@ export interface SchoolRosterItem {
   joined_at: string
 }
 
+/** The company's session limit as it is now; both null -- none. */
+export interface SchoolSessionLimitResponse {
+  school_id: string
+  session_limit: number | null
+  period: SessionLimitPeriod | null
+}
+
 /** The school's share as it is now, and the platform's beside it: the master of the school's practice gets the rest of 100. */
 export interface SchoolShareResponse {
   school_id: string
@@ -2303,6 +2349,25 @@ export interface SessionItem {
   current: boolean
 }
 
+/** One employee's use of the company's limit in the period asked. is_student false -- no longer the school's student, but holding a seat of the period. used is what the count gives, above the limit included; remaining is never below 0. Both null without a limit. */
+export interface SessionLimitEmployee {
+  user_id: string
+  display_name: string
+  is_student: boolean
+  used: number | null
+  remaining: number | null
+}
+
+/** GET /admin/schools/{id}/session-limit (BE-317): the company's limit, the period of the day asked, and its employees' use of it. Without a limit the period's bounds are null. */
+export interface SessionLimitUsageResponse {
+  school_id: string
+  session_limit: number | null
+  period: SessionLimitPeriod | null
+  period_start: string | null
+  period_end: string | null
+  employees: PaginatedSessionLimitEmployees
+}
+
 /** POST /api/v1/auth/sessions/close-others -- how many were closed. */
 export interface SessionsClosedResponse {
   closed: number
@@ -2332,6 +2397,12 @@ export interface SetSchoolClosedRequest {
 export interface SetSchoolClosedResponse {
   school: AdminSchoolListItem
   bookings_outside: number
+}
+
+/** PUT /admin/schools/{id}/session-limit (BE-317): how many consultations the company pays per employee and calendar period. Both keys are required, nothing else is taken: {session_limit: N, period: P} sets the limit, {session_limit: null, period: null} removes it -- the company pays every consultation. One without the other is 422 limit_period_mismatch (admin/schools/service.py set_school_session_limit). session_limit is a JSON integer (no 3.0, no "3", no true), 0..1000; 0 is a value -- the company pays its events only. */
+export interface SetSchoolSessionLimitRequest {
+  session_limit: number | null
+  period: SessionLimitPeriod | null
 }
 
 /** PUT /admin/schools/{id}/share (BE-302): the school's share of every paid practice of the school, whole percent of what the participant paid. Strict: a JSON integer (no 10.0, no "10", no true); 0..100, and with the platform's share at most 100 (share_over_100). */

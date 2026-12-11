@@ -6,7 +6,9 @@
 #
 # CREATE PURCHASE (called from create_booking + confirm_waitlist):
 #   1. FOR UPDATE on user (balance check, P-07)
-#   2. Calculate discount if promo applied.
+#   1b. Who pays (BE-317, company_limits/service.py decide_payer): the
+#      company -- the purchase is of 0, no promo -- or the buyer.
+#   2. Calculate discount if promo applied; the balance check.
 #   3. The shares of this moment (BE-302, SHARES below), and the ledgers'
 #      owners locked in one order (LOCKS below).
 #   4. Double-entry ledger (varies by promo type):
@@ -19,7 +21,7 @@
 #                       + the curator's master_ledger(+school, frozen)
 #   5. Atomic increment promo used_count (P-07).
 #   6. Create Purchase (amount_cents, discount_cents, paid_cents, promo_id),
-#      with the shares and the school's share in cents.
+#      with the shares, the school's share in cents and who pays.
 #   7. Link booking.purchase_id.
 #   8. Audit: purchase_created.
 #
@@ -76,6 +78,8 @@
 #   - Every Booking has exactly one Purchase (Semaphore 1.1/1.2)
 #   - Every Purchase creates paired ledger entries (Semaphore 2.1)
 #   - Free practices: paid_cents=0, ledger entries with amount=0
+#   - A purchase the company pays (BE-317): paid_cents=0 the same way --
+#     the same rows, of 0, the school's pair included; no promo
 #   - Commission entries created even when commission=0 (double-entry)
 #   - A school's practice: the school's pair even when its share is 0
 #   - paid_cents = amount_cents - discount_cents
@@ -96,6 +100,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.modules.bookings.models import Booking
+from app.modules.company_limits.service import decide_payer
 from app.modules.payments.models import (
     CompanyLedgerType,
     LedgerStatus,
@@ -180,6 +185,10 @@ async def create_purchase_for_booking(
     Called from create_booking and confirm_waitlist. Always creates
     ledger entries -- even for free practices (amount_cents=0).
 
+    Who pays is decided here, under the buyer's row (BE-317,
+    company_limits/service.py decide_payer): a purchase the company pays
+    is of 0 to the buyer, without the promo -- the rows below, of 0.
+
     Three ledger patterns depending on promo type:
 
     NO PROMO:
@@ -213,7 +222,23 @@ async def create_purchase_for_booking(
         BadRequestError: If user balance is insufficient.
         ConflictError: If promo usage race condition occurs.
     """
-    price_cents = practice.price_cents  # 0 for free practices.
+    # FOR UPDATE on user row -- serialize concurrent purchases (P-07).
+    user_locked = await session.get(User, user.id, with_for_update=True)
+
+    # WHO PAYS (BE-317, company_limits/service.py) -- under the buyer's row:
+    # two bookings of one employee are decided one after the other, and the
+    # second counts the first. The company pays: the purchase is of 0 to
+    # the buyer, and a promo is neither applied nor used up -- the company
+    # pays the session by its invoice. Else the practice's price, the
+    # master's, as for any student of velo, a promo included.
+    company_school_id = await decide_payer(
+        session, user_id=user.id, practice=practice,
+    )
+    if company_school_id is not None:
+        promo = None
+        price_cents = 0
+    else:
+        price_cents = practice.price_cents  # 0 for free practices.
 
     # Calculate amounts based on promo.
     if promo:
@@ -230,8 +255,6 @@ async def create_purchase_for_booking(
     if promo:
         reason_suffix += f",promo:{promo.code}"
 
-    # FOR UPDATE on user row -- serialize concurrent purchases (P-07).
-    user_locked = await session.get(User, user.id, with_for_update=True)
     # F-03: unique code so frontend can switch on e.code instead of
     # string-matching the human-readable message.
     if user_locked.balance_cents < paid_cents:
@@ -314,6 +337,7 @@ async def create_purchase_for_booking(
         school_share_percent=school_share_percent,
         school_curator_user_id=school_curator_user_id,
         school_share_cents=school_share_cents,
+        company_school_id=company_school_id,
         status=PurchaseStatus.PENDING.value,
     )
     session.add(purchase)
@@ -344,6 +368,9 @@ async def create_purchase_for_booking(
                 str(school_curator_user_id) if school_curator_user_id else None
             ),
             "school_share_cents": school_share_cents,
+            "company_school_id": (
+                str(company_school_id) if company_school_id else None
+            ),
         },
         session=session,
     )
@@ -358,6 +385,7 @@ async def create_purchase_for_booking(
         discount_cents=discount_cents,
         paid_cents=paid_cents,
         promo_code=promo.code if promo else None,
+        company_school_id=str(company_school_id) if company_school_id else None,
     )
 
     return purchase

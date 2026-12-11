@@ -171,7 +171,7 @@
                 v-if="zoomEnabled"
                 variant="secondary"
                 block
-                :disabled="zoomStateFor(b) !== 'ready'"
+                :disabled="bookingZoomEntryState(b) !== 'ready'"
                 @click="onZoomClick(b)"
               >
                 Zoom
@@ -201,7 +201,7 @@
                  from "still preparing" -- see PracticeLiveView's identical
                  badge for the full rationale. -->
             <VBadge
-              v-if="zoomEnabled && zoomStateFor(b) === 'failed'"
+              v-if="zoomEnabled && bookingZoomEntryState(b) === 'failed'"
               variant="error"
               class="dashboard__zoom-note"
             >
@@ -214,7 +214,7 @@
                  kind:'unavailable' (PracticeLiveView), so the two surfaces
                  cannot disagree about the same registrant. -->
             <VBadge
-              v-else-if="zoomEnabled && zoomStateFor(b) === 'unavailable'"
+              v-else-if="zoomEnabled && bookingZoomEntryState(b) === 'unavailable'"
               variant="warning"
               class="dashboard__zoom-note"
             >
@@ -315,7 +315,7 @@ import { isLiveNow, isFree } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { CHECKIN_WINDOW_H } from '@/utils/constants'
-import { zoomEntryState, type ZoomEntryStateKind } from '@/utils/zoomEntryState'
+import { bookingZoomEntryState } from '@/utils/zoomEntryState'
 import type { BookingWithPracticeResponse } from '@/api/types'
 
 // CHECKIN_WINDOW_H is imported but only used implicitly via isInCheckinWindow.
@@ -482,33 +482,15 @@ function practiceTitle(b: BookingWithPracticeResponse): string {
   return (b.practice.title ?? '').replace(/\s*\(эфир\)\s*$/, '')
 }
 
-/**
- * Zoom button state — whether the booking's own registrant can be entered,
- * or an honest disabled state. No per-click round trip: the flag arrives with
- * the booking from GET /bookings/me(/upcoming).
- *
- * T-35: this list does NOT call the resolve endpoint. It does not need to --
- * every row here belongs to a live booking of this very user. The resolve
- * endpoint exists for the single-practice screen, where the caller may hold
- * no booking at all -- and that screen is where «Zoom» takes him.
- */
 /** Zoom option (FE-163): when off, no «Zoom» entry anywhere on this screen. */
 const zoomEnabled = isOptionEnabled('zoom')
-
-function zoomStateFor(b: BookingWithPracticeResponse): ZoomEntryStateKind {
-  return zoomEntryState(
-    b.zoom_registrant_ready,
-    b.practice.zoom_meeting_status,
-    b.zoom_registrant_link_unavailable,
-  )
-}
 
 /**
  * Standalone F4: «Zoom» opens the practice screen, never a Zoom link -- Zoom
  * runs there, inside VELO. The screen asks the server for the entry itself.
  */
 function onZoomClick(b: BookingWithPracticeResponse): void {
-  const state = zoomStateFor(b)
+  const state = bookingZoomEntryState(b)
   if (state !== 'ready') {
     // Backstop only -- the button is disabled in this state (R1). FE-91: a
     // row whose link will never come must not be told "still preparing"

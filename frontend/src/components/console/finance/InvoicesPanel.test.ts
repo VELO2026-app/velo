@@ -33,6 +33,13 @@ import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useCon
 
 vi.mock('@/api/financeReports')
 
+// The file is written elsewhere (excelFile.test.ts): here, which one a button saves.
+const saveExcel = vi.hoisted(() => vi.fn())
+vi.mock('@/components/console/finance/excelFile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/console/finance/excelFile')>()),
+  saveExcel,
+}))
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -221,13 +228,18 @@ beforeEach(() => {
   list = [company('a'), company('b', { status: 'issued', issued_at: '2026-11-18T09:00:00Z' })]
   lines = [
     line('1'),
-    line('2', { outcome: 'late_cancel', scheduled_at: '2026-11-12T10:00:00Z' }),
+    line('2', {
+      outcome: 'late_cancel',
+      scheduled_at: '2026-11-12T10:00:00Z',
+      session_date: '2026-11-12',
+    }),
     line('3', { outcome: 'no_show' }),
   ]
   eventLines = []
   totals = { total_events: 0, companies_without_price: 0 }
   toastError.mockReset()
   toastSuccess.mockReset()
+  saveExcel.mockReset()
   vi.mocked(reportsApi.getFinanceInvoices)
     .mockReset()
     .mockImplementation(async (month, half) => invoices(month, half))
@@ -306,6 +318,16 @@ describe('InvoicesPanel', () => {
     expect(sessionRows()).toHaveLength(3)
   })
 
+  // Late on the 15th for the instance, the 16th already for this viewer (Kyiv).
+  it('dates a session by the instance, whatever the zones of the viewer and the device', async () => {
+    // A device west of UTC reads a bare date as the day before unless told otherwise.
+    vi.stubEnv('TZ', 'America/Los_Angeles')
+    lines = [line('1', { scheduled_at: '2026-11-15T23:30:00Z', session_date: '2026-11-15' })]
+    await mount()
+
+    expect(sessionRows()[0]?.[0]).toBe('15.11')
+  })
+
   it('a picked company rides the URL and its invoice opens with the whole list of sessions', async () => {
     await mount()
     button('Неявки').click()
@@ -349,7 +371,7 @@ describe('InvoicesPanel', () => {
         expect(sum()).toEqual([formula, amount])
         expect(sessionRows()).toEqual([
           ['14.11', 'Member 1 Practice 1', '40 zł', 'Проведена'],
-          ['14.11', 'Member 2 Practice 2', '—', 'Проведена'],
+          ['14.11', 'Member 2 Practice 2', 'не задана', 'Проведена'],
         ])
       },
     )
@@ -598,10 +620,13 @@ describe('InvoicesPanel', () => {
       expect(companyRows()[0]?.[3]).toBe('—')
     })
 
-    it('a 404 for an invoice with nothing left says so and reads the list again', async () => {
+    it.each([
+      ['an invoice with nothing left', 'invoice_not_found'],
+      ['a company that is gone', 'company_not_found'],
+    ])('a 404 for %s says so and reads the list again', async (_name, code) => {
       list = [company('a'), company('b')]
       vi.mocked(reportsApi.setFinanceInvoiceIssued).mockRejectedValue(
-        new ApiResponseError(404, 'not_found', 'invoice_not_found'),
+        new ApiResponseError(404, 'not_found', code),
       )
       await mount()
       list = [company('b')]
@@ -715,11 +740,23 @@ describe('InvoicesPanel', () => {
     expect(askedCompanies()).toEqual([])
   })
 
-  it('the Excel buttons are off until the backend exports the files', async () => {
+  it("Excel saves the half on screen, and the open company's invoice with every session", async () => {
     await mount()
+    // The file is the invoice, not the outcome the table is narrowed to.
+    button('Неявки').click()
+    await flush()
 
-    expect(button('Выгрузить в Excel').disabled).toBe(true)
-    expect(button('Excel по компании').disabled).toBe(true)
+    button('Выгрузить в Excel').click()
+    button('Excel по компании').click()
+    await flush()
+
+    const [halfSheet, companySheet] = saveExcel.mock.calls.map(
+      ([sheet]) => sheet as { name: string; rows: unknown[][] },
+    )
+    expect(halfSheet?.name).toBe('К выставлению 2026-10 01-15')
+    expect(companySheet?.name).toBe('Company a 2026-10 01-15')
+    const members = companySheet?.rows.map((row) => row[1])
+    expect(members).toEqual(expect.arrayContaining(lines.map((l) => l.member_name)))
   })
 
   it('a failed list offers a retry that reads again', async () => {

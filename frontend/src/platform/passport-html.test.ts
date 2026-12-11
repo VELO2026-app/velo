@@ -220,6 +220,24 @@ describe('real index.html font block -- no webfont in the core, the skin brings 
     return p.transformIndexHtml.handler(INDEX_HTML)
   }
 
+  it.each(['png', 'webp'] as const)(
+    'a skin with a %s photo backdrop preloads it and holds the flat color back (FE-426)',
+    (background) => {
+      const out = run(fakeSkin({ background }))
+      expect(out).toContain(
+        `<link rel="preload" href="/bg/background.${background}" as="image" fetchpriority="high" />`,
+      )
+      expect(out).toContain('body { animation: backdrop-wait 10s step-end }')
+    },
+  )
+
+  it('no photo (the core, or a package without one): no preload, no hold (FE-426)', () => {
+    for (const out of [run(null), run(fakeSkin())]) {
+      expect(out).not.toContain('as="image"')
+      expect(out).not.toContain('backdrop-wait')
+    }
+  })
+
   it('the core build preloads no font and requests none from a third party', () => {
     expect(run(null)).not.toContain('googleapis')
   })

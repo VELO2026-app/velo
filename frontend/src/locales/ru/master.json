@@ -1,5 +1,12 @@
 {
   "masterScreens": {
+    "masterWeb": {
+      "brandSub": "Кабинет мастера",
+      "navLabel": "Разделы мастера",
+      "money": "Деньги",
+      "console": "Админка",
+      "profile": "Профиль и настройки"
+    },
     "masterMessages": {
       "empty": {
         "text": "Здесь появятся переписки с учениками",
@@ -120,7 +127,10 @@
         "chooseSchool": "Выберите школу",
         "invalidDateTime": "Некорректные дата или время",
         "chooseDate": "Выберите дату",
-        "chooseServiceKind": "Выберите вид услуги"
+        "chooseServiceKind": "Выберите вид услуги",
+        "enterPrice": "Укажите цену не меньше {min}",
+        "badPrice": "Введите цену числом, не больше двух знаков после запятой",
+        "priceTooLarge": "Слишком большая цена"
       },
       "toast": {
         "created": "Практика создана!",
@@ -213,7 +223,8 @@
         "description": "Описание",
         "date": "Дата",
         "time": "Время",
-        "serviceKind": "Вид услуги"
+        "serviceKind": "Вид услуги",
+        "payment": "Оплата"
       },
       "placeholder": {
         "healthConditions": "Беременность, сердечно-сосудистые заболевания",
@@ -314,6 +325,7 @@
         "chooseDirection": "Выберите хотя бы одно направление",
         "chooseExperience": "Выберите опыт преподавания",
         "tellAboutYourself": "Пожалуйста, расскажите о себе",
+        "chooseLanguage": "Выберите хотя бы один язык",
         "consentRequired": "Необходимо дать согласие на обработку документов"
       },
       "toast": {

@@ -2,14 +2,14 @@
 // VELO Frontend -- prices and rates: the data layer (FE-356)
 // =============================================================================
 //
-// The admin's prices and rates (BE-246): the private consultation price, the
-// rate a master without a rate of their own gets, a master's own rate and a
-// company's price of one session. Each one is a value that holds from a day on
-// until the next one starts, with its history; the day of a change may lie in
-// the past, and the server says which days can no longer change (409).
+// The admin's prices and rates (BE-246): the default price of a paid practice
+// (BE-344), the rate a master without a rate of their own gets, a master's own
+// rate and a company's price of one session. Each one is a value that holds from
+// a day on until the next one starts, with its history; the day of a change may
+// lie in the past, and the server says which days can no longer change (409).
 //
 //   GET  /api/v1/admin/finance/prices                          the whole screen
-//   POST /api/v1/admin/finance/prices/b2c-consultation         the private price
+//   POST /api/v1/admin/finance/prices/default-practice-price   the default practice price
 //   POST /api/v1/admin/finance/prices/default-master-rate      the default rate
 //   GET, POST /api/v1/admin/finance/masters/{id}/rate          a master's rate
 //   GET, POST /api/v1/admin/finance/companies/{id}/price       a company's price
@@ -30,7 +30,7 @@ import type { FinancePricesResponse, PriceChangeRequest, PricedResponse } from '
 
 /** Which price or rate a change is for. */
 export type PriceTarget =
-  | { kind: 'b2c_consultation' }
+  | { kind: 'default_practice_price' }
   | { kind: 'default_master_rate' }
   | { kind: 'master'; id: string }
   | { kind: 'company'; id: string }
@@ -75,8 +75,8 @@ export async function getCompanyPrice(companyId: string): Promise<PricedResponse
 /** The route a change of this price or rate goes to. */
 function changePath(target: PriceTarget): string {
   switch (target.kind) {
-    case 'b2c_consultation':
-      return `${BASE}/prices/b2c-consultation`
+    case 'default_practice_price':
+      return `${BASE}/prices/default-practice-price`
     case 'default_master_rate':
       return `${BASE}/prices/default-master-rate`
     case 'master':

@@ -11,19 +11,18 @@
 //     attention queues, the moderation tabs -- one entry, so the sidebar
 //     and the screens read the same answer), the counts of the dashboard's other queues
 //     (open tickets, pending payouts) and the period window (the overview
-//     cards and the four engagement / revenue figures, one entry per
+//     cards and the three engagement figures, one entry per
 //     (period, offset));
 //   - the platform's practices table;
 //   - the catalogs: the method catalog editor, the schools, the promo
 //     table, one practice's oversight detail.
 //   - users and masters: the users and masters lists, one master's review
 //     page, the method-change queue.
-//   - the metric drill-ins and the revenue: the dashboard's window queries,
-//     read through adminFigures;
-//   - the finance reports (api/financeReports.ts: the month report, demo
-//     builds only until its API exists; the company invoices with their
-//     "issued" mark and the masters' accruals) and the terms of an event for a
-//     company (api/financeEvents.ts);
+//   - the metric drill-ins: the dashboard's window queries, read through
+//     adminFigures;
+//   - the finance reports (api/financeReports.ts: the month report, the
+//     company invoices with their "issued" mark and the masters' accruals) and
+//     the terms of an event for a company (api/financeEvents.ts);
 //   - the price, format, calendar week and reviews of the practices
 //     (api/adminPracticeExtras.ts: demo builds only likewise);
 //   - roles, the admin team and the action journal (api/adminAccess.ts: demo
@@ -320,16 +319,21 @@ export const ADMIN_INVALIDATES = {
   saveDirectionExtras: [adminKeys.catalogExtras()],
   /**
    * `POST /admin/service-kinds`, `PATCH /admin/service-kinds/{id}`: a kind added,
-   * renamed, reordered, switched off or on (FE-396) -- the console's catalog
-   * and the active kinds the practice forms read (./serviceKinds.ts).
+   * renamed, reordered, switched off or on (FE-396) -- the console's catalog,
+   * the active kinds the practice forms read (./serviceKinds.ts), and the month
+   * report, which names and orders its lines by the catalog (BE-250).
    */
-  changeServiceKinds: [adminKeys.serviceKinds(), keys.serviceKinds.root()],
+  changeServiceKinds: [
+    adminKeys.serviceKinds(),
+    keys.serviceKinds.root(),
+    adminKeys.financeReportAll(),
+  ],
   /**
    * `PATCH /admin/practices/{id}/service-kind`: the kind of one practice
    * (FE-396) -- its detail in the console, and the master's own practice
    * lists that carry the kind. A kind billed per event makes the practice an
-   * event for a company (BE-323): its terms, and the invoices and accruals
-   * that count it.
+   * event for a company (BE-323): its terms, and the invoices, accruals and
+   * month report that count it.
    */
   setPracticeServiceKind: [
     adminKeys.practiceAll(),
@@ -337,6 +341,7 @@ export const ADMIN_INVALIDATES = {
     adminKeys.financeEventTermsAll(),
     adminKeys.financeInvoicesAll(),
     adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
   ],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
   createPromo: [adminKeys.promoPagesAll()],
@@ -345,12 +350,14 @@ export const ADMIN_INVALIDATES = {
   /**
    * `PATCH /admin/bookings/{id}/outcome` (BE-245): an administrator's
    * correction of one booking's outcome -- the practice's roster carries the
-   * outcomes, and the company invoices and the accruals count them.
+   * outcomes, and the company invoices, the accruals and the month report count
+   * them.
    */
   correctOutcome: [
     adminKeys.practiceAll(),
     adminKeys.financeInvoicesAll(),
     adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
   ],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
@@ -460,15 +467,13 @@ export const ADMIN_INVALIDATES = {
    * status in the payouts list (the answer is also written in place); the
    * master's balance moves -- frozen to paid out, or back to available --
    * in the masters list, their detail and their revoke advisory (available,
-   * frozen, pending withdrawals); an approval adds to the period's payouts
-   * (the revenue windows, not the other metrics).
+   * frozen, pending withdrawals).
    */
   decideWithdrawal: [
     adminKeys.withdrawals(),
     adminKeys.masters(),
     adminKeys.masterAll(),
     adminKeys.revokePreviewAll(),
-    adminKeys.revenueAll(),
   ],
   /**
    * A company's invoice marked issued or unmarked: every period's list, every
@@ -504,7 +509,8 @@ export const ADMIN_INVALIDATES = {
    * A company written down, or a type or requisites changed
    * (api/adminCompanies.ts): the schools, the companies of the price screen,
    * and, a company being a closed school, which practices are events for a
-   * company (BE-323) with the invoices and accruals that count them.
+   * company (BE-323) with the invoices, accruals and month report that count
+   * them.
    */
   changeCompany: [
     adminKeys.schools(),
@@ -512,6 +518,7 @@ export const ADMIN_INVALIDATES = {
     adminKeys.financeEventTermsAll(),
     adminKeys.financeInvoicesAll(),
     adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
   ],
   /**
    * An employee added or taken out: the company's people, its counts, and who
@@ -828,10 +835,7 @@ export const adminPendingWithdrawalsQuery = defineQueryOptions((enabled: boolean
   enabled,
 }))
 
-/**
- * Query options for the finance report of one month (api/financeReports.ts):
- * today only a demo build answers it.
- */
+/** Query options for the finance report of one month (api/financeReports.ts). */
 export const adminFinanceReportQuery = defineQueryOptions((month: string) => ({
   key: adminKeys.financeReport(month),
   query: () => getFinanceMonthReport(month),
@@ -930,8 +934,8 @@ export function writePrice(
             company.company_id === target.id ? { ...company, current: priced.current } : company,
           ),
         }
-      : target.kind === 'b2c_consultation'
-        ? { b2c_consultation: priced }
+      : target.kind === 'default_practice_price'
+        ? { default_practice_price: priced }
         : { default_master_rate: priced }
   queryCache.setQueryData(adminKeys.financePrices(), { ...held, ...patch })
 }

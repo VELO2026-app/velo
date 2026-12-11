@@ -2,12 +2,23 @@
 // VELO Frontend -- how the finance reports write money, changes and periods
 // =============================================================================
 //
-// Formatting only. Every figure arrives ready from the data layer
+// Presentation only. Every figure arrives ready from the data layer
 // (api/financeReports.ts); nothing here adds, subtracts or compares amounts.
 // =============================================================================
 
 import { DateTime } from 'luxon'
+import type { KindFigures, SegmentFigures } from '@/api/types'
 import { getLocale } from '@/locales'
+
+/**
+ * The service-kind lines to write under a segment of the month report. A single
+ * line without a kind (an instance with no catalog) would only repeat the
+ * segment's own, so the segment stays whole.
+ */
+export function kindLines(segment: SegmentFigures): KindFigures[] {
+  const lines = segment.service_kinds
+  return lines.length === 1 && lines[0]?.service_kind === null ? [] : lines
+}
 
 /**
  * An amount in minor units with its currency sign: whole when there are no
