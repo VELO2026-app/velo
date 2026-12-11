@@ -488,6 +488,7 @@ class TestAdminRow:
         listed = (await client.get(TICKETS_URL, headers=headers)).json()["tickets"]
         (in_list,) = [t for t in listed if t["id"] == str(thread)]
         card = (await client.get(f"{TICKETS_URL}/{thread}", headers=headers)).json()
+        card.pop("opener_context")  # BE-391: the card's alone
         assert card == in_list
         assert card["resolved_by"]["user_id"] == b["user"]["id"]
         rating = card["rating"]

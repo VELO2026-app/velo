@@ -1166,8 +1166,9 @@ class TestTicketCard:
         status: str,
     ) -> None:
         """Equal to the row the list gives for the same ticket -- every
-        field, the person's history and the taker included; a spam ticket's
-        card opens like any other (its list row is the spam tab's)."""
+        field, the person's history and the taker included -- plus the
+        person's panel (BE-391, the card's alone); a spam ticket's card
+        opens like any other (its list row is the spam tab's)."""
         admin = await _person(client, db_session, 30, role=UserRole.ADMIN.value)
         user = await _person(client, db_session, 31)
         await _history(db_session, user["user"]["id"])
@@ -1187,7 +1188,11 @@ class TestTicketCard:
         (row,) = listed.json()["tickets"]
         resp = await client.get(f"{TICKETS_URL}/{thread}", headers=headers)
         assert resp.status_code == 200, resp.text
-        assert resp.json() == row
+        card = resp.json()
+        assert "opener_context" not in row
+        context = card.pop("opener_context")
+        assert context["tickets_count"] == (1 if status == "open" else 0)
+        assert card == row
         assert row["history_thread_id"] is not None
         assert row["claimed_by"]["user_id"] == admin["user"]["id"]
         assert comms.calls == []
@@ -1233,6 +1238,8 @@ class TestTicketCard:
             # BE-162 delivery 3: who resolved it, and the person's rating
             "resolved_by",
             "rating",
+            # BE-391: the person's panel, the card's alone
+            "opener_context",
         }
 
     async def test_anything_but_a_ticket_is_a_404(
