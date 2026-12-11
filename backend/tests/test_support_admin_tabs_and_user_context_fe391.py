@@ -390,6 +390,8 @@ async def _booked(
                 discount_cents=0,
                 paid_cents=paid,
                 currency=settings.currency,
+                platform_share_percent=settings.platform_share_percent,
+                school_share_percent=0,
                 status=status,
             )
         )
