@@ -321,6 +321,7 @@
         "chooseDirection": "Виберіть хоча б один напрямок",
         "chooseExperience": "Виберіть досвід викладання",
         "tellAboutYourself": "Будь ласка, розкажіть про себе",
+        "chooseLanguage": "Виберіть хоча б одну мову",
         "consentRequired": "Необхідно дати згоду на обробку документів"
       },
       "toast": {
