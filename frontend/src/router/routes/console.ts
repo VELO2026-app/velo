@@ -121,6 +121,13 @@ export function consoleRoutes(): RouteRecordRaw[] {
           meta: { option: 'schools' as const },
           component: screen('console-schools-detail'),
         },
+        // FE-428: the admin's own notification settings. No module, so no role
+        // level closes it (router/consolePermissions.ts).
+        {
+          path: 'notifications',
+          name: 'console-notifications',
+          component: screen('console-notifications'),
+        },
         // FE-270: where a link into a module the role may not open lands. The
         // roles exist in a demo build only (router/consolePermissions.ts).
         ...(__FINANCE_DEMO__

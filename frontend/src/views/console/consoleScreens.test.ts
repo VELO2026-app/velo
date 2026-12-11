@@ -13,6 +13,8 @@ const Company = defineComponent({ name: 'CompanyStub', render: () => null })
 vi.mock('@/views/console/people/ConsoleCompaniesView.vue', () => ({ default: Companies }))
 vi.mock('@/views/console/people/ConsoleCompanyDetailView.vue', () => ({ default: Company }))
 vi.mock('@/views/console/ConsolePracticesView.vue', () => ({ default: Practices }))
+const Notifications = defineComponent({ name: 'NotificationsStub', render: () => null })
+vi.mock('@/views/console/ConsoleNotificationsView.vue', () => ({ default: Notifications }))
 vi.mock('@/views/console/ConsolePlaceholderView.vue', () => ({ default: Placeholder }))
 const Settings = defineComponent({ name: 'SettingsStub', render: () => null })
 const NoAccess = defineComponent({ name: 'NoAccessStub', render: () => null })
@@ -29,6 +31,10 @@ describe('loadConsoleScreen', () => {
 
   it('loads the screen of a route that has one', async () => {
     expect((await loadConsoleScreen('console-practices')).default).toBe(Practices)
+  })
+
+  it("loads the admin's own notification settings, which are no module", async () => {
+    expect((await loadConsoleScreen('console-notifications')).default).toBe(Notifications)
   })
 
   it('loads the placeholder for a module that has no screen yet', async () => {

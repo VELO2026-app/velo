@@ -2,8 +2,8 @@
   VELO Frontend -- NotificationChannels (FE-286, backend BE-276)
 
   The switches of the outside channels of the notification settings: "Email" and
-  "Telegram". Both notification screens draw it (the student's NotificationsView
-  and the master's MasterNotificationsView), under their categories.
+  "Telegram". Drawn under the categories by NotificationSettings (the student's
+  screen and the web console's) and by the master's MasterNotificationsView.
 
   WHICH SWITCHES EXIST. Only the channels the answer of GET /notifications/prefs
   names: the backend lists a channel only when the person has an address on it

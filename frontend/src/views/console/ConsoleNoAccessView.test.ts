@@ -44,7 +44,7 @@ let router: Router
 async function mount(url: string): Promise<void> {
   router = createRouter({
     history: createMemoryHistory(),
-    routes: [...CONSOLE_MODULES.map((m) => m.key), 'no-access'].map((key) => ({
+    routes: [...CONSOLE_MODULES.map((m) => m.key), 'no-access', 'notifications'].map((key) => ({
       path: `/admin/${key}`,
       name: `console-${key}`,
       component: { render: () => null },

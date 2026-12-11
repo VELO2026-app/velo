@@ -12,12 +12,12 @@
 // =============================================================================
 
 import { readFileSync } from 'node:fs'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 import router from '@/router'
-import { openLinkGuard, roleRedirect } from '@/router/guards'
+import { installAccessGuard, openLinkGuard, roleRedirect } from '@/router/guards'
 import { resolveOpenLink } from '@/router/deepLinks'
 import { NOT_LINKS, START_PARAM_KINDS, START_PARAM_ROLES } from '@/router/startParams.test.fixture'
 import {
@@ -37,6 +37,9 @@ vi.mock('@/composables/queries/master', () => ({
   loadMasterProfile: async () => ({ missing: false, profile: null }),
   cachedMasterProfile: () => ({ missing: false, profile: null }),
 }))
+
+// The access guard's freshness tick would ask the server for the user.
+vi.mock('@/composables/useRoleFreshness', () => ({ refreshRoleIfStale: async () => {} }))
 
 type Role = (typeof START_PARAM_ROLES)[number]
 
@@ -173,6 +176,32 @@ describe.each(START_PARAM_ROLES)('as %s: both doors, one answer', (role) => {
       expect(await enter(roleRedirect)).toEqual({ path: `/${role}/dashboard` })
     },
   )
+})
+
+// FE-428: the "unsubscribe" link of a mailing, followed to the end. At a computer
+// there is no user zone (owner 11.12), so an admin's settings are the console's.
+describe('the notification settings link, through the access guard', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    ['an admin at a computer', 'admin', true, true, 'console-notifications'],
+    ['an admin on a phone', 'admin', true, false, 'user-notifications'],
+    ['an admin, no computer workplace built', 'admin', false, true, 'user-notifications'],
+    ['a master at a computer', 'master', true, true, 'master-notifications'],
+    // Stays under the web stub (composables/useMastersOnlyStub.ts).
+    ['a user at a computer', 'user', true, true, 'user-notifications'],
+  ] as const)('%s', async (_who, role, built, computer, screen) => {
+    vi.stubGlobal('__MASTER_WEB__', built)
+    // A phone: neither a mouse nor a large window.
+    vi.stubGlobal('matchMedia', () => ({ matches: computer }))
+    signIn(role)
+    const browser = appRouter()
+    installAccessGuard(browser)
+
+    await browser.push('/open/notification_settings')
+
+    expect(where(browser).name).toBe(screen)
+  })
 })
 
 describe('an instance option switched off (FE-151): the link opens the app as usual, as in Telegram', () => {

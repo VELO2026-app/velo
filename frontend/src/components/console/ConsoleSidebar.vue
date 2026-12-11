@@ -14,6 +14,10 @@
   may open Finance on an instance with payments, once the role's levels are
   known (maySeeMoney); its failure is told by the screens that show the
   queue, not by the menu.
+
+  FE-428: the account card opens the admin's own notification settings
+  (views/console/ConsoleNotificationsView.vue), as the master's card opens the
+  profile.
 -->
 
 <template>
@@ -23,7 +27,7 @@
     :nav-label="t('console.navLabel')"
     :groups="menu"
     :actions="actions"
-    :me="{ name: meName, caption: roleName ?? t('console.role'), avatar: meAvatar }"
+    :me="me"
     @action="onAction"
   />
   <VConfirmDialog
@@ -43,7 +47,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import SideMenu from '@/components/layout/SideMenu.vue'
 import { VConfirmDialog } from '@/components/ui'
-import type { SideMenuGroup } from '@/components/layout/sideMenu'
+import type { SideMenuGroup, SideMenuMe } from '@/components/layout/sideMenu'
 import { IconUserMode } from '@/components/icons'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import {
@@ -119,12 +123,18 @@ const actions = computed(() =>
 )
 const { asked: signOutAsked, leaving: signingOut, signOut } = staff
 
-const meName = computed(() => {
+const me = computed<SideMenuMe>(() => {
   const user = auth.user
   const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ')
-  return name || t('console.role')
+  return {
+    name: name || t('console.role'),
+    caption: roleName.value ?? t('console.role'),
+    avatar: user?.avatar_url ?? undefined,
+    to: { name: 'console-notifications' },
+    active: route.name === 'console-notifications',
+    opens: t('console.notifications.title'),
+  }
 })
-const meAvatar = computed(() => auth.user?.avatar_url ?? undefined)
 
 // The router sends an admin on a user screen back to the admin zone unless
 // the UI mode is «user» (zoneHomeGuard).

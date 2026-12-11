@@ -578,11 +578,18 @@ export function zoneHomeGuard(to: Pick<RouteLocationNormalized, 'name' | 'path'>
  * FE-411: at a computer a master or an admin has no user zone (owner 11.12):
  * any `/user` address leads to the home of the role. Anyone else stays and gets
  * the web stub over it (composables/useMastersOnlyStub.ts).
+ *
+ * @remarks FE-428: one screen is not lost with the zone. An admin's address of
+ * their own notification settings -- where the "unsubscribe" link of a mailing
+ * letter lands (router/deepLinks.ts, `notification_settings`) -- leads to the
+ * console's screen of the same settings. A phone and Telegram keep the user
+ * screen: the console does not open there.
  */
-export function userZoneGuard(to: Pick<RouteLocationNormalized, 'path'>): AccessResult {
+export function userZoneGuard(to: Pick<RouteLocationNormalized, 'name' | 'path'>): AccessResult {
   if (!userZoneClosed()) return true
   if (to.path !== '/user' && !to.path.startsWith('/user/')) return true
   const role = useAuthStore().role
+  if (role === 'admin' && to.name === 'user-notifications') return { path: '/admin/notifications' }
   return role === 'master' || role === 'admin' ? zoneDashboard(role) : true
 }
 
