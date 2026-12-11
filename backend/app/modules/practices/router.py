@@ -64,10 +64,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_links import (
-    LABEL_BROWSER,
     LABEL_TELEGRAM,
     PRACTICE_ZOOM,
-    practice_browser_url,
     start_param,
     telegram_url,
 )
@@ -761,14 +759,10 @@ _NOT_A_LINK = (
 )
 
 
-def _app_buttons(practice: Practice, code: str) -> list[tuple[str, str]]:
+def _app_buttons(code: str) -> list[tuple[str, str]]:
     """BE-267: the practice in the app -- through Telegram (startapp
-    zoom__<code>, the Mini App) and in the browser (its practice-live
-    screen), so the page leads on without Telegram too."""
-    return [
-        (telegram_url(start_param(PRACTICE_ZOOM, code)), LABEL_TELEGRAM),
-        (practice_browser_url(practice.id), LABEL_BROWSER),
-    ]
+    zoom__<code>, the Mini App). No browser button (FE-412, app_links)."""
+    return [(telegram_url(start_param(PRACTICE_ZOOM, code)), LABEL_TELEGRAM)]
 
 _RU_MONTHS_GENITIVE = (
     "января", "февраля", "марта", "апреля", "мая", "июня",
@@ -846,7 +840,7 @@ async def public_practice_landing_endpoint(
     resolution = await resolve_zoom_entry(practice, None, session)
     when = _format_practice_when(practice)
     master_name = await get_master_display_name(practice.master_id, session)
-    app_buttons = _app_buttons(practice, code)
+    app_buttons = _app_buttons(code)
 
     if resolution.kind == ZoomEntryKind.CANCELLED:
         # og:description carries the CANCELLATION, not the schedule: a
@@ -920,7 +914,7 @@ def _guest_unavailable_page(practice: Practice, code: str) -> HTMLResponse:
         status_code=status.HTTP_200_OK,
         og_title=practice.title,
         og_description=f"{_format_practice_when(practice)}.",
-        buttons=_app_buttons(practice, code),
+        buttons=_app_buttons(code),
     )
 
 
@@ -1119,7 +1113,7 @@ async def public_practice_guest_endpoint(
         status_code=status.HTTP_200_OK,
         og_title=practice.title,
         og_description=f"{_format_practice_when(practice)}.",
-        buttons=_app_buttons(practice, code),
+        buttons=_app_buttons(code),
         hint=_GUEST_ENTRY_HINT,
         form_html=_guest_name_form(code, guest_name),
         form_action=_GUEST_FORM_ACTION,
