@@ -162,8 +162,10 @@
             :label="t('user.screens.schoolPage.tabs.members')"
             @click="openRoster"
           />
+          <!-- FE-425: a page opened alone at a computer has no calendar to
+               go to; its practice cards still open (router/alone.ts). -->
           <VMenuRow
-            v-if="userZoneLinks"
+            v-if="userZoneLinks && !route.meta.alone"
             class="cgp__nav-row"
             :label="t('user.screens.schoolPage.tabs.upcoming')"
             @click="openPracticesCalendar"

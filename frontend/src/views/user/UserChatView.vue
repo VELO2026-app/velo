@@ -33,7 +33,7 @@
     </div>
 
     <div v-else-if="notFound" class="user-chat__center">
-      <VHeader :title="t('user.screens.userChat.title')" show-back @back="router.back()" />
+      <VHeader :title="t('user.screens.userChat.title')" show-back @back="goBack" />
       <VEmptyState
         :title="t('user.screens.userChat.gone')"
         :description="t('user.screens.userChat.goneHint')"
@@ -42,7 +42,7 @@
           <IconMessages :size="48" />
         </template>
       </VEmptyState>
-      <VButton size="sm" @click="router.back()">{{ t('ui.back') }}</VButton>
+      <VButton size="sm" @click="goBack">{{ t('ui.back') }}</VButton>
     </div>
 
     <ChatThreadScreen
@@ -51,7 +51,7 @@
       :peer="peer"
       :peer-fallback="peerFallback"
       :support="isSupport"
-      @back="router.back()"
+      @back="goBack"
     />
 
     <!-- FE-107: the support row asks the rating question
@@ -67,6 +67,7 @@
 import { t } from '@/locales'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { historyHasBack } from '@/platform/history'
 import { routeParam } from '@/router/routeParam'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VLoader } from '@/components/ui'
@@ -115,6 +116,14 @@ onMounted(async () => {
     resolving.value = false
   }
 })
+
+// FE-425: opened alone at a computer (router/alone.ts) the screen has
+// no tab bar: with nothing behind it, "back" leads home.
+function goBack(): void {
+  if (router.currentRoute.value.meta.alone && !historyHasBack()) {
+    void router.replace({ name: 'user-dashboard' })
+  } else router.back()
+}
 </script>
 
 <style scoped>

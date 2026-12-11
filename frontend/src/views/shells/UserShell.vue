@@ -152,8 +152,11 @@ const isMasterCuratorRoute = computed(
 // contract master-practice-detail already has via meta.hideTabBar in
 // MasterShell. The shell lists route names explicitly (see FE-11 above), so
 // these join a list here instead of route meta.
+// FE-425: so is any screen a link opened alone at a computer (router/alone.ts).
 const DETAIL_ROUTES = ['user-calendar-school', 'practice-detail']
-const isDetailRoute = computed(() => DETAIL_ROUTES.includes(route.name as string))
+const isDetailRoute = computed(
+  () => route.meta.alone || DETAIL_ROUTES.includes(route.name as string),
+)
 
 // FE-327: a screen with a floating header gets the default TOP mask from
 // MobileLayout whether it is listed here or not (a header in the island means the

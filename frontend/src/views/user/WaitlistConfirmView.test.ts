@@ -44,8 +44,10 @@ vi.mock('@/composables/queries/bookings', async () => {
 
 const push = vi.fn()
 const back = vi.fn()
+const replace = vi.fn()
+const current = { value: { meta: {} as { alone?: boolean } } }
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, back }),
+  useRouter: () => ({ push, back, replace, currentRoute: current }),
   useRoute: () => ({ params: { id: 'w1' } }),
 }))
 
@@ -206,7 +208,7 @@ describe('WaitlistConfirmView', () => {
 
     expect(host?.querySelector('[data-testid="screen-error"]')).not.toBeNull()
     expect(text()).not.toContain('Запись не найдена')
-    buttonWith('Повторить')!.click()
+    buttonWith('Повторить')?.click()
     await flush()
 
     expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
@@ -242,4 +244,26 @@ describe('WaitlistConfirmView', () => {
     expect(buttonWith('Подтвердить место')).toBeDefined()
     expect(push).not.toHaveBeenCalled()
   })
+})
+
+// FE-425: a link may open this screen alone at a computer (no tab bar); a new
+// tab from a letter has nothing behind it.
+it.each([
+  ['alone with nothing behind it, leads home', true, null, 'home'],
+  ['alone with a screen behind it, goes there', true, { back: '/x' }, 'back'],
+  ['not alone, is router.back()', false, null, 'back'],
+] as const)('back: %s', async (_what, alone, state, goes) => {
+  window.history.replaceState(state, '')
+  current.value.meta = { alone }
+  mount()
+  await flush()
+  back.mockClear()
+  replace.mockClear()
+
+  document.querySelector<HTMLButtonElement>('.v-back')?.click()
+
+  expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'user-dashboard' }]] : [])
+  expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+  current.value.meta = {}
+  window.history.replaceState(null, '')
 })

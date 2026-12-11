@@ -11,7 +11,7 @@
  */
 import { expect, test } from './support/test'
 import { mockApi, type MockApi } from './support/api'
-import { mockSignedIn, seedSession } from './support/fixtures'
+import { makeUser, mockSignedIn, paged, seedSession } from './support/fixtures'
 
 /** The instance's bot: a 32-character name, the longest Telegram allows. */
 const BOT = 'velo_practice_space_meetings_bot'
@@ -119,6 +119,56 @@ test.describe('a computer', () => {
     await expect(stub.getByTestId('web-stub-qr')).toBeVisible()
     await expect(page.locator('.composer')).toHaveCount(0)
   })
+
+  // FE-425 (owner 12.12): the user zone is closed to a master and an admin at a
+  // computer, but a link still opens its screen: alone, with a way home. The
+  // unit tests hold every link (router/openLink.test.ts); this holds the built
+  // app: the lazy file loads, the shell has no tab bar, "back" leaves.
+  const WAITLIST = '00000000-0000-4000-8000-0000000000c1'
+  for (const [who, role, allowed, link, screen, home] of [
+    [
+      'a master',
+      'master',
+      ['user', 'master'],
+      `/open/confirm_waitlist__${WAITLIST}`,
+      `/user/waitlist/${WAITLIST}`,
+      '/master/dashboard',
+    ],
+    [
+      'an admin',
+      'admin',
+      ['user', 'master', 'admin'],
+      '/open/open_support',
+      '/user/support',
+      '/admin/dashboard',
+    ],
+  ] as const) {
+    test(`${who} follows ${link.split('__')[0]}: the screen alone, "back" leads home`, async ({
+      page,
+      crashes,
+    }) => {
+      crashes.allow({
+        reason: 'the dashboard this test ends on is not mocked',
+        api: [{ method: 'GET', path: /\/api\/v1\//, status: 404 }],
+        screen: ['screen-error', 'not-found'],
+      })
+      mockSignedIn(api, makeUser({ role, role_switch: { allowed_roles: allowed } }))
+      api.on('GET', '/api/v1/masters/me', { status: 'verified', display_name: 'Ann', methods: [] })
+      api.on('GET', '/api/v1/waitlist/me', paged([]))
+      await seedSession(page)
+
+      await page.goto(link)
+
+      await expect(page).toHaveURL((url) => url.pathname === screen)
+      const back = page.getByRole('button', { name: 'Back', exact: true })
+      await expect(back).toBeVisible()
+      await expect(page.locator('.v-tabbar')).toHaveCount(0)
+
+      await back.click()
+
+      await expect(page).toHaveURL((url) => url.pathname === home)
+    })
+  }
 })
 
 test('the web console keeps its sign-in', async ({ page }) => {

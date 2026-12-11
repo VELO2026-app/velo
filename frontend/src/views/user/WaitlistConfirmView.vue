@@ -84,6 +84,7 @@
 import { t } from '@/locales'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { historyHasBack } from '@/platform/history'
 import { routeParam } from '@/router/routeParam'
 import { getMyWaitlist } from '@/api/waitlist'
 import { useConfirmWaitlist } from '@/composables/queries/bookings'
@@ -184,8 +185,12 @@ function goHome(): void {
   void router.push({ name: 'user-dashboard' })
 }
 
+// FE-425: opened alone at a computer (router/alone.ts) the screen has
+// no tab bar: with nothing behind it, "back" leads home.
 function goBack(): void {
-  router.back()
+  if (router.currentRoute.value.meta.alone && !historyHasBack()) {
+    void router.replace({ name: 'user-dashboard' })
+  } else router.back()
 }
 
 onMounted(load)

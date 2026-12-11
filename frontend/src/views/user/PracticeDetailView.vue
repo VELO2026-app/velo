@@ -50,7 +50,7 @@
        (.velo-reveal); no grid crossfade here -- both branches teleport a
        VHeader into the island, two at once would stack. -->
   <div v-if="detailSkeleton" class="detail__loader">
-    <VHeader :title="t('user.screens.practiceDetail.titlePlain')" show-back @back="router.back()" />
+    <VHeader :title="t('user.screens.practiceDetail.titlePlain')" show-back @back="goBack" />
     <!-- 172px = PracticeHeroCard's catalog height (icon + title + meta + dots). -->
     <VSkeleton class="detail__hero" shape="rect" height="172px" />
     <div class="detail__body">
@@ -68,7 +68,7 @@
     <VButton v-if="!store.selectedGone" size="sm" @click="retryLoad">{{
       t('common.retry')
     }}</VButton>
-    <VButton size="sm" variant="secondary" @click="router.back()">{{ t('ui.back') }}</VButton>
+    <VButton size="sm" variant="secondary" @click="goBack">{{ t('ui.back') }}</VButton>
   </VEmptyState>
 
   <!-- Content -->
@@ -85,7 +85,7 @@
           : t('user.screens.practiceDetail.titlePlain')
       "
       show-back
-      @back="router.back()"
+      @back="goBack"
     >
       <template v-if="canManage" #action>
         <VMenu :aria-label="t('user.screens.practiceDetail.menuAria')">
@@ -343,6 +343,7 @@ import { t } from '@/locales'
 import { computed, ref, onMounted, watch, type Component } from 'vue'
 import { useNow } from '@/composables/useNow'
 import { useRoute, useRouter } from 'vue-router'
+import { historyHasBack } from '@/platform/history'
 import { optionalRouteParam, routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useMyBookings } from '@/composables/queries/bookings'
@@ -911,6 +912,14 @@ watch(
     }
   },
 )
+
+// FE-425: opened alone at a computer (router/alone.ts) the screen has
+// no tab bar: with nothing behind it, "back" leads home.
+function goBack(): void {
+  if (router.currentRoute.value.meta.alone && !historyHasBack()) {
+    void router.replace({ name: 'user-dashboard' })
+  } else router.back()
+}
 </script>
 
 <style scoped>

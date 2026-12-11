@@ -22,9 +22,11 @@ import type { ChatThread } from '@/api/chats'
 import { SKIN_BRAND } from 'virtual:skin-brand'
 
 const back = vi.fn()
+const replace = vi.fn()
+const current = { value: { meta: {} as { alone?: boolean } } }
 const routeParams: { id: string } = { id: '' }
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back }),
+  useRouter: () => ({ back, replace, currentRoute: current }),
   useRoute: () => ({ params: routeParams, query: {} }),
 }))
 
@@ -42,10 +44,12 @@ vi.mock('@/components/shared/ChatThreadScreen.vue', () => ({
       peerFallback: { type: String, default: '' },
       peer: { type: Object, default: null },
     },
-    setup(props) {
+    emits: ['back'],
+    setup(props, { emit }) {
       return () =>
         h('div', {
           class: 'thread-stub',
+          onClick: () => emit('back'),
           'data-thread-id': props.threadId,
           'data-support': String(props.support),
           'data-fallback': props.peerFallback,
@@ -206,4 +210,35 @@ describe('UserChatView -- which row a route id opens', () => {
 
     expect(notFound()).toBe(true)
   })
+})
+
+// FE-425: a link may open this screen alone at a computer (no tab bar); a new
+// tab from a letter has nothing behind it.
+// Both "back" controls: the thread's own and the gone-thread state's.
+it.each([
+  ['a thread alone with nothing behind it, leads home', 'dm_1', '.thread-stub', true, null, 'home'],
+  ['a gone thread alone with nothing behind it, leads home', 'gone', '.v-back', true, null, 'home'],
+  [
+    'alone with a screen behind it, goes there',
+    'dm_1',
+    '.thread-stub',
+    true,
+    { back: '/x' },
+    'back',
+  ],
+  ['not alone, is router.back()', 'dm_1', '.thread-stub', false, null, 'back'],
+] as const)('back: %s', async (_what, id, control, alone, state, goes) => {
+  window.history.replaceState(state, '')
+  current.value.meta = { alone }
+  mount(id)
+  await flush()
+  back.mockClear()
+  replace.mockClear()
+
+  document.querySelector<HTMLElement>(control)?.click()
+
+  expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'user-dashboard' }]] : [])
+  expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+  current.value.meta = {}
+  window.history.replaceState(null, '')
 })
