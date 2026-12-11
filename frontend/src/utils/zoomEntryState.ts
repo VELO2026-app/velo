@@ -38,6 +38,8 @@
 //      ZoomMeeting row at all): an honest "being prepared".
 // =============================================================================
 
+import type { BookingWithPracticeResponse } from '@/api/types'
+
 /**
  * Whether a list row's Zoom entry is ready, still being prepared, permanently
  * failed, or known never to become ready (the personal link will not come).
@@ -73,4 +75,22 @@ export function zoomEntryState(
   if (linkUnavailable === true) return 'unavailable'
   if (meetingStatus === 'create_failed') return 'failed'
   return 'pending'
+}
+
+/**
+ * Name the Zoom entry state of the viewer's own booking. The dashboard card
+ * and the practice screen read the same three fields through it, so they
+ * cannot disagree about one booking.
+ *
+ * No per-click round trip: the flags arrive with the booking from
+ * GET /bookings/me(/upcoming). T-35: neither surface calls the resolve
+ * endpoint -- every row here is a live booking of this very user, and the
+ * screen «Zoom» opens asks the server itself.
+ */
+export function bookingZoomEntryState(b: BookingWithPracticeResponse): ZoomEntryStateKind {
+  return zoomEntryState(
+    b.zoom_registrant_ready,
+    b.practice.zoom_meeting_status,
+    b.zoom_registrant_link_unavailable,
+  )
 }

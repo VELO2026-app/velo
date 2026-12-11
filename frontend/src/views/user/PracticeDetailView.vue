@@ -17,6 +17,8 @@
   F4.1: BookingPopup (purchase flow with promo).
   F5 review fix:
     W-21: booked state derived from the bookings list instead of local ref.
+  FE-413: «Zoom» leads the footer for a confirmed booking until the session
+  ends -- the dashboard card's button (it opens the live screen).
   F9.1: Sticky footer action is now context-aware:
     - Not booked + available  -> book (i18n:user.screens.practiceDetail.cta.book)
                                  / book free
@@ -159,22 +161,6 @@
         />
       </section>
 
-      <!-- Zoom (Batch 6: ported from BookingDetailView). Only while the
-             booking is active -- a past/cancelled booking has no live link.
-             F2 (№263): honest copy — the link is revealed by booking status
-             (confirmed), not by a 10-minute timer; it lives on the dashboard
-             card and the live screen. -->
-      <section v-if="showZoom" class="detail__section">
-        <h2 class="detail__section-title">ZOOM</h2>
-        <VCard class="detail__zoom-card">
-          {{
-            isOptionEnabled('zoom')
-              ? t('user.screens.practiceDetail.zoomAfterBooking')
-              : t('common.onlineUnavailable')
-          }}
-        </VCard>
-      </section>
-
       <!-- Contraindications (shared Banner) -->
       <Banner
         v-if="practice.contraindications"
@@ -202,6 +188,38 @@
           {{ formattedPrice }}
         </span>
       </VCard>
+
+      <!-- FE-413: the way into the session, as the dashboard card's «Zoom»:
+           the same bookings are eligible (utils/nearestBookings) and the same
+           states disable it. The reminder's link lands on this screen. With
+           the zoom option off (FE-163) a plain note stands in its place. -->
+      <template v-if="zoomBooking">
+        <VButton
+          v-if="zoomEnabled"
+          variant="secondary"
+          size="lg"
+          block
+          :disabled="zoomState !== 'ready'"
+          @click="onZoom(zoomBooking)"
+        >
+          Zoom
+        </VButton>
+        <p v-else class="detail__online-unavailable">{{ t('common.onlineUnavailable') }}</p>
+        <VBadge
+          v-if="zoomEnabled && zoomState === 'failed'"
+          variant="error"
+          class="detail__zoom-note"
+        >
+          {{ t('user.screens.userDashboard.zoomFailed') }}
+        </VBadge>
+        <VBadge
+          v-else-if="zoomEnabled && zoomState === 'unavailable'"
+          variant="warning"
+          class="detail__zoom-note"
+        >
+          {{ t('user.screens.userDashboard.zoomUnavailable') }}
+        </VBadge>
+      </template>
 
       <!-- F9.1: Check-in button (confirmed booking in check-in window) -->
       <VButton
@@ -354,6 +372,8 @@ import { formatDate, formatDuration, formatMoney, formatParticipants, isFull } f
 import { IconCheck, IconClose, IconWarning, IconPen } from '@/components/icons'
 import { DIFFICULTY_DOTS, DIFFICULTY_LABEL } from '@/utils/displayHelpers'
 import { hasEnded } from '@/utils/bookingStatus'
+import { selectActionableBookings } from '@/utils/nearestBookings'
+import { bookingZoomEntryState } from '@/utils/zoomEntryState'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { platform } from '@/platform'
 import { isOptionEnabled } from '@/platform/instance'
@@ -475,8 +495,8 @@ const myBooking = computed(() => {
 
 // =========================================================================
 // Batch 6: merged the booking screen (i18n:booking.title). The dedicated
-// BookingDetailView is gone; its unique pieces (a status row + a ZOOM card)
-// live here now.
+// BookingDetailView is gone; its unique pieces (a status row + a ZOOM card,
+// since FE-413 the «Zoom» button) live here now.
 //
 // `myAnyBooking` is ANY booking the viewer holds for this practice, in ANY
 // status (including cancelled / no_show) -- so the history (status row, the
@@ -582,13 +602,24 @@ const STATUS_ICON: Record<BookingStatus, Component | null> = {
 }
 const statusIcon = computed(() => (shownStatus.value ? STATUS_ICON[shownStatus.value] : null))
 
-/** ZOOM card shows only for an UPCOMING active booking (confirmed / pending,
- *  before the practice starts). Once the practice has started or is past, the
- *  "link will be sent 10 min before" note is meaningless — hide it. */
-const showZoom = computed((): boolean => {
-  const b = myAnyBooking.value
-  return !!b && (b.status === 'confirmed' || b.status === 'pending') && !practiceStarted.value
+// -- «Zoom» (FE-413) --
+const zoomEnabled = isOptionEnabled('zoom')
+
+/** The booking «Zoom» is offered for: confirmed, its session not over -- the
+ *  dashboard's own candidate rule (utils/nearestBookings). */
+const zoomBooking = computed((): BookingWithPracticeResponse | null => {
+  const mine = bookings.value.filter((b) => b.practice_id === practice.value?.id)
+  return selectActionableBookings(mine, now.value)[0] ?? null
 })
+
+const zoomState = computed(() =>
+  zoomBooking.value ? bookingZoomEntryState(zoomBooking.value) : null,
+)
+
+/** Zoom runs inside VELO: the live screen asks the server for the entry. */
+function onZoom(b: BookingWithPracticeResponse): void {
+  void router.push({ name: 'practice-live', params: { practiceId: b.practice_id } })
+}
 
 /**
  * True when now is in the check-in window and booking is confirmed.
@@ -966,16 +997,8 @@ watch(
   color: var(--velo-text-primary);
 }
 
-/* ===== Zoom card (Batch 6: ported from BookingDetailView) ===== */
-.detail__zoom-card {
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-14);
-  color: var(--velo-text-secondary);
-  line-height: 1.5;
-}
-
 /* A section = a label (the master label,
- * i18n:user.screens.practiceDetail.fields.master, or "ZOOM") above the card.
+ * i18n:user.screens.practiceDetail.fields.master) above the card.
  * Divider lines are gone — foreign to the white design system; one card
  * language + the gap from __body
  * (operator: tidy it up through the design system, 2026-06-04). */
@@ -1043,9 +1066,27 @@ watch(
   color: var(--velo-success-text);
 }
 
+/* ===== «Zoom» notes (FE-413) =====
+ * The states under the button, as on the dashboard card. */
+.detail__zoom-note {
+  align-self: center;
+  /* The long text wraps on a narrow screen (the kit's VBadge is nowrap). */
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.detail__online-unavailable {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+}
+
 /* ===== Recording caption (REC-1) =====
- * Same visual language as .detail__zoom-card above -- existing tokens only,
- * no new variant minted. Centered under the full-width button it follows. */
+ * Secondary text, existing tokens only, no new variant minted. Centered under
+ * the full-width button it follows. */
 .detail__recording-caption {
   font-family: var(--font-body);
   font-size: var(--velo-fs-14);
