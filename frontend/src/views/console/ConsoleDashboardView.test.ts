@@ -23,7 +23,6 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 import ConsoleDashboardView from '@/views/console/ConsoleDashboardView.vue'
 import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
-import { mockRoleLevels } from '@/composables/console/useConsoleAccess.testing'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
 import * as supportApi from '@/api/support'
 import type { AdminSupportTicket } from '@/api/support'
@@ -295,7 +294,7 @@ describe('ConsoleDashboardView: a role that may not open every module', () => {
     expect(host?.querySelector('[data-testid="attention-payouts"]')).toBeNull()
     expect(supportApi.listAdminTickets).not.toHaveBeenCalled()
     expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
-    // The new masters figure alone: no revenue, practices or users.
+    // The new masters figure alone: no practices or users.
     expect(tiles()).toHaveLength(1)
     expect(tiles()[0]).toContain('3')
     expect(host?.querySelector('[data-testid="engagement-card"]')).toBeNull()
@@ -451,54 +450,19 @@ describe('ConsoleDashboardView: needs attention', () => {
   })
 })
 
-// The revenue is money: unlike the other blocks it waits for the levels.
-describe('ConsoleDashboardView: the revenue and the levels of the role', () => {
-  const revenue = (): string | undefined => tiles().find((tile) => tile.startsWith('Выручка'))
-
-  it.each([
-    ['are not received yet', () => new Promise<never>(() => {})],
-    ['could not be read', () => Promise.reject(new Error('down'))],
-  ])('shows none while the levels %s, the other figures stay', async (_when, answer) => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    vi.spyOn(accessApi, 'getMyAdminAccess').mockImplementation(answer)
-    await mount()
-
-    expect(tiles().some((tile) => tile.startsWith('Практики'))).toBe(true)
-    expect(revenue()).toBeUndefined()
-  })
-
-  it('shows it to a role with Finance', async () => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    mockRoleLevels()
-    await mount('/admin/dashboard', () => loadMyAdminAccess())
-
-    expect(revenue()).toContain('18420,00€')
-  })
-})
-
 describe('ConsoleDashboardView: figures', () => {
-  it('shows revenue, practices, new users and new masters with their change', async () => {
+  // The overview still carries revenue_cents: the figure is not the dashboard's
+  // (FE-390), whatever the API sends.
+  it('shows practices, new users and new masters with their change, and no revenue', async () => {
     await mount()
 
     expect(tiles()).toEqual([
-      'Выручка18420,00€+12%кпрошломупериоду',
       'Практики312+8%кпрошломупериоду',
       // No base to compare with: a dash, never a made-up zero.
       'Новыепользователи128—нетданныхдлясравнения',
       'Новыемастера3-2%кпрошломупериоду',
     ])
     expect(adminApi.getAdminStatsOverview).toHaveBeenCalledWith('week', 0)
-  })
-
-  it('without the payments option the revenue tile is not there, the other three stay', async () => {
-    options.payments = false
-    await mount()
-
-    expect(tiles()).toEqual([
-      'Практики312+8%кпрошломупериоду',
-      'Новыепользователи128—нетданныхдлясравнения',
-      'Новыемастера3-2%кпрошломупериоду',
-    ])
   })
 
   it('the month tab asks the month; the stepper asks the periods before it, and stops at the current one', async () => {
@@ -575,7 +539,7 @@ describe('ConsoleDashboardView: figures', () => {
 
     resolveMonth(overview({ practices_count: 999 }))
     await flush()
-    expect(tiles()[1]).toContain('999')
+    expect(tiles()[0]).toContain('999')
   })
 
   it('shows the engagement rates and links each to its metric in the analytics, same window', async () => {
@@ -612,7 +576,7 @@ describe('ConsoleDashboardView: figures', () => {
     await flush()
 
     expect(host?.textContent).not.toContain('Не удалось загрузить показатели')
-    expect(tiles()).toHaveLength(4)
+    expect(tiles()).toHaveLength(3)
     expect(rates()).toEqual(['78%', '65%', '42%'])
   })
 
@@ -625,7 +589,7 @@ describe('ConsoleDashboardView: figures', () => {
 
     expect(adminApi.getAdminStatsOverview).toHaveBeenCalledTimes(2)
     expect(rates()).toEqual(['78%', '65%', '42%'])
-    expect(tiles()).toHaveLength(4)
+    expect(tiles()).toHaveLength(3)
   })
 
   it('a switch of the period leaves the day alone: no loader, no new request for it', async () => {
@@ -645,7 +609,7 @@ describe('ConsoleDashboardView: figures', () => {
   describe('background refetch (a return to the app)', () => {
     it('keeps the figures on screen while it runs, then shows the fresh answer', async () => {
       await mount()
-      expect(tiles()[1]).toContain('312')
+      expect(tiles()[0]).toContain('312')
 
       let resolveFresh: (value: AdminStatsOverviewResponse) => void = () => {}
       vi.mocked(adminApi.getAdminStatsOverview).mockImplementation(
@@ -658,11 +622,11 @@ describe('ConsoleDashboardView: figures', () => {
 
       // No loader, the cached figures stay.
       expect(host?.querySelector('[data-testid="figures-loading"]')).toBeNull()
-      expect(tiles()[1]).toContain('312')
+      expect(tiles()[0]).toContain('312')
 
       resolveFresh(overview({ practices_count: 400 }))
       await flush()
-      expect(tiles()[1]).toContain('400')
+      expect(tiles()[0]).toContain('400')
       expect(toastError).not.toHaveBeenCalled()
     })
 
@@ -677,7 +641,7 @@ describe('ConsoleDashboardView: figures', () => {
 
       expect(toastError).toHaveBeenCalledTimes(1)
       expect(toastError).toHaveBeenCalledWith('Не удалось загрузить показатели')
-      expect(tiles()[1]).toContain('312')
+      expect(tiles()[0]).toContain('312')
       expect(host?.textContent).not.toContain('Не удалось загрузить показатели')
 
       // An answer arrives, then a new failure is told again.
@@ -828,7 +792,7 @@ describe('ConsoleDashboardView: today', () => {
     // The error rung is the message: a first load that fails is not also a toast.
     expect(toastError).not.toHaveBeenCalled()
     // Figures are not held by it.
-    expect(tiles()).toHaveLength(4)
+    expect(tiles()).toHaveLength(3)
 
     Array.from(card?.querySelectorAll<HTMLButtonElement>('.v-btn') ?? [])
       .find((b) => b.textContent?.trim() === 'Повторить')

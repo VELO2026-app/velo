@@ -13,9 +13,9 @@
 import { isOptionEnabled } from '@/platform/instance'
 
 /**
- * Whether the instance has the payments option: its revenue figure, the
- * payout balance of a master, the payout queue. Without it none of them is
- * shown and nothing asks the API for them.
+ * Whether the instance has the payments option: the payout balance of a
+ * master, the payout queue. Without it none of them is shown and nothing asks
+ * the API for them.
  *
  * @returns true when payments are on
  */

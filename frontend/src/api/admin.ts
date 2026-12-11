@@ -27,7 +27,6 @@
 //                                              unmatched bucket (T21-1, PROMPT №541)
 //   PATCH /api/v1/admin/bookings/{id}/outcome -- an admin's correction of a
 //                                              session's outcome (BE-245)
-//   GET  /api/v1/admin/revenue              -- revenue/commission/payout (E9)
 // =============================================================================
 
 import { api } from '@/api/client'
@@ -115,7 +114,7 @@ export function getAdminStats(): Promise<AdminStatsResponse> {
 }
 
 /**
- * Period-scoped platform overview (E7): growth counts + percent deltas + revenue
+ * Period-scoped platform overview (E7): growth counts + percent deltas
  * + engagement rates for one calendar period. `offset` steps the window by whole
  * periods (0 = current, -1 = previous week/month, +1 = next) for the dashboard
  * stepper. Deltas are always vs the period immediately before the navigated one.
@@ -433,7 +432,7 @@ export function getReturnMetric(
 }
 
 // ============================================================================
-// Oversight: practices (list + detail/roster) + revenue (E9)
+// Oversight: practices (list + detail/roster) (E9)
 // ============================================================================
 
 /** Scope filter for the global practices list (backend: ?scope=). */

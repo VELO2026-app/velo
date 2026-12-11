@@ -28,14 +28,12 @@ export const adminKeys = {
   /** `GET /admin/stats/overview` -- the dashboard's stat cards for one period window. */
   overview: (period: string, offset: number) => ['admin', 'overview', { period, offset }] as const,
   /**
-   * One engagement metric or the revenue (`GET /admin/metrics/{kind}`,
-   * `GET /admin/revenue`) for one period window -- any screen showing the
-   * same figures for the same window shares the entry.
+   * One engagement metric (`GET /admin/metrics/{kind}`) for one period window
+   * -- any screen showing the same figures for the same window shares the
+   * entry.
    */
-  metric: (kind: 'checkin' | 'feedback' | 'return' | 'revenue', period: string, offset: number) =>
+  metric: (kind: 'checkin' | 'feedback' | 'return', period: string, offset: number) =>
     ['admin', 'metric', { kind, period, offset }] as const,
-  /** Prefix of every revenue window (Colada matches the params object partially). */
-  revenueAll: () => ['admin', 'metric', { kind: 'revenue' }] as const,
   /** `GET /admin/practices?scope=&limit=&offset=` -- one page of the platform's practices (the web console). */
   practicesPage: (scope: string, page: number) => ['admin', 'practices', { scope, page }] as const,
   /** The practices still ahead today, every page of them (the dashboard's "Today"). Under the practices prefix. */
