@@ -7,7 +7,9 @@
 // only to an admin who may see it, the change of type and of requisites, the
 // employees with adding and taking out, the invoices that lead to Finance, and
 // what a missing or failed card looks like. The seams mocked are
-// @/api/adminCompanies and @/api/financePrices.
+// @/api/adminCompanies and @/api/financePrices. The card runs with every part
+// of a demo build unless a test says it is a normal build: there the type and
+// the price are real and the rest is left out (companyCapabilities).
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -29,6 +31,10 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/financePrices')
 
+const ALL_PARTS = { demo: true, requisites: true, employees: true, invoices: true }
+const caps = vi.hoisted(() => ({ demo: true, requisites: true, employees: true, invoices: true }))
+vi.mock('@/utils/console/companyCapabilities', () => ({ companyCapabilities: () => caps }))
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -46,7 +52,6 @@ function company(over: Partial<ConsoleSchoolDetail> = {}): ConsoleSchoolDetail {
     session_price_cents: 1_500_00,
     is_active: true,
     created_at: '2026-05-01T00:00:00Z',
-    finance_visible: true,
     contact_email: 'hr@example.com',
     contract_number: '14/2026',
     contract_date: '2026-06-01',
@@ -91,6 +96,11 @@ async function mount(
         component: ConsoleCompanyDetailView,
       },
       { path: '/admin/finance', name: 'console-finance', component: { render: () => null } },
+      {
+        path: '/admin/masters/:id',
+        name: 'console-masters-detail',
+        component: { render: () => null },
+      },
     ],
   })
   await router.push(url)
@@ -226,6 +236,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  Object.assign(caps, ALL_PARTS)
   app?.unmount()
   host?.remove()
   document.body.innerHTML = ''
@@ -276,19 +287,6 @@ describe('ConsoleCompanyDetailView', () => {
     expect(section('company-money')).toBeNull()
     expect(text(section('company-requisites'))).not.toContain('Изменить')
     expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
-  })
-
-  it('shows no money to an admin who may not see it, and asks for none', async () => {
-    // The card says no although the role has Finance.
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    mockRoleLevels()
-    card = company({ finance_visible: false })
-    await mount()
-    await roleLevelsReceived()
-
-    expect(section('company-money')).toBeNull()
-    expect(pricesApi.getCompanyPrice).not.toHaveBeenCalled()
-    expect(companiesApi.getCompanyInvoiceHistory).not.toHaveBeenCalled()
   })
 
   it.each<[string, boolean, unknown]>([
@@ -359,6 +357,20 @@ describe('ConsoleCompanyDetailView', () => {
     expect(toastSuccess).toHaveBeenCalledWith('Тип изменён')
     expect(badges()).toContain('школа')
     expect(section('company-money')).toBeNull()
+  })
+
+  it('shows the new type under the toast even when the card cannot be read again', async () => {
+    await mount()
+    vi.mocked(companiesApi.getConsoleSchool).mockRejectedValue(new Error('down'))
+
+    button(host, 'Сделать школой').click()
+    await flush()
+    button(dialog(), 'Сделать школой').click()
+    await flush()
+
+    expect(toastSuccess).toHaveBeenCalledWith('Тип изменён')
+    expect(badges()).toContain('школа')
+    expect(badges()).not.toContain('компания · B2B')
   })
 
   it('sends one change for two presses, and tells a failed one', async () => {
@@ -659,5 +671,101 @@ describe.each(['manage', 'view'] as const)('a company card at the schools level 
     expect(section('company-employees')?.querySelector('form') !== null).toBe(may)
     expect(text(section('company-employees')).includes('Убрать')).toBe(may)
     expect(vi.mocked(companiesApi.getCompanyCandidates).mock.calls.length > 0).toBe(may)
+  })
+})
+
+describe('a company card in a normal build', () => {
+  const realOnly = (): void => {
+    Object.assign(caps, { demo: false, requisites: false, employees: false, invoices: false })
+  }
+
+  it('keeps the real facts and the price, and leaves out what has no endpoint', async () => {
+    realOnly()
+    card = company({
+      contact_email: null,
+      contract_number: null,
+      contract_date: null,
+      employees_count: null,
+      active_employees_count: null,
+    })
+    await mount()
+
+    expect(badges()).toEqual(['компания · B2B', 'Активна'])
+    expect(tabs()).toEqual([])
+    expect(facts()).toEqual([
+      ['Тип', 'компания · B2B'],
+      ['Куратор', 'Curator One · HR'],
+      ['Мастеров', '4'],
+      ['Участников', '21'],
+    ])
+    expect(section('company-price')).not.toBeNull()
+    expect(section('company-invoices')).toBeNull()
+    expect(text(section('company-requisites'))).not.toContain('Изменить')
+    expect(companiesApi.getCompanyInvoiceHistory).not.toHaveBeenCalled()
+    expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
+  })
+
+  it('shows the overview even when the address asks for the employees', async () => {
+    realOnly()
+    await mount('/admin/schools/c1?tab=employees')
+
+    expect(section('company-employees')).toBeNull()
+    expect(section('company-requisites')).not.toBeNull()
+    expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
+  })
+
+  it('leads to the card of the curator, where the verification is', async () => {
+    realOnly()
+    await mount()
+
+    const link = section('company-requisites')?.querySelector('a')
+    expect(text(link)).toBe('Карточка куратора')
+    expect(link?.getAttribute('href')).toBe('/admin/masters/u1')
+  })
+
+  it('has no such link in a demo build, whose curators are invented', async () => {
+    await mount()
+
+    expect(section('company-requisites')?.querySelector('a')).toBeNull()
+  })
+
+  it('tells how many bookings stay outside a school made a company', async () => {
+    realOnly()
+    card = company({ kind: 'school' })
+    vi.mocked(companiesApi.updateConsoleSchool).mockImplementation(async () => {
+      card = { ...card, kind: 'company' }
+      return { ...structuredClone(card), bookings_outside: 3 }
+    })
+    await mount()
+
+    button(host, 'Сделать компанией').click()
+    await flush()
+    button(dialog(), 'Сделать компанией').click()
+    await flush()
+
+    expect(vi.mocked(companiesApi.updateConsoleSchool).mock.calls).toEqual([
+      ['c1', { kind: 'company' }],
+    ])
+    expect(toastSuccess).toHaveBeenCalledWith(
+      'Тип изменён. Будущих записей участников вне компании: 3. Они сохраняются, новые записать нельзя.',
+    )
+  })
+
+  it('says nothing of bookings when none stay', async () => {
+    realOnly()
+    card = company({ kind: 'school' })
+    vi.mocked(companiesApi.updateConsoleSchool).mockImplementation(async () => ({
+      ...structuredClone(card),
+      kind: 'company',
+      bookings_outside: 0,
+    }))
+    await mount()
+
+    button(host, 'Сделать компанией').click()
+    await flush()
+    button(dialog(), 'Сделать компанией').click()
+    await flush()
+
+    expect(toastSuccess).toHaveBeenCalledWith('Тип изменён')
   })
 })

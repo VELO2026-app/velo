@@ -8,8 +8,8 @@
     1. Profile   -- display_name (required), email, phone + privacy consent
     2. Experience -- methods (VChip pills + the custom option
                     (i18n:methodPicker.custom)), experience_years
-                    (VSelect), bio (kept), language (Russian/English -- sent
-                    as experience.languages, E16)
+                    (VSelect), bio (kept), practice languages
+                    (utils/languages.ts -- sent as experience.languages, E16)
     3. Documents -- passport / certificates / profile-photo upload zones
                     (honest stub → Zod E13: tap shows the unavailable toast
                     (i18n:masterScreens.masterApply.upload.unavailable),
@@ -26,6 +26,7 @@
   success -> /master/pending.
 
   Back on step 1 -> router.back() (typically /user/profile); steps 2-3 -> prev step.
+  FE-411: at a computer an admin's back on step 1 is a switch to the console.
 -->
 
 <template>
@@ -120,15 +121,21 @@
         <!-- Practice language
              (i18n:masterScreens.masterApply.fields.language) (E16): sent with
              the application as
-             experience.languages (selectedLanguages). -->
+             experience.languages (selectedLanguages), at least one. -->
         <div class="apply-view__field">
           <label class="apply-view__label">{{
             t('masterScreens.masterApply.fields.language')
           }}</label>
           <VCard class="apply-view__langs" padding="none">
-            <VCheckbox v-model="langRu" :label="LANGUAGES[0]" />
-            <VCheckbox v-model="langEn" :label="LANGUAGES[1]" />
+            <VCheckbox
+              v-for="l in LANGUAGES"
+              :key="l"
+              :model-value="checkedLanguages.has(l)"
+              :label="practiceLanguageName(l)"
+              @update:model-value="toggleLanguage(l)"
+            />
           </VCard>
+          <VFieldError id="err-languages" :message="errors.languages" size="lg" />
         </div>
 
         <VButton variant="primary" block size="lg" class="apply-view__next" @click="goToStep3">
@@ -271,16 +278,19 @@ import { useToast } from '@/composables/useToast'
 import { applyMaster } from '@/api/masters'
 import { extractApiError } from '@/composables/useApiError'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
-import { LANGUAGES } from '@/utils/languages'
+import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import { loadMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
 import { useAuthStore } from '@/stores/auth'
+import { useRoleSwitch } from '@/composables/useRoleSwitch'
+import { userZoneClosed } from '@/utils/masterWeb'
 
 const router = useRouter()
 const toast = useToast()
 const queryCache = useQueryCache()
 const authStore = useAuthStore()
+const { switchTo } = useRoleSwitch()
 
 // -- Step state --
 const step = ref(1)
@@ -331,15 +341,17 @@ const methods = ref<string[]>([])
 const experienceLabel = ref('')
 
 // Languages the master runs practices in (E16). Sent with the application as
-// experience.languages (flat list); surfaced + freely editable on the profile.
-const langRu = ref(true)
-const langEn = ref(false)
-const selectedLanguages = computed((): string[] => {
-  const langs: string[] = []
-  if (langRu.value) langs.push(LANGUAGES[0]) // the Russian endonym
-  if (langEn.value) langs.push(LANGUAGES[1]) // English
-  return langs
-})
+// experience.languages (flat list, in the order of LANGUAGES, whatever the
+// order of the taps); freely editable later on the profile. Nothing starts
+// checked: a preset would end up in the profile of a master who never chose it
+// (FE-414). Step 2 requires at least one.
+const checkedLanguages = ref(new Set<string>())
+const selectedLanguages = computed((): string[] =>
+  LANGUAGES.filter((l) => checkedLanguages.value.has(l)),
+)
+function toggleLanguage(language: string): void {
+  if (!checkedLanguages.value.delete(language)) checkedLanguages.value.add(language)
+}
 
 // Certificates chip list — empty until E13 file storage ships (no faked data).
 const uploadedCerts = ref<string[]>([])
@@ -351,6 +363,7 @@ const errors = reactive({
   methods: '',
   experience_years: '',
   bio: '',
+  languages: '',
   docs: '',
 })
 
@@ -380,6 +393,9 @@ watch(
     if (errors.bio && v.trim()) errors.bio = ''
   },
 )
+watch(selectedLanguages, (list) => {
+  if (errors.languages && list.length > 0) errors.languages = ''
+})
 watch(
   () => form.docsConsent,
   (v) => {
@@ -402,6 +418,10 @@ function onUpload(): void {
 function onBack(): void {
   if (step.value > 1) {
     step.value -= 1
+  } else if (userZoneClosed() && authStore.allowedRoles.includes('admin')) {
+    // FE-411: an admin who switched to the master role without a master profile
+    // lands here, and the screen before (the console) refuses that role.
+    void switchTo('admin')
   } else {
     router.back()
   }
@@ -427,6 +447,7 @@ function goToStep3(): void {
   errors.methods = ''
   errors.experience_years = ''
   errors.bio = ''
+  errors.languages = ''
   if (methods.value.length === 0) {
     errors.methods = t('masterScreens.masterApply.validation.chooseDirection')
     return
@@ -437,6 +458,10 @@ function goToStep3(): void {
   }
   if (!form.bio.trim()) {
     errors.bio = t('masterScreens.masterApply.validation.tellAboutYourself')
+    return
+  }
+  if (selectedLanguages.value.length === 0) {
+    errors.languages = t('masterScreens.masterApply.validation.chooseLanguage')
     return
   }
   step.value = 3

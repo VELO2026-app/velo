@@ -68,7 +68,7 @@ from app.modules.masters.groups_models import (
     MasterGroupMembership,
     MasterStudent,
 )
-from app.modules.payments.refund import refund_booking
+from app.modules.payments.refund import lock_refund_owners, refund_booking
 from app.modules.practices.models import Practice, PracticeAudienceGroup, PracticeStatus
 from app.modules.schools.models import (
     School,
@@ -1302,6 +1302,15 @@ async def block_student(
     # transaction can still wait on a Zoom call -- someone else's -- is the
     # KNOWN CEILING in cancel_registrant_for_booking (zoom/service.py).
     from app.modules.zoom.service import cancel_registrant_for_booking
+
+    # BE-302: the ledgers' owners of every refund below -- this master and
+    # the curators of the purchases -- in one order, before the first
+    # (payments/purchase.py LOCKS).
+    await lock_refund_owners(
+        bookings=[b for b, _p in future_rows],
+        practices=[p for _b, p in future_rows],
+        session=session,
+    )
 
     for booking, practice in future_rows:
         booking.status = BookingStatus.CANCELLED.value

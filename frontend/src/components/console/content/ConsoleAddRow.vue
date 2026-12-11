@@ -3,7 +3,8 @@
 
   A one-line form to add an item: a name field, "Add" and "Cancel". Enter
   adds, Escape cancels; "Add" is off while the name is blank. The screen owns
-  the text and the request.
+  the text and the request. The default slot puts one more control of the new
+  item between the field and the buttons.
 
   `testid` names the pieces for the tests: `<testid>-row` and `<testid>-confirm`.
 -->
@@ -20,6 +21,7 @@
       @keydown.enter.prevent="emit('submit')"
       @keydown.esc="emit('cancel')"
     />
+    <slot />
     <VButton
       size="sm"
       :loading="loading"

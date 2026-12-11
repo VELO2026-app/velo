@@ -24,6 +24,7 @@ import type { AdminMasterDetail, AdminMasterListItem } from '@/api/admin'
 import type { AdminPracticeListItem } from '@/api/types'
 import * as extrasApi from '@/api/adminMasterExtras'
 import * as accessApi from '@/api/adminAccess'
+import * as pricesApi from '@/api/financePrices'
 import { ApiResponseError } from '@/api/client'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
@@ -287,18 +288,6 @@ describe('the masters list', () => {
     },
   )
 
-  it('keeps the money when the answer says this admin may not see it', async () => {
-    vi.spyOn(extrasApi, 'getMasterRates').mockResolvedValue({
-      currency: 'UAH',
-      finance_visible: false,
-      items: {},
-    })
-    await openList()
-
-    await vi.waitFor(() => expect(headers()).not.toContain('Ставка'))
-    expect(headers()).not.toContain('К выводу')
-  })
-
   it.each([
     ['load', () => new Promise<never>(() => {})],
     [
@@ -530,6 +519,9 @@ const figures = (): string[] =>
 describe('the master card: tabs and figures', () => {
   it('is one page with the rights on it in a normal build', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', false)
+    // The rate is a real request in a normal build. Unmocked, it goes to the
+    // network and fails some time later, in the next test (FE-408).
+    vi.spyOn(pricesApi, 'getMasterRate').mockReturnValue(new Promise(() => {}))
     await open('/admin/masters/m1?tab=history')
     await vi.waitFor(() => expect(testid('master-rights-card')).not.toBeNull())
 

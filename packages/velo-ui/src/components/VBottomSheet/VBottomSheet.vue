@@ -52,6 +52,13 @@
   for the one exception; every existing caller (ReportUserSheet) keeps the
   same colours it already had. Defaults 'primary'/'danger' = byte-identical.
 
+  `cancelVariant="secondary"` (FE-404, owner ruling 10.12): a quiet cancel
+  beside a `saveVariant="primary"` save, for a pair whose right button is a
+  POSITIVE action. The position rule above paints that action with
+  --velo-error, which a skin may set to a true red (Goodo does) -- it then
+  reads as a warning. The recipe is VButton's own `secondary`. Only
+  SupportRatingSheet sets it today; the defaults are unchanged.
+
   Optional `titleStrong` (T24-25/32, PROMPT №634): a prop, NOT a `:deep()`
   override from the caller's own scoped style -- at the time this component
   lived in the app, its Teleported root silently dropped a caller's `class`
@@ -126,7 +133,10 @@
             <button
               type="button"
               class="v-sheet__cancel"
-              :class="{ 'v-sheet__cancel--danger': cancelVariant === 'danger' }"
+              :class="{
+                'v-sheet__cancel--secondary': cancelVariant === 'secondary',
+                'v-sheet__cancel--danger': cancelVariant === 'danger',
+              }"
               :data-velo-variant="cancelVariant"
               @click="requestDismiss"
             >
@@ -187,10 +197,10 @@ const props = withDefaults(
     /** Adds a cancel button beside save (PROMPT №610, owner Q3) -- see the
      *  file header. Default '' = byte-identical to before. */
     cancelLabel?: string
-    /** Paired-row cancel button colour (T24-27/37, PROMPT №634) -- see the
-     *  file header. Default 'primary' (blue) = byte-identical to before
-     *  this prop existed. */
-    cancelVariant?: 'primary' | 'danger'
+    /** Paired-row cancel button colour (T24-27/37, PROMPT №634;
+     *  'secondary' since FE-404) -- see the file header. Default 'primary'
+     *  (blue) = byte-identical to before this prop existed. */
+    cancelVariant?: 'primary' | 'secondary' | 'danger'
     /** Paired-row save button colour (T24-27/37, PROMPT №634) -- see the
      *  file header. Default 'danger' (coral) = byte-identical to before
      *  this prop existed. */
@@ -449,6 +459,19 @@ onUnmounted(() => {
 
 .v-sheet__cancel:hover {
   background: var(--velo-primary-dark);
+}
+
+/* FE-404: the quiet cancel, VButton's `secondary` recipe. Its hover keeps the
+   fill: a touch device holds :hover after a tap, and the base hover above
+   would leave dark text on the dark primary. */
+.v-sheet__cancel--secondary {
+  background: var(--velo-glass-blue-60);
+  color: var(--velo-text-primary);
+}
+
+.v-sheet__cancel--secondary:hover {
+  background: var(--velo-glass-blue-60);
+  opacity: 0.9;
 }
 
 /* T24-37 (PROMPT №634, Rule 2's one owner-ruled exception --

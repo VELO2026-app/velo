@@ -6,23 +6,70 @@
 #
 # CREATE PURCHASE (called from create_booking + confirm_waitlist):
 #   1. FOR UPDATE on user (balance check, P-07)
-#   2. Calculate discount if promo applied.
-#   3. Double-entry ledger (varies by promo type):
+#   1b. Who pays (BE-317, company_limits/service.py decide_payer): the
+#      company -- the purchase is of 0, no promo -- or the buyer.
+#   2. Calculate discount if promo applied; the balance check.
+#   3. The shares of this moment (BE-302, SHARES below), and the ledgers'
+#      owners locked in one order (LOCKS below).
+#   4. Double-entry ledger (varies by promo type):
 #      - No promo:     user_ledger(-price) + master_ledger(+price, frozen)
 #      - Master promo: user_ledger(-paid)  + master_ledger(+paid, frozen)
 #      - Company promo: user_ledger(-paid) + master_ledger(+price, frozen)
 #                       + company_ledger(-discount, marketing)
-#   4. Atomic increment promo used_count (P-07).
-#   5. Create Purchase (amount_cents, discount_cents, paid_cents, promo_id).
-#   6. Link booking.purchase_id.
-#   7. Audit: purchase_created.
+#      - A school's practice, besides (book_school_share):
+#                       master_ledger(-school, frozen)
+#                       + the curator's master_ledger(+school, frozen)
+#   5. Atomic increment promo used_count (P-07).
+#   6. Create Purchase (amount_cents, discount_cents, paid_cents, promo_id),
+#      with the shares, the school's share in cents and who pays.
+#   7. Link booking.purchase_id.
+#   8. Audit: purchase_created.
 #
 # FINALIZE PURCHASES (called from finalize_practice):
-#   1. Unfreeze master_ledger entries (UPDATE is_frozen=False)
-#   2. Commission = paid_cents * commission_percent // 100
-#      (commission on live money only -- promo discount excluded)
-#   3. Double-entry: master_ledger(-commission) + company_ledger(+commission)
+#   1. Lock the ledgers' owners in one order (BE-302, LOCKS below).
+#   2. Unfreeze master_ledger entries of the practice (UPDATE
+#      is_frozen=False) -- the master's and the curators' -- and refresh
+#      every owner's cached balances.
+#   3. Book the platform's share of each purchase (book_platform_share).
 #   4. Purchase -> completed
+#
+# SHARES (BE-302, owner 07.12). A paid practice is shared by the platform,
+# the practice's school and its master: platform + school + master = 100%.
+#   - The platform's share is the passport's PLATFORM_SHARE_PERCENT.
+#   - The school's share is School.share_percent, set by an admin; a
+#     practice outside any school has none.
+#   - The master gets the rest.
+# The purchase takes both percents, and the school's curator of that
+# moment as the receiver, into itself when it is made (_school_share):
+# a share set later, or the school handed to another curator, reaches only
+# the purchases made after. Both shares are taken of paid_cents -- the live
+# money; a company promo's discount carries no share -- each rounded down,
+# so the cents of rounding stay with the master.
+#
+# WHEN (owner 09.12). The school's share is written AT THE PURCHASE, frozen,
+# as the master's money is: the master's -share and the curator's +share
+# (book_school_share), for every practice of a school -- a share of 0 and
+# a curator who is the master himself included; the rows carry the
+# practice, so the completion's bulk unfreeze frees the curator's with the
+# master's, to the curator of the snapshot. A refund returns it from both
+# (refund.py refund_booking: the master's frozen is the credit less the
+# school's share); a late cancel frees it at once (early_finalize_booking).
+# The platform's share is booked at the completion only, as it always was
+# (book_platform_share).
+#
+# LOCKS (BE-302). Every writer of a school practice's money writes two
+# ledgers: the master's and the curator's -- the purchase, the completion,
+# the late cancel, the refund. Each takes the owners' rows first, in one
+# order (payments/service.py lock_ledger_owners), after the practice its
+# caller holds: two of them where A curates B's school and B curates A's
+# would otherwise take the two profiles in opposite orders. A transaction
+# of several refunds takes the owners of all of them before the first
+# (refund.py lock_refund_owners). The writers that take a master profile
+# BEFORE a practice (schools/service.py LOCK ORDER: FOR SHARE by a curator
+# creating for a master or publishing his draft, by an offer of
+# mastership) hold a draft, a new practice or no practice at all; these
+# hold a practice that is bought or being bought, never a draft, so they
+# close no cycle with them.
 #
 # LIST USER PURCHASES (Frontend Backlog):
 #   Read-only paginated list with practice JOIN for display.
@@ -31,7 +78,10 @@
 #   - Every Booking has exactly one Purchase (Semaphore 1.1/1.2)
 #   - Every Purchase creates paired ledger entries (Semaphore 2.1)
 #   - Free practices: paid_cents=0, ledger entries with amount=0
+#   - A purchase the company pays (BE-317): paid_cents=0 the same way --
+#     the same rows, of 0, the school's pair included; no promo
 #   - Commission entries created even when commission=0 (double-entry)
+#   - A school's practice: the school's pair even when its share is 0
 #   - paid_cents = amount_cents - discount_cents
 #   - SUM(user_ledger + master_ledger + company_ledger) = 0 always
 #
@@ -50,6 +100,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.modules.bookings.models import Booking
+from app.modules.company_limits.service import decide_payer
 from app.modules.payments.models import (
     CompanyLedgerType,
     LedgerStatus,
@@ -58,9 +109,11 @@ from app.modules.payments.models import (
     PurchaseStatus,
 )
 from app.modules.payments.service import (
+    lock_ledger_owners,
     record_company_ledger,
     record_master_ledger,
     record_user_ledger,
+    refresh_master_balances,
 )
 from app.modules.practices.models import Practice
 from app.modules.promos.models import Promo, PromoType
@@ -68,9 +121,55 @@ from app.modules.promos.validation import (
     calculate_discount,
     increment_promo_usage,
 )
+from app.modules.schools.models import School
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
+
+# The titles of the shares in the ledgers' feeds (E2).
+PLATFORM_SHARE_TITLE = "Комиссия"
+SCHOOL_SHARE_TITLE = "Доля школы"
+
+
+async def _school_share(
+    practice: Practice, platform_share_percent: int, session: AsyncSession,
+) -> tuple[int, UUID | None]:
+    """The school's share and its receiver for a purchase of this practice
+    now: (School.share_percent, the school's curator), or (0, None) for a
+    practice outside any school.
+
+    The share is cut to what the platform's leaves (100 - platform) when
+    the two exceed 100 together: the admin set the school's share under
+    the passport's share of that time, and the passport was raised since.
+    The purchase is not refused for a setting of the instance; the cut is
+    logged as an error for the admin to set the school's share again.
+    """
+    # Read through the practice's row as the database has it, not through
+    # practice.school_id of the instance: the caller holds the row FOR
+    # UPDATE, and a locking SELECT does not refresh an instance the
+    # identity map already held.
+    row = (
+        await session.execute(
+            select(School.id, School.share_percent, School.curator_user_id)
+            .join(Practice, Practice.school_id == School.id)
+            .where(Practice.id == practice.id)
+        )
+    ).one_or_none()
+    if row is None:
+        return 0, None
+    school_id, share, curator_user_id = row
+    room = 100 - platform_share_percent
+    if share > room:
+        logger.error(
+            "school_share_cut_at_purchase",
+            school_id=str(school_id),
+            practice_id=str(practice.id),
+            school_share_percent=share,
+            platform_share_percent=platform_share_percent,
+            cut_to=room,
+        )
+        share = room
+    return share, curator_user_id
 
 
 async def create_purchase_for_booking(
@@ -85,6 +184,10 @@ async def create_purchase_for_booking(
 
     Called from create_booking and confirm_waitlist. Always creates
     ledger entries -- even for free practices (amount_cents=0).
+
+    Who pays is decided here, under the buyer's row (BE-317,
+    company_limits/service.py decide_payer): a purchase the company pays
+    is of 0 to the buyer, without the promo -- the rows below, of 0.
 
     Three ledger patterns depending on promo type:
 
@@ -101,6 +204,10 @@ async def create_purchase_for_booking(
         master_ledger:  +amount_cents   (credit, frozen, FULL price)
         company_ledger: -discount_cents (marketing expense)
 
+    A SCHOOL'S PRACTICE, besides (BE-302, book_school_share):
+        master_ledger:  -school share   (frozen, "Доля школы")
+        the curator's master_ledger: +school share (frozen, "Доля школы")
+
     Args:
         booking: Already-created Booking (flushed, has id).
         practice: Practice being purchased (already loaded with FOR UPDATE).
@@ -115,7 +222,23 @@ async def create_purchase_for_booking(
         BadRequestError: If user balance is insufficient.
         ConflictError: If promo usage race condition occurs.
     """
-    price_cents = practice.price_cents  # 0 for free practices.
+    # FOR UPDATE on user row -- serialize concurrent purchases (P-07).
+    user_locked = await session.get(User, user.id, with_for_update=True)
+
+    # WHO PAYS (BE-317, company_limits/service.py) -- under the buyer's row:
+    # two bookings of one employee are decided one after the other, and the
+    # second counts the first. The company pays: the purchase is of 0 to
+    # the buyer, and a promo is neither applied nor used up -- the company
+    # pays the session by its invoice. Else the practice's price, the
+    # master's, as for any student of velo, a promo included.
+    company_school_id = await decide_payer(
+        session, user_id=user.id, practice=practice,
+    )
+    if company_school_id is not None:
+        promo = None
+        price_cents = 0
+    else:
+        price_cents = practice.price_cents  # 0 for free practices.
 
     # Calculate amounts based on promo.
     if promo:
@@ -132,12 +255,21 @@ async def create_purchase_for_booking(
     if promo:
         reason_suffix += f",promo:{promo.code}"
 
-    # FOR UPDATE on user row -- serialize concurrent purchases (P-07).
-    user_locked = await session.get(User, user.id, with_for_update=True)
     # F-03: unique code so frontend can switch on e.code instead of
     # string-matching the human-readable message.
     if user_locked.balance_cents < paid_cents:
         raise BadRequestError("Insufficient balance", code="insufficient_balance")
+
+    # The shares of this moment (SHARES in the header), and the ledgers'
+    # owners in one order before the first write (LOCKS).
+    platform_share_percent = settings.platform_share_percent
+    school_share_percent, school_curator_user_id = await _school_share(
+        practice, platform_share_percent, session,
+    )
+    owners = {practice.master_id}
+    if school_curator_user_id is not None:
+        owners.add(school_curator_user_id)
+    await lock_ledger_owners(user_ids=owners, session=session)
 
     # Double-entry: user debit (what user actually pays).
     await record_user_ledger(
@@ -176,6 +308,16 @@ async def create_purchase_for_booking(
             session=session,
         )
 
+    # A school's practice: the school's share, frozen (WHEN in the header).
+    school_share_cents = await book_school_share(
+        paid_cents=paid_cents,
+        school_share_percent=school_share_percent,
+        curator_user_id=school_curator_user_id,
+        practice=practice,
+        reason_suffix=reason_suffix,
+        session=session,
+    )
+
     # Atomic promo usage increment (P-07).
     if promo:
         await increment_promo_usage(promo_id=promo.id, session=session)
@@ -191,6 +333,11 @@ async def create_purchase_for_booking(
         paid_cents=paid_cents,
         currency=settings.currency,
         commission_cents=0,
+        platform_share_percent=platform_share_percent,
+        school_share_percent=school_share_percent,
+        school_curator_user_id=school_curator_user_id,
+        school_share_cents=school_share_cents,
+        company_school_id=company_school_id,
         status=PurchaseStatus.PENDING.value,
     )
     session.add(purchase)
@@ -215,6 +362,15 @@ async def create_purchase_for_booking(
             "promo_code": promo.code if promo else None,
             "promo_type": promo.type if promo else None,
             "is_free": practice.is_free,
+            "platform_share_percent": platform_share_percent,
+            "school_share_percent": school_share_percent,
+            "school_curator_user_id": (
+                str(school_curator_user_id) if school_curator_user_id else None
+            ),
+            "school_share_cents": school_share_cents,
+            "company_school_id": (
+                str(company_school_id) if company_school_id else None
+            ),
         },
         session=session,
     )
@@ -229,9 +385,112 @@ async def create_purchase_for_booking(
         discount_cents=discount_cents,
         paid_cents=paid_cents,
         promo_code=promo.code if promo else None,
+        company_school_id=str(company_school_id) if company_school_id else None,
     )
 
     return purchase
+
+
+def ledger_owners(practice: Practice, purchases: list[Purchase]) -> set[UUID]:
+    """Whose master ledgers the money of these purchases moves: the
+    practice's master and every curator the purchases name."""
+    owners = {practice.master_id}
+    owners.update(
+        p.school_curator_user_id
+        for p in purchases
+        if p.school_curator_user_id is not None
+    )
+    return owners
+
+
+async def book_school_share(
+    *,
+    paid_cents: int,
+    school_share_percent: int,
+    curator_user_id: UUID | None,
+    practice: Practice,
+    reason_suffix: str,
+    session: AsyncSession,
+) -> int:
+    """Write the school's share of a purchase being made, frozen (WHEN in
+    the header), and return it in cents: paid_cents * share // 100.
+
+    A school's practice -- the snapshot names a curator -- ALWAYS gets the
+    pair, a share of 0 and a curator who is the master himself included:
+        master_ledger: -school "Доля школы" (frozen), the curator as
+                       counterparty
+        master_ledger: +school "Доля школы" (frozen) in the CURATOR's
+                       ledger, the master as counterparty
+    A practice outside any school gets none: its share is 0.
+
+    The caller has taken the ledgers' owners (lock_ledger_owners).
+    """
+    school = paid_cents * school_share_percent // 100
+    if curator_user_id is None:
+        return school
+    await record_master_ledger(
+        user_id=practice.master_id,
+        amount_cents=-school,
+        reason=f"school_share:{reason_suffix}",
+        is_frozen=True,
+        practice_id=practice.id,
+        session=session,
+        title=SCHOOL_SHARE_TITLE,
+        counterparty_id=curator_user_id,
+    )
+    await record_master_ledger(
+        user_id=curator_user_id,
+        amount_cents=school,
+        reason=f"school_share:{reason_suffix}",
+        is_frozen=True,
+        practice_id=practice.id,
+        session=session,
+        title=SCHOOL_SHARE_TITLE,
+        counterparty_id=practice.master_id,
+    )
+    return school
+
+
+async def book_platform_share(
+    *,
+    purchase: Purchase,
+    practice: Practice,
+    session: AsyncSession,
+) -> int:
+    """Book the platform's share of a completing purchase, by its snapshot
+    (SHARES in the header): paid_cents * platform_share_percent // 100.
+    Returns it in cents and writes it into the purchase.
+
+    The caller has taken the ledgers' owners (lock_ledger_owners) and
+    made the master's money available before this: the share comes out
+    of the available balance.
+
+        master_ledger:  -platform "Комиссия"
+        company_ledger: +platform (commission)
+    """
+    platform = purchase.paid_cents * purchase.platform_share_percent // 100
+    reason_suffix = f"practice={practice.id}"
+
+    await record_master_ledger(
+        user_id=practice.master_id,
+        amount_cents=-platform,
+        reason=f"commission:{reason_suffix}",
+        is_frozen=False,
+        practice_id=practice.id,
+        session=session,
+        # E2: surface as a master-facing transaction (platform fee).
+        title=PLATFORM_SHARE_TITLE,
+    )
+    await record_company_ledger(
+        amount_cents=platform,
+        ledger_type=CompanyLedgerType.COMMISSION.value,
+        reason=f"commission:{reason_suffix}",
+        reference_id=purchase.id,
+        session=session,
+    )
+
+    purchase.commission_cents = platform
+    return platform
 
 
 async def finalize_purchases(
@@ -243,15 +502,19 @@ async def finalize_purchases(
     """Finalize all pending purchases for a completed practice.
 
     For each pending purchase:
-    1. Unfreeze master_ledger entries (UPDATE is_frozen=False)
-    2. Calculate commission (paid_cents * commission_percent // 100)
-    3. Double-entry: master_ledger(-commission) + company_ledger(+commission)
+    1. Lock the ledgers' owners (LOCKS in the header)
+    2. Unfreeze master_ledger entries of the practice (UPDATE
+       is_frozen=False) -- the master's sale and school share, and the
+       curators' school share written at the purchase -- and refresh the
+       cached balances of every owner: the curators get no row here
+    3. Book the platform's share (book_platform_share)
     4. Mark purchase as completed
 
-    Commission is ALWAYS based on paid_cents (live money from user).
-    Promo discounts do not generate commission.
+    The platform's share is ALWAYS taken of paid_cents (live money from
+    user), by the percent the purchase took when it was made. Promo
+    discounts carry no share.
 
-    Even for free purchases (paid_cents=0), commission entries are
+    Even for free purchases (paid_cents=0), the share entries are
     created with amount=0 to maintain double-entry invariant.
 
     Args:
@@ -277,6 +540,11 @@ async def finalize_purchases(
     if not purchases:
         return []
 
+    # LOCKS in the header: every ledger this moves, in one order, before
+    # its first write.
+    owners = ledger_owners(practice, purchases)
+    await lock_ledger_owners(user_ids=owners, session=session)
+
     # Unfreeze all master_ledger entries for this practice (bulk UPDATE).
     unfreeze_stmt = (
         update(MasterLedger)
@@ -288,36 +556,21 @@ async def finalize_purchases(
         .values(is_frozen=False)
     )
     await session.execute(unfreeze_stmt)
+    # The bulk UPDATE bypasses record_master_ledger, which keeps the cached
+    # balances; a curator gets no row of this completion to refresh his.
+    for owner in sorted(owners):
+        await refresh_master_balances(user_id=owner, session=session)
 
     now = datetime.now(timezone.utc)
 
     for purchase in purchases:
-        # L-07 fix: pure integer math -- no float intermediate.
-        # Commission on live money only (paid_cents, not amount_cents).
-        commission = purchase.paid_cents * settings.commission_percent // 100
-
-        # Double-entry: master debit + company credit.
-        await record_master_ledger(
-            user_id=practice.master_id,
-            amount_cents=-commission,
-            reason=f"commission:practice={practice_id}",
-            is_frozen=False,
-            practice_id=practice_id,
-            session=session,
-            # E2: surface as a master-facing transaction (platform fee).
-            title="Комиссия",
-        )
-        await record_company_ledger(
-            amount_cents=commission,
-            ledger_type=CompanyLedgerType.COMMISSION.value,
-            reason=f"commission:practice={practice_id}",
-            reference_id=purchase.id,
-            session=session,
+        # L-07: pure integer math, on live money only (paid_cents).
+        commission = await book_platform_share(
+            purchase=purchase, practice=practice, session=session,
         )
 
         # Update purchase.
         purchase.status = PurchaseStatus.COMPLETED.value
-        purchase.commission_cents = commission
         purchase.completed_at = now
 
         # Audit.
@@ -331,6 +584,7 @@ async def finalize_purchases(
                 "practice_id": str(practice_id),
                 "paid_cents": purchase.paid_cents,
                 "commission_cents": commission,
+                "school_share_cents": purchase.school_share_cents,
                 "promo_id": str(purchase.promo_id) if purchase.promo_id else None,
             },
             session=session,
@@ -342,6 +596,7 @@ async def finalize_purchases(
             practice_id=str(practice_id),
             paid_cents=purchase.paid_cents,
             commission_cents=commission,
+            school_share_cents=purchase.school_share_cents,
         )
 
     return purchases

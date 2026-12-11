@@ -11,27 +11,25 @@
 //     attention queues, the moderation tabs -- one entry, so the sidebar
 //     and the screens read the same answer), the counts of the dashboard's other queues
 //     (open tickets, pending payouts) and the period window (the overview
-//     cards and the four engagement / revenue figures, one entry per
+//     cards and the three engagement figures, one entry per
 //     (period, offset));
 //   - the platform's practices table;
 //   - the catalogs: the method catalog editor, the schools, the promo
 //     table, one practice's oversight detail.
 //   - users and masters: the users and masters lists, one master's review
 //     page, the method-change queue.
-//   - the metric drill-ins and the revenue: the dashboard's window queries,
-//     read through adminFigures;
-//   - the finance reports (api/financeReports.ts: demo builds only until the
-//     report API exists): the month report, the company invoices and their
-//     "issued" mark, the masters' accruals;
-//   - the booking outcomes of a finished practice (api/practiceOutcomes.ts:
-//     demo builds only likewise);
+//   - the metric drill-ins: the dashboard's window queries, read through
+//     adminFigures;
+//   - the finance reports (api/financeReports.ts: the month report, the
+//     company invoices with their "issued" mark and the masters' accruals) and
+//     the terms of an event for a company (api/financeEvents.ts);
 //   - the price, format, calendar week and reviews of the practices
 //     (api/adminPracticeExtras.ts: demo builds only likewise);
 //   - roles, the admin team and the action journal (api/adminAccess.ts: demo
 //     builds only likewise);
 //   - the prices and rates (api/financePrices.ts) and the schools and
-//     companies with their people (api/adminCompanies.ts), demo builds only
-//     likewise;
+//     companies with their people (api/adminCompanies.ts; the parts without
+//     an endpoint in demo builds only);
 //   - the list search, the moderation names and the support extras
 //     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
 //     builds only likewise);
@@ -98,7 +96,6 @@ import {
   type AdminPromoTypeFilter,
   type UserResponse,
 } from '@/api/admin'
-import { getAdminSchools } from '@/api/schools'
 import {
   getFinanceAccruals,
   getFinanceInvoice,
@@ -106,8 +103,9 @@ import {
   getFinanceMonthReport,
   type FinanceHalf,
 } from '@/api/financeReports'
+import { getEventTerms } from '@/api/financeEvents'
+import { getHeldFacts, type HeldFactReason } from '@/api/velpayHeldFacts'
 import { getCancelledBookings } from '@/api/practiceCancellations'
-import { getPracticeOutcomes } from '@/api/practiceOutcomes'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
   CANDIDATE_QUERY_MIN,
@@ -125,9 +123,7 @@ import {
   getCompanyPrice,
   getFinancePrices,
   getMasterRate,
-  type FinancePrices,
   type PriceTarget,
-  type Priced,
 } from '@/api/financePrices'
 import {
   getMasterHistory,
@@ -171,6 +167,7 @@ import {
   type SupportMessage,
 } from '@/api/support'
 import { getFullTaxonomy } from '@/api/taxonomy'
+import { getAdminServiceKinds } from '@/api/serviceKinds'
 import { getCatalogExtras } from '@/api/adminCatalogExtras'
 import { withMasterNames } from '@/api/adminWithdrawalNames'
 import { getAnalyticsCharts, getDashboardCharts } from '@/api/adminCharts'
@@ -180,9 +177,12 @@ import type {
   AdminStatsResponse,
   CheckinMetricResponse,
   FeedbackMetricResponse,
+  EventTermsResponse,
+  FinancePricesResponse,
   PaginatedAdminPracticesResponse,
   PaginatedMethodChangeRequestsResponse,
   PaginatedReportsResponse,
+  PricedResponse,
   ReturnMetricResponse,
 } from '@/api/types'
 import { adminKeys } from '@/composables/queries/adminKeys'
@@ -317,16 +317,48 @@ export const ADMIN_INVALIDATES = {
   changeTaxonomy: [adminKeys.taxonomy(), keys.taxonomy.root()],
   /** A direction's icon or description (api/adminCatalogExtras.ts, BE-261). */
   saveDirectionExtras: [adminKeys.catalogExtras()],
+  /**
+   * `POST /admin/service-kinds`, `PATCH /admin/service-kinds/{id}`: a kind added,
+   * renamed, reordered, switched off or on (FE-396) -- the console's catalog,
+   * the active kinds the practice forms read (./serviceKinds.ts), and the month
+   * report, which names and orders its lines by the catalog (BE-250).
+   */
+  changeServiceKinds: [
+    adminKeys.serviceKinds(),
+    keys.serviceKinds.root(),
+    adminKeys.financeReportAll(),
+  ],
+  /**
+   * `PATCH /admin/practices/{id}/service-kind`: the kind of one practice
+   * (FE-396) -- its detail in the console, and the master's own practice
+   * lists that carry the kind. A kind billed per event makes the practice an
+   * event for a company (BE-323): its terms, and the invoices, accruals and
+   * month report that count it.
+   */
+  setPracticeServiceKind: [
+    adminKeys.practiceAll(),
+    keys.practices.root(),
+    adminKeys.financeEventTermsAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
   /** `POST /admin/promos`: a company promo is born -- every page of every tab of the promo table. */
   createPromo: [adminKeys.promoPagesAll()],
   /** `PATCH /admin/promos/{id}/deactivate`: the promo turns inactive -- every page of every tab of the promo table. */
   deactivatePromo: [adminKeys.promoPagesAll()],
   /**
-   * The proposed `PUT /admin/practices/{id}/roster/{booking_id}/outcome`
-   * (api/practiceOutcomes.ts; demo builds only): the practice's outcomes and
-   * counts.
+   * `PATCH /admin/bookings/{id}/outcome` (BE-245): an administrator's
+   * correction of one booking's outcome -- the practice's roster carries the
+   * outcomes, and the company invoices, the accruals and the month report count
+   * them.
    */
-  correctOutcome: [adminKeys.practiceAll()],
+  correctOutcome: [
+    adminKeys.practiceAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
    * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
@@ -435,15 +467,13 @@ export const ADMIN_INVALIDATES = {
    * status in the payouts list (the answer is also written in place); the
    * master's balance moves -- frozen to paid out, or back to available --
    * in the masters list, their detail and their revoke advisory (available,
-   * frozen, pending withdrawals); an approval adds to the period's payouts
-   * (the revenue windows, not the other metrics).
+   * frozen, pending withdrawals).
    */
   decideWithdrawal: [
     adminKeys.withdrawals(),
     adminKeys.masters(),
     adminKeys.masterAll(),
     adminKeys.revokePreviewAll(),
-    adminKeys.revenueAll(),
   ],
   /**
    * A company's invoice marked issued or unmarked: every period's list, every
@@ -464,18 +494,32 @@ export const ADMIN_INVALIDATES = {
     adminKeys.financeAccrualsAll(),
     adminKeys.financeReportAll(),
   ],
-  /** The billing rule replaced: the price screen shows it, and the sums follow it. */
-  setBillableRule: [
-    adminKeys.financePricesAll(),
+  /**
+   * `PUT /admin/finance/events/{id}` (BE-323): the agreed price or rate of an
+   * event for a company -- its terms (the answer is also written in place),
+   * and every sum that counts it.
+   */
+  setEventTerms: [
+    adminKeys.financeEventTermsAll(),
     adminKeys.financeInvoicesAll(),
     adminKeys.financeAccrualsAll(),
     adminKeys.financeReportAll(),
   ],
   /**
    * A company written down, or a type or requisites changed
-   * (api/adminCompanies.ts): the schools, and the companies of the price screen.
+   * (api/adminCompanies.ts): the schools, the companies of the price screen,
+   * and, a company being a closed school, which practices are events for a
+   * company (BE-323) with the invoices, accruals and month report that count
+   * them.
    */
-  changeCompany: [adminKeys.schools(), adminKeys.financePricesAll()],
+  changeCompany: [
+    adminKeys.schools(),
+    adminKeys.financePricesAll(),
+    adminKeys.financeEventTermsAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
   /**
    * An employee added or taken out: the company's people, its counts, and who
    * is left to pick.
@@ -791,10 +835,7 @@ export const adminPendingWithdrawalsQuery = defineQueryOptions((enabled: boolean
   enabled,
 }))
 
-/**
- * Query options for the finance report of one month (api/financeReports.ts):
- * today only a demo build answers it.
- */
+/** Query options for the finance report of one month (api/financeReports.ts). */
 export const adminFinanceReportQuery = defineQueryOptions((month: string) => ({
   key: adminKeys.financeReport(month),
   query: () => getFinanceMonthReport(month),
@@ -830,7 +871,22 @@ export const adminFinanceAccrualsQuery = defineQueryOptions((month: string) => (
   staleTime: 0,
 }))
 
-/** Query options for the prices, rates and billing rule (api/financePrices.ts). */
+/** Query options for the terms of an event for a company (api/financeEvents.ts). */
+export const adminEventTermsQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.financeEventTerms(practiceId),
+  query: () => getEventTerms(practiceId),
+  staleTime: 0,
+}))
+
+/**
+ * Write saved terms of an event into their entry. A read failing afterwards
+ * must not leave the old amounts on screen.
+ */
+export function writeEventTerms(queryCache: QueryCache, view: EventTermsResponse): void {
+  queryCache.setQueryData(adminKeys.financeEventTerms(view.practice_id), view)
+}
+
+/** Query options for the prices and rates (api/financePrices.ts). */
 export const adminFinancePricesQuery = defineQueryOptions(() => ({
   key: adminKeys.financePrices(),
   query: () => getFinancePrices(),
@@ -856,7 +912,11 @@ export const adminCompanyPriceQuery = defineQueryOptions((companyId: string) => 
  * the price screen. A read failing afterwards must not leave the old value on
  * screen.
  */
-export function writePrice(queryCache: QueryCache, target: PriceTarget, priced: Priced): void {
+export function writePrice(
+  queryCache: QueryCache,
+  target: PriceTarget,
+  priced: PricedResponse,
+): void {
   if (target.kind === 'master') {
     queryCache.setQueryData(adminKeys.financeMasterRate(target.id), priced)
     return
@@ -864,18 +924,18 @@ export function writePrice(queryCache: QueryCache, target: PriceTarget, priced: 
   if (target.kind === 'company') {
     queryCache.setQueryData(adminKeys.financeCompanyPrice(target.id), priced)
   }
-  const held = queryCache.getQueryData<FinancePrices>(adminKeys.financePrices())
+  const held = queryCache.getQueryData<FinancePricesResponse>(adminKeys.financePrices())
   // The price screen not read yet: nothing of it to correct.
   if (!held) return
-  const patch: Partial<FinancePrices> =
+  const patch: Partial<FinancePricesResponse> =
     target.kind === 'company'
       ? {
           companies: held.companies.map((company) =>
             company.company_id === target.id ? { ...company, current: priced.current } : company,
           ),
         }
-      : target.kind === 'b2c_consultation'
-        ? { b2c_consultation: priced }
+      : target.kind === 'default_practice_price'
+        ? { default_practice_price: priced }
         : { default_master_rate: priced }
   queryCache.setQueryData(adminKeys.financePrices(), { ...held, ...patch })
 }
@@ -1068,6 +1128,18 @@ export function useTaxonomyMutation<TVars, TData>(mutation: (vars: TVars) => Pro
   return useAdminMutation('changeTaxonomy', mutation)
 }
 
+/** A write to the service-kind catalog (ADMIN_INVALIDATES.changeServiceKinds). */
+export function useServiceKindsMutation<TVars, TData>(mutation: (vars: TVars) => Promise<TData>) {
+  return useAdminMutation('changeServiceKinds', mutation)
+}
+
+/** Query options for the whole service-kind catalog, retired kinds included (`GET /admin/service-kinds`). */
+export const adminServiceKindsQuery = defineQueryOptions(() => ({
+  key: adminKeys.serviceKinds(),
+  query: async () => (await getAdminServiceKinds()).service_kinds,
+  staleTime: 0,
+}))
+
 /** Query options for the full method catalog, inactive items included (`GET /admin/taxonomy`). */
 export const adminTaxonomyQuery = defineQueryOptions(() => ({
   key: adminKeys.taxonomy(),
@@ -1134,16 +1206,6 @@ export const adminPracticeQuery = defineQueryOptions((practiceId: string) => ({
 export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceAttendance(practiceId),
   query: () => getAdminZoomAttendance(practiceId),
-  staleTime: 0,
-}))
-
-/**
- * Query options for the outcomes of a finished practice's bookings
- * (api/practiceOutcomes.ts): today only a demo build answers it.
- */
-export const adminPracticeOutcomesQuery = defineQueryOptions((practiceId: string) => ({
-  key: adminKeys.practiceOutcomes(practiceId),
-  query: () => getPracticeOutcomes(practiceId),
   staleTime: 0,
 }))
 
@@ -1458,13 +1520,6 @@ export const consoleUsersCountQuery = defineQueryOptions(
   }),
 )
 
-/** Query options for one page of the console schools table (`GET /admin/schools`). */
-export const consoleSchoolsPageQuery = defineQueryOptions((page: number) => ({
-  key: adminKeys.schoolsPage(page),
-  query: () => getAdminSchools(CONSOLE_PAGE_SIZE, pageOffset(page)),
-  staleTime: 0,
-}))
-
 /** A tab of the console's schools and companies table. */
 export type ConsoleSchoolsTab = 'all' | SchoolKind | 'frozen'
 
@@ -1671,6 +1726,23 @@ export const adminWithdrawalsPageQuery = defineQueryOptions(
           (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
         ),
       ),
+    staleTime: 0,
+  }),
+)
+
+/** Held payment facts per page of the screen's list. */
+export const ADMIN_HELD_FACTS_PAGE_SIZE = 20
+
+/**
+ * Query options for one page (1-based) of the payment facts the app holds back
+ * (api/velpayHeldFacts.ts): today only a demo build answers it. The reason
+ * filter and the page are part of the key.
+ */
+export const adminHeldFactsPageQuery = defineQueryOptions(
+  ({ reason, page }: { reason: HeldFactReason | ''; page: number }) => ({
+    key: adminKeys.heldFactsPage(reason, page),
+    query: () =>
+      getHeldFacts(reason, ADMIN_HELD_FACTS_PAGE_SIZE, (page - 1) * ADMIN_HELD_FACTS_PAGE_SIZE),
     staleTime: 0,
   }),
 )

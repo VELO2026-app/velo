@@ -7,9 +7,8 @@
 // =============================================================================
 
 import { vi } from 'vitest'
-import { useQueryCache } from '@pinia/colada'
+import { flushPromises } from '@vue/test-utils'
 import * as accessApi from '@/api/adminAccess'
-import { adminKeys } from '@/composables/queries/adminKeys'
 import { CONSOLE_MODULES, type ConsoleModuleKey, type ModuleAccess } from '@/utils/console/modules'
 
 /**
@@ -29,12 +28,20 @@ export function mockRoleLevels(levels: Partial<Record<ConsoleModuleKey, unknown>
 }
 
 /**
- * Wait until the mounted screen has the levels: something found absent before
- * that says nothing about the role.
+ * Wait for the faked answer to the levels request and for the screen to take
+ * it: something found absent before that says nothing about the role.
+ *
+ * @remarks
+ * Needs `mockRoleLevels`. It does not look into a query cache:
+ * `useQueryCache()` reads the ACTIVE Pinia, and a late answer to a request of
+ * an earlier test makes that test's Pinia the active one again. The levels then
+ * never "arrive", however long the wait (FE-408).
  */
 export async function roleLevelsReceived(): Promise<void> {
+  const asked = vi.mocked(accessApi.getMyAdminAccess)
   await vi.waitFor(() => {
-    if (useQueryCache().getQueryData(adminKeys.myAccess()) === undefined)
-      throw new Error('the levels are not here yet')
+    if (asked.mock.calls.length === 0) throw new Error('the levels are not asked for yet')
   })
+  await asked.mock.results.at(-1)?.value
+  await flushPromises()
 }

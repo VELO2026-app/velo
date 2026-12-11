@@ -1,16 +1,15 @@
 # =============================================================================
-# VELO Backend -- Tests: an invite link opens with Telegram and without (BE-267)
+# VELO Backend -- Tests: the page of an invite link (BE-267, FE-412)
 # =============================================================================
 #
 # core/app_links.py: an invite is https://<domains.api>/i/<startapp>, a page
-# with two buttons -- the bot with the SAME startapp (the Mini App) and the
-# invite's route of the browser app on https://<domains.frontend>. The page
-# reads nothing: a well-formed value is 200 whether its token is live or
-# not, a malformed one is the 404 page.
+# with one button -- the bot with the SAME startapp (the Mini App). Nothing on
+# it leads to or speaks of the browser app (FE-412). The page reads nothing: a
+# well-formed value is 200 whether its token is live or not, a malformed one
+# is the 404 page.
 # =============================================================================
 import inspect
 import secrets
-from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
@@ -21,20 +20,14 @@ from app.core.app_links import (
     MASTER_INVITE,
     PRACTICE_ZOOM,
     SCHOOL_INVITE,
-    invite_browser_url,
     invite_url,
     parse_invite,
-    practice_browser_url,
 )
 from app.core.config import settings
 
 BOT_URL = "https://telegram.me/velo_test_bot"
 
-ROUTES = {
-    MASTER_INVITE: "/master/invite/",
-    GROUP_INVITE: "/groups/join/",
-    SCHOOL_INVITE: "/schools/join/",
-}
+INVITES = (MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE)
 
 
 @pytest.fixture(autouse=True)
@@ -44,27 +37,13 @@ def _bot_url(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_an_invite_link_is_the_page_on_the_api_host() -> None:
     token = secrets.token_urlsafe(32)
-    for kind in ROUTES:
+    for kind in INVITES:
         assert invite_url(kind, token) == f"{settings.api_origin}/i/{kind}{token}"
-
-
-def test_the_browser_routes_are_the_frontends() -> None:
-    """The routes of frontend/src/router/routes/master.ts and user.ts, on
-    the frontend's own origin -- the screens parseStartParam lands on."""
-    token = secrets.token_urlsafe(32)
-    for kind, route in ROUTES.items():
-        expected = f"{settings.frontend_origin}{route}{token}"
-        assert invite_browser_url(kind, token) == expected
-    practice_id = uuid4()
-    assert practice_browser_url(practice_id) == (
-        f"{settings.frontend_origin}/user/practice-live/{practice_id}"
-    )
-    assert settings.frontend_origin != settings.api_origin
 
 
 def test_parse_invite_round_trips_what_invite_url_builds() -> None:
     token = secrets.token_urlsafe(32)
-    for kind in ROUTES:
+    for kind in INVITES:
         param = invite_url(kind, token).rsplit("/i/", 1)[1]
         assert parse_invite(param) == (kind, token)
 
@@ -92,8 +71,8 @@ def test_the_page_has_no_way_to_the_database_or_redis() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", list(ROUTES))
-async def test_the_page_offers_telegram_and_the_browser(
+@pytest.mark.parametrize("kind", INVITES)
+async def test_the_page_offers_telegram_alone(
     client: AsyncClient, kind: str,
 ) -> None:
     """A token nobody issued: 200 all the same -- the page does not look."""
@@ -103,15 +82,14 @@ async def test_the_page_offers_telegram_and_the_browser(
     resp = await client.get(f"/i/{param}", follow_redirects=False)
 
     assert resp.status_code == 200
-    # Telegram first, as the primary button; the browser second.
+    # One link on the page: the bot, as the primary button.
     telegram = f'class="btn btn--primary" href="{BOT_URL}?startapp={param}"'
-    browser = (
-        f'class="btn btn--secondary" '
-        f'href="{settings.frontend_origin}{ROUTES[kind]}{token}"'
-    )
-    assert telegram in resp.text and browser in resp.text
-    assert resp.text.index(telegram) < resp.text.index(browser)
-    assert "Открыть в Telegram" in resp.text and "Открыть в браузере" in resp.text
+    assert telegram in resp.text
+    assert resp.text.count("<a ") == 1
+    assert "Открыть в Telegram" in resp.text
+    # FE-412: neither a way into the browser app nor a word about a browser.
+    assert settings.frontend_origin not in resp.text
+    assert "браузер" not in resp.text.lower()
     assert 'property="og:title"' in resp.text
     assert "default-src 'none'" in resp.headers["content-security-policy"]
     # The page is shared by every instance: no brand name in its words.

@@ -39,6 +39,10 @@ vi.mock('@/api/taxonomy', async () => {
 })
 vi.mock('@/api/support')
 vi.mock('@/api/adminCharts')
+// The money blocks' demo report names its lines from the catalog (BE-318).
+vi.mock('@/api/serviceKinds', () => ({
+  getActiveServiceKinds: vi.fn(async () => ({ service_kinds: [] })),
+}))
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -53,7 +57,6 @@ vi.mock('@/platform/instance', async (importOriginal) => ({
 
 const CHARTS: chartsApi.DashboardCharts = {
   currency: 'UAH',
-  finance_visible: true,
   money: [
     { week_start: '2026-11-09', paid_cents: 300_000, accrued_cents: 180_000 },
     { week_start: '2026-11-16', paid_cents: 450_000, accrued_cents: 250_000 },
@@ -235,18 +238,6 @@ describe('a demo build', () => {
 
     expect(lineLabels()).toHaveLength(3)
     expect(testid('weeks-money')).toBeNull()
-  })
-
-  it('shows no money the answer withholds', async () => {
-    vi.mocked(chartsApi.getDashboardCharts).mockResolvedValue({
-      ...CHARTS,
-      finance_visible: false,
-    })
-
-    await mountAs('finance', 'practices')
-
-    expect(testid('weeks-money')).toBeNull()
-    expect(lineLabels()).toEqual(['Сессий проведено'])
   })
 
   it('shows no money where the instance takes no payments', async () => {

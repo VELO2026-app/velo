@@ -4,7 +4,10 @@
 #
 # Pydantic schemas for payment (topup) and purchase endpoints.
 #
-# TopupRequest:                   amount_cents from user (refused, see router).
+# TopupRequest:                   amount_cents of a top-up (BE-312).
+# TopupInvoiceResponse:           the invoice issued, with its page's url.
+# TopupInvoiceStatusResponse:     the invoice's state, for the waiting screen.
+# TopupOptionsResponse:           velpay's channels and limits, from its profile.
 # PurchaseRequest:                optional promo_code for purchase (Batch 4).
 # PurchaseResponse:               purchase details with financial info.
 # PurchaseWithPracticeResponse:   purchase + PracticeSummary (for list views).
@@ -14,24 +17,90 @@
 # =============================================================================
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.practices.schemas import PracticeSummary
 
+# The largest amount a column of velo's money holds (Integer).
+TOPUP_AMOUNT_MAX = 2_147_483_647
+
+TopupStatus = Literal["issued", "paid", "expired", "refused"]
+
 
 class TopupRequest(BaseModel):
     """POST /api/v1/payments/topup -- request body.
 
-    No bounds beyond "more than zero": top-up limits come from velpay per
-    payment channel, not from velo.
+    An integer in minor units, strictly: "500" or 500.0 is not one. Its
+    limits are velpay's profile's (amount_out_of_range), not velo's: the
+    bounds here are only "more than zero" and what the column holds.
     """
 
     amount_cents: int = Field(
+        strict=True,
         gt=0,
+        le=TOPUP_AMOUNT_MAX,
         description="Amount to top up in minor units of the currency.",
     )
+
+
+class TopupInvoiceResponse(BaseModel):
+    """The invoice of one press of "Top up" -- the same for the same
+    Idempotency-Key, in whatever state it is now."""
+
+    invoice_id: UUID
+    status: TopupStatus
+    amount_cents: int
+    currency: str = Field(description="Lowercase ISO 4217, the instance's.")
+    url: str = Field(
+        description="velpay's payment page with the signed invoice after '#'."
+    )
+    expires_at: datetime
+
+
+class TopupInvoiceStatusResponse(BaseModel):
+    """The state of the person's own invoice, as velpay's feed left it."""
+
+    invoice_id: UUID
+    status: TopupStatus
+    last_code: str | None = Field(
+        description="The code of the last failed attempt or refusal "
+        "(velpay -- contract for products, section 6), or null."
+    )
+    amount_cents: int
+    currency: str
+
+
+class TopupFee(BaseModel):
+    """A channel's fee (velpay -- contract for products 4.8)."""
+
+    percent: str = Field(description="A decimal number as a string, e.g. '1.5'.")
+    fixed_cents: int
+    payer: str
+
+
+class TopupChannel(BaseModel):
+    """A way to pay a top-up -- shown before the amount is chosen; the
+    choice itself is made on velpay's page."""
+
+    id: str
+    kind: str
+    min_cents: int | None
+    max_cents: int | None
+    fee: TopupFee
+
+
+class TopupOptionsResponse(BaseModel):
+    """velpay's channels and limits, from the stored profile. min_cents and
+    max_cents null, no channel: a top-up is not possible now."""
+
+    currency: str = Field(description="Lowercase ISO 4217, the instance's.")
+    min_cents: int | None
+    max_cents: int | None
+    channels: list[TopupChannel]
+    external_hosts: list[str]
 
 
 # -- Purchase (Phase 6.4, updated Phase 6.7 Batch 4) ------------------------
@@ -70,6 +139,9 @@ class PurchaseResponse(BaseModel):
     paid_cents: int
     currency: str
     commission_cents: int
+    # BE-317: the company that pays this purchase -- the buyer paid 0;
+    # null -- the buyer paid himself.
+    company_school_id: UUID | None
     status: str
     completed_at: datetime | None
     created_at: datetime
@@ -98,6 +170,9 @@ class PurchaseWithPracticeResponse(BaseModel):
     paid_cents: int
     currency: str
     commission_cents: int
+    # BE-345: as PurchaseResponse.company_school_id (BE-317) -- the company
+    # that pays this purchase, the buyer paid 0; null -- he paid himself.
+    company_school_id: UUID | None
     status: str
     completed_at: datetime | None
     created_at: datetime
@@ -144,3 +219,6 @@ class PreviewPurchaseResponse(BaseModel):
     promo_code: str | None = None
     promo_type: str | None = None
     discount_percent: int | None = None
+    # BE-317: the company that would pay a booking made now -- paid_cents
+    # is then 0 and no promo is applied; null -- the caller would pay.
+    company_school_id: UUID | None = None

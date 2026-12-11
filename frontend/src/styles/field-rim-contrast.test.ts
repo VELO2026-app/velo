@@ -122,6 +122,15 @@ describe('the rim of a field on a white surface (FE-344)', () => {
     )
   })
 
+  // The sign-in's card exists from 744 px only (FE-427): below it the fields sit on the page.
+  it('the sign-in card hands it over only where there is a card', () => {
+    const css = stripCssComments(screen('views/auth/WebStubView.vue'))
+    expect(css).toMatch(
+      /@media \(min-width: 744px\) \{\s*\.web-stub--sign-in \.web-stub__body \{\s*--velo-border-input-rest:\s*var\(--velo-border-input-on-card\);\s*\}/,
+    )
+    expect(css.match(/--velo-border-input-rest:/g)).toHaveLength(1)
+  })
+
   it.each([
     ['components/shared/PracticeSchedulePicker.vue', '.practice-schedule-picker__trigger'],
     ['components/shared/VoiceCommentField.vue', '.voice-comment :deep(.v-textarea__row)'],

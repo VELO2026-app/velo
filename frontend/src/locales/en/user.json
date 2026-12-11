@@ -465,7 +465,6 @@
         "menuAria": "Menu",
         "aboutSection": "About the practice",
         "prepareSection": "What to prepare",
-        "zoomAfterBooking": "The Zoom link is available after booking — on the home screen and in the practice",
         "checkinCta": "Check-in before the practice",
         "feedbackCta": "Leave feedback",
         "recordingCta": "Watch the recording",
@@ -771,13 +770,64 @@
         "title": "Top up the balance",
         "balanceLabel": "Your balance",
         "amount": {
-          "title": "Choose an amount"
+          "title": "Choose an amount",
+          "limits": "From {min} to {max}",
+          "tooLow": "The minimum amount is {min}",
+          "tooHigh": "The maximum amount is {max}"
         },
         "error": {
-          "paymentFailed": "Failed to create the payment"
+          "paymentFailed": "Failed to create the payment",
+          "optionsFailed": "Could not load the top-up terms"
         },
         "otherAmount": "Another amount",
-        "topupCta": "Top up {label}"
+        "topupCta": "Top up {label}",
+        "retry": "Retry",
+        "window": {
+          "title": "Payment",
+          "frameTitle": "Payment page"
+        },
+        "waiting": {
+          "title": "Waiting for the payment",
+          "text": "Finish the payment in the open window. The balance updates as soon as it goes through.",
+          "checking": "Checking the payment",
+          "checkingText": "This takes a few seconds.",
+          "back": "Back to the amount"
+        },
+        "paid": {
+          "title": "Balance topped up",
+          "text": "{amount} credited. Your balance is now {balance}.",
+          "done": "Done"
+        },
+        "failed": {
+          "title": "The payment did not go through",
+          "retry": "Pay again",
+          "again": "Choose the amount again",
+          "lateHint": "If you have already paid another way, the balance will update by itself. It can take a minute."
+        },
+        "unconfirmed": {
+          "title": "The payment is not confirmed yet",
+          "text": "The payment service has not reported the result yet. If you have already paid, the balance updates when the confirmation arrives.",
+          "ok": "Got it"
+        },
+        "unavailable": {
+          "title": "Top-up is not available right now",
+          "text": "There is no payment method at the moment. Try again later."
+        },
+        "refusal": {
+          "key_conflict": "The payment could not be started: a payment with these details already exists. Start the top-up again.",
+          "bad_currency": "Payment in this currency is not available here.",
+          "no_method": "No payment method is available for this amount right now. Choose another amount or try later.",
+          "declined": "The payment system declined the payment. Try another method or another card.",
+          "cancelled": "You closed the payment form without paying.",
+          "attempt_expired": "The time to pay ran out. Try again.",
+          "agent_unavailable": "The payment method is temporarily unavailable. Try later or choose another method.",
+          "expired": "The payment period has ended. Choose an amount and start again.",
+          "already_paid": "This payment is already paid.",
+          "bad_signature": "The payment page did not accept the request. Start the top-up again.",
+          "bad_invoice": "The payment details failed validation. Start the top-up again.",
+          "topup_invoice_not_found": "The payment was not found. Start the top-up again.",
+          "unknown": "The payment did not go through. Try again."
+        }
       },
       "userChat": {
         "peerFallback": "Master",

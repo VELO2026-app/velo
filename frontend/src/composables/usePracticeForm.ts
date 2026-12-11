@@ -31,7 +31,14 @@ import { getGroups, type GroupListItem } from '@/api/groups'
 import { errorMessage, extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { queryDocument } from '@/platform/dom'
-import { centsToAmountString, amountStringToCents } from '@/utils/currency'
+import { INSTANCE } from '@/platform/instance'
+import { formatMoney } from '@/utils/format'
+import {
+  MAX_PRICE_CENTS,
+  MIN_PRACTICE_PRICE_CENTS,
+  amountText,
+  parseAmount,
+} from '@/utils/priceInput'
 import type {
   CreatePracticeRequest,
   PracticeAudienceKind,
@@ -47,6 +54,11 @@ export interface PracticeFormValues {
   direction: string
   difficulty: string
   style: string
+  /**
+   * The `value` of the picked service kind (BE-318); '' for none. The
+   * instance's catalog may be empty: then the field is hidden and stays ''.
+   */
+  service_kind: string
   /** Drives practice_type: series when on, live when off. */
   is_recurring: boolean
   recurrence: RecurrenceSpec['period']
@@ -66,8 +78,11 @@ export interface PracticeFormValues {
   /** Raw input; empty means no seat limit. */
   max_participants_raw: string
   is_free: boolean
-  /** Raw amount in the instance's currency; neither screen offers a price
-   *  field today (free only). */
+  /**
+   * The price field of a paid practice, in major units of the instance's
+   * currency, as typed. Kept while the practice is free, so switching back
+   * and forth does not lose it.
+   */
   price_raw: string
   audience_kind: PracticeAudienceKind
   audience_group_ids: string[]
@@ -99,6 +114,7 @@ export function emptyPracticeForm(timezone?: string | null): PracticeFormValues 
     direction: '',
     difficulty: '',
     style: '',
+    service_kind: '',
     is_recurring: false,
     recurrence: 'weekly',
     recurrence_days: [],
@@ -138,13 +154,13 @@ export function practiceToForm(p: PracticeResponse): PracticeFormValues {
     direction: p.direction ?? '',
     difficulty: p.difficulty ?? '',
     style: p.style ?? '',
+    service_kind: p.service_kind ?? '',
     date: start.toFormat('yyyy-MM-dd'),
     time: start.toFormat('HH:mm'),
     duration_minutes: String(p.duration_minutes),
     max_participants_raw: p.max_participants != null ? String(p.max_participants) : '',
     is_free: p.is_free,
-    // W-6: integer division + toFixed(2), no float multiplication.
-    price_raw: p.is_free ? '' : centsToAmountString(p.price_cents),
+    price_raw: p.is_free ? '' : amountText(p.price_cents),
     audience_kind: p.audience_kind ?? 'public',
     audience_school_id: p.school_id ?? null,
     description: p.description ?? '',
@@ -185,9 +201,11 @@ const optionalText = (s: string): string | null => s.trim() || null
 const maxParticipantsOf = (v: PracticeFormValues): number | null =>
   v.max_participants_raw ? parseInt(v.max_participants_raw, 10) : null
 
-// W-6: amountStringToCents avoids the parseFloat(raw) * 100 precision trap.
+// W-6: parseAmount reads the digits as integers, no parseFloat(raw) * 100.
+// A paid form reaches a request only after validation, so the 0 of an
+// unreadable field is never sent.
 const priceCentsOf = (v: PracticeFormValues): number =>
-  v.is_free ? 0 : amountStringToCents(v.price_raw)
+  v.is_free ? 0 : (parseAmount(v.price_raw) ?? 0)
 
 // VDayPicker emits day codes ('mon'..'sun') in Mon->Sun order;
 // RecurrenceSpec.days needs ISO weekday ints (1=Mon..7=Sun).
@@ -222,11 +240,13 @@ function toRecurrenceSpec(v: PracticeFormValues): RecurrenceSpec {
 export const PRACTICE_FORM_ERROR_KEYS = [
   'title',
   'direction',
+  'service_kind',
   'difficulty',
   'date',
   'time',
   'duration_minutes',
   'max_participants',
+  'price',
   'recurrence_days',
   'recurrence_end_date',
   'recurrence_count',
@@ -254,10 +274,42 @@ export interface PracticeFormRules {
    * record saves without inventing one (the PATCH carries no direction then).
    */
   directionOptional?: boolean
+  /**
+   * The catalog holds an active service kind and the practice must take one
+   * (create: always then; edit: never, a practice stored without a kind stays
+   * editable, and the backend checks only a CHANGE of the kind -- BE-318).
+   */
+  serviceKindRequired?: boolean
+  /**
+   * Free/paid and the amount are the stored ones. Edit sets it: a practice saved
+   * below the minimum price stays editable, and the PATCH carries no price then.
+   */
+  priceUntouched?: boolean
 }
 
 function noErrors(): PracticeFormErrors {
   return Object.fromEntries(PRACTICE_FORM_ERROR_KEYS.map((k) => [k, ''])) as PracticeFormErrors
+}
+
+/** What is wrong with the price of a paid practice; '' when it may be sent. */
+function priceError(raw: string): string {
+  const cents = parseAmount(raw)
+  if (!raw.trim() || (cents !== null && cents < MIN_PRACTICE_PRICE_CENTS)) {
+    const min = formatMoney(MIN_PRACTICE_PRICE_CENTS, INSTANCE.currency)
+    return t('masterScreens.createPractice.validation.enterPrice', { min })
+  }
+  if (cents === null) return t('masterScreens.createPractice.validation.badPrice')
+  if (cents > MAX_PRICE_CENTS) return t('masterScreens.createPractice.validation.priceTooLarge')
+  return ''
+}
+
+/**
+ * Whether free/paid or the amount differ from `base`. Compared as money, not as
+ * text: "25" typed over "25.00" is no change, and a price left in the field of
+ * a free practice is not one either.
+ */
+export function priceChanged(v: PracticeFormValues, base: PracticeFormValues): boolean {
+  return v.is_free !== base.is_free || priceCentsOf(v) !== priceCentsOf(base)
 }
 
 /**
@@ -275,6 +327,9 @@ export function validatePracticeForm(
   if (!v.title.trim()) e.title = t('masterScreens.createPractice.validation.enterTitle')
   if (!v.direction && !rules.directionOptional) {
     e.direction = t('masterScreens.createPractice.validation.chooseDirection')
+  }
+  if (rules.serviceKindRequired && !v.service_kind) {
+    e.service_kind = t('masterScreens.createPractice.validation.chooseServiceKind')
   }
   if (!v.difficulty) e.difficulty = t('masterScreens.createPractice.validation.chooseDifficulty')
   if (!v.date) e.date = t('masterScreens.createPractice.validation.chooseDate')
@@ -296,6 +351,7 @@ export function validatePracticeForm(
       e.max_participants = t('masterScreens.createPractice.validation.positiveNumber')
     }
   }
+  if (!v.is_free && !rules.priceUntouched) e.price = priceError(v.price_raw)
   // Weekly / biweekly series need at least one weekday; daily ignores days.
   if (v.is_recurring && v.recurrence !== 'daily' && v.recurrence_days.length === 0) {
     e.recurrence_days = t('masterScreens.createPractice.validation.chooseWeekday')
@@ -399,6 +455,8 @@ export function toCreatePayload(v: PracticeFormValues): CreatePracticeRequest | 
     direction: v.direction,
     difficulty: v.difficulty,
     style: optionalText(v.style),
+    // An empty catalog: no kind is sent (the backend refuses any value then).
+    ...(v.service_kind ? { service_kind: v.service_kind } : {}),
     title: v.title.trim(),
     description: optionalText(v.description),
     what_to_prepare: optionalText(v.what_to_prepare),
@@ -434,7 +492,10 @@ const PATCH_TEXT_FIELDS = ['description', 'what_to_prepare', 'contraindications'
  * audience pair (the backend checks each pair as a whole: a direction sent
  * alone is validated as "no style"). An unchanged direction or style is not
  * sent, so a value the catalog has since switched off does not block the save.
- * The school is never sent: it is fixed at creation (BE-74).
+ * The school is never sent: it is fixed at creation (BE-74). The service kind
+ * (BE-318) is sent only when it changed, like every other field: the stored
+ * kind is not asked again, so a kind switched off since it was chosen, or none
+ * on an older practice, does not block a save.
  * @param audienceChanged - Whether the audience differs from the SAVED one;
  *   the edit screen decides it against the practice record.
  * @returns The partial body, null when nothing changed, or undefined when
@@ -451,6 +512,9 @@ export function toPracticePatch(
   if (directionChanged) body.direction = v.direction
   if (v.difficulty !== base.difficulty) body.difficulty = v.difficulty
   if (directionChanged || v.style !== base.style) body.style = optionalText(v.style)
+  // Only a CHANGE of the kind is sent: the backend checks a kind it is given
+  // as a new choice, and a stored one (retired, or none) must not block a save.
+  if (v.service_kind !== base.service_kind) body.service_kind = optionalText(v.service_kind)
   for (const key of PATCH_TEXT_FIELDS) if (v[key] !== base[key]) body[key] = optionalText(v[key])
 
   if (scheduleChanged(v, base)) {
@@ -468,7 +532,7 @@ export function toPracticePatch(
   if (v.max_participants_raw !== base.max_participants_raw) {
     body.max_participants = maxParticipantsOf(v)
   }
-  if (v.is_free !== base.is_free || v.price_raw !== base.price_raw) {
+  if (priceChanged(v, base)) {
     body.is_free = v.is_free
     body.price_cents = priceCentsOf(v)
   }
@@ -511,6 +575,7 @@ export function isMeaningfulPracticeDraft(d: Record<string, unknown>): boolean {
     d.direction ||
     d.difficulty ||
     d.style ||
+    d.service_kind ||
     d.date ||
     d.time ||
     d.duration_minutes ||
@@ -518,7 +583,8 @@ export function isMeaningfulPracticeDraft(d: Record<string, unknown>): boolean {
     s(d.description) ||
     s(d.what_to_prepare) ||
     s(d.contraindications) ||
-    d.is_recurring,
+    d.is_recurring ||
+    d.is_free === false,
   )
 }
 

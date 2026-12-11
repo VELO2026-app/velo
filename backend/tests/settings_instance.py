@@ -17,9 +17,9 @@ MISSING = object()
 INSTANCE: dict[str, object] = {
     "server_role": "prod",
     "edition": "ai",
-    # BE-182: every option on but payments, which a prod instance may not
-    # turn on (core/config.py).
-    "option_payments": False,
+    # Every option on (BE-312: payments too -- the refusal of payments on
+    # prod went with velpay's connection).
+    "option_payments": True,
     "option_schools": True,
     "option_mcp": True,
     "option_zoom": True,
@@ -31,6 +31,8 @@ INSTANCE: dict[str, object] = {
     "option_login": True,
     "domain_frontend": "app.example.com",
     "domain_api": "api.example.com",
+    # BE-312: the host of velpay's page, under payments.
+    "domain_pay": "pay.example.com",
     # BE-196: the passport's languages, as the machine passes them, and the
     # instance's default and support language among them.
     "languages": "en,ru,uk",
@@ -42,6 +44,8 @@ INSTANCE: dict[str, object] = {
     "cancellation_deadline_hours": 24,
     # BE-246: the instance's time zone, a param of the passport.
     "timezone": "Europe/Kyiv",
+    # BE-302: the platform's share of a paid practice, a param of the passport.
+    "platform_share_percent": 15,
     "database_url": "postgresql+asyncpg://u:p@h/db",
     "telegram_bot_token": "123456:bot-token",
     "zoom_account_id": "zoom-account",
@@ -57,16 +61,10 @@ INSTANCE: dict[str, object] = {
     "comms_service_token": "",
     "comms_redis_url": "",
     # BE-310: velpay's seams, as the machine gives them with payments on.
-    # This instance has payments off, so they are not checked here; a case
-    # turns the option on with PAYMENTS_ON.
     "velpay_url": "http://velpay-app:8000",
     "velpay_invoice_key": "minted-velpay-invoice-key",
     "velpay_api_key": "minted-velpay-api-key",
 }
-
-PAYMENTS_ON: dict[str, object] = {"option_payments": "true", "server_role": "test"}
-"""What turns the option payments on: a role that is not prod -- prod refuses
-payments (BE-182, core/config.py)."""
 
 
 def build_settings(monkeypatch: pytest.MonkeyPatch, **overrides: object) -> Settings:

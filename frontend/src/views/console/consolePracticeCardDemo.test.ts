@@ -4,7 +4,7 @@
 //
 // The practice card of a demo build, and that a normal build shows none of it.
 // Real Pinia + Pinia Colada and a memory router; the data layers are mocked
-// (@/api/admin, adminPracticeExtras, practiceOutcomes) and so are the role's
+// (@/api/admin, adminPracticeExtras) and so are the role's
 // levels. The card as it was is ConsolePracticeDetailView.test.ts.
 // =============================================================================
 
@@ -21,15 +21,25 @@ import ConsolePracticeDetailView from '@/views/console/ConsolePracticeDetailView
 import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import * as extrasApi from '@/api/adminPracticeExtras'
-import * as outcomesApi from '@/api/practiceOutcomes'
-import type { AdminPracticeDetailResponse, PaginatedReviewsResponse, ReviewItem } from '@/api/types'
+import * as kindsApi from '@/api/serviceKinds'
+import * as eventsApi from '@/api/financeEvents'
+import type {
+  AdminPracticeDetailResponse,
+  AdminRosterEntry,
+  PaginatedReviewsResponse,
+  ReviewItem,
+} from '@/api/types'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
-import '@/components/console/content/PracticeOutcomesPanel.vue'
 import '@/components/console/content/PracticeReviewsPanel.vue'
 import '@/components/console/content/PracticeB2bMark.vue'
 
 vi.mock('@/api/admin')
+// The service kinds of the catalog (FE-396): this instance has none.
+vi.mock('@/api/serviceKinds', () => ({
+  getAdminServiceKinds: vi.fn(async () => ({ service_kinds: [] })),
+  setPracticeServiceKind: vi.fn(),
+}))
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
@@ -39,10 +49,7 @@ vi.mock('@/api/taxonomy', async () => {
   }
 })
 vi.mock('@/api/adminPracticeExtras')
-vi.mock('@/api/practiceOutcomes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/practiceOutcomes')>()),
-  getPracticeOutcomes: vi.fn(),
-}))
+vi.mock('@/api/financeEvents')
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -75,7 +82,6 @@ const FACTS: extrasApi.PracticeExtras = {
   segment: 'b2b',
   price_cents: 50_000,
   currency: 'UAH',
-  finance_visible: true,
 }
 
 const review = (n: number, over: Partial<ReviewItem> = {}): ReviewItem => ({
@@ -103,24 +109,16 @@ function serveReviews(items: ReviewItem[]): void {
 const TWO = [review(1), review(2, { rating: 'low', comment: null })]
 const MANY = Array.from({ length: 25 }, (_, i) => review(i + 1))
 
-const OUTCOMES: outcomesApi.PracticeOutcomes = {
-  roster: [
-    {
-      booking_id: 'b1',
-      user_id: 'u1',
-      name: 'Павел Волков',
-      username: null,
-      avatar_url: null,
-      segment: 'b2c',
-      company_name: null,
-      outcome: 'no_show',
-      billable: true,
-      cancel_notice_minutes: null,
-      override: null,
-    },
-  ],
-  outcome_counts: { attended: 0, late_cancel: 0, no_show: 1, cancelled_in_time: 0, billable: 1 },
-  late_cancel_threshold_hours: 24,
+/** A booking whose session the system has decided: the roster then shows an outcome. */
+const DECIDED: AdminRosterEntry = {
+  booking_id: 'b1',
+  user_id: 'u1',
+  name: 'Павел Волков',
+  avatar_url: null,
+  status: 'no_show',
+  outcome: 'no_show',
+  outcome_decided_by: 'system',
+  outcome_reason: null,
 }
 
 let app: App | null = null
@@ -183,7 +181,6 @@ beforeEach(() => {
   vi.mocked(extrasApi.getPracticeExtras).mockReset().mockResolvedValue(FACTS)
   vi.mocked(extrasApi.getAdminPracticeReviews).mockReset()
   serveReviews(TWO)
-  vi.mocked(outcomesApi.getPracticeOutcomes).mockReset().mockResolvedValue(OUTCOMES)
 })
 
 afterEach(() => {
@@ -249,24 +246,45 @@ describe('a demo build', () => {
       expect(testid('about-demo-badge')).not.toBeNull()
     })
 
-    it('keeps a price that may not be shown', async () => {
-      vi.mocked(extrasApi.getPracticeExtras).mockResolvedValue({
-        ...FACTS,
-        finance_visible: false,
-      })
+    it.each([
+      ['asks', 'manage', 1],
+      ['keeps', 'none', 0],
+    ])(
+      "%s an event's price and rate with Finance at %s (FE-388)",
+      async (_verb, finance, reads) => {
+        mockRoleLevels({ finance })
+        vi.mocked(kindsApi.getAdminServiceKinds).mockResolvedValue({
+          service_kinds: [
+            {
+              id: 'k_w',
+              value: 'webinar',
+              label: 'Вебинар',
+              display_order: 0,
+              is_active: true,
+              billed_per_event: true,
+            },
+          ],
+        })
+        vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+          detail({ service_kind: 'webinar' }),
+        )
+        vi.mocked(eventsApi.getEventTerms)
+          .mockReset()
+          .mockReturnValue(new Promise(() => {}))
 
-      await mount()
-      await roleLevelsReceived()
-
-      await client()
-      expect(testid('about-price')).toBeNull()
-    })
+        await mount()
+        await roleLevelsReceived()
+        // The catalog is read once the kind has its name.
+        await vi.waitFor(() => expect(text(testid('about-service-kind'))).toContain('Вебинар'))
+        await vi.waitFor(() => expect(eventsApi.getEventTerms).toHaveBeenCalledTimes(reads))
+      },
+    )
 
     it('calls nothing demo data while nothing invented is on the card', async () => {
+      mockRoleLevels({ finance: 'none' })
       vi.mocked(extrasApi.getPracticeExtras).mockResolvedValue({
         ...FACTS,
         segment: 'b2c',
-        finance_visible: false,
       })
 
       await mount()
@@ -304,7 +322,7 @@ describe('a demo build', () => {
     it('counts them on the tab and lists who, how and what, marked as demo data', async () => {
       await mount()
       await vi.waitFor(() =>
-        expect(tabs()).toEqual(['Участники · 1', 'Посещаемость Zoom', 'Отзывы · 2']),
+        expect(tabs()).toEqual(['Участники · 0', 'Посещаемость Zoom', 'Отзывы · 2']),
       )
 
       await openReviews()
@@ -404,14 +422,49 @@ describe('a demo build', () => {
   describe('a role that only views the practices', () => {
     it('corrects no outcome, and the title says so', async () => {
       mockRoleLevels({ practices: 'view' })
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ roster: [DECIDED] }))
 
       await mount()
       await roleLevelsReceived()
 
-      await vi.waitFor(() => expect(testid('practice-outcomes')).not.toBeNull())
+      await vi.waitFor(() => expect(testid('practice-roster')).not.toBeNull())
       await vi.waitFor(() => expect(editButtons()).toEqual([]))
       expect(text(testid('practice-view-only'))).toBe('Только просмотр')
-      expect(text(testid('practice-outcomes'))).toContain('Павел Волков')
+      expect(text(testid('practice-roster'))).toContain('Павел Волков')
+      expect(text(testid('outcome-badge'))).toBe('Неявка')
+    })
+
+    it('reads the practice kind without the control to change it (FE-396)', async () => {
+      vi.mocked(kindsApi.getAdminServiceKinds).mockResolvedValue({
+        service_kinds: [
+          {
+            id: 'k_w',
+            value: 'webinar',
+            label: 'Вебинар',
+            display_order: 1,
+            is_active: true,
+            billed_per_event: false,
+          },
+          {
+            id: 'k_c',
+            value: 'consultation',
+            label: 'Консультация',
+            display_order: 2,
+            is_active: true,
+            billed_per_event: false,
+          },
+        ],
+      })
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ service_kind: 'webinar' }),
+      )
+      mockRoleLevels({ practices: 'view' })
+      await mount()
+      await roleLevelsReceived()
+
+      await vi.waitFor(() => expect(testid('about-service-kind')).not.toBeNull())
+      expect(testid('about-service-kind')?.querySelector('select')).toBeNull()
+      expect(text(testid('about-service-kind'))).toBe('Вебинар')
     })
 
     it('says nothing where there is nothing to correct', async () => {
@@ -425,7 +478,20 @@ describe('a demo build', () => {
       expect(testid('practice-view-only')).toBeNull()
     })
 
+    it('says nothing on the participants while no outcome is decided', async () => {
+      mockRoleLevels({ practices: 'view' })
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ roster: [{ ...DECIDED, outcome: null, outcome_decided_by: null }] }),
+      )
+      await mount()
+      await roleLevelsReceived()
+
+      await vi.waitFor(() => expect(text(testid('practice-roster'))).toContain('Павел Волков'))
+      expect(testid('practice-view-only')).toBeNull()
+    })
+
     it('a role that manages them has the buttons and no mark', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ roster: [DECIDED] }))
       await mount()
       await roleLevelsReceived()
 
@@ -434,6 +500,7 @@ describe('a demo build', () => {
     })
 
     it('closes an open correction when the right to correct goes', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ roster: [DECIDED] }))
       await mount()
       await vi.waitFor(() => expect(editButtons()).toHaveLength(1))
       editButtons()[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))

@@ -19,6 +19,7 @@ import {
   claimMasterInvite,
   createWithdrawal,
   deletePayout,
+  getDefaultPracticePrice,
   getIncome,
   getMasterAnalytics,
   getMasterReviews,
@@ -78,6 +79,12 @@ describe.each([
   ['getMasterStats', () => getMasterStats('month'), 'get', `${B}/me/stats?period=month`],
   ['withdrawMasterApplication', () => withdrawMasterApplication(), 'delete', `${B}/me/application`],
   ['deletePayout', () => deletePayout(), 'delete', `${B}/me/payout`],
+  [
+    'getDefaultPracticePrice',
+    () => getDefaultPracticePrice(),
+    'get',
+    `${B}/me/default-practice-price`,
+  ],
 ] as const)('%s', (_name, call, method, url) => {
   it(`${method.toUpperCase()}s ${url}`, async () => {
     await call()

@@ -499,6 +499,8 @@ async def _seed_booking(
             amount_cents=0,
             paid_cents=0,
             currency=settings.currency,
+            platform_share_percent=settings.platform_share_percent,
+            school_share_percent=0,
             status=PurchaseStatus.PENDING.value,
         )
     )

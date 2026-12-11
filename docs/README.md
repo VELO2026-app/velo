@@ -22,6 +22,7 @@
 - `tz-i18n.md` — i18n: выполнено (ru/en/uk); остаток — FE-133.
 - `tz-curator.md` — школы и кураторы: фронт выполнен, открытое ждёт решений владельца.
 - `tz-practice-analytics.md` — аналитика по практике: выполнено (FE-96).
+- `tz-master-web.md` (лежит здесь, в `docs/`) — рабочее место мастера на компьютере, пробная версия (FE-411): выключатель `VITE_MASTER_WEB`, что входит и что нет, что нужно стенду.
 
 ## Конвенции фронта
 - `frontend-comments.md` — стандарт комментариев фронта (TSDoc, `i18n:<key>`), проверяется гейтами `pnpm lint`.
@@ -34,7 +35,7 @@
 ## Контракты и механика (код ссылается или опирается)
 - `attendance-accounting.md` — как устроены три оси учёта посещаемости (reference; открытые находки — на доске).
 - `support-sections-integration.md` — контракт секций поддержки с comms; **binding**-ссылки в `backend/app/modules/support/*` и в миграции.
-- API финансов веб-админки (FE-353…358) — предложение фронта, такого API пока нет; документ не в репозитории, а [в Linear](https://linear.app/velo-space/document/goodo-finansy-predlozhennyj-kontrakt-api-6-ekranov-f24c1d6312db).
+- API финансов веб-админки (FE-353…358) — в бэкенде, типы фронта в `frontend/src/api/generated.ts`. Предложение фронта, с которого экраны начинались, лежит [в Linear](https://linear.app/velo-space/document/goodo-finansy-predlozhennyj-kontrakt-api-6-ekranov-f24c1d6312db): при расхождении прав код.
 
 ## Удалено 2026-09-17 (история в git)
 `seed-context.md` (описывал seed-систему до пересоздания репо; истина теперь — `seeds` и `seeds_reset_all` в `primer.yaml` + `backend/scripts/seed.py`), `probekit-sweep-2026-08.md` (снапшот-отчёт из git-ignored `.tmp`), `comms-handover-corrections.md` (опровержения к передаче comms; передача состоялась), `support-operator-model.md` (предстроительный рекон; рабочий контракт — `support-sections-integration.md`). Обоснования — в коммите.

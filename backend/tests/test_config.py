@@ -19,11 +19,10 @@ from app.core.config import (
     Settings,
     settings,
 )
-from tests.settings_instance import INSTANCE, MISSING, PAYMENTS_ON, build_settings
+from tests.settings_instance import INSTANCE, MISSING, build_settings
 
 # BE-182: the variables of the options (checked while the option is on --
-# INSTANCE has every option but payments on; payments' own, velpay's seams
-# since BE-310, with PAYMENTS_ON) and the option flags.
+# INSTANCE has every option on) and the option flags.
 _OPTION_VAR_NAMES = tuple(n for names in _OPTION_VARS.values() for n in names)
 _FLAGS = tuple(f"option_{o}" for o in OPTIONS)
 
@@ -44,13 +43,12 @@ def test_a_valid_instance_starts_and_builds_its_origins(
 def test_an_empty_instance_value_is_refused_by_name(
     monkeypatch: pytest.MonkeyPatch, name: str, empty: str
 ) -> None:
-    """An option's variable is checked while the option is on. INSTANCE has
-    every option on but payments, whose variables (velpay's seams, BE-310)
-    are checked with it turned on -- before BE-310 payments had none, and
-    the case passed INSTANCE as it is."""
-    on = PAYMENTS_ON if name in _OPTION_VARS["payments"] else {}
+    """An option's variable is checked while the option is on, and INSTANCE
+    has every option on. From BE-310 to BE-312 payments was off in INSTANCE
+    (prod refused it) and its variables were checked with it turned on by
+    hand; BE-312 removed the refusal and INSTANCE turned payments on."""
     with pytest.raises(ValidationError, match=f"empty: {name.upper()}"):
-        build_settings(monkeypatch, **on, **{name: empty})
+        build_settings(monkeypatch, **{name: empty})
 
 
 def test_every_empty_instance_value_is_named_at_once(
@@ -88,7 +86,10 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
     currency (BE-295), by its closed list, which refuses '' too -- the
     deadline of a late cancel (BE-245), an int that is >= 0 -- and the time
     zone (BE-246), by the names core/timezones.py stores, which refuse ''
-    too. Before BE-246 the set held no time zone: the instance had none."""
+    too -- and the platform's share (BE-302), an int 0..100. Before BE-246
+    the set held no time zone: the instance had none. Before BE-302 it held
+    no share: the platform's cut was a constant of the code (15), which
+    BE-302 removed with its range check."""
     no_default = {
         name for name, f in Settings.model_fields.items() if f.is_required()
     }
@@ -99,6 +100,7 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
         "currency",
         "cancellation_deadline_hours",
         "timezone",
+        "platform_share_percent",
         *_FLAGS,
     }
 
@@ -217,7 +219,7 @@ def test_velpays_seams_are_not_checked_with_payments_off(
         velpay_api_key=value,
     )
     assert not s.option_on("payments")
-    assert build_settings(monkeypatch, **PAYMENTS_ON).option_on("payments")
+    assert build_settings(monkeypatch).option_on("payments")
 
 
 def test_instance_fixture_is_complete() -> None:

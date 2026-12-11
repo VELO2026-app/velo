@@ -88,7 +88,7 @@
           <div class="edit-profile__methods-status">
             <VBadge variant="warning">{{ t('user.screens.editProfile.methods.pending') }}</VBadge>
           </div>
-          <p class="edit-profile__methods-note">{{ METHOD_CHANGE_NOTE }}</p>
+          <p class="edit-profile__methods-note">{{ methodChangeNote }}</p>
         </template>
 
         <!-- Editable: two-level direction→kind picker (batch L, shared
@@ -108,7 +108,7 @@
           <p v-if="methodRejectReason" class="edit-profile__methods-reject">
             {{ t('user.screens.editProfile.methodRejectReason', { reason: methodRejectReason }) }}
           </p>
-          <p class="edit-profile__methods-note">{{ METHOD_CHANGE_NOTE }}</p>
+          <p class="edit-profile__methods-note">{{ methodChangeNote }}</p>
           <VButton
             variant="secondary"
             block
@@ -136,7 +136,7 @@
             :active="selectedLanguages.includes(l)"
             @click="toggleLanguage(l)"
           >
-            {{ l }}
+            {{ practiceLanguageName(l) }}
           </VChip>
         </div>
         <VButton
@@ -257,7 +257,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { submitMethodChangeRequest, updateMasterLanguages } from '@/api/masters'
 import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
-import { LANGUAGES } from '@/utils/languages'
+import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
@@ -293,10 +293,15 @@ const masterProfileUnread = computed(() => !masterLoaded.value && masterProfileE
 // (batch L). Selection is held as the flat "Direction — Kind" methods[] the
 // shared MethodTaxonomyPicker emits; the change-request payload/schema is
 // unchanged (still a flat string[] to submitMethodChangeRequest).
-const METHOD_CHANGE_NOTE =
-  t('user.screens.editProfile.methods.adminNote') +
-  t('user.screens.editProfile.methods.autoNote1') +
-  t('user.screens.editProfile.methods.autoNote2')
+// The catalog strings carry no edge spaces, so the join adds them (FE-407).
+// computed: the profile's language can load after the screen is created.
+const methodChangeNote = computed(() =>
+  [
+    t('user.screens.editProfile.methods.adminNote'),
+    t('user.screens.editProfile.methods.autoNote1'),
+    t('user.screens.editProfile.methods.autoNote2'),
+  ].join(' '),
+)
 
 // The master's current live methods (from the profile).
 const currentMethods = computed((): string[] => masterProfile.value?.methods ?? [])

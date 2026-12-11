@@ -28,6 +28,8 @@ class ServiceKindResponse(BaseModel):
     label: str
     display_order: int
     is_active: bool
+    # BE-323: a practice of this kind is billed as a whole, one agreed price.
+    billed_per_event: bool
 
 
 class ServiceKindListResponse(BaseModel):
@@ -44,10 +46,12 @@ class CreateServiceKindRequest(BaseModel):
     value: SlugStr
     label: LabelStr
     display_order: int = Field(default=0)
+    billed_per_event: bool = Field(default=False, strict=True)
 
 
 class UpdateServiceKindRequest(BaseModel):
-    """PATCH /admin/service-kinds/{id} -- label / display_order / is_active.
+    """PATCH /admin/service-kinds/{id} -- label / display_order / is_active /
+    billed_per_event.
 
     is_active=false retires the kind; there is no delete
     (practices/service_kind_models.py). The value is not editable: practices
@@ -60,6 +64,9 @@ class UpdateServiceKindRequest(BaseModel):
     label: LabelStr | None = None
     display_order: int | None = None
     is_active: bool | None = None
+    # BE-323: changes only while no practice holds the kind (409
+    # service_kind_in_use) -- admin/service_kinds/service.py.
+    billed_per_event: bool | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def _no_explicit_null(self) -> "UpdateServiceKindRequest":

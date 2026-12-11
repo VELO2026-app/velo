@@ -98,6 +98,7 @@ afterEach(() => {
   root?.remove()
   app = null
   root = null
+  vi.unstubAllGlobals()
 })
 
 describe('RoleSwitchSection', () => {
@@ -108,6 +109,15 @@ describe('RoleSwitchSection', () => {
       'Режим мастера',
       'Режим администратора',
     ])
+  })
+
+  // FE-411: happy-dom is a browser with a large window.
+  it('offers no user mode at a computer with the master workplace built', async () => {
+    vi.stubGlobal('__MASTER_WEB__', true)
+
+    await mount('master', ['user', 'master', 'admin'])
+
+    expect(rows().map((row) => row.textContent?.trim())).toEqual(['Режим администратора'])
   })
 
   it('shows nothing when there is no other role', async () => {

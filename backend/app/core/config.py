@@ -32,8 +32,8 @@
 # machine (${VAR:?}, `pridem check`).
 #
 # ROLE (BE-192): SERVER_ROLE is the passport's server.role -- test, preview or
-# prod. It decides one thing here: the option `payments` is refused on prod
-# (validator below). There is no development mode: a local run, CI and
+# prod. It decides nothing in this class: the app names it in its start's
+# log line (main.py). There is no development mode: a local run, CI and
 # drift-check run as `test`.
 # =============================================================================
 
@@ -84,6 +84,9 @@ _OPTION_VARS: dict[str, tuple[str, ...]] = {
         "velpay_url",
         "velpay_invoice_key",
         "velpay_api_key",
+        # BE-312: the host of velpay's payment page, the passport's
+        # domains.pay -- there only with payments on.
+        "domain_pay",
     ),
 }
 
@@ -237,6 +240,12 @@ class Settings(BaseSettings):
     # port, path or anything but a DNS name is refused at start.
     domain_frontend: str
     domain_api: str
+    # BE-312: the passport's domains.pay -- the host of velpay's payment
+    # page (velpay -- contract for products 1.6), the same value the machine
+    # gives velpay as VELPAY_PUBLIC_URL (https://<host>/). Under the option
+    # payments (_OPTION_VARS): off, the machine's literal, neither checked
+    # nor read.
+    domain_pay: str
 
     # -- Telegram --
     # Bot token from BotFather -- verifies the Mini App's initData. A channel
@@ -376,10 +385,14 @@ class Settings(BaseSettings):
     # for exactly what this window does and does not cover.
     practice_duplicate_submit_window_minutes: int = 10
 
-    # -- Commission (Phase 6.4) --
-    # Platform commission deducted from master earnings on practice completion.
-    # Integer percent: 15 = 15%.
-    commission_percent: int = 15
+    # -- The platform's share (BE-302) --
+    # The share of every paid practice the platform keeps, in whole percent
+    # of what the participant paid (Purchase.paid_cents). A param of the
+    # passport (PLATFORM_SHARE_PERCENT), one per instance, no default. A
+    # school's own share (School.share_percent) and this one are taken into
+    # the purchase when it is made (payments/purchase.py); the master gets
+    # the rest. Bounds by the field: an integer 0..100.
+    platform_share_percent: int = Field(ge=0, le=100)
 
     # -- Cancellation (Phase 6.5) --
     # Hours before practice.scheduled_at when free cancellation is allowed.
@@ -914,18 +927,6 @@ class Settings(BaseSettings):
         if self.option_login_email and not self.option_email:
             raise ValueError("options: login_email needs email")
 
-        # BE-182: no payments on prod. Owner ruling: velo's payments go
-        # through velpay, the external payment service, which is not
-        # connected yet; until it is, no payment service works on any server
-        # (a top-up is refused, payments/router.py), prod runs with the
-        # option off, and a prod passport that turns it on is refused. A
-        # ruling, not a gap: it changes when velpay is connected.
-        if self.option_payments and self.server_role == "prod":
-            raise ValueError(
-                "OPTION_PAYMENTS: there are no payments on prod until the "
-                "external Payments module"
-            )
-
         # BE-190: the edition is one the table knows (core/editions.py).
         if self.edition not in EDITIONS:
             raise ValueError(
@@ -935,7 +936,11 @@ class Settings(BaseSettings):
 
         # BE-192: domains.* of the passport are hosts. A URL, a port or a
         # path here would become a second, wrong origin in every link.
-        for name in ("domain_frontend", "domain_api"):
+        # domains.pay with them while payments is on (BE-312).
+        hosts = ["domain_frontend", "domain_api"]
+        if self.option_payments:
+            hosts.append("domain_pay")
+        for name in hosts:
             value = getattr(self, name)
             if not _HOST_RE.match(value.lower()):
                 raise ValueError(
@@ -1018,16 +1023,6 @@ class Settings(BaseSettings):
         self.telegram_bot_url = normalize_telegram_url(
             self.telegram_bot_url, TELEGRAM_LINK_DOMAIN
         ) or ""
-
-        # CQ-02: commission_percent must be within valid range.
-        # Prevents misconfiguration: negative commission or > 100%
-        # would break integer math in purchase finalization
-        # (paid_cents * commission_percent // 100).
-        if not 0 <= self.commission_percent <= 100:
-            raise ValueError(
-                "commission_percent must be between 0 and 100, "
-                f"got {self.commission_percent}"
-            )
 
         # CQ-06: log_level must be a valid Python logging level, and not
         # DEBUG on any instance -- too noisy, and it may leak sensitive data
@@ -1113,6 +1108,13 @@ class Settings(BaseSettings):
         """https://<domains.frontend>: the one origin CORS admits and the
         browser sign-in returns to."""
         return f"https://{self.domain_frontend}"
+
+    @property
+    def velpay_page_url(self) -> str:
+        """https://<domains.pay>/: the root of velpay's payment page --
+        what the machine gives velpay as VELPAY_PUBLIC_URL; an invoice's
+        page is it + "#" + the token (contract 3.1). Only with payments on."""
+        return f"https://{self.domain_pay}/"
 
     @property
     def api_origin(self) -> str:

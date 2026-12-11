@@ -28,14 +28,12 @@ export const adminKeys = {
   /** `GET /admin/stats/overview` -- the dashboard's stat cards for one period window. */
   overview: (period: string, offset: number) => ['admin', 'overview', { period, offset }] as const,
   /**
-   * One engagement metric or the revenue (`GET /admin/metrics/{kind}`,
-   * `GET /admin/revenue`) for one period window -- any screen showing the
-   * same figures for the same window shares the entry.
+   * One engagement metric (`GET /admin/metrics/{kind}`) for one period window
+   * -- any screen showing the same figures for the same window shares the
+   * entry.
    */
-  metric: (kind: 'checkin' | 'feedback' | 'return' | 'revenue', period: string, offset: number) =>
+  metric: (kind: 'checkin' | 'feedback' | 'return', period: string, offset: number) =>
     ['admin', 'metric', { kind, period, offset }] as const,
-  /** Prefix of every revenue window (Colada matches the params object partially). */
-  revenueAll: () => ['admin', 'metric', { kind: 'revenue' }] as const,
   /** `GET /admin/practices?scope=&limit=&offset=` -- one page of the platform's practices (the web console). */
   practicesPage: (scope: string, page: number) => ['admin', 'practices', { scope, page }] as const,
   /** The practices still ahead today, every page of them (the dashboard's "Today"). Under the practices prefix. */
@@ -61,8 +59,6 @@ export const adminKeys = {
    */
   practiceAttendance: (practiceId: string) =>
     ['admin', 'practice', practiceId, 'attendance'] as const,
-  /** The outcomes of a finished practice's bookings (api/practiceOutcomes.ts). Under the practice's prefix. */
-  practiceOutcomes: (practiceId: string) => ['admin', 'practice', practiceId, 'outcomes'] as const,
   /** The cancelled bookings of a practice (api/practiceCancellations.ts). Under the practice's prefix. */
   practiceCancellations: (practiceId: string) =>
     ['admin', 'practice', practiceId, 'cancellations'] as const,
@@ -94,10 +90,10 @@ export const adminKeys = {
   taxonomy: () => ['admin', 'taxonomy'] as const,
   /** The icon, description and usage of the catalog (api/adminCatalogExtras.ts). Under the catalog's prefix. */
   catalogExtras: () => ['admin', 'taxonomy', 'extras'] as const,
+  /** `GET /admin/service-kinds` -- the service-kind catalog with its retired kinds (FE-396). */
+  serviceKinds: () => ['admin', 'serviceKinds'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
   schools: () => ['admin', 'schools'] as const,
-  /** `GET /admin/schools` -- one page of the web console's schools table. Under the schools prefix. */
-  schoolsPage: (page: number) => ['admin', 'schools', { page }] as const,
   /** One filtered page of the console's schools and companies table (api/adminCompanies.ts, FE-357). */
   consoleSchools: (tab: string, search: string, page: number) =>
     ['admin', 'schools', 'console', { tab, search, page }] as const,
@@ -189,6 +185,10 @@ export const adminKeys = {
   reportAll: () => ['admin', 'report'] as const,
   /** `GET /admin/reports/{id}` -- one report (a deep link; the list hands its row otherwise). */
   report: (reportId: string) => ['admin', 'report', reportId] as const,
+  /** Prefix of the terms of every event for a company (api/financeEvents.ts, FE-388). */
+  financeEventTermsAll: () => ['admin', 'financeEventTerms'] as const,
+  /** `GET /admin/finance/events/{id}` -- the terms of one practice. */
+  financeEventTerms: (practiceId: string) => ['admin', 'financeEventTerms', practiceId] as const,
   /** Prefix of every month's finance report. */
   financeReportAll: () => ['admin', 'financeReport'] as const,
   /** The finance report of one month (`YYYY-MM`; api/financeReports.ts, FE-353). */
@@ -208,6 +208,12 @@ export const adminKeys = {
   financeAccrualsAll: () => ['admin', 'financeAccruals'] as const,
   /** The masters' accruals of one month (FE-355). */
   financeAccruals: (month: string) => ['admin', 'financeAccruals', month] as const,
+  /**
+   * One page (1-based) of the payment facts the app holds back, under one
+   * reason filter (`''` -- every reason; api/velpayHeldFacts.ts, FE-392).
+   */
+  heldFactsPage: (reason: string, page: number) =>
+    ['admin', 'heldFacts', { reason, page }] as const,
   /** `GET /admin/withdrawals` -- every payout request, every page loaded so far. */
   withdrawals: () => ['admin', 'withdrawals'] as const,
   /**

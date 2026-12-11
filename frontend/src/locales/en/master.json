@@ -1,5 +1,12 @@
 {
   "masterScreens": {
+    "masterWeb": {
+      "brandSub": "Master workspace",
+      "navLabel": "Master sections",
+      "money": "Money",
+      "console": "Instance admin",
+      "profile": "Profile and settings"
+    },
     "masterMessages": {
       "empty": {
         "text": "Conversations with your students will appear here",
@@ -67,7 +74,8 @@
         "master": "Master",
         "audience": "Who the practice is for",
         "description": "Description",
-        "school": "School"
+        "school": "School",
+        "serviceKind": "Service type"
       },
       "audience": {
         "allMyStudents": "All my students",
@@ -118,7 +126,11 @@
         "chooseGroup": "Choose at least one group",
         "chooseSchool": "Choose a school",
         "invalidDateTime": "Invalid date or time",
-        "chooseDate": "Choose a date"
+        "chooseDate": "Choose a date",
+        "chooseServiceKind": "Choose a service type",
+        "enterPrice": "Enter a price of at least {min}",
+        "badPrice": "Enter the price as a number with at most two decimals",
+        "priceTooLarge": "The price is too large"
       },
       "toast": {
         "created": "The practice has been created!",
@@ -210,7 +222,9 @@
         "style": "Practice style",
         "description": "Description",
         "date": "Date",
-        "time": "Time"
+        "time": "Time",
+        "serviceKind": "Service type",
+        "payment": "Payment"
       },
       "placeholder": {
         "healthConditions": "Pregnancy, cardiovascular conditions",
@@ -311,6 +325,7 @@
         "chooseDirection": "Choose at least one direction",
         "chooseExperience": "Choose your teaching experience",
         "tellAboutYourself": "Please tell about yourself",
+        "chooseLanguage": "Choose at least one language",
         "consentRequired": "You must consent to the processing of the documents"
       },
       "toast": {

@@ -1,5 +1,6 @@
 # =============================================================================
-# VELO -- BE-246: company prices, psychologists' rates, the B2C tariff
+# VELO -- BE-246: company prices, psychologists' rates, the default price of
+# a practice (BE-344 renamed the instance's second kind)
 # =============================================================================
 # Band 79440-79479 (free window 79440-86999, telegram_id_bands.py).
 #
@@ -18,9 +19,9 @@
 #   - the instance's day (TIMEZONE) and its refusals in Settings.
 #
 # THE TABLE IS GLOBAL FOR THE INSTANCE'S OWN KINDS: the default rate and the
-# B2C tariff have no target, so the cleanup deletes those rows too -- and
-# the rows of this band's masters and companies (no FKs, finance/models.py:
-# deleting the users does not take them).
+# default price of a practice have no target, so the cleanup deletes those
+# rows too -- and the rows of this band's masters and companies (no FKs,
+# finance/models.py: deleting the users does not take them).
 # =============================================================================
 
 from collections.abc import AsyncGenerator
@@ -377,27 +378,33 @@ async def test_the_instance_kinds_keep_one_row_per_day_without_a_target(
     """NULLS NOT DISTINCT: the default rate's same day twice is one row."""
     await _set(admin["id"], PriceKind.DEFAULT_MASTER_RATE, None, D1, 900)
     await _set(admin["id"], PriceKind.DEFAULT_MASTER_RATE, None, D1, 910)
-    await _set(admin["id"], PriceKind.B2C_CONSULTATION, None, D1, 2400)
+    await _set(admin["id"], PriceKind.DEFAULT_PRACTICE_PRICE, None, D1, 2400)
     default = await _rows(PriceKind.DEFAULT_MASTER_RATE, None)
-    tariff = await _rows(PriceKind.B2C_CONSULTATION, None)
+    practice_price = await _rows(PriceKind.DEFAULT_PRACTICE_PRICE, None)
     assert [r.amount_cents for r in default] == [910]
-    assert [r.amount_cents for r in tariff] == [2400]
+    assert [r.amount_cents for r in practice_price] == [2400]
 
 
 async def test_two_admins_on_one_new_day_leave_one_row_and_the_later_value(
-    client: AsyncClient, admin: dict, company: UUID, monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient, admin: dict, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The holder inserts the day and is paused before its audit; the rival
     finds no row (uncommitted), inserts into the same key and waits on it.
     Released, the holder commits; the rival's insert does nothing, takes the
-    holder's row and replaces it. One row, the rival's value, two audits."""
+    holder's row and replaces it. One row, the rival's value, two audits.
+
+    On the default rate since BE-248: a company's price now takes the
+    company's finance lock first (finance/locks.py), so two writers of one
+    company wait there and never reach this ON CONFLICT path -- BE-248's
+    tests race that lock. The kinds without a company still meet here."""
     other = await _person(client, 5, role=UserRole.ADMIN, first_name="Taras")
 
     def _as(admin_id: UUID, amount: int):
         async def call(s: AsyncSession) -> None:
             await set_price(
-                s, admin=await s.get(User, admin_id), kind=PriceKind.COMPANY_PRICE,
-                target_id=company, effective_from=D1, amount_cents=amount,
+                s, admin=await s.get(User, admin_id),
+                kind=PriceKind.DEFAULT_MASTER_RATE,
+                target_id=None, effective_from=D1, amount_cents=amount,
             )
         return call
 
@@ -410,7 +417,7 @@ async def test_two_admins_on_one_new_day_leave_one_row_and_the_later_value(
     assert_no_deadlock(result)
     assert result.rival_waited
     assert result.holder.committed and result.rival.committed
-    [row] = await _rows(PriceKind.COMPANY_PRICE, company)
+    [row] = await _rows(PriceKind.DEFAULT_MASTER_RATE, None)
     assert (row.amount_cents, row.set_by_user_id) == (130, other["id"])
     assert [
         (a.data["amount_cents"], a.data["previous_amount_cents"])
@@ -564,7 +571,9 @@ async def test_the_bounds_of_an_amount_are_accepted(
     client: AsyncClient, admin: dict, amount: int,
 ) -> None:
     resp = await client.post(
-        f"{FINANCE}/prices/b2c-consultation", json=_change(amount), headers=admin["h"],
+        f"{FINANCE}/prices/default-practice-price",
+        json=_change(amount),
+        headers=admin["h"],
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["history"][0]["amount_cents"] == amount
@@ -595,7 +604,7 @@ async def test_a_non_admin_is_refused_everywhere(
         f"{FINANCE}/companies/{company}/price",
     ]
     posts = [
-        f"{FINANCE}/prices/b2c-consultation",
+        f"{FINANCE}/prices/default-practice-price",
         f"{FINANCE}/prices/default-master-rate",
         f"{FINANCE}/masters/{master}/rate",
         f"{FINANCE}/companies/{company}/price",
@@ -624,13 +633,13 @@ async def test_the_screen_shows_companies_and_masters_by_todays_rate(
     await _set(admin["id"], PriceKind.DEFAULT_MASTER_RATE, None, D1, 900)
     await _set(admin["id"], PriceKind.MASTER_RATE, own, D1, 1_000_017)
     await _set(admin["id"], PriceKind.MASTER_RATE, pending, D1, 1_000_019)
-    await _set(admin["id"], PriceKind.B2C_CONSULTATION, None, today, 2400)
+    await _set(admin["id"], PriceKind.DEFAULT_PRACTICE_PRICE, None, today, 2400)
 
     resp = await client.get(f"{FINANCE}/prices", headers=admin["h"])
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["currency"] == settings.currency
-    assert body["b2c_consultation"]["current"]["amount_cents"] == 2400
+    assert body["default_practice_price"]["current"]["amount_cents"] == 2400
     assert body["default_master_rate"]["current"]["amount_cents"] == 900
 
     companies = {row["company_id"]: row for row in body["companies"]}
@@ -659,13 +668,13 @@ async def test_the_screen_shows_companies_and_masters_by_todays_rate(
 
 
 async def test_the_screen_with_nothing_set(client: AsyncClient, admin: dict) -> None:
-    """PUSTOTA: no tariff, no default -- current null, history empty; a
+    """PUSTOTA: no default price, no default rate -- current null, history empty; a
     verified master of this file then has no rate at all."""
     await _master(client, 14)
     resp = await client.get(f"{FINANCE}/prices", headers=admin["h"])
     assert resp.status_code == 200
     body = resp.json()
-    for kind in ("b2c_consultation", "default_master_rate"):
+    for kind in ("default_practice_price", "default_master_rate"):
         assert (body[kind]["current"], body[kind]["history"]) == (None, [])
     assert body["masters_without_rate"] >= 1
 

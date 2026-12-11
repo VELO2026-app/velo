@@ -83,6 +83,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { setLocale } from '@/locales'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
@@ -668,6 +669,32 @@ describe('EditProfileView', () => {
   })
 
   // ===========================================================================
+  describe('master: the note about changing methods (FE-407)', () => {
+    // setLocale switches the real singleton the screen reads (locales/testing.ts).
+    afterEach(() => setLocale('ru'))
+
+    it('keeps a space between its parts in ru, uk and en, following a switch on the open screen', async () => {
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+      const note = (): string => text().replace(/\s+/g, ' ')
+
+      expect(note()).toContain('администратора. Запрос')
+      expect(note()).toContain('занимает не более')
+
+      await setLocale('uk')
+      await flush()
+      expect(note()).toContain('адміністратора. Запит')
+      expect(note()).toContain('триває не більше')
+
+      await setLocale('en')
+      await flush()
+      expect(note()).toContain('confirmation. The request')
+      expect(note()).toContain('takes no more than')
+    })
+  })
+
+  // ===========================================================================
   describe('master: languages block', () => {
     it('save is disabled until changed, then sends the toggled set and refetches', async () => {
       vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
@@ -679,7 +706,8 @@ describe('EditProfileView', () => {
 
       expect(languagesSaveBtn()?.disabled).toBe(true)
 
-      languageChip('English')?.click()
+      // A chip is named in the interface language, the save sends the stored value.
+      languageChip('Английский')?.click()
       await flush()
       expect(languagesSaveBtn()?.disabled).toBe(false)
 

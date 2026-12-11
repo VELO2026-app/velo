@@ -45,9 +45,10 @@ describe('route table: module gates resolve in the golden build (tz-whitelabel Â
 
   it('payments routes resolve in every zone', () => {
     expect(router.resolve({ name: 'user-topup' }).href).toBe('/user/topup')
-    // FE-112, FE-151: the master's finance screen and the console's finance
-    // module (FE-272: at /admin) are the payments option's surfaces -- always registered (variant
-    // A); the option's off side is meta.option (the table below).
+    // FE-112, FE-151: the master's finance screen is the payments option's
+    // surface -- always registered (variant A); the option's off side is
+    // meta.option (the table below). The console's finance module (FE-272: at
+    // /admin) has no option since FE-397: its prices and rates do not need it.
     expect(router.resolve({ name: 'master-finance' }).href).toBe('/master/finance')
     expect(router.resolve({ name: 'console-finance' }).href).toBe('/admin/finance')
   })
@@ -69,7 +70,6 @@ describe('route table: instance options (FE-151, meta.option)', () => {
       'master-finance': 'payments',
       'master-promocodes': 'payments',
       'master-promocode-new': 'payments',
-      'console-finance': 'payments',
       'user-calendar-school': 'schools',
       'user-my-schools': 'schools',
       'user-schools': 'schools',
@@ -81,6 +81,7 @@ describe('route table: instance options (FE-151, meta.option)', () => {
       'master-school-analytics': 'schools',
       'master-school-student': 'schools',
       'console-schools': 'schools',
+      'console-schools-detail': 'schools',
       'school-join': 'schools',
       'school-master-offer': 'schools',
       'user-ai-connections': 'mcp',

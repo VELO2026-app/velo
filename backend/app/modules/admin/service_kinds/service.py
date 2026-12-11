@@ -12,23 +12,31 @@
 #
 # A write that changes nothing (a PATCH of the values already stored) writes
 # no row and no audit: an edit form resends what it shows.
+#
+# billed_per_event (BE-323) changes only while no practice holds the kind's
+# value -- any practice, whatever its state: 409 service_kind_in_use. A held
+# practice of the kind may already be on an issued invoice, and the flag
+# decides how it is billed (practices/service_kind_models.py). A practice
+# taking the kind while the flag flips is one not held yet: it is billed by
+# the flag as it stands when its half is counted, like every other.
 # =============================================================================
 
 from uuid import UUID
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
-from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.modules.admin.service_kinds.schemas import (
     CreateServiceKindRequest,
     ServiceKindListResponse,
     ServiceKindResponse,
     UpdateServiceKindRequest,
 )
+from app.modules.practices.models import Practice
 from app.modules.practices.service_kind_models import PracticeServiceKind
 from app.modules.users.models import User
 
@@ -75,6 +83,7 @@ async def create_service_kind(
     (the unique value decides, under a savepoint)."""
     kind = PracticeServiceKind(
         value=body.value, label=body.label, display_order=body.display_order,
+        billed_per_event=body.billed_per_event,
     )
     try:
         async with session.begin_nested():
@@ -97,6 +106,7 @@ async def create_service_kind(
             "value": kind.value,
             "label": kind.label,
             "display_order": kind.display_order,
+            "billed_per_event": kind.billed_per_event,
         },
         session=session,
     )
@@ -105,6 +115,14 @@ async def create_service_kind(
         value=kind.value, admin_id=str(admin.id),
     )
     return kind
+
+
+async def _kind_in_use(value: str, session: AsyncSession) -> bool:
+    return bool(
+        await session.scalar(
+            select(exists().where(Practice.service_kind == value))
+        )
+    )
 
 
 async def update_service_kind(
@@ -133,6 +151,14 @@ async def update_service_kind(
     }
     if not changes:
         return kind
+    if "billed_per_event" in changes and await _kind_in_use(kind.value, session):
+        raise ConflictError(
+            message=(
+                f"Service kind '{kind.value}' is held by a practice: how it is "
+                "billed does not change"
+            ),
+            code="service_kind_in_use",
+        )
     for field, change in changes.items():
         setattr(kind, field, change["to"])
     await session.flush()

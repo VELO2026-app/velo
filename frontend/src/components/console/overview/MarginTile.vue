@@ -5,7 +5,7 @@
   masters' fees, as the month report gives it. The reports are monthly, so the
   tile names its month whatever window the row shows.
 
-  DATA IS INVENTED until the report API exists (api/financeReports.ts), and the
+  DATA IS INVENTED: only a demo build has this tile (dashboardMoney.ts), and the
   tile says so. DirectionsCard reads the same report and is the one that tells
   a failed background refetch.
 -->

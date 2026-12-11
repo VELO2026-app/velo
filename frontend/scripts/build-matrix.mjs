@@ -105,9 +105,11 @@ export const MODULE_CHUNKS = {
  *  demo into another chunk. */
 export const FINANCE_DEMO_MARKERS = ['demo-finance:', 'demo-master-', 'demo-company-']
 
-/** The same probe for the invented bookings of the practice outcomes demo
- *  (src/components/console/content/practiceOutcomesDemo.ts, FE-358). */
-export const OUTCOMES_DEMO_MARKER = 'demo-booking-'
+/** The same probe for the invented cancelled bookings of a practice
+ *  (src/components/console/content/practiceCancellationsDemo.ts and
+ *  CancelledBookings.vue, FE-271). FE-358 guarded it by accident with the
+ *  prefix of its own outcomes demo; that demo is gone, the probe stays. */
+export const CANCELLATIONS_DEMO_MARKER = 'demo-booking-cancelled'
 
 /** The same probe for the money blocks of the dashboard, carried by each of
  *  them (MarginTile, DirectionsCard, TopMastersCard in
@@ -132,6 +134,10 @@ export const ADMIN_DEMO_MARKER = 'demo-admin-'
  *  practiceExtrasDemo.ts, PracticesCalendar.vue, PracticeReviewsPanel.vue,
  *  PracticeB2bMark.vue; FE-370). */
 export const PRACTICE_DEMO_MARKER = 'demo-practice:'
+
+/** The same probe for the invented held payment facts of the finance demo
+ *  (src/components/console/finance/financeHeldDemo.ts, FE-392). */
+export const HELD_DEMO_MARKER = 'demo-velpay:'
 
 /** The edition every skin cell is built at: `full` while editions.json has
  *  it, and the one edition there is once the file holds a single one
@@ -630,12 +636,13 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     assets: assets.length,
     demo: [
       ...FINANCE_DEMO_MARKERS,
-      OUTCOMES_DEMO_MARKER,
+      CANCELLATIONS_DEMO_MARKER,
       DASHBOARD_DEMO_MARKER,
       COMPANIES_DEMO_MARKER,
       ADMIN_DEMO_MARKER,
       EXTRAS_DEMO_MARKER,
       PRACTICE_DEMO_MARKER,
+      HELD_DEMO_MARKER,
     ].some((m) => js.includes(m)),
     chunks: Object.fromEntries(
       Object.entries(MODULE_CHUNKS).map(([module, probes]) => [

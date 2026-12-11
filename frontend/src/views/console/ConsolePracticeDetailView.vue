@@ -6,28 +6,40 @@
   practice still ahead), a tab with the participants and their booking status,
   a tab with the Zoom attendance, and the practice's own data on the right.
 
-  Data: `GET /admin/practices/{id}` (practice + the roster of live bookings,
-  cancelled ones are not in it) and, once the Zoom tab is opened,
+  Data: `GET /admin/practices/{id}` (practice + the roster: every booking,
+  cancelled ones too, each with the outcome of its session once the system has
+  decided it, BE-245) and, once the Zoom tab is opened,
   `GET /admin/practices/{id}/zoom-attendance` (per-booking minutes and the
   rows Zoom could not match to a participant). Both are Colada queries
-  (composables/queries/admin.ts). The API has no late-cancellation mark, no
-  price and no reviews: the screen shows what the answers carry.
+  (composables/queries/admin.ts). The API has no price and no reviews: the
+  screen shows what the answers carry.
 
-  A demo build (FE-358) has a source of booking outcomes
-  (api/practiceOutcomes.ts): on a finished practice the participants tab shows
-  them instead of the live roster, cancelled bookings included, marked "demo
-  data". A normal build has no such source: the panel and the demo are not in
-  it, and the screen is as described above.
+  The participants tab is PracticeRosterCard (FE-358): the status of each
+  booking, the outcome where there is one, and an administrator's correction of
+  it (`PATCH /admin/bookings/{id}/outcome`). Whether a session is charged for,
+  the company or private client of a booking and the counts of the outcomes are
+  not in the answer, so the screen has none of them.
 
   A demo build lists the cancelled bookings too (FE-271, BE-257,
-  api/practiceCancellations.ts): under the live roster and under the Zoom
-  attendance. Where the outcomes are on screen, they have the cancellations
-  already.
+  api/practiceCancellations.ts): under the Zoom attendance, which has none. The
+  roster has its cancelled bookings already.
 
   A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): the
   B2B mark of a company's session and, for a role that may see money, the price
   among the practice's data, and a "reviews" tab on a finished practice. A role that
   only views the practices cannot correct an outcome, and the title says so.
+
+  An event for a company (FE-388, BE-323): for a practice of a kind billed per
+  event an admin who may see money gets the card of its terms under "About" --
+  the company's price of the whole event and the psychologist's rate for it
+  (PracticeEventTermsCard); the server says whether the practice is one now.
+
+  The service kind (FE-396, BE-318): "About" names the practice's kind, and a role
+  that manages the practices changes it from the active kinds of the catalog
+  (`PATCH /admin/practices/{id}/service-kind`); with no active kind there is
+  nothing to choose and the line shows the kind the practice holds, if any. The
+  roster card shows, under an outcome, the kind that outcome snapshotted (it can
+  differ from the practice's kind); the screen gives it the name of a kind.
 -->
 
 <template>
@@ -42,12 +54,9 @@
           ? t('console.practices.detail.state.past')
           : t('console.practices.detail.state.upcoming')
       }}</ConsoleBadge>
-      <ConsoleBadge
-        v-if="outcomesOpen || reviewsOpen"
-        tone="warning"
-        data-testid="practice-demo-badge"
-        >{{ t('console.finance.demo.badge') }}</ConsoleBadge
-      >
+      <ConsoleBadge v-if="reviewsOpen" tone="warning" data-testid="practice-demo-badge">{{
+        t('console.finance.demo.badge')
+      }}</ConsoleBadge>
       <ConsoleBadge v-if="outcomesOpen && !manages('practices')" data-testid="practice-view-only">{{
         t('console.practices.viewOnly')
       }}</ConsoleBadge>
@@ -88,7 +97,7 @@
       :class="{ 'practice-detail--outcomes': outcomesOpen }"
     >
       <div class="practice-detail__main">
-        <div v-if="!outcomesOpen" class="practice-detail__stats">
+        <div class="practice-detail__stats">
           <ConsoleStat
             :label="t('console.practices.detail.stats.booked')"
             :value="practice.booked"
@@ -112,57 +121,11 @@
           />
         </div>
 
-        <template v-if="outcomesOpen && outcomes">
-          <ConsoleLoading v-if="outcomes.state.loading" data-testid="outcomes-loading" />
-          <ConsoleCard
-            v-else-if="outcomes.state.error"
-            :title="t('console.practices.detail.participants.title')"
-          >
-            <VEmptyState
-              icon="warning"
-              :title="t('console.practices.detail.outcomes.loadFailed')"
-              :description="outcomes.state.error"
-            >
-              <VButton size="sm" variant="outline" @click="outcomes.state.retry">{{
-                t('common.retry')
-              }}</VButton>
-            </VEmptyState>
-          </ConsoleCard>
-          <component
-            :is="outcomes.panel"
-            v-else-if="outcomes.state.data"
-            :practice-id="practiceId"
-            :timezone="practice.timezone"
-            :outcomes="outcomes.state.data"
-          />
-        </template>
-
-        <ConsoleCard
-          v-else-if="tab === 'participants'"
-          :title="t('console.practices.detail.participants.title')"
-          flush
-        >
-          <ConsoleTable
-            :columns="rosterColumns"
-            :rows="roster"
-            row-key="user_id"
-            :label="t('console.practices.detail.participants.label')"
-          >
-            <template #cell-name="{ row }">
-              <VAvatar
-                class="practice-detail__avatar"
-                :name="row.name"
-                :url="row.avatar_url ?? undefined"
-                size="sm"
-              />
-              <span class="practice-detail__name">{{ row.name }}</span>
-            </template>
-            <template #cell-status="{ row }">
-              <BookingStatusBadge :status="row.status" />
-            </template>
-            <template #empty>{{ t('console.practices.detail.participants.empty') }}</template>
-          </ConsoleTable>
-        </ConsoleCard>
+        <PracticeRosterCard
+          v-if="tab === 'participants'"
+          :roster="practice.roster"
+          :kind-name="kindName"
+        />
 
         <component
           :is="extras.reviewsPanel"
@@ -324,6 +287,27 @@
                 <dd data-testid="about-price">{{ extras.facts.price }}</dd>
               </div>
             </template>
+            <div
+              v-if="practice.service_kind || canSetKind"
+              class="practice-detail__fact"
+              :class="{ 'practice-detail__fact--control': canSetKind }"
+            >
+              <dt>{{ t('console.practices.detail.about.serviceKind') }}</dt>
+              <dd data-testid="about-service-kind">
+                <VSelect
+                  v-if="canSetKind"
+                  flush
+                  outlined
+                  :model-value="practice.service_kind ?? ''"
+                  :options="kindOptions"
+                  :placeholder="t('console.practices.detail.serviceKind.none')"
+                  :aria-label="t('console.practices.detail.serviceKind.changeLabel')"
+                  :disabled="savingKind"
+                  @update:model-value="changeKind"
+                />
+                <template v-else>{{ kindName(practice.service_kind) }}</template>
+              </dd>
+            </div>
             <div class="practice-detail__fact">
               <dt>{{ t('console.practices.detail.about.seats') }}</dt>
               <dd>{{ practice.capacity ?? '∞' }}</dd>
@@ -331,18 +315,7 @@
           </dl>
         </ConsoleCard>
 
-        <ConsoleCard
-          v-if="outcomesOpen && outcomes?.state.data"
-          :title="t('console.practices.detail.outcomes.rule.title')"
-        >
-          <p class="practice-detail__rule" data-testid="outcomes-rule">
-            {{
-              t('console.practices.detail.outcomes.rule.text', {
-                hours: outcomes.state.data.late_cancel_threshold_hours,
-              })
-            }}
-          </p>
-        </ConsoleCard>
+        <PracticeEventTermsCard v-if="mayBeEvent" :practice-id="practiceId" />
       </aside>
     </div>
   </ConsolePage>
@@ -355,7 +328,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import { routeParam } from '@/router/routeParam'
 import { isOptionEnabled } from '@/platform/instance'
-import { VAvatar, VButton, VEmptyState, VSegment } from '@/components/ui'
+import { VButton, VEmptyState, VSegment, VSelect } from '@/components/ui'
 import type { SegmentOption } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
@@ -366,21 +339,26 @@ import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
 import { usePracticeCancellations } from '@/components/console/content/usePracticeCancellations'
 import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
-import { usePracticeOutcomes } from '@/components/console/content/usePracticeOutcomes'
+import PracticeRosterCard from '@/components/console/content/PracticeRosterCard.vue'
+import PracticeEventTermsCard from '@/components/console/content/PracticeEventTermsCard.vue'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { ApiResponseError } from '@/api/client'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import {
   adminPracticeAttendanceQuery,
   adminPracticeQuery,
+  adminServiceKindsQuery,
   onFailedRequest,
+  useAdminMutation,
 } from '@/composables/queries/admin'
+import { setPracticeServiceKind } from '@/api/serviceKinds'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatWhen } from '@/utils/console/date'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 import { labelOrRaw } from '@/utils/console/labelOrRaw'
+import { rosterHasOutcomes } from '@/utils/console/sessionOutcome'
 import type { ConsoleTone } from '@/utils/console/tone'
 import { formatCount } from '@/utils/format'
 import { useDirectionName } from '@/components/console/content/useDirectionName'
@@ -444,16 +422,15 @@ function minutes(n: number): string {
 
 const isPast = computed(() => practice.value?.status === 'past')
 
-// The outcomes of a finished practice; null in a build with no source of them.
-const outcomes = usePracticeOutcomes(practiceId, () => isPast.value)
-// The demo mark goes with the tab that shows the invented bookings.
-const outcomesOpen = computed(() => !!outcomes?.state.shown && tab.value === 'participants')
-// The cancelled bookings; null in a build with no source of them. They go with
-// the live roster and the Zoom attendance, not with the outcomes, which list
-// the cancellations themselves.
-const cancellationsOpen = computed(
-  () => tab.value === 'zoom' || (tab.value === 'participants' && !outcomesOpen.value),
+// The participants tab shows an outcome column once the system has decided any
+// outcome of the practice; a role that only views the practices is told then.
+const outcomesOpen = computed(
+  () => tab.value === 'participants' && rosterHasOutcomes(practice.value?.roster ?? []),
 )
+// The cancelled bookings; null in a build with no source of them. The roster
+// lists its cancelled bookings itself, so only the Zoom attendance, which has
+// none, gets the card.
+const cancellationsOpen = computed(() => tab.value === 'zoom')
 const cancellations = usePracticeCancellations(
   practiceId,
   () => practice.value !== null && cancellationsOpen.value,
@@ -465,28 +442,20 @@ const inventedFacts = computed(
   () => !!extras && (extras.facts.price !== null || extras.facts.data?.segment === 'b2b'),
 )
 const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')
-const { manages } = useConsoleAccess()
+const { manages, maySeeMoney } = useConsoleAccess()
 
-// Spread: ConsoleTable rows are plain records, the API items are interfaces.
-const roster = computed(() => (practice.value?.roster ?? []).map((entry) => ({ ...entry })))
+const roster = computed(() => practice.value?.roster ?? [])
 const noShowCount = computed(() => roster.value.filter((r) => r.status === 'no_show').length)
 const freeSeats = computed<string | number>(() => {
   const p = practice.value
   return p?.capacity == null ? '∞' : Math.max(0, p.capacity - p.booked)
 })
 
-// The participants the tab will show; unknown while the outcomes are loading.
-const participantCount = computed(() =>
-  outcomes?.state.shown ? outcomes.state.data?.roster.length : roster.value.length,
-)
-
 const tabOptions = computed<SegmentOption[]>(() => [
   {
     value: 'participants',
-    label:
-      participantCount.value === undefined
-        ? t('console.practices.detail.tabs.participants')
-        : `${t('console.practices.detail.tabs.participants')} · ${formatCount(participantCount.value)}`,
+    // Every booking of the roster, cancelled ones too: the rows of the tab.
+    label: `${t('console.practices.detail.tabs.participants')} · ${formatCount(roster.value.length)}`,
   },
   // The Zoom attendance is the zoom option's: without it there is no tab.
   ...(isOptionEnabled('zoom')
@@ -507,10 +476,67 @@ function reviewsLabel(count: number | undefined): string {
   return count === undefined ? label : `${label} · ${formatCount(count)}`
 }
 
-const rosterColumns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'name', label: t('console.practices.detail.participants.name') },
-  { key: 'status', label: t('console.practices.detail.participants.status'), width: 180 },
-])
+// -- The service kind of the practice (BE-318) --------------------------------
+// The catalog holds retired kinds too: the name of a kind a practice or an
+// outcome still carries is read from it. While the catalog is not read (not yet,
+// or it failed) a name is a dash: the value is a machine code (custom_xxxxxxxx),
+// not a word to show an admin. A value the read catalog does not list is shown as
+// it came.
+const kindsQuery = useQuery(adminServiceKindsQuery)
+const kindCatalog = computed(() => kindsQuery.data.value ?? [])
+const activeKinds = computed(() => kindCatalog.value.filter((k) => k.is_active))
+
+function kindName(value: string | null | undefined): string {
+  if (!value) return ''
+  if (kindsQuery.data.value === undefined) return '—'
+  return kindCatalog.value.find((k) => k.value === value)?.label ?? value
+}
+
+// An event for a company is a practice of a kind billed per event (BE-323). With
+// the catalog failed the server is asked anyway: its answer says.
+const mayBeEvent = computed(() => {
+  const value = practice.value?.service_kind
+  if (!value || !maySeeMoney()) return false
+  if (kindsQuery.data.value === undefined) return kindsQuery.error.value != null
+  return kindCatalog.value.some((k) => k.value === value && k.billed_per_event)
+})
+
+/** The admin may set the kind, and there is a kind to set. */
+const canSetKind = computed(() => manages('practices') && activeKinds.value.length > 0)
+
+// The active kinds, and the practice's own when it is switched off: the select
+// must show what is stored, and it stays unchanged until the admin picks another.
+const kindOptions = computed(() => {
+  const options = activeKinds.value.map((k) => ({ value: k.value, label: k.label }))
+  const stored = practice.value?.service_kind
+  if (stored && !options.some((o) => o.value === stored)) {
+    options.push({
+      value: stored,
+      label: t('console.practices.detail.serviceKind.retired', { name: kindName(stored) }),
+    })
+  }
+  return options
+})
+
+const setKind = useAdminMutation('setPracticeServiceKind', (value: string) =>
+  setPracticeServiceKind(practiceId, value),
+)
+const savingKind = ref(false)
+
+async function changeKind(value: string): Promise<void> {
+  if (savingKind.value || value === '' || value === practice.value?.service_kind) return
+  savingKind.value = true
+  try {
+    await setKind.mutateAsync(value)
+    toast.success(t('console.practices.detail.serviceKind.changed'))
+  } catch (e) {
+    toast.error(extractApiError(e, t('console.practices.detail.serviceKind.changeFailed')))
+    // A refusal names a kind that was switched off meanwhile: the list on screen is stale.
+    void kindsQuery.refetch()
+  } finally {
+    savingKind.value = false
+  }
+}
 
 // null: no ZoomMeeting row was ever made for the practice (backend router docstring).
 const meetingStatus = computed<{ label: string; tone: ConsoleTone }>(() => {
@@ -648,14 +674,6 @@ function backToList(): void {
   }
 }
 
-.practice-detail__avatar :deep(.v-avatar__initials) {
-  color: var(--velo-text-primary);
-}
-
-.practice-detail__name {
-  overflow-wrap: anywhere;
-}
-
 .practice-detail__facts {
   display: flex;
   flex-direction: column;
@@ -691,9 +709,21 @@ function backToList(): void {
   color: var(--velo-error-text);
 }
 
-.practice-detail__rule {
-  margin: 0;
+/* The kind's select takes what the label leaves of the row. */
+.practice-detail__fact--control {
+  align-items: center;
+  padding: var(--space-1) 0;
+}
+
+.practice-detail__fact--control dd {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+}
+
+/* The select reads at the size of the row it sits in, not at the form size of
+   the kit (18 px); the 44 px height stays, it is the tap target. */
+.practice-detail__fact--control :deep(.v-select__field) {
   font-size: var(--velo-fs-14);
-  color: var(--velo-text-secondary);
 }
 </style>

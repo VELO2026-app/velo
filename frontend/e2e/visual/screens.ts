@@ -98,7 +98,7 @@ export const SCREENS: VisualScreen[] = [
   { name: 'console-finance', role: A },
   { name: 'console-analytics', role: A },
   { name: 'console-settings', role: A },
-  // FE-275: the console of the Goodo instance (no payments): no revenue tile,
+  // FE-275: the console of the Goodo instance (no payments): no payout queue,
   // no payout column.
   { name: 'console-dashboard', role: A, instance: 'goodo' },
   { name: 'console-masters', role: A, instance: 'goodo' },

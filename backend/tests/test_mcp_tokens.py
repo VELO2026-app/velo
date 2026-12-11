@@ -35,6 +35,7 @@
 
 import hashlib
 import re
+import secrets
 from collections.abc import AsyncGenerator
 from uuid import UUID, uuid4
 
@@ -714,17 +715,41 @@ async def test_audit_and_log_carry_the_events_and_no_form_of_the_token(
 # ---------------------------------------------------------------------------
 
 
+class _DigitsOnlyHex:
+    """The secrets module as mcp/service.py sees it, except token_hex: a
+    prefix of digits only -- the draw with no hex letter, (10/16)^16 of the
+    real ones (BE-328)."""
+
+    def __getattr__(self, name: str):
+        return getattr(secrets, name)
+
+    @staticmethod
+    def token_hex(nbytes: int) -> str:
+        return "".join(secrets.choice("0123456789") for _ in range(2 * nbytes))
+
+
+@pytest.mark.parametrize("prefix_draw", ["random", "digits_only"])
 async def test_malformed_inputs_are_refused_and_write_nothing(
-    client: AsyncClient,
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, prefix_draw: str
 ) -> None:
     """Emptiness, shortage, excess and foreign shapes of the raw string --
     each one built from a REAL token, so the refusal is the format's doing,
-    not a missing row's."""
+    not a missing row's.
+
+    BE-328: the upper-case prefix was prefix.upper(), which is the token
+    itself when the prefix drew no hex letter (about one run in 1845) -- and
+    the token was then accepted. The upper-case input now carries an "A"
+    whatever the draw, every input is checked to differ from the token, and
+    the digits-only draw runs every time (`prefix_draw`)."""
+    if prefix_draw == "digits_only":
+        monkeypatch.setattr(mcp_service, "secrets", _DigitsOnlyHex())
     auth = await login_user(client, telegram_id=89052, first_name="Ученик")
     headers = auth_headers(auth["session_token"])
     body = await _mint(client, headers)
     token = body["token"]
     prefix, secret = _TOKEN_SHAPE.fullmatch(token).groups()
+    if prefix_draw == "digits_only":
+        assert prefix.isdigit()
 
     inputs = [
         None,
@@ -732,7 +757,9 @@ async def test_malformed_inputs_are_refused_and_write_nothing(
         auth["session_token"],  # a session token, not a PAT
         "Bearer " + token,  # the header, not the token
         token.replace("velo_pat_", "velo_pak_", 1),
-        token.replace(prefix, prefix.upper(), 1),
+        # The prefix in upper case, with an upper-case hex letter in it even
+        # when the draw has none: its first character becomes "A".
+        token.replace(prefix, ("A" + prefix[1:]).upper(), 1),
         token[:-1],  # one secret char short
         token + "x",  # one char too many
         f"velo_pat_{prefix}_",  # no secret
@@ -742,7 +769,10 @@ async def test_malformed_inputs_are_refused_and_write_nothing(
         token[:-1] + "й",  # non-ASCII in the secret
         token * 200,  # a long string
     ]
-    for raw in inputs:
+    for i, raw in enumerate(inputs):
+        # A "malformed" input that IS the token would be accepted: named by
+        # its place in the list, never printed.
+        assert raw != token, f"inputs[{i}] is the valid token itself"
         with pytest.raises(UnauthorizedError) as refused:
             await _verify(raw)
         assert refused.value.message == "Invalid token"

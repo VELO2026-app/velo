@@ -322,11 +322,10 @@ export function isSchoolInviteParam(startParam: string | null): boolean {
  * Whether a browser path is a school invite's address (`/schools/join/<token>`,
  * FE-289): the route `school-join`, with a token of the startapp's form.
  *
- * @remarks The browser twin of isSchoolInviteParam. The invite page of the
- * backend (core/app_links.py, "Open in the browser") leads to this address,
- * and a sign-in or a sign-up from it ends on a fresh page load there. Outside
- * Telegram there is no startapp, so the address is the only sign that the app
- * opens on an invitation. A test holds the pattern to the route table.
+ * @remarks The browser twin of isSchoolInviteParam. A sign-in or a sign-up
+ * from this address ends on a fresh page load there. Outside Telegram there is
+ * no startapp, so the address is the only sign that the app opens on an
+ * invitation. A test holds the pattern to the route table.
  */
 export function isSchoolInvitePath(path: string): boolean {
   return SCHOOL_INVITE_PATH.test(path)
@@ -344,7 +343,7 @@ const OPEN_VALUE = /^[A-Za-z0-9_-]{1,64}$/
  * Whether a string has the form of a startapp value (OPEN_VALUE).
  *
  * @remarks The one check of an `/open/<value>` address: resolveOpenLink reads
- * the value of a link with it, and the web stub (views/auth/webStub.ts) hands
+ * the value of a link with it, and the web stub (views/auth/webStubParts.ts) hands
  * the same value on to the bot as `?startapp=`, so what the browser door
  * accepts and what Telegram carries never differ.
  */

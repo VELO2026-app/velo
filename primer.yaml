@@ -129,6 +129,10 @@ env:
   SERVER_ROLE:          { source: passport, key: server.role }
   DOMAIN_FRONTEND:      { source: passport, key: domains.frontend }
   DOMAIN_API:           { source: passport, key: domains.api }
+  # BE-312: the host of velpay's payment page -- the domain pay, there only
+  # with payments on (host.domains below); the app builds the page's address
+  # from it, the one velpay gets as VELPAY_PUBLIC_URL.
+  DOMAIN_PAY:           { source: passport, key: domains.pay, when: payments }
   API_BASE_URL:         { source: passport, key: domains.api }
   OPTION_PAYMENTS:      { source: passport, key: options.payments }
   OPTION_SCHOOLS:       { source: passport, key: options.schools }
@@ -160,6 +164,10 @@ env:
   # default. The day of a session for its price and rate, and the day
   # periods of the money reports start. The backend alone takes it.
   TIMEZONE:                 { source: param }
+  # BE-302: the platform's share of every paid practice, whole percent
+  # 0..100 of what the participant paid; no default. A school's share is
+  # set per school, the master gets the rest. The backend alone takes it.
+  PLATFORM_SHARE_PERCENT:   { source: param }
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }
@@ -239,6 +247,11 @@ packages:
   # payments/); a newer minor may carry a section this frontend does not
   # know, so the machine refuses it before the rollout. The upper bound moves
   # with TEXTS_CONTRACT; tests/test_primer_env.py holds the two equal.
+  # Every instance has its own texts package -- the bare VELO too carries
+  # the VELO brand (owner, 09.12, BE-326): the slot is not optional. It
+  # mounts into comms, installed always, so a passport with no texts package
+  # is refused before anything is built (seams_check:package-missing,
+  # machine v0.1.22) -- a refusal that is right, not one to get round.
   texts:
     contract: ">=1,<1.2"
     validate: validate-texts <dir>
@@ -256,29 +269,14 @@ packages:
   # product's own: velpay checks it by its accepts.velpay-config (its
   # primer.yaml), before the rollout, in a throwaway container of its new
   # image. The range is what velpay reads -- the package's contract 1.x
-  # (PACKAGE_CONTRACT_PATTERN of its app/configuration/models.py). A
-  # passport with payments on and no such package gives velpay no
-  # VELPAY_CONFIG_DIR: the machine does not refuse it, velpay does not start.
+  # (PACKAGE_CONTRACT_PATTERN of its app/configuration/models.py). Mounted
+  # into velpay alone, so no validate (the machine refuses one, R10.apply).
+  # Not optional: velpay does not work without its profile, and a passport
+  # that installs velpay (payments on) and names no such package is refused
+  # before anything is built (seams_check:package-missing, machine v0.1.22).
   velpay-config:
     contract: ">=1.0,<2"
     apply: runtime
-    # KNOWN CEILING (BE-310) -- a validate that never runs.
-    #   Mechanics: contract 3 rule 10 of the machine (v0.1.21, R10.apply)
-    #     wants a validate on every slot of apply: runtime, and runs it only
-    #     in a service of the product the slot is mounted into (its steps/
-    #     packages.py: `mounts` skips a dependency's mount, Packages._validate
-    #     goes over the rest). This slot is mounted into velpay alone, so the
-    #     field is a form the machine asks for and never runs; the check of
-    #     the package is velpay's accepts.velpay-config.
-    #   Status: acknowledged by design.
-    #   Task: none -- the form is the machine's (a letter to the DM line,
-    #     BE-310 report); velo has nothing to fix.
-    #   Trigger: a machine release whose rule 10 takes a runtime slot with
-    #     only dependency mounts and no validate.
-    #   Fix: remove the field.
-    #   Rejected: mounting the package into velo's app to give the field a
-    #     check -- it would invent a reader of velpay's data in the product.
-    validate: "true"
     mount:
       - { dependency: velpay, env: VELPAY_CONFIG_DIR }
   # The seed's sets (BE-232): the seeds/ directory of the brand's
@@ -314,12 +312,32 @@ egress:
 # (domain-off). The route goes into velpay's app as its own compose and
 # primer.yaml have it -- the service `app`, port 8000 (stacks.velpay.app);
 # the dependency is under the same `when` (R38.route-when).
+# The route opens the public paths of velpay alone (BE-327; contract for
+# products v0.13, 1.6 and 4.1): `only: true` of machine v0.1.22 (DM-271).
+# Anything else on pay -- the feed and the profile (/v1/facts,
+# /v1/facts/ack, /v1/profile) among it -- nginx answers 404 itself, and
+# velpay never sees the request. This is one wall of the feed; velpay
+# keeps the other itself (DM-270), and neither stands in for the other.
+# "/" is the exact root, a path ending in "/" a prefix, any other path an
+# exact address; no path has a knob of its own. The list is the
+# contract's: a new public path of velpay comes with a new version of the
+# contract and a new line here.
 host:
   domains: [frontend, api, { name: pay, when: payments }]
   routes:
     frontend: { to: "frontend:3000" }
     api:      { to: "app:8000", max_body: 3M }
-    pay:      { to: "velpay/app:8000" }
+    pay:
+      to: "velpay/app:8000"
+      only: true
+      paths:
+        "/": {}
+        "/page.css": {}
+        "/logic.js": {}
+        "/page.js": {}
+        "/brand/": {}
+        "/v1/page/": {}
+        "/v1/callback/": {}
 
 # Each arg reaches the command as one value, in the order listed (BE-195).
 verbs:

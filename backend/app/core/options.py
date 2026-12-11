@@ -16,7 +16,8 @@
 # WHAT EACH OPTION CLOSES (tests/test_options.py derives the lists from the
 # routers and holds every endpoint to them):
 #   payments  the routers of payments, purchases (two),
-#             withdrawals, promos and the master's finance; a practice may
+#             withdrawals, promos and the master's finance -- the default
+#             price of a new practice with it (BE-344); a practice may
 #             not BECOME paid (practices/service.py, _enforce_pricing).
 #             Money already in the ledger keeps moving inside velo (a refund
 #             on cancel, earnings on finalize).

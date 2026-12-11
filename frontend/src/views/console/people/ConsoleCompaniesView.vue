@@ -1,16 +1,17 @@
 <!--
   VELO Frontend -- ConsoleCompaniesView (FE-357)
 
-  The schools module of the web console as a demo build shows it: schools and
-  companies in one table (Figma "People / schools and companies / 1440"), tabs
-  by type and for the frozen ones, a search by name or curator, and the form of
-  a new company. A row opens the card of the school or company. The price of a
-  session is there only for an admin who may see money (`finance_visible` and a
-  role that has Finance).
+  The schools module of the web console: schools and companies in one table
+  (Figma "People / schools and companies / 1440"), tabs by type and for the
+  frozen ones, a search by name or curator, and, where the build has it, the
+  form of a new company. A row opens the card of the school or company. The
+  price of a session is there for an admin who may see money (a role that has
+  Finance).
 
-  DATA IS INVENTED until the API exists (api/adminCompanies.ts), and the page
-  says so. A normal build has the real, read-only table instead
-  (ConsoleSchoolsView.vue); consoleScreens.ts picks between them.
+  In a normal build the table is real: a company is a closed school (BE-247),
+  its price is the real one (BE-246). The form of a new company has no endpoint
+  yet: a demo build shows it, and the whole table, on invented data and the page
+  says so (utils/console/companyCapabilities.ts).
 
   The tab, the search and the page live in the URL.
 -->
@@ -22,12 +23,14 @@
     testid="console-companies"
   >
     <template #title-extra>
-      <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
+      <ConsoleBadge v-if="caps.demo" tone="warning">{{
+        t('console.finance.demo.badge')
+      }}</ConsoleBadge>
       <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
         t('console.viewOnly')
       }}</ConsoleBadge>
     </template>
-    <template v-if="canManage" #actions>
+    <template v-if="canManage && caps.requisites" #actions>
       <VButton variant="primary" @click="creating = true">{{ t('console.companies.add') }}</VButton>
     </template>
     <template #tabs>
@@ -100,9 +103,15 @@
       />
     </PeopleListCard>
 
-    <p class="companies-note">{{ t('console.companies.note') }}</p>
+    <p v-if="caps.requisites" class="companies-note">{{ t('console.companies.note') }}</p>
+    <p v-else class="companies-note">{{ t('console.companies.noteClosed') }}</p>
 
-    <CompanyModal :open="creating" @close="creating = false" @saved="onCreated" />
+    <CompanyModal
+      v-if="caps.requisites"
+      :open="creating"
+      @close="creating = false"
+      @saved="onCreated"
+    />
   </ConsolePage>
 </template>
 
@@ -134,6 +143,7 @@ import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useToast } from '@/composables/useToast'
+import { companyCapabilities } from '@/utils/console/companyCapabilities'
 
 const TABS = ['all', 'school', 'company', 'frozen'] as const satisfies readonly ConsoleSchoolsTab[]
 
@@ -155,6 +165,7 @@ watch(asked, (value) => {
   if (value !== search.value.trim()) search.value = value
 })
 
+const caps = companyCapabilities()
 const creating = ref(false)
 const { maySeeMoney, manages } = useConsoleAccess()
 // A role that only views the schools reads the table and adds nothing.
@@ -194,7 +205,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     align: 'end',
     secondary: true,
   },
-  ...(maySeeMoney(query.data.value?.finance_visible)
+  ...(maySeeMoney()
     ? [{ key: 'price', label: t('console.companies.price'), width: 100, align: 'end' as const }]
     : []),
   { key: 'status', label: t('console.schools.columns.status'), width: 130 },

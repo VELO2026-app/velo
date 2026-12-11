@@ -38,14 +38,12 @@ export function useDashboardCharts() {
     const payments = consoleHasPayments()
     const series = computed(() => SERIES.filter(([, key]) => allows(key)).map(([line]) => line))
     // Money waits for the role's levels (maySeeMoney); the lines do not.
-    const shown = computed(() => series.value.length > 0 || (payments && maySeeMoney(true)))
+    const shown = computed(() => series.value.length > 0 || (payments && maySeeMoney()))
     const figures = adminFigures(
       useQuery(() => ({ ...adminDashboardChartsQuery(), enabled: shown.value })),
       (e) => toast.error(extractApiError(e, t('console.dashboard.weeks.loadFailed'))),
     )
-    const money = computed(
-      () => payments && maySeeMoney(figures.data.value?.finance_visible ?? true),
-    )
+    const money = computed(() => payments && maySeeMoney())
     return {
       section: defineAsyncComponent(
         () => import('@/components/console/overview/DashboardCharts.vue'),

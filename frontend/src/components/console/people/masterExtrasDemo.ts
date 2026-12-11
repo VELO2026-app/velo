@@ -64,7 +64,6 @@ export function demoMasterSessions(masters: readonly MasterRef[]): MasterSession
 export function demoMasterRates(masters: readonly MasterRef[]): MasterRates {
   return {
     currency: INSTANCE.currency,
-    finance_visible: true,
     items: Object.fromEntries(
       masters.map((m) => [
         m.id,

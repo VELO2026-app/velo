@@ -4,10 +4,11 @@
  * the same; the run answers the app's `/config.json` with that instance's
  * options, as the deploy machine's nginx would. What it proves:
  *
- * - the menu has no Finance, and a typed `/admin/finance` lands on the
- *   "section unavailable" screen;
- * - the dashboard has no revenue tile and no payout queue, the masters list
- *   has no payout column -- the money the instance does not have is not shown;
+ * - the menu keeps Finance (FE-397: the reports and the prices need no payments
+ *   option), and `/admin/finance` opens on the month report, with no payout or
+ *   promo tab;
+ * - the dashboard has no payout queue, the masters list has no payout column
+ *   -- the money the instance does not have is not shown;
  * - every other console screen opens and passes the layout detector in a
  *   laptop window, as on an instance with every option (./console.spec.ts).
  *
@@ -30,31 +31,31 @@ test.describe('console of an instance without payments', () => {
     await signIn(page, 'admin')
   })
 
-  test('the menu has no Finance and the typed address lands on "section unavailable"', async ({
-    page,
-  }) => {
+  test('the menu keeps Finance, with no payout or promo tab', async ({ page }) => {
     const tracker = trackApi(page)
     await page.goto('/admin/dashboard')
     await settle(page, tracker)
     await expect(page.getByTestId('console-nav-dashboard')).toBeVisible()
     await expect(page.getByTestId('console-nav-schools')).toBeVisible()
-    await expect(page.getByTestId('console-nav-finance')).toHaveCount(0)
+    await expect(page.getByTestId('console-nav-finance')).toBeVisible()
 
-    await page.goto('/admin/finance')
+    await page.goto('/admin/finance?tab=withdrawals')
     await settle(page, tracker)
-    await expect(page).toHaveURL(/\/unavailable$/)
-    await expect(page.getByRole('heading', { name: 'Section unavailable' })).toBeVisible()
+    await expect(page).toHaveURL(/\/admin\/finance/)
+    await expect(page.getByTestId('finance-report')).toBeVisible()
+    // The three reports and the prices: no payouts, no promo codes.
+    await expect(page.getByTestId('finance-withdrawals')).toHaveCount(0)
+    await expect(page.locator('.console-page__tabs [role="tab"]')).toHaveCount(4)
   })
 
-  test('the dashboard has no revenue tile and no payout queue', async ({ page }) => {
+  test('the dashboard has no payout queue', async ({ page }) => {
     const tracker = trackApi(page)
     await page.goto('/admin/dashboard')
     await settle(page, tracker)
 
     await expect(page.getByTestId('console-dashboard')).toBeVisible()
-    // The other figures are there; the revenue and the payouts are not.
+    // The figures are there; the payouts are not.
     await expect(page.getByText('New users', { exact: true })).toBeVisible()
-    await expect(page.getByText('Revenue', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Payouts', { exact: true })).toHaveCount(0)
   })
 
@@ -70,8 +71,7 @@ test.describe('console of an instance without payments', () => {
   })
 
   for (const [name, entry] of Object.entries(SWEEP)) {
-    // Finance is not there on this instance (above).
-    if ('skip' in entry || !name.startsWith('console-') || name === 'console-finance') continue
+    if ('skip' in entry || !name.startsWith('console-')) continue
     test(
       `[admin] ${entry.path} opens and has no layout finding`,
       { tag: `@${name}` },

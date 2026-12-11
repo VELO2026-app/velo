@@ -202,6 +202,12 @@ export const INSTANCE = {
       'https://telegram.me/veloappbot'
     )
   },
+  /** Whether the instance or the build names its bot. The link above has a
+   * default for the screens that cannot do without one; a screen that would
+   * rather show no bot than the default one asks this (FE-427). */
+  get hasTelegramBot(): boolean {
+    return !!(runtimeConfig.telegramBotUrl || import.meta.env.VITE_TELEGRAM_BOT_URL)
+  },
   // Identity fields are getters TOO -- not snapshots. launch.ts statically
   // imports this module, so a snapshot taken at evaluation would be computed
   // BEFORE prepareHost() applies the runtime config and would never see it.

@@ -1,13 +1,13 @@
 <!--
   VELO Frontend -- DirectionsCard (FE-371)
 
-  The dashboard's "by direction" block: the month's revenue as a ring with the
-  total inside and a legend with every share. A segment the report splits by
-  direction shows its directions, another one stands as itself. The link opens
+  The dashboard's "by service type" block: the month's revenue as a ring with
+  the total inside and a legend with every share. A segment the report splits by
+  service kind shows its kinds, another one stands as itself. The link opens
   the month report.
 
-  DATA IS INVENTED until the report API exists (api/financeReports.ts), and the
-  card says so. Amounts and shares come ready; the ring only draws them. A
+  DATA IS INVENTED: only a demo build has this block (dashboardMoney.ts), and
+  the card says so. Amounts and shares come ready; the ring only draws them. A
   background refetch keeps the figures, a failed one is told once.
 -->
 
@@ -82,9 +82,13 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleCardLink from '@/components/console/ConsoleCardLink.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
-import { formatMonth, formatReportMoney } from '@/components/console/finance/reportFormat'
+import {
+  formatMonth,
+  formatReportMoney,
+  kindLines,
+} from '@/components/console/finance/reportFormat'
 import { DASH } from '@/components/console/people/peopleTable'
-import type { FinanceMonthReport } from '@/api/financeReports'
+import type { MonthReport } from '@/api/types'
 import { adminFigures, adminFinanceReportQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -115,9 +119,12 @@ interface Slice {
   tone: number
 }
 
-function slicesOf(report: FinanceMonthReport): Slice[] {
-  const lines = report.segments.flatMap((segment) =>
-    segment.directions.length === 0
+function slicesOf(report: MonthReport): Slice[] {
+  // The two segments always arrive: no revenue, no ring.
+  if (report.revenue_cents === 0) return []
+  const lines = report.segments.flatMap((segment) => {
+    const kinds = kindLines(segment)
+    return kinds.length === 0
       ? [
           {
             key: segment.segment,
@@ -125,12 +132,12 @@ function slicesOf(report: FinanceMonthReport): Slice[] {
             share: segment.share_pct,
           },
         ]
-      : segment.directions.map((line) => ({
-          key: `${segment.segment}:${line.direction}`,
-          label: line.label,
+      : kinds.map((line) => ({
+          key: `${segment.segment}:${line.service_kind ?? ''}`,
+          label: line.label ?? t('console.finance.report.noKind'),
           share: line.share_pct,
-        })),
-  )
+        }))
+  })
   let start = 0
   return lines.map((line, index) => {
     const slice = { ...line, start, tone: index % TONES }

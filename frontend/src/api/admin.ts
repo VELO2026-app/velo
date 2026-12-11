@@ -25,7 +25,8 @@
 //   GET  /api/v1/admin/practices/{id}       -- practice detail + roster (E9)
 //   GET  /api/v1/admin/practices/{id}/zoom-attendance -- Zoom meeting status +
 //                                              unmatched bucket (T21-1, PROMPT №541)
-//   GET  /api/v1/admin/revenue              -- revenue/commission/payout (E9)
+//   PATCH /api/v1/admin/bookings/{id}/outcome -- an admin's correction of a
+//                                              session's outcome (BE-245)
 // =============================================================================
 
 import { api } from '@/api/client'
@@ -49,6 +50,8 @@ import type {
   ReturnMetricResponse,
   PaginatedAdminPracticesResponse,
   AdminPracticeDetailResponse,
+  CorrectOutcomeRequest,
+  CorrectOutcomeResponse,
   InviteMasterResponse,
   PaginatedUsersResponse,
   AdminMasterDetail,
@@ -111,7 +114,7 @@ export function getAdminStats(): Promise<AdminStatsResponse> {
 }
 
 /**
- * Period-scoped platform overview (E7): growth counts + percent deltas + revenue
+ * Period-scoped platform overview (E7): growth counts + percent deltas
  * + engagement rates for one calendar period. `offset` steps the window by whole
  * periods (0 = current, -1 = previous week/month, +1 = next) for the dashboard
  * stepper. Deltas are always vs the period immediately before the navigated one.
@@ -429,7 +432,7 @@ export function getReturnMetric(
 }
 
 // ============================================================================
-// Oversight: practices (list + detail/roster) + revenue (E9)
+// Oversight: practices (list + detail/roster) (E9)
 // ============================================================================
 
 /** Scope filter for the global practices list (backend: ?scope=). */
@@ -448,6 +451,18 @@ export function getAdminPractices(
 /** Practice detail with its roster for the admin oversight view. */
 export function getAdminPracticeDetail(id: string): Promise<AdminPracticeDetailResponse> {
   return api.get<AdminPracticeDetailResponse>(path`/api/v1/admin/practices/${id}`)
+}
+
+/**
+ * Correct the outcome of one booking's session (BE-245): the new outcome and
+ * the reason, kept with an audit row. 404 -- no such booking; 409
+ * `outcome_not_decided` -- the system has not decided it yet.
+ */
+export function correctBookingOutcome(
+  bookingId: string,
+  body: CorrectOutcomeRequest,
+): Promise<CorrectOutcomeResponse> {
+  return api.patch<CorrectOutcomeResponse>(path`/api/v1/admin/bookings/${bookingId}/outcome`, body)
 }
 
 /** T21-1 (PROMPT №541): meeting status, per-booking minutes present, and the

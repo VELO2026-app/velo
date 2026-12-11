@@ -25,11 +25,13 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     ColumnElement,
     DateTime,
     ForeignKey,
     Identity,
     Index,
+    Integer,
     String,
     Text,
     func,
@@ -42,6 +44,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.core.mixins import TimestampMixin, UUIDMixin
+
+
+class SessionLimitPeriod(enum.StrEnum):
+    """The calendar period of a company's session limit (BE-317): days of
+    the instance's time zone, the owner's 10.12 -- a calendar month;
+    January-June and July-December; a year from January 1."""
+
+    MONTH = "month"
+    HALF_YEAR = "half_year"
+    YEAR = "year"
 
 
 class SchoolMemberKind(enum.StrEnum):
@@ -120,6 +132,27 @@ class School(UUIDMixin, TimestampMixin, Base):
     # The uniqueness of the name is uq_school_curator_name_key, an
     # EXPRESSION index declared right after this class (it needs the
     # column objects): see school_name_key.
+    __table_args__ = (
+        CheckConstraint(
+            "share_percent BETWEEN 0 AND 100", name="ck_school_share_percent",
+        ),
+        # BE-317: the session limit and its period (SessionLimitPeriod).
+        CheckConstraint(
+            "(session_limit IS NULL) = (session_limit_period IS NULL)",
+            name="ck_school_session_limit_with_period",
+        ),
+        CheckConstraint(
+            "session_limit >= 0", name="ck_school_session_limit_non_negative",
+        ),
+        CheckConstraint(
+            "session_limit_period IN ('month', 'half_year', 'year')",
+            name="ck_school_session_limit_period",
+        ),
+        CheckConstraint(
+            "is_closed OR (session_limit IS NULL AND session_limit_period IS NULL)",
+            name="ck_school_session_limit_closed",
+        ),
+    )
 
     curator_user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
@@ -139,6 +172,33 @@ class School(UUIDMixin, TimestampMixin, Base):
     # False is the school as it always was: an open school changes nothing.
     is_closed: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa_false(),
+    )
+
+    # BE-302: the school's share of every paid practice of the school, whole
+    # percent of what the participant paid. Set by an admin (PUT
+    # /admin/schools/{id}/share), never by the curator. The school's share
+    # and the platform's (PLATFORM_SHARE_PERCENT) are at most 100 together
+    # when the admin sets it; the purchase takes both, and the curator of
+    # that moment as the receiver, into itself (payments/purchase.py). 0 is
+    # a school that takes nothing.
+    share_percent: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+
+    # BE-317: the consultations the company pays per employee and calendar
+    # period (company_limits/service.py): N sessions a month, a half-year
+    # (January-June, July-December) or a year. Both NULL -- no limit, the
+    # company pays every consultation; a limit of 0 is a value -- it pays
+    # none, only its events. Set by an admin (PUT
+    # /admin/schools/{id}/session-limit); held by a CLOSED school only:
+    # opening one clears it (admin/schools/service.py set_school_closed,
+    # owner 10.12), and ck_school_session_limit_closed makes a forgotten
+    # clearing an error of the database rather than a silent limit.
+    session_limit: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=None,
+    )
+    session_limit_period: Mapped[str | None] = mapped_column(
+        String(10), nullable=True, default=None,
     )
 
     def __repr__(self) -> str:

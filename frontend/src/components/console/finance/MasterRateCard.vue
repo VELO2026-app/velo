@@ -2,15 +2,14 @@
   VELO Frontend -- MasterRateCard (FE-356)
 
   A verified master's rate per session on their console card, with its history
-  (PriceEditor). The rest of the card is real data; this one is invented until
-  the API exists, and says so.
+  (PriceEditor). A demo build answers with invented figures and says so.
 
   Background refetch keeps the rate on screen; a failed one is told once.
 -->
 
 <template>
   <ConsoleCard :title="t('console.finance.prices.master.title')" data-testid="master-rate-card">
-    <template #header-right>
+    <template v-if="demo" #header-right>
       <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
     </template>
 
@@ -47,6 +46,7 @@ import PriceEditor from '@/components/console/finance/PriceEditor.vue'
 import { adminFigures, adminMasterRateQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
+import { consoleFinanceReports } from '@/utils/console/options'
 
 const props = defineProps<{
   /** The verified master. */
@@ -56,6 +56,8 @@ const props = defineProps<{
 }>()
 
 const toast = useToast()
+// A demo build's rate is invented: the card says so.
+const demo = consoleFinanceReports() === 'demo'
 
 const {
   data: rate,

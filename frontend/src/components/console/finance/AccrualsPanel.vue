@@ -3,20 +3,24 @@
 
   What the masters are owed for a month (Figma "Finance / master accruals /
   1440"): the month in the URL, the figures over all masters, then one row per
-  master with the sessions held, the sessions paid for, the rate and the sum,
-  and the totals under them.
+  master with the sessions held, the sessions paid for, the company events
+  (BE-323), the rate of a session and the sum, and the totals under them.
+
+  An event is paid at its own agreed rate and counted apart from the sessions.
+  The API gives the events of a master as a count: no line of its own per
+  event. A sum is missing while a session or an event has no rate; the totals
+  leave such a master out and say how many such there are.
 
   Every count and sum arrives ready from the data layer (api/financeReports.ts);
-  the panel only writes them. The payout column and tile show only while the
-  data has payouts (`totals.paid_cents` is not null). The Excel button stays
-  off until the backend exports the file (BE-251).
+  the panel only writes them. The Excel button saves the table of the month on
+  screen (financeSheets.ts).
 
   Background refetch keeps the figures on screen; a failed one is told once.
 -->
 
 <template>
   <div class="finance-accruals" data-testid="finance-accruals">
-    <FinanceBar />
+    <FinanceBar :sheet="sheet" />
 
     <ConsoleLoading v-if="loading" />
 
@@ -47,14 +51,6 @@
           <template #cell-accrued="{ row }">
             <span class="finance-accruals__sum">{{ row.accrued }}</span>
           </template>
-          <template #cell-payout="{ row }">
-            <template v-if="row.master">
-              <ConsoleBadge v-if="row.payout" :tone="PAYOUT_TONES[row.payout]">
-                {{ t(`console.finance.accruals.payout.${row.payout}`) }}
-              </ConsoleBadge>
-              <span v-else>—</span>
-            </template>
-          </template>
           <template #empty>{{ t('console.finance.accruals.empty') }}</template>
         </ConsoleTable>
       </ConsoleCard>
@@ -69,27 +65,21 @@ import { t } from '@/locales'
 import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton, VEmptyState } from '@/components/ui'
-import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
+import { accrualRate } from '@/components/console/finance/financeRows'
+import { accrualsSheet } from '@/components/console/finance/financeSheets'
 import FinanceTiles, { type FinanceTile } from '@/components/console/finance/FinanceTiles.vue'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import PersonCell from '@/components/console/people/PersonCell.vue'
-import type { FinanceAccrualRow, FinancePayoutStatus } from '@/api/financeReports'
+import type { AccrualRow } from '@/api/types'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { adminFigures, adminFinanceAccrualsQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import type { ConsoleTone } from '@/utils/console/tone'
 import { formatCount } from '@/utils/format'
-
-const PAYOUT_TONES: Record<FinancePayoutStatus, ConsoleTone> = {
-  paid: 'success',
-  partial: 'warning',
-  due: 'info',
-}
 
 /** One table row: a master, or the totals under them. */
 interface AccrualTableRow extends Record<string, unknown> {
@@ -101,9 +91,9 @@ interface AccrualTableRow extends Record<string, unknown> {
   attended: string
   late: string
   payable: string
+  events: string
   rate: string
   accrued: string
-  payout: FinancePayoutStatus | null
 }
 
 const toast = useToast()
@@ -119,38 +109,31 @@ const {
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )
 
+const sheet = computed(() => {
+  const a = accruals.value
+  return a ? () => accrualsSheet(a) : null
+})
+
 function money(cents: number): string {
   return formatReportMoney(cents, accruals.value?.currency ?? '')
 }
-
-const hasPayouts = computed(() => accruals.value?.totals.paid_cents != null)
 
 const tiles = computed<FinanceTile[]>(() => {
   const a = accruals.value
   if (!a) return []
   const { totals } = a
-  const paid =
-    totals.paid_cents === null
-      ? []
-      : [
-          {
-            id: 'paid',
-            label: t('console.finance.accruals.tiles.paid'),
-            value: money(totals.paid_cents),
-            note:
-              totals.remaining_cents === null
-                ? ''
-                : t('console.finance.accruals.tiles.remaining', {
-                    amount: money(totals.remaining_cents),
-                  }),
-          },
-        ]
+  const masters = t('console.finance.accruals.tiles.masters', { n: totals.masters })
   return [
     {
       id: 'accrued',
       label: t('console.finance.accruals.tiles.accrued'),
       value: money(totals.accrued_cents),
-      note: t('console.finance.accruals.tiles.masters', { n: totals.masters }),
+      note:
+        totals.masters_without_rate > 0
+          ? `${masters} · ${t('console.finance.accruals.tiles.withoutRate', {
+              n: totals.masters_without_rate,
+            })}`
+          : masters,
     },
     {
       id: 'payable',
@@ -164,13 +147,18 @@ const tiles = computed<FinanceTile[]>(() => {
       value: totals.average_rate_cents === null ? '—' : money(totals.average_rate_cents),
       note: t('console.finance.accruals.tiles.perSession'),
     },
-    ...paid,
+    {
+      id: 'events',
+      label: t('console.finance.accruals.tiles.events'),
+      value: formatCount(totals.events),
+      note: t('console.finance.accruals.tiles.eventsNote'),
+    },
   ]
 })
 
-function rate(item: FinanceAccrualRow): string {
-  if (item.rate_state !== 'single') return t(`console.finance.unit.${item.rate_state}`)
-  return item.rate_cents === null ? '—' : money(item.rate_cents)
+function rate(item: AccrualRow): string {
+  const value = accrualRate(item)
+  return typeof value === 'number' ? money(value) : value
 }
 
 const rows = computed<AccrualTableRow[]>(() =>
@@ -181,9 +169,9 @@ const rows = computed<AccrualTableRow[]>(() =>
     attended: formatCount(item.attended),
     late: formatCount(item.late_cancel_and_no_show),
     payable: formatCount(item.payable_sessions),
+    events: formatCount(item.events),
     rate: rate(item),
-    accrued: money(item.accrued_cents),
-    payout: item.payout_status,
+    accrued: item.accrued_cents === null ? '—' : money(item.accrued_cents),
   })),
 )
 
@@ -197,9 +185,9 @@ const footer = computed<AccrualTableRow | undefined>(() => {
     attended: formatCount(totals.attended),
     late: formatCount(totals.late_cancel_and_no_show),
     payable: formatCount(totals.payable_sessions),
+    events: formatCount(totals.events),
     rate: '',
     accrued: money(totals.accrued_cents),
-    payout: null,
   }
 })
 
@@ -217,9 +205,9 @@ const columns = computed<ConsoleTableColumn[]>(() => {
     { ...number('attended', 88), secondary: true },
     { ...number('late', 176), secondary: true },
     number('payable', 96),
-    number('rate', 72),
+    number('events', 104),
+    number('rate', 88),
     number('accrued', 104),
-    ...(hasPayouts.value ? [{ key: 'payout', label: label('payout'), width: 120 }] : []),
   ]
 })
 </script>

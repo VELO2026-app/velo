@@ -8,7 +8,9 @@
     BASICS      -- title (required), practice_type (required)
     SCHEDULE    -- date, time (combined -> scheduled_at UTC), duration, timezone
     PARTICIPANTS -- max_participants (null = unlimited)
-    PRICE       -- is_free toggle; if paid: price_cents
+    PRICE       -- free or paid; a paid one takes a price in the instance's
+                   currency, starting from the admin's default (usePracticePrice).
+                   Without the option `payments` only "free" is offered.
     DESCRIPTION -- description, what_to_prepare, contraindications (optional)
 
   T-35: the CONNECTION section is GONE. There is no manual Zoom link to
@@ -29,7 +31,6 @@
 
   Fixes:
     W-2: DURATION_OPTIONS / TIMEZONE_OPTIONS imported from @/utils/practiceOptions
-    W-9: commission calc uses COMMISSION_RATE from @/utils/commission
 
   FE-157 (stage 4, 4A): the form model, its validation and the POST body
   live in composables/usePracticeForm.ts (shared with EditPracticeView); the
@@ -181,6 +182,18 @@
             @direction-picked="onDirectionChange"
             @style-picked="onStyleChange"
             @retry="retryPickers"
+          />
+
+          <!-- The service kind (BE-318): the instance's own list; no list, no field. -->
+          <PracticeServiceKindField
+            v-model="form.service_kind"
+            :name="t('masterScreens.createPractice.fields.serviceKind')"
+            :state="serviceKindState"
+            :options="serviceKindOptions"
+            :error="errors.service_kind || serviceKindRefusal"
+            :hint="serviceKindHint"
+            @picked="onServiceKindPicked"
+            @retry="reloadServiceKinds"
           />
 
           <!-- Difficulty = difficulty (local masculine-gender labels, Q1=B). -->
@@ -370,20 +383,23 @@
         </div>
 
         <!-- ================================================================
-           Payment (the paid option was removed — free only
-           (i18n:common.free) for now, operator 2026-06-18 Q2=A; the paid
-           option + price return as one line if ever needed)
+           Payment: free or paid (back by the owner, 10.12 -- FE-420; it was
+           removed on 2026-06-18). The price is required for a paid practice,
+           hence the star then.
            ================================================================ -->
         <div class="create-practice__section">
           <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.sections.payment') }}
+            {{ t('masterScreens.createPractice.sections.payment')
+            }}<span v-if="!form.is_free" class="cp-req">*</span>
           </h2>
 
-          <div>
-            <VCard class="create-practice__repeat" padding="none">
-              <VRadioGroup :model-value="'free'" :options="PAYMENT_OPTIONS" />
-            </VCard>
-          </div>
+          <PracticePaymentFields
+            v-model:is-free="form.is_free"
+            v-model:price="form.price_raw"
+            :name="t('masterScreens.createPractice.sections.payment')"
+            :paid-offered="paidOffered"
+            :error="errors.price"
+          />
         </div>
 
         <!-- ================================================================
@@ -471,7 +487,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { historyHasBack } from '@/platform/history'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import {
@@ -502,6 +518,8 @@ import UseTemplateBlock from '@/components/shared/UseTemplateBlock.vue'
 import Banner from '@/components/shared/Banner.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
+import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
+import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
 import { DURATION_OPTIONS } from '@/utils/practiceOptions'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { useFormDraft } from '@/composables/useFormDraft'
@@ -509,6 +527,8 @@ import {
   keepConfirmedPick,
   usePracticeTaxonomyOptions,
 } from '@/composables/usePracticeTaxonomyOptions'
+import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
+import { usePracticePrice } from '@/composables/usePracticePrice'
 import {
   SCHOOL_AUDIENCE_KINDS,
   emptyPracticeForm,
@@ -552,10 +572,29 @@ const { profile: masterProfile, failed: profileFailed, reload: reloadProfile } =
 // (usePracticeForm). The timezone is the master's profile zone (the field
 // was removed from the form, operator 2026-06-18); create always requires a
 // start in the future.
-const { form, errors, validate } = usePracticeForm(
-  emptyPracticeForm(authStore.user?.timezone),
-  () => ({ checkFuture: true }),
-)
+//
+// FE-396 (BE-318): the service-kind picker needs the form's values and the form's
+// rules need the picker (the kind is required while the instance has kinds).
+// The values are made reactive first: usePracticeForm keeps an already
+// reactive object as it is.
+const formValues = reactive(emptyPracticeForm(authStore.user?.timezone))
+const {
+  state: serviceKindState,
+  options: serviceKindOptions,
+  required: serviceKindRequired,
+  hint: serviceKindHint,
+  refusal: serviceKindRefusal,
+  reload: reloadServiceKinds,
+  onPicked: onServiceKindPicked,
+  clearRefusal: clearServiceKindRefusal,
+  takeRefusal: takeServiceKindRefusal,
+} = usePracticeServiceKind(formValues)
+const { form, errors, validate } = usePracticeForm(formValues, () => ({
+  checkFuture: true,
+  serviceKindRequired: serviceKindRequired.value,
+}))
+// FE-420: whether "paid" is on offer, and the starting price of the field.
+const { paidOffered } = usePracticePrice(form)
 
 // §1.6 delegation: whose practice is being created. `masterId` in the query
 // (the master's public page CTA) names the master; `schoolId` (the school
@@ -864,9 +903,6 @@ const RECURRENCE_END_OPTIONS = [
   { label: t('masterScreens.createPractice.recurrence.afterCount'), value: 'after_count' },
 ]
 
-// The paid option was removed (operator 2026-06-18 Q2=A) — free practices only for now.
-const PAYMENT_OPTIONS = [{ value: 'free', label: t('common.free') }]
-
 // Difficulty — local masculine-gender labels agreeing with the word "level"
 // (Q1=B); the global DIFFICULTY_LABEL (feminine, agreeing with "practice")
 // stays untouched.
@@ -892,7 +928,7 @@ const DIFFICULTY_OPTIONS_CREATE = [
 // preferred when present. MEASURED, not assumed: series_service.py's
 // _build_child_occurrence copies title, description, what_to_prepare,
 // contraindications, duration_minutes, max_participants,
-// is_free, price_cents, currency and the full taxonomy (direction,
+// is_free, price_cents and the full taxonomy (direction,
 // difficulty, style) VERBATIM from the root to every child at generation
 // time (no per-child override of any of these anywhere in that function) --
 // exactly the field set applyTemplate() below actually copies. So which
@@ -963,6 +999,15 @@ function applyTemplate(p: PracticeResponse): void {
     // so only a value still in the CURRENT confirmed set is copied; otherwise
     // the master re-picks from the live, filtered list.
     Object.assign(form, keepConfirmedPick(confirmedMethods.value, p.direction, p.style))
+    // The service kind is copied as it was: the picker (usePracticeServiceKind)
+    // drops one the active kinds no longer hold, in this same flush.
+    form.service_kind = values.service_kind
+    // Free or paid as the template was: repeating a paid practice must not
+    // publish it free. A free template leaves the price field alone, so
+    // "paid" still starts from the default. Without the option `payments` the
+    // form is held free (usePracticePrice).
+    form.is_free = p.is_free
+    if (!p.is_free) form.price_raw = values.price_raw
   })
 }
 
@@ -992,6 +1037,7 @@ async function submit(): Promise<void> {
   }
   submitting.value = true
   clearRefusals()
+  clearServiceKindRefusal()
 
   try {
     // FE-92: for another master the school is ALWAYS sent (the practice
@@ -1007,7 +1053,7 @@ async function submit(): Promise<void> {
       )
     } catch (e) {
       // A catalog refusal reads next to its field, not as a toast.
-      if (takeRefusal(e)) await revealFirstFieldError()
+      if (takeRefusal(e) || takeServiceKindRefusal(e)) await revealFirstFieldError()
       else {
         toast.error(practiceSaveErrorText(e, t('masterScreens.createPractice.toast.createFailed')))
       }

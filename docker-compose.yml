@@ -36,6 +36,8 @@ services:
       # (contract 3 rule 18).
       DOMAIN_FRONTEND: ${DOMAIN_FRONTEND:?}
       DOMAIN_API: ${DOMAIN_API:?}
+      # BE-312: the domain pay (velpay's page), under the option payments.
+      DOMAIN_PAY: ${DOMAIN_PAY:?}
       # The instance's languages and its default among them (protocol
       # 5.2.2, BE-196): LANGUAGES is codes joined by commas, `en,ru,uk`.
       LANGUAGES: ${LANGUAGES:?}
@@ -47,6 +49,8 @@ services:
       CANCELLATION_DEADLINE_HOURS: ${CANCELLATION_DEADLINE_HOURS:?}
       # The instance's time zone (BE-246): an IANA name, `Europe/Kyiv`.
       TIMEZONE: ${TIMEZONE:?}
+      # The platform's share of a paid practice, percent 0..100 (BE-302).
+      PLATFORM_SHARE_PERCENT: ${PLATFORM_SHARE_PERCENT:?}
       # Instance options of the passport (BE-182): `true` or `false`.
       OPTION_PAYMENTS: ${OPTION_PAYMENTS:?}
       OPTION_SCHOOLS: ${OPTION_SCHOOLS:?}

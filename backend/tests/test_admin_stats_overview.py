@@ -261,6 +261,8 @@ async def _complete_purchase(
         paid_cents=paid_cents,
         commission_cents=commission_cents,
         currency=settings.currency,
+        platform_share_percent=settings.platform_share_percent,
+        school_share_percent=0,
         status=PurchaseStatus.COMPLETED.value,
         completed_at=datetime.now(UTC),
     )

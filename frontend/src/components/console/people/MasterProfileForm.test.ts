@@ -10,6 +10,7 @@
 // the mocked boundary.
 // =============================================================================
 
+import { setLocale } from '@/locales'
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, type App, type Component } from 'vue'
@@ -109,7 +110,9 @@ beforeEach(() => {
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockRejectedValue(new Error('offline'))
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // setLocale switches the real singleton the form reads (locales/testing.ts).
+  await setLocale('ru')
   app?.unmount()
   root?.remove()
   app = null
@@ -179,13 +182,29 @@ describe('MasterProfileForm', () => {
       Array.from(row('Язык практик').querySelectorAll<HTMLElement>('.v-chip')).find(
         (c) => c.textContent?.trim() === name,
       )
-    chip(LANGUAGES[1])?.click() // add
-    chip(LANGUAGES[0])?.click() // remove the one the master had
+    // A chip is named in the interface language, the save sends the stored value.
+    chip('Английский')?.click() // add
+    chip('Русский')?.click() // remove the one the master had
     press('Язык практик', 'Сохранить')
 
     await vi.waitFor(() =>
       expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { languages: [LANGUAGES[1]] }),
     )
+  })
+
+  it.each([
+    ['ru', 'Язык практик', ['Русский', 'Английский', 'Украинский']],
+    ['uk', 'Мова практик', ['Російська', 'Англійська', 'Українська']],
+    ['en', 'Practice languages', ['Russian', 'English', 'Ukrainian']],
+  ])('names the stored languages in the %s interface (FE-416)', async (locale, label, names) => {
+    await setLocale(locale)
+    mount(master({ languages: [...LANGUAGES] }))
+
+    expect(
+      Array.from(row(label).querySelectorAll('.profile-form__chips > *')).map((badge) =>
+        badge.textContent?.trim(),
+      ),
+    ).toEqual(names)
   })
 
   it('adds a certificate once, removes another, and sends the list', async () => {

@@ -36,6 +36,9 @@ export type PracticeType = 'live' | 'series' | 'one_on_one' | 'replay'
 /** The five zones of a 1..10 mood / rating score (BE-77). Not stored -- Checkin.mood and Feedback.rating keep the raw score; the zone is derived on read by diary.insights_service.score_zone, which owns the boundaries. A StrEnum rather than a Literal so the OpenAPI document carries ONE named component the frontend's moodScale.ts keys are type-checked against. Member order is the scale order, low to high. */
 export type ScoreZone = 'bad' | 'low' | 'neutral' | 'good' | 'fire'
 
+/** The calendar period of a company's session limit (BE-317): days of the instance's time zone, the owner's 10.12 -- a calendar month; January-June and July-December; a year from January 1. */
+export type SessionLimitPeriod = 'month' | 'half_year' | 'year'
+
 /** User roles in the platform. USER: default role, can browse and book practices. MASTER: verified facilitator, can create and host practices. ADMIN: platform operator, can manage users and content. */
 export type UserRole = 'user' | 'master' | 'admin'
 
@@ -53,6 +56,37 @@ export interface AISummaryResponse {
   summary: string
   is_mock: boolean
   generated_at: string
+}
+
+export interface AccrualRow {
+  master_id: string
+  name: string
+  methods: string[]
+  attended: number
+  late_cancel_and_no_show: number
+  payable_sessions: number
+  events: number
+  rate_state: string
+  rate_cents: number | null
+  accrued_cents: number | null
+}
+
+export interface AccrualTotals {
+  masters: number
+  attended: number
+  late_cancel_and_no_show: number
+  payable_sessions: number
+  events: number
+  accrued_cents: number
+  masters_without_rate: number
+  average_rate_cents: number | null
+}
+
+export interface Accruals {
+  month: string
+  currency: string
+  items: AccrualRow[]
+  totals: AccrualTotals
 }
 
 /** POST /masters/me/groups/{id}/members. */
@@ -430,6 +464,7 @@ export interface BookingDetailResponse {
   left_at: string | null
   created_at: string
   updated_at: string | null
+  company_school_id: string | null
   practice: PracticeResponse
 }
 
@@ -472,6 +507,7 @@ export interface BookingWithPracticeResponse {
   has_feedback: boolean
   has_checkin: boolean
   has_reflection: boolean
+  company_school_id: string | null
   practice: PracticeSummary
   zoom_registrant_ready?: boolean
   zoom_registrant_link_unavailable?: boolean
@@ -556,11 +592,103 @@ export interface ClaimMasterInviteResponse {
   claimed_at: string
 }
 
+/** One company's invoice with the sessions it is checked against. */
+export interface CompanyInvoiceDetail {
+  company_id: string
+  company_name: string | null
+  sessions: number
+  events: number
+  price_state: 'single' | 'mixed' | 'missing' | 'events' | 'empty'
+  unit_price_cents: number | null
+  events_amount_cents: number | null
+  amount_cents: number | null
+  status: 'open' | 'due' | 'issued'
+  issued_at: string | null
+  changed_since_issue: boolean
+  month: string
+  half: number
+  period_start: string
+  period_end: string
+  currency: string
+  counts: InvoiceOutcomeCounts
+  lines: CompanyInvoiceLine[]
+  event_lines: CompanyInvoiceEventLine[]
+}
+
+/** One event behind an invoice (BE-323): billed as a whole at its agreed price, whoever and however many came. */
+export interface CompanyInvoiceEventLine {
+  practice_id: string
+  practice_title: string
+  scheduled_at: string
+  session_date: string
+  service_kind: string
+  master_name: string
+  price_cents: number | null
+}
+
+/** One billable session behind an invoice. */
+export interface CompanyInvoiceLine {
+  booking_id: string
+  practice_id: string
+  practice_title: string
+  scheduled_at: string
+  session_date: string
+  member_name: string
+  outcome: 'attended' | 'late_cancel' | 'no_show'
+  price_cents: number | null
+}
+
+/** One company's invoice of one half-month, counted now. */
+export interface CompanyInvoiceRow {
+  company_id: string
+  company_name: string | null
+  sessions: number
+  events: number
+  price_state: 'single' | 'mixed' | 'missing' | 'events' | 'empty'
+  unit_price_cents: number | null
+  events_amount_cents: number | null
+  amount_cents: number | null
+  status: 'open' | 'due' | 'issued'
+  issued_at: string | null
+  changed_since_issue: boolean
+}
+
+/** The company invoices of one half-month. */
+export interface CompanyInvoices {
+  month: string
+  half: number
+  period_start: string
+  period_end: string
+  currency: string
+  items: CompanyInvoiceRow[]
+  total_sessions: number
+  total_events: number
+  total_amount_cents: number
+  companies_without_price: number
+}
+
 /** A company -- a closed school (BE-247) -- and its price holding today. */
 export interface CompanyPriceRow {
   company_id: string
   company_name: string
   current: PricePeriodResponse | null
+}
+
+/** An employee's limit in one company (company_limits/service.py CompanySessions): the limit, its period holding the day asked, and what he used and has left of it. Without a limit -- the company pays every consultation -- the period and the counts are null. used is what the count gives, above the limit included; remaining is never below 0. */
+export interface CompanySessionsItem {
+  school_id: string
+  school_name: string
+  session_limit: number | null
+  period: SessionLimitPeriod | null
+  period_start: string | null
+  period_end: string | null
+  used: number | null
+  remaining: number | null
+}
+
+/** GET /api/v1/company-sessions/me: one item per company the caller is an employee of now, by name; none -- he is no company's employee. */
+export interface CompanySessionsResponse {
+  items: CompanySessionsItem[]
 }
 
 /** PATCH /admin/bookings/{id}/outcome (BE-245): an admin's correction. */
@@ -678,6 +806,7 @@ export interface CreateServiceKindRequest {
   value: string
   label: string
   display_order?: number
+  billed_per_event?: boolean
 }
 
 /** POST /admin/taxonomy/directions/{direction_id}/styles. */
@@ -695,6 +824,12 @@ export interface CreateWithdrawalRequest {
 /** GET /api/v1/diary/external-activities/custom-names. The person's own custom activity names, most recently used first, at most settings.external_activity_name_suggestions of them. Spellings that differ only in case are one name here, shown as it was typed the last time; an empty list means they have never used a custom type, not that something went wrong. */
 export interface CustomActivityNamesResponse {
   items: string[]
+}
+
+/** The price a new paid practice starts with in its form, holding today (BE-344); null when none holds today. Minor units of `currency`. */
+export interface DefaultPracticePriceResponse {
+  currency: string
+  amount_cents: number | null
 }
 
 /** Single diary entry in API responses. */
@@ -789,6 +924,21 @@ export interface EmailStartResponse {
   expires_at: string
 }
 
+/** PUT /admin/finance/events/{practice_id}. */
+export interface EventTermsRequest {
+  price_cents?: number | null
+  rate_cents?: number | null
+}
+
+/** The terms of a practice and whether it is an event for a company. */
+export interface EventTermsResponse {
+  practice_id: string
+  company_id: string | null
+  price_cents: number | null
+  rate_cents: number | null
+  currency: string
+}
+
 /** Returned when user tries to create a duplicate report. Contains the existing report + a message suggesting to edit it. */
 export interface ExistingReportResponse {
   message?: string
@@ -835,7 +985,7 @@ export interface FeedbackResponse {
 /** Everything the "prices and rates" screen shows (FE-356). Not here: the billing rule and the platform's commission -- the session's outcome (BE-245) and the shares (BE-302) own them. */
 export interface FinancePricesResponse {
   currency: string
-  b2c_consultation: PricedResponse
+  default_practice_price: PricedResponse
   default_master_rate: PricedResponse
   rate_distribution: RateBucket[]
   masters_without_rate: number
@@ -900,6 +1050,12 @@ export interface InviteMasterResponse {
   issued_at: string
 }
 
+export interface InvoiceOutcomeCounts {
+  attended: number
+  late_cancel: number
+  no_show: number
+}
+
 /** POST /masters/groups/join -- the token from the group_invite__{token} deeplink. Same bound as ClaimMasterInviteRequest.token (masters/schemas.py) -- both are secrets.token_urlsafe(32) outputs. */
 export interface JoinGroupRequest {
   token: string
@@ -922,6 +1078,16 @@ export interface JoinSchoolResponse {
   school_id: string
   relation: 'master' | 'student'
   already_member: boolean
+}
+
+/** One service kind of the B2C segment (BE-318). */
+export interface KindFigures {
+  service_kind: string | null
+  label: string | null
+  sessions: number
+  revenue_cents: number
+  share_pct: number | null
+  change_pct: number | null
 }
 
 /** A practice with a low check-in rate in the period. */
@@ -990,6 +1156,19 @@ export interface MasterApplyResponse {
 /** PATCH /api/v1/masters/me/languages -- freely-editable language set (E16). Q2=A: no moderation (unlike methods). Replaces data.profile.languages wholesale with the sent flat list. Empty list clears it. */
 export interface MasterLanguagesUpdate {
   languages?: string[]
+}
+
+/** The tiles of a master's card for a month. */
+export interface MasterMonthAccrual {
+  master_id: string
+  month: string
+  currency: string
+  sessions: number
+  sessions_change: number
+  events: number
+  rate_state: string
+  rate_cents: number | null
+  accrued_cents: number | null
 }
 
 /** Self-only master profile representation (GET/PATCH /masters/me/*). NOT public -- carries financial fields (frozen_cents, available_cents, payout) and is only ever returned from get_current_master-gated endpoints. MasterPublicResponse below is the actual public schema and MUST stay financial-field-free (see its own docstring). F7: payout field added -- extracted from data.get("payout"). None when master has not configured payout details yet. CR-01: min_withdrawal_cents and withdrawal_fee_cents added from settings so frontend does not hardcode financial constants. */
@@ -1121,6 +1300,32 @@ export interface MethodChangeRequest {
 /** POST /masters/me/method-change-request -- proposed flat method set. M3 ships FLAT: the request carries a plain list of method strings (same shape/limits as MasterApplyExperience.methods). The two-level direction->kind taxonomy (E19) is deferred / out of scope. */
 export interface MethodChangeRequestSubmit {
   proposed_methods: string[]
+}
+
+/** One month of the series. */
+export interface MonthPoint {
+  month: string
+  revenue_cents: number
+  margin_cents: number
+}
+
+/** GET /admin/finance/report?month=YYYY-MM. */
+export interface MonthReport {
+  month: string
+  currency: string
+  segments: SegmentFigures[]
+  revenue_cents: number
+  revenue_change_pct: number | null
+  billable_sessions: number
+  late_cancel_and_no_show_sessions: number
+  companies_without_price: number
+  master_costs_cents: number
+  masters_without_rate: number
+  master_costs_share_pct: number | null
+  margin_cents: number
+  margin_share_pct: number | null
+  margin_change_pct: number | null
+  series: MonthPoint[]
 }
 
 /** POST /masters/me/schools/{id}/transfer. to_user_id only: the eligible set is the school's visible masters, and the service checks membership against exactly the roster it shows, so there is nothing else for the caller to state. */
@@ -1339,6 +1544,14 @@ export interface PaginatedSchoolReviewsResponse {
 /** GET /masters/me/schools/{id}/roster (BE-76). */
 export interface PaginatedSchoolRosterResponse {
   items: SchoolRosterItem[]
+  total: number
+  limit: number
+  offset: number
+}
+
+/** A page of a company's employees, by name. */
+export interface PaginatedSessionLimitEmployees {
+  items: SessionLimitEmployee[]
   total: number
   limit: number
   offset: number
@@ -1572,6 +1785,7 @@ export interface PreviewPurchaseResponse {
   promo_code?: string | null
   promo_type?: string | null
   discount_percent?: number | null
+  company_school_id?: string | null
 }
 
 /** A value and the first day it holds. A past day is accepted: the value holds from it on, and the days before it keep theirs. The same first day again replaces that day's value. Strict: an amount is a JSON integer (no 10.0, no "10", no true), a day is a `YYYY-MM-DD` string that names a real day -- not a moment, not another form. */
@@ -1630,6 +1844,7 @@ export interface PurchaseResponse {
   paid_cents: number
   currency: string
   commission_cents: number
+  company_school_id: string | null
   status: string
   completed_at: string | null
   created_at: string
@@ -1648,6 +1863,7 @@ export interface PurchaseWithPracticeResponse {
   paid_cents: number
   currency: string
   commission_cents: number
+  company_school_id: string | null
   status: string
   completed_at: string | null
   created_at: string
@@ -2016,6 +2232,20 @@ export interface SchoolRosterItem {
   joined_at: string
 }
 
+/** The company's session limit as it is now; both null -- none. */
+export interface SchoolSessionLimitResponse {
+  school_id: string
+  session_limit: number | null
+  period: SessionLimitPeriod | null
+}
+
+/** The school's share as it is now, and the platform's beside it: the master of the school's practice gets the rest of 100. */
+export interface SchoolShareResponse {
+  school_id: string
+  share_percent: number
+  platform_share_percent: number
+}
+
 /** One PRE check-in the student left on a practice of this school. POST check-ins never appear, and neither do check-ins whose booking was cancelled: both are absent from the practice's own master's roster, and the school does not see deeper than the person who taught. */
 export interface SchoolStudentCheckinItem {
   mood: number
@@ -2077,6 +2307,17 @@ export interface ScoreZoneCounts {
   fire: number
 }
 
+/** One segment of the month: b2b, then b2c -- always both. */
+export interface SegmentFigures {
+  segment: 'b2b' | 'b2c'
+  sessions: number
+  events: number
+  revenue_cents: number
+  share_pct: number | null
+  change_pct: number | null
+  service_kinds: KindFigures[]
+}
+
 /** One bar in the check-in weekly chart (label = bucket date, value = %). */
 export interface SeriesPoint {
   label: string
@@ -2095,6 +2336,7 @@ export interface ServiceKindResponse {
   label: string
   display_order: number
   is_active: boolean
+  billed_per_event: boolean
 }
 
 /** GET /api/v1/auth/sessions -- one of the person's live sessions (BE-275). `id` names it for DELETE /auth/sessions/{id}; the token is never shown. `method` and `client` are null for a session opened before BE-275 (auth/service.py, SESSION FORMAT IN REDIS). */
@@ -2107,9 +2349,33 @@ export interface SessionItem {
   current: boolean
 }
 
+/** One employee's use of the company's limit in the period asked. is_student false -- no longer the school's student, but holding a seat of the period. used is what the count gives, above the limit included; remaining is never below 0. Both null without a limit. */
+export interface SessionLimitEmployee {
+  user_id: string
+  display_name: string
+  is_student: boolean
+  used: number | null
+  remaining: number | null
+}
+
+/** GET /admin/schools/{id}/session-limit (BE-317): the company's limit, the period of the day asked, and its employees' use of it. Without a limit the period's bounds are null. */
+export interface SessionLimitUsageResponse {
+  school_id: string
+  session_limit: number | null
+  period: SessionLimitPeriod | null
+  period_start: string | null
+  period_end: string | null
+  employees: PaginatedSessionLimitEmployees
+}
+
 /** POST /api/v1/auth/sessions/close-others -- how many were closed. */
 export interface SessionsClosedResponse {
   closed: number
+}
+
+/** Mark a company's invoice of a half issued, or take the mark back. */
+export interface SetInvoiceIssuedRequest {
+  issued: boolean
 }
 
 /** PATCH /admin/masters/{user_id}/can-create-schools -- request body. GT-15. ONE toggle rather than a grant endpoint and a revoke endpoint: the thing being set is a single boolean, and a pair of verbs would make "grant twice" and "revoke what was never granted" two separate questions to answer instead of one idempotent write. Not routed through a second verification: verify_master goes through _load_pending_profile, which answers 409 on anything that is not pending -- so an already-verified master could never be reached that way, which is precisely the master this endpoint exists for. */
@@ -2131,6 +2397,17 @@ export interface SetSchoolClosedRequest {
 export interface SetSchoolClosedResponse {
   school: AdminSchoolListItem
   bookings_outside: number
+}
+
+/** PUT /admin/schools/{id}/session-limit (BE-317): how many consultations the company pays per employee and calendar period. Both keys are required, nothing else is taken: {session_limit: N, period: P} sets the limit, {session_limit: null, period: null} removes it -- the company pays every consultation. One without the other is 422 limit_period_mismatch (admin/schools/service.py set_school_session_limit). session_limit is a JSON integer (no 3.0, no "3", no true), 0..1000; 0 is a value -- the company pays its events only. */
+export interface SetSchoolSessionLimitRequest {
+  session_limit: number | null
+  period: SessionLimitPeriod | null
+}
+
+/** PUT /admin/schools/{id}/share (BE-302): the school's share of every paid practice of the school, whole percent of what the participant paid. Strict: a JSON integer (no 10.0, no "10", no true); 0..100, and with the platform's share at most 100 (share_over_100). */
+export interface SetSchoolShareRequest {
+  share_percent: number
 }
 
 /** PUT /masters/me/students/{student_user_id}/tag. tag: null clears the tag (deletes the master_student row if it would otherwise be empty -- i.e. not blocked either). */
@@ -2275,7 +2552,51 @@ export interface TopUser {
   practices_count: number
 }
 
-/** POST /api/v1/payments/topup -- request body. No bounds beyond "more than zero": top-up limits come from velpay per payment channel, not from velo. */
+/** A way to pay a top-up -- shown before the amount is chosen; the choice itself is made on velpay's page. */
+export interface TopupChannel {
+  id: string
+  kind: string
+  min_cents: number | null
+  max_cents: number | null
+  fee: TopupFee
+}
+
+/** A channel's fee (velpay -- contract for products 4.8). */
+export interface TopupFee {
+  percent: string
+  fixed_cents: number
+  payer: string
+}
+
+/** The invoice of one press of "Top up" -- the same for the same Idempotency-Key, in whatever state it is now. */
+export interface TopupInvoiceResponse {
+  invoice_id: string
+  status: 'issued' | 'paid' | 'expired' | 'refused'
+  amount_cents: number
+  currency: string
+  url: string
+  expires_at: string
+}
+
+/** The state of the person's own invoice, as velpay's feed left it. */
+export interface TopupInvoiceStatusResponse {
+  invoice_id: string
+  status: 'issued' | 'paid' | 'expired' | 'refused'
+  last_code: string | null
+  amount_cents: number
+  currency: string
+}
+
+/** velpay's channels and limits, from the stored profile. min_cents and max_cents null, no channel: a top-up is not possible now. */
+export interface TopupOptionsResponse {
+  currency: string
+  min_cents: number | null
+  max_cents: number | null
+  channels: TopupChannel[]
+  external_hosts: string[]
+}
+
+/** POST /api/v1/payments/topup -- request body. An integer in minor units, strictly: "500" or 500.0 is not one. Its limits are velpay's profile's (amount_out_of_range), not velo's: the bounds here are only "more than zero" and what the column holds. */
 export interface TopupRequest {
   amount_cents: number
 }
@@ -2339,11 +2660,12 @@ export interface UpdateSchoolRequest {
   avatar_url?: string | null
 }
 
-/** PATCH /admin/service-kinds/{id} -- label / display_order / is_active. is_active=false retires the kind; there is no delete (practices/service_kind_models.py). The value is not editable: practices and the outcomes of their sessions hold it. A field sent as null is refused (422); leave it out to keep it. */
+/** PATCH /admin/service-kinds/{id} -- label / display_order / is_active / billed_per_event. is_active=false retires the kind; there is no delete (practices/service_kind_models.py). The value is not editable: practices and the outcomes of their sessions hold it. A field sent as null is refused (422); leave it out to keep it. */
 export interface UpdateServiceKindRequest {
   label?: string | null
   display_order?: number | null
   is_active?: boolean | null
+  billed_per_event?: boolean | null
 }
 
 /** PATCH direction/style -- partial update. Only the fields the client actually sends are applied (service reads model_dump(exclude_unset=True), same partial-PATCH contract as editMasterProfile). is_active=false is how a direction/style is deactivated -- there is no separate hard-delete endpoint. */

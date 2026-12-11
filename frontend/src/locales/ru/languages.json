@@ -1,6 +1,10 @@
 {
   "languages": {
-    "_comment": "practice-language vocabulary (utils/languages.ts). ENDONYMS stored verbatim on the master profile (data.profile.languages, mirrors the methods string[]): every UI locale shows the same 'Русский' / 'English' list, so this is storage-canon data under locales/, not per-locale UI copy.",
-    "list": ["Русский", "English"]
+    "_comment": "practice-language vocabulary (utils/languages.ts). `value`: the ENDONYM stored verbatim on the master profile (data.profile.languages, mirrors the methods string[]) -- storage-canon data under locales/, not per-locale UI copy, so every locale folder carries the same entries. `code`: the key of the language's on-screen name under ui.practiceLanguageNames (FE-416).",
+    "list": [
+      { "value": "Русский", "code": "ru" },
+      { "value": "English", "code": "en" },
+      { "value": "Українська", "code": "uk" }
+    ]
   }
 }

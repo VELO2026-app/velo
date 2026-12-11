@@ -2,7 +2,9 @@
   VELO Frontend -- MasterShell (Phase F2.2)
 
   Layout wrapper for all /master/* routes.
-  MobileLayout provides header slot + scrollable content + tab bar.
+  MobileLayout provides header slot + scrollable content + tab bar. In the
+  computer workplace (`web`, MasterWorkplace) the menu beside it replaces the
+  tab bar.
 -->
 
 <template>
@@ -28,31 +30,21 @@ import { warmRoute } from '@/router/prefetch'
 import { MobileLayout } from '@/components/layout'
 import { MASTER_TABS, type TabItem } from '@/router/tabs'
 import { useKeyboardOpen } from '@/composables/useKeyboardOpen'
-import { useSchoolsHub } from '@/composables/queries/schools'
-import { isOptionEnabled } from '@/platform/instance'
+import { useMasterSchoolsEntry } from '@/composables/useMasterSchoolsEntry'
+
+const props = defineProps<{
+  /** The computer workplace (MasterWorkplace): no tab bar. */
+  web?: boolean
+}>()
 
 const route = useRoute()
 const router = useRouter()
 
-// tz-curator.md §1.2 (owner 2026-09-22): the SAME conditional tab contract
-// as UserShell -- membership in at least one school (any relation) -- widened
-// for this zone by the admin-issued founding right: a can_create_schools
-// holder with zero schools keeps their entrance (the empty hub's create CTA
-// (i18n:masterScreens.masterSchools.create) is their only path to a first
-// school). Fail-closed: the tab is
-// absent until a probe settles.
-// The hub's queries load on mount and retry a failed probe on the next one
-// (composables/queries/schools.ts, useSchoolsHub).
-const schoolsHub = useSchoolsHub()
+// The one conditional tab is «Schools» (composables/useMasterSchoolsEntry.ts).
+const hasSchools = useMasterSchoolsEntry()
 
 const visibleTabs = computed<TabItem[]>(() =>
-  MASTER_TABS.filter((tab) => {
-    if (!tab.requires) return true
-    // FE-151: the instance option first; then the server-data condition
-    // (membership OR founding right).
-    if (!isOptionEnabled('schools')) return false
-    return schoolsHub.hasSchools.value || schoolsHub.canCreate.value
-  }),
+  MASTER_TABS.filter((tab) => !tab.requires || hasSchools.value),
 )
 
 // Hide the floating tab bar while the soft keyboard is open, so it does not ride
@@ -303,6 +295,7 @@ const fogTuning = computed(() => {
 
 // Hide the bottom tab bar on detail routes that opt in via `meta.hideTabBar`
 // (the design omits the tab bar on master detail screens), OR while the soft
-// keyboard is open so it never rides up over a focused input.
-const hideTabBar = computed(() => route.meta.hideTabBar === true || keyboardOpen.value)
+// keyboard is open so it never rides up over a focused input, OR in the
+// computer workplace, whose menu stands in for it.
+const hideTabBar = computed(() => props.web || route.meta.hideTabBar === true || keyboardOpen.value)
 </script>

@@ -521,6 +521,24 @@ def test_comms_takes_its_profile_from_this_tree() -> None:
     assert not (profile / "templates").exists(), profile
 
 
+def test_the_texts_and_the_config_of_velpay_are_not_optional() -> None:
+    """BE-326: every instance has its own texts package (owner, 09.12: the
+    bare VELO too carries the VELO brand), and an instance with payments
+    the package of velpay's configuration. Neither slot is optional, so the
+    machine (v0.1.22, seams_check:package-missing {slot, dependency})
+    refuses a passport without the package before anything is built: texts
+    always -- it mounts into comms, which every instance installs; the
+    config with payments on, when velpay is installed. The pair: the slots
+    are there, each mounting into the dependency the rule names."""
+    packages = _primer()["packages"]
+    for slot, dependency in (("texts", "comms"), ("velpay-config", "velpay")):
+        declared = packages[slot]
+        assert "optional" not in declared, slot
+        assert declared["apply"] == "runtime", slot
+        assert any(m.get("dependency") == dependency for m in declared["mount"]), slot
+    assert _primer()["dependencies"]["comms"].get("when") is None
+
+
 def test_the_texts_slot_gives_comms_its_templates() -> None:
     """BE-268 (comms v4.4, part D): the texts package's comms/ directory is
     mounted into comms under the variable comms' own primer.yaml names for
@@ -832,7 +850,9 @@ def test_velpays_seams_are_settings_of_the_option_payments() -> None:
     Settings among the variables of payments (_OPTION_VARS) -- checked while
     it is on, its literal unread while it is off. The pair: no other
     variable of primer.yaml comes from velpay, and payments has no other
-    variable."""
+    variable but the host of velpay's page, DOMAIN_PAY (BE-312: velo
+    builds the page's address from the passport's domains.pay; the seams
+    were payments' all its variables until then)."""
     from app.core.config import _OPTION_VARS
 
     env = _primer()["env"]
@@ -843,21 +863,91 @@ def test_velpays_seams_are_settings_of_the_option_payments() -> None:
     app = _app_environment()
     for name in VELPAY_SEAMS:
         assert app[name] == f"${{{name}:?}}", app.get(name)
-    assert _OPTION_VARS["payments"] == tuple(n.lower() for n in VELPAY_SEAMS)
+    assert _OPTION_VARS["payments"] == (
+        *(n.lower() for n in VELPAY_SEAMS),
+        "domain_pay",
+    )
 
 
 def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     """The page of velpay is on a domain of its own (contract 1.6, DM-264):
     pay, under payments -- the option of the dependency the route goes
     into (R38.route-when); the route goes into velpay's `app` on 8000, its
-    stacks.velpay.app at v0.3.0 (service and port of its compose), with the
-    machine's own body limit. The frontend and the API stay always on."""
+    stacks.velpay.app at v0.4.0 (service and port of its compose), with the
+    machine's own body limit. The frontend and the API stay always on.
+
+    Until BE-327 the route was exactly `{"to": "velpay/app:8000"}` -- the
+    whole of velpay on the domain, all machine 0.1.21 could say. BE-327
+    opens the public paths alone (`only` and `paths`, held by the next
+    test); the target and the body limit stay as they were."""
     primer = _primer()
     assert _domain_when(primer) == {"frontend": None, "api": None, "pay": "payments"}
     routes = primer["host"]["routes"]
-    assert routes["pay"] == {"to": "velpay/app:8000"}
+    assert routes["pay"]["to"] == "velpay/app:8000"
+    assert set(routes["pay"]) == {"to", "only", "paths"}
     dependency, _, _ = routes["pay"]["to"].partition("/")
     assert primer["dependencies"][dependency]["when"] == _domain_when(primer)["pay"]
+
+
+# Contract for products v0.13, 1.6: the public paths of velpay on the domain
+# pay -- its payment page and the callbacks of the agents.
+VELPAY_PUBLIC_PATHS = frozenset(
+    {"/", "/page.css", "/logic.js", "/page.js", "/brand/", "/v1/page/", "/v1/callback/"}
+)
+# Contract 4.1: the feed and the profile, never reached from outside.
+VELPAY_FEED_PATHS = ("/v1/facts", "/v1/facts/ack", "/v1/profile")
+# velpay v0.4.0 (the lock): the routes its page and the agents call, one
+# address for the callback's `{connection}`.
+VELPAY_PAGE_REQUESTS = (
+    "/",
+    "/page.css",
+    "/logic.js",
+    "/page.js",
+    "/brand/skin.css",
+    "/brand/logo.svg",
+    "/v1/page/texts",
+    "/v1/page/invoice",
+    "/v1/page/payment",
+    "/v1/callback/some-connection",
+)
+
+
+def _reaches_velpay(paths: frozenset[str], request: str) -> bool:
+    """Whether a request path gets through a route of `only: true` with
+    these `paths` -- the locations machine v0.1.22 writes for it
+    (stacks/routes.py `_paths`, `_walls`, `_server`): a path ending in "/"
+    other than "/" is a prefix (`location /p/`), any other path an exact
+    one (`location = /p`); `/p` of an undeclared twin and everything else
+    (`location /`) answer 404 at the entry."""
+    for path in paths:
+        if path != "/" and path.endswith("/"):
+            if request.startswith(path):
+                return True
+        elif request == path:
+            return True
+    return False
+
+
+def test_the_domain_pay_opens_the_public_paths_of_velpay_alone() -> None:
+    """BE-327 (contract v0.13, 1.6 and 4.1; machine v0.1.22, DM-271): the
+    route of pay is `only: true`, its paths are exactly the contract's list
+    and none has a knob. Every route of velpay's page and callbacks gets
+    through; the pair -- the feed and the profile, also with a trailing
+    slash or deeper -- does not, nor do the prefixes without their slash or
+    velpay's /health and /ready."""
+    route = _primer()["host"]["routes"]["pay"]
+    assert route["only"] is True
+    paths = frozenset(route["paths"])
+    assert paths == VELPAY_PUBLIC_PATHS
+    for path, knobs in route["paths"].items():
+        assert knobs == {}, path
+    for request in VELPAY_PAGE_REQUESTS:
+        assert _reaches_velpay(paths, request), request
+    for feed in VELPAY_FEED_PATHS:
+        for request in (feed, f"{feed}/", f"{feed}/x"):
+            assert not _reaches_velpay(paths, request), request
+    for request in ("/brand", "/v1/page", "/v1/callback", "/v1/", "/health", "/ready"):
+        assert not _reaches_velpay(paths, request), request
 
 
 def test_velo_gives_velpay_the_pages_address_and_the_frontends_origin() -> None:
@@ -879,11 +969,18 @@ def test_velo_gives_velpay_the_pages_address_and_the_frontends_origin() -> None:
 def test_the_config_of_velpay_is_mounted_whole_into_it() -> None:
     """The slot velpay-config (contract 1.3): the whole package, no `from`,
     into velpay under the variable its accepts.velpay-config names; the
-    range is what velpay reads (1.x). Its `validate` is the form rule 10
-    asks for and the machine never runs for a slot with no service of
-    velo (KNOWN CEILING in primer.yaml): no mount into velo's own."""
+    range is what velpay reads (1.x); no mount into velo's own. No
+    `validate`: velpay checks the package by its accepts, and the machine
+    refuses a validate on a slot mounted into dependencies alone (v0.1.22,
+    R10.apply). Not optional: a passport that installs velpay and names no
+    package is refused before the build (seams_check:package-missing).
+    From BE-310 to BE-326 the slot carried `validate: "true"` under a KNOWN
+    CEILING -- v0.1.21 asked for the field and never ran it; v0.1.22
+    refuses it, and the field and its marker went whole."""
     slot = _primer()["packages"]["velpay-config"]
-    assert slot["contract"] == ">=1.0,<2"
-    assert slot["apply"] == "runtime"
-    assert slot["mount"] == [{"dependency": "velpay", "env": "VELPAY_CONFIG_DIR"}]
-    assert not [m for m in slot["mount"] if "service" in m]
+    assert slot == {
+        "contract": ">=1.0,<2",
+        "apply": "runtime",
+        "mount": [{"dependency": "velpay", "env": "VELPAY_CONFIG_DIR"}],
+    }
+    assert "KNOWN CEILING" not in PRIMER.read_text(encoding="utf-8")

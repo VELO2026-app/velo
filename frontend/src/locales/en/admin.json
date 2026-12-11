@@ -12,8 +12,7 @@
   "adminScreens": {
     "adminSchools": {
       "active": "Active",
-      "frozen": "Frozen",
-      "emptyNote": "No schools yet. A school is created by a verified master themselves — there is no separate permission grant (the admin's lever is master verification)."
+      "frozen": "Frozen"
     },
     "adminMasterInvite": {
       "title": "Invite a master",
@@ -291,6 +290,7 @@
     "navLabel": "Admin sections",
     "role": "Administrator",
     "userMode": "User mode",
+    "masterCabinet": "Master workplace",
     "viewOnly": "View only",
     "groups": {
       "people": "People",
@@ -444,6 +444,10 @@
           "email_open": {
             "title": "\"Open\" link in letters",
             "hint": "From a letter into the app"
+          },
+          "login": {
+            "title": "Browser sign-in",
+            "hint": "Telegram sign-in and linking, always on"
           }
         }
       },
@@ -502,9 +506,9 @@
       "title": "Open the admin on a tablet or a computer",
       "telegram": "The admin does not open in Telegram. Open the link in a browser on a tablet or a computer.",
       "narrow": "The screen is too small for the admin. Open it on a tablet or a computer.",
-      "openBrowser": "Open in browser",
       "copy": "Copy link",
       "copied": "Link copied",
+      "masterMode": "Go to master mode",
       "userMode": "Go to user mode",
       "copyFailed": "Could not copy"
     },
@@ -555,7 +559,9 @@
           "label": "Practice participants",
           "name": "Participant",
           "status": "Status",
-          "empty": "Nobody has booked yet"
+          "empty": "Nobody has booked yet",
+          "snapshotKind": "Service type at the outcome: {name}",
+          "snapshotNote": "The service type under an outcome was recorded when the session outcome was decided. It can differ from the practice's current service type if that was changed later."
         },
         "booking": {
           "confirmed": "Booked",
@@ -572,7 +578,8 @@
           "direction": "Direction",
           "seats": "Seats",
           "client": "Client",
-          "price": "Price"
+          "price": "Price",
+          "serviceKind": "Service type"
         },
         "zoom": {
           "title": "Zoom meeting",
@@ -614,47 +621,16 @@
           "unknownEmail": "No email"
         },
         "outcomes": {
-          "loadFailed": "Failed to load the participants' outcomes",
-          "stats": {
-            "attended": "Attended",
-            "late_cancel": "Late cancel",
-            "no_show": "No-show",
-            "cancelled_in_time": "Cancelled in time",
-            "billable": "Billable"
-          },
+          "column": "Session outcome",
           "value": {
             "attended": "Attended",
-            "late_cancel": "Late cancel",
+            "late_cancel": "Late cancellation",
             "no_show": "No-show",
-            "cancelled_in_time": "Cancelled"
+            "not_billable": "Not billable"
           },
-          "filter": {
-            "label": "Participants to show",
-            "all": "All",
-            "billable": "Billable",
-            "free": "Not billable"
-          },
-          "columns": {
-            "client": "Client",
-            "outcome": "Outcome",
-            "billable": "Billable"
-          },
-          "client": {
-            "b2c": "Private",
-            "b2b": "Company"
-          },
-          "billable": {
-            "yes": "Yes",
-            "no": "No"
-          },
-          "notice": {
-            "minutes": "{n} min before the start",
-            "hours": "{n} h before the start",
-            "days": "{n} d before the start"
-          },
-          "overridden": "Corrected ({name}, {when}): {reason}",
+          "overridden": "Corrected by an administrator: {reason}",
+          "overriddenBare": "Corrected by an administrator",
           "edit": "Correct the outcome: {name}",
-          "empty": "Nobody here",
           "saved": "Outcome corrected",
           "saveFailed": "Failed to correct the outcome",
           "modal": {
@@ -664,10 +640,6 @@
             "placeholder": "Why the outcome changes",
             "reasonRequired": "Give a reason",
             "sameOutcome": "Pick another outcome"
-          },
-          "rule": {
-            "title": "Outcomes and billing",
-            "text": "A late cancellation is less than {hours} h before the start. The outcome is set after the end; an administrator can correct it."
           }
         },
         "reviews": {
@@ -685,6 +657,24 @@
             "status": "Status",
             "when": "Cancelled at"
           }
+        },
+        "serviceKind": {
+          "none": "Not set",
+          "retired": "{name} (switched off)",
+          "changeLabel": "Service type of the practice",
+          "changed": "Service type changed",
+          "changeFailed": "Failed to change the service type"
+        },
+        "eventTerms": {
+          "title": "Company event",
+          "price": "Price for the company",
+          "rate": "Master's rate",
+          "note": "Amounts for the whole event; the number of participants does not change them. An empty field means not set.",
+          "save": "Save",
+          "saved": "Event terms saved",
+          "saveFailed": "Could not save the terms",
+          "closed": "Not saved: the invoice for this period is issued. Remove the mark to change the price.",
+          "notAnEvent": "This is no longer a company event"
         }
       },
       "view": {
@@ -702,7 +692,7 @@
       "viewOnly": "View only"
     },
     "catalog": {
-      "title": "Directions and styles",
+      "title": "Catalog",
       "directions": "Directions",
       "directionsLabel": "Directions",
       "stylesCount": "{n} style | {n} styles",
@@ -748,6 +738,33 @@
       },
       "demo": {
         "description": "Practices of “{name}”: how they help and whom they suit."
+      },
+      "tabs": {
+        "label": "Catalog sections",
+        "directions": "Directions",
+        "serviceKinds": "Service types"
+      },
+      "serviceKinds": {
+        "title": "Service types",
+        "label": "Service types",
+        "name": "Name",
+        "order": "Order",
+        "visible": "On",
+        "billing": "Billing",
+        "perEvent": "Per event",
+        "perParticipant": "Per participant",
+        "addPerEvent": "Billed per event",
+        "held": "Has practices",
+        "actions": "Actions",
+        "add": "Add a type",
+        "newPlaceholder": "Service type name",
+        "edit": "Edit service type {name}",
+        "empty": "No service types in the catalog yet",
+        "added": "Service type added",
+        "addFailed": "Failed to add the service type",
+        "loadFailed": "Failed to load the service types",
+        "note": "How a session is sold: consultation, webinar, group therapy, training. A type is never deleted: switch it off, and practices and session outcomes keep it. While the catalog has a type that is on, a master must pick one when creating a practice. Fill the catalog before the first practices.",
+        "billingNote": "Billing per event is for webinars, group therapy and trainings for companies: the company pays one agreed price for the whole event, the master gets one rate, and the number of participants does not change the amount. Billing can be changed only while no practice has this type."
       }
     },
     "moderation": {
@@ -955,7 +972,6 @@
         "curator": "Curator",
         "masters": "Masters",
         "students": "Members",
-        "created": "Created",
         "status": "Status"
       }
     },
@@ -993,7 +1009,6 @@
       "figures": {
         "title": "Figures",
         "loadFailed": "Failed to load the figures",
-        "revenue": "Revenue",
         "practices": "Practices",
         "newUsers": "New users",
         "newMasters": "New masters"
@@ -1004,7 +1019,7 @@
       "money": {
         "margin": "Margin · {month}",
         "marginNote": "after the masters' fees",
-        "directions": "By direction",
+        "directions": "By service type",
         "report": "Month report",
         "topMasters": "Masters of the month",
         "accruals": "All accruals",
@@ -1102,6 +1117,7 @@
         "accruals": "Master fees",
         "withdrawals": "Payouts",
         "promos": "Promo codes",
+        "held": "Held payments",
         "prices": "Prices and rates"
       },
       "withdrawals": {
@@ -1225,34 +1241,118 @@
           }
         }
       },
+      "held": {
+        "filter": "Reason it was held",
+        "anyReason": "All reasons",
+        "listLabel": "Held payments",
+        "loadFailed": "Could not load the held payments",
+        "empty": {
+          "title": "No held payments",
+          "text": "Every fact of the payment service has been applied.",
+          "filtered": "No held payments with this reason."
+        },
+        "back": "Back to the list",
+        "pickTitle": "Pick a payment",
+        "pickText": "Its reason, what to do and its details appear here.",
+        "gone": {
+          "title": "The fact left this page",
+          "text": "The list changed: the payment that was open is now on another page or no longer in the list. Pick the payment from the list again."
+        },
+        "heldAt": "Held {time}",
+        "noPerson": "Not identified",
+        "noOrder": "The fact has no payment number",
+        "noMark": "There is no \"refund made\" mark yet: the payment stays in the list.",
+        "rawFact": "The whole fact, as it came",
+        "fields": {
+          "person": "Person",
+          "key": "Invoice key",
+          "invoice": "Invoice",
+          "amount": "Invoice amount",
+          "order": "Payment number (order at the agent)",
+          "factAt": "Fact time",
+          "factType": "Fact type",
+          "factId": "Fact ID"
+        },
+        "invoiceLine": "{status}, {amount}, issued {date}",
+        "invoiceStatus": {
+          "issued": "Awaiting payment",
+          "paid": "Paid",
+          "expired": "Expired",
+          "refused": "Refused"
+        },
+        "reasons": {
+          "overpaid": {
+            "label": "Overpaid",
+            "meaning": "The person paid again for an invoice that was already paid. The second payment is not credited."
+          },
+          "key_already_paid": {
+            "label": "Paid twice",
+            "meaning": "The payment service reported a second payment of an invoice that is already credited. The money of the second report is not credited."
+          },
+          "unknown_key": {
+            "label": "Unknown invoice",
+            "meaning": "The payment service reported an invoice the app does not have. The money is not credited."
+          },
+          "amount_mismatch": {
+            "label": "Amount differs",
+            "meaning": "The amount paid is not the invoice amount. The money is not credited."
+          },
+          "currency_mismatch": {
+            "label": "Currency differs",
+            "meaning": "The currency paid is not the invoice currency. The money is not credited."
+          },
+          "currency_not_instance": {
+            "label": "Other currency",
+            "meaning": "The invoice is not in the instance's currency. The money is not credited."
+          },
+          "bad_field": {
+            "label": "Malformed fact",
+            "meaning": "The fact lacks a required field, or a field has the wrong form. The fact is not applied."
+          },
+          "bad_profile": {
+            "label": "Malformed profile",
+            "meaning": "The payment service's profile came in the wrong form. The fact is not applied."
+          }
+        },
+        "actions": {
+          "refund": "Give back the whole payment of the order at the payment agent: the payment number is below. The amount taken from the person, with the fee, is shown at the agent.",
+          "check_agent": "Check at the payment agent that the money was not taken twice.",
+          "report": "This is a defect of the payment service or the app. Pass the fact to the payment service support.",
+          "service_defect": "This is a defect of the payment service. Pass the fact to the payment service support."
+        }
+      },
       "demo": {
         "badge": "Demo data",
         "practices": {
           "morning": "Morning practice",
           "evening": "Evening practice",
           "review": "Case review",
-          "workshop": "Workshop"
+          "workshop": "Workshop",
+          "webinar": "Team webinar"
         }
       },
       "report": {
         "export": "Export to Excel",
-        "exportHint": "Excel export is not available yet",
+        "exportFailed": "Could not export the file",
         "revenue": "Revenue",
         "costs": "Master fees",
         "margin": "Margin",
         "sessions": "Billable sessions",
         "ofRevenue": "{percent}% of revenue",
         "lateOfThem": "including {n} late cancellation or no-show | including {n} late cancellations and no-shows",
+        "withoutPrice": "{n} company has no price. The revenue is incomplete. | {n} companies have no price. The revenue is incomplete.",
+        "withoutRate": "{n} master has no rate. The fees and the margin are incomplete. | {n} masters have no rate. The fees and the margin are incomplete.",
         "total": "Total revenue",
+        "noKind": "No service type",
         "empty": "No billable sessions this month",
-        "info": "Revenue is counted from sessions and prices. B2B and B2C are separate lines.",
+        "info": "B2B is counted from sessions and company prices, an event at its agreed price. B2C is the money paid in the app.",
         "segments": {
           "b2b": "Companies (B2B)",
           "b2c": "Private clients (B2C)"
         },
         "table": {
-          "title": "Revenue by direction",
-          "note": "counted from sessions and prices",
+          "title": "Revenue by service type",
+          "note": "B2B from sessions, B2C from payments",
           "line": "Item",
           "sessions": "Sessions",
           "share": "Share"
@@ -1295,7 +1395,10 @@
           "status": "Status"
         },
         "total": "Total",
-        "empty": "No billable sessions in this period",
+        "eventsCount": "{n} event | {n} events",
+        "withoutPrice": "{n} company has no price and is not in the total | {n} companies have no price and are not in the total",
+        "deletedCompany": "Deleted company",
+        "empty": "No billable sessions or events in this period",
         "status": {
           "open": "Period running",
           "due": "To invoice",
@@ -1304,9 +1407,18 @@
         "sum": {
           "single": "{n} session × {price} | {n} sessions × {price}",
           "mixed": "{n} session, prices vary | {n} sessions, prices vary",
-          "missing": "{n} session, price not set | {n} sessions, price not set"
+          "events": "{n} event for {amount} | {n} events for {amount}",
+          "noPrice": "Not every session and event has a price",
+          "nothing": "No sessions or events"
         },
         "issuedOn": "Marked as invoiced on {date}",
+        "changed": "The lines or the sum changed after the mark",
+        "events": {
+          "label": "Company events",
+          "date": "Date",
+          "event": "Event · master",
+          "price": "Price"
+        },
         "filterLabel": "Session outcome",
         "filter": {
           "all": "All",
@@ -1330,13 +1442,22 @@
         "mark": "Mark as invoiced",
         "unmark": "Remove the mark",
         "openHint": "Can be marked once the period is over",
+        "priceMissingHint": "Can be marked once every session and event has a price",
         "exportCompany": "Excel for this company",
+        "file": {
+          "member": "Employee",
+          "session": "Session",
+          "event": "Event",
+          "master": "Master",
+          "events": "Events",
+          "allOutcomes": "Sessions of every outcome: the screen's filter is not applied to the file"
+        },
         "marked": "Marked as invoiced",
         "unmarked": "Mark removed",
         "markFailed": "Could not change the mark",
         "periodOpen": "The period is still running",
         "back": "Back to companies",
-        "notInPeriod": "This company has no billable sessions in the period"
+        "notInPeriod": "This company has no sessions or events in the period"
       },
       "accruals": {
         "tableLabel": "Master fees",
@@ -1345,9 +1466,9 @@
           "attended": "Attended",
           "late": "Late cancellations and no-shows",
           "payable": "Payable",
+          "events": "Events",
           "rate": "Rate",
-          "accrued": "Accrued",
-          "payout": "Payout"
+          "accrued": "Accrued"
         },
         "total": "Total · {n} master | Total · {n} masters",
         "tiles": {
@@ -1357,16 +1478,12 @@
           "allMasters": "across all masters",
           "average": "Average rate",
           "perSession": "per session",
-          "paid": "Paid out",
-          "remaining": "{amount} left"
-        },
-        "payout": {
-          "paid": "Paid",
-          "partial": "Partly",
-          "due": "To pay"
+          "events": "Events",
+          "eventsNote": "each at its own rate",
+          "withoutRate": "without a rate: {n}"
         },
         "empty": "No fees this month",
-        "info": "Fees are counted from sessions and rates, not from payments."
+        "info": "Fees are counted from sessions, events and rates, not from payments. A company event is paid at its own rate; participants do not change the sum."
       },
       "prices": {
         "fromDate": "A new value applies from the chosen date; the values before it stay as they were.",
@@ -1380,7 +1497,7 @@
           "amount": "Amount",
           "by": "Changed by",
           "history": "History of changes",
-          "badAmount": "An amount above zero, two decimals at most",
+          "badAmount": "An amount of zero or more, two decimals at most",
           "unchanged": "This value is already set",
           "tooLarge": "No more than {amount}",
           "noDate": "Choose a date",
@@ -1389,9 +1506,9 @@
           "saveFailed": "Could not save"
         },
         "private": {
-          "title": "Private consultation",
-          "amount": "Consultation price",
-          "note": "For consultations only. For other formats the master sets the price."
+          "title": "Default practice price",
+          "amount": "Practice price",
+          "note": "The price field starts with this price when a master makes a practice paid; the master can change it. Practices already created keep their price. A value below 1 is not put into the field. Revenue is counted from real payments, not from this price."
         },
         "companies": {
           "title": "Company prices",
@@ -1408,21 +1525,8 @@
           "default": "Default rate",
           "own": "A master's own rate is set on their card.",
           "now": "Now: {list}.",
+          "without": "With no rate (neither their own nor the default): {n}.",
           "atRate": "{n} master at {rate} | {n} masters at {rate}"
-        },
-        "rule": {
-          "title": "Cancellations and no-shows",
-          "late_cancel_billable": "A late cancellation is billed",
-          "no_show_billable": "A no-show is billed",
-          "master_paid_late_cancel": "The master is paid for a late cancellation",
-          "master_paid_no_show": "The master is paid for a no-show",
-          "pending": "This rule is still being settled",
-          "threshold": "A cancellation is late within",
-          "hours": "h",
-          "save": "Save the rule",
-          "badThreshold": "A whole number of hours from 1 to {max}",
-          "saved": "The rule is saved",
-          "saveFailed": "Could not save the rule"
         },
         "periods": {
           "title": "Periods and currency",
@@ -1430,8 +1534,7 @@
           "month": "by calendar month",
           "invoices": "Company invoices",
           "halves": "1–15 and the 16th to the end of the month",
-          "currency": "Currency",
-          "commission": "Platform commission"
+          "currency": "Currency"
         },
         "master": {
           "title": "Master's rate",
@@ -1444,6 +1547,7 @@
       "search": "Name or curator",
       "empty": "Nothing found",
       "note": "A company is a school with requisites, employees, a session price and invoices.",
+      "noteClosed": "A company is a closed school: its members see and book only the practices of their school.",
       "price": "Session price",
       "curatorMaster": "master",
       "kind": {
@@ -1492,6 +1596,8 @@
           "company": "Make “{name}” a company?"
         },
         "retyped": "The type is changed",
+        "retypedOutside": "Type changed. Future bookings its members hold outside the company: {count}. They stay; no new ones can be made.",
+        "curatorCard": "Curator's card",
         "retypeFailed": "Could not change the type",
         "type": "Type",
         "curator": "Curator",

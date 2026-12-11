@@ -5,7 +5,8 @@
 # ENDPOINTS:
 #   GET   /api/v1/admin/service-kinds             -- the catalog, retired too
 #   POST  /api/v1/admin/service-kinds             -- add a kind
-#   PATCH /api/v1/admin/service-kinds/{kind_id}   -- label / order / retire
+#   PATCH /api/v1/admin/service-kinds/{kind_id}   -- label / order / retire /
+#                                                    billed_per_event (BE-323)
 #
 # The kind of one practice is set by the admin elsewhere:
 # PATCH /api/v1/admin/practices/{practice_id}/service-kind (admin/practices).
@@ -69,7 +70,8 @@ async def update_service_kind_endpoint(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
 ) -> ServiceKindResponse:
-    """Partial edit; is_active=false retires the kind. 404 if missing."""
+    """Partial edit; is_active=false retires the kind. 404 if missing;
+    409 service_kind_in_use -- billed_per_event of a kind a practice holds."""
     kind = await update_service_kind(
         kind_id=kind_id, body=body, admin=admin, session=session,
     )

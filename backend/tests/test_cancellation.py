@@ -418,7 +418,7 @@ async def test_late_cancel_paid_early_finalize(
     assert purchase.status == PurchaseStatus.COMPLETED.value
 
     # Commission calculated.
-    expected_commission = int(10000 * settings.commission_percent / 100)
+    expected_commission = int(10000 * settings.platform_share_percent / 100)
     assert purchase.commission_cents == expected_commission
     assert purchase.completed_at is not None
 
@@ -899,7 +899,7 @@ async def test_audit_log_late_cancel(
     )).scalar_one()
     assert audit.data["trigger"] == "late_cancel"
     assert audit.data["commission_cents"] == int(
-        3000 * settings.commission_percent / 100,
+        3000 * settings.platform_share_percent / 100,
     )
 
 

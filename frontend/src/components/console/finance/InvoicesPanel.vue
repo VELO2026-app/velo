@@ -4,7 +4,9 @@
   What to invoice the companies for a half of a month (Figma "Finance /
   invoices / 1440"): the companies with their sessions, price, sum and status,
   the totals under them, and the open company's invoice (InvoiceCard) next to
-  the list.
+  the list. A company's events (BE-323) are counted under its name: each is a
+  line of its own in the invoice. The total leaves out a company with a price
+  missing, and says how many such there are.
 
   The month, the half and the open company ride the URL (`?month=`, `?half=1|2`,
   `?company=<id>`). Without a half: the one that runs now in the current month,
@@ -12,13 +14,14 @@
   have, a wide window opens the first; a narrow one shows the list until a
   company is picked.
 
-  Every sum arrives ready from the data layer (api/financeReports.ts).
+  Every sum arrives ready from the data layer (api/financeReports.ts). The
+  Excel button saves the list of the half on screen (financeSheets.ts).
   Background refetch keeps the list on screen; a failed one is told once.
 -->
 
 <template>
   <div class="finance-invoices" data-testid="finance-invoices">
-    <FinanceBar>
+    <FinanceBar :sheet="sheet">
       <VSegment
         compact
         :model-value="String(half)"
@@ -55,6 +58,7 @@
             <template #cell-company="{ row }">
               <span class="finance-invoices__company">
                 <span>{{ row.company }}</span>
+                <span v-if="row.events" class="finance-invoices__events">{{ row.events }}</span>
                 <ConsoleBadge v-if="medium && row.status" :tone="INVOICE_STATUS_TONES[row.status]">
                   {{ t(`console.finance.invoices.status.${row.status}`) }}
                 </ConsoleBadge>
@@ -70,6 +74,15 @@
             </template>
             <template #empty>{{ t('console.finance.invoices.empty') }}</template>
           </ConsoleTable>
+          <p
+            v-if="invoices.companies_without_price > 0"
+            class="finance-invoices__missing"
+            data-testid="invoices-without-price"
+          >
+            {{
+              t('console.finance.invoices.withoutPrice', { n: invoices.companies_without_price })
+            }}
+          </p>
         </ConsoleCard>
       </template>
 
@@ -88,7 +101,7 @@
           v-if="selected"
           :key="`${selected.company_id}:${month}:${half}`"
           :company-id="selected.company_id"
-          :name="selected.company_name"
+          :name="invoiceCompanyName(selected.company_name)"
           :month="month"
           :half="half"
           :period="period"
@@ -115,11 +128,18 @@ import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
+import {
+  eventsNote,
+  invoiceCompanyName,
+  invoiceUnitPrice,
+} from '@/components/console/finance/financeRows'
+import { invoicesSheet } from '@/components/console/finance/financeSheets'
 import InvoiceCard from '@/components/console/finance/InvoiceCard.vue'
 import { INVOICE_STATUS_TONES } from '@/components/console/finance/invoiceStatus'
 import { formatPeriod, formatReportMoney } from '@/components/console/finance/reportFormat'
 import { useSplitLayout } from '@/components/console/requests/useSplitLayout'
-import type { FinanceHalf, FinanceInvoiceRow, FinanceInvoiceStatus } from '@/api/financeReports'
+import type { FinanceHalf, FinanceInvoiceStatus } from '@/api/financeReports'
+import type { CompanyInvoiceRow } from '@/api/types'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { useUrlSelection } from '@/composables/console/useUrlSelection'
 import { adminFigures, adminFinanceInvoicesQuery } from '@/composables/queries/admin'
@@ -133,6 +153,8 @@ import { formatCount } from '@/utils/format'
 interface CompanyRow extends Record<string, unknown> {
   id: string
   company: string
+  /** "2 events", or empty when the row has none. */
+  events: string
   sessions: string
   price: string
   amount: string
@@ -175,6 +197,11 @@ const {
   (e) => toast.error(extractApiError(e, t('common.loadError'))),
 )
 
+const sheet = computed(() => {
+  const i = invoices.value
+  return i ? () => invoicesSheet(i) : null
+})
+
 const period = computed(() =>
   invoices.value ? formatPeriod(invoices.value.period_start, invoices.value.period_end) : '',
 )
@@ -189,7 +216,7 @@ const pane = computed(() => (invoices.value?.items.length === 0 ? 'list' : layou
 // open invoice keeps room for its outcome filter.
 const listWidth = computed(() => (medium.value ? layout.listWidth(430, 390) : 560))
 
-const selected = computed<FinanceInvoiceRow | null>(() => {
+const selected = computed<CompanyInvoiceRow | null>(() => {
   const items = invoices.value?.items ?? []
   const asked = items.find((item) => item.company_id === companyInUrl.urlId.value)
   if (asked) return asked
@@ -204,15 +231,16 @@ function money(cents: number): string {
   return formatReportMoney(cents, invoices.value?.currency ?? '')
 }
 
-function price(item: FinanceInvoiceRow): string {
-  if (item.price_state !== 'single') return t(`console.finance.unit.${item.price_state}`)
-  return item.unit_price_cents === null ? '—' : money(item.unit_price_cents)
+function price(item: CompanyInvoiceRow): string {
+  const value = invoiceUnitPrice(item)
+  return typeof value === 'number' ? money(value) : value
 }
 
 const rows = computed<CompanyRow[]>(() =>
   (invoices.value?.items ?? []).map((item) => ({
     id: item.company_id,
-    company: item.company_name,
+    company: invoiceCompanyName(item.company_name),
+    events: eventsNote(item.events),
     sessions: formatCount(item.sessions),
     price: price(item),
     amount: item.amount_cents === null ? '—' : money(item.amount_cents),
@@ -226,6 +254,7 @@ const footer = computed<CompanyRow | undefined>(() => {
   return {
     id: 'total',
     company: t('console.finance.invoices.total'),
+    events: eventsNote(i.total_events),
     sessions: formatCount(i.total_sessions),
     price: '',
     amount: money(i.total_amount_cents),
@@ -261,20 +290,14 @@ const columns = computed<ConsoleTableColumn[]>(() => {
   min-height: 0;
 }
 
+/* Five columns in a 560 px list: the company and its count of events need the room. */
 .finance-invoices__table :deep(.console-table__row) {
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 /* The table head is secondary text on the grey strip, under 4.5:1: primary. */
 .finance-invoices__table :deep(.console-table__row--head) {
   color: var(--velo-text-primary);
-}
-
-/* The folded menu's list is narrow: the status badge under the name needs the room. */
-@media (max-width: 1199px) {
-  .finance-invoices__table :deep(.console-table__row) {
-    gap: var(--space-2);
-  }
 }
 
 .finance-invoices__company {
@@ -288,6 +311,21 @@ const columns = computed<ConsoleTableColumn[]>(() => {
 
 .finance-invoices__amount {
   font-weight: var(--velo-fw-medium);
+}
+
+.finance-invoices__events,
+.finance-invoices__missing {
+  font-size: var(--velo-fs-12);
+}
+
+/* On the grey of the open company's row the secondary text is under 4.5:1: primary. */
+.finance-invoices__events {
+  color: var(--velo-text-primary);
+}
+
+.finance-invoices__missing {
+  margin: 0;
+  color: var(--velo-text-secondary);
 }
 
 .finance-invoices__back {

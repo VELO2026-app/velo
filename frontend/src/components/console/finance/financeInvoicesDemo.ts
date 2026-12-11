@@ -6,23 +6,24 @@
 // literal, so a normal build does not carry this file. It stands in for the
 // backend: it owns every count and sum. Companies, people and prices are
 // invented; the two halves of a month add up to the companies' line of the
-// month report (financeReportsDemo.ts). The "issued" mark lives in memory and a
-// reload forgets it. Delete this file when the API ships.
+// month report (financeReportsDemo.ts). One company has an event in a half
+// (BE-323): it is billed as a whole instead of some of its sessions, so the sum
+// stays the report's. The "issued" mark lives in memory and a reload forgets it.
+// A normal build runs on the API (api/financeReports.ts).
 // =============================================================================
 
 import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { t } from '@/locales'
 import { demoMonthFigures, demoMonthsBack } from '@/components/console/finance/financeReportsDemo'
+import type { FinanceHalf, FinanceInvoiceStatus, FinanceSessionOutcome } from '@/api/financeReports'
 import type {
-  FinanceHalf,
-  FinanceInvoiceDetail,
-  FinanceInvoiceLine,
-  FinanceInvoiceRow,
-  FinanceInvoiceStatus,
-  FinanceInvoices,
-  FinanceSessionOutcome,
-} from '@/api/financeReports'
+  CompanyInvoiceDetail,
+  CompanyInvoiceEventLine,
+  CompanyInvoiceLine,
+  CompanyInvoiceRow,
+  CompanyInvoices,
+} from '@/api/types'
 
 // The second and the fourth company get the same number of sessions, so their
 // prices, one under and one over the others', cancel out in the month's sum.
@@ -35,6 +36,10 @@ export const DEMO_COMPANIES = [
 ] as const
 
 type Company = (typeof DEMO_COMPANIES)[number]
+
+/** The company that orders an event, and the sessions its price stands for. */
+const EVENT_COMPANY = 'demo-company-3'
+export const DEMO_EVENT_SESSIONS = 5
 
 const PEOPLE = [
   'Pavlo Volkov',
@@ -99,10 +104,10 @@ function sessionsByCompany(month: string, half: FinanceHalf): number[] {
 function invoiceRow(
   company: Company,
   index: number,
-  sessions: number,
+  billable: number,
   month: string,
   half: FinanceHalf,
-): FinanceInvoiceRow {
+): CompanyInvoiceRow {
   let status = periodStatus(month, half)
   let issuedAt: string | null = null
   if (status === 'due' && !(isLatestClosed(month, half) && index < 2)) {
@@ -116,19 +121,25 @@ function invoiceRow(
     status = mark === null ? 'due' : 'issued'
     issuedAt = mark
   }
+  // A half with too few sessions has no event: the company keeps sessions.
+  const events = company.id === EVENT_COMPANY && billable > DEMO_EVENT_SESSIONS ? 1 : 0
+  const sessions = billable - events * DEMO_EVENT_SESSIONS
   return {
     company_id: company.id,
     company_name: company.name,
     sessions,
+    events,
     price_state: 'single',
     unit_price_cents: company.price * 100,
-    amount_cents: sessions * company.price * 100,
+    events_amount_cents: events * DEMO_EVENT_SESSIONS * company.price * 100,
+    amount_cents: billable * company.price * 100,
     status,
     issued_at: issuedAt,
+    changed_since_issue: false,
   }
 }
 
-function rows(month: string, half: FinanceHalf): FinanceInvoiceRow[] {
+function rows(month: string, half: FinanceHalf): CompanyInvoiceRow[] {
   const sessions = sessionsByCompany(month, half)
   return DEMO_COMPANIES.flatMap((company, index) => {
     const count = sessions[index] ?? 0
@@ -137,7 +148,7 @@ function rows(month: string, half: FinanceHalf): FinanceInvoiceRow[] {
 }
 
 /** The invented invoices of one half of a month. */
-export function demoInvoices(month: string, half: FinanceHalf): FinanceInvoices {
+export function demoInvoices(month: string, half: FinanceHalf): CompanyInvoices {
   const [first, last] = periodDays(month, half)
   const day = (n: number): string => monthStart(month).set({ day: n }).toFormat('yyyy-MM-dd')
   const items = rows(month, half)
@@ -149,7 +160,9 @@ export function demoInvoices(month: string, half: FinanceHalf): FinanceInvoices 
     currency: INSTANCE.currency,
     items,
     total_sessions: items.reduce((total, row) => total + row.sessions, 0),
+    total_events: items.reduce((total, row) => total + row.events, 0),
     total_amount_cents: items.reduce((total, row) => total + (row.amount_cents ?? 0), 0),
+    companies_without_price: 0,
   }
 }
 
@@ -158,27 +171,32 @@ function outcomeAt(index: number): FinanceSessionOutcome {
   return index % 31 === 12 ? 'no_show' : 'attended'
 }
 
+/** The last day of the period that has passed: nothing is held in the future. */
+function lastHeldDay(month: string, half: FinanceHalf): number {
+  const [first, last] = periodDays(month, half)
+  return Math.max(first, Math.min(last, reachedDay(month) - 1))
+}
+
 function lines(
   company: Company,
   month: string,
   half: FinanceHalf,
   count: number,
-): FinanceInvoiceLine[] {
-  const [first, last] = periodDays(month, half)
-  // Only days that have passed: nothing is attended in the future.
-  const reached = Math.max(first, Math.min(last, reachedDay(month) - 1))
+): CompanyInvoiceLine[] {
+  const [first] = periodDays(month, half)
+  const reached = lastHeldDay(month, half)
   const days = reached - first + 1
   const shift = DEMO_COMPANIES.indexOf(company)
   return Array.from({ length: count }, (_, i) => {
     const practice = PRACTICES[(i * 3 + shift) % PRACTICES.length] ?? 'morning'
     const day = reached - Math.floor((i * days) / count)
+    const at = monthStart(month).set({ day, hour: 15 - (i % 8) })
     return {
       booking_id: `${company.id}-${month}-${half}-${i}`,
       practice_id: `demo-practice-${practice}`,
       practice_title: t(`console.finance.demo.practices.${practice}`),
-      scheduled_at: monthStart(month)
-        .set({ day, hour: 15 - (i % 8) })
-        .toISO() as string,
+      scheduled_at: at.toISO() as string,
+      session_date: at.toFormat('yyyy-MM-dd'),
       member_name: PEOPLE[(i * 5 + shift) % PEOPLE.length] ?? '',
       outcome: outcomeAt(i),
       price_cents: company.price * 100,
@@ -186,22 +204,47 @@ function lines(
   })
 }
 
-/** The invented invoice of one company, with its sessions. */
+/** The invented event behind a row, if it has one. */
+function eventLines(
+  row: CompanyInvoiceRow,
+  month: string,
+  half: FinanceHalf,
+): CompanyInvoiceEventLine[] {
+  if (row.events === 0) return []
+  const at = monthStart(month).set({ day: lastHeldDay(month, half), hour: 12 })
+  return [
+    {
+      practice_id: 'demo-practice-webinar',
+      practice_title: t('console.finance.demo.practices.webinar'),
+      scheduled_at: at.toISO() as string,
+      session_date: at.toFormat('yyyy-MM-dd'),
+      service_kind: 'webinar',
+      master_name: 'Anna Lebedeva',
+      price_cents: row.events_amount_cents,
+    },
+  ]
+}
+
+/** The invented invoice of one company, with its sessions and events. */
 export function demoInvoice(
   companyId: string,
   month: string,
   half: FinanceHalf,
-): FinanceInvoiceDetail {
+): CompanyInvoiceDetail {
   const company = DEMO_COMPANIES.find((c) => c.id === companyId)
   const row = rows(month, half).find((r) => r.company_id === companyId)
   if (!company || !row) throw new Error('finance demo: no such invoice')
   const sessions = lines(company, month, half, row.sessions)
   const counted = (outcome: FinanceSessionOutcome): number =>
     sessions.filter((line) => line.outcome === outcome).length
+  const [first, last] = periodDays(month, half)
+  const day = (n: number): string => monthStart(month).set({ day: n }).toFormat('yyyy-MM-dd')
   return {
     ...row,
     month,
     half,
+    period_start: day(first),
+    period_end: day(last),
     currency: INSTANCE.currency,
     counts: {
       attended: counted('attended'),
@@ -209,6 +252,7 @@ export function demoInvoice(
       no_show: counted('no_show'),
     },
     lines: sessions,
+    event_lines: eventLines(row, month, half),
   }
 }
 
@@ -218,7 +262,7 @@ export function demoSetIssued(
   month: string,
   half: FinanceHalf,
   issued: boolean,
-): FinanceInvoiceRow {
+): CompanyInvoiceRow {
   marks.set(`${month}:${half}:${companyId}`, issued ? DateTime.utc().toISO() : null)
   const row = rows(month, half).find((r) => r.company_id === companyId)
   if (!row) throw new Error('finance demo: no such invoice')

@@ -9,23 +9,31 @@
 #   A) User cancels > 24h before practice (refund_booking):
 #      - Reverse frozen master credit + refund user.
 #      - No promo / Master promo:
-#          master_ledger(-paid_cents, frozen) + user_ledger(+paid_cents)
+#          master_ledger(-(paid_cents - school), frozen) + user_ledger(+paid_cents)
 #      - Company promo:
-#          master_ledger(-amount_cents, frozen) + user_ledger(+paid_cents)
+#          master_ledger(-(amount_cents - school), frozen)
+#          + user_ledger(+paid_cents)
 #          + company_ledger(+discount_cents, marketing reversal)
+#      - A school's practice, besides (BE-302): the curator's
+#          master_ledger(-school, frozen) -- his share of the purchase,
+#          written frozen at it (purchase.py WHEN).
 #      - Purchase -> REFUNDED.
 #
 #   B) User cancels <= 24h before practice (early_finalize_booking):
-#      - Master keeps the money. Immediate unfreeze + commission.
+#      - Master keeps the money. Immediate unfreeze + the platform's share
+#        (purchase.py book_platform_share), as at the practice's completion.
 #      - No promo / Master promo:
-#          master_ledger(-paid_cents, frozen reversal)
-#          master_ledger(+paid_cents, available)
-#          master_ledger(-commission, available) + company_ledger(+commission)
+#          master_ledger(-(paid_cents - school), frozen reversal)
+#          master_ledger(+(paid_cents - school), available)
 #      - Company promo:
-#          master_ledger(-amount_cents, frozen reversal)
-#          master_ledger(+amount_cents, available)
-#          master_ledger(-commission, available) + company_ledger(+commission)
+#          master_ledger(-(amount_cents - school), frozen reversal)
+#          master_ledger(+(amount_cents - school), available)
 #          (marketing debit stays -- practice was "consumed")
+#      - A school's practice, besides: the curator's
+#          master_ledger(-school, frozen reversal)
+#          master_ledger(+school, available)
+#      - Then, of paid_cents:
+#          master_ledger(-platform, available) + company_ledger(+platform)
 #      - Purchase -> COMPLETED.
 #
 #   C) Master cancels entire practice (refund_all_bookings_for_practice):
@@ -33,13 +41,21 @@
 #      - All waitlist entries -> left.
 #      - Recalculate current_participants -> 0 (Frontend Backlog A-03).
 #
-# KEY PROMO INSIGHT:
-#   "Master reversal amount" = what master originally received (frozen):
-#   - No promo:      paid_cents (= price)
-#   - Master promo:  paid_cents (master absorbed discount)
-#   - Company promo: amount_cents (company covered gap, master got full price)
+#   Every path of several refunds in one transaction -- C, a block by the
+#   master (masters/groups_service.py block_student), a block in a school
+#   (schools/service.py) -- takes the ledgers' owners of all of them before
+#   the first (lock_refund_owners; purchase.py LOCKS).
 #
-#   Helper _master_frozen_amount(purchase) encapsulates this logic.
+# KEY PROMO INSIGHT:
+#   "Master reversal amount" = what master originally received (frozen),
+#   less the school's share he gave the curator at the purchase (BE-302):
+#   - No promo:      paid_cents (= price)                  - school share
+#   - Master promo:  paid_cents (master absorbed discount) - school share
+#   - Company promo: amount_cents (company covered gap)    - school share
+#   The school's share is of paid_cents in every case
+#   (purchase.school_share_cents; 0 outside any school).
+#
+#   Helper _get_master_frozen_amount(purchase) encapsulates this logic.
 #
 # WHY REVERSAL, NOT UPDATE?
 #   master_ledger entries don't carry booking_id, so we can't
@@ -50,6 +66,8 @@
 #
 # INVARIANTS:
 #   - Every refund/early-finalize creates EVEN number of ledger entries
+#   - A refund touches pending purchases only, and returns the school's
+#     share frozen at the purchase from the curator of its snapshot (BE-302)
 #   - SUM(all ledgers) = 0 after each operation
 #   - Free practices (paid_cents=0) get zero-amount entries (proof of path)
 #   - Purchase.status guards against double processing (idempotency)
@@ -66,7 +84,6 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
-from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.payments.models import (
@@ -76,7 +93,9 @@ from app.modules.payments.models import (
     Purchase,
     PurchaseStatus,
 )
+from app.modules.payments.purchase import book_platform_share, ledger_owners
 from app.modules.payments.service import (
+    lock_ledger_owners,
     record_company_ledger,
     record_master_ledger,
     record_user_ledger,
@@ -92,18 +111,55 @@ async def _get_master_frozen_amount(
     purchase: Purchase,
     session: AsyncSession,
 ) -> int:
-    """Determine what the master originally received (frozen).
+    """Determine what the master holds frozen of this purchase: what he
+    was credited less the school's share (BE-302).
 
-    Loads the promo to determine type. Returns:
+    Loads the promo to determine type. The credit:
     - Company promo: amount_cents (master got full price).
     - Master promo / no promo: paid_cents.
+    Less purchase.school_share_cents, which the purchase moved frozen to
+    the curator (purchase.py book_school_share); 0 outside any school.
     """
+    credit = purchase.paid_cents
     if purchase.promo_id and purchase.discount_cents > 0:
         promo = await session.get(Promo, purchase.promo_id)
         if promo and promo.type == PromoType.COMPANY.value:
-            return purchase.amount_cents
+            credit = purchase.amount_cents
 
-    return purchase.paid_cents
+    return credit - purchase.school_share_cents
+
+
+async def lock_refund_owners(
+    *,
+    bookings: list[Booking],
+    practices: list[Practice],
+    session: AsyncSession,
+) -> None:
+    """Take the ledgers' owners of every pending purchase of these bookings
+    -- the practices' masters and the curators of the purchases' snapshots
+    -- in one order, before a transaction of several refunds writes the
+    first (purchase.py LOCKS).
+
+    refund_booking takes its own pair; a transaction of several would take
+    them pair by pair otherwise -- the master and a curator, then another
+    curator below them both (a school handed over between two purchases),
+    or the masters of two practices of a school in the order of its loop.
+    Taking a row it already holds changes nothing.
+    """
+    booking_ids = [b.id for b in bookings]
+    if not booking_ids:
+        return
+    curators = (
+        await session.execute(
+            select(Purchase.school_curator_user_id).where(
+                Purchase.booking_id.in_(booking_ids),
+                Purchase.status == PurchaseStatus.PENDING.value,
+                Purchase.school_curator_user_id.isnot(None),
+            )
+        )
+    ).scalars().all()
+    owners = {p.master_id for p in practices} | set(curators)
+    await lock_ledger_owners(user_ids=owners, session=session)
 
 
 async def _is_company_promo(
@@ -134,6 +190,11 @@ async def refund_booking(
         master_ledger:  -amount_cents (frozen, reverses FULL price credit)
         user_ledger:    +paid_cents   (refund what user actually paid)
         company_ledger: +discount_cents (marketing reversal)
+
+    A school's practice (BE-302): the master's reversal is less the
+    school's share, and the curator of the snapshot returns it:
+        master_ledger: -school (frozen) in the CURATOR's ledger,
+                       "Возврат", the master as counterparty
 
     Even for free practices (paid_cents=0), zero-amount entries
     are created to maintain the double-entry proof-of-path invariant.
@@ -178,6 +239,12 @@ async def refund_booking(
     trigger = "master_cancel" if cancelled_by_master else "user_cancel"
     reason_suffix = f"practice={practice.id}"
 
+    # purchase.py LOCKS: every ledger this writes, in one order, before its
+    # first write.
+    await lock_ledger_owners(
+        user_ids=ledger_owners(practice, [purchase]), session=session,
+    )
+
     # Determine master frozen amount (depends on promo type).
     master_frozen = await _get_master_frozen_amount(purchase, session)
     is_company = await _is_company_promo(purchase, session)
@@ -195,6 +262,20 @@ async def refund_booking(
         title="Возврат",
         counterparty_id=booking.user_id,
     )
+
+    # Step 1b: A school's practice -- the curator returns the school's
+    # share frozen at the purchase (BE-302).
+    if purchase.school_curator_user_id is not None:
+        await record_master_ledger(
+            user_id=purchase.school_curator_user_id,
+            amount_cents=-purchase.school_share_cents,
+            reason=f"refund:{reason_suffix}",
+            is_frozen=True,
+            practice_id=practice.id,
+            session=session,
+            title="Возврат",
+            counterparty_id=practice.master_id,
+        )
 
     # Step 2: Refund user (what they actually paid).
     await record_user_ledger(
@@ -229,6 +310,7 @@ async def refund_booking(
             "booking_id": str(booking.id),
             "refunded_cents": purchase.paid_cents,
             "master_reversal_cents": master_frozen,
+            "school_share_reversal_cents": purchase.school_share_cents,
             "marketing_reversal_cents": purchase.discount_cents if is_company else 0,
             "trigger": trigger,
         },
@@ -258,21 +340,24 @@ async def early_finalize_booking(
     """Early-finalize a single booking: master keeps the money.
 
     Used when a user cancels within the deadline window (< 24h).
-    The master receives the funds immediately (minus commission),
-    rather than waiting for practice finalization.
+    The master receives the funds immediately (minus the platform's and the
+    school's shares, BE-302), rather than waiting for practice finalization;
+    so does the curator his school's share.
 
-    No promo / Master promo:
-        master_ledger: -paid_cents (frozen, reverses original credit)
-        master_ledger: +paid_cents (available, adds to spendable balance)
-        master_ledger: -commission  (available, platform fee)
-        company_ledger: +commission (platform revenue)
+    No promo / Master promo (school: the school's share, 0 outside a school):
+        master_ledger: -(paid_cents - school) (frozen, reverses the credit)
+        master_ledger: +(paid_cents - school) (available)
 
     Company promo:
-        master_ledger: -amount_cents (frozen, reverses FULL price)
-        master_ledger: +amount_cents (available, FULL price)
-        master_ledger: -commission   (available, on paid_cents only)
-        company_ledger: +commission  (on paid_cents only)
+        master_ledger: -(amount_cents - school) (frozen, reverses FULL price)
+        master_ledger: +(amount_cents - school) (available)
         (marketing debit stays -- practice was "consumed")
+
+    A school's practice, besides -- the curator of the snapshot:
+        master_ledger: -school (frozen), +school (available)
+
+    Then the platform's share of paid_cents (book_platform_share):
+        master_ledger: -platform (available) + company_ledger: +platform
 
     Even for free practices (paid_cents=0), zero-amount entries
     are created to maintain the double-entry proof-of-path invariant.
@@ -314,9 +399,12 @@ async def early_finalize_booking(
         return purchase
 
     reason_suffix = f"practice={practice.id}"
-    # L-07 fix: pure integer math -- no float intermediate.
-    # Commission on live money only (paid_cents).
-    commission = purchase.paid_cents * settings.commission_percent // 100
+
+    # purchase.py LOCKS: every ledger this writes, in one order, before its
+    # first write.
+    await lock_ledger_owners(
+        user_ids=ledger_owners(practice, [purchase]), session=session,
+    )
 
     # Determine master frozen amount (depends on promo type).
     master_frozen = await _get_master_frozen_amount(purchase, session)
@@ -341,32 +429,38 @@ async def early_finalize_booking(
         session=session,
     )
 
-    # Step 3: Deduct commission (double-entry with company).
-    # Steps 1 & 2 above (frozen reversal + available credit) are internal
-    # plumbing -- they net to the sale already shown at booking time, so they
-    # stay untitled and out of the feed. Only the commission is a new
-    # master-facing transaction.
-    await record_master_ledger(
-        user_id=practice.master_id,
-        amount_cents=-commission,
-        reason=f"commission:{reason_suffix}",
-        is_frozen=False,
-        practice_id=practice.id,
-        session=session,
-        title="Комиссия",
-    )
-    await record_company_ledger(
-        amount_cents=commission,
-        ledger_type=CompanyLedgerType.COMMISSION.value,
-        reason=f"commission:{reason_suffix}",
-        reference_id=purchase.id,
-        session=session,
+    # Step 2b: A school's practice -- the curator's share frozen at the
+    # purchase, freed the same way (BE-302).
+    if purchase.school_curator_user_id is not None:
+        await record_master_ledger(
+            user_id=purchase.school_curator_user_id,
+            amount_cents=-purchase.school_share_cents,
+            reason=f"late_cancel_reversal:{reason_suffix}",
+            is_frozen=True,
+            practice_id=practice.id,
+            session=session,
+        )
+        await record_master_ledger(
+            user_id=purchase.school_curator_user_id,
+            amount_cents=purchase.school_share_cents,
+            reason=f"late_cancel_earnings:{reason_suffix}",
+            is_frozen=False,
+            practice_id=practice.id,
+            session=session,
+        )
+
+    # Step 3: the platform's share (L-07: integer math, paid_cents).
+    # Steps 1, 2 and 2b above (frozen reversal + available credit) are
+    # internal plumbing -- they net to the sale and the school's share
+    # already shown at booking time, so they stay untitled and out of the
+    # feed. Only the platform's share is a new master-facing transaction.
+    commission = await book_platform_share(
+        purchase=purchase, practice=practice, session=session,
     )
 
     # Update purchase.
     now = datetime.now(timezone.utc)
     purchase.status = PurchaseStatus.COMPLETED.value
-    purchase.commission_cents = commission
     purchase.completed_at = now
 
     # Audit.
@@ -382,6 +476,7 @@ async def early_finalize_booking(
             "paid_cents": purchase.paid_cents,
             "master_amount": master_frozen,
             "commission_cents": commission,
+            "school_share_cents": purchase.school_share_cents,
             "trigger": "late_cancel",
         },
         session=session,
@@ -396,6 +491,7 @@ async def early_finalize_booking(
         paid_cents=purchase.paid_cents,
         master_amount=master_frozen,
         commission_cents=commission,
+        school_share_cents=purchase.school_share_cents,
     )
 
     return purchase
@@ -440,6 +536,10 @@ async def refund_all_bookings_for_practice(
     )
     result = await session.execute(stmt)
     bookings = list(result.scalars().all())
+    # purchase.py LOCKS: the owners of every refund below, before the first.
+    await lock_refund_owners(
+        bookings=bookings, practices=[practice], session=session,
+    )
 
     now = datetime.now(timezone.utc)
     refunded_count = 0

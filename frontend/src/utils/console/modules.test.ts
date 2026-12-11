@@ -15,8 +15,10 @@ describe('consoleNavGroups', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps Finance without the payments option in a build with the finance reports', () => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
+  // FE-397: the prices and rates need no payments option, so Finance stays in
+  // every build; only the payout and promo tabs inside it go (ConsoleFinanceView).
+  it.each([false, true])('keeps Finance without the payments option (demo build: %s)', (demo) => {
+    vi.stubGlobal('__FINANCE_DEMO__', demo)
 
     const groups = consoleNavGroups((option) => option !== 'payments')
 
@@ -37,23 +39,24 @@ describe('consoleNavGroups', () => {
     ])
   })
 
-  it('drops Finance without the payments option, and nothing else with it', () => {
+  it('drops nothing without the payments option', () => {
     const groups = consoleNavGroups((option) => option !== 'payments')
 
-    expect(groups.flatMap((g) => g.modules.map((m) => m.key))).toEqual([
-      'dashboard',
+    expect(groups.flatMap((g) => g.modules.map((m) => m.key))).toEqual(
+      CONSOLE_MODULES.map((m) => m.key),
+    )
+  })
+
+  it('drops Schools without the schools option, and nothing else with it', () => {
+    const groups = consoleNavGroups((option) => option !== 'schools')
+
+    expect(groups.flatMap((g) => g.modules.map((m) => m.key))).toEqual(
+      CONSOLE_MODULES.map((m) => m.key).filter((key) => key !== 'schools'),
+    )
+    expect(groups.find((g) => g.key === 'people')?.modules.map((m) => m.key)).toEqual([
       'masters',
       'users',
-      'schools',
-      'practices',
-      'catalog',
-      'moderation',
-      'support',
-      'analytics',
-      'settings',
     ])
-    // The group goes with its only module.
-    expect(groups.map((g) => g.key)).not.toContain('money')
   })
 
   it('drops the modules the role may not open, and a group left empty', () => {
@@ -118,13 +121,22 @@ describe('consoleRoutes', () => {
     vi.unstubAllGlobals()
   })
 
-  it('the Finance route drops the payments requirement in that build only', () => {
-    const financeMeta = () =>
-      consoleRoutes()[0]?.children?.find((r) => r.name === 'console-finance')?.meta
+  it.each([false, true])('the Finance route needs no option (demo build: %s)', (demo) => {
+    vi.stubGlobal('__FINANCE_DEMO__', demo)
 
-    expect(financeMeta()).toEqual({ option: 'payments' })
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    expect(financeMeta()).toEqual({})
+    const financeMeta = consoleRoutes()[0]?.children?.find(
+      (r) => r.name === 'console-finance',
+    )?.meta
+
+    expect(financeMeta).toEqual({})
+  })
+
+  it('the Schools route keeps its option', () => {
+    const schoolsMeta = consoleRoutes()[0]?.children?.find(
+      (r) => r.name === 'console-schools',
+    )?.meta
+
+    expect(schoolsMeta).toEqual({ option: 'schools' })
   })
 })
 

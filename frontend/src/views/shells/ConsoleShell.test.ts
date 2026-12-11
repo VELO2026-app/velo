@@ -23,7 +23,8 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleShell from '@/views/shells/ConsoleShell.vue'
 import * as accessApi from '@/api/adminAccess'
 import * as adminApi from '@/api/admin'
-import type { AdminStatsResponse } from '@/api/types'
+import type { AdminStatsResponse, UserResponse } from '@/api/types'
+import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
@@ -69,6 +70,7 @@ function buildRouter(): Router {
         component: StubChild,
       })),
       { path: '/', name: 'user-dashboard', component: StubChild },
+      { path: '/master/dashboard', name: 'master-dashboard', component: StubChild },
     ],
   })
 }
@@ -234,6 +236,17 @@ describe('ConsoleShell: the payouts counter', () => {
     expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
   })
 
+  // FE-397: the prices and rates are Finance's own, whatever the instance pays with.
+  it('keeps Finance in the menu on an instance without payments, with no counter', async () => {
+    options.payments = false
+    await mount('console-dashboard')
+    await flush()
+
+    expect(byTestId('console-nav-finance')).not.toBeNull()
+    expect(countOn('finance')).toBeNull()
+    expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
+  })
+
   it('asks for none on an instance without payments', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
     options.payments = false
@@ -290,11 +303,81 @@ describe('ConsoleShell: the way to the user mode', () => {
     env.large = false
     await mount('console-dashboard')
 
+    expect(byTestId('console-stub-sign-out')).toBeNull()
     byTestId('console-stub-user-mode')?.click()
     await flush()
 
     expect(useUiStore().uiMode).toBe('user')
     expect(router.currentRoute.value.name).toBe('user-dashboard')
+  })
+})
+
+describe('ConsoleShell: a computer with the master workplace built (FE-411)', () => {
+  async function mountBuilt(allowed: string[]): Promise<void> {
+    vi.stubGlobal('__MASTER_WEB__', true)
+    await mount('console-dashboard', async () => {
+      useAuthStore().user = {
+        id: 'u1',
+        role: 'admin',
+        first_name: 'Test',
+        role_switch: { allowed_roles: allowed },
+      } as never
+    })
+  }
+
+  it('has no user mode, and the cabinet only for an account with that role', async () => {
+    await mountBuilt(['user', 'admin'])
+
+    expect(byTestId('console-user-mode')).toBeNull()
+    expect(byTestId('console-switch-role')).toBeNull()
+    expect(byTestId('console-sign-out')).not.toBeNull()
+  })
+
+  it('switches to the master cabinet in one press', async () => {
+    await mountBuilt(['user', 'master', 'admin'])
+    const switchRole = vi.spyOn(useAuthStore(), 'switchRole').mockResolvedValue({} as UserResponse)
+
+    byTestId('console-switch-role')?.click()
+    await flush()
+
+    expect(switchRole.mock.calls).toEqual([['master']])
+    expect(router.currentRoute.value.name).toBe('master-dashboard')
+  })
+
+  it('signs out after the question', async () => {
+    await mountBuilt(['user', 'master', 'admin'])
+    const logout = vi.spyOn(useAuthStore(), 'logout').mockResolvedValue(undefined)
+
+    byTestId('console-sign-out')?.click()
+    await flush()
+    expect(logout).not.toHaveBeenCalled()
+    document.querySelectorAll<HTMLElement>('.v-confirm__actions button')[1]?.click()
+    await flush()
+
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+
+  it('signs out from the stub of a narrowed window, which has no user mode', async () => {
+    env.large = false
+    await mountBuilt(['user', 'master', 'admin'])
+    const logout = vi.spyOn(useAuthStore(), 'logout').mockResolvedValue(undefined)
+    expect(byTestId('console-stub-user-mode')).toBeNull()
+
+    byTestId('console-stub-sign-out')?.click()
+    await flush()
+    expect(logout).not.toHaveBeenCalled()
+    document.querySelectorAll<HTMLElement>('.v-confirm__actions button')[1]?.click()
+    await flush()
+
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the stub inside Telegram as it was: user mode, no sign-out', async () => {
+    env.name = 'telegram'
+    await mountBuilt(['user', 'master', 'admin'])
+
+    expect(byTestId('console-stub-user-mode')).not.toBeNull()
+    expect(byTestId('console-stub-sign-out')).toBeNull()
   })
 })
 

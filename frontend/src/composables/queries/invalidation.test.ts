@@ -25,7 +25,7 @@ import {
   type MutationName,
 } from '@/composables/queries/invalidation'
 import { ADMIN_INVALIDATES, writePrice, type AdminMutationName } from '@/composables/queries/admin'
-import type { FinancePrices, Priced } from '@/api/financePrices'
+import type { FinancePricesResponse, PricedResponse } from '@/api/types'
 
 let app: App | null = null
 let queryCache: QueryCache
@@ -53,6 +53,8 @@ const SAMPLE = {
   }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
   adminCatalogExtras: adminKeys.catalogExtras() as EntryKey,
+  adminServiceKinds: adminKeys.serviceKinds() as EntryKey,
+  serviceKinds: keys.serviceKinds.active() as EntryKey,
   taxonomy: keys.taxonomy.active() as EntryKey,
   // The web console's promo table: one entry per (tab, page), FE-267.
   adminPromosPage: adminKeys.promosPage('company', 2) as EntryKey,
@@ -68,7 +70,6 @@ const SAMPLE = {
   adminRevokePreview: adminKeys.revokePreview('m1') as EntryKey,
   adminOverview: adminKeys.overview('week', 0) as EntryKey,
   adminMetric: adminKeys.metric('checkin', 'week', 0) as EntryKey,
-  adminRevenue: adminKeys.metric('revenue', 'month', -1) as EntryKey,
   adminPractices: adminKeys.practicesPage('all', 1) as EntryKey,
   adminPractice: adminKeys.practice('p1') as EntryKey,
   masterPublic: keys.masters.public('m1') as EntryKey,
@@ -90,6 +91,7 @@ const SAMPLE = {
   adminFinanceInvoices: adminKeys.financeInvoices('2026-11', 1) as EntryKey,
   adminFinanceInvoice: adminKeys.financeInvoice('c1', '2026-11', 1) as EntryKey,
   adminFinanceAccruals: adminKeys.financeAccruals('2026-11') as EntryKey,
+  adminFinanceEventTerms: adminKeys.financeEventTerms('p1') as EntryKey,
   adminCompanyInvoices: adminKeys.financeCompanyInvoices('c1') as EntryKey,
   adminCompanyCandidates: adminKeys.companyCandidates() as EntryKey,
 }
@@ -154,11 +156,27 @@ describe('INVALIDATES', () => {
   }
 })
 
+/** The invoices (every period, company and card) and the accruals. */
+const SUMS: Domain[] = [
+  'adminFinanceInvoices',
+  'adminFinanceInvoice',
+  'adminCompanyInvoices',
+  'adminFinanceAccruals',
+]
+
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras', 'taxonomy'],
   saveDirectionExtras: ['adminCatalogExtras'],
-  correctOutcome: ['adminPractice'],
+  changeServiceKinds: ['adminServiceKinds', 'serviceKinds', 'adminFinanceReport'],
+  setPracticeServiceKind: [
+    'adminPractice',
+    'practices',
+    'adminFinanceEventTerms',
+    'adminFinanceReport',
+    ...SUMS,
+  ],
+  correctOutcome: ['adminPractice', 'adminFinanceReport', ...SUMS],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],
   inviteMaster: ['adminMasterInvites'],
@@ -229,7 +247,6 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMasters',
     'adminMaster',
     'adminRevokePreview',
-    'adminRevenue',
   ],
   changeTicketStatus: ['adminSupportTickets', 'adminSupportStats', 'adminOpenTickets'],
   changeTicketTaker: ['adminSupportTickets'],
@@ -247,16 +264,16 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminFinanceAccruals',
     'adminFinanceReport',
   ],
-  setBillableRule: [
+  setEventTerms: ['adminFinanceEventTerms', 'adminFinanceReport', ...SUMS],
+  changeCompany: [
+    'adminSchools',
+    'adminSchoolCard',
     'adminFinancePrices',
     'adminMasterRate',
-    'adminFinanceInvoices',
-    'adminFinanceInvoice',
-    'adminCompanyInvoices',
-    'adminFinanceAccruals',
+    'adminFinanceEventTerms',
     'adminFinanceReport',
+    ...SUMS,
   ],
-  changeCompany: ['adminSchools', 'adminSchoolCard', 'adminFinancePrices', 'adminMasterRate'],
   changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminCompanyCandidates'],
   setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
   createRole: ['adminRoles', 'adminAudit'],
@@ -280,7 +297,7 @@ describe('ADMIN_INVALIDATES', () => {
 })
 
 describe('writePrice', () => {
-  const priced: Priced = {
+  const priced: PricedResponse = {
     currency: 'PLN',
     current: {
       amount_cents: 5,
@@ -295,8 +312,8 @@ describe('writePrice', () => {
       { company_id: 'c1', company_name: 'One', current: null },
       { company_id: 'c2', company_name: 'Two', current: null },
     ],
-  } as unknown as FinancePrices
-  const prices = () => queryCache.getQueryData<FinancePrices>(adminKeys.financePrices())
+  } as unknown as FinancePricesResponse
+  const prices = () => queryCache.getQueryData<FinancePricesResponse>(adminKeys.financePrices())
 
   it("writes a company's price into its entry and its row on the price screen", () => {
     queryCache.setQueryData(adminKeys.financePrices(), held)

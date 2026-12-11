@@ -109,6 +109,15 @@
     },
     "loadFailed": "Failed to load the practice",
     "customVariant": "Specify your own",
-    "participantsShort": "{n} participant | {n} participants"
+    "participantsShort": "{n} participant | {n} participants",
+    "serviceKind": {
+      "retiredOption": "Switched-off type",
+      "retiredHint": "This service type is switched off in the catalog. You can keep it or choose another one."
+    },
+    "price": {
+      "paid": "Paid",
+      "field": "Price",
+      "locked": "The price cannot change while there are bookings"
+    }
   }
 }

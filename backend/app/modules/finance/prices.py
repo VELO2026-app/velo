@@ -15,7 +15,9 @@
 #                                         its last day, the latest first;
 #   current_period                     -- the period of a history holding
 #                                         on a day (today, for the screen);
-#   set_price                          -- the value of a target from a day on.
+#   set_price                          -- the value of a target from a day on;
+#                                         a company's price never changes a
+#                                         day of an issued invoice (BE-248).
 #
 # THE DAY is a calendar day of the instance's time zone. A report turns the
 # moment of a session into it with core/instance_time.py instance_day, and
@@ -37,12 +39,19 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
-from app.modules.finance.models import TARGETED_KINDS, FinancePrice, PriceKind
+from app.core.exceptions import ConflictError
+from app.modules.finance.locks import lock_company_finance
+from app.modules.finance.models import (
+    TARGETED_KINDS,
+    FinancePrice,
+    InvoiceMark,
+    PriceKind,
+)
 from app.modules.users.models import User
 
 # One (target, day) pair asked for; target None for the instance's kinds.
@@ -239,31 +248,33 @@ async def set_price(
     uq_finance_prices_day, and the loser takes the winner's row and
     replaces it -- one row, two audit entries, the later value standing.
 
-    KNOWN CEILING (BE-246) -- a day already invoiced can be re-priced.
-      1. Mechanics: any first day is accepted, past days too, so a value set
-         on a day of a half-month whose invoice a company already received
-         changes the price of the sessions that invoice counted: the report
-         of BE-248 would answer another sum for an issued period.
-      2. Status: acknowledged by design.
-      3. Task: BE-248 -- the lock of issued periods is part of it (BE-246
-         gate, 09.12.2026).
-      4. Trigger: the invoice-issued mark of BE-248 lands (a company and a
-         half-month marked as invoiced).
-      5. Agreed fix: refuse a company_price whose effective_from falls on
-         or before the last day of an issued half-month of that company --
-         409 price_period_closed (the code the admin's screen already
-         takes, FE-356). The rates and the B2C tariff close no period until
-         a payout is recorded, and no card records one.
-      6. Rejected: refusing every past day -- at launch the prices are
-         entered after the first sessions (owner, BE-246 gate); copying the
-         price into each session's outcome when it is written -- at launch
-         the outcome comes before the price, and the copy would need a
-         correction path of its own.
+    THE LOCK OF ISSUED DAYS (BE-248, owner ruling at the BE-246 and BE-248
+    gates). Once a company's invoice of a half-month is marked issued
+    (finance/models.py InvoiceMark), the company's price of those days does
+    not change: a write whose days touch an issued half is refused, 409
+    price_period_closed. The days a write touches run from effective_from
+    to the day before the next first day already set -- or on without end
+    when none follows; a backdated value for days before an issued half,
+    which a later first day already cuts off, passes. A replacement of a day
+    is judged the same way. The same value again changes nothing and is not
+    refused. Taking the mark back opens the days again. The rates and the
+    default price of a practice close no day: nothing is issued against
+    them.
+
+    The check and the mark are serialised on the company's finance lock
+    (finance/locks.py), taken first: a mark and a price of one company never
+    pass each other.
     """
     _check_target(kind, target_id)
+    if kind == PriceKind.COMPANY_PRICE:
+        await lock_company_finance(session, target_id)
     previous = (
         await session.execute(_same_day(kind, target_id, effective_from))
     ).scalar_one_or_none()
+    if previous is not None and previous.amount_cents == amount_cents:
+        return
+    if kind == PriceKind.COMPANY_PRICE:
+        await _refuse_issued_days(session, target_id, effective_from)
 
     if previous is None:
         inserted = (
@@ -301,6 +312,46 @@ async def set_price(
         session, admin, previous.id, kind, target_id, effective_from,
         amount_cents, previous_amount_cents=replaced,
     )
+
+
+async def _refuse_issued_days(
+    session: AsyncSession, company_id: UUID, effective_from: date,
+) -> None:
+    """409 price_period_closed when a company price from `effective_from`
+    would touch a day of an issued half-month of the company (set_price,
+    THE LOCK OF ISSUED DAYS)."""
+    following = (
+        await session.execute(
+            select(func.min(FinancePrice.effective_from)).where(
+                FinancePrice.kind == PriceKind.COMPANY_PRICE.value,
+                FinancePrice.target_id == company_id,
+                FinancePrice.effective_from > effective_from,
+            )
+        )
+    ).scalar_one()
+    touched = [
+        InvoiceMark.company_id == company_id,
+        InvoiceMark.period_end >= effective_from,
+    ]
+    if following is not None:
+        touched.append(InvoiceMark.period_start < following)
+    closed = (
+        await session.execute(
+            select(InvoiceMark.period_start, InvoiceMark.period_end)
+            .where(*touched)
+            .order_by(InvoiceMark.period_start)
+            .limit(1)
+        )
+    ).first()
+    if closed is not None:
+        raise ConflictError(
+            message=(
+                f"The company's invoice of {closed.period_start.isoformat()}"
+                f"..{closed.period_end.isoformat()} is issued: its price does "
+                f"not change"
+            ),
+            code="price_period_closed",
+        )
 
 
 def _same_day(kind: PriceKind, target_id: UUID | None, day: date):

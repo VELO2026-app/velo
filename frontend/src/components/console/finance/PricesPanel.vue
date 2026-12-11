@@ -2,15 +2,18 @@
   VELO Frontend -- PricesPanel (FE-356)
 
   The "prices and rates" tab of Finance (Figma "Finance / prices and rates /
-  1440"): the private consultation price, the companies' session prices, the
-  default master rate, the billing rule, and the periods and currency the
-  reports are made in.
+  1440"): the default price of a paid practice (BE-344), the companies' session
+  prices, the default master rate, and the periods and currency the reports are
+  made in.
+  Which sessions are billed (the billing rule) and the platform's share are not
+  here: the session's outcome and the shares own them.
 
   A company's price is changed on its card; the row's pen leads there, and with
-  it the "all companies" link, only where the instance has the schools module.
+  it the "all companies" link, only where the instance has the schools module
+  and the build has the card.
 
   A role that only views Finance (FE-371) reads the prices and their history:
-  no form, no pen, and the billing rule does not move.
+  no form, no pen.
 
   Everything arrives ready from the data layer (api/financePrices.ts).
   Background refetch keeps the screen; a failed one is told once.
@@ -34,8 +37,8 @@
         <ConsoleCard :title="t('console.finance.prices.private.title')" data-testid="prices-b2c">
           <PriceEditor
             :readonly="!canManage"
-            :priced="prices.b2c_consultation"
-            :target="{ kind: 'b2c_consultation' }"
+            :priced="prices.default_practice_price"
+            :target="{ kind: 'default_practice_price' }"
             :amount-label="t('console.finance.prices.private.amount')"
           />
           <p class="finance-prices__note">{{ t('console.finance.prices.private.note') }}</p>
@@ -86,7 +89,6 @@
       </div>
 
       <div class="finance-prices__column">
-        <BillableRuleCard :rule="prices.rule" :readonly="!canManage" />
         <ConsoleCard
           :title="t('console.finance.prices.periods.title')"
           data-testid="prices-periods"
@@ -106,14 +108,13 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import { VButton, VEmptyState } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleCardLink from '@/components/console/ConsoleCardLink.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
-import BillableRuleCard from '@/components/console/finance/BillableRuleCard.vue'
 import PriceEditor from '@/components/console/finance/PriceEditor.vue'
 import { formatDay } from '@/components/console/finance/financeFormat'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
@@ -127,8 +128,9 @@ import { isOptionEnabled } from '@/platform/instance'
 
 const toast = useToast()
 
-// The company cards live in the schools module.
-const hasSchools = isOptionEnabled('schools')
+// The company cards live in the schools module, and only some builds have them.
+const router = useRouter()
+const hasSchools = isOptionEnabled('schools') && router.hasRoute('console-schools-detail')
 
 const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('finance'))
@@ -180,9 +182,14 @@ const ratesNote = computed(() => {
     )
     .join(', ')
   const own = t('console.finance.prices.rates.own')
-  return distribution
-    ? `${own} ${t('console.finance.prices.rates.now', { list: distribution })}`
-    : own
+  const alone = prices.value?.masters_without_rate ?? 0
+  return [
+    own,
+    distribution ? t('console.finance.prices.rates.now', { list: distribution }) : '',
+    alone > 0 ? t('console.finance.prices.rates.without', { n: alone }) : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 })
 
 const facts = computed(() => {
@@ -198,7 +205,6 @@ const facts = computed(() => {
     fact('invoices', t('console.finance.prices.periods.halves')),
     // The code as it is written, "UAH": the instance's is lowercase (BE-295).
     fact('currency', p.currency.toUpperCase()),
-    fact('commission', `${p.platform_commission_pct}%`),
   ]
 })
 </script>

@@ -47,8 +47,6 @@ export interface MasterSessions {
 export interface MasterRates {
   /** ISO 4217 code of every rate. */
   currency: string
-  /** Whether this admin may see money. */
-  finance_visible: boolean
   /** Minor units by master id; null -- no rate. */
   items: Record<string, number | null>
 }

@@ -60,13 +60,11 @@
 // THAT zone via luxon (:728-731, :814-817). Europe/Moscow is UTC+3 with no DST
 // since 2014, so the arithmetic is a constant.
 //
-// NO NBSP NORMALISATION, deliberately. This screen renders no formatMoney and
-// has no price field at all -- the payment section is a single hardcoded free
-// radio (i18n:common.free)
-// (:294-302) and submit ships a literal price_cents: 0 (:844). The one money
-// assertion here is on the POST BODY's integer cents, not on rendered text, so
-// the ru U+00A0 trap (velo-idiom §11) cannot bite. If the paid option is ever
-// restored to this form, this paragraph stops being true.
+// NO NBSP NORMALISATION, deliberately. This screen renders no formatMoney: the
+// price is typed into a plain field next to the currency's sign (FE-420). The
+// money assertions are on the POST BODY's integer cents and on the field's
+// value, so the ru U+00A0 trap (velo-idiom §11) cannot bite. Prices here are
+// invented.
 //
 // THE TAXONOMY CATALOG IS SEAMED AT useTaxonomyCatalog(), like the master's
 // queries: it is a dependency here. serveCatalog() sets what the screen reads
@@ -86,7 +84,9 @@ import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
 import * as mastersApi from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
+import { applyInstanceConfig } from '@/platform/instance'
 import type { TaxonomyListResponse } from '@/api/taxonomy'
+import type { ServiceKindResponse } from '@/api/serviceKinds'
 import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
 import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import type {
@@ -129,6 +129,31 @@ vi.mock('@/composables/queries/taxonomy', () => ({
     reload: () => reloadCatalog(),
   }),
 }))
+
+// The service kinds the screen reads (FE-396): null is "not asked yet", [] an
+// instance without kinds -- the default, so a test that is not about them sees no field.
+const kindsState = reactive<{ kinds: ServiceKindResponse[] | null; failed: boolean }>({
+  kinds: [],
+  failed: false,
+})
+const reloadKinds = vi.fn()
+vi.mock('@/composables/queries/serviceKinds', () => ({
+  useServiceKinds: () => ({
+    kinds: computed(() => kindsState.kinds),
+    loading: computed(() => kindsState.kinds === null && !kindsState.failed),
+    failed: computed(() => kindsState.failed),
+    reload: () => reloadKinds(),
+  }),
+}))
+
+const serviceKind = (value: string, label: string, order = 1): ServiceKindResponse => ({
+  id: `id-${value}`,
+  value,
+  label,
+  display_order: order,
+  is_active: true,
+  billed_per_event: false,
+})
 
 function serveCatalog(catalog: TaxonomyListResponse): void {
   applyTaxonomyCatalog(catalog)
@@ -495,6 +520,8 @@ beforeEach(() => {
   authState.user = { id: 'u1', timezone: 'Europe/Moscow' } as Partial<UserResponse>
   serveCatalog(CATALOG)
   reloadCatalog.mockReset()
+  Object.assign(kindsState, { kinds: [], failed: false })
+  reloadKinds.mockReset()
   // PROMPT №559: status:'draft' -- matches the REAL backend (create_practice
   // always creates as draft; only the follow-up publish PATCH makes it
   // 'scheduled'). Left at the shared factory's default 'scheduled' this
@@ -525,6 +552,10 @@ beforeEach(() => {
   vi.mocked(mastersApi.getPublicMaster)
     .mockReset()
     .mockRejectedValue(new Error('getPublicMaster not stubbed in this test'))
+  // FE-420: no default price unless a test sets one.
+  vi.mocked(mastersApi.getDefaultPracticePrice)
+    .mockReset()
+    .mockResolvedValue({ currency: 'eur', amount_cents: null })
   push.mockReset()
   back.mockReset()
   replace.mockReset()
@@ -555,6 +586,8 @@ afterEach(() => {
 
   localStorage.clear()
   window.history.replaceState({}, '')
+  applyInstanceConfig(null)
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.clearAllMocks()
 })
@@ -1059,17 +1092,14 @@ describe('CreatePracticeView', () => {
       })
     })
 
-    it('carries the price to the cent -- a zero, because the form has no price', async () => {
-      // MONEY. The paid option was removed (:294-302, operator 2026-06-18 Q2=A):
-      // the payment section is a single hardcoded free radio (i18n:common.free)
-      // bound to a
-      // literal 'free' with NO handler, and submit ships is_free: form.is_free
-      // (initialised true, :519) with price_cents: 0. Nothing on this screen can
-      // move either. The body carried currency 'eur' too until BE-295: the
-      // price is in the instance's currency now, and the body names none. The practice is
-      // published and bookable one line later, so a non-zero price leaking in
-      // here would start charging students against a form that never offered a
-      // price field. Pinning the literal is the only thing that would notice.
+    it('a free practice ships price 0 and no currency', async () => {
+      // MONEY. Free is the default, and a default price on offer must not leak
+      // into a practice the master left free. BE-295: no currency in the body,
+      // the price is in the instance's.
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockResolvedValue({
+        currency: 'eur',
+        amount_cents: 11_100,
+      })
       mount()
       await flush()
       await fillMinimalForm()
@@ -1080,7 +1110,6 @@ describe('CreatePracticeView', () => {
       expect(sentBody().is_free).toBe(true)
       expect(sentBody().price_cents).toBe(0)
       expect(sentBody()).not.toHaveProperty('currency')
-      expect(text()).toContain('Бесплатно')
     })
 
     it("interprets the typed wall-clock in the MASTER's zone, not the browser's", async () => {
@@ -1119,17 +1148,18 @@ describe('CreatePracticeView', () => {
     })
 
     it("sends duration as a NUMBER, not the select's string", async () => {
-      // parseInt (:838). Shipping "90" to a backend expecting an int is a 422.
+      // parseInt (:838). Shipping "50" to a backend expecting an int is a 422.
+      // 50 is the Goodo consultation (FE-399): choose() throws if not offered.
       mount()
       await flush()
       await fillMinimalForm()
-      choose(selectByPlaceholder('Длительность'), '90')
+      choose(selectByPlaceholder('Длительность'), '50')
       await flush()
 
       submitForm()
       await flush()
 
-      expect(sentBody().duration_minutes).toBe(90)
+      expect(sentBody().duration_minutes).toBe(50)
     })
 
     it('trims the title and nulls out every blank optional field', async () => {
@@ -1149,6 +1179,294 @@ describe('CreatePracticeView', () => {
       expect(sentBody().description).toBeNull()
       expect(sentBody().what_to_prepare).toBeNull()
       expect(sentBody().contraindications).toBeNull()
+    })
+  })
+
+  describe('a paid practice (FE-420)', () => {
+    function option(label: string): HTMLButtonElement | undefined {
+      return Array.from(
+        host?.querySelectorAll<HTMLButtonElement>('button[role="radio"]') ?? [],
+      ).find((b) => b.textContent?.trim() === label)
+    }
+    const priceField = (): HTMLInputElement | null =>
+      host?.querySelector<HTMLInputElement>('[data-testid="practice-price"]') ?? null
+
+    function serveDefault(amount_cents: number | null): void {
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockResolvedValue({
+        currency: 'uah',
+        amount_cents,
+      })
+    }
+
+    async function choosePaid(): Promise<void> {
+      option('Платно')?.click()
+      await flush()
+    }
+
+    it('is free by default and shows no price field', async () => {
+      mount()
+      await flush()
+
+      expect(option('Бесплатно')?.getAttribute('aria-checked')).toBe('true')
+      expect(option('Платно')?.getAttribute('aria-checked')).toBe('false')
+      expect(priceField()).toBeNull()
+    })
+
+    it("starts the price with the admin's default, in the instance's currency", async () => {
+      vi.stubEnv('VITE_CURRENCY', 'uah')
+      serveDefault(11_150)
+      mount()
+      await flush()
+
+      await choosePaid()
+
+      expect(priceField()?.value).toBe('111.50')
+      expect(priceField()?.closest('.v-input')?.textContent).toContain('₴')
+      expect(host?.textContent).not.toContain('€')
+    })
+
+    it('sends the typed price in minor units, a comma read as the decimal mark', async () => {
+      serveDefault(11_100)
+      mount()
+      await flush()
+      await fillMinimalForm()
+      await choosePaid()
+      typeInto(priceField(), '222,05')
+      await flush()
+
+      submitForm()
+      await flush()
+
+      expect(sentBody().is_free).toBe(false)
+      expect(sentBody().price_cents).toBe(22_205)
+    })
+
+    it('fills an empty field when the default arrives after "paid" was chosen', async () => {
+      let answer: (v: { currency: string; amount_cents: number }) => void = () => {}
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      mount()
+      await flush()
+      await choosePaid()
+      expect(priceField()?.value).toBe('')
+
+      answer({ currency: 'eur', amount_cents: 11_100 })
+      await flush()
+
+      expect(priceField()?.value).toBe('111')
+    })
+
+    it('never writes the default over what the master typed', async () => {
+      let answer: (v: { currency: string; amount_cents: number }) => void = () => {}
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      mount()
+      await flush()
+      await choosePaid()
+      typeInto(priceField(), '333')
+      await flush()
+
+      answer({ currency: 'eur', amount_cents: 11_100 })
+      await flush()
+
+      expect(priceField()?.value).toBe('333')
+    })
+
+    it('leaves a field the master cleared empty', async () => {
+      serveDefault(11_100)
+      mount()
+      await flush()
+      await choosePaid()
+
+      typeInto(priceField(), '')
+      await flush()
+
+      expect(priceField()?.value).toBe('')
+    })
+
+    it.each([
+      ['no default holds', null, ''],
+      ['the admin switched the default off', 0, ''],
+      ['the default is below 1.00', 99, ''],
+      ['the default is exactly 1.00', 100, '1'],
+    ])('when %s, the field starts with the right text', async (_why, amount, text) => {
+      serveDefault(amount)
+      mount()
+      await flush()
+
+      await choosePaid()
+
+      expect(priceField()?.value).toBe(text)
+    })
+
+    it('a failed read of the default leaves the field empty and says nothing', async () => {
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockRejectedValue(new TypeError('boom'))
+      mount()
+      await flush()
+
+      await choosePaid()
+
+      expect(priceField()?.value).toBe('')
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['', 'Укажите цену не меньше 1,00\u00a0€'],
+      ['0.99', 'Укажите цену не меньше 1,00\u00a0€'],
+      ['abc', 'Введите цену числом, не больше двух знаков после запятой'],
+      ['10.005', 'Введите цену числом, не больше двух знаков после запятой'],
+      ['100000000', 'Слишком большая цена'],
+    ])('the price %j is not sent', async (typed, message) => {
+      mount()
+      await flush()
+      await fillMinimalForm()
+      await choosePaid()
+      typeInto(priceField(), typed)
+      await flush()
+
+      submitForm()
+      await flush()
+
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+      expect(openErrors()).toContain(message)
+    })
+
+    it('switched back to free, sends no price', async () => {
+      serveDefault(11_100)
+      mount()
+      await flush()
+      await fillMinimalForm()
+      await choosePaid()
+      option('Бесплатно')?.click()
+      await flush()
+
+      submitForm()
+      await flush()
+
+      expect(sentBody().is_free).toBe(true)
+      expect(sentBody().price_cents).toBe(0)
+    })
+
+    it('without the option `payments` offers no "paid" and asks for no default', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      mount()
+      await flush()
+
+      expect(option('Бесплатно')).toBeDefined()
+      expect(option('Платно')).toBeUndefined()
+      expect(mastersApi.getDefaultPracticePrice).not.toHaveBeenCalled()
+    })
+
+    it('without the option, a restored paid draft is free', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ title: 'Черновик', is_free: false, price_raw: '111' }),
+      )
+      mount()
+      await flush()
+
+      button('Восстановить')?.click()
+      await flush()
+
+      expect(option('Бесплатно')?.getAttribute('aria-checked')).toBe('true')
+      expect(priceField()).toBeNull()
+    })
+
+    it('a draft keeps the choice and the typed price', async () => {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ is_free: false, price_raw: '222' }))
+      serveDefault(11_100)
+      mount()
+      await flush()
+
+      button('Восстановить')?.click()
+      await flush()
+
+      expect(priceField()?.value).toBe('222')
+    })
+
+    it('a paid template brings its price, a free one makes the form free again', async () => {
+      // MONEY: repeating a paid practice must not publish it free.
+      masterState.practices = [
+        practice({
+          id: 'paid',
+          title: 'Платная',
+          is_free: false,
+          price_cents: 44_400,
+          created_at: '2026-06-02T00:00:00Z',
+        }),
+        practice({ id: 'free', title: 'Даровая', created_at: '2026-06-01T00:00:00Z' }),
+      ]
+      mount()
+      await flush()
+      const take = async (title: string): Promise<void> => {
+        host?.querySelector<HTMLElement>('.use-template__head')?.click()
+        await flush()
+        Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card-title') ?? [])
+          .find((e) => e.textContent?.trim() === title)
+          ?.click()
+        await flush()
+      }
+
+      await take('Платная')
+      expect(option('Платно')?.getAttribute('aria-checked')).toBe('true')
+      expect(priceField()?.value).toBe('444')
+
+      await take('Даровая')
+      expect(option('Бесплатно')?.getAttribute('aria-checked')).toBe('true')
+      // The free template left the price field alone.
+      await choosePaid()
+      expect(priceField()?.value).toBe('444')
+    })
+
+    it('without the option, a paid template is taken as free', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      masterState.practices = [practice({ title: 'Платная', is_free: false, price_cents: 44_400 })]
+      mount()
+      await flush()
+
+      host?.querySelector<HTMLElement>('.use-template__head')?.click()
+      await flush()
+      host?.querySelector<HTMLElement>('.use-template__card-title')?.click()
+      await flush()
+      await fillMinimalForm()
+      submitForm()
+      await flush()
+
+      expect(sentBody().is_free).toBe(true)
+      expect(sentBody().price_cents).toBe(0)
+    })
+
+    it('the default price reaches the draft only once "paid" is chosen', async () => {
+      // The writes of THIS screen are told apart by a title no other test types:
+      // a debounced save of an earlier screen may still land here.
+      const title = 'Черновик с ценой по умолчанию'
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+      const stored = vi.spyOn(localStorage, 'setItem')
+      const ownDraft = (): unknown =>
+        stored.mock.calls
+          .map(([, value]) => JSON.parse(value) as { title?: string })
+          .filter((draft) => draft.title === title)
+          .at(-1)
+      serveDefault(11_100)
+      mount()
+      await flush()
+
+      typeInto(inputByPlaceholder('Название'), title)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(ownDraft()).toMatchObject({ is_free: true, price_raw: '' })
+
+      await choosePaid()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(ownDraft()).toMatchObject({ is_free: false, price_raw: '111' })
+      stored.mockRestore()
     })
   })
 
@@ -2944,5 +3262,197 @@ describe('§1.6 delegation: the master context (FE-92)', () => {
     await flush()
     expect(rows()).toBe(before)
     expect(host?.querySelectorAll('.v-field-error--open').length).toBeGreaterThan(0)
+  })
+})
+
+// FE-396 (BE-318): the service kind of a new practice.
+describe('CreatePracticeView: service kind', () => {
+  const field = (): HTMLSelectElement | undefined => selectByPlaceholder('Вид услуги')
+  const kindError = (): string[] => openErrors().filter((m) => m.includes('вид услуги'))
+
+  it('an instance without kinds has no such field, and the body carries no service_kind', async () => {
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(field()).toBeUndefined()
+    submitForm()
+    await flush()
+
+    expect(practicesApi.createPractice).toHaveBeenCalledTimes(1)
+    expect(sentBodyAt(0)).not.toHaveProperty('service_kind')
+  })
+
+  it('kinds on offer: the field lists them in the catalog order and the picked one goes in the body', async () => {
+    kindsState.kinds = [
+      serviceKind('consultation', 'Консультация'),
+      serviceKind('webinar', 'Вебинар', 2),
+    ]
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(Array.from(field()?.options ?? [], (o) => o.textContent?.trim())).toEqual([
+      'Вид услуги',
+      'Консультация',
+      'Вебинар',
+    ])
+    choose(field(), 'webinar')
+    await flush()
+    submitForm()
+    await flush()
+
+    expect(sentBodyAt(0)).toMatchObject({ service_kind: 'webinar' })
+  })
+
+  it('kinds on offer and none picked: the form says so at the field and sends nothing', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация')]
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    submitForm()
+    await flush()
+
+    expect(kindError()).toEqual(['Выберите вид услуги'])
+    expect(practicesApi.createPractice).not.toHaveBeenCalled()
+
+    choose(field(), 'consultation')
+    await flush()
+    expect(kindError()).toEqual([])
+  })
+
+  it('the kinds are not read yet: the field is a disabled loader and the submit is refused', async () => {
+    kindsState.kinds = null
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(selectByPlaceholder('Загрузка…')?.disabled ?? true).toBe(true)
+    submitForm()
+    await flush()
+
+    expect(practicesApi.createPractice).not.toHaveBeenCalled()
+  })
+
+  it('the kinds could not be read: an error with Retry in place of the field, and the submit is refused', async () => {
+    kindsState.kinds = null
+    kindsState.failed = true
+    mount()
+    await flush()
+    await fillMinimalForm()
+
+    expect(field()).toBeUndefined()
+    expect(openErrors()).toEqual([])
+    submitForm()
+    await flush()
+    expect(practicesApi.createPractice).not.toHaveBeenCalled()
+    expect(kindError()).toEqual(['Выберите вид услуги'])
+
+    button('Повторить')?.click()
+    await flush()
+    expect(reloadKinds).toHaveBeenCalledTimes(1)
+  })
+
+  it("the backend's refusal of the kind reads at the field, not as a toast; the kinds are asked again", async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    vi.mocked(practicesApi.createPractice).mockRejectedValue(
+      new ApiResponseError(400, 'service_kind is not active', 'service_kind_not_active'),
+    )
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'webinar')
+    await flush()
+
+    submitForm()
+    await flush()
+
+    expect(openErrors()).toContain('Этот вид услуги больше недоступен. Выберите другой.')
+    expect(toastError).not.toHaveBeenCalled()
+    expect(reloadKinds).toHaveBeenCalledTimes(1)
+  })
+
+  it('picking another kind forgets the refusal', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар'), serviceKind('training', 'Тренинг', 2)]
+    vi.mocked(practicesApi.createPractice).mockRejectedValue(
+      new ApiResponseError(400, 'service_kind is not active', 'service_kind_not_active'),
+    )
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'webinar')
+    await flush()
+    submitForm()
+    await flush()
+    expect(kindError()).toHaveLength(1)
+
+    choose(field(), 'training')
+    await flush()
+
+    expect(openErrors()).toEqual([])
+  })
+
+  it('a new submit forgets the previous refusal of the kind', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    vi.mocked(practicesApi.createPractice)
+      .mockRejectedValueOnce(
+        new ApiResponseError(400, 'service_kind is not active', 'service_kind_not_active'),
+      )
+      .mockRejectedValueOnce(new Error('offline'))
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'webinar')
+    await flush()
+    submitForm()
+    await flush()
+    expect(kindError()).toHaveLength(1)
+
+    submitForm()
+    await flush()
+
+    expect(openErrors()).toEqual([])
+  })
+
+  it('a kind the catalog switched off meanwhile is dropped from the pick, not sent', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар'), serviceKind('training', 'Тренинг', 2)]
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'training')
+    await flush()
+
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    await flush()
+
+    expect(field()?.value).toBe('')
+  })
+
+  it('a template brings its kind only while the kind is still active', async () => {
+    kindsState.kinds = [serviceKind('webinar', 'Вебинар')]
+    masterState.practices = [
+      practice({ id: 'a', title: 'Живой', service_kind: 'webinar' }),
+      practice({ id: 'b', title: 'Старый', service_kind: 'training' }),
+    ]
+    mount()
+    await flush()
+    host?.querySelector<HTMLElement>('.use-template__head')?.click()
+    await flush()
+
+    const cards = Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card') ?? [])
+    const card = (title: string): HTMLElement | undefined =>
+      cards.find((c) => c.textContent?.includes(title))
+    card('Живой')?.click()
+    await flush()
+    expect(field()?.value).toBe('webinar')
+
+    host?.querySelector<HTMLElement>('.use-template__head')?.click()
+    await flush()
+    Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card') ?? [])
+      .find((c) => c.textContent?.includes('Старый'))
+      ?.click()
+    await flush()
+    expect(field()?.value).toBe('')
   })
 })

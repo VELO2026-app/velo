@@ -7,11 +7,12 @@
 # COMPANY PROMO (type="company"):
 #   Created by admin. Company pays for the discount from marketing budget.
 #   Master receives full price (company_ledger covers the gap).
-#   Commission = 15% of what user actually paid (live money).
+#   The platform's and the school's shares are taken of what the user
+#   actually paid (live money, BE-302: payments/purchase.py).
 #
 # MASTER PROMO (type="master"):
 #   Created by master. Master gives up part (or all) of their revenue.
-#   Company pays nothing. Commission = 15% of what user actually paid.
+#   Company pays nothing. The shares are taken of what the user paid.
 #
 # ALLOWED DISCOUNTS:
 #   Both types: [5, 25, 50, 75, 100] percent (from settings).
