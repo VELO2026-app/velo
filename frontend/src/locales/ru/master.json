@@ -1,5 +1,12 @@
 {
   "masterScreens": {
+    "masterWeb": {
+      "brandSub": "Кабинет мастера",
+      "navLabel": "Разделы мастера",
+      "money": "Деньги",
+      "console": "Админка",
+      "profile": "Профиль и настройки"
+    },
     "masterMessages": {
       "empty": {
         "text": "Здесь появятся переписки с учениками",

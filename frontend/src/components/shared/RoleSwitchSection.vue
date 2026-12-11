@@ -9,8 +9,9 @@
   one.
 
   Used in the user and master profile screens (an admin's switch to the
-  user mode is in the console sidebar, FE-272). The switch itself is
-  composables/useRoleSwitch.ts.
+  user mode is in the console sidebar, FE-272). The switch
+  rewrites the role server-side; we reset uiMode and navigate to the target
+  role's dashboard so the whole shell (tabs, guards) re-resolves.
 -->
 
 <template>
@@ -22,7 +23,7 @@
         :key="target"
         variant="primary"
         :label="ROLE_LABEL[target]"
-        @click="switchTo(target)"
+        @click="onSwitch(target)"
       />
     </div>
   </div>
@@ -32,12 +33,12 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { VMenuRow } from '@/components/ui'
-import { useRoleSwitch } from '@/composables/useRoleSwitch'
 import { useAuthStore } from '@/stores/auth'
+import { useRoleSwitch } from '@/composables/useRoleSwitch'
+import { userZoneClosed } from '@/utils/masterWeb'
 import type { UserRole } from '@/api/types'
 
 const authStore = useAuthStore()
-const { switchTo } = useRoleSwitch()
 
 const ROLE_LABEL: Record<UserRole, string> = {
   get user(): string {
@@ -51,10 +52,13 @@ const ROLE_LABEL: Record<UserRole, string> = {
   },
 }
 
-// Allowed roles minus the current one — the set of switch targets.
+// Allowed roles minus the current one -- the set of switch targets. FE-411: at
+// a computer there is no user mode to switch to.
 const targets = computed<UserRole[]>(() =>
-  authStore.allowedRoles.filter((r) => r !== authStore.role),
+  authStore.allowedRoles.filter((r) => r !== authStore.role && !(r === 'user' && userZoneClosed())),
 )
+
+const { switchTo: onSwitch } = useRoleSwitch()
 </script>
 
 <style scoped>

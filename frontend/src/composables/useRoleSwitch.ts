@@ -1,13 +1,12 @@
 // =============================================================================
-// VELO Frontend -- self role-switch action (extracted from RoleSwitchSection,
-// FE-415)
+// VELO Frontend -- switching the account's role (self role-switch)
 // =============================================================================
 //
-// One action for every control that switches the account's own role: the
-// profile screens (components/shared/RoleSwitchSection.vue) and the console
-// device stub (components/console/ConsoleDeviceStub.vue). The switch
-// rewrites the role server-side; we reset uiMode and navigate to the target
-// role's dashboard so the whole shell (tabs, guards) re-resolves.
+// The one way into another role, shared by the profile rows
+// (components/shared/RoleSwitchSection.vue), the console's device stub
+// (components/console/ConsoleDeviceStub.vue, FE-415) and, on a computer
+// (FE-411), the side menus and the web stub. The server decides which roles an
+// account has (authStore.allowedRoles) and enforces it.
 // =============================================================================
 
 import { ref, type Ref } from 'vue'
@@ -26,11 +25,9 @@ const ROLE_DASHBOARD: Record<UserRole, string> = {
 }
 
 /**
- * Switch the signed-in account to another of its roles and open that role's
- * home screen; a failure is told with a toast and the person stays put.
+ * Switch to a role and open its home screen. Call it in a component's setup.
  *
- * @returns `switching`, true while a switch is running (a second call is
- *   ignored then), and `switchTo`, which never throws.
+ * @returns `switchTo`, and `switching` while a switch is on its way
  */
 export function useRoleSwitch(): {
   switching: Readonly<Ref<boolean>>
@@ -53,9 +50,9 @@ export function useRoleSwitch(): {
       // through it ONCE -- MasterPendingView's own enter-cabinet button
       // (i18n:masterScreens.masterPending.enterCabinet) (enterMasterMode) does
       // the real switchRole+dashboard-push and marks masterApprovedSeenKey, so
-      // every later self-switch (here or elsewhere) goes straight through as
-      // before. Admins switching INTO master mode (role !== 'user') are
-      // unaffected -- that's a preview, not a "freshly verified" moment.
+      // every later self-switch goes straight through. Admins switching INTO
+      // master mode (role !== 'user') are unaffected -- that's a preview, not a
+      // "freshly verified" moment.
       const userId = authStore.user?.id
       if (
         target === 'master' &&
@@ -66,7 +63,7 @@ export function useRoleSwitch(): {
         await router.push({ name: 'master-pending' })
         return
       }
-      await authStore.switchRole(target)
+      if (authStore.role !== target) await authStore.switchRole(target)
       // Drop any user-mode preview so the native shell of the new role shows.
       uiStore.setUiMode('default')
       await router.push({ name: ROLE_DASHBOARD[target] })

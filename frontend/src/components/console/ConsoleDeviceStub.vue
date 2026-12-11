@@ -5,8 +5,10 @@
   (utils/console/access.ts): inside Telegram, or in a browser window smaller
   than a tablet. It names the reason, gives the console link, and below it
   the ways on: the master mode (an account with a master profile of its own,
-  FE-415), the user mode, a button to copy the link. The first of the two
-  mode buttons shown is the primary one.
+  FE-415), the user mode, a button to copy the link. A computer of a build
+  with the master workplace (FE-411) has no user mode: there the order is the
+  master mode, copy, sign-out. One button is primary: the master mode, else
+  the user mode, else copy -- never sign-out.
   Same look as the sign-in stubs: logo, title, pill buttons.
 -->
 
@@ -29,6 +31,7 @@
         {{ t('console.stub.masterMode') }}
       </VButton>
       <VButton
+        v-if="!noUserZone"
         :variant="hasMasterRole ? 'secondary' : 'primary'"
         block
         data-testid="console-stub-user-mode"
@@ -37,10 +40,34 @@
       >
         {{ t('console.stub.userMode') }}
       </VButton>
-      <VButton variant="secondary" block data-testid="console-stub-copy" @click="copy">
+      <VButton
+        :variant="noUserZone && !hasMasterRole ? 'primary' : 'secondary'"
+        block
+        data-testid="console-stub-copy"
+        @click="copy"
+      >
         {{ copyLabel }}
       </VButton>
+      <VButton
+        v-if="noUserZone"
+        variant="secondary"
+        block
+        data-testid="console-stub-sign-out"
+        :disabled="switching"
+        @click="signOutAsked = true"
+      >
+        {{ t('auth.web.signOut') }}
+      </VButton>
     </div>
+    <VConfirmDialog
+      v-if="noUserZone"
+      :open="signOutAsked"
+      :message="t('auth.web.signOutConfirm')"
+      :confirm-label="t('auth.web.signOut')"
+      :loading="signingOut"
+      @confirm="signOut"
+      @cancel="signOutAsked = false"
+    />
   </div>
 </template>
 
@@ -48,13 +75,15 @@
 import { t } from '@/locales'
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { VButton, VeloLogo } from '@/components/ui'
+import { VButton, VConfirmDialog, VeloLogo } from '@/components/ui'
 import { useRoleSwitch } from '@/composables/useRoleSwitch'
+import { useSignOut } from '@/composables/useStaffMenu'
 import { host } from '@/platform/host'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type { ConsoleBlock } from '@/utils/console/access'
 import { CONSOLE_BASE } from '@/utils/console/modules'
+import { userZoneClosed } from '@/utils/masterWeb'
 
 defineProps<{
   /** Why the console does not open here. */
@@ -106,6 +135,11 @@ async function copy(): Promise<void> {
 const authStore = useAuthStore()
 const hasMasterRole = computed(() => authStore.masterApplication?.status === 'verified')
 const { switching, switchTo } = useRoleSwitch()
+
+// FE-411: a narrowed window of a computer has no user mode to offer, and
+// no menu to sign out from.
+const noUserZone = userZoneClosed()
+const { asked: signOutAsked, leaving: signingOut, signOut } = useSignOut()
 
 // The router sends an admin on a user screen back to the admin zone unless
 // the UI mode is «user» (zoneHomeGuard).

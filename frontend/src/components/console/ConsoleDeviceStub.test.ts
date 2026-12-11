@@ -2,7 +2,8 @@
 // ticket link opens that ticket in the browser), without the hash Telegram
 // may put its signed launch data in; the console's home for anything else.
 // Its buttons: the master mode for an admin with a master profile (FE-415),
-// the user mode, copy.
+// the user mode, copy; at a computer with the master workplace built (FE-411)
+// the master mode, copy, sign-out.
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, type App } from 'vue'
@@ -79,6 +80,7 @@ afterEach(() => {
   root?.remove()
   app = null
   root = null
+  vi.unstubAllGlobals()
 })
 
 describe('ConsoleDeviceStub: the console link', () => {
@@ -138,7 +140,13 @@ describe('ConsoleDeviceStub: the master mode', () => {
     expect(useUiStore().uiMode).toBe('default')
   })
 
-  it('shows the switch running and holds the user mode meanwhile', async () => {
+  // happy-dom is a browser with a large window: stubbing __MASTER_WEB__ makes
+  // it the computer of a build with the master workplace.
+  it.each([
+    ['the user mode', false, 'console-stub-user-mode'],
+    ['sign-out', true, 'console-stub-sign-out'],
+  ])('shows the switch running and holds %s meanwhile', async (_, masterWeb, held) => {
+    vi.stubGlobal('__MASTER_WEB__', masterWeb)
     await linkAt('/admin', admin({ status: 'verified' }))
     vi.mocked(switchRole).mockReturnValue(new Promise<UserResponse>(() => {}))
 
@@ -146,6 +154,34 @@ describe('ConsoleDeviceStub: the master mode', () => {
     await nextTick()
 
     expect(button('console-stub-master-mode')?.dataset.veloLoading).toBe('true')
-    expect(button('console-stub-user-mode')?.disabled).toBe(true)
+    expect(button(held)?.disabled).toBe(true)
+  })
+})
+
+describe('ConsoleDeviceStub: a computer with the master workplace built', () => {
+  it.each([
+    [
+      'a master profile',
+      { status: 'verified' },
+      [
+        ['console-stub-master-mode', 'primary'],
+        ['console-stub-copy', 'secondary'],
+        ['console-stub-sign-out', 'secondary'],
+      ],
+    ],
+    [
+      'no master profile',
+      null,
+      [
+        ['console-stub-copy', 'primary'],
+        ['console-stub-sign-out', 'secondary'],
+      ],
+    ],
+  ])('never makes sign-out the primary button: an admin with %s', async (_, application, shown) => {
+    vi.stubGlobal('__MASTER_WEB__', true)
+
+    await linkAt('/admin', admin(application))
+
+    expect(buttons()).toEqual(shown)
   })
 })
