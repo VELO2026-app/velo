@@ -43,7 +43,12 @@ export function masterRoutes(): RouteRecordRaw[] {
   return [
     {
       path: '/master',
-      component: () => import('@/views/shells/MasterShell.vue'),
+      // FE-411: a VITE_MASTER_WEB build mounts the same screens in a computer
+      // workplace when the window allows (MasterWorkplace); the literal drops
+      // that chunk from every other build.
+      component: __MASTER_WEB__
+        ? () => import('@/views/shells/MasterWorkplace.vue')
+        : () => import('@/views/shells/MasterShell.vue'),
       meta: { catalogs: ['master'], requires: 'master-role' },
       children: [
         {

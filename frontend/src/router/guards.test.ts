@@ -822,6 +822,44 @@ describe('router/guards', () => {
     })
   })
 
+  // happy-dom's window is large (the computer's), and its platform is a browser.
+  describe('FE-411: the user zone at a computer', () => {
+    const Stub = defineComponent({ render: () => h('div') })
+
+    async function open(path: string): Promise<string> {
+      __setReadyForTest(true)
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: ['/', '/user/calendar', '/master/dashboard', '/admin/dashboard'].map((p) => ({
+          path: p,
+          component: Stub,
+        })),
+      })
+      installAccessGuard(router)
+      await router.push(path)
+      return router.currentRoute.value.path
+    }
+
+    it.each([
+      ['master', '/master/dashboard'],
+      ['admin', '/admin/dashboard'],
+      // Stays under the web stub (composables/useMastersOnlyStub.ts).
+      ['user', '/user/calendar'],
+    ] as const)('a %s opening a user screen by its address', async (role, landed) => {
+      vi.stubGlobal('__MASTER_WEB__', true)
+      setAuthUser({ role })
+      useUiStore().setUiMode('user')
+
+      expect(await open('/user/calendar')).toBe(landed)
+    })
+
+    it('stays open in a build without the switch', async () => {
+      setAuthUser({ role: 'master' })
+
+      expect(await open('/user/calendar')).toBe('/user/calendar')
+    })
+  })
+
   describe('zoneHomeGuard (P-1)', () => {
     it.each([
       ['admin', { path: '/admin/dashboard' }],
