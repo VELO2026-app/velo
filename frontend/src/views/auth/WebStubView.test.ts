@@ -6,12 +6,14 @@
 // name when the clipboard refuses; the QR code is there from 744 px only.
 // FE-297: on an `/open/<value>` address the button, the name and the QR code
 // lead to the bot with `?startapp=<value>`.
+// FE-427: with `signIn` the sign-in screen stands beside the way to the bot.
 // Which screen App.vue shows is App.test.ts; the layout is the browser's
 // (e2e/web-stub.spec.ts).
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { applyInstanceConfig } from '@/platform/instance'
 import WebStubView from '@/views/auth/WebStubView.vue'
 import WebStubQr from '@/views/auth/WebStubQr.vue'
@@ -145,6 +147,31 @@ describe('WebStubView', () => {
 
     expect(w.find('[data-testid="web-stub-qr"]').exists()).toBe(false)
     expect(w.find('[data-testid="web-stub-copy"]').exists()).toBe(true)
+  })
+
+  // FE-427: a computer in a VITE_MASTER_WEB build (App.test.ts holds when).
+  it('beside the sign-in: the login screen, then the way to the bot named for clients', async () => {
+    wide = true
+    setActivePinia(createPinia())
+    applyInstanceConfig({ telegramBotUrl: BOT, options: { login_email: 'false' } })
+    wrapper = mount(WebStubView, {
+      attachTo: document.body,
+      props: { destination: '/open/open_wallet', signIn: true },
+    })
+    await vi.dynamicImportSettled()
+    await flushPromises()
+
+    const login = wrapper.get('[data-testid="web-sign-in"] [data-testid="login"]')
+    expect(login.get('button').text()).toBe('Войти через Telegram')
+    expect(wrapper.get('h2').text()).toBe('Клиентам — приложение в Telegram')
+    const link = `${BOT}?startapp=open_wallet`
+    expect(wrapper.findAll('a').map((a) => a.attributes('href'))).toEqual([link, link])
+    expect(wrapper.get('[data-testid="web-stub-qr"]').text()).toBe(
+      'Наведите камеру телефона на QR-код',
+    )
+    // The stub's own invitation and brand block give way to the sign-in's.
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('откройте его там')
   })
 
   // FE-297: the link of an e-mail's "Open" button is not lost on the stub.

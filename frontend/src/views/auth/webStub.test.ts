@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyInstanceConfig } from '@/platform/instance'
-import { showsWebStub, stubBotUrl } from './webStub'
+import { showsSignInColumns, showsWebStub } from './webStub'
+import { stubBotUrl } from './webStubParts'
 
 // FE-293: the web stub or the sign-in screen for a signed-out browser visitor.
 // FE-297: the stub's link to the bot carries an `/open/<value>` address on.
@@ -12,6 +13,7 @@ afterEach(() => {
   applyInstanceConfig(null)
   computer.large = false
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('showsWebStub', () => {
@@ -70,6 +72,38 @@ describe('showsWebStub, the master workplace build switch', () => {
 
     expect(showsWebStub(null, null)).toBe(stub)
     expect(showsWebStub('/master/dashboard', null)).toBe(stub)
+  })
+})
+
+// FE-427: the way to the bot beside the sign-in needs a computer, the build
+// switch and a bot the instance names -- never the default link of INSTANCE.
+describe('showsSignInColumns', () => {
+  const BOT = 'https://t.me/velo_app_bot'
+
+  it.each([
+    { built: true, large: true, bot: BOT, columns: true },
+    { built: true, large: true, bot: '', columns: false },
+    { built: true, large: false, bot: BOT, columns: false },
+    { built: false, large: true, bot: BOT, columns: false },
+  ])(
+    'built $built, computer window $large, bot "$bot" -> columns $columns',
+    ({ built, large, bot, columns }) => {
+      vi.stubGlobal('__MASTER_WEB__', built)
+      vi.stubEnv('VITE_TELEGRAM_BOT_URL', '')
+      computer.large = large
+      applyInstanceConfig({ telegramBotUrl: bot })
+
+      expect(showsSignInColumns()).toBe(columns)
+    },
+  )
+
+  it('a bot named by the build is enough where /config.json names none', () => {
+    vi.stubGlobal('__MASTER_WEB__', true)
+    vi.stubEnv('VITE_TELEGRAM_BOT_URL', BOT)
+    computer.large = true
+    applyInstanceConfig({ telegramBotUrl: '' })
+
+    expect(showsSignInColumns()).toBe(true)
   })
 })
 

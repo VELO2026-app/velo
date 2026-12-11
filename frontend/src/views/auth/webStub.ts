@@ -21,34 +21,21 @@
 //     browser. Read from /config.json like every option: no request of its own.
 //
 //   - The sign-in screen on a computer in a build with the master's computer
-//     workplace (FE-411, VITE_MASTER_WEB): the browser is a way in there.
+//     workplace (FE-411, VITE_MASTER_WEB): the browser is a way in there. A
+//     client may be the one at that computer, so the way to the bot stands
+//     beside the sign-in (FE-427, showsSignInColumns: WebStubView).
 //
 // In that build the stub also meets a SIGNED-IN visitor who is not a master
-// (composables/useMastersOnlyStub.ts) and carries WEB_STUB_ACCOUNT.
+// (composables/useMastersOnlyStub.ts).
 //
-// FE-297: the stub does not lose a link. A visitor on `/open/<value>` (the
-// "Open" button of a notification e-mail, FE-287) is led to the bot with
-// `?startapp=<value>` -- the button, the name and the QR code -- so the Mini App
-// opens on the screen the letter meant (stubBotUrl).
+// This module is in the startup bundle (App.vue decides with it): what only
+// the stub itself needs lives with the stub (webStubParts.ts).
 // =============================================================================
 
-import { defineAsyncComponent } from 'vue'
 import type { LoginNotice } from '@/composables/useAuth'
-import { isOptionEnabled } from '@/platform/instance'
-import { isOpenValue } from '@/router/deepLinks'
+import { INSTANCE, isOptionEnabled } from '@/platform/instance'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 import { isComputerWindow } from '@/utils/masterWeb'
-
-/** FE-411: what a signed-in visitor can do from the stub; null without VITE_MASTER_WEB. */
-export const WEB_STUB_ACCOUNT = __MASTER_WEB__
-  ? defineAsyncComponent(() => import('./WebStubAccount.vue'))
-  : null
-
-/**
- * The address of an e-mail's "Open" button: `/open/<one segment>`, as the router matches it
- * (router/routes/public.ts, `/open/:value`: case-insensitive, a slash at the end allowed).
- */
-const OPEN_ADDRESS = /^\/open\/([^/]+)\/?$/i
 
 /** Whether a path (query and hash allowed) is the web console's. */
 function isConsoleAddress(address: string): boolean {
@@ -74,46 +61,11 @@ export function showsWebStub(destination: string | null, notice: LoginNotice | n
 }
 
 /**
- * The `<value>` of an `/open/<value>` address, or null.
- *
- * @param destination - where a sign-in would land (loginDestination); the
- *   path may carry a query or a hash
- * @returns the value as the router reads it (decoded), when it has the form of
- *   a startapp value (isOpenValue); null for any other address, a value that
- *   does not decode, and one with characters or a length Telegram does not carry
+ * Whether the sign-in screen has the clients' way to the bot beside it
+ * (FE-427): on a computer, in a VITE_MASTER_WEB build, on an instance that
+ * names its bot. Read once by App.vue: the sign-in must not be mounted anew
+ * under a person who resized the window.
  */
-function openLinkValue(destination: string | null): string | null {
-  const pathname = destination?.split(/[?#]/, 1)[0] ?? ''
-  const segment = OPEN_ADDRESS.exec(pathname)?.[1]
-  if (segment === undefined) return null
-  let value: string
-  try {
-    value = decodeURIComponent(segment)
-  } catch {
-    return null
-  }
-  return isOpenValue(value) ? value : null
-}
-
-/**
- * The link the stub leads to: the instance's bot, with the link of an
- * `/open/<value>` address handed on as `?startapp=<value>`.
- *
- * @param botUrl - the instance's TELEGRAM_BOT_URL
- * @param destination - where a sign-in would land (loginDestination)
- * @returns `botUrl` as it is for every other address, and for a bot link that
- *   is no URL; otherwise `botUrl` with `startapp` set to the value (any other
- *   query of the bot link stays, a `startapp` of its own is replaced)
- */
-export function stubBotUrl(botUrl: string, destination: string | null): string {
-  const value = openLinkValue(destination)
-  if (value === null) return botUrl
-  let url: URL
-  try {
-    url = new URL(botUrl)
-  } catch {
-    return botUrl
-  }
-  url.searchParams.set('startapp', value)
-  return url.toString()
+export function showsSignInColumns(): boolean {
+  return __MASTER_WEB__ && isComputerWindow() && INSTANCE.hasTelegramBot
 }

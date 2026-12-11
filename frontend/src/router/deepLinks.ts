@@ -343,7 +343,7 @@ const OPEN_VALUE = /^[A-Za-z0-9_-]{1,64}$/
  * Whether a string has the form of a startapp value (OPEN_VALUE).
  *
  * @remarks The one check of an `/open/<value>` address: resolveOpenLink reads
- * the value of a link with it, and the web stub (views/auth/webStub.ts) hands
+ * the value of a link with it, and the web stub (views/auth/webStubParts.ts) hands
  * the same value on to the bot as `?startapp=`, so what the browser door
  * accepts and what Telegram carries never differ.
  */

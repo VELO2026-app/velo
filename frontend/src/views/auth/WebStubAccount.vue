@@ -6,7 +6,7 @@
   see which account it is, switch to one of those roles if the account has it
   (a press, never by itself: the role is the account's, Telegram included), look
   at their master application, and sign out. Nothing for a guest. Only in a
-  build with VITE_MASTER_WEB (views/auth/webStub.ts).
+  build with VITE_MASTER_WEB (views/auth/webStubParts.ts).
 -->
 
 <template>
