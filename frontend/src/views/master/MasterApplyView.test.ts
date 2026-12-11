@@ -5,7 +5,7 @@
 // 628 lines. THE MASTER APPLICATION -- the other end of the console's master card
 // (MasterReviewCard; №482/№483/№486): what this screen submits is exactly what an admin later
 // reviews. PATTERN = a THREE-STEP WIZARD over local reactive state (`step`,
-// `form`, `methods`, `experienceLabel`, `langRu`/`langEn`, `uploadedCerts`) +
+// `form`, `methods`, `experienceLabel`, `checkedLanguages`, `uploadedCerts`) +
 // ONE mutating seam (applyMaster, @/api/masters). Real Pinia and Colada: the
 // master profile (getMyMasterProfile mocked, only called on the
 // verified/self-provision path) and
@@ -75,10 +75,11 @@
 //
 // VALIDATION ORDER (both steps re-validate and reset their OWN error fields
 // at the top of each call, so re-clicking after a partial fix shows the NEXT
-// failing rule, not a stale one): step 1 checks display_name BEFORE privacy
-// (.vue:327,331); step 2 checks methods BEFORE experience_years BEFORE bio
-// (.vue:343,347,351). Each asserted as its own rule, and the "both invalid"
-// case asserted to show only the FIRST rule's error (early return).
+// failing rule, not a stale one): step 1 checks display_name BEFORE privacy;
+// step 2 checks methods BEFORE experience_years BEFORE bio BEFORE languages
+// (nothing is checked in advance, FE-414). Each asserted as its own rule, and
+// the "both invalid" case asserted to show only the FIRST rule's error (early
+// return).
 //
 // skipDocuments (.vue:370,374): the ONLY difference from a normal submit is
 // whether `form.docsConsent` is enforced -- the assembled payload
@@ -299,15 +300,22 @@ async function fillStep1(name = 'Анна Иванова'): Promise<void> {
   await flush()
 }
 
-/** Drives step 2 through the real DOM (a method chip pair, experience, bio) and advances. */
-async function fillStep2(): Promise<void> {
+/** Fills step 2 except the languages: a method chip pair, experience, bio. */
+async function fillStep2ExceptLanguages(experience = '2'): Promise<void> {
   chipByText('Медитация')?.click()
   await flush()
   chipByText('Медитация молчания')?.click()
   await flush()
-  chooseExperience('2') // i18n:masterScreens.masterApply.experience.1_3
+  chooseExperience(experience) // '2' = i18n:masterScreens.masterApply.experience.1_3
   await flush()
   setValue(bioField(), 'Практикую 5 лет, веду группы для начинающих.')
+  await flush()
+}
+
+/** Drives step 2 through the real DOM (all fields, one language) and advances. */
+async function fillStep2(experience = '2'): Promise<void> {
+  await fillStep2ExceptLanguages(experience)
+  checkboxByLabel('Українська').click()
   await flush()
   nextBtn().click()
   await flush()
@@ -479,6 +487,42 @@ describe('MasterApplyView', () => {
       expect(bioErrorText()).toBe('Пожалуйста, расскажите о себе')
     })
 
+    it('nothing is checked in advance: every language starts off', async () => {
+      mount()
+      await flush()
+      await fillStep1()
+
+      const boxes = Array.from(host?.querySelectorAll('.apply-view__langs .v-checkbox') ?? [])
+      expect(boxes.map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
+    })
+
+    it('everything but a language: blocks with the language error', async () => {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2ExceptLanguages()
+
+      nextBtn().click()
+      await flush()
+
+      expect(fieldErrorText('Выберите хотя бы один язык')).toBeDefined()
+      expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    })
+
+    it('checking a language closes the language error at once', async () => {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2ExceptLanguages()
+      nextBtn().click()
+      await flush()
+
+      checkboxByLabel('Українська').click()
+      await flush()
+
+      expect(fieldErrorText('Выберите хотя бы один язык')).toBeUndefined()
+    })
+
     it('valid step 2 advances to step 3', async () => {
       mount()
       await flush()
@@ -600,7 +644,7 @@ describe('MasterApplyView', () => {
 
   // ===========================================================================
   describe('submit payload shape (.vue:381-395)', () => {
-    it('assembles the exact payload: methods, default language (Русский only), mapped experience_years, trimmed bio, empty certifications/documents', async () => {
+    it('assembles the exact payload: methods, only the picked language, mapped experience_years, trimmed bio, empty certifications/documents', async () => {
       mount()
       await flush()
       await fillStep1('Анна Иванова')
@@ -615,7 +659,7 @@ describe('MasterApplyView', () => {
         profile: { display_name: 'Анна Иванова', email: null, phone: null },
         experience: {
           methods: ['Медитация — Медитация молчания'],
-          languages: ['Русский'],
+          languages: ['Українська'],
           experience_years: 2,
           bio: 'Практикую 5 лет, веду группы для начинающих.',
           certifications: [],
@@ -648,79 +692,32 @@ describe('MasterApplyView', () => {
       expect(call.profile.phone).toBe('+79991234567')
     })
 
-    it('sends the checked languages in list order, not tap order, alongside the default', async () => {
+    it('sends the checked languages in list order, not tap order', async () => {
       mount()
       await flush()
       await fillStep1()
-      chipByText('Медитация')?.click()
-      await flush()
-      chipByText('Медитация молчания')?.click()
-      await flush()
-      chooseExperience('2')
-      await flush()
-      setValue(bioField(), 'Бэкграунд.')
-      await flush()
+      await fillStep2ExceptLanguages()
       checkboxByLabel('Українська').click()
       await flush()
-      checkboxByLabel('English').click()
+      checkboxByLabel('Русский').click()
       await flush()
       nextBtn().click()
       await flush()
-      checkboxByLabel('обработку загруженных документов').click()
-      await flush()
-      submitBtn().click()
+      skipBtn().click()
       await flush()
 
-      const call = firstApplication()
-      expect(call.experience.languages).toEqual(['Русский', 'English', 'Українська'])
-    })
-
-    it('unchecking the default Русский (all off) sends an EMPTY languages list -- an edge case, not a validation rule', async () => {
-      mount()
-      await flush()
-      await fillStep1()
-      chipByText('Медитация')?.click()
-      await flush()
-      chipByText('Медитация молчания')?.click()
-      await flush()
-      chooseExperience('2')
-      await flush()
-      setValue(bioField(), 'Бэкграунд.')
-      await flush()
-      checkboxByLabel('Русский').click() // turn OFF the default
-      await flush()
-      nextBtn().click()
-      await flush()
-      checkboxByLabel('обработку загруженных документов').click()
-      await flush()
-      submitBtn().click()
-      await flush()
-
-      const call = firstApplication()
-      expect(call.experience.languages).toEqual([])
+      expect(firstApplication().experience.languages).toEqual(['Русский', 'Українська'])
     })
 
     it('a different EXPERIENCE_OPTIONS pick maps to its own integer, proving the mapping is read per-option, not hardcoded', async () => {
       mount()
       await flush()
       await fillStep1()
-      chipByText('Медитация')?.click()
-      await flush()
-      chipByText('Медитация молчания')?.click()
-      await flush()
-      chooseExperience('7') // i18n:masterScreens.masterApply.experience.5_10
-      await flush()
-      setValue(bioField(), 'Бэкграунд.')
-      await flush()
-      nextBtn().click()
-      await flush()
-      checkboxByLabel('обработку загруженных документов').click()
-      await flush()
-      submitBtn().click()
+      await fillStep2('7') // i18n:masterScreens.masterApply.experience.5_10
+      skipBtn().click()
       await flush()
 
-      const call = firstApplication()
-      expect(call.experience.experience_years).toBe(7)
+      expect(firstApplication().experience.experience_years).toBe(7)
     })
   })
 

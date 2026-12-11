@@ -314,6 +314,7 @@
         "chooseDirection": "Choose at least one direction",
         "chooseExperience": "Choose your teaching experience",
         "tellAboutYourself": "Please tell about yourself",
+        "chooseLanguage": "Choose at least one language",
         "consentRequired": "You must consent to the processing of the documents"
       },
       "toast": {
