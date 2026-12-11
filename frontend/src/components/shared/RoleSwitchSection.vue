@@ -9,9 +9,8 @@
   one.
 
   Used in the user and master profile screens (an admin's switch to the
-  user mode is in the console sidebar, FE-272). The switch
-  rewrites the role server-side; we reset uiMode and navigate to the target
-  role's dashboard so the whole shell (tabs, guards) re-resolves.
+  user mode is in the console sidebar, FE-272). The switch itself is
+  composables/useRoleSwitch.ts.
 -->
 
 <template>
@@ -23,7 +22,7 @@
         :key="target"
         variant="primary"
         :label="ROLE_LABEL[target]"
-        @click="onSwitch(target)"
+        @click="switchTo(target)"
       />
     </div>
   </div>
@@ -31,19 +30,14 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed } from 'vue'
 import { VMenuRow } from '@/components/ui'
+import { useRoleSwitch } from '@/composables/useRoleSwitch'
 import { useAuthStore } from '@/stores/auth'
-import { useUiStore } from '@/stores/ui'
-import { useToast } from '@/composables/useToast'
-import { masterApprovedSeenKey } from '@/utils/constants'
 import type { UserRole } from '@/api/types'
 
-const router = useRouter()
 const authStore = useAuthStore()
-const uiStore = useUiStore()
-const toast = useToast()
+const { switchTo } = useRoleSwitch()
 
 const ROLE_LABEL: Record<UserRole, string> = {
   get user(): string {
@@ -57,53 +51,10 @@ const ROLE_LABEL: Record<UserRole, string> = {
   },
 }
 
-const ROLE_DASHBOARD: Record<UserRole, string> = {
-  user: 'user-dashboard',
-  master: 'master-dashboard',
-  admin: 'console-dashboard',
-}
-
 // Allowed roles minus the current one — the set of switch targets.
 const targets = computed<UserRole[]>(() =>
   authStore.allowedRoles.filter((r) => r !== authStore.role),
 )
-
-const switching = ref(false)
-
-async function onSwitch(target: UserRole): Promise<void> {
-  if (switching.value) return
-  switching.value = true
-  try {
-    // MA3: a role='user' account that just gained master capability (verified
-    // application) never saw the approval title
-    // (i18n:masterScreens.masterPending.approved.title) if it self-switches from
-    // here instead of landing on /master/pending naturally. Detour through it
-    // ONCE — MasterPendingView's own enter-cabinet button
-    // (i18n:masterScreens.masterPending.enterCabinet) (enterMasterMode) does
-    // the real switchRole+dashboard-push and marks masterApprovedSeenKey, so
-    // every later self-switch (here or elsewhere) goes straight through as
-    // before. Admins switching INTO master mode (role !== 'user') are
-    // unaffected — that's a preview, not a "freshly verified" moment.
-    const userId = authStore.user?.id
-    if (
-      target === 'master' &&
-      authStore.role === 'user' &&
-      userId &&
-      localStorage.getItem(masterApprovedSeenKey(userId)) !== '1'
-    ) {
-      await router.push({ name: 'master-pending' })
-      return
-    }
-    await authStore.switchRole(target)
-    // Drop any user-mode preview so the native shell of the new role shows.
-    uiStore.setUiMode('default')
-    await router.push({ name: ROLE_DASHBOARD[target] })
-  } catch {
-    toast.error(t('roleSwitch.failed'))
-  } finally {
-    switching.value = false
-  }
-}
 </script>
 
 <style scoped>

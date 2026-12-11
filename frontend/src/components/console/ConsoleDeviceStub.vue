@@ -1,10 +1,12 @@
 <!--
   VELO Frontend -- ConsoleDeviceStub (FE-262)
 
-  What the web console shows where it does not open (views/console/
-  utils/console/access.ts): inside Telegram, or in a browser window smaller
-  than a tablet. It names the reason, gives the console link with a button
-  to copy it, and the way back to the user mode.
+  What the web console shows where it does not open
+  (utils/console/access.ts): inside Telegram, or in a browser window smaller
+  than a tablet. It names the reason, gives the console link, and below it
+  the ways on: the master mode (an account with a master profile of its own,
+  FE-415), the user mode, a button to copy the link. The first of the two
+  mode buttons shown is the primary one.
   Same look as the sign-in stubs: logo, title, pill buttons.
 -->
 
@@ -17,11 +19,26 @@
         {{ reason === 'telegram' ? t('console.stub.telegram') : t('console.stub.narrow') }}
       </p>
       <p class="console-stub__link" data-testid="console-stub-link">{{ consoleUrl }}</p>
-      <VButton block data-testid="console-stub-copy" @click="copy">
-        {{ copyLabel }}
+      <VButton
+        v-if="hasMasterRole"
+        block
+        data-testid="console-stub-master-mode"
+        :loading="switching"
+        @click="switchTo('master')"
+      >
+        {{ t('console.stub.masterMode') }}
       </VButton>
-      <VButton variant="secondary" block data-testid="console-stub-user-mode" @click="toUserMode">
+      <VButton
+        :variant="hasMasterRole ? 'secondary' : 'primary'"
+        block
+        data-testid="console-stub-user-mode"
+        :disabled="switching"
+        @click="toUserMode"
+      >
         {{ t('console.stub.userMode') }}
+      </VButton>
+      <VButton variant="secondary" block data-testid="console-stub-copy" @click="copy">
+        {{ copyLabel }}
       </VButton>
     </div>
   </div>
@@ -32,7 +49,9 @@ import { t } from '@/locales'
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { VButton, VeloLogo } from '@/components/ui'
+import { useRoleSwitch } from '@/composables/useRoleSwitch'
 import { host } from '@/platform/host'
+import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import type { ConsoleBlock } from '@/utils/console/access'
 import { CONSOLE_BASE } from '@/utils/console/modules'
@@ -79,6 +98,15 @@ async function copy(): Promise<void> {
   resetTimer = setTimeout(() => (copyState.value = 'idle'), COPY_FEEDBACK_MS)
 }
 
+// A master role of its own is a verified master profile, the backend's own
+// test of the capability. Not `allowedRoles`: for an admin it lists «master»
+// with or without a profile (derive_allowed_roles, backend users/schemas.py).
+// The user a Telegram sign-in returns carries no master_application yet: the
+// button shows once GET /users/me lands (useRoleFreshness).
+const authStore = useAuthStore()
+const hasMasterRole = computed(() => authStore.masterApplication?.status === 'verified')
+const { switching, switchTo } = useRoleSwitch()
+
 // The router sends an admin on a user screen back to the admin zone unless
 // the UI mode is «user» (zoneHomeGuard).
 function toUserMode(): void {
@@ -90,7 +118,6 @@ function toUserMode(): void {
 <style scoped>
 .console-stub {
   display: flex;
-  align-items: center;
   justify-content: center;
   min-height: 100%;
   box-sizing: border-box;
@@ -105,12 +132,22 @@ function toUserMode(): void {
   gap: var(--space-3);
   width: 100%;
   max-width: 360px;
+  /* Centered by auto margins, not align-items: a card taller than a short
+     phone then starts at the top instead of losing it above the scroll. */
+  margin: auto 0;
   box-sizing: border-box;
   padding: var(--space-6) var(--space-5);
   border-radius: var(--velo-radius-22);
   background: var(--velo-bg-card-solid);
   box-shadow: var(--velo-shadow-glass);
   text-align: center;
+}
+
+/* The mode labels are wider than the card on a narrow phone: a block button
+   needs little side padding, and what still does not fit wraps. */
+.console-stub__card button {
+  padding-inline: var(--space-1);
+  white-space: normal;
 }
 
 .console-stub__title {
