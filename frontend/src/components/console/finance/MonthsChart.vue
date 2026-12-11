@@ -39,7 +39,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed } from 'vue'
-import type { FinanceMonthPoint } from '@/api/financeReports'
+import type { MonthPoint } from '@/api/types'
 import {
   formatMonth,
   formatMonthShort,
@@ -48,7 +48,7 @@ import {
 
 const props = defineProps<{
   /** The months, oldest first. */
-  series: readonly FinanceMonthPoint[]
+  series: readonly MonthPoint[]
   /** ISO 4217 code of the amounts. */
   currency: string
 }>()

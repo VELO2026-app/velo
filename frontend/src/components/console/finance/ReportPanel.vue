@@ -3,16 +3,22 @@
 
   The month report of the Finance module (Figma "Finance / month report /
   1440"): the month in the URL, four figures (revenue, the masters' fees,
-  margin, billable sessions), the revenue by segment and direction, and six
-  months of revenue and margin.
+  margin, billable sessions), the revenue by segment -- the private clients'
+  split by service kind -- and six months of revenue and margin.
 
   Every figure arrives ready from the data layer (api/financeReports.ts); the
-  panel only writes them. The Excel button stays off until the backend exports
-  the file (BE-251).
+  panel only writes them. The two segments are counted differently (BE-250):
+  the companies' from sessions and prices, the private clients' from the money
+  paid in the app, so a kind may carry money with no billable session. A company
+  event is not a session: the companies' line counts events apart.
+
+  A company with no price, or a master with no rate, leaves the revenue or the
+  fees incomplete: a notice over the figures says how many. The Excel button
+  stays off until the screen can build the file (FE-419).
 
   Background refetch keeps the figures on screen; a failed one is told once. A
-  month with no billable sessions shows its zero figures and says so in the
-  table's place.
+  month with nothing in it shows its zero figures and says so in the table's
+  place.
 -->
 
 <template>
@@ -31,6 +37,10 @@
     </VEmptyState>
 
     <template v-else-if="report">
+      <ul v-if="gaps.length" class="finance-report__gaps" data-testid="report-gaps">
+        <li v-for="gap in gaps" :key="gap">{{ gap }}</li>
+      </ul>
+
       <FinanceTiles :tiles="tiles" testid="report-tile" />
 
       <div class="finance-report__cards">
@@ -47,7 +57,10 @@
               <span
                 class="finance-report__cell"
                 :class="[`finance-report__cell--${row.kind}`, toneClass(row.tone)]"
-                >{{ row.label }}</span
+                >{{ row.label
+                }}<span v-if="row.events" class="finance-report__events">{{
+                  row.events
+                }}</span></span
               >
             </template>
             <template #cell-sessions="{ row }">
@@ -110,9 +123,10 @@ import {
   capitalize,
   formatChange,
   formatReportMoney,
+  kindLines,
   previousMonthNumber,
 } from '@/components/console/finance/reportFormat'
-import type { FinanceRevenueFigures } from '@/api/financeReports'
+import type { KindFigures, MonthReport, SegmentFigures } from '@/api/types'
 import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { adminFigures, adminFinanceReportQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -122,8 +136,10 @@ import { formatCount } from '@/utils/format'
 /** One table row: a revenue line, or the total, the fees and the margin under them. */
 interface ReportRow extends Record<string, unknown> {
   id: string
-  kind: 'segment' | 'direction' | 'total' | 'costs' | 'margin'
+  kind: 'segment' | 'service' | 'total' | 'costs' | 'margin'
   label: string
+  /** "2 events" under the label; absent -- the line has none. */
+  events?: string | undefined
   sessions: string
   revenue: string
   /** undefined -- the row has no share cell; null -- no figure (a dash). */
@@ -155,9 +171,25 @@ function money(cents: number): string {
   return formatReportMoney(cents, report.value?.currency ?? '')
 }
 
+/** "43% of revenue"; a loss takes the same minus sign as the amounts. */
 function shareNote(percent: number | null): string {
-  return percent === null ? '' : t('console.finance.report.ofRevenue', { percent })
+  if (percent === null) return ''
+  return t('console.finance.report.ofRevenue', { percent: String(percent).replace('-', '−') })
 }
+
+/** What the revenue or the fees are missing: companies with no price, masters with no rate. */
+const gaps = computed<string[]>(() => {
+  const r = report.value
+  if (!r) return []
+  const list: string[] = []
+  if (r.companies_without_price > 0) {
+    list.push(t('console.finance.report.withoutPrice', { n: r.companies_without_price }))
+  }
+  if (r.masters_without_rate > 0) {
+    list.push(t('console.finance.report.withoutRate', { n: r.masters_without_rate }))
+  }
+  return list
+})
 
 /** A margin is coloured by its sign: gain, loss, or neither at zero. */
 function marginTone(cents: number): 'gain' | 'loss' | undefined {
@@ -206,9 +238,9 @@ const tiles = computed<FinanceTile[]>(() => {
 
 function lineRow(
   id: string,
-  kind: 'segment' | 'direction',
+  kind: 'segment' | 'service',
   label: string,
-  line: FinanceRevenueFigures,
+  line: SegmentFigures | KindFigures,
 ): ReportRow {
   return {
     id,
@@ -221,23 +253,46 @@ function lineRow(
   }
 }
 
+function segmentRows(segment: SegmentFigures): ReportRow[] {
+  const own = lineRow(
+    segment.segment,
+    'segment',
+    t(`console.finance.report.segments.${segment.segment}`),
+    segment,
+  )
+  if (segment.events > 0) {
+    own.events = t('console.finance.invoices.eventsCount', { n: segment.events })
+  }
+  return [
+    own,
+    ...kindLines(segment).map((line) =>
+      lineRow(
+        // A kind's value is never empty: the line without one cannot collide.
+        `${segment.segment}:${line.service_kind ?? ''}`,
+        'service',
+        line.label ?? t('console.finance.report.noKind'),
+        line,
+      ),
+    ),
+  ]
+}
+
+/** The two segments always arrive, so an empty month is told by its figures. */
+function isEmpty(r: MonthReport): boolean {
+  return (
+    r.billable_sessions === 0 &&
+    r.revenue_cents === 0 &&
+    r.master_costs_cents === 0 &&
+    r.segments.every((segment) => segment.events === 0)
+  )
+}
+
 const rows = computed<ReportRow[]>(() => {
   const r = report.value
-  if (!r || r.segments.length === 0) return []
-  const lines = r.segments.flatMap((segment) => [
-    lineRow(
-      segment.segment,
-      'segment',
-      t(`console.finance.report.segments.${segment.segment}`),
-      segment,
-    ),
-    ...segment.directions.map((d) =>
-      lineRow(`${segment.segment}-${d.direction}`, 'direction', d.label, d),
-    ),
-  ])
+  if (!r || isEmpty(r)) return []
   const blank = { sessions: '', share: undefined, change: undefined }
   return [
-    ...lines,
+    ...r.segments.flatMap(segmentRows),
     {
       ...blank,
       id: 'total',
@@ -314,13 +369,32 @@ function changeClass(change: number | null): string {
   font-weight: var(--velo-fw-medium);
 }
 
-.finance-report__cell--direction {
+.finance-report__cell--service {
   color: var(--velo-text-secondary);
 }
 
-/* The directions sit under their segment. */
-:deep(.console-table__cell:first-child) .finance-report__cell--direction {
+/* The service kinds sit under their segment. */
+:deep(.console-table__cell:first-child) .finance-report__cell--service {
   padding-left: var(--space-3);
+}
+
+.finance-report__events {
+  display: block;
+  font-size: var(--velo-fs-12);
+  font-weight: var(--velo-fw-body);
+  color: var(--velo-text-secondary);
+}
+
+/* The notice of the incomplete figures, as the console's other notices. */
+.finance-report__gaps {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--velo-warning-bg);
+  font-size: var(--velo-fs-14);
+  line-height: 1.5;
+  list-style: none;
+  color: var(--velo-text-primary);
 }
 
 .finance-report__cell--costs {
