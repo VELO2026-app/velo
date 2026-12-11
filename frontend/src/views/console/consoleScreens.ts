@@ -35,6 +35,7 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-moderation': () => import('@/views/console/ConsoleModerationView.vue'),
   'console-support': () => import('@/views/console/ConsoleSupportView.vue'),
   'console-finance': () => import('@/views/console/ConsoleFinanceView.vue'),
+  'console-notifications': () => import('@/views/console/ConsoleNotificationsView.vue'),
 }
 
 /**

@@ -67,13 +67,14 @@
         class="side-menu__me"
         :class="{ 'side-menu__me--link': me.to, 'side-menu__me--active': me.active }"
         :aria-current="me.active ? 'page' : undefined"
-        :title="me.name"
+        :title="me.opens ?? me.name"
       >
         <VAvatar :name="me.name" :url="me.avatar" size="sm" />
         <div class="side-menu__me-text side-menu__wide-only">
           <span class="side-menu__me-name">{{ me.name }}</span>
           <span class="side-menu__me-role">{{ me.caption }}</span>
         </div>
+        <span v-if="me.opens" class="side-menu__sr">{{ me.opens }}</span>
       </component>
     </div>
   </aside>
@@ -265,6 +266,20 @@ const emit = defineEmits<{
 
 .side-menu__me--link {
   text-decoration: none;
+}
+
+.side-menu__me--link:hover {
+  background: var(--velo-bg-subtle);
+}
+
+/* Read aloud, not drawn. */
+.side-menu__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .side-menu__me--link:focus-visible {

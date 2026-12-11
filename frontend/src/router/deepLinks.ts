@@ -266,7 +266,9 @@ function interpretStartParam(
       // screen the profile menu opens, one per zone like the bells; a person
       // with no session reaches it the way every other verb does (openLinkGuard
       // hands an anonymous address to the sign-in, OpenLinkView resolves it
-      // once the person is in). Bare: the settings take no parameter.
+      // once the person is in). Bare: the settings take no parameter. An admin
+      // at a computer has no user zone: the access guard takes this address on
+      // to the console's screen of the same settings (FE-428, userZoneGuard).
       return id ? null : { name: asMaster ? 'master-notifications' : 'user-notifications' }
     case 'open_thread':
       // FE-103: the Telegram twin of the bell's msg.* buttons -- the support

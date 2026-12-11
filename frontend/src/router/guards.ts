@@ -584,9 +584,15 @@ export function zoneHomeGuard(to: Pick<RouteLocationNormalized, 'name' | 'path'>
  *
  * @remarks The role decides in router/alone.ts, loaded then: since FE-425
  * (owner 12.12) the screens a link leads to open all the same, on their own.
+ * FE-428: one screen is not lost with the zone either. An admin's address of
+ * their own notification settings -- where the "unsubscribe" link of a mailing
+ * letter lands (router/deepLinks.ts, `notification_settings`) -- leads to the
+ * console's screen of the same settings (decided there too). A phone and
+ * Telegram keep the user screen: the console does not open there.
  */
 export function userZoneGuard(to: RouteLocationNormalized): AccessResult | Promise<AccessResult> {
-  if (!userZoneClosed() || !to.path.startsWith('/user')) return true
+  if (!userZoneClosed()) return true
+  if (to.path !== '/user' && !to.path.startsWith('/user/')) return true
   return import('@/router/alone').then((m) => m.default(to))
 }
 

@@ -292,6 +292,9 @@
     "userMode": "User mode",
     "masterCabinet": "Master workplace",
     "viewOnly": "View only",
+    "notifications": {
+      "title": "My notifications"
+    },
     "groups": {
       "people": "People",
       "content": "Content",
