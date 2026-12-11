@@ -1847,7 +1847,17 @@ describe('EditPracticeView', () => {
       await save()
 
       expect(practicesApi.updatePractice).not.toHaveBeenCalled()
-      expect(openErrors()).toContain('Укажите цену больше нуля')
+      expect(openErrors()).toContain('Укажите цену не меньше 1,00\u00a0€')
+    })
+
+    it('a price stored below 1.00 does not block a save that leaves it alone', async () => {
+      mountCached(unbooked({ price_cents: 50 }))
+      await flush()
+
+      await editTitle('Новое имя')
+      await save()
+
+      expect(sentBody()).toEqual({ title: 'Новое имя' })
     })
 
     it('with somebody booked, both controls are off and the screen says why', async () => {

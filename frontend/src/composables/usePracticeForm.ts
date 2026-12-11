@@ -31,7 +31,14 @@ import { getGroups, type GroupListItem } from '@/api/groups'
 import { errorMessage, extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { queryDocument } from '@/platform/dom'
-import { MAX_PRICE_CENTS, amountText, parseAmount } from '@/utils/priceInput'
+import { INSTANCE } from '@/platform/instance'
+import { formatMoney } from '@/utils/format'
+import {
+  MAX_PRICE_CENTS,
+  MIN_PRACTICE_PRICE_CENTS,
+  amountText,
+  parseAmount,
+} from '@/utils/priceInput'
 import type {
   CreatePracticeRequest,
   PracticeAudienceKind,
@@ -273,6 +280,11 @@ export interface PracticeFormRules {
    * editable, and the backend checks only a CHANGE of the kind -- BE-318).
    */
   serviceKindRequired?: boolean
+  /**
+   * Free/paid and the amount are the stored ones. Edit sets it: a practice saved
+   * below the minimum price stays editable, and the PATCH carries no price then.
+   */
+  priceUntouched?: boolean
 }
 
 function noErrors(): PracticeFormErrors {
@@ -282,11 +294,22 @@ function noErrors(): PracticeFormErrors {
 /** What is wrong with the price of a paid practice; '' when it may be sent. */
 function priceError(raw: string): string {
   const cents = parseAmount(raw)
-  // The backend takes only a price above 0 from a paid practice (400).
-  if (!raw.trim() || cents === 0) return t('masterScreens.createPractice.validation.enterPrice')
+  if (!raw.trim() || (cents !== null && cents < MIN_PRACTICE_PRICE_CENTS)) {
+    const min = formatMoney(MIN_PRACTICE_PRICE_CENTS, INSTANCE.currency)
+    return t('masterScreens.createPractice.validation.enterPrice', { min })
+  }
   if (cents === null) return t('masterScreens.createPractice.validation.badPrice')
   if (cents > MAX_PRICE_CENTS) return t('masterScreens.createPractice.validation.priceTooLarge')
   return ''
+}
+
+/**
+ * Whether free/paid or the amount differ from `base`. Compared as money, not as
+ * text: "25" typed over "25.00" is no change, and a price left in the field of
+ * a free practice is not one either.
+ */
+export function priceChanged(v: PracticeFormValues, base: PracticeFormValues): boolean {
+  return v.is_free !== base.is_free || priceCentsOf(v) !== priceCentsOf(base)
 }
 
 /**
@@ -328,7 +351,7 @@ export function validatePracticeForm(
       e.max_participants = t('masterScreens.createPractice.validation.positiveNumber')
     }
   }
-  if (!v.is_free) e.price = priceError(v.price_raw)
+  if (!v.is_free && !rules.priceUntouched) e.price = priceError(v.price_raw)
   // Weekly / biweekly series need at least one weekday; daily ignores days.
   if (v.is_recurring && v.recurrence !== 'daily' && v.recurrence_days.length === 0) {
     e.recurrence_days = t('masterScreens.createPractice.validation.chooseWeekday')
@@ -509,9 +532,7 @@ export function toPracticePatch(
   if (v.max_participants_raw !== base.max_participants_raw) {
     body.max_participants = maxParticipantsOf(v)
   }
-  // Compared as money, not as text: "25" typed over "25.00" is no change, and a
-  // price left in the field of a free practice is not one either.
-  if (v.is_free !== base.is_free || priceCentsOf(v) !== priceCentsOf(base)) {
+  if (priceChanged(v, base)) {
     body.is_free = v.is_free
     body.price_cents = priceCentsOf(v)
   }

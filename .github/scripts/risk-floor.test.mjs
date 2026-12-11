@@ -88,6 +88,13 @@ test('every sensitive zone is R3', () => {
   }
 })
 
+// The master's price field: neither name matches the money masks (FE-420).
+test('the price of a practice is the money zone', () => {
+  for (const path of ['frontend/src/utils/priceInput.ts', 'frontend/src/composables/usePracticePrice.ts']) {
+    assert.equal(lvl(file(path)), 'R3', path)
+  }
+})
+
 // Every file of the "auth" zone, one path each (FE-279, FE-290).
 // Drop a pattern from SENSITIVE and the path named in the message goes red.
 const AUTH_ZONE = [

@@ -16,6 +16,12 @@ import { amountStringToCents } from '@/utils/currency'
 export const MAX_PRICE_CENTS = 1_000_000_000
 
 /**
+ * The smallest price a master may give a paid practice, minor units (1.00; the
+ * owner, 2026-12-11). A rule of the form: the API takes anything above 0.
+ */
+export const MIN_PRACTICE_PRICE_CENTS = 100
+
+/**
  * A typed amount in minor units: digits with at most two decimals after a dot
  * or a comma, zero included (the API takes 0 as a value, a free session). Anything
  * else is null.

@@ -1291,16 +1291,18 @@ describe('CreatePracticeView', () => {
     })
 
     it.each([
-      ['no default holds', null],
-      ['the admin switched the default off', 0],
-    ])('puts nothing in when %s', async (_why, amount) => {
+      ['no default holds', null, ''],
+      ['the admin switched the default off', 0, ''],
+      ['the default is below 1.00', 99, ''],
+      ['the default is exactly 1.00', 100, '1'],
+    ])('when %s, the field starts with the right text', async (_why, amount, text) => {
       serveDefault(amount)
       mount()
       await flush()
 
       await choosePaid()
 
-      expect(priceField()?.value).toBe('')
+      expect(priceField()?.value).toBe(text)
     })
 
     it('a failed read of the default leaves the field empty and says nothing', async () => {
@@ -1315,8 +1317,8 @@ describe('CreatePracticeView', () => {
     })
 
     it.each([
-      ['', 'Укажите цену больше нуля'],
-      ['0', 'Укажите цену больше нуля'],
+      ['', 'Укажите цену не меньше 1,00\u00a0€'],
+      ['0.99', 'Укажите цену не меньше 1,00\u00a0€'],
       ['abc', 'Введите цену числом, не больше двух знаков после запятой'],
       ['10.005', 'Введите цену числом, не больше двух знаков после запятой'],
       ['100000000', 'Слишком большая цена'],
@@ -1441,20 +1443,29 @@ describe('CreatePracticeView', () => {
       expect(sentBody().price_cents).toBe(0)
     })
 
-    it('a default price alone puts nothing into the draft', async () => {
-      // The form changes only when the master chooses "paid". Read from the
-      // writes, not the key: an earlier test's debounced save may still land.
-      // For the same reason the amount is one no other test here puts in.
+    it('the default price reaches the draft only once "paid" is chosen', async () => {
+      // The writes of THIS screen are told apart by a title no other test types:
+      // a debounced save of an earlier screen may still land here.
+      const title = 'Черновик с ценой по умолчанию'
       vi.useFakeTimers()
       vi.setSystemTime(NOW)
       const stored = vi.spyOn(localStorage, 'setItem')
-      serveDefault(77_700)
+      const ownDraft = (): unknown =>
+        stored.mock.calls
+          .map(([, value]) => JSON.parse(value) as { title?: string })
+          .filter((draft) => draft.title === title)
+          .at(-1)
+      serveDefault(11_100)
       mount()
       await flush()
 
+      typeInto(inputByPlaceholder('Название'), title)
       await vi.advanceTimersByTimeAsync(1000)
+      expect(ownDraft()).toMatchObject({ is_free: true, price_raw: '' })
 
-      expect(stored.mock.calls.map(([, value]) => value).join()).not.toContain('"price_raw":"777"')
+      await choosePaid()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(ownDraft()).toMatchObject({ is_free: false, price_raw: '111' })
       stored.mockRestore()
     })
   })

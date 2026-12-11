@@ -123,6 +123,25 @@ function runIn<T>(scope: EffectScope, fn: () => T): T {
   return made
 }
 
+describe('validatePracticeForm: the price of a paid practice (FE-420)', () => {
+  const priceError = (price_raw: string, priceUntouched = false): string =>
+    validatePracticeForm(filled({ is_free: false, price_raw }), {
+      checkFuture: true,
+      now: NOW,
+      priceUntouched,
+    }).price
+
+  it('is at least 1.00', () => {
+    expect(priceError('0,99')).not.toBe('')
+    expect(priceError('1')).toBe('')
+  })
+
+  it('a stored price below it is not refused while it is left alone', () => {
+    expect(priceError('0.50', true)).toBe('')
+    expect(priceError('0.50')).not.toBe('')
+  })
+})
+
 describe('usePracticeForm: errors after a failed validate()', () => {
   it('a fixed field loses its own error at once; the others stay', async () => {
     const scope = effectScope()

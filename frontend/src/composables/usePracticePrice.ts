@@ -12,14 +12,15 @@
 //   - The price field of a paid practice starts with the admin's default
 //     (GET /masters/me/default-practice-price, BE-344) when it is empty. It is
 //     only a starting value: what the master typed is never written over.
-//     `null` (no default holds today) and 0 (the admin switched it off) put
-//     nothing in, and neither does a failed read -- the field just starts empty.
+//     `null` (no default holds today) and a value below the form's minimum
+//     (0: the admin switched it off) put nothing in, and neither does a failed
+//     read -- the field just starts empty.
 // =============================================================================
 
 import { computed, onMounted, ref, watch, type ComputedRef } from 'vue'
 import { getDefaultPracticePrice } from '@/api/masters'
 import { isOptionEnabled } from '@/platform/instance'
-import { amountText } from '@/utils/priceInput'
+import { amountText, MIN_PRACTICE_PRICE_CENTS } from '@/utils/priceInput'
 
 /**
  * Drive `is_free` and `price_raw` of the practice form.
@@ -51,7 +52,8 @@ export function usePracticePrice(
   // the field while typing triggers neither, so it stays empty.
   watch([() => form.is_free, defaultCents], () => {
     const cents = defaultCents.value
-    if (form.is_free || form.price_raw !== '' || cents === null || cents <= 0) return
+    if (form.is_free || form.price_raw !== '') return
+    if (cents === null || cents < MIN_PRACTICE_PRICE_CENTS) return
     form.price_raw = amountText(cents)
   })
 

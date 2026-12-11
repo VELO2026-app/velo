@@ -191,10 +191,8 @@ describe('PricesPanel', () => {
   it('writes the values of the data layer in its currency', async () => {
     await mount()
 
-    // FE-420: the row is the default price of a paid practice, no longer the
-    // private consultation's.
+    // FE-420: the row is the default price of a paid practice.
     expect(text(card('prices-b2c'))).toContain('Цена практики по умолчанию')
-    expect(text(card('prices-b2c'))).not.toContain('консультац')
     expect(field('prices-b2c', 'Цена практики').value).toBe('2400')
     expect(text(card('prices-b2c').querySelector('[data-testid="price-current"]'))).toBe(
       'Сейчас 2 400 zł, действует с 01.06.2026',

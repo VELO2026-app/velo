@@ -128,7 +128,7 @@
         "invalidDateTime": "Invalid date or time",
         "chooseDate": "Choose a date",
         "chooseServiceKind": "Choose a service type",
-        "enterPrice": "Enter a price above zero",
+        "enterPrice": "Enter a price of at least {min}",
         "badPrice": "Enter the price as a number with at most two decimals",
         "priceTooLarge": "The price is too large"
       },

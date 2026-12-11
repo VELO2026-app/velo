@@ -450,6 +450,7 @@ import {
   snapshotPracticeForm,
   toPracticePatch,
   usePracticeCustomGroups,
+  priceChanged,
   usePracticeForm,
   type PracticeFormValues,
 } from '@/composables/usePracticeForm'
@@ -539,6 +540,7 @@ const { form, errors, validate } = usePracticeForm(emptyPracticeForm(), (v) => (
     (customGroupsFailed.value || customGroupsLoading.value) &&
     v.audience_kind === (practice.value?.audience_kind ?? 'public'),
   directionOptional: !practice.value?.direction,
+  priceUntouched: baseline !== null && !priceChanged(v, baseline),
 }))
 
 // BE-74 + FE-92: a school practice's KIND is editable, but only within the
