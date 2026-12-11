@@ -81,7 +81,9 @@ const SENSITIVE = {
   money: [
     /^frontend\/src\/api\/(payments|promos)\.ts$/,
     /^frontend\/src\/stores\/balance\.ts$/,
-    /^frontend\/src\/utils\/(commission|currency)\.ts$/,
+    /^frontend\/src\/utils\/(commission|currency|priceInput)\.ts$/,
+    // The price a master gives a practice, prefilled from the admin's default (FE-420).
+    /^frontend\/src\/composables\/usePracticePrice\.ts$/,
     /^frontend\/src\/components\/console\/finance\//,
     /^frontend\/src\/.*\/[^/]*(payout|withdraw|payment|balance|promo|finance|revenue|wallet)[^/]*\.(vue|ts)$/i,
   ],

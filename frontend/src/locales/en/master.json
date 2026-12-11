@@ -127,7 +127,10 @@
         "chooseSchool": "Choose a school",
         "invalidDateTime": "Invalid date or time",
         "chooseDate": "Choose a date",
-        "chooseServiceKind": "Choose a service type"
+        "chooseServiceKind": "Choose a service type",
+        "enterPrice": "Enter a price of at least {min}",
+        "badPrice": "Enter the price as a number with at most two decimals",
+        "priceTooLarge": "The price is too large"
       },
       "toast": {
         "created": "The practice has been created!",
@@ -220,7 +223,8 @@
         "description": "Description",
         "date": "Date",
         "time": "Time",
-        "serviceKind": "Service type"
+        "serviceKind": "Service type",
+        "payment": "Payment"
       },
       "placeholder": {
         "healthConditions": "Pregnancy, cardiovascular conditions",
