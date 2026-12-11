@@ -508,6 +508,7 @@
       "narrow": "The screen is too small for the admin. Open it on a tablet or a computer.",
       "copy": "Copy link",
       "copied": "Link copied",
+      "masterMode": "Go to master mode",
       "userMode": "Go to user mode",
       "copyFailed": "Could not copy"
     },
@@ -1019,7 +1020,7 @@
       "money": {
         "margin": "Margin · {month}",
         "marginNote": "after the masters' fees",
-        "directions": "By direction",
+        "directions": "By service type",
         "report": "Month report",
         "topMasters": "Masters of the month",
         "accruals": "All accruals",
@@ -1340,16 +1341,19 @@
         "sessions": "Billable sessions",
         "ofRevenue": "{percent}% of revenue",
         "lateOfThem": "including {n} late cancellation or no-show | including {n} late cancellations and no-shows",
+        "withoutPrice": "{n} company has no price. The revenue is incomplete. | {n} companies have no price. The revenue is incomplete.",
+        "withoutRate": "{n} master has no rate. The fees and the margin are incomplete. | {n} masters have no rate. The fees and the margin are incomplete.",
         "total": "Total revenue",
+        "noKind": "No service type",
         "empty": "No billable sessions this month",
-        "info": "Revenue is counted from sessions and prices. B2B and B2C are separate lines.",
+        "info": "B2B is counted from sessions and company prices, an event at its agreed price. B2C is the money paid in the app.",
         "segments": {
           "b2b": "Companies (B2B)",
           "b2c": "Private clients (B2C)"
         },
         "table": {
-          "title": "Revenue by direction",
-          "note": "counted from sessions and prices",
+          "title": "Revenue by service type",
+          "note": "B2B from sessions, B2C from payments",
           "line": "Item",
           "sessions": "Sessions",
           "share": "Share"

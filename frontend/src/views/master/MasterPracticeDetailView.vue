@@ -9,7 +9,8 @@
       stats + participant reviews + Check-ins / Attendance CTAs
       (i18n:masterScreens.masterPracticeDetail.sections.attendance).
     - UPCOMING branch (draft / scheduled / live) = WI-B hub: PracticeHeroCard +
-      enrolled/capacity stat cards (i18n:masterScreens.masterPracticeDetail.stats.enrolled /
+      «Zoom» (FE-413) + enrolled/capacity stat cards
+      (i18n:masterScreens.masterPracticeDetail.stats.enrolled /
       .stats.capacity; the price card was removed, operator 2026-06-18) +
       the booked roster (i18n:masterScreens.masterPracticeDetail.bookedCount,
       read-only rows) + description/contraindications accordions + Check-ins,
@@ -18,7 +19,10 @@
       NB: there is deliberately NO start-practice button. Going live is
       AUTOMATIC (backend lifecycle worker flips scheduled -> live at scheduled_at,
       and -> completed at scheduled_at + duration). PATCH status='live' is rejected
-      by the backend (422), so never wire such a button here.
+      by the backend (422), so never wire such a button here. «Zoom» is not
+      one: it is the dashboard card's entry (useMasterZoomEntry) -- it opens the
+      live screen and touches no status. Shown on the master's own scheduled or
+      live practice until it ends.
 
   Decisions (operator, WI-B, all G=A):
     FORK1 — REMOVED (PROMPT post-№280): the per-participant cancel-booking X was a
@@ -118,6 +122,38 @@
           :difficulty-dots="difficultyDots"
           :difficulty-label="difficultyLabel"
         />
+
+        <!-- FE-413: «Zoom» as on the dashboard card, with the same states: a
+             meeting still being created disables it, a failed one turns it
+             into the retry (i18n:common.retry). Right under the hero: the
+             roster and the open accordions below run long. -->
+        <div v-if="zoomPractice && zoomEnabled" class="pd-zoom">
+          <template v-if="zoomStateFor(zoomPractice) === 'failed'">
+            <VButton
+              variant="danger"
+              size="lg"
+              block
+              :loading="retryingId === zoomPractice.id"
+              :disabled="retryingId === zoomPractice.id"
+              @click="onRetryZoom(zoomPractice)"
+            >
+              {{ t('common.retry') }}
+            </VButton>
+            <VBadge variant="error" class="pd-zoom__note">
+              {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
+            </VBadge>
+          </template>
+          <VButton
+            v-else
+            variant="secondary"
+            size="lg"
+            block
+            :disabled="zoomStateFor(zoomPractice) !== 'ready'"
+            @click="onZoom(zoomPractice)"
+          >
+            Zoom
+          </VButton>
+        </div>
 
         <!-- T-35: THE link for this practice -- ours, not Zoom's. It used to
              copy the raw shared Zoom URL (zoom_shared_join_url), which is
@@ -268,7 +304,8 @@
 
         <!-- Bottom buttons removed (operator 2026-06-18): going live is
              automatic by schedule (Zod), check-in lives on the dashboard
-             within 24h of the start. -->
+             within 24h of the start. Entering the meeting is «Zoom» under the
+             hero. -->
       </div>
 
       <!-- ===================== PAST detail (read-only) ===================== -->
@@ -393,6 +430,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { ref, computed, onMounted } from 'vue'
+import { useNow } from '@/composables/useNow'
 import { useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { usePracticeInsights } from '@/composables/queries/diary'
@@ -415,6 +453,7 @@ import {
   VMenu,
   VMenuItem,
   VRatingBadges,
+  VBadge,
 } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
@@ -429,6 +468,9 @@ import { IconTrash } from '@/components/icons'
 import { DIFFICULTY_DOTS, DIFFICULTY_LABEL, recurrenceDaysLabel } from '@/utils/displayHelpers'
 import { formatDateShort, formatTime } from '@/utils/format'
 import { useToast } from '@/composables/useToast'
+import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
+import { useAuthStore } from '@/stores/auth'
+import { practiceHasEnded } from '@/utils/practiceStatus'
 import type {
   PracticeResponse,
   AttendanceResponse,
@@ -467,6 +509,39 @@ const headerTitle = computed((): string =>
 const destructiveLabel = computed((): string =>
   isDraft.value ? t('ui.delete') : t('masterScreens.masterPracticeDetail.cancelCta'),
 )
+
+// -- «Zoom» (FE-413) --
+const {
+  enabled: zoomEnabled,
+  retryingId,
+  stateFor: zoomStateFor,
+  enter: onZoom,
+  retry: onRetryZoom,
+} = useMasterZoomEntry(refreshZoomStatus)
+const authStore = useAuthStore()
+const now = useNow(60_000)
+
+/** The practice «Zoom» is offered for: the master's own, scheduled or live,
+ *  not over yet -- the dashboard card's rule. Ownership is asked here because
+ *  a link can open this screen on anybody's practice. */
+const zoomPractice = computed((): PracticeResponse | null => {
+  const p = practice.value
+  if (!p || p.master_id !== authStore.user?.id) return null
+  if (p.status !== 'scheduled' && p.status !== 'live') return null
+  return practiceHasEnded(p, now.value) ? null : p
+})
+
+/** Re-reads the practice for its meeting status alone, the one field the
+ *  button depends on. Never rejects: the screen keeps what it has. */
+async function refreshZoomStatus(): Promise<void> {
+  try {
+    const fresh = await getPractice(practiceId)
+    const held = practice.value
+    if (held) practice.value = { ...held, zoom_meeting_status: fresh.zoom_meeting_status ?? null }
+  } catch {
+    // The status on screen stays; the dashboard asks its list again.
+  }
+}
 
 // Practices' insights in the Colada cache, shared with Analytics / Practices
 // -- often warm (composables/queries/diary.ts).
@@ -731,6 +806,10 @@ async function load(): Promise<void> {
     if (epoch !== loadEpoch) return
     practice.value = loaded
 
+    // A cached copy may predate the meeting's creation (series children get
+    // theirs in the background): ask again rather than hold «Zoom» disabled.
+    if (cached?.zoom_meeting_status === 'pending_creation') void refreshZoomStatus()
+
     // Insights (anonymous rating distribution) only feed the PAST hero badges
     // -- load them lazily there.
     if (isPast.value) await insightsCache.load(practiceId)
@@ -818,6 +897,21 @@ onMounted(load)
   font-size: var(--velo-fs-16);
   color: var(--velo-text-secondary);
   line-height: 1.4;
+}
+
+/* ===== «Zoom» (FE-413) ===== */
+.pd-zoom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pd-zoom__note {
+  align-self: center;
+  /* The long error wraps on a narrow screen (the kit's VBadge is nowrap). */
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 /* ===== Stats ===== */

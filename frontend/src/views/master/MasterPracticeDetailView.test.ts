@@ -69,12 +69,13 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import MasterPracticeDetailView from '@/views/master/MasterPracticeDetailView.vue'
 import * as practicesApi from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
+import { applyInstanceConfig } from '@/platform/instance'
 import type {
   PracticeResponse,
   AttendanceResponse,
@@ -101,6 +102,17 @@ const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
+}))
+
+// -- auth store (dependency): user.id decides whose practice this is, which is
+// what offers «Zoom» (FE-413) --
+const authState: { user: { id: string } } = { user: { id: 'master_1' } }
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    get user() {
+      return authState.user
+    },
+  }),
 }))
 
 // -- the master's practice lists (dependency, composables/queries/master.ts):
@@ -338,6 +350,7 @@ beforeEach(() => {
   setActivePinia(pinia)
 
   routeParams.id = 'p1'
+  authState.user = { id: 'master_1' }
   masterState.practices = []
   insightsCache.clear()
 
@@ -348,6 +361,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(practice({ status: 'cancelled' }))
   vi.mocked(practicesApi.deletePractice).mockReset().mockResolvedValue(undefined)
+  vi.mocked(practicesApi.retryZoomMeeting).mockReset()
 
   // Mirrors the real reader's load(): fills the reactive cache
   // the screen reads. Tests that want badges seed `insightsFixture` first.
@@ -1078,9 +1092,9 @@ describe('MasterPracticeDetailView', () => {
         limit: 10,
         offset: 0,
       })
-      Array.from(host!.querySelectorAll('button'))
-        .find((b) => b.textContent?.includes('Повторить'))!
-        .click()
+      Array.from(host?.querySelectorAll('button') ?? [])
+        .find((b) => b.textContent?.includes('Повторить'))
+        ?.click()
       await flush()
 
       expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
@@ -1550,6 +1564,126 @@ describe('MasterPracticeDetailView', () => {
 })
 
 // -- Audience-unavailable warning (FE-24 / GT P5) ------------------------------
+
+describe('MasterPracticeDetailView -- «Zoom» (FE-413: the dashboard card button)', () => {
+  const HALF_HOUR = 30 * 60_000
+
+  function zoomButton(): HTMLButtonElement | undefined {
+    return buttonByText('Zoom')
+  }
+
+  function buttonByText(label: string): HTMLButtonElement | undefined {
+    return Array.from(host?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent?.trim() === label,
+    )
+  }
+
+  async function open(overrides: Partial<PracticeResponse>): Promise<void> {
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(
+      practice({ zoom_meeting_status: 'active', ...overrides }),
+    )
+    mount()
+    await flush()
+  }
+
+  it('opens the master live screen of THIS practice and moves no status', async () => {
+    await open({})
+    zoomButton()?.click()
+
+    expect(push).toHaveBeenCalledWith({
+      name: 'master-practice-live',
+      params: { practiceId: 'p1' },
+    })
+    expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+  })
+
+  it('stays while the session runs', async () => {
+    await open({
+      status: 'live',
+      scheduled_at: new Date(NOW.getTime() - HALF_HOUR).toISOString(),
+    })
+
+    expect(zoomButton()?.disabled).toBe(false)
+  })
+
+  it('is gone once the session is over, even before the status catches up', async () => {
+    await open({
+      status: 'live',
+      scheduled_at: new Date(NOW.getTime() - 4 * HALF_HOUR).toISOString(),
+    })
+
+    expect(zoomButton()).toBeUndefined()
+  })
+
+  it('is not offered on a draft', async () => {
+    await open({ status: 'draft' })
+
+    expect(zoomButton()).toBeUndefined()
+  })
+
+  it("is not offered on somebody else's practice", async () => {
+    authState.user = { id: 'master_2' }
+    await open({})
+
+    expect(zoomButton()).toBeUndefined()
+  })
+
+  it('is disabled while the meeting is still being created', async () => {
+    await open({ zoom_meeting_status: 'pending_creation' })
+
+    expect(zoomButton()?.disabled).toBe(true)
+  })
+
+  it('zoom option off (FE-163): no entry at all', async () => {
+    applyInstanceConfig({ options: { zoom: 'false' } })
+    onTestFinished(() => applyInstanceConfig(null))
+    await open({ zoom_meeting_status: 'create_failed' })
+
+    expect(zoomButton()).toBeUndefined()
+    expect(buttonByText('Повторить')).toBeUndefined()
+  })
+
+  it('a failed meeting offers the retry, and a successful one brings «Zoom» back', async () => {
+    vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
+      practice({ zoom_meeting_status: 'active' }),
+    )
+    await open({ zoom_meeting_status: 'create_failed' })
+    expect(zoomButton()).toBeUndefined()
+    expect(text()).toContain('Не удалось создать встречу Zoom')
+
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(
+      practice({ zoom_meeting_status: 'active' }),
+    )
+    buttonByText('Повторить')?.click()
+    await flush()
+
+    expect(practicesApi.retryZoomMeeting).toHaveBeenCalledWith('p1')
+    expect(myPracticesChangedSpy).toHaveBeenCalled()
+    expect(zoomButton()?.disabled).toBe(false)
+  })
+
+  it('a re-read that fails after the retry keeps the screen as it was', async () => {
+    vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
+      practice({ zoom_meeting_status: 'active' }),
+    )
+    await open({ zoom_meeting_status: 'create_failed' })
+
+    vi.mocked(practicesApi.getPractice).mockRejectedValue(new Error('offline'))
+    buttonByText('Повторить')?.click()
+    await flush()
+
+    expect(buttonByText('Повторить')).toBeDefined()
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('re-asks for a cached meeting that was still being created', async () => {
+    masterState.practices = [practice({ zoom_meeting_status: 'pending_creation' })]
+    await open({})
+
+    expect(practicesApi.getPractice).toHaveBeenCalledWith('p1')
+    expect(zoomButton()?.disabled).toBe(false)
+  })
+})
 
 describe('MasterPracticeDetailView -- audience_unavailable (FE-24 / GT P5)', () => {
   it('flag true: the warning renders and offers no way into the editor (BE-74)', async () => {

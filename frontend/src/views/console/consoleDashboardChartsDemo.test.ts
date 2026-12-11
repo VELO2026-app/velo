@@ -39,6 +39,10 @@ vi.mock('@/api/taxonomy', async () => {
 })
 vi.mock('@/api/support')
 vi.mock('@/api/adminCharts')
+// The money blocks' demo report names its lines from the catalog (BE-318).
+vi.mock('@/api/serviceKinds', () => ({
+  getActiveServiceKinds: vi.fn(async () => ({ service_kinds: [] })),
+}))
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({

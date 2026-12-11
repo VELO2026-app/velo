@@ -315,7 +315,8 @@ async function fillStep2ExceptLanguages(experience = '2'): Promise<void> {
 /** Drives step 2 through the real DOM (all fields, one language) and advances. */
 async function fillStep2(experience = '2'): Promise<void> {
   await fillStep2ExceptLanguages(experience)
-  checkboxByLabel('Українська').click()
+  // A box is named in the interface language, the payload holds the stored value.
+  checkboxByLabel('Украинский').click()
   await flush()
   nextBtn().click()
   await flush()
@@ -517,7 +518,7 @@ describe('MasterApplyView', () => {
       nextBtn().click()
       await flush()
 
-      checkboxByLabel('Українська').click()
+      checkboxByLabel('Украинский').click()
       await flush()
 
       expect(fieldErrorText('Выберите хотя бы один язык')).toBeUndefined()
@@ -697,7 +698,7 @@ describe('MasterApplyView', () => {
       await flush()
       await fillStep1()
       await fillStep2ExceptLanguages()
-      checkboxByLabel('Українська').click()
+      checkboxByLabel('Украинский').click()
       await flush()
       checkboxByLabel('Русский').click()
       await flush()
@@ -716,7 +717,7 @@ describe('MasterApplyView', () => {
       await fillStep2ExceptLanguages()
       checkboxByLabel('Русский').click()
       await flush()
-      checkboxByLabel('Українська').click()
+      checkboxByLabel('Украинский').click()
       await flush()
       checkboxByLabel('Русский').click() // the wrong tap taken back
       await flush()
