@@ -3,7 +3,8 @@
 
   One company's invoice of a half of a month, next to the list of companies:
   the sum and what it is made of, the events and the sessions behind it (all
-  sessions, or one outcome), the "issued" mark and the company's Excel file.
+  sessions, or one outcome), the "issued" mark and the company's Excel file
+  (financeSheets.ts: every session, whatever the filter shows).
 
   The card is how a sum is checked. An event for a company (BE-323) is a line
   of its own at its agreed price, whoever came; its bookings are not among the
@@ -125,7 +126,7 @@
         >
           {{ t('console.finance.invoices.mark') }}
         </VButton>
-        <ExportButton :label="t('console.finance.invoices.exportCompany')" />
+        <ExportButton :label="t('console.finance.invoices.exportCompany')" :sheet="sheet" />
         <p v-if="canManage && blocked" :id="hintId" class="invoice-card__note">
           {{ blocked }}
         </p>
@@ -147,6 +148,8 @@ import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import ExportButton from '@/components/console/finance/ExportButton.vue'
 import { formatDay, formatDayMonth } from '@/components/console/finance/financeFormat'
+import { invoiceFormula, invoiceHasSessions } from '@/components/console/finance/financeRows'
+import { invoiceSheet } from '@/components/console/finance/financeSheets'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { ApiResponseError } from '@/api/client'
 import {
@@ -240,30 +243,12 @@ function money(cents: number): string {
   return formatReportMoney(cents, invoice.value?.currency ?? '')
 }
 
-/**
- * "64 sessions x 40 + 2 events for 900" -- the price once, or why there is no
- * single one, and the events' own sum beside it.
- */
-const formula = computed(() => {
+const sheet = computed(() => {
   const i = invoice.value
-  if (!i) return ''
-  const state = i.price_state
-  if (state === 'missing') return t('console.finance.invoices.sum.noPrice')
-  if (state === 'empty') return t('console.finance.invoices.sum.nothing')
-  const events =
-    i.events > 0 && i.events_amount_cents !== null
-      ? t('console.finance.invoices.sum.events', {
-          n: i.events,
-          amount: money(i.events_amount_cents),
-        })
-      : ''
-  if (state === 'events') return events
-  const sessions = t(`console.finance.invoices.sum.${state}`, {
-    n: i.sessions,
-    price: i.unit_price_cents === null ? '—' : money(i.unit_price_cents),
-  })
-  return events ? `${sessions} + ${events}` : sessions
+  return i ? () => invoiceSheet(i, props.name, zone.value) : null
 })
+
+const formula = computed(() => (invoice.value ? invoiceFormula(invoice.value) : ''))
 
 /** Why the invoice cannot be marked issued, or null: it can, or it already is. */
 const blocked = computed<string | null>(() => {
@@ -274,11 +259,7 @@ const blocked = computed<string | null>(() => {
   return null
 })
 
-// An invoice of events alone has no session to filter or list.
-const hasSessions = computed(() => {
-  const i = invoice.value
-  return i !== null && (i.sessions > 0 || i.events === 0)
-})
+const hasSessions = computed(() => invoice.value !== null && invoiceHasSessions(invoice.value))
 
 const eventRows = computed<EventRow[]>(() =>
   (invoice.value?.event_lines ?? []).map((event) => ({

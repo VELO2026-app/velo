@@ -27,6 +27,13 @@ vi.mock('@/api/financeReports', async (importOriginal) => ({
   getFinanceAccruals: vi.fn(),
 }))
 
+// The file is written elsewhere (excelFile.test.ts): here, which one a button saves.
+const saveExcel = vi.hoisted(() => vi.fn())
+vi.mock('@/components/console/finance/excelFile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/console/finance/excelFile')>()),
+  saveExcel,
+}))
+
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: vi.fn(), info: vi.fn() }),
@@ -136,6 +143,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-15T12:00:00Z'))
   toastError.mockReset()
+  saveExcel.mockReset()
   vi.mocked(reportsApi.getFinanceAccruals).mockReset().mockResolvedValue(accruals())
 })
 
@@ -221,11 +229,17 @@ describe('AccrualsPanel', () => {
     expect(words(host?.querySelector('.console-table__empty'))).toBe('За этот месяц нет начислений')
   })
 
-  it('asks for the month of the address; Excel is off until the backend exports it', async () => {
+  it('asks for the month of the address, and Excel saves what came for it', async () => {
+    vi.mocked(reportsApi.getFinanceAccruals).mockResolvedValue(accruals({ month: '2026-08' }))
     await mount('/admin/finance?month=2026-08')
-
     expect(askedMonths()).toEqual(['2026-08'])
-    expect(button('Выгрузить в Excel')?.disabled).toBe(true)
+
+    button('Выгрузить в Excel')?.click()
+    await flush()
+
+    expect(saveExcel).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Начисления мастерам 2026-08' }),
+    )
   })
 
   it('a failed read offers a retry that reads again', async () => {

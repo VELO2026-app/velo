@@ -1333,7 +1333,7 @@
       },
       "report": {
         "export": "Export to Excel",
-        "exportHint": "Excel export is not available yet",
+        "exportFailed": "Could not export the file",
         "revenue": "Revenue",
         "costs": "Master fees",
         "margin": "Margin",
@@ -1444,6 +1444,12 @@
         "openHint": "Can be marked once the period is over",
         "priceMissingHint": "Can be marked once every session and event has a price",
         "exportCompany": "Excel for this company",
+        "file": {
+          "member": "Employee",
+          "session": "Session",
+          "event": "Event",
+          "master": "Master"
+        },
         "marked": "Marked as invoiced",
         "unmarked": "Mark removed",
         "markFailed": "Could not change the mark",

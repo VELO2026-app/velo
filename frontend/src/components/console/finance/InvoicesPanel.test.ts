@@ -33,6 +33,13 @@ import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useCon
 
 vi.mock('@/api/financeReports')
 
+// The file is written elsewhere (excelFile.test.ts): here, which one a button saves.
+const saveExcel = vi.hoisted(() => vi.fn())
+vi.mock('@/components/console/finance/excelFile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/console/finance/excelFile')>()),
+  saveExcel,
+}))
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -228,6 +235,7 @@ beforeEach(() => {
   totals = { total_events: 0, companies_without_price: 0 }
   toastError.mockReset()
   toastSuccess.mockReset()
+  saveExcel.mockReset()
   vi.mocked(reportsApi.getFinanceInvoices)
     .mockReset()
     .mockImplementation(async (month, half) => invoices(month, half))
@@ -715,11 +723,23 @@ describe('InvoicesPanel', () => {
     expect(askedCompanies()).toEqual([])
   })
 
-  it('the Excel buttons are off until the backend exports the files', async () => {
+  it("Excel saves the half on screen, and the open company's invoice with every session", async () => {
     await mount()
+    // The file is the invoice, not the outcome the table is narrowed to.
+    button('Неявки').click()
+    await flush()
 
-    expect(button('Выгрузить в Excel').disabled).toBe(true)
-    expect(button('Excel по компании').disabled).toBe(true)
+    button('Выгрузить в Excel').click()
+    button('Excel по компании').click()
+    await flush()
+
+    const [halfSheet, companySheet] = saveExcel.mock.calls.map(
+      ([sheet]) => sheet as { name: string; rows: unknown[][] },
+    )
+    expect(halfSheet?.name).toBe('К выставлению 2026-10 01-15')
+    expect(companySheet?.name).toBe('Company a 2026-10 01-15')
+    const members = companySheet?.rows.map((row) => row[1])
+    expect(members).toEqual(expect.arrayContaining(lines.map((l) => l.member_name)))
   })
 
   it('a failed list offers a retry that reads again', async () => {
