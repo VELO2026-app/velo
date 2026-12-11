@@ -67,8 +67,9 @@
   <!-- Single safe-area frame around every gated screen (see AppFrame). -->
   <AppFrame :wide="wideFrame">
     <!-- Stage changes crossfade (styles/motion.css «velo-stage»): the leaving
-         stage is lifted out of flow and fades over the arriving one, so the
-         splash dissolves into the first screen instead of cutting to it.
+         stage is lifted out of flow and fades over the arriving one. The
+         splash is the exception (FE-426): it draws nothing over the next
+         screen, except its logo before Welcome, which draws the same one.
          Simultaneous, not out-in -- no added wait on the way in. -->
     <Transition name="velo-stage">
       <LoadingView v-if="screen === 'loading'" />

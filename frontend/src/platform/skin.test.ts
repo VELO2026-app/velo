@@ -60,7 +60,12 @@ describe('readSkin (tz-whitelabel §3)', () => {
       moodIcons: null,
       layouts: {},
       headingWeight: 600,
+      background: null,
     })
+  })
+
+  it('a package with a photo backdrop reads its format (FE-426)', () => {
+    expect(readSkin(withPackage({ bg: true }))?.background).toBe('png')
   })
 
   it("a brand record's layouts are read; absent means every family draws classic (contract 2.6)", () => {

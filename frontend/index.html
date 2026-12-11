@@ -30,6 +30,11 @@
     <!--VELO:FONT-->
     <!--/VELO:FONT-->
 
+    <!-- FE-426: a skin with a photo backdrop preloads it in place of the mark
+         below (platform/passport-html.ts), so the first colored frame is the
+         photo, not the flat color under it. -->
+    <!--SKIN:BG-->
+
     <!-- Telegram WebApp SDK: NOT here. src/platform/launch.ts loads it, and
          only when Telegram launched the app (BE-149); a browser or the
          installed app never requests the Telegram CDN. -->

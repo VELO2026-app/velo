@@ -45,3 +45,26 @@ test("the build draws the run's layout mode on every family of screens", async (
     await expect(page.locator('html')).toHaveAttribute(`data-layout-${family}`, mode)
   }
 })
+
+test('a photo still on its way: preloaded, and no flat color stands in (FE-426)', async ({
+  page,
+}) => {
+  await mockApi(page)
+  await page.addInitScript(() => localStorage.setItem('velo.locale', 'en'))
+  // The photo never arrives; `load` would wait for its preload.
+  await page.route('**/bg/background.webp', () => {})
+
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('button', { name: 'Log in with Telegram' })).toBeVisible()
+
+  const ground = (): Promise<string> =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  await expect(page.locator('head link[rel="preload"][as="image"]')).toHaveAttribute(
+    'href',
+    '/bg/background.webp',
+  )
+  expect(await ground()).toBe('rgba(0, 0, 0, 0)')
+  // The hold over, the skin's flat color is the fallback again.
+  await page.evaluate(() => document.body.getAnimations().forEach((a) => a.finish()))
+  expect(await ground()).not.toBe('rgba(0, 0, 0, 0)')
+})
