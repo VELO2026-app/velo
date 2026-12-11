@@ -975,3 +975,50 @@ describe('MasterApplyView', () => {
     })
   })
 })
+
+// FE-411: an admin who switched to the master role without a master profile
+// lands on this form; the screen before it refuses that role.
+describe('MasterApplyView: back from step 1 at a computer (FE-411)', () => {
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    back.mockReset()
+    push.mockReset()
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    { who: 'an admin', built: true, allowed: ['user', 'master', 'admin'], toConsole: true },
+    { who: 'an applicant', built: true, allowed: ['user'], toConsole: false },
+    {
+      who: 'an admin, no switch',
+      built: false,
+      allowed: ['user', 'master', 'admin'],
+      toConsole: false,
+    },
+  ])('$who: console = $toConsole', async ({ built, allowed, toConsole }) => {
+    vi.stubGlobal('__MASTER_WEB__', built)
+    const auth = useAuthStore()
+    auth.user = user({
+      role: 'master',
+      role_switch: { allowed_roles: allowed },
+    } as Partial<UserResponse>)
+    const switchRole = vi.spyOn(auth, 'switchRole').mockResolvedValue({} as UserResponse)
+    mount()
+    await flush()
+
+    document.querySelector<HTMLElement>('.v-header button')?.click()
+    await flush()
+
+    expect(switchRole.mock.calls).toEqual(toConsole ? [['admin']] : [])
+    expect(back).toHaveBeenCalledTimes(toConsole ? 0 : 1)
+    expect(push.mock.calls).toEqual(toConsole ? [[{ name: 'console-dashboard' }]] : [])
+  })
+})

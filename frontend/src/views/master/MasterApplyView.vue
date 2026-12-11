@@ -26,6 +26,7 @@
   success -> /master/pending.
 
   Back on step 1 -> router.back() (typically /user/profile); steps 2-3 -> prev step.
+  FE-411: at a computer an admin's back on step 1 is a switch to the console.
 -->
 
 <template>
@@ -282,11 +283,14 @@ import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import { loadMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
 import { useAuthStore } from '@/stores/auth'
+import { useRoleSwitch } from '@/composables/useRoleSwitch'
+import { userZoneClosed } from '@/utils/masterWeb'
 
 const router = useRouter()
 const toast = useToast()
 const queryCache = useQueryCache()
 const authStore = useAuthStore()
+const { switchTo } = useRoleSwitch()
 
 // -- Step state --
 const step = ref(1)
@@ -414,6 +418,10 @@ function onUpload(): void {
 function onBack(): void {
   if (step.value > 1) {
     step.value -= 1
+  } else if (userZoneClosed() && authStore.allowedRoles.includes('admin')) {
+    // FE-411: an admin who switched to the master role without a master profile
+    // lands here, and the screen before (the console) refuses that role.
+    void switchTo('admin')
   } else {
     router.back()
   }

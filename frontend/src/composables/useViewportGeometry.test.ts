@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, defineComponent, h, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { installRouteEvents } from '@/router/routeEvents'
+import { platform } from '@/platform'
 import {
   isKeyboardOpenFrom,
   restBaselineDelta,
@@ -229,6 +230,40 @@ describe('useViewportGeometry() integration', () => {
     expect(viewportOffsetTop.value).toBe(0)
     expect(keyboardOpen.value).toBe(true) // browser delta 300 > threshold 150
   })
+
+  // FE-411: in a build with the computer workplace a mouse-driven browser has no
+  // on-screen keyboard, so a lower window is a resize. Everything else keeps the
+  // detection: a build without the workplace, touch, Telegram.
+  it.each([
+    { built: true, name: 'standalone', mouse: true, open: false },
+    { built: false, name: 'standalone', mouse: true, open: true },
+    { built: true, name: 'standalone', mouse: false, open: true },
+    { built: true, name: 'telegram', mouse: true, open: true },
+  ])(
+    '[FE-411] a lower window (built=$built, $name, mouse=$mouse): keyboard open = $open',
+    async (row) => {
+      vi.stubGlobal('__MASTER_WEB__', row.built)
+      const matchMedia = window.matchMedia
+      window.matchMedia = (query: string) =>
+        ({ matches: row.mouse && query.includes('pointer: fine') }) as MediaQueryList
+      Object.defineProperty(platform, 'name', { value: row.name, configurable: true })
+      try {
+        setBrowserViewport(800, 800)
+        mount()
+        await flush()
+
+        setBrowserViewport(500, 500)
+        vvListeners.resize?.()
+        await flush()
+
+        expect(keyboardOpen.value).toBe(row.open)
+      } finally {
+        window.matchMedia = matchMedia
+        Object.defineProperty(platform, 'name', { value: 'telegram', configurable: true })
+        vi.unstubAllGlobals()
+      }
+    },
+  )
 
   it('picks up a pan (offsetTop > 0) on a live visualViewport resize event', async () => {
     setBrowserViewport(800, 400, 0)

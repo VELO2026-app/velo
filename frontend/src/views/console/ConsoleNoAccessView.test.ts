@@ -98,7 +98,7 @@ describe('the console of a role that may not open everything', () => {
       ),
     )
     expect(menu()).toEqual(['dashboard', 'masters', 'users', 'practices', 'support'])
-    expect(text('.console-sidebar__me-role')).toBe('Поддержка')
+    expect(text('.side-menu__me-role')).toBe('Поддержка')
 
     button('Открыть «Дашборд»')?.click()
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('console-dashboard'))
