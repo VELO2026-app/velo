@@ -3,11 +3,10 @@
 
   The tickets tabs of the support screen: a list of tickets on the left and
   the open one (TicketDetail) next to it. Three scopes over one list API:
-  `open` -- tickets still open; `mine` -- the open ones this admin holds,
-  picked from the open pages loaded so far (a demo build asks the server,
-  `claimed_by_me`, FE-271); `closed` -- one closing status at a time
-  (resolved by default), chosen with the chips over the list. Category, rating and period filter all
-  three (TicketFilters).
+  `open` -- tickets still open; `mine` -- the open ones this admin holds, asked
+  of the server (`claimed_by_me`, BE-259); `closed` -- one closing status at a
+  time (resolved by default), chosen with the chips over the list. Category,
+  rating and period filter all three (TicketFilters).
 
   The open ticket and the filters ride the URL (`?ticket=`, `?cat=`,
   `?rating=`, `?period=`), so a reload or the back button lands on them;
@@ -16,8 +15,8 @@
   (composables/queries/admin.ts): a slow answer for an earlier tab lands in
   its own entry. Every failed request is told once.
 
-  A row has no last message and the list has no total: the API gives neither
-  (the mobile list has the same row).
+  A row has no last message: the API gives none (the mobile list has the same
+  row). The tabs' totals are in the tab bar (ConsoleSupportView).
 -->
 
 <template>
@@ -38,7 +37,7 @@
           </RequestChip>
         </div>
 
-        <div v-if="loading && items.length === 0" class="tickets-list__center">
+        <div v-if="loading && shown.length === 0" class="tickets-list__center">
           <VLoader size="lg" />
         </div>
 
@@ -150,7 +149,6 @@ import {
 import { takerLabel } from '@/components/console/requests/ticketTaker'
 import { useSplitLayout } from '@/components/console/requests/useSplitLayout'
 import { useUrlSelection } from '@/composables/console/useUrlSelection'
-import { mineByServer } from '@/components/console/demo/useSupportExtras'
 import type { AdminSupportTicket, SupportTicketStatus } from '@/api/support'
 import { adminSupportTicketsQuery, usePagedListFailures } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
@@ -180,30 +178,24 @@ const myId = computed(() => authStore.user?.id ?? '')
 
 const filter = computed<TicketFilter>(() => filterFromQuery(route.query))
 
-const byServer = mineByServer()
 const ticketsQuery = useInfiniteQuery(() => {
   const query = ticketQueryOf(
     props.scope === 'closed' ? closedStatus.value : 'open',
     filter.value,
     authStore.user?.timezone,
   )
-  return adminSupportTicketsQuery(
-    byServer && props.scope === 'mine' ? { ...query, claimedByMe: true } : query,
-  )
+  // "Mine" is the session's answer: the server keeps the tickets this admin holds.
+  return adminSupportTicketsQuery(props.scope === 'mine' ? { ...query, claimedByMe: true } : query)
 })
-const items = computed<AdminSupportTicket[]>(
+/** The tickets on screen: the pages loaded so far. */
+const shown = computed<AdminSupportTicket[]>(
   () => ticketsQuery.data.value?.pages.flatMap((page) => page.tickets) ?? [],
-)
-/** The tickets on screen: for "mine", the open ones this admin holds. */
-const shown = computed<AdminSupportTicket[]>(() =>
-  props.scope === 'mine'
-    ? items.value.filter((i) => i.claimed_by?.user_id === myId.value)
-    : items.value,
 )
 const emptyText = computed(() => {
   if (isFiltered(filter.value)) return t('adminScreens.adminReports.filterNoHits')
-  if (props.scope !== 'mine') return t('adminScreens.adminSupport.empty.text')
-  return byServer ? t('console.support.emptyMineAll') : t('console.support.emptyMine')
+  return props.scope === 'mine'
+    ? t('console.support.emptyMineAll')
+    : t('adminScreens.adminSupport.empty.text')
 })
 const { loading, failed: error } = screenQueryState(ticketsQuery)
 const hasMore = ticketsQuery.hasNextPage
@@ -244,7 +236,7 @@ const selectedId = computed<string | null>(
   () => ticketInUrl.urlId.value ?? shown.value[0]?.id ?? null,
 )
 const selectedRow = computed<AdminSupportTicket | null>(
-  () => items.value.find((i) => i.id === selectedId.value) ?? null,
+  () => shown.value.find((i) => i.id === selectedId.value) ?? null,
 )
 
 function select(item: AdminSupportTicket): void {

@@ -30,21 +30,6 @@ export async function readEveryRow<T>(
   return rows
 }
 
-/** Every row of a cursor-paged list. */
-export async function readEveryByCursor<T>(
-  read: (cursor: string | undefined) => Promise<{ rows: T[]; next: string | null }>,
-): Promise<T[]> {
-  const rows: T[] = []
-  let cursor: string | undefined
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const slice = await read(cursor)
-    rows.push(...slice.rows)
-    if (slice.rows.length === 0 || slice.next === null) break
-    cursor = slice.next
-  }
-  return rows
-}
-
 /** How long a looked-up fact (a name, a title, a role) is taken as read. */
 export const LOOKUP_TTL_MS = 5 * 60_000
 

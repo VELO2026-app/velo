@@ -1,12 +1,12 @@
 <!--
   VELO Frontend -- TicketAside (FE-262, slice 2)
 
-  The right-hand panel of the support screen: the person who wrote and the
-  facts of the ticket -- only what the ticket row carries (status, category,
-  dates, who holds it, who resolved it, the person's rating). The actions on
-  the ticket are in the header of the conversation. The person's role,
-  practices and payments are not in the ticket: only a demo build shows them
-  (api/supportExtras.ts, FE-271). A link to the profile is still missing.
+  The right-hand panel of the support screen: the person who wrote, what the
+  API says about them (TicketUserContext: role, practices, next booking,
+  payments, appeals -- the `opener_context` of the ticket's own read, FE-391)
+  and the facts of the ticket row (status, category, dates, who holds it, who
+  resolved it, the person's rating). The actions on the ticket are in the
+  header of the conversation. A link to the profile is still missing.
 -->
 
 <template>
@@ -18,11 +18,7 @@
         <span class="ticket-aside__name">{{ openerName }}</span>
       </div>
 
-      <component
-        :is="personPanel"
-        v-if="personPanel && ticket.opener"
-        :user-id="ticket.opener.user_id"
-      />
+      <TicketUserContext v-if="ticket.opener" :ticket-id="ticket.id" />
 
       <dl class="ticket-aside__facts">
         <div class="ticket-aside__fact">
@@ -83,7 +79,7 @@ import { VAvatar } from '@/components/ui'
 import RatingStars from '@/components/console/requests/RatingStars.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import { takerLabel } from '@/components/console/requests/ticketTaker'
-import { ticketPersonPanel } from '@/components/console/demo/useSupportExtras'
+import TicketUserContext from '@/components/console/requests/TicketUserContext.vue'
 import type { AdminSupportTicket } from '@/api/support'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { formatDate } from '@/utils/format'
@@ -96,7 +92,6 @@ const props = defineProps<{
   myId: string
 }>()
 
-const personPanel = ticketPersonPanel()
 const viewerTz = useViewerTimezone()
 const adminFallback = computed(() => t('adminScreens.adminSupport.claimedBy.adminFallback'))
 

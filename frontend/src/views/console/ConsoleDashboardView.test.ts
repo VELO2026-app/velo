@@ -104,6 +104,7 @@ function tickets(count: number, more = false): supportApi.AdminSupportTicketList
   return {
     tickets: Array.from({ length: count }, (_, i) => ({ id: `t_${i}` }) as AdminSupportTicket),
     next_cursor: more ? 'next' : null,
+    counts: { open: count, mine: 0, closed: 0 },
   }
 }
 

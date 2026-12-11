@@ -35,6 +35,7 @@ import { api } from '@/api/client'
 import { postIdempotent } from '@/api/idempotent'
 import type { StatusIn, TicketIn } from '@/api/generated'
 import { path, raw } from '@/api/path'
+import type { UserRole } from '@/api/types'
 
 /** A topic code of the support forms (backend models.TOPICS). The label is
  *  the front's, in the reader's language -- utils/supportTopics.ts. */
@@ -106,10 +107,46 @@ export interface AdminSupportTicket extends SupportTicket {
   rating: SupportTicketRating | null
 }
 
-/** One page of the admin ticket list with the next-page cursor. */
+/** The totals of the console's three ticket tabs (BE-391), exact. Under the
+ *  list's category, rating and period filters and no other: not `status`, not
+ *  `claimed_by_me`, not the page. `mine` is the OPEN tickets the calling admin
+ *  holds; `closed` is resolved, rejected, duplicate and spam together. */
+export interface SupportTabCounts {
+  open: number
+  mine: number
+  closed: number
+}
+
+/** One page of the admin ticket list with the next-page cursor and the tabs'
+ *  totals (the same on every page). */
 export interface AdminSupportTicketList {
   tickets: AdminSupportTicket[]
   next_cursor: string | null
+  counts: SupportTabCounts
+}
+
+/** What the side panel of one ticket says about the person who wrote
+ *  (BE-391): facts of velo's own tables, read for one ticket only. */
+export interface SupportOpenerContext {
+  role: UserRole
+  /** Practices they attended. */
+  practices_count: number
+  /** The start of their nearest confirmed practice from now on; null -- none. */
+  next_practice_at: string | null
+  /** What they paid for practices and have not been given back (pending and
+   *  completed purchases), minor units of `currency`. */
+  paid_cents: number
+  /** The instance's currency, lowercase (`eur`, `uah`) like everywhere inside velo. */
+  currency: string
+  /** Their appeals, spam not counted (this ticket included, unless it is spam). */
+  tickets_count: number
+}
+
+/** One ticket as the one-ticket read returns it: the list's row and
+ *  `opener_context`, which the list's rows do not carry. null -- the person's
+ *  account is gone. */
+export interface AdminSupportTicketDetail extends AdminSupportTicket {
+  opener_context: SupportOpenerContext | null
 }
 
 /** A translation's state (comms VariantState, a closed set of five):
@@ -256,7 +293,7 @@ export interface AdminTicketQuery {
  *  "none" (no rating); repeatable on the wire, "any of these". */
 export type SupportRatingFilter = '1' | '2' | '3' | '4' | '5' | 'none'
 
-/** Tickets, newest appeal first. */
+/** Tickets, newest appeal first, with the totals of the three tabs. */
 export function listAdminTickets(query: AdminTicketQuery = {}): Promise<AdminSupportTicketList> {
   const qs = new URLSearchParams({ limit: String(query.limit ?? 20) })
   for (const c of query.categories ?? []) qs.append('category', c)
@@ -269,10 +306,33 @@ export function listAdminTickets(query: AdminTicketQuery = {}): Promise<AdminSup
   return api.get<AdminSupportTicketList>(`/api/v1/support/tickets?${qs}`)
 }
 
-/** One ticket by its id -- the same row as in the list, spam included. 404 --
- *  no such ticket (a person's history thread included). */
-export function getAdminTicket(ticketId: string): Promise<AdminSupportTicket> {
-  return api.get<AdminSupportTicket>(path`/api/v1/support/tickets/${ticketId}`)
+/** The filters the tab totals count under: the list's category, rating and
+ *  period -- never a status, the holder or a page. */
+export type SupportCountsQuery = Pick<
+  AdminTicketQuery,
+  'categories' | 'ratings' | 'createdFrom' | 'createdTo'
+>
+
+/** The totals of the three ticket tabs under the filters: the `counts` of a
+ *  one-row list read (the totals do not depend on the page or the status). */
+export async function getSupportTabCounts(
+  query: SupportCountsQuery = {},
+): Promise<SupportTabCounts> {
+  const { categories, ratings, createdFrom, createdTo } = query
+  const page = await listAdminTickets({
+    ...(categories ? { categories } : {}),
+    ...(ratings ? { ratings } : {}),
+    ...(createdFrom ? { createdFrom } : {}),
+    ...(createdTo ? { createdTo } : {}),
+    limit: 1,
+  })
+  return page.counts
+}
+
+/** One ticket by its id -- the list's row plus `opener_context` (BE-391),
+ *  spam included. 404 -- no such ticket (a person's history thread included). */
+export function getAdminTicket(ticketId: string): Promise<AdminSupportTicketDetail> {
+  return api.get<AdminSupportTicketDetail>(path`/api/v1/support/tickets/${ticketId}`)
 }
 
 /** Move an OPEN ticket to a closing status. Returns the ticket without the

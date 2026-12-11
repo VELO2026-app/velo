@@ -1,18 +1,14 @@
 <!--
-  VELO Frontend -- TicketUserContext (FE-271)
+  VELO Frontend -- TicketUserContext (FE-271, from the API since FE-391)
 
-  What the support console knows about the person who wrote: role, practices,
-  the next booking, payments (only with the payments option, and only for a
-  role that may see money) and the number of appeals. Demo builds only
-  (api/supportExtras.ts, BE-259).
+  What the support console knows about the person who wrote: role, practices
+  attended, the next booking, payments (only with the payments option, and only
+  for a role that may see money) and the number of appeals. All of it is the
+  `opener_context` of the ticket's own read (GET /support/tickets/{id}).
 -->
 
 <template>
   <section class="user-context" data-testid="ticket-user-context">
-    <ConsoleBadge tone="warning" class="user-context__badge" data-testid="context-demo-badge">
-      {{ t('console.finance.demo.badge') }}
-    </ConsoleBadge>
-
     <div v-if="loading" class="user-context__center"><VLoader size="sm" /></div>
 
     <div v-else-if="error" class="user-context__failed" data-testid="context-failed">
@@ -34,10 +30,8 @@ import { t } from '@/locales'
 import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton, VLoader } from '@/components/ui'
-import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
-import { DASH } from '@/components/console/people/peopleTable'
 import type { UserRole } from '@/api/types'
-import { adminFigures, adminSupportUserContextQuery } from '@/composables/queries/admin'
+import { adminFigures, adminSupportOpenerContextQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useToast } from '@/composables/useToast'
@@ -46,8 +40,8 @@ import { consoleHasPayments } from '@/utils/console/options'
 import { formatDate, formatMoney } from '@/utils/format'
 
 const props = defineProps<{
-  /** The person who opened the ticket. */
-  userId: string
+  /** The ticket whose opener the panel is about (its comms thread id). */
+  ticketId: string
 }>()
 
 const toast = useToast()
@@ -60,12 +54,11 @@ const {
   error,
   retry,
 } = adminFigures(
-  useQuery(() => adminSupportUserContextQuery(props.userId)),
+  useQuery(() => adminSupportOpenerContextQuery(props.ticketId)),
   (e) => toast.error(extractApiError(e, t('console.support.user.loadFailed'))),
 )
 
-function roleName(role: UserRole | null): string {
-  if (role === null) return DASH
+function roleName(role: UserRole): string {
   if (role === 'admin') return t('adminScreens.adminUsers.roleAdmin')
   return role === 'master'
     ? t('adminScreens.adminUsers.roleMaster')
@@ -98,10 +91,6 @@ const facts = computed(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-}
-
-.user-context__badge {
-  align-self: flex-start;
 }
 
 .user-context__center {

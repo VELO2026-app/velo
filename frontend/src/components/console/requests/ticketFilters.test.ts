@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DateTime } from 'luxon'
 import {
   filterFromQuery,
+  filterQueryOf,
   filterToQuery,
   isFiltered,
   ticketQueryOf,
@@ -77,4 +78,20 @@ describe('ticketQueryOf', () => {
       expect(query.createdTo).toBe('2026-11-25T00:00:00.000+01:00')
     },
   )
+})
+
+describe('filterQueryOf', () => {
+  const now = DateTime.fromISO('2026-11-24T10:00:00Z')
+
+  it('is empty when nothing is filtered, and never names a status or a holder', () => {
+    expect(filterQueryOf(NONE, 'Europe/Berlin', now)).toEqual({})
+  })
+
+  it('is the filters of a list query, a status taken away', () => {
+    const filter: TicketFilter = { group: 'complaints', ratings: ['5'], period: 'week' }
+    const { status, ...filters } = ticketQueryOf('resolved', filter, 'Europe/Berlin', now)
+
+    expect(status).toBe('resolved')
+    expect(filterQueryOf(filter, 'Europe/Berlin', now)).toEqual(filters)
+  })
 })
