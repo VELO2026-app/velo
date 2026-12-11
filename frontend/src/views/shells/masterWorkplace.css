@@ -1,0 +1,248 @@
+/* =============================================================================
+   VELO Frontend -- the master's computer workplace (FE-411)
+   =============================================================================
+
+   Loaded with MasterWorkplace only. Not scoped: the sheets are teleported to
+   <body>. The workplace's own rules are under html.velo-master-web, which it
+   sets while it is on screen, so they reach neither a phone nor another zone.
+   ========================================================================== */
+
+/* A phone window: the workplace's two wrappers pass the app frame's box down to
+   the shell, as if the shell were the frame's child (AppFrame.vue). */
+.master-web-phone {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.master-web-phone > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* A computer window is resized and has no soft keyboard: the app follows its
+   height instead of the one frozen at start (useBackgroundStabilizer). The
+   !important beats the inline style that publishes the frozen value. */
+html.velo-master-web {
+  --velo-frozen-vh: 100dvh !important;
+  --velo-web-menu: 0px;
+}
+
+/* The side menu's width (SideMenu.vue). What is teleported to <body> -- windows,
+   toasts -- keeps clear of it and so sits on the screens' axis. */
+html.velo-master-web:has(.master-web > .side-menu) {
+  --velo-web-menu: 248px;
+}
+
+@media (max-width: 1199px) {
+  html.velo-master-web:has(.master-web > .side-menu) {
+    --velo-web-menu: 72px;
+  }
+}
+
+html.velo-master-web .master-web {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+html.velo-master-web .master-web__main {
+  /* One column in the middle of the free area; every screen shares that axis.
+     This is the reading width (forms, details, chat); lists and dashboards
+     widen it below. The side never gets thinner than the console's page padding
+     (--space-8, ConsolePage.vue). */
+  --velo-web-max: clamp(720px, 40%, 840px);
+  --velo-web-column: min(var(--velo-web-max), 100% - 2 * var(--space-8));
+  --velo-web-side: calc((100% - var(--velo-web-column)) / 2);
+
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  background: var(--velo-glass-white-35);
+}
+
+/* Two columns of cards. */
+html.velo-master-web
+  .master-web__main:has(.mobile-layout__main > :is(.analytics, .master-profile)) {
+  --velo-web-max: 960px;
+}
+
+/* Lists and the dashboard: two or three columns of cards. */
+html.velo-master-web
+  .master-web__main:has(
+    .mobile-layout__main
+      > :is(
+        .master-dashboard,
+        .master-practices,
+        .students,
+        .groups,
+        .group-detail,
+        .mcg,
+        .school-members,
+        .promo
+      )
+  ) {
+  --velo-web-max: clamp(1200px, 62%, 1440px);
+}
+
+html.velo-master-web .master-web__main > .mobile-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The scroller stays as wide as the window (the wheel works over the empty
+   sides); the column is its padding. */
+html.velo-master-web .master-web__main .mobile-layout__main:not(.mobile-layout__main--fill) {
+  padding-inline: var(--velo-web-side);
+}
+
+/* The header's own rail brings its title and buttons to the column's edges. */
+html.velo-master-web .master-web__main .mobile-layout__island {
+  inset-inline: calc(var(--velo-web-side) - var(--velo-rail-pad-x));
+}
+
+/* A fill screen (the chat) owns its layout: the whole of it sits in the column. */
+html.velo-master-web .master-web__main .mobile-layout__main--fill > * {
+  width: 100%;
+  max-width: var(--velo-web-column);
+  margin-inline: auto;
+}
+
+/* The screen's title as the console writes a page title (ConsolePage.vue), at
+   the same height. */
+html.velo-master-web .master-web__main .v-header--floating {
+  padding-block: var(--space-5) var(--space-4);
+}
+
+html.velo-master-web .master-web__main .v-header__title,
+html.velo-master-web .master-web__main .master-dashboard__title {
+  font-size: var(--velo-fs-28);
+  font-weight: inherit;
+  color: var(--velo-text-primary);
+  -webkit-text-stroke: var(--velo-text-stroke-strong);
+}
+
+/* -- Controls: a pointer does not need a button the width of the screen -- */
+
+html.velo-master-web .master-web__main .v-btn--block {
+  display: flex;
+  align-self: center;
+  max-width: 360px;
+  margin-inline: auto;
+}
+
+html.velo-master-web
+  .master-web__main
+  :is(
+    .v-segment-track,
+    .students__search,
+    .groups__search,
+    .group-detail__search,
+    .school-members__search
+  ) {
+  max-width: 480px;
+}
+
+/* -- Cards in columns --
+   A list's cards take as many columns as fit; whatever else the list holds
+   (search, headings, empty and loading states) keeps a row of its own. */
+
+html.velo-master-web
+  .master-web__main
+  :is(
+    .master-practices__content,
+    .students__content,
+    .groups__content,
+    .group-detail__content,
+    .school-members__content,
+    .mcg__content,
+    .promo__list,
+    .master-profile__menus,
+    .analytics div:has(> .analytics__practice),
+    .master-dashboard div:has(> .master-dashboard__practice-block)
+  ) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  align-content: start;
+}
+
+html.velo-master-web
+  .master-web__main
+  :is(
+    .master-practices__content,
+    .students__content,
+    .groups__content,
+    .group-detail__content,
+    .school-members__content,
+    .mcg__content
+  )
+  > * {
+  grid-column: 1 / -1;
+}
+
+html.velo-master-web
+  .master-web__main
+  :is(
+    .master-practices__content > .mp-card,
+    .students__content > .students__row,
+    .groups__content > .groups__row-wrap,
+    .groups__content > .v-list-row,
+    .group-detail__content > .group-detail__row-wrap,
+    .school-members__content > .v-list-row,
+    .school-members__content > .school-members__blocked,
+    .mcg__content > .cg-row
+  ) {
+  grid-column: auto;
+}
+
+/* The classic analytics list is `display: contents` on a phone and takes the
+   section's gap; as a grid it has to carry that gap itself. The alt layout's list
+   (.velo-items) brings its own. */
+html.velo-master-web .master-web__main .analytics__list {
+  gap: var(--space-3);
+}
+
+/* The "+ N more" pill under a grid of cards: a row of its own, as wide as its
+   label and centred, as the phone draws it (VShowMore). */
+html.velo-master-web
+  .master-web__main
+  :is(.students__content, .groups__content, .analytics div:has(> .analytics__practice))
+  > .v-show-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+/* The dashboard's figures: the two numbers and the groups row side by side. */
+html.velo-master-web .master-web__main .master-dashboard > .velo-items--column {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+/* A bottom sheet is a thumb's reach gesture: on a computer it is a window in
+   the middle (DSGN-40, B). */
+html.velo-master-web .v-sheet__overlay {
+  align-items: center;
+  padding: var(--space-4);
+}
+
+html.velo-master-web .v-sheet__panel {
+  max-height: 85vh;
+  border-radius: var(--radius-md);
+  padding-top: var(--space-4);
+}
+
+html.velo-master-web .v-sheet__handle {
+  display: none;
+}
+
+/* Windows and toasts: centred over the screens, not over the whole window. */
+html.velo-master-web :is(.v-modal__overlay, .v-sheet__overlay) {
+  padding-left: calc(var(--velo-web-menu) + var(--space-4));
+}
+
+html.velo-master-web .v-toast-container {
+  left: var(--velo-web-menu);
+}

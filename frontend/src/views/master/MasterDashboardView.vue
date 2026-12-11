@@ -335,7 +335,6 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { isOptionEnabled } from '@/platform/instance'
 import { activeHTMLElement } from '@/platform/dom'
 import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useNow } from '@/composables/useNow'
@@ -358,23 +357,20 @@ import {
   IconHourglass,
 } from '@/components/icons'
 import { useMasterStore } from '@/stores/master'
-import { myPracticesChanged, useMasterProfile, useMyPractices } from '@/composables/queries/master'
-import { useQueryCache } from '@pinia/colada'
+import { useMasterProfile, useMyPractices } from '@/composables/queries/master'
+import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
 import { useAuthStore } from '@/stores/auth'
 import { useSafeArea } from '@/composables/useSafeArea'
 import MasterOnboardingView from '@/views/master/MasterOnboardingView.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { isMasterOnboardingCompleted, shouldShowMasterOnboarding } from '@/utils/masterOnboarding'
-import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { formatCardDateTime, formatDuration, formatParticipants } from '@/utils/format'
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { practiceHasEnded } from '@/utils/practiceStatus'
-import { zoomEntryState, type ZoomEntryStateKind } from '@/utils/zoomEntryState'
 import { getMasterStats } from '@/api/masters'
 import { listNotifications } from '@/api/notifications'
-import { retryZoomMeeting } from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
 import type { PracticeResponse, MasterStatsResponse } from '@/api/types'
 
@@ -401,7 +397,6 @@ function retryProfile(): void {
 }
 const authStore = useAuthStore()
 const { contentSafeTopCss } = useSafeArea()
-const toast = useToast()
 
 // -- Period toggle. Drives the period-scoped stats row (E7). `quarter` went
 //    live with the backend's third calendar period (BE-28; FE-66 unblocked the
@@ -423,7 +418,6 @@ const PERIOD_OPTIONS: ReadonlyArray<{ value: 'week' | 'month' | 'quarter'; label
 // this list keeps the cards already on screen (Colada keeps the data on error);
 // a failed stats read, by contrast, is the error state (FE-257). Past only
 // feeds the zero state's total: the staleness window is enough there.
-const queryCache = useQueryCache()
 const upcoming = useMyPractices('upcoming', { refetchOnMount: 'always' })
 const past = useMyPractices('past')
 const upcomingErrorText = computed(() =>
@@ -587,60 +581,16 @@ function onGroups(): void {
 function openPractice(p: PracticeResponse): void {
   void router.push({ name: 'master-practice-detail', params: { id: p.id } })
 }
-// Zoom state for one card. Every card here is the current master's OWN
-// practice (the upcoming list is scoped server-side), so "can he
-// start it" is "is the meeting ACTIVE" -- the same condition the server's
-// ladder puts before its HOST rung. 'failed' (A4 V2 / PROMPT №572) and
-// 'pending' as for every list row (utils/zoomEntryState.ts).
-/** Zoom option (FE-163): when off, no «Zoom» / retry entry on a card. */
-const zoomEnabled = isOptionEnabled('zoom')
-
-function zoomStateFor(p: PracticeResponse): ZoomEntryStateKind {
-  return zoomEntryState(p.zoom_meeting_status === 'active', p.zoom_meeting_status)
-}
-
-// Standalone F4: «Zoom» opens the master's practice screen, where the
-// meeting starts inside VELO (Meeting SDK, as host). The server decides
-// there whether he may start it; this button only stays honest.
-function onZoom(p: PracticeResponse): void {
-  if (zoomStateFor(p) !== 'ready') {
-    toast.info(t('masterScreens.masterDashboard.zoom.preparing'))
-    return
-  }
-  void router.push({ name: 'master-practice-live', params: { practiceId: p.id } })
-}
-
-// A4 V2 (PROMPT №572): t('common.retry') on a create_failed meeting. The endpoint
-// itself never raises for a Zoom-side failure (same "never blocks"
-// contract as publish) -- it resolves 200 either way, so success/failure
-// is read off the RETURNED zoom_meeting_status, not off a thrown error.
-// Thrown errors here mean the REQUEST itself couldn't be honored (already
-// recovered, ownership, network), not that Zoom said no again.
-const retryingId = ref<string | null>(null)
-
-async function onRetryZoom(p: PracticeResponse): Promise<void> {
-  if (retryingId.value) return
-  retryingId.value = p.id
-  try {
-    const updated = await retryZoomMeeting(p.id)
-    if (updated.zoom_meeting_status === 'active') {
-      toast.success(t('masterScreens.masterDashboard.toast.zoomCreated'))
-    } else {
-      toast.error(t('masterScreens.masterDashboard.toast.zoomStillFailed'))
-    }
-    await myPracticesChanged(queryCache)
-  } catch (e) {
-    if (e instanceof ApiResponseError && e.code === 'zoom_meeting_not_failed') {
-      // Recovered by itself (poller won the race) -- refresh, no error tone.
-      toast.info(t('masterScreens.masterDashboard.toast.zoomAlreadyUpdated'))
-      await myPracticesChanged(queryCache)
-    } else {
-      toast.error(t('masterScreens.masterDashboard.toast.retryFailed'))
-    }
-  } finally {
-    retryingId.value = null
-  }
-}
+// «Zoom» on a card (FE-413: shared with the practice screen). Every card here is
+// the current master's OWN practice (the upcoming list is scoped server-side),
+// which useMasterZoomEntry requires.
+const {
+  enabled: zoomEnabled,
+  retryingId,
+  stateFor: zoomStateFor,
+  enter: onZoom,
+  retry: onRetryZoom,
+} = useMasterZoomEntry()
 
 // =========================================================================
 // Post-approval onboarding carousel (Phase D, slice-1). Shown ONCE to a

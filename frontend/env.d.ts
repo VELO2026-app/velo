@@ -37,6 +37,9 @@ interface ImportMetaEnv {
   // admin roles and journal (FE-270). Invented data, for a test stand only. The Dockerfile declares
   // no such ARG, so the deploy machine cannot set it.
   readonly VITE_FINANCE_DEMO?: string
+  // 'true' builds the master's computer workplace (FE-411, docs/tz-master-web.md). A trial for the
+  // test stands: the Dockerfile declares no such ARG, so the deploy machine cannot set it.
+  readonly VITE_MASTER_WEB?: string
 }
 
 interface ImportMeta {
@@ -59,6 +62,9 @@ declare const __VELO_FEATURE_FLAGS__: string
 // the demo data together with its lazy chunks. Read directly, not through a helper, wherever
 // the dead branch must be cut.
 declare const __FINANCE_DEMO__: boolean
+
+// FE-411: true only with VITE_MASTER_WEB=true. A literal for the same reason as __FINANCE_DEMO__.
+declare const __MASTER_WEB__: boolean
 
 // =============================================================================
 // Telegram WebApp SDK (Phase F1.1, updated TD-F01)
