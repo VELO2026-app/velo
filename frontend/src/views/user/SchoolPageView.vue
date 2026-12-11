@@ -163,6 +163,7 @@
             @click="openRoster"
           />
           <VMenuRow
+            v-if="userZoneLinks"
             class="cgp__nav-row"
             :label="t('user.screens.schoolPage.tabs.upcoming')"
             @click="openPracticesCalendar"
@@ -208,8 +209,9 @@
             v-for="p in upcomingPractices"
             :key="p.id"
             :practice="p"
+            :class="{ cgp__still: !userZoneLinks }"
             show-date
-            @click="router.push({ name: 'practice-detail', params: { id: $event } })"
+            @click="openPractice"
           />
         </template>
         <!-- No empty claim while the feed is still loading: "no upcoming
@@ -320,6 +322,7 @@ import { IconPen } from '@/components/icons'
 import { VBottomSheet, VButton, VConfirmDialog, VEmptyState, VMenuRow } from '@/components/ui'
 import VHeader from '@/components/layout/VHeader.vue'
 import { VInput, VLoader, VTextarea } from '@/components/ui'
+import { userZoneClosed } from '@/utils/masterWeb'
 
 const route = useRoute()
 const router = useRouter()
@@ -330,6 +333,10 @@ const schoolId = computed(() => optionalRouteParam(route, 'id') ?? '')
 /** The zone decides only the back target -- the action set comes from the
  *  server's viewer.relation, so both zones mount this same component. */
 const inMasterZone = computed(() => String(route.name ?? '').startsWith('master'))
+// FE-411: at a computer the cabinet has no way into the user zone (owner
+// 11.12), and the calendar and the practice screen are there, so both links are off.
+const noUserZone = userZoneClosed()
+const userZoneLinks = computed(() => !(inMasterZone.value && noUserZone))
 const listRoute = computed(() => ({
   name: inMasterZone.value ? 'master-schools' : 'user-my-schools',
 }))
@@ -438,6 +445,11 @@ watch(
 // not the five-card preview below. The preview stays: it is the page's last
 // element (§1.6 item 7). The route's param is :schoolId -- pushing it as :id
 // rejects the navigation with "Missing required param" (silent under `void`).
+function openPractice(id: string): void {
+  if (!userZoneLinks.value) return
+  void router.push({ name: 'practice-detail', params: { id } })
+}
+
 function openPracticesCalendar(): void {
   void router.push({
     name: 'user-calendar-school',
@@ -647,6 +659,11 @@ function onTransferDeclined(): void {
 </script>
 
 <style scoped>
+/* FE-411: a card with no screen to open at a computer. */
+.cgp__still {
+  pointer-events: none;
+}
+
 .cgp {
   min-height: 100%;
   display: flex;

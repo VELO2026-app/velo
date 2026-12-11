@@ -465,6 +465,22 @@ describe('SchoolMembersView', () => {
     })
   })
 
+  // FE-411: happy-dom is a browser with a large window. The master's public page
+  // is in the user zone, which a computer does not have.
+  it('master roster rows open nothing at a computer', async () => {
+    vi.stubGlobal('__MASTER_WEB__', true)
+    vi.mocked(cgApi.getSchoolMembers).mockResolvedValue(page(membersOf('master', ['m9'])))
+    mountWith()
+    await flush()
+
+    const row = host?.querySelector<HTMLElement>('.v-list-row')
+    expect(row?.textContent).toContain('Участник m9')
+    row?.click()
+    await flush()
+    expect(push).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
   it('master roster rows push the public master profile WITH the school marker (owner 2026-09-30: the curator actions live in its menu)', async () => {
     vi.mocked(cgApi.getSchoolMembers).mockResolvedValue(page(membersOf('master', ['m9'])))
     mountWith()

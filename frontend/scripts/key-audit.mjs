@@ -400,7 +400,8 @@ if (registryKeys.length === 0) {
 // (only some exports read zone keys): an importer outside the zone may import
 // the listed exports only.
 const ZONE_FOLDERS = {
-  master: ['src/views/master/'],
+  // FE-411: components/masterWeb mounts only inside the /master record.
+  master: ['src/views/master/', 'src/components/masterWeb/'],
   // FE-272: the admin zone is the web console.
   admin: ['src/views/console/', 'src/components/console/'],
 }

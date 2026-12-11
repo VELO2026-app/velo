@@ -55,6 +55,7 @@ import { refreshRoleIfStale } from '@/composables/useRoleFreshness'
 import type { UserRole } from '@/api/types'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
 import { isOptionEnabled, type OptionName } from '@/platform/instance'
+import { userZoneClosed } from '@/utils/masterWeb'
 
 /**
  * The master-profile queries, imported on first use (FE-157): only the
@@ -573,6 +574,18 @@ export function zoneHomeGuard(to: Pick<RouteLocationNormalized, 'name' | 'path'>
   return zoneDashboard(auth.role)
 }
 
+/**
+ * FE-411: at a computer a master or an admin has no user zone (owner 11.12):
+ * any `/user` address leads to the home of the role. Anyone else stays and gets
+ * the web stub over it (composables/useMastersOnlyStub.ts).
+ */
+export function userZoneGuard(to: Pick<RouteLocationNormalized, 'path'>): AccessResult {
+  if (!userZoneClosed()) return true
+  if (to.path !== '/user' && !to.path.startsWith('/user/')) return true
+  const role = useAuthStore().role
+  return role === 'master' || role === 'admin' ? zoneDashboard(role) : true
+}
+
 /** The check behind each RouteRequirement. */
 const REQUIREMENT_CHECKS: Record<RouteRequirement, AccessCheck> = {
   'master-role': roleGuard('master'),
@@ -657,6 +670,9 @@ export function installAccessGuard(router: Router): void {
 
     const freshness = roleFreshnessGuard(to)
     if (freshness !== true) return freshness
+
+    const userZone = userZoneGuard(to)
+    if (userZone !== true) return userZone
 
     const home = zoneHomeGuard(to)
     if (home !== true) return home
