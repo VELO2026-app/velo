@@ -4,33 +4,27 @@
 //
 // DEMO ONLY. Reached from api/financeReports.ts behind the __FINANCE_DEMO__
 // literal, so a normal build does not carry this file. It stands in for the
-// backend: it owns every total, share and change, the way the real API will.
-// The amounts are invented, in hryvnia kopiykas; the current month repeats the
-// proportions of the design frame. The directions are the instance's own
-// (demoDirections): the demo lists none. The invoice and accrual demos split
-// the same months (demoMonthFigures), so the three screens agree with each
-// other.
-// Delete this file when the API ships.
+// backend (BE-250): it owns every total, share and change. The amounts are
+// invented, in hryvnia kopiykas; the current month repeats the proportions of
+// the design frame. The service kinds are the instance's own catalog: the demo
+// lists none. The invoice and accrual demos split the same months
+// (demoMonthFigures), so the three screens agree with each other. The company
+// events stay 0 here: the invoice demo bills its event in place of some of
+// these sessions, so the sums are the same.
 // =============================================================================
 
-import { t } from '@/locales'
 import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
-import { getActiveTaxonomy } from '@/api/taxonomy'
-import { directionDisplayLabel, type DirectionOption } from '@/utils/practiceOptions'
-import type {
-  FinanceDirectionLine,
-  FinanceMonthPoint,
-  FinanceMonthReport,
-  FinanceRevenueFigures,
-} from '@/api/financeReports'
+import { t } from '@/locales'
+import { getActiveServiceKinds } from '@/api/serviceKinds'
+import type { KindFigures, MonthPoint, MonthReport, SegmentFigures } from '@/api/types'
 
 /** Sessions and revenue in whole hryvnia of one line in one month. */
 type Cell = readonly [sessions: number, revenue: number]
 
 interface DemoMonth {
   b2b: Cell
-  /** The private clients' revenue, one cell per direction the demo can name. */
+  /** The private clients' revenue, one cell per service kind the demo can name. */
   b2c: readonly Cell[]
   late: number
   fees: number
@@ -58,20 +52,11 @@ function month(
   return { b2b, b2c: [first, second, third, fourth], late, fees }
 }
 
-/** How many direction lines the invented figures can fill. */
-const DIRECTION_LINES = 4
+/** How many service-kind lines the invented figures can fill. */
+const KIND_LINES = 4
 
-/** The id of the line for the figures a short catalog has no direction for. */
-const REST_LINE = 'demo-finance:rest'
-
-/** The directions the demo splits its figures by: the first of the instance's catalog. */
-export async function demoDirections(): Promise<DirectionOption[]> {
-  const { directions } = await getActiveTaxonomy()
-  return directions.slice(0, DIRECTION_LINES).map((d) => ({
-    value: d.value,
-    label: directionDisplayLabel(d.value, d.label),
-  }))
-}
+/** The kind of the line for the figures a short catalog has no kind for. */
+const REST_KIND = 'demo-finance:rest'
 
 interface Totals {
   sessions: number
@@ -98,7 +83,9 @@ const change = (now: number, before: number): number | null =>
 
 const NOTHING: Totals = { sessions: 0, revenue: 0 }
 
-function figures(now: Totals, before: Totals, whole: number): FinanceRevenueFigures {
+type Figures = Pick<KindFigures, 'sessions' | 'revenue_cents' | 'share_pct' | 'change_pct'>
+
+function figures(now: Totals, before: Totals, whole: number): Figures {
   return {
     sessions: now.sessions,
     revenue_cents: now.revenue * 100,
@@ -108,23 +95,31 @@ function figures(now: Totals, before: Totals, whole: number): FinanceRevenueFigu
 }
 
 /**
- * The direction lines of a month's private clients: one per direction, and one
- * more for what a catalog shorter than the figures has no direction for, so the
- * lines always add up to the segment.
+ * The service-kind lines of a month's private clients: one per kind of the
+ * instance's catalog, and one more for what a catalog shorter than the figures
+ * has no kind for, so the lines always add up to the segment. With no catalog
+ * that line has no kind, as the API's.
  */
-function directionLines(
-  named: DirectionOption[],
+async function serviceKindLines(
   now: DemoMonth,
   before: DemoMonth | undefined,
   whole: number,
-): FinanceDirectionLine[] {
-  const spans = named.map(({ value, label }, i) => ({ value, label, from: i, to: i + 1 }))
-  if (named.length < DIRECTION_LINES) {
-    const label = t('practice.taxonomy.otherDirection')
-    spans.push({ value: REST_LINE, label, from: named.length, to: DIRECTION_LINES })
+): Promise<KindFigures[]> {
+  const { service_kinds } = await getActiveServiceKinds()
+  const named = service_kinds.slice(0, KIND_LINES)
+  const spans: { kind: string | null; label: string | null; from: number; to: number }[] =
+    named.map(({ value, label }, i) => ({ kind: value, label, from: i, to: i + 1 }))
+  if (named.length < KIND_LINES) {
+    const rest = named.length > 0
+    spans.push({
+      kind: rest ? REST_KIND : null,
+      label: rest ? t('console.finance.report.noKind') : null,
+      from: named.length,
+      to: KIND_LINES,
+    })
   }
-  return spans.map(({ value, label, from, to }) => ({
-    direction: value,
+  return spans.map(({ kind, label, from, to }) => ({
+    service_kind: kind,
     label,
     ...figures(
       sum(now.b2c.slice(from, to)),
@@ -176,16 +171,16 @@ export function demoMonthFigures(requested: string): DemoMonthFigures | undefine
 
 /**
  * The invented report of a month: the current month and the five before it have
- * figures, any other month is empty.
+ * figures, any other month is zeros. Both segments always come, as the API's.
  *
  * @param requested - `YYYY-MM`
  */
-export async function demoMonthReport(requested: string): Promise<FinanceMonthReport> {
+export async function demoMonthReport(requested: string): Promise<MonthReport> {
   const asked = monthStart(requested)
   const back = demoMonthsBack(requested)
   const at = (offset: number): DemoMonth | undefined => MONTHS[back + offset]
 
-  const series: FinanceMonthPoint[] = [5, 4, 3, 2, 1, 0].map((offset) => ({
+  const series: MonthPoint[] = [5, 4, 3, 2, 1, 0].map((offset) => ({
     month: asked.minus({ months: offset }).toFormat('yyyy-MM'),
     revenue_cents: revenueOf(at(offset)) * 100,
     margin_cents: marginOf(at(offset)) * 100,
@@ -195,46 +190,45 @@ export async function demoMonthReport(requested: string): Promise<FinanceMonthRe
   const before = at(1)
   const revenue = revenueOf(now)
   const margin = marginOf(now)
-  const base = {
+  const b2b = now ? sum([now.b2b]) : NOTHING
+  const b2c = now ? sum(now.b2c) : NOTHING
+  const fees = now?.fees ?? 0
+
+  const segment = (
+    name: SegmentFigures['segment'],
+    own: Totals,
+    was: Totals,
+    kinds: KindFigures[],
+  ): SegmentFigures => ({
+    segment: name,
+    events: 0,
+    ...figures(own, was, revenue),
+    service_kinds: kinds,
+  })
+
+  return {
     month: requested,
     currency: INSTANCE.currency,
+    segments: [
+      segment('b2b', b2b, before ? sum([before.b2b]) : NOTHING, []),
+      segment(
+        'b2c',
+        b2c,
+        before ? sum(before.b2c) : NOTHING,
+        now ? await serviceKindLines(now, before, revenue) : [],
+      ),
+    ],
     revenue_cents: revenue * 100,
     revenue_change_pct: change(revenue, revenueOf(before)),
+    billable_sessions: b2b.sessions + b2c.sessions,
+    late_cancel_and_no_show_sessions: now?.late ?? 0,
+    companies_without_price: 0,
+    master_costs_cents: fees * 100,
+    masters_without_rate: 0,
+    master_costs_share_pct: percent(fees, revenue),
     margin_cents: margin * 100,
     margin_share_pct: percent(margin, revenue),
     margin_change_pct: change(margin, marginOf(before)),
     series,
-  }
-  if (!now) {
-    return {
-      ...base,
-      segments: [],
-      billable_sessions: 0,
-      late_cancel_and_no_show_sessions: 0,
-      master_costs_cents: 0,
-      master_costs_share_pct: null,
-    }
-  }
-
-  const directions = directionLines(await demoDirections(), now, before, revenue)
-
-  return {
-    ...base,
-    segments: [
-      {
-        segment: 'b2b',
-        ...figures(sum([now.b2b]), before ? sum([before.b2b]) : NOTHING, revenue),
-        directions: [],
-      },
-      {
-        segment: 'b2c',
-        ...figures(sum(now.b2c), before ? sum(before.b2c) : NOTHING, revenue),
-        directions,
-      },
-    ],
-    billable_sessions: sum([now.b2b, ...now.b2c]).sessions,
-    late_cancel_and_no_show_sessions: now.late,
-    master_costs_cents: now.fees * 100,
-    master_costs_share_pct: percent(now.fees, revenue),
   }
 }

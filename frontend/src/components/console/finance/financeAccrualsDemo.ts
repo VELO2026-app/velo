@@ -12,8 +12,22 @@
 // =============================================================================
 
 import { INSTANCE } from '@/platform/instance'
-import { demoDirections, demoMonthFigures } from '@/components/console/finance/financeReportsDemo'
+import { getActiveTaxonomy } from '@/api/taxonomy'
+import { demoMonthFigures } from '@/components/console/finance/financeReportsDemo'
+import { directionDisplayLabel, type DirectionOption } from '@/utils/practiceOptions'
 import type { AccrualRow, Accruals } from '@/api/types'
+
+/** How many directions of the catalog the masters' positions point into. */
+const DIRECTIONS_NAMED = 4
+
+/** The directions the demo's masters hold: the first of the instance's catalog. */
+async function demoDirections(): Promise<DirectionOption[]> {
+  const { directions } = await getActiveTaxonomy()
+  return directions.slice(0, DIRECTIONS_NAMED).map((d) => ({
+    value: d.value,
+    label: directionDisplayLabel(d.value, d.label),
+  }))
+}
 
 interface DemoMaster {
   name: string

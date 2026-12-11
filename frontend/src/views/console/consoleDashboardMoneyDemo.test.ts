@@ -2,7 +2,7 @@
 // VELO Frontend -- the money blocks of the dashboard (FE-371)
 // =============================================================================
 //
-// A demo build adds the margin, the revenue by direction and the masters of the
+// A demo build adds the margin, the revenue by service kind and the masters of the
 // month for a role with the Finance module. Real Pinia + Pinia Colada and a
 // real memory router; the report functions of api/financeReports.ts are spied
 // on, so every figure on screen is one the test gave.
@@ -20,8 +20,7 @@ import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import * as reportsApi from '@/api/financeReports'
 import * as supportApi from '@/api/support'
-import type { FinanceMonthReport } from '@/api/financeReports'
-import type { Accruals } from '@/api/types'
+import type { Accruals, MonthReport } from '@/api/types'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 // The lazy blocks, loaded up front: a wait must not include their first transform.
@@ -50,18 +49,19 @@ const line = (revenue_cents: number, share_pct: number) => ({
   change_pct: null,
 })
 
-function report(over: Partial<FinanceMonthReport> = {}): FinanceMonthReport {
+function report(over: Partial<MonthReport> = {}): MonthReport {
   return {
     month: '2026-11',
     currency: 'UAH',
     segments: [
-      { segment: 'b2b', directions: [], ...line(60000, 60) },
+      { segment: 'b2b', events: 0, service_kinds: [], ...line(60000, 60) },
       {
         segment: 'b2c',
+        events: 0,
         ...line(40000, 40),
-        directions: [
-          { direction: 'one', label: 'Direction one', ...line(30000, 30) },
-          { direction: 'two', label: 'Direction two', ...line(10000, 10) },
+        service_kinds: [
+          { service_kind: 'one', label: 'Kind one', ...line(30000, 30) },
+          { service_kind: null, label: null, ...line(10000, 10) },
         ],
       },
     ],
@@ -69,6 +69,8 @@ function report(over: Partial<FinanceMonthReport> = {}): FinanceMonthReport {
     revenue_change_pct: null,
     billable_sessions: 3,
     late_cancel_and_no_show_sessions: 0,
+    companies_without_price: 0,
+    masters_without_rate: 0,
     master_costs_cents: 75000,
     master_costs_share_pct: 75,
     margin_cents: 25000,
@@ -243,12 +245,8 @@ describe('the dashboard money blocks', () => {
     await vi.waitFor(() => expect(text(block('margin'))).toContain(money(25000)))
     expect(text(block('margin'))).toContain('Маржа · ноябрь')
     expect(text(block('margin'))).toContain('Демо-данные')
-    // A segment without directions stands as itself.
-    expect(items('directions')).toEqual([
-      'Компании (B2B)60%',
-      'Direction one30%',
-      'Direction two10%',
-    ])
+    // A segment without kinds stands as itself.
+    expect(items('directions')).toEqual(['Компании (B2B)60%', 'Kind one30%', 'Без вида услуги10%'])
     expect(text(block('directions'))).toContain(money(100000))
     await vi.waitFor(() => expect(items('masters')).toHaveLength(4))
     expect(items('masters')[0]).toContain('Master 4')
@@ -321,7 +319,8 @@ describe('the dashboard money blocks', () => {
 
   it('says so when the month has no sessions and no accruals', async () => {
     readReport.mockImplementation(async () =>
-      report({ segments: [], revenue_cents: 0, margin_cents: 0 }),
+      // The two segments always arrive, at zero here.
+      report({ revenue_cents: 0, margin_cents: 0 }),
     )
     readAccruals.mockImplementation(async () => accruals(0))
     await open()
