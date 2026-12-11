@@ -113,6 +113,12 @@ class BookingWithPracticeResponse(BaseModel):
     # BE-108: the user already left a no-show reflection for THIS booking --
     # hides the reflection button on the practice screen.
     has_reflection: bool
+    # BE-345: the company that pays this booking -- its purchase's
+    # snapshot (BE-317, Purchase.company_school_id), read through
+    # bookings/service.py companies_of_bookings; null -- the booker pays
+    # himself, or the booking has no purchase. The school may be deleted
+    # since: the id is a snapshot, not a reference.
+    company_school_id: UUID | None
     practice: PracticeSummary
     # T21-1 / Standalone F4: True when this booking's OWN Zoom registrant
     # has an entry token -- the person can enter through the practice
@@ -181,6 +187,12 @@ class BookingDetailResponse(BaseModel):
     left_at: datetime | None
     created_at: datetime
     updated_at: datetime | None
+    # BE-345: the company that pays this booking -- its purchase's
+    # snapshot (BE-317, Purchase.company_school_id), read through
+    # bookings/service.py companies_of_bookings; null -- the booker pays
+    # himself, or the booking has no purchase. The school may be deleted
+    # since: the id is a snapshot, not a reference.
+    company_school_id: UUID | None
     practice: PracticeResponse
 
     model_config = {"from_attributes": True}

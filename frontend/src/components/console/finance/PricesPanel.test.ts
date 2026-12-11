@@ -62,7 +62,7 @@ let data: FinancePricesResponse
 function fixture(): FinancePricesResponse {
   return {
     currency: 'PLN',
-    b2c_consultation: priced(2_400_00),
+    default_practice_price: priced(2_400_00),
     default_master_rate: priced(900_00),
     rate_distribution: [
       { rate_cents: 1_200_00, masters: 1 },
@@ -292,12 +292,12 @@ describe('PriceEditor', () => {
     await save('prices-rates')
 
     expect(sent()).toEqual([
-      [{ kind: 'b2c_consultation' }, { amount_cents: 250050, effective_from: '2026-11-20' }],
+      [{ kind: 'default_practice_price' }, { amount_cents: 250050, effective_from: '2026-11-20' }],
       [{ kind: 'default_master_rate' }, { amount_cents: 95000, effective_from: '2026-11-20' }],
     ])
     expect(toastSuccess).toHaveBeenCalledWith('Сохранено')
     // Saved is not typed any more: the form follows the server again.
-    data.b2c_consultation = priced(2_600_00)
+    data.default_practice_price = priced(2_600_00)
     await refetch()
     expect(field('prices-b2c', 'Цена консультации').value).toBe('2600')
   })
@@ -369,7 +369,10 @@ describe('PriceEditor', () => {
 
     expect(errors('prices-b2c')).toEqual([])
     expect(sent()).toEqual([
-      [{ kind: 'b2c_consultation' }, { amount_cents: Number(amount) * 100, effective_from: from }],
+      [
+        { kind: 'default_practice_price' },
+        { amount_cents: Number(amount) * 100, effective_from: from },
+      ],
     ])
   })
 
@@ -391,7 +394,7 @@ describe('PriceEditor', () => {
   })
 
   it('asks for a day where there is no period yet', async () => {
-    data.b2c_consultation = { currency: 'PLN', current: null, history: [] }
+    data.default_practice_price = { currency: 'PLN', current: null, history: [] }
     await mount()
 
     expect(text(card('prices-b2c').querySelector('[data-testid="price-current"]'))).toBe(
@@ -406,7 +409,7 @@ describe('PriceEditor', () => {
   })
 
   it('opens on today even with a value set for a coming day', async () => {
-    data.b2c_consultation = priced(2_400_00, '2026-12-01')
+    data.default_practice_price = priced(2_400_00, '2026-12-01')
     await mount()
 
     expect(field('prices-b2c', 'Действует с').value).toBe('2026-11-20')
@@ -449,7 +452,7 @@ describe('PriceEditor', () => {
     await mount()
     await type(field('prices-b2c', 'Цена консультации'), '2500')
 
-    data.b2c_consultation = priced(3_000_00)
+    data.default_practice_price = priced(3_000_00)
     data.default_master_rate = priced(990_00)
     await refetch()
 

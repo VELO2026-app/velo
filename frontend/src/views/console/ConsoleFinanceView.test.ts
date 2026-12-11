@@ -164,7 +164,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({
       currency: 'uah',
-      b2c_consultation: { currency: 'uah', current: null, history: [] },
+      default_practice_price: { currency: 'uah', current: null, history: [] },
       default_master_rate: { currency: 'uah', current: null, history: [] },
       rate_distribution: [],
       masters_without_rate: 0,

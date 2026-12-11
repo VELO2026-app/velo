@@ -56,10 +56,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -342,6 +344,20 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
             "commission_cents + school_share_cents <= paid_cents",
             name="ck_purchases_shares_within_paid",
         ),
+        # BE-317: a purchase the company pays costs its buyer nothing.
+        CheckConstraint(
+            "company_school_id IS NULL OR (amount_cents = 0 AND "
+            "discount_cents = 0 AND paid_cents = 0 AND promo_id IS NULL)",
+            name="ck_purchases_company_pays_nothing_of_buyer",
+        ),
+        # BE-317: the company's count of an employee's sessions
+        # (company_limits/service.py used_sessions).
+        Index(
+            "ix_purchases_company_school_id_user_id",
+            "company_school_id",
+            "user_id",
+            postgresql_where=text("company_school_id IS NOT NULL"),
+        ),
     )
 
     # -- References --
@@ -415,6 +431,23 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
     # do: the refund's rows return it.
     school_share_cents: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0",
+    )
+
+    # -- Who pays (BE-317) --
+    # The company (a closed school, BE-247) that pays this purchase, decided
+    # when it is made (company_limits/service.py decide_payer) and never
+    # changed after; NULL -- the buyer pays himself. A purchase the company
+    # pays is of 0 to its buyer, without a promo (the CHECK above): the
+    # company pays the session by its invoice (BE-248), at its own price.
+    # The outcome's segment and company are read from here
+    # (bookings/outcome_service.py), not from the school's membership at
+    # the outcome. No FK, as on every snapshot: a school deleted later
+    # leaves the id it was.
+    #
+    # Purchases made before BE-317 carry NULL, and it is true of them: the
+    # employee paid the practice's price himself then.
+    company_school_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), nullable=True, default=None,
     )
 
     # -- Status --

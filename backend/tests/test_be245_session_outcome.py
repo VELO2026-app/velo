@@ -6,8 +6,9 @@
 # fate becomes final -- attendance (the proxy at finalize, Zoom's report),
 # cancellation (the user's, in the same branch of the deadline as the
 # money; the master's cancel of the practice; blocks) -- once, ON CONFLICT DO
-# NOTHING; with the snapshots of that moment (B2B by the closed school of
-# BE-247, direction, date, master). An admin corrects with a reason, audited.
+# NOTHING; with the snapshots of that moment (B2B by the company that pays
+# the purchase, BE-317; direction, date, master). An admin corrects with a
+# reason, audited.
 # The deadline is the passport's CANCELLATION_DEADLINE_HOURS.
 # =============================================================================
 from collections.abc import AsyncGenerator
@@ -30,6 +31,7 @@ from app.modules.bookings.outcome_models import (
 )
 from app.modules.bookings.outcome_service import record_session_outcome
 from app.modules.masters.models import MasterProfile
+from app.modules.payments.models import Purchase, PurchaseStatus
 from app.modules.payments.refund import refund_all_bookings_for_practice
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.taxonomy_models import TaxonomyDirection
@@ -300,17 +302,56 @@ async def test_a_second_system_write_changes_nothing(
     assert (await _outcome(db_session, booking.id)).outcome == "no_show"
 
 
-async def test_b2b_is_a_closed_schools_student_on_its_practice_at_the_outcome(
+async def _purchase(
+    db: AsyncSession,
+    booking: Booking,
+    practice: Practice,
+    company_school_id: UUID | None,
+) -> None:
+    """The purchase of a booking as create_purchase_for_booking leaves it,
+    with who pays it (BE-317) -- the snapshot the outcome reads."""
+    db.add(
+        Purchase(
+            user_id=booking.user_id,
+            practice_id=practice.id,
+            booking_id=booking.id,
+            amount_cents=0,
+            discount_cents=0,
+            paid_cents=0,
+            currency=settings.currency,
+            commission_cents=0,
+            platform_share_percent=settings.platform_share_percent,
+            school_share_percent=0,
+            company_school_id=company_school_id,
+            status=PurchaseStatus.PENDING.value,
+        )
+    )
+    await db.flush()
+
+
+async def test_b2b_is_the_purchase_the_company_pays_not_the_membership_at_the_outcome(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """The segment and the company are the purchase's (BE-317): what was
+    decided when the booking was made.
+
+    Until BE-317 this test held that B2B is a closed school's student on
+    its practice AT THE OUTCOME -- a student who left the company before
+    the outcome was B2C, an open school's student B2C. That was right
+    while every booking of a company's student was the company's. BE-317
+    (owner 09.12, 10.12) made it the company's only within its limit: an
+    employee past it pays himself, and the session is B2C although he is
+    still the company's -- and a booking the company agreed to pay stays
+    its own after the employee left it, or the school was opened.
+    """
     master, _ = await _user(client, db_session, 14, UserRole.MASTER)
-    stays, _ = await _user(client, db_session, 15)
-    leaves, _ = await _user(client, db_session, 16)
+    leaves, _ = await _user(client, db_session, 15)
+    pays_himself, _ = await _user(client, db_session, 16)
     school = School(curator_user_id=master, name="Company", is_closed=True)
     db_session.add(school)
     await db_session.flush()
-    for uid in (stays, leaves):
+    for uid in (leaves, pays_himself):
         db_session.add(
             SchoolMember(
                 school_id=school.id,
@@ -320,35 +361,28 @@ async def test_b2b_is_a_closed_schools_student_on_its_practice_at_the_outcome(
         )
     await db_session.flush()
     practice = await _practice(db_session, master, hours_ahead=-2, school_id=school.id)
-    b_stays = await _booking(db_session, practice, stays)
-    b_leaves = await _booking(db_session, practice, leaves)
-    # The second student leaves the company before the outcome.
+    b_company = await _booking(db_session, practice, leaves)
+    await _purchase(db_session, b_company, practice, school.id)
+    b_self = await _booking(db_session, practice, pays_himself)
+    await _purchase(db_session, b_self, practice, None)
+    # The company's employee leaves it, and the school is opened, before
+    # the outcome.
     member = (
         await db_session.execute(
             select(SchoolMember).where(SchoolMember.user_id == leaves)
         )
     ).scalar_one()
     await db_session.delete(member)
-    await db_session.flush()
-    for b in (b_stays, b_leaves):
-        await record_session_outcome(db_session, b, practice, SessionOutcome.ATTENDED)
-    stays_row = await _outcome(db_session, b_stays.id)
-    assert (stays_row.segment, stays_row.school_id) == ("b2b", school.id)
-    leaves_row = await _outcome(db_session, b_leaves.id)
-    assert (leaves_row.segment, leaves_row.school_id) == ("b2c", None)
-    # An open school -- or a practice outside any -- is B2C.
     school.is_closed = False
     await db_session.flush()
-    other, _ = await _user(client, db_session, 23)
-    db_session.add(
-        SchoolMember(
-            school_id=school.id, user_id=other, kind=SchoolMemberKind.STUDENT.value
-        )
-    )
-    await db_session.flush()
-    third = await _booking(db_session, practice, other)
-    await record_session_outcome(db_session, third, practice, SessionOutcome.ATTENDED)
-    assert (await _outcome(db_session, third.id)).segment == "b2c"
+    for b in (b_company, b_self):
+        await record_session_outcome(db_session, b, practice, SessionOutcome.ATTENDED)
+    company_row = await _outcome(db_session, b_company.id)
+    assert (company_row.segment, company_row.school_id) == ("b2b", school.id)
+    # Still a student of the school when the outcome is written, but he
+    # paid himself: B2C.
+    self_row = await _outcome(db_session, b_self.id)
+    assert (self_row.segment, self_row.school_id) == ("b2c", None)
 
 
 async def test_a_retired_direction_stays_in_the_snapshot(

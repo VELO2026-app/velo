@@ -10,13 +10,14 @@
 # prices, never from payments.
 #
 # SNAPSHOTS, taken when the outcome is written and never re-derived: the
-# segment and the company (B2B -- a student of a closed, active school on a
-# practice of that school, BE-247; else B2C), the direction (the practice's
-# stored catalog value, BE-303), the service kind (the practice's stored
-# value, BE-318), the session's date, the master, the student, the
-# practice. A student who left the company before the session, a direction
-# or a service kind retired or changed later, a practice moved later -- the
-# row keeps what was true at the outcome.
+# segment and the company (B2B -- a booking the company pays, as its
+# purchase says, BE-317; else B2C), the direction (the practice's stored
+# catalog value, BE-303), the service kind (the practice's stored value,
+# BE-318), the session's date, the master, the student, the practice. A
+# student who left the company before the session, a direction or a service
+# kind retired or changed later, a practice moved later -- the row keeps
+# what was true at the outcome; the segment, what was decided when the
+# booking was made.
 #
 # "Billable" is not stored: it is the outcome (BILLABLE_OUTCOMES), one rule.
 #
@@ -105,7 +106,8 @@ class SessionOutcomeRow(UUIDMixin, TimestampMixin, Base):
     master_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), nullable=False, index=True,
     )
-    # The company of a B2B session (a closed school); NULL for B2C.
+    # The company of a B2B session (a closed school), the purchase's
+    # company_school_id (BE-317); NULL for B2C.
     school_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), nullable=True, index=True,
     )

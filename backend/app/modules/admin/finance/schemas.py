@@ -97,8 +97,8 @@ class FinancePricesResponse(BaseModel):
     """
 
     currency: str
-    # The instance's B2C tariff of a consultation; applied by BE-317.
-    b2c_consultation: PricedResponse
+    # The price a new paid practice starts with (BE-344).
+    default_practice_price: PricedResponse
     # The rate of a master without a rate of their own on a day.
     default_master_rate: PricedResponse
     # Verified masters by the rate holding today -- their own, else the

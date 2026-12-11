@@ -67,6 +67,7 @@ function booking(
     user_id: 'user_1',
     status: 'confirmed',
     purchase_id: null,
+    company_school_id: null,
     cancelled_at: null,
     cancellation_reason: null,
     joined_at: null,

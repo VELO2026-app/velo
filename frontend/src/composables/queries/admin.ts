@@ -930,8 +930,8 @@ export function writePrice(
             company.company_id === target.id ? { ...company, current: priced.current } : company,
           ),
         }
-      : target.kind === 'b2c_consultation'
-        ? { b2c_consultation: priced }
+      : target.kind === 'default_practice_price'
+        ? { default_practice_price: priced }
         : { default_master_rate: priced }
   queryCache.setQueryData(adminKeys.financePrices(), { ...held, ...patch })
 }

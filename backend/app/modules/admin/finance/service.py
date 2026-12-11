@@ -14,7 +14,8 @@
 #     in sight. A school that does not exist (deleted, or never) is a 404.
 #   a master -- a user with a master profile, of any status: a suspended
 #     psychologist still has sessions to be paid for. No profile -- 404.
-#   the instance -- the default rate and the B2C tariff, always there.
+#   the instance -- the default rate and the default price of a practice,
+#     always there.
 #
 # "TODAY" is the instance's day (core/instance_time.py): the period
 # answered as `current` is the one holding on it.
@@ -141,7 +142,7 @@ async def set_master_rate(
 async def set_instance_price(
     session: AsyncSession, admin: User, kind: PriceKind, change: PriceChangeRequest,
 ) -> PricedResponse:
-    """The default rate or the B2C tariff from a day on."""
+    """The default rate or the default price of a practice from a day on."""
     return await _set(session, admin, kind, None, change)
 
 
@@ -171,7 +172,7 @@ async def finance_prices(session: AsyncSession) -> FinancePricesResponse:
 
     instance = {
         kind: (await histories(session, kind, [None]))[None]
-        for kind in (PriceKind.B2C_CONSULTATION, PriceKind.DEFAULT_MASTER_RATE)
+        for kind in (PriceKind.DEFAULT_PRACTICE_PRICE, PriceKind.DEFAULT_MASTER_RATE)
     }
 
     companies = (
@@ -213,7 +214,9 @@ async def finance_prices(session: AsyncSession) -> FinancePricesResponse:
 
     return FinancePricesResponse(
         currency=settings.currency,
-        b2c_consultation=_priced(instance[PriceKind.B2C_CONSULTATION], names, today),
+        default_practice_price=_priced(
+            instance[PriceKind.DEFAULT_PRACTICE_PRICE], names, today,
+        ),
         default_master_rate=_priced(
             instance[PriceKind.DEFAULT_MASTER_RATE], names, today,
         ),

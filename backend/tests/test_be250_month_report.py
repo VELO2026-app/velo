@@ -230,7 +230,9 @@ async def _booking(
 ) -> UUID:
     """A booking of a new person, its outcome as the system writes it --
     `kind` is the outcome's snapshot of the practice's kind -- and, when
-    `paid` is given, its purchase."""
+    `paid` is given, its purchase. A B2B outcome's purchase is the
+    company's (BE-317), and the company's purchase holds no money of the
+    buyer: its CHECK refuses one with `paid` above 0."""
     who = await _row_user()
     async with get_session_factory()() as s:
         booking = Booking(
@@ -266,6 +268,7 @@ async def _booking(
                     commission_cents=0,
                     platform_share_percent=0,
                     school_share_percent=0,
+                    company_school_id=school if segment == "b2b" else None,
                     status=status.value,
                 )
             )
@@ -586,28 +589,47 @@ async def test_an_outcome_corrected_keeps_its_money_as_it_stands(
     assert (row["sessions"], row["revenue_cents"]) == (1, 900)
 
 
-async def test_an_employees_own_money_is_b2c_and_his_session_b2b(
+async def test_the_companys_session_is_b2b_without_money_and_one_past_its_limit_b2c(
     client: AsyncClient, world: dict,
 ) -> None:
-    """A priced practice of a company: the employee paid in the app (B2C
-    money), and the session is the company's (B2B, in its invoice) -- both,
-    until BE-317 makes such a session B2C."""
+    """A priced practice of a company: the session the company pays is B2B
+    -- in its invoice, no money of the employee; the session past its limit
+    the employee paid in the app is B2C -- his money, and no session of
+    the company.
+
+    Until BE-317 this test built one session both ways -- the employee's
+    money in B2C and his session B2B in the company's invoice: every
+    booking of a company's student was B2B then, whoever paid it, and a
+    priced practice took the practice's price from him as well. BE-317
+    decides who pays at the booking: the company -- B2B, a purchase of 0;
+    the employee -- B2C, his money. A B2B session with the employee's money
+    cannot be built any more (the purchase's CHECK)."""
     company = await _school(world["m2"])
     await _company_price(world, company, LONG_AGO, 1000)
-    await _sessions(world["m1"], [A], company=company, paid=400)
+    practice = await _practice(world["m1"], SEP_5, school=company)
+    await _booking(
+        practice, world["m1"], A, segment="b2b", school=company,
+        kind=CONSULTATION, paid=0,
+    )
+    await _booking(practice, world["m1"], A, kind=CONSULTATION, paid=400)
     body = await _report(client, world)
     b2b, b2c = _segment(body, "b2b"), _segment(body, "b2c")
     assert (b2b["sessions"], b2b["revenue_cents"]) == (1, 1000)
-    assert (b2c["sessions"], b2c["revenue_cents"]) == (0, 400)
-    assert _kinds(body)[CONSULTATION]["sessions"] == 0
-    assert body["billable_sessions"] == 1
+    assert (b2c["sessions"], b2c["revenue_cents"]) == (1, 400)
+    assert _kinds(body)[CONSULTATION]["sessions"] == 1
+    assert body["billable_sessions"] == 2
 
 
 async def test_a_paid_booking_of_a_company_event_is_money_and_no_session(
     client: AsyncClient, world: dict,
 ) -> None:
     """A B2C outcome of a company event: the company pays the event whole,
-    the booking is no session; what was paid for it is B2C money."""
+    the booking is no session; what was paid for it is B2C money.
+
+    Reachable after BE-317: the booking of one who is no student of the
+    company -- its curator, any person of velo, whom closed_school_clause
+    leaves the school as it always was -- is his own (company_limits/
+    service.py decide_payer), at the practice's price."""
     m1 = world["m1"]
     company = await _school(world["m2"])
     webinar = await _practice(m1, SEP_5, school=company, kind=WEBINAR)
