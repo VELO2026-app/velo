@@ -1,5 +1,12 @@
 {
   "masterScreens": {
+    "masterWeb": {
+      "brandSub": "Кабінет майстра",
+      "navLabel": "Розділи майстра",
+      "money": "Гроші",
+      "console": "Адмінка",
+      "profile": "Профіль і налаштування"
+    },
     "masterMessages": {
       "empty": {
         "text": "Тут з'являться листування з учнями",
@@ -314,6 +321,7 @@
         "chooseDirection": "Виберіть хоча б один напрямок",
         "chooseExperience": "Виберіть досвід викладання",
         "tellAboutYourself": "Будь ласка, розкажіть про себе",
+        "chooseLanguage": "Виберіть хоча б одну мову",
         "consentRequired": "Необхідно дати згоду на обробку документів"
       },
       "toast": {
