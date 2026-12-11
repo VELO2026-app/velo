@@ -29,6 +29,15 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: vi.fn(), info: vi.fn() }),
 }))
 
+// The file is written elsewhere (excelFile.test.ts): here, which one a button saves.
+const saveExcel = vi.hoisted(() => vi.fn())
+vi.mock('@/components/console/finance/excelFile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/console/finance/excelFile')>()),
+  saveExcel,
+}))
+const reportError = vi.hoisted(() => vi.fn())
+vi.mock('@/platform/error-reporter', () => ({ reportError }))
+
 function kind(
   service_kind: string | null,
   label: string | null,
@@ -194,6 +203,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-15T12:00:00Z'))
   toastError.mockReset()
+  reportError.mockReset()
+  saveExcel.mockReset().mockResolvedValue(undefined)
   vi.mocked(reportsApi.getFinanceMonthReport).mockReset().mockResolvedValue(report())
 })
 
@@ -345,13 +356,54 @@ describe('ReportPanel', () => {
     ])
   })
 
-  it('the Excel button is off until the screen builds the file', async () => {
-    await mount()
+  describe('the Excel button', () => {
+    const excel = () => button('Выгрузить в Excel') as HTMLButtonElement
+    const saved = () => saveExcel.mock.calls.map(([sheet]) => (sheet as { name: string }).name)
 
-    const excel = button('Выгрузить в Excel')
-    expect(excel?.disabled).toBe(true)
-    const hint = document.getElementById(excel?.getAttribute('aria-describedby') ?? '')
-    expect(text(hint)).toBe('Выгрузка в Excel пока недоступна')
+    it('is off while the month loads, then saves the file of the month on screen', async () => {
+      let answer: (value: MonthReport) => void = () => {}
+      vi.mocked(reportsApi.getFinanceMonthReport).mockReturnValue(
+        new Promise((resolve) => (answer = resolve)),
+      )
+      await mount('/admin/finance?month=2026-10')
+      expect(excel().disabled).toBe(true)
+
+      answer(report({ month: '2026-10' }))
+      await flush()
+      excel().click()
+      await flush()
+
+      expect(saved()).toEqual(['Отчёт за месяц 2026-10'])
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it('saves once for two clicks in a row', async () => {
+      await mount()
+
+      excel().click()
+      excel().click()
+      await flush()
+
+      expect(saveExcel).toHaveBeenCalledTimes(1)
+    })
+
+    it('tells and reports a failure, and can be clicked again', async () => {
+      const failure = new Error('no chunk')
+      saveExcel.mockRejectedValueOnce(failure)
+      await mount()
+
+      excel().click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Не удалось выгрузить файл')
+      expect(reportError).toHaveBeenCalledWith(failure, {
+        source: 'action',
+        info: 'finance export',
+      })
+      excel().click()
+      await flush()
+      expect(saveExcel).toHaveBeenCalledTimes(2)
+    })
   })
 
   describe('the month', () => {

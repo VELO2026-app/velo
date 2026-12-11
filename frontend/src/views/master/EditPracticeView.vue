@@ -43,7 +43,6 @@
     W-5: confirm dialog overlay click blocked while confirmDialog.loading is true
     W-6: price cents <-> amount string without float arithmetic (usePracticeForm).
     W-8: the date picker never offers a day before today (PracticeSchedulePicker).
-    W-9: commission calc uses COMMISSION_RATE from @/utils/commission
     A4 V3 (PROMPT №571): direction/style options filtered to the master's own
         CONFIRMED methods, and the taxonomy rejection codes
         (direction_not_confirmed/style_not_confirmed) get the same translated
@@ -120,9 +119,10 @@
              ================================================================ -->
         <fieldset :disabled="isTerminal || saving" class="edit-practice__fieldset">
           <!-- Decision V (2026-06-12): fields per the Edit SVG (label-above,
-               white plate), WITHOUT section headings. Difficulty/timezone/price
-               stay omitted — they are set at creation and locked afterwards
-               (parked in form, shipped unchanged on submit, no data lost).
+               white plate), WITHOUT section headings. Difficulty/timezone stay
+               omitted — they are set at creation and locked afterwards (parked
+               in form, not part of a PATCH, no data lost). The price came back
+               with the paid option (FE-420).
                Direction/style were ADDED (operator, T2, 2026-07-15 — an
                override of the navigator's plan: not in a separate later
                batch, but right in this one). Date and Zoom were returned
@@ -254,6 +254,23 @@
             />
           </div>
 
+          <!-- Free or paid, and the price (FE-420). Locked while somebody is
+               booked: the backend refuses a change then. -->
+          <div class="edit-practice__field">
+            <span class="edit-practice__field-label">{{
+              t('masterScreens.editPractice.fields.payment')
+            }}</span>
+            <PracticePaymentFields
+              v-model:is-free="form.is_free"
+              v-model:price="form.price_raw"
+              labelled
+              :name="t('masterScreens.editPractice.fields.payment')"
+              :paid-offered="paidOffered"
+              :error="errors.price"
+              :locked="priceLocked"
+            />
+          </div>
+
           <VTextarea
             v-model="form.description"
             :label="t('masterScreens.editPractice.fields.description')"
@@ -380,7 +397,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { historyHasBack } from '@/platform/history'
-import { ref, reactive, computed, onMounted, useId } from 'vue'
+import { ref, reactive, computed, onMounted, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { VHeader } from '@/components/layout'
@@ -399,6 +416,7 @@ import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.v
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
 import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
 import PracticeSchedulePicker from '@/components/shared/PracticeSchedulePicker.vue'
+import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import { useToast } from '@/composables/useToast'
 import {
@@ -420,6 +438,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { DURATION_OPTIONS } from '@/utils/practiceOptions'
 import { usePracticeTaxonomyOptions } from '@/composables/usePracticeTaxonomyOptions'
 import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
+import { usePracticePrice } from '@/composables/usePracticePrice'
 import {
   SCHOOL_AUDIENCE_KINDS,
   emptyPracticeForm,
@@ -431,6 +450,7 @@ import {
   snapshotPracticeForm,
   toPracticePatch,
   usePracticeCustomGroups,
+  priceChanged,
   usePracticeForm,
   type PracticeFormValues,
 } from '@/composables/usePracticeForm'
@@ -520,6 +540,7 @@ const { form, errors, validate } = usePracticeForm(emptyPracticeForm(), (v) => (
     (customGroupsFailed.value || customGroupsLoading.value) &&
     v.audience_kind === (practice.value?.audience_kind ?? 'public'),
   directionOptional: !practice.value?.direction,
+  priceUntouched: baseline !== null && !priceChanged(v, baseline),
 }))
 
 // BE-74 + FE-92: a school practice's KIND is editable, but only within the
@@ -603,6 +624,21 @@ function retryPickers(): void {
   if (catalogFailed.value) void reloadCatalog()
   if (profileFailed.value) void reloadProfile()
 }
+
+// FE-420: free or paid and the price, as on create. A practice stored paid keeps
+// "paid" even without the option `payments`.
+const { paidOffered } = usePracticePrice(form, () => practice.value?.is_free === false)
+// The backend refuses a change of price while somebody is booked (400).
+const priceLocked = computed(
+  () => !isTerminal.value && (practice.value?.current_participants ?? 0) > 0,
+)
+// A booking learned of after the master touched the price (behind the cached
+// placeholder, or on Save): the stored values come back, the rest stays typed.
+watch(priceLocked, (locked) => {
+  if (!locked || !baseline) return
+  form.is_free = baseline.is_free
+  form.price_raw = baseline.price_raw
+})
 
 // -- Populate form from practice --
 function populateForm(p: PracticeResponse): void {
@@ -782,8 +818,9 @@ async function commitSave(): Promise<void> {
   confirmDialog.loading = true
   clearRefusals()
   clearServiceKindRefusal()
+  let body: ReturnType<typeof toPracticePatch> = null
   try {
-    const body = baseline ? toPracticePatch(form, baseline, audienceChanged()) : null
+    body = baseline ? toPracticePatch(form, baseline, audienceChanged()) : null
     if (body === undefined) {
       toast.error(invalidScheduleText())
       return
@@ -810,6 +847,9 @@ async function commitSave(): Promise<void> {
     if (takeRefusal(e) || takeServiceKindRefusal(e)) {
       confirmDialog.visible = false
       await revealFirstFieldError()
+    } else if (body?.price_cents !== undefined && (await bookedMeanwhile(e))) {
+      confirmDialog.visible = false
+      toast.error(t('practice.price.locked'))
     } else {
       toast.error(practiceSaveErrorText(e, t('masterScreens.editPractice.toast.saveFailed')))
     }
@@ -817,6 +857,19 @@ async function commitSave(): Promise<void> {
     saving.value = false
     confirmDialog.loading = false
   }
+}
+
+/**
+ * Whether a refused change of price was refused for a booking. The backend says
+ * it with no code of its own (400 `bad_request`), so the record is read again;
+ * the participants it reports lock the price (priceLocked).
+ */
+async function bookedMeanwhile(e: unknown): Promise<boolean> {
+  if (!(e instanceof ApiResponseError) || e.status !== 400) return false
+  const fresh = await getPractice(practiceId).catch(() => null)
+  if (!fresh?.current_participants || !practice.value) return false
+  practice.value = { ...practice.value, current_participants: fresh.current_participants }
+  return true
 }
 
 // -- Publish: draft -> scheduled --

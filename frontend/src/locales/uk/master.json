@@ -127,7 +127,10 @@
         "chooseSchool": "Виберіть школу",
         "invalidDateTime": "Некоректні дата або час",
         "chooseDate": "Виберіть дату",
-        "chooseServiceKind": "Виберіть вид послуги"
+        "chooseServiceKind": "Виберіть вид послуги",
+        "enterPrice": "Укажіть ціну не меншу за {min}",
+        "badPrice": "Уведіть ціну числом, не більше двох знаків після коми",
+        "priceTooLarge": "Занадто велика ціна"
       },
       "toast": {
         "created": "Практику створено!",
@@ -220,7 +223,8 @@
         "description": "Опис",
         "date": "Дата",
         "time": "Час",
-        "serviceKind": "Вид послуги"
+        "serviceKind": "Вид послуги",
+        "payment": "Оплата"
       },
       "placeholder": {
         "healthConditions": "Вагітність, серцево-судинні захворювання",

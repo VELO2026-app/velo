@@ -60,13 +60,11 @@
 // THAT zone via luxon (:728-731, :814-817). Europe/Moscow is UTC+3 with no DST
 // since 2014, so the arithmetic is a constant.
 //
-// NO NBSP NORMALISATION, deliberately. This screen renders no formatMoney and
-// has no price field at all -- the payment section is a single hardcoded free
-// radio (i18n:common.free)
-// (:294-302) and submit ships a literal price_cents: 0 (:844). The one money
-// assertion here is on the POST BODY's integer cents, not on rendered text, so
-// the ru U+00A0 trap (velo-idiom §11) cannot bite. If the paid option is ever
-// restored to this form, this paragraph stops being true.
+// NO NBSP NORMALISATION, deliberately. This screen renders no formatMoney: the
+// price is typed into a plain field next to the currency's sign (FE-420). The
+// money assertions are on the POST BODY's integer cents and on the field's
+// value, so the ru U+00A0 trap (velo-idiom §11) cannot bite. Prices here are
+// invented.
 //
 // THE TAXONOMY CATALOG IS SEAMED AT useTaxonomyCatalog(), like the master's
 // queries: it is a dependency here. serveCatalog() sets what the screen reads
@@ -86,6 +84,7 @@ import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
 import * as mastersApi from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
+import { applyInstanceConfig } from '@/platform/instance'
 import type { TaxonomyListResponse } from '@/api/taxonomy'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
 import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
@@ -553,6 +552,10 @@ beforeEach(() => {
   vi.mocked(mastersApi.getPublicMaster)
     .mockReset()
     .mockRejectedValue(new Error('getPublicMaster not stubbed in this test'))
+  // FE-420: no default price unless a test sets one.
+  vi.mocked(mastersApi.getDefaultPracticePrice)
+    .mockReset()
+    .mockResolvedValue({ currency: 'eur', amount_cents: null })
   push.mockReset()
   back.mockReset()
   replace.mockReset()
@@ -583,6 +586,8 @@ afterEach(() => {
 
   localStorage.clear()
   window.history.replaceState({}, '')
+  applyInstanceConfig(null)
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.clearAllMocks()
 })
@@ -1087,17 +1092,14 @@ describe('CreatePracticeView', () => {
       })
     })
 
-    it('carries the price to the cent -- a zero, because the form has no price', async () => {
-      // MONEY. The paid option was removed (:294-302, operator 2026-06-18 Q2=A):
-      // the payment section is a single hardcoded free radio (i18n:common.free)
-      // bound to a
-      // literal 'free' with NO handler, and submit ships is_free: form.is_free
-      // (initialised true, :519) with price_cents: 0. Nothing on this screen can
-      // move either. The body carried currency 'eur' too until BE-295: the
-      // price is in the instance's currency now, and the body names none. The practice is
-      // published and bookable one line later, so a non-zero price leaking in
-      // here would start charging students against a form that never offered a
-      // price field. Pinning the literal is the only thing that would notice.
+    it('a free practice ships price 0 and no currency', async () => {
+      // MONEY. Free is the default, and a default price on offer must not leak
+      // into a practice the master left free. BE-295: no currency in the body,
+      // the price is in the instance's.
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockResolvedValue({
+        currency: 'eur',
+        amount_cents: 11_100,
+      })
       mount()
       await flush()
       await fillMinimalForm()
@@ -1108,7 +1110,6 @@ describe('CreatePracticeView', () => {
       expect(sentBody().is_free).toBe(true)
       expect(sentBody().price_cents).toBe(0)
       expect(sentBody()).not.toHaveProperty('currency')
-      expect(text()).toContain('Бесплатно')
     })
 
     it("interprets the typed wall-clock in the MASTER's zone, not the browser's", async () => {
@@ -1178,6 +1179,294 @@ describe('CreatePracticeView', () => {
       expect(sentBody().description).toBeNull()
       expect(sentBody().what_to_prepare).toBeNull()
       expect(sentBody().contraindications).toBeNull()
+    })
+  })
+
+  describe('a paid practice (FE-420)', () => {
+    function option(label: string): HTMLButtonElement | undefined {
+      return Array.from(
+        host?.querySelectorAll<HTMLButtonElement>('button[role="radio"]') ?? [],
+      ).find((b) => b.textContent?.trim() === label)
+    }
+    const priceField = (): HTMLInputElement | null =>
+      host?.querySelector<HTMLInputElement>('[data-testid="practice-price"]') ?? null
+
+    function serveDefault(amount_cents: number | null): void {
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockResolvedValue({
+        currency: 'uah',
+        amount_cents,
+      })
+    }
+
+    async function choosePaid(): Promise<void> {
+      option('Платно')?.click()
+      await flush()
+    }
+
+    it('is free by default and shows no price field', async () => {
+      mount()
+      await flush()
+
+      expect(option('Бесплатно')?.getAttribute('aria-checked')).toBe('true')
+      expect(option('Платно')?.getAttribute('aria-checked')).toBe('false')
+      expect(priceField()).toBeNull()
+    })
+
+    it("starts the price with the admin's default, in the instance's currency", async () => {
+      vi.stubEnv('VITE_CURRENCY', 'uah')
+      serveDefault(11_150)
+      mount()
+      await flush()
+
+      await choosePaid()
+
+      expect(priceField()?.value).toBe('111.50')
+      expect(priceField()?.closest('.v-input')?.textContent).toContain('₴')
+      expect(host?.textContent).not.toContain('€')
+    })
+
+    it('sends the typed price in minor units, a comma read as the decimal mark', async () => {
+      serveDefault(11_100)
+      mount()
+      await flush()
+      await fillMinimalForm()
+      await choosePaid()
+      typeInto(priceField(), '222,05')
+      await flush()
+
+      submitForm()
+      await flush()
+
+      expect(sentBody().is_free).toBe(false)
+      expect(sentBody().price_cents).toBe(22_205)
+    })
+
+    it('fills an empty field when the default arrives after "paid" was chosen', async () => {
+      let answer: (v: { currency: string; amount_cents: number }) => void = () => {}
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      mount()
+      await flush()
+      await choosePaid()
+      expect(priceField()?.value).toBe('')
+
+      answer({ currency: 'eur', amount_cents: 11_100 })
+      await flush()
+
+      expect(priceField()?.value).toBe('111')
+    })
+
+    it('never writes the default over what the master typed', async () => {
+      let answer: (v: { currency: string; amount_cents: number }) => void = () => {}
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      mount()
+      await flush()
+      await choosePaid()
+      typeInto(priceField(), '333')
+      await flush()
+
+      answer({ currency: 'eur', amount_cents: 11_100 })
+      await flush()
+
+      expect(priceField()?.value).toBe('333')
+    })
+
+    it('leaves a field the master cleared empty', async () => {
+      serveDefault(11_100)
+      mount()
+      await flush()
+      await choosePaid()
+
+      typeInto(priceField(), '')
+      await flush()
+
+      expect(priceField()?.value).toBe('')
+    })
+
+    it.each([
+      ['no default holds', null, ''],
+      ['the admin switched the default off', 0, ''],
+      ['the default is below 1.00', 99, ''],
+      ['the default is exactly 1.00', 100, '1'],
+    ])('when %s, the field starts with the right text', async (_why, amount, text) => {
+      serveDefault(amount)
+      mount()
+      await flush()
+
+      await choosePaid()
+
+      expect(priceField()?.value).toBe(text)
+    })
+
+    it('a failed read of the default leaves the field empty and says nothing', async () => {
+      vi.mocked(mastersApi.getDefaultPracticePrice).mockRejectedValue(new TypeError('boom'))
+      mount()
+      await flush()
+
+      await choosePaid()
+
+      expect(priceField()?.value).toBe('')
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['', 'Укажите цену не меньше 1,00\u00a0€'],
+      ['0.99', 'Укажите цену не меньше 1,00\u00a0€'],
+      ['abc', 'Введите цену числом, не больше двух знаков после запятой'],
+      ['10.005', 'Введите цену числом, не больше двух знаков после запятой'],
+      ['100000000', 'Слишком большая цена'],
+    ])('the price %j is not sent', async (typed, message) => {
+      mount()
+      await flush()
+      await fillMinimalForm()
+      await choosePaid()
+      typeInto(priceField(), typed)
+      await flush()
+
+      submitForm()
+      await flush()
+
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+      expect(openErrors()).toContain(message)
+    })
+
+    it('switched back to free, sends no price', async () => {
+      serveDefault(11_100)
+      mount()
+      await flush()
+      await fillMinimalForm()
+      await choosePaid()
+      option('Бесплатно')?.click()
+      await flush()
+
+      submitForm()
+      await flush()
+
+      expect(sentBody().is_free).toBe(true)
+      expect(sentBody().price_cents).toBe(0)
+    })
+
+    it('without the option `payments` offers no "paid" and asks for no default', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      mount()
+      await flush()
+
+      expect(option('Бесплатно')).toBeDefined()
+      expect(option('Платно')).toBeUndefined()
+      expect(mastersApi.getDefaultPracticePrice).not.toHaveBeenCalled()
+    })
+
+    it('without the option, a restored paid draft is free', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ title: 'Черновик', is_free: false, price_raw: '111' }),
+      )
+      mount()
+      await flush()
+
+      button('Восстановить')?.click()
+      await flush()
+
+      expect(option('Бесплатно')?.getAttribute('aria-checked')).toBe('true')
+      expect(priceField()).toBeNull()
+    })
+
+    it('a draft keeps the choice and the typed price', async () => {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ is_free: false, price_raw: '222' }))
+      serveDefault(11_100)
+      mount()
+      await flush()
+
+      button('Восстановить')?.click()
+      await flush()
+
+      expect(priceField()?.value).toBe('222')
+    })
+
+    it('a paid template brings its price, a free one makes the form free again', async () => {
+      // MONEY: repeating a paid practice must not publish it free.
+      masterState.practices = [
+        practice({
+          id: 'paid',
+          title: 'Платная',
+          is_free: false,
+          price_cents: 44_400,
+          created_at: '2026-06-02T00:00:00Z',
+        }),
+        practice({ id: 'free', title: 'Даровая', created_at: '2026-06-01T00:00:00Z' }),
+      ]
+      mount()
+      await flush()
+      const take = async (title: string): Promise<void> => {
+        host?.querySelector<HTMLElement>('.use-template__head')?.click()
+        await flush()
+        Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card-title') ?? [])
+          .find((e) => e.textContent?.trim() === title)
+          ?.click()
+        await flush()
+      }
+
+      await take('Платная')
+      expect(option('Платно')?.getAttribute('aria-checked')).toBe('true')
+      expect(priceField()?.value).toBe('444')
+
+      await take('Даровая')
+      expect(option('Бесплатно')?.getAttribute('aria-checked')).toBe('true')
+      // The free template left the price field alone.
+      await choosePaid()
+      expect(priceField()?.value).toBe('444')
+    })
+
+    it('without the option, a paid template is taken as free', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      masterState.practices = [practice({ title: 'Платная', is_free: false, price_cents: 44_400 })]
+      mount()
+      await flush()
+
+      host?.querySelector<HTMLElement>('.use-template__head')?.click()
+      await flush()
+      host?.querySelector<HTMLElement>('.use-template__card-title')?.click()
+      await flush()
+      await fillMinimalForm()
+      submitForm()
+      await flush()
+
+      expect(sentBody().is_free).toBe(true)
+      expect(sentBody().price_cents).toBe(0)
+    })
+
+    it('the default price reaches the draft only once "paid" is chosen', async () => {
+      // The writes of THIS screen are told apart by a title no other test types:
+      // a debounced save of an earlier screen may still land here.
+      const title = 'Черновик с ценой по умолчанию'
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+      const stored = vi.spyOn(localStorage, 'setItem')
+      const ownDraft = (): unknown =>
+        stored.mock.calls
+          .map(([, value]) => JSON.parse(value) as { title?: string })
+          .filter((draft) => draft.title === title)
+          .at(-1)
+      serveDefault(11_100)
+      mount()
+      await flush()
+
+      typeInto(inputByPlaceholder('Название'), title)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(ownDraft()).toMatchObject({ is_free: true, price_raw: '' })
+
+      await choosePaid()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(ownDraft()).toMatchObject({ is_free: false, price_raw: '111' })
+      stored.mockRestore()
     })
   })
 

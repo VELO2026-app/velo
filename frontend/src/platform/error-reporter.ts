@@ -22,11 +22,11 @@ import type { Router } from 'vue-router'
 import { ApiResponseError } from '@/api/client'
 
 /** Where in the app an error was caught. */
-export type ErrorSource = 'vue' | 'unhandledrejection' | 'window' | 'router'
+export type ErrorSource = 'vue' | 'unhandledrejection' | 'window' | 'router' | 'action'
 
 /** Caller-supplied circumstances of a reported error. */
 export interface ErrorContext {
-  /** Which global hook caught the error. */
+  /** Which global hook caught the error, or `action`: handled where the user's action ran. */
   source: ErrorSource
   /** Extra hint from the hook, e.g. Vue's lifecycle-hook name. */
   info?: string

@@ -2,8 +2,9 @@
 // VELO Frontend -- Document seam
 // =============================================================================
 //
-// The single access point to `document` for application code (the
-// no-restricted-globals law: window/document only inside platform/**).
+// The access point to `document` for application code (the
+// no-restricted-globals law: window/document only inside platform/**);
+// saving a file has a seam of its own, download.ts.
 // Covers the app's actual operations: document listeners,
 // visibility, activeElement, body scroll locking, root CSS variables
 // and classes, point querySelector.
