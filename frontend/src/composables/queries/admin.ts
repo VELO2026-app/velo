@@ -11,15 +11,15 @@
 //     attention queues, the moderation tabs -- one entry, so the sidebar
 //     and the screens read the same answer), the counts of the dashboard's other queues
 //     (open tickets, pending payouts) and the period window (the overview
-//     cards and the four engagement / revenue figures, one entry per
+//     cards and the three engagement figures, one entry per
 //     (period, offset));
 //   - the platform's practices table;
 //   - the catalogs: the method catalog editor, the schools, the promo
 //     table, one practice's oversight detail.
 //   - users and masters: the users and masters lists, one master's review
 //     page, the method-change queue.
-//   - the metric drill-ins and the revenue: the dashboard's window queries,
-//     read through adminFigures;
+//   - the metric drill-ins: the dashboard's window queries, read through
+//     adminFigures;
 //   - the finance reports (api/financeReports.ts: the month report, the
 //     company invoices with their "issued" mark and the masters' accruals) and
 //     the terms of an event for a company (api/financeEvents.ts);
@@ -467,15 +467,13 @@ export const ADMIN_INVALIDATES = {
    * status in the payouts list (the answer is also written in place); the
    * master's balance moves -- frozen to paid out, or back to available --
    * in the masters list, their detail and their revoke advisory (available,
-   * frozen, pending withdrawals); an approval adds to the period's payouts
-   * (the revenue windows, not the other metrics).
+   * frozen, pending withdrawals).
    */
   decideWithdrawal: [
     adminKeys.withdrawals(),
     adminKeys.masters(),
     adminKeys.masterAll(),
     adminKeys.revokePreviewAll(),
-    adminKeys.revenueAll(),
   ],
   /**
    * A company's invoice marked issued or unmarked: every period's list, every

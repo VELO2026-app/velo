@@ -33,8 +33,6 @@ export type {
   EditMasterMethodsRequest,
   AdminPracticeDetailResponse,
   AdminPracticeListItem,
-  AdminRevenuePerMaster,
-  AdminRevenueResponse,
   AdminRosterEntry,
   AdminStatsResponse,
   AdminStatsOverviewResponse,
