@@ -25,7 +25,7 @@ export const GOODO_INSTANCE_CONFIG = {
 /** Answer the app's `/config.json` with `config` (call before goto). */
 export async function serveInstanceConfig(
   page: Page,
-  config: { options: Readonly<Record<string, string>> },
+  config: { options: Readonly<Record<string, string>>; telegramBotUrl?: string },
 ): Promise<void> {
   await page.route('**/config.json', (route) => route.fulfill({ json: config }))
 }

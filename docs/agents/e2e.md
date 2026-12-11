@@ -162,7 +162,7 @@ node scripts/apply-skin.mjs --remove
 
 Кабинет есть в каждой сборке (`docs/tz-master-web.md`), а телефонные проекты его не видят. Его проверяют:
 
-- `sweep-master` (`e2e/sweep/master-web.spec.ts`, настольный Chromium, настоящий бэк): гость входит кнопкой «Log in with Telegram» и попадает в кабинет; низ меню админки; каждый экран `master-*` в окнах `console-sizes.ts` — меню слева, нет нижней панели, детектор вёрстки. Экраны входа в мастера (`master-invite`, `master-apply`, `master-pending`) кабинета не носят и сюда не входят. В CI — ячейки `sweep-master@velo-brand` и `sweep-master@goodo-brand` на каждом PR и ночью.
+- `sweep-master` (`e2e/sweep/master-web.spec.ts`, настольный Chromium, настоящий бэк): гость входит кнопкой «Log in with Telegram» и попадает в кабинет; страница входа гостя на 744×560 и 1440×900 — вход и колонка для клиентов с QR, под детектором вёрстки (FE-427); низ меню админки; каждый экран `master-*` в окнах `console-sizes.ts` — меню слева, нет нижней панели, детектор вёрстки. Экраны входа в мастера (`master-invite`, `master-apply`, `master-pending`) кабинета не носят и сюда не входят. В CI — ячейки `sweep-master@velo-brand` и `sweep-master@goodo-brand` на каждом PR и ночью.
 - `e2e/web-stub.spec.ts` (`smoke`, на моках): на компьютере гость получает вход, вошедший не-мастер — заглушку с учёткой.
 - «Visual»: строки `computer: true` в `e2e/visual/screens.ts`, снимок `<экран>@computer`.
 - Smoke образа (`.github/scripts/docker-smoke.mjs`): в боевом образе есть чанк кабинета.

@@ -1,6 +1,7 @@
 /**
  * The master's computer workplace (FE-411, in every build since FE-425),
- * against the real backend of the e2e stack: the way in from a computer, and
+ * against the real backend of the e2e stack: the way in from a computer with
+ * its sign-in page (FE-427), and
  * every screen of the workplace in a desktop browser window of each
  * CONSOLE_SIZES size, judged by the layout detector with the web window's
  * rules (docs/agents/e2e.md). The skin is the one of the build under test, so
@@ -20,6 +21,18 @@ import { signIn } from '../support/session'
 import { settle, trackApi } from '../support/settle'
 import { expect, test } from '../support/test'
 import { CONSOLE_VIEWPORT, SWEEP, fillPath } from './routes'
+
+/**
+ * The widths the computer sign-in page is held at (FE-427): the narrowest
+ * computer window and the laptop of the mock-up.
+ */
+const SIGN_IN_SIZES = [
+  { width: 744, height: 560 },
+  { width: 1440, height: 900 },
+]
+
+/** The instance's bot: a 32-character name, the longest Telegram allows. */
+const BOT_URL = 'https://t.me/velo_practice_space_meetings_bot'
 
 /** The master screens that are one action each, outside the workplace. */
 const OUTSIDE_THE_WORKPLACE = new Set(['master-invite', 'master-apply', 'master-pending'])
@@ -81,6 +94,38 @@ test.describe('the way in from a computer', () => {
     await expect(page.getByTestId('console-user-mode')).toHaveCount(0)
   })
 })
+
+// FE-427: a guest at a computer may be a client, so the way to the bot stands
+// beside the sign-in. With login_email on the sign-in column is the tallest.
+for (const size of SIGN_IN_SIZES) {
+  for (const email of ['false', 'true']) {
+    const name = `a guest's sign-in page @${sizeLabel(size)}, login_email ${email}`
+    test(name, async ({ page, crashes }) => {
+      await page.setViewportSize(size)
+      await serveInstanceConfig(page, {
+        telegramBotUrl: BOT_URL,
+        options: { ...NO_EMAIL_LOGIN.options, login_email: email },
+      })
+      await page.addInitScript(() => localStorage.setItem('velo.locale', 'en'))
+
+      await page.goto('/')
+
+      const screen = page.getByTestId('web-sign-in')
+      const signIn = screen.getByRole('button', { name: 'Log in with Telegram' })
+      const toTheBot = screen.getByRole('link', { name: 'Open in Telegram' })
+      await expect(signIn).toBeVisible()
+      await expect(toTheBot).toHaveAttribute('href', BOT_URL)
+      await expect(screen.getByTestId('web-stub-qr')).toBeVisible()
+      // Two columns: the clients' one is beside the sign-in, not under it.
+      const left = (await signIn.boundingBox())!
+      const right = (await toTheBot.boundingBox())!
+      expect(right.x, "the clients' column starts after the sign-in").toBeGreaterThan(
+        left.x + left.width,
+      )
+      await checkLayout(page, crashes, 'web-sign-in', WEB_WINDOW)
+    })
+  }
+}
 
 for (const size of CONSOLE_SIZES) {
   test.describe(`workplace @${sizeLabel(size)}`, () => {
