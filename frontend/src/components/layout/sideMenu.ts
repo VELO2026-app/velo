@@ -44,4 +44,9 @@ export interface SideMenuMe {
   to?: RouteLocationRaw | undefined
   /** The linked screen is the current one. */
   active?: boolean | undefined
+  /**
+   * What the link opens, where the caption does not say it (the card shows a
+   * role, not a screen): the card's tooltip and part of its accessible name.
+   */
+  opens?: string | undefined
 }

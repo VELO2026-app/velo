@@ -292,6 +292,9 @@
     "userMode": "Режим пользователя",
     "masterCabinet": "Кабинет мастера",
     "viewOnly": "Только просмотр",
+    "notifications": {
+      "title": "Мои уведомления"
+    },
     "groups": {
       "people": "Люди",
       "content": "Контент",
