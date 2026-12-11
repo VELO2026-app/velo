@@ -31,10 +31,12 @@
 #   GET  /api/v1/support/tickets                 -- tickets, newest appeal
 #     first, from velo's table: filters category (repeatable -- any of
 #     them) / status / created_from /
-#     created_to; without `status` every ticket but spam.
+#     created_to; without `status` every ticket but spam. The answer
+#     carries `counts` {open, mine, closed}, the tabs' totals (BE-391).
 #   GET  /api/v1/support/tickets/{id}            -- one ticket, the list's
-#     own row (BE-162 fix: the card opened from a signal); spam included;
-#     a history thread or any other id -> 404.
+#     own row (BE-162 fix: the card opened from a signal) and
+#     `opener_context`, the side panel's facts about the person (BE-391);
+#     spam included; a history thread or any other id -> 404.
 #   GET  /api/v1/support/stats                   -- support over a period
 #     of appeals: categories without spam, spam, ratings by category and by
 #     the admin each rating is about (BE-162 delivery 3).
@@ -99,6 +101,7 @@ from app.modules.support.service import (
     send_admin_support_message,
     set_ticket_status,
     support_stats,
+    ticket_tab_counts,
 )
 from app.modules.users.models import User
 
@@ -215,13 +218,15 @@ async def list_tickets(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
 ) -> Any:
-    """Tickets, newest appeal first -- see service.list_admin_tickets.
+    """Tickets, newest appeal first -- see service.list_admin_tickets --
+    and `counts`, the three tabs' totals ({open, mine, closed}) under the
+    same filters but not `status` / `claimed_by_me` / the page.
     `created_from` / `created_to` must carry a time zone."""
     _reject_actor_override(request)
     for name, value in (("created_from", created_from), ("created_to", created_to)):
         if value is not None and value.tzinfo is None:
             raise BadRequestError(f"{name} must carry a time zone")
-    return await list_admin_tickets(
+    page = await list_admin_tickets(
         session,
         categories=set(category) if category else None,
         ratings=set(rating) if rating else None,
@@ -232,6 +237,17 @@ async def list_tickets(
         cursor=cursor,
         claimed_by=admin.id if claimed_by_me else None,
     )
+    # BE-391: the three tabs' counts, under the same category / rating /
+    # period filters and no other (service.ticket_tab_counts).
+    counts = await ticket_tab_counts(
+        session,
+        admin_id=admin.id,
+        categories=set(category) if category else None,
+        ratings=set(rating) if rating else None,
+        created_from=created_from,
+        created_to=created_to,
+    )
+    return {**page, "counts": counts}
 
 
 @router.get("/stats")
@@ -291,7 +307,7 @@ async def get_ticket(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
 ) -> Any:
-    """One ticket, exactly as a row of GET /tickets -- see
+    """One ticket, as a row of GET /tickets plus `opener_context` -- see
     service.get_admin_ticket. 404 unless `thread_id` is a ticket's."""
     return await get_admin_ticket(session, thread_id=thread_id)
 
