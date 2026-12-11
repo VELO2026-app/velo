@@ -508,6 +508,7 @@
       "narrow": "The screen is too small for the admin. Open it on a tablet or a computer.",
       "copy": "Copy link",
       "copied": "Link copied",
+      "masterMode": "Go to master mode",
       "userMode": "Go to user mode",
       "copyFailed": "Could not copy"
     },

@@ -12,11 +12,15 @@
   cover them each carries its own. An event line leads to the practice, where
   its price is agreed. Sums and counts arrive ready (api/financeReports.ts).
 
+  Every line is dated by `session_date`, the instance's day, the one its price
+  and its half are picked by: the zones of the admin and of the device do not
+  move a line out of its period.
+
   The mark is off while the period runs and while a price is missing; the API
   answers 409 to both, and 404 to a mark of an invoice with nothing left to
-  bill. Each of the three means the invoice on screen is old: the list and the
-  card are read again. An invoice marked issued says when its lines or its sum
-  have changed since.
+  bill or of a company it no longer knows. Each of them means the invoice on
+  screen is old: the list and the card are read again. An invoice marked issued
+  says when its lines or its sum have changed since.
 
   The caller keys the card by company and period, so the filter and a running
   mark belong to one invoice. Background refetch keeps the sessions on screen;
@@ -243,6 +247,16 @@ function money(cents: number): string {
   return formatReportMoney(cents, invoice.value?.currency ?? '')
 }
 
+/** A line's `session_date` is a bare day: read and written in UTC, no zone moves it. */
+function lineDay(sessionDate: string): string {
+  return formatDayMonth(sessionDate, 'UTC')
+}
+
+/** The price of one line, or that none is set. */
+function linePrice(cents: number | null): string {
+  return cents === null ? t('console.finance.unit.missing') : money(cents)
+}
+
 const sheet = computed(() => {
   const i = invoice.value
   return i ? () => invoiceSheet(i, props.name, zone.value) : null
@@ -264,12 +278,10 @@ const hasSessions = computed(() => invoice.value !== null && invoiceHasSessions(
 const eventRows = computed<EventRow[]>(() =>
   (invoice.value?.event_lines ?? []).map((event) => ({
     id: event.practice_id,
-    // The instance's day, the one the price and the half are picked by: no zone moves it.
-    date: formatDayMonth(event.session_date, 'UTC'),
+    date: lineDay(event.session_date),
     title: event.practice_title,
     master: event.master_name,
-    price:
-      event.price_cents === null ? t('console.finance.unit.missing') : money(event.price_cents),
+    price: linePrice(event.price_cents),
   })),
 )
 
@@ -308,11 +320,11 @@ const rows = computed<LineRow[]>(() =>
     .filter((line) => outcome.value === 'all' || line.outcome === outcome.value)
     .map((line) => ({
       id: line.booking_id,
-      date: formatDayMonth(line.scheduled_at, zone.value),
+      date: lineDay(line.session_date),
       member: line.member_name,
       practice: line.practice_title,
       outcome: line.outcome,
-      price: line.price_cents === null ? '—' : money(line.price_cents),
+      price: linePrice(line.price_cents),
     })),
 )
 
@@ -335,8 +347,10 @@ const hintId = useId()
 /** Why the server refused because its invoice differs from the one on screen, or null. */
 function outdatedReason(e: unknown): string | null {
   if (!(e instanceof ApiResponseError)) return null
-  // Its last session or event left the half after the card was read.
-  if (e.code === 'invoice_not_found') return t('console.finance.invoices.notInPeriod')
+  // Its last session or event left the half after the card was read; or the
+  // company is gone (a deleted school takes its events with it).
+  if (e.code === 'invoice_not_found' || e.code === 'company_not_found')
+    return t('console.finance.invoices.notInPeriod')
   if (e.status !== 409) return null
   return e.code === 'price_missing'
     ? t('console.finance.invoices.priceMissingHint')
