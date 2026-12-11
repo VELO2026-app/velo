@@ -38,6 +38,7 @@ import { loginDestination, loginNotice } from '@/composables/useAuth'
 import { applyInstanceConfig } from '@/platform/instance'
 import { firstScreenFailed, unreachableNavigations } from '@/router/chunkRecovery'
 import type { UserResponse } from '@/api/types'
+import { phoneWindow } from '@/platform/testing'
 
 // FE-157 s2: the boot must not warm the other locales (App.vue used to load
 // every catalog two seconds after mount). The real module, with the two
@@ -219,15 +220,6 @@ afterEach(() => {
   loginNotice.value = null
   applyInstanceConfig(null)
 })
-
-/** A phone's window: no media query matches (happy-dom's own is a computer, FE-411). */
-function phoneWindow(): void {
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }))
-}
 
 describe('App entry gate (FE-39)', () => {
   it('keeps the splash up while auth has not resolved -- no empty or premature frame', async () => {

@@ -30,6 +30,7 @@ import type {
   SchoolPageResponse,
   PaginatedSchoolMembersResponse,
 } from '@/api/types'
+import { phoneWindow } from '@/platform/testing'
 
 vi.mock('@/api/schools')
 vi.mock('@/api/chats')
@@ -191,15 +192,6 @@ afterEach(() => {
   app = null
   host = null
 })
-
-/** A phone's window: no media query matches (happy-dom's own is a computer, FE-411). */
-function phoneWindow(): void {
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }))
-}
 
 describe('SchoolMembersView', () => {
   it('defaults to the Мастера tab and loads kind=master without ?kind', async () => {

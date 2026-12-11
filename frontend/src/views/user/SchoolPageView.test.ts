@@ -30,6 +30,7 @@ import SchoolPageView from '@/views/user/SchoolPageView.vue'
 import * as cgApi from '@/api/schools'
 import { ApiResponseError } from '@/api/client'
 import type { SchoolPageResponse, PracticeResponse } from '@/api/types'
+import { phoneWindow } from '@/platform/testing'
 
 vi.mock('@/api/schools')
 
@@ -224,15 +225,6 @@ afterEach(() => {
 })
 
 // -- The relation matrix ------------------------------------------------------
-
-/** A phone's window: no media query matches (happy-dom's own is a computer, FE-411). */
-function phoneWindow(): void {
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  }))
-}
 
 describe('SchoolPageView -- relation matrix', () => {
   it('the header reads ONLY the school name (owner 2026-10-05, was «Школа «{name}»»)', async () => {

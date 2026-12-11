@@ -40,6 +40,16 @@ const OUTSIDE_THE_WORKPLACE = new Set(['master-invite', 'master-apply', 'master-
 /** The live meeting is a focus screen: the workplace without its menu. */
 const NO_MENU = 'master-practice-live'
 
+/** The screens of the workplace: the sweep's master rows that open inside it. */
+const WORKPLACE_SCREENS = Object.entries(SWEEP).flatMap(([name, entry]) =>
+  'skip' in entry ||
+  !name.startsWith('master-') ||
+  !entry.roles.includes('master') ||
+  OUTSIDE_THE_WORKPLACE.has(name)
+    ? []
+    : [{ name, entry }],
+)
+
 /**
  * An instance where a browser guest would get the web stub: login_email off.
  * With it on, the guest gets the sign-in anywhere, and the test would not tell
@@ -89,7 +99,8 @@ test.describe('the way in from a computer', () => {
 
     await page.goto('/admin/dashboard')
 
-    await expect(page.getByTestId('console-switch-role')).toBeVisible()
+    // i18n:console.masterCabinet -- the seeded accounts read English.
+    await expect(page.getByTestId('console-switch-role')).toHaveText('Master workplace')
     await expect(page.getByTestId('console-sign-out')).toBeVisible()
     await expect(page.getByTestId('console-user-mode')).toHaveCount(0)
   })
@@ -127,13 +138,17 @@ for (const size of SIGN_IN_SIZES) {
   }
 }
 
+// The screen tests below are made from the sweep's rows: renamed rows would
+// leave none of them, and the project green.
+test('the sweep has screens for the workplace', () => {
+  expect(WORKPLACE_SCREENS.length).toBeGreaterThan(0)
+})
+
 for (const size of CONSOLE_SIZES) {
   test.describe(`workplace @${sizeLabel(size)}`, () => {
     test.use({ viewport: size })
 
-    for (const [name, entry] of Object.entries(SWEEP)) {
-      if ('skip' in entry || !name.startsWith('master-')) continue
-      if (!entry.roles.includes('master') || OUTSIDE_THE_WORKPLACE.has(name)) continue
+    for (const { name, entry } of WORKPLACE_SCREENS) {
       test(`[master] ${entry.path}`, { tag: `@${name}` }, async ({ page, crashes }, testInfo) => {
         const path = fillPath(entry, readParams(testInfo.project.name))
         expect(path, `no value for a parameter of ${entry.path} in params.json`).not.toBeNull()
