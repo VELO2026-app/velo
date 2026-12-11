@@ -738,32 +738,107 @@ describe('PracticeDetailView', () => {
     })
   })
 
-  describe('ZOOM card', () => {
-    it('shows for an upcoming confirmed booking', async () => {
-      bookingsState.bookings = [booking({ status: 'confirmed' })]
+  describe('«Zoom» (FE-413: the dashboard card button, on the screen the reminder opens)', () => {
+    const ready = { zoom_registrant_ready: true }
+
+    it('opens the live screen of THIS practice', async () => {
+      routeParams.id = 'p42'
+      practicesState.selected = practice({ id: 'p42' })
+      bookingsState.bookings = [booking({ practice_id: 'p42', ...ready })]
       mount()
       await flush()
+      button('Zoom')?.click()
 
-      expect(text()).toContain('ZOOM')
+      expect(push).toHaveBeenCalledWith({ name: 'practice-live', params: { practiceId: 'p42' } })
     })
 
-    it('is HIDDEN once the practice has started -- the note is meaningless then', async () => {
-      practicesState.selected = practice({
-        scheduled_at: new Date(NOW_MS - HOUR).toISOString(),
-      })
-      bookingsState.bookings = [booking({ status: 'confirmed' })]
+    it('stays while the session runs -- the tester opened it after the start', async () => {
+      const scheduled_at = new Date(NOW_MS - HOUR / 2).toISOString()
+      practicesState.selected = practice({ scheduled_at })
+      bookingsState.bookings = [booking(ready, { scheduled_at })]
       mount()
       await flush()
 
-      expect(text()).not.toContain('ZOOM')
+      expect(button('Zoom')?.disabled).toBe(false)
     })
 
-    it('is HIDDEN for a cancelled booking', async () => {
-      bookingsState.bookings = [booking({ status: 'cancelled' })]
+    it('is gone once the session is over', async () => {
+      const scheduled_at = new Date(NOW_MS - 2 * HOUR).toISOString()
+      practicesState.selected = practice({ scheduled_at })
+      bookingsState.bookings = [booking(ready, { scheduled_at })]
       mount()
       await flush()
 
-      expect(text()).not.toContain('ZOOM')
+      expect(button('Zoom')).toBeUndefined()
+    })
+
+    it.each(['cancelled', 'pending', 'no_show'] as const)(
+      'is not offered for a %s booking',
+      async (status) => {
+        bookingsState.bookings = [booking({ status, ...ready })]
+        mount()
+        await flush()
+
+        expect(button('Zoom')).toBeUndefined()
+      },
+    )
+
+    it('is not offered without a booking of THIS practice', async () => {
+      bookingsState.bookings = [booking({ practice_id: 'other', ...ready })]
+      mount()
+      await flush()
+
+      expect(button('Zoom')).toBeUndefined()
+    })
+
+    it('takes the confirmed booking when a cancelled one stands first in the list', async () => {
+      bookingsState.bookings = [
+        booking({ id: 'old', status: 'cancelled' }),
+        booking({ id: 'new', ...ready }),
+      ]
+      mount()
+      await flush()
+
+      expect(button('Zoom')?.disabled).toBe(false)
+    })
+
+    it('is disabled, with no note, while the entry is still being prepared', async () => {
+      bookingsState.bookings = [booking({ zoom_registrant_ready: false })]
+      mount()
+      await flush()
+
+      expect(button('Zoom')?.disabled).toBe(true)
+      expect(host?.querySelector('.detail__zoom-note')).toBeNull()
+    })
+
+    it('says so when the meeting could not be created', async () => {
+      bookingsState.bookings = [booking({}, { zoom_meeting_status: 'create_failed' })]
+      mount()
+      await flush()
+
+      expect(button('Zoom')?.disabled).toBe(true)
+      expect(text()).toContain('Не удалось создать встречу — обратитесь к мастеру')
+    })
+
+    it('says so when the personal entry will never come (FE-91)', async () => {
+      bookingsState.bookings = [booking({ zoom_registrant_link_unavailable: true })]
+      mount()
+      await flush()
+
+      expect(button('Zoom')?.disabled).toBe(true)
+      expect(text()).toContain('Zoom недоступен')
+    })
+
+    it('zoom option off (FE-163): a plain note, no button', async () => {
+      applyInstanceConfig({ options: { zoom: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+      bookingsState.bookings = [booking({}, { zoom_meeting_status: 'create_failed' })]
+      mount()
+      await flush()
+
+      expect(button('Zoom')).toBeUndefined()
+      expect(host?.querySelector('.detail__zoom-note')).toBeNull()
+      expect(text()).toContain('Онлайн-подключение недоступно')
     })
   })
 
