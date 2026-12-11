@@ -1507,9 +1507,9 @@
           "saveFailed": "Could not save"
         },
         "private": {
-          "title": "Private consultation",
-          "amount": "Consultation price",
-          "note": "The price of a private client's consultation and of one beyond a company's limit. For other formats the master sets the price. Revenue is counted from real payments, not from this price."
+          "title": "Default practice price",
+          "amount": "Practice price",
+          "note": "The price field starts with this price when a master makes a practice paid; the master can change it. Practices already created keep their price. A value below 1 is not put into the field. Revenue is counted from real payments, not from this price."
         },
         "companies": {
           "title": "Company prices",

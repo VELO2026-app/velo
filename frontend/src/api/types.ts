@@ -95,6 +95,7 @@ export type {
   SetSchoolClosedResponse,
   SchoolTransferRef,
   SchoolViewer,
+  DefaultPracticePriceResponse,
   DiaryEntryResponse,
   DiaryFeedItem,
   DiaryFeedResponse,

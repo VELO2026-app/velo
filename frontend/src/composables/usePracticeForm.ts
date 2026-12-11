@@ -31,7 +31,14 @@ import { getGroups, type GroupListItem } from '@/api/groups'
 import { errorMessage, extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { queryDocument } from '@/platform/dom'
-import { centsToAmountString, amountStringToCents } from '@/utils/currency'
+import { INSTANCE } from '@/platform/instance'
+import { formatMoney } from '@/utils/format'
+import {
+  MAX_PRICE_CENTS,
+  MIN_PRACTICE_PRICE_CENTS,
+  amountText,
+  parseAmount,
+} from '@/utils/priceInput'
 import type {
   CreatePracticeRequest,
   PracticeAudienceKind,
@@ -71,8 +78,11 @@ export interface PracticeFormValues {
   /** Raw input; empty means no seat limit. */
   max_participants_raw: string
   is_free: boolean
-  /** Raw amount in the instance's currency; neither screen offers a price
-   *  field today (free only). */
+  /**
+   * The price field of a paid practice, in major units of the instance's
+   * currency, as typed. Kept while the practice is free, so switching back
+   * and forth does not lose it.
+   */
   price_raw: string
   audience_kind: PracticeAudienceKind
   audience_group_ids: string[]
@@ -150,8 +160,7 @@ export function practiceToForm(p: PracticeResponse): PracticeFormValues {
     duration_minutes: String(p.duration_minutes),
     max_participants_raw: p.max_participants != null ? String(p.max_participants) : '',
     is_free: p.is_free,
-    // W-6: integer division + toFixed(2), no float multiplication.
-    price_raw: p.is_free ? '' : centsToAmountString(p.price_cents),
+    price_raw: p.is_free ? '' : amountText(p.price_cents),
     audience_kind: p.audience_kind ?? 'public',
     audience_school_id: p.school_id ?? null,
     description: p.description ?? '',
@@ -192,9 +201,11 @@ const optionalText = (s: string): string | null => s.trim() || null
 const maxParticipantsOf = (v: PracticeFormValues): number | null =>
   v.max_participants_raw ? parseInt(v.max_participants_raw, 10) : null
 
-// W-6: amountStringToCents avoids the parseFloat(raw) * 100 precision trap.
+// W-6: parseAmount reads the digits as integers, no parseFloat(raw) * 100.
+// A paid form reaches a request only after validation, so the 0 of an
+// unreadable field is never sent.
 const priceCentsOf = (v: PracticeFormValues): number =>
-  v.is_free ? 0 : amountStringToCents(v.price_raw)
+  v.is_free ? 0 : (parseAmount(v.price_raw) ?? 0)
 
 // VDayPicker emits day codes ('mon'..'sun') in Mon->Sun order;
 // RecurrenceSpec.days needs ISO weekday ints (1=Mon..7=Sun).
@@ -235,6 +246,7 @@ export const PRACTICE_FORM_ERROR_KEYS = [
   'time',
   'duration_minutes',
   'max_participants',
+  'price',
   'recurrence_days',
   'recurrence_end_date',
   'recurrence_count',
@@ -268,10 +280,36 @@ export interface PracticeFormRules {
    * editable, and the backend checks only a CHANGE of the kind -- BE-318).
    */
   serviceKindRequired?: boolean
+  /**
+   * Free/paid and the amount are the stored ones. Edit sets it: a practice saved
+   * below the minimum price stays editable, and the PATCH carries no price then.
+   */
+  priceUntouched?: boolean
 }
 
 function noErrors(): PracticeFormErrors {
   return Object.fromEntries(PRACTICE_FORM_ERROR_KEYS.map((k) => [k, ''])) as PracticeFormErrors
+}
+
+/** What is wrong with the price of a paid practice; '' when it may be sent. */
+function priceError(raw: string): string {
+  const cents = parseAmount(raw)
+  if (!raw.trim() || (cents !== null && cents < MIN_PRACTICE_PRICE_CENTS)) {
+    const min = formatMoney(MIN_PRACTICE_PRICE_CENTS, INSTANCE.currency)
+    return t('masterScreens.createPractice.validation.enterPrice', { min })
+  }
+  if (cents === null) return t('masterScreens.createPractice.validation.badPrice')
+  if (cents > MAX_PRICE_CENTS) return t('masterScreens.createPractice.validation.priceTooLarge')
+  return ''
+}
+
+/**
+ * Whether free/paid or the amount differ from `base`. Compared as money, not as
+ * text: "25" typed over "25.00" is no change, and a price left in the field of
+ * a free practice is not one either.
+ */
+export function priceChanged(v: PracticeFormValues, base: PracticeFormValues): boolean {
+  return v.is_free !== base.is_free || priceCentsOf(v) !== priceCentsOf(base)
 }
 
 /**
@@ -313,6 +351,7 @@ export function validatePracticeForm(
       e.max_participants = t('masterScreens.createPractice.validation.positiveNumber')
     }
   }
+  if (!v.is_free && !rules.priceUntouched) e.price = priceError(v.price_raw)
   // Weekly / biweekly series need at least one weekday; daily ignores days.
   if (v.is_recurring && v.recurrence !== 'daily' && v.recurrence_days.length === 0) {
     e.recurrence_days = t('masterScreens.createPractice.validation.chooseWeekday')
@@ -493,7 +532,7 @@ export function toPracticePatch(
   if (v.max_participants_raw !== base.max_participants_raw) {
     body.max_participants = maxParticipantsOf(v)
   }
-  if (v.is_free !== base.is_free || v.price_raw !== base.price_raw) {
+  if (priceChanged(v, base)) {
     body.is_free = v.is_free
     body.price_cents = priceCentsOf(v)
   }
@@ -544,7 +583,8 @@ export function isMeaningfulPracticeDraft(d: Record<string, unknown>): boolean {
     s(d.description) ||
     s(d.what_to_prepare) ||
     s(d.contraindications) ||
-    d.is_recurring,
+    d.is_recurring ||
+    d.is_free === false,
   )
 }
 

@@ -191,7 +191,9 @@ describe('PricesPanel', () => {
   it('writes the values of the data layer in its currency', async () => {
     await mount()
 
-    expect(field('prices-b2c', 'Цена консультации').value).toBe('2400')
+    // FE-420: the row is the default price of a paid practice.
+    expect(text(card('prices-b2c'))).toContain('Цена практики по умолчанию')
+    expect(field('prices-b2c', 'Цена практики').value).toBe('2400')
     expect(text(card('prices-b2c').querySelector('[data-testid="price-current"]'))).toBe(
       'Сейчас 2 400 zł, действует с 01.06.2026',
     )
@@ -278,7 +280,7 @@ describe('PricesPanel', () => {
     button('finance-prices', 'Повторить').click()
     await flush()
 
-    expect(field('prices-b2c', 'Цена консультации').value).toBe('2400')
+    expect(field('prices-b2c', 'Цена практики').value).toBe('2400')
   })
 })
 
@@ -286,7 +288,7 @@ describe('PriceEditor', () => {
   it('sends the value and the day for the target it stands for', async () => {
     await mount()
 
-    await type(field('prices-b2c', 'Цена консультации'), '2500,5')
+    await type(field('prices-b2c', 'Цена практики'), '2500,5')
     await save()
     await type(field('prices-rates', 'Ставка по умолчанию'), '950')
     await save('prices-rates')
@@ -299,12 +301,12 @@ describe('PriceEditor', () => {
     // Saved is not typed any more: the form follows the server again.
     data.default_practice_price = priced(2_600_00)
     await refetch()
-    expect(field('prices-b2c', 'Цена консультации').value).toBe('2600')
+    expect(field('prices-b2c', 'Цена практики').value).toBe('2600')
   })
 
   it('drops the reason of a field as soon as the field is typed in', async () => {
     await mount()
-    await type(field('prices-b2c', 'Цена консультации'), 'abc')
+    await type(field('prices-b2c', 'Цена практики'), 'abc')
     await type(field('prices-b2c', 'Действует с'), '2026-06-01')
     await save()
     expect(errors('prices-b2c')).toHaveLength(1)
@@ -312,7 +314,7 @@ describe('PriceEditor', () => {
     await save()
     expect(errors('prices-b2c')).toHaveLength(2)
 
-    await type(field('prices-b2c', 'Цена консультации'), '2500')
+    await type(field('prices-b2c', 'Цена практики'), '2500')
     expect(errors('prices-b2c')).toEqual(['Укажите дату'])
     await type(field('prices-b2c', 'Действует с'), '2026-12-01')
     expect(errors('prices-b2c')).toEqual([])
@@ -326,7 +328,7 @@ describe('PriceEditor', () => {
     await type(field('prices-b2c', 'Действует с'), '2026-05-01')
     expect(errors('prices-b2c')).toEqual([])
 
-    await type(field('prices-b2c', 'Цена консультации'), '-5')
+    await type(field('prices-b2c', 'Цена практики'), '-5')
     await save()
     await type(field('prices-b2c', 'Действует с'), '2026-05-02')
     expect(errors('prices-b2c')).toEqual([
@@ -345,7 +347,7 @@ describe('PriceEditor', () => {
   ])('refuses amount "%s" from "%s" without asking the server', async (amount, from, reason) => {
     await mount()
 
-    await type(field('prices-b2c', 'Цена консультации'), amount)
+    await type(field('prices-b2c', 'Цена практики'), amount)
     await type(field('prices-b2c', 'Действует с'), from)
     await save()
 
@@ -363,7 +365,7 @@ describe('PriceEditor', () => {
   ])('leaves amount "%s" from "%s" to the server', async (amount, from) => {
     await mount()
 
-    await type(field('prices-b2c', 'Цена консультации'), amount)
+    await type(field('prices-b2c', 'Цена практики'), amount)
     await type(field('prices-b2c', 'Действует с'), from)
     await save()
 
@@ -377,7 +379,7 @@ describe('PriceEditor', () => {
   })
 
   it.each([
-    ['prices-b2c', 'Цена консультации'],
+    ['prices-b2c', 'Цена практики'],
     ['prices-rates', 'Ставка по умолчанию'],
   ])('shows the value saved in %s when reading it back fails', async (scope, label) => {
     await mount()
@@ -400,7 +402,7 @@ describe('PriceEditor', () => {
     expect(text(card('prices-b2c').querySelector('[data-testid="price-current"]'))).toBe(
       'Значение ещё не задано',
     )
-    await type(field('prices-b2c', 'Цена консультации'), '10')
+    await type(field('prices-b2c', 'Цена практики'), '10')
     await type(field('prices-b2c', 'Действует с'), '')
     await save()
 
@@ -421,7 +423,7 @@ describe('PriceEditor', () => {
       () => new Promise((resolve) => (answer = () => resolve(priced(1)))),
     )
     await mount()
-    await type(field('prices-b2c', 'Цена консультации'), '2500')
+    await type(field('prices-b2c', 'Цена практики'), '2500')
 
     await save()
     await save()
@@ -438,25 +440,25 @@ describe('PriceEditor', () => {
     await mount()
     const asked = vi.mocked(pricesApi.getFinancePrices).mock.calls.length
 
-    await type(field('prices-b2c', 'Цена консультации'), '2500')
+    await type(field('prices-b2c', 'Цена практики'), '2500')
     await save()
 
     expect(toastError).toHaveBeenCalledWith(
       'На эту дату значение изменить нельзя. Выберите более позднюю',
     )
     expect(vi.mocked(pricesApi.getFinancePrices).mock.calls.length).toBe(asked + 1)
-    expect(field('prices-b2c', 'Цена консультации').value).toBe('2500')
+    expect(field('prices-b2c', 'Цена практики').value).toBe('2500')
   })
 
   it('keeps what was typed over a background refetch, and follows it when untouched', async () => {
     await mount()
-    await type(field('prices-b2c', 'Цена консультации'), '2500')
+    await type(field('prices-b2c', 'Цена практики'), '2500')
 
     data.default_practice_price = priced(3_000_00)
     data.default_master_rate = priced(990_00)
     await refetch()
 
-    expect(field('prices-b2c', 'Цена консультации').value).toBe('2500')
+    expect(field('prices-b2c', 'Цена практики').value).toBe('2500')
     expect(field('prices-rates', 'Ставка по умолчанию').value).toBe('990')
   })
 })
