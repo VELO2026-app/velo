@@ -3,9 +3,10 @@
 // =============================================================================
 //
 // The one way into another role, shared by the profile rows
-// (components/shared/RoleSwitchSection.vue) and, on a computer (FE-411), the
-// side menus and the web stub. The server decides which roles an account has
-// (authStore.allowedRoles) and enforces it.
+// (components/shared/RoleSwitchSection.vue), the console's device stub
+// (components/console/ConsoleDeviceStub.vue, FE-415) and, on a computer
+// (FE-411), the side menus and the web stub. The server decides which roles an
+// account has (authStore.allowedRoles) and enforces it.
 // =============================================================================
 
 import { ref, type Ref } from 'vue'

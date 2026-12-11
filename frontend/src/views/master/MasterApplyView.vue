@@ -121,7 +121,7 @@
         <!-- Practice language
              (i18n:masterScreens.masterApply.fields.language) (E16): sent with
              the application as
-             experience.languages (selectedLanguages). -->
+             experience.languages (selectedLanguages), at least one. -->
         <div class="apply-view__field">
           <label class="apply-view__label">{{
             t('masterScreens.masterApply.fields.language')
@@ -135,6 +135,7 @@
               @update:model-value="toggleLanguage(l)"
             />
           </VCard>
+          <VFieldError id="err-languages" :message="errors.languages" size="lg" />
         </div>
 
         <VButton variant="primary" block size="lg" class="apply-view__next" @click="goToStep3">
@@ -341,9 +342,10 @@ const experienceLabel = ref('')
 
 // Languages the master runs practices in (E16). Sent with the application as
 // experience.languages (flat list, in the order of LANGUAGES, whatever the
-// order of the taps); freely editable later on the profile. The first one
-// starts checked.
-const checkedLanguages = ref(new Set<string>([LANGUAGES[0]]))
+// order of the taps); freely editable later on the profile. Nothing starts
+// checked: a preset would end up in the profile of a master who never chose it
+// (FE-414). Step 2 requires at least one.
+const checkedLanguages = ref(new Set<string>())
 const selectedLanguages = computed((): string[] =>
   LANGUAGES.filter((l) => checkedLanguages.value.has(l)),
 )
@@ -361,6 +363,7 @@ const errors = reactive({
   methods: '',
   experience_years: '',
   bio: '',
+  languages: '',
   docs: '',
 })
 
@@ -390,6 +393,9 @@ watch(
     if (errors.bio && v.trim()) errors.bio = ''
   },
 )
+watch(selectedLanguages, (list) => {
+  if (errors.languages && list.length > 0) errors.languages = ''
+})
 watch(
   () => form.docsConsent,
   (v) => {
@@ -441,6 +447,7 @@ function goToStep3(): void {
   errors.methods = ''
   errors.experience_years = ''
   errors.bio = ''
+  errors.languages = ''
   if (methods.value.length === 0) {
     errors.methods = t('masterScreens.masterApply.validation.chooseDirection')
     return
@@ -451,6 +458,10 @@ function goToStep3(): void {
   }
   if (!form.bio.trim()) {
     errors.bio = t('masterScreens.masterApply.validation.tellAboutYourself')
+    return
+  }
+  if (selectedLanguages.value.length === 0) {
+    errors.languages = t('masterScreens.masterApply.validation.chooseLanguage')
     return
   }
   step.value = 3
