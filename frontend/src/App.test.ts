@@ -469,6 +469,37 @@ describe('App entry gate (FE-39)', () => {
     )
   })
 
+  describe('FE-427: the way to the bot beside the sign-in at a computer (VITE_MASTER_WEB)', () => {
+    const BOT = 'https://t.me/velo_app_bot'
+
+    beforeEach(() => {
+      vi.stubEnv('VITE_TELEGRAM_BOT_URL', '')
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    })
+
+    it.each([
+      { built: true, bot: BOT, columns: true },
+      { built: true, bot: '', columns: false },
+      { built: false, bot: BOT, columns: false },
+    ])('built=$built, bot "$bot": two columns = $columns', async ({ built, bot, columns }) => {
+      vi.stubGlobal('__MASTER_WEB__', built)
+      applyInstanceConfig({ telegramBotUrl: bot, options: { login_email: 'true' } })
+      const w = await mountGate()
+      await flushPromises()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('[data-testid="login"]').exists()).toBe(true)
+      expect(w.find('[data-testid="web-sign-in"] [data-testid="login"]').exists()).toBe(columns)
+      expect(w.find(`a[href="${BOT}"]`).exists()).toBe(columns)
+      expect(w.find('.app-frame--wide').exists()).toBe(columns)
+    })
+  })
+
   it.each(['telegram', 'standalone'] as const)(
     'a Telegram the instance does not know (%s): the choice, never the stub or the login screen',
     async (name) => {

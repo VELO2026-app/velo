@@ -21,8 +21,8 @@
 
   FE-297: on the address `/open/<value>` (the "Open" button of a notification
   e-mail, FE-287) the button, the name and the QR code lead to the bot with
-  `?startapp=<value>`, so the Mini App opens on that screen (webStub.ts,
-  stubBotUrl). Every other address: the bot's link as it is.
+  `?startapp=<value>`, so the Mini App opens on that screen (webStubParts.ts).
+  Every other address: the bot's link as it is.
 
   Layout (DSGN-42): the content on a white card (the mock-up's «Cards»
   sheet, owner 1.12: on gold's background the hint is below AA, DSGN-37;
@@ -30,12 +30,25 @@
   744 px the text above, the QR code and the button side by side below; from
   1024 px two columns, the text and the button on the left, the QR code on
   the right.
+
+  FE-427 (owner 11.12, `signIn`): on a computer the signed-out visitor may be a
+  master or an admin coming to sign in, or a client who needs Telegram. Both on
+  one card in two equal columns: TelegramLoginView
+  as it is on the left (its e-mail forms and notices included), the way to the
+  bot on the right under i18n:auth.web.clients -- the QR code, the button, the
+  name. A window narrowed below 744 px afterwards keeps the sign-in alone,
+  with no card.
 -->
 
 <template>
-  <div class="web-stub velo-kbd-scroll" data-testid="web-stub">
+  <div
+    class="web-stub velo-kbd-scroll"
+    :class="{ 'web-stub--sign-in': signIn }"
+    :data-testid="signIn ? 'web-sign-in' : 'web-stub'"
+  >
     <div class="web-stub__body">
-      <div class="web-stub__text">
+      <TelegramLoginView v-if="signIn" class="web-stub__sign-in" />
+      <div v-else class="web-stub__text">
         <div class="web-stub__logo">
           <VeloLogo :size="narrow ? 80 : 120" />
         </div>
@@ -44,31 +57,41 @@
         <p class="web-stub__hint">{{ t('auth.stub.hint') }}</p>
       </div>
 
-      <div class="web-stub__actions">
-        <a :href="botUrl" class="web-stub__open" rel="noopener">{{ t('auth.stub.open') }}</a>
-        <template v-if="botName">
-          <div class="web-stub__bot">
-            <a ref="nameLink" :href="botUrl" class="web-stub__name" rel="noopener"
-              >@<template v-for="(piece, index) in nameBreaks" :key="index"
-                >{{ piece }}<wbr v-if="index < nameBreaks.length - 1" /></template
-            ></a>
-            <button
-              type="button"
-              class="web-stub__copy"
-              :class="{ 'web-stub__copy--done': copyState === 'copied' }"
-              :aria-label="t('auth.web.copy')"
-              data-testid="web-stub-copy"
-              @click="copy"
-            >
-              <IconCheck v-if="copyState === 'copied'" :size="20" />
-              <IconCopy v-else :size="20" />
-            </button>
-          </div>
-          <p class="web-stub__status" role="status">{{ copyStatus }}</p>
-        </template>
-      </div>
+      <!-- No box of its own on the stub; the clients' column of the sign-in. -->
+      <div class="web-stub__way">
+        <h2 v-if="signIn" class="web-stub__audience">{{ t('auth.web.clients') }}</h2>
 
-      <WebStubQr v-if="wide" class="web-stub__qr" :url="botUrl" />
+        <div class="web-stub__actions">
+          <a :href="botUrl" class="web-stub__open" rel="noopener">{{ t('auth.stub.open') }}</a>
+          <template v-if="botName">
+            <div class="web-stub__bot">
+              <a ref="nameLink" :href="botUrl" class="web-stub__name" rel="noopener"
+                >@<template v-for="(piece, index) in nameBreaks" :key="index"
+                  >{{ piece }}<wbr v-if="index < nameBreaks.length - 1" /></template
+              ></a>
+              <button
+                type="button"
+                class="web-stub__copy"
+                :class="{ 'web-stub__copy--done': copyState === 'copied' }"
+                :aria-label="t('auth.web.copy')"
+                data-testid="web-stub-copy"
+                @click="copy"
+              >
+                <IconCheck v-if="copyState === 'copied'" :size="20" />
+                <IconCopy v-else :size="20" />
+              </button>
+            </div>
+            <p class="web-stub__status" role="status">{{ copyStatus }}</p>
+          </template>
+        </div>
+
+        <WebStubQr
+          v-if="wide"
+          class="web-stub__qr"
+          :url="botUrl"
+          :caption="signIn ? t('auth.web.scan') : undefined"
+        />
+      </div>
 
       <component :is="WEB_STUB_ACCOUNT" v-if="WEB_STUB_ACCOUNT" />
     </div>
@@ -85,11 +108,14 @@ import { INSTANCE } from '@/platform/instance'
 import { host } from '@/platform/host'
 import { selectElementText } from '@/platform/dom'
 import { botNameBreaks, telegramBotName } from '@/utils/telegramBot'
-import { WEB_STUB_ACCOUNT, stubBotUrl } from './webStub'
+import TelegramLoginView from './TelegramLoginView.vue'
+import { WEB_STUB_ACCOUNT, stubBotUrl } from './webStubParts'
 
 const props = defineProps<{
   /** Where a sign-in would land (loginDestination): an `/open/<value>` address is handed to the bot. */
   destination: string | null
+  /** FE-427: the sign-in screen beside the way to the bot. */
+  signIn?: boolean
 }>()
 
 // The QR code and its encoder load only where the code is shown.
@@ -165,6 +191,11 @@ async function copy(): Promise<void> {
   border-radius: var(--radius-md);
   background: var(--velo-bg-card-solid);
   text-align: center;
+}
+
+/* The grid places the way to the bot's own parts (display: contents). */
+.web-stub__way {
+  display: contents;
 }
 
 .web-stub__text {
@@ -383,6 +414,111 @@ async function copy(): Promise<void> {
 
   .web-stub__qr {
     margin-top: 0;
+  }
+}
+
+/* FE-427: the sign-in left, the way to the bot right, two equal columns on the
+   card. The selectors outweigh the stub's own layouts at every width. */
+.web-stub--sign-in .web-stub__body {
+  grid-template-areas: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-items: stretch;
+  align-items: stretch;
+  column-gap: 0;
+  width: 100%;
+  max-width: calc(2 * (var(--velo-content-width) + 2 * var(--space-10)));
+  padding: var(--space-8) 0;
+  text-align: center;
+}
+
+.web-stub--sign-in .web-stub__sign-in {
+  min-width: 0;
+  padding: 0 var(--space-5);
+}
+
+/* What only the white card needs: below 744 px there is none, and the sign-in
+   keeps the rims and colours it has on the page. */
+@media (min-width: 744px) {
+  /* The e-mail forms' fields sit on white here: they keep the card rim (FE-344). */
+  .web-stub--sign-in .web-stub__body {
+    --velo-border-input-rest: var(--velo-border-input-on-card);
+  }
+
+  /* The sign-in's pale lines are drawn for the page's background, and gold's
+     tints do not pass AA on white (the card's rule for text, above). */
+  .web-stub--sign-in :deep(.login__message),
+  .web-stub--sign-in :deep(.login__hint),
+  .web-stub--sign-in :deep(.login__switch),
+  .web-stub--sign-in :deep(.email-code-actions__action),
+  .web-stub--sign-in :deep(.new-password__rule) {
+    color: var(--velo-text-primary);
+  }
+}
+
+.web-stub--sign-in .web-stub__way {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 var(--space-5);
+  border-left: 1px solid var(--velo-border-card);
+}
+
+.web-stub__audience {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-20);
+  font-weight: var(--velo-fw-bold);
+  line-height: 1.3;
+  color: var(--velo-text-primary);
+  text-wrap: balance;
+}
+
+/* The code first, then the button and the name (the code is not focusable,
+   so the keyboard's order is what the eye sees). */
+.web-stub--sign-in .web-stub__qr {
+  order: 1;
+  /* The code's quiet zone adds its own space. */
+  margin-top: var(--space-2);
+}
+
+.web-stub--sign-in .web-stub__actions {
+  order: 2;
+  align-items: center;
+  width: 100%;
+  max-width: var(--velo-content-width);
+  margin-top: var(--space-5);
+}
+
+.web-stub--sign-in .web-stub__bot {
+  justify-content: center;
+}
+
+.web-stub--sign-in .web-stub__name {
+  margin-left: 0;
+}
+
+/* A window narrowed after the page opened: the sign-in as it is on its own. */
+@media (max-width: 743px) {
+  .web-stub--sign-in {
+    padding: 0;
+  }
+
+  .web-stub--sign-in .web-stub__body {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: var(--velo-screen-width);
+    padding: 0;
+    border: none;
+    background: none;
+  }
+
+  .web-stub--sign-in .web-stub__sign-in {
+    padding: var(--space-5);
+  }
+
+  .web-stub--sign-in .web-stub__way {
+    display: none;
   }
 }
 </style>

@@ -18,7 +18,7 @@
 //                      this plugin resolved them correctly. Vite only
 //                      touches (and warns about) placeholders carrying the
 //                      VITE_ env prefix, so the VELO_ spelling is ours alone.
-//   %VELO_BRAND%, %VELO_THEME_COLOR%, the VELO:FONT block
+//   %VELO_BRAND%, %VELO_THEME_COLOR%, the VELO:FONT block, the SKIN:BG mark
 //                   -- the skin derivatives (tz-whitelabel §1/§3,
 //                      platform/skin.ts): the tab title is the skin's
 //                      display name -- no env value names the brand (FE-231);
@@ -55,6 +55,25 @@ function skinFontBlock(skin: SkinPackage): string {
         `    <link rel="preload" href="/skin/${font.file}" as="font" type="font/woff2" crossorigin />`,
     ),
     '<!--/VELO:FONT-->',
+  ].join('\n')
+}
+
+/**
+ * FE-426: the head lines of a skin with a photo backdrop.
+ *
+ * The preload asks for the photo at once: #app-bg names it only in the app's
+ * CSS. The style covers the rest -- the CSS may apply before the file is in
+ * (it does not wait for the app's code), and body would show the flat
+ * --velo-bg-start meanwhile. Held transparent, the page stays white until the
+ * photo paints; the color is back after the hold, the fallback of a photo that
+ * never comes.
+ *
+ * @param format - of the file at /bg/, the one --velo-app-bg-image names
+ */
+function skinBackdropHead(format: NonNullable<SkinPackage['background']>): string {
+  return [
+    `<link rel="preload" href="/bg/background.${format}" as="image" fetchpriority="high" />`,
+    '    <style>@keyframes backdrop-wait { from { background-color: transparent } } body { animation: backdrop-wait 10s step-end }</style>',
   ].join('\n')
 }
 
@@ -95,6 +114,9 @@ export function passportHtmlDefaults(skin: SkinPackage | null = null): Plugin {
         const title = escapeHtml((skin ?? CORE_SKIN).displayName)
         out = out.replace(/%VELO_BRAND%/g, () => title)
         if (skin && skin.fonts.length > 0) out = out.replace(FONT_BLOCK, skinFontBlock(skin))
+        if (skin?.background) {
+          out = out.replace('<!--SKIN:BG-->', skinBackdropHead(skin.background))
+        }
         return out
       },
     },

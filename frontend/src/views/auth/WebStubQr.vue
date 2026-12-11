@@ -23,7 +23,7 @@
         <path :d="svg.path" />
       </svg>
     </div>
-    <figcaption class="web-stub-qr__caption">{{ t('auth.web.qr') }}</figcaption>
+    <figcaption class="web-stub-qr__caption">{{ caption ?? t('auth.web.qr') }}</figcaption>
   </figure>
 </template>
 
@@ -35,6 +35,8 @@ import { encodeQr, qrSvg } from '@/utils/qr'
 const props = defineProps<{
   /** The link the code carries: the instance's TELEGRAM_BOT_URL. */
   url: string
+  /** Under the code; by default it offers the code next to the button (FE-293). */
+  caption?: string | undefined
 }>()
 
 const svg = computed(() => {

@@ -159,6 +159,19 @@ html.vt-back::view-transition-new(velo-page) {
   opacity: 0;
 }
 
+/* FE-426: the leaving splash draws nothing over the next screen. Its spinner
+ * goes at once, and so does the whole splash -- except before Welcome, which
+ * draws the same logo in the same place: that crossfade stays. The next screen
+ * fades in as before. */
+.loading.velo-stage-leave-active .loading__spinner {
+  visibility: hidden;
+}
+
+.app-frame:has(> :not(.loading, .welcome)) > .loading.velo-stage-leave-active {
+  opacity: 0;
+  transition: none;
+}
+
 /* -- Content after a visible skeleton (useLoadingHold().reveal) ----------- */
 /* For screens that cannot stack skeleton and content in one grid cell
    (VLoadingSwap): full-height flex screens and the scroll-pinned diary. The

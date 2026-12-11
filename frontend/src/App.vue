@@ -28,7 +28,9 @@
                          way in from a browser (i18n:auth.loginCta). The
                          sign-in ends on a fresh page load (useAuth.ts), so
                          the stage below is decided with the user already
-                         known.
+                         known. On a computer (FE-427) it is WebStubView
+                         again, in two columns: the sign-in and the clients'
+                         way to the bot.
     4. Authenticated -> a small entry state machine (stage). FE-39: the INITIAL
        stage is decided once initAuth() resolves, not hardcoded:
          onboarding_completed === true  -> 'app'   (returning user: the splash
@@ -67,8 +69,9 @@
   <!-- Single safe-area frame around every gated screen (see AppFrame). -->
   <AppFrame :wide="wideFrame">
     <!-- Stage changes crossfade (styles/motion.css «velo-stage»): the leaving
-         stage is lifted out of flow and fades over the arriving one, so the
-         splash dissolves into the first screen instead of cutting to it.
+         stage is lifted out of flow and fades over the arriving one. The
+         splash is the exception (FE-426): it draws nothing over the next
+         screen, except its logo before Welcome, which draws the same one.
          Simultaneous, not out-in -- no added wait on the way in. -->
     <Transition name="velo-stage">
       <LoadingView v-if="screen === 'loading'" />
@@ -78,7 +81,11 @@
         :held="authStore.heldTelegram"
       />
       <TelegramStubView v-else-if="screen === 'telegram-stub'" />
-      <WebStubView v-else-if="screen === 'web-stub'" :destination="loginDestination" />
+      <WebStubView
+        v-else-if="screen === 'web-stub' || screen === 'login-columns'"
+        :destination="loginDestination"
+        :sign-in="screen === 'login-columns'"
+      />
       <TelegramLoginView v-else-if="screen === 'login'" />
       <WelcomeView v-else-if="screen === 'welcome'" @enter="onWelcomeEnter" />
       <OnboardingView v-else-if="screen === 'onboarding'" @done="stage = 'app'" />
@@ -112,7 +119,7 @@ import LoadingView from '@/views/auth/LoadingView.vue'
 import LoadingErrorView from '@/views/auth/LoadingErrorView.vue'
 import TelegramStubView from '@/views/auth/TelegramStubView.vue'
 import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
-import { showsWebStub } from '@/views/auth/webStub'
+import { showsSignInColumns, showsWebStub } from '@/views/auth/webStub'
 import { useMastersOnlyStub } from '@/composables/useMastersOnlyStub'
 import { masterWebWide } from '@/utils/masterWeb'
 import BotAccessHint from '@/views/auth/BotAccessHint.vue'
@@ -204,9 +211,19 @@ const stage = ref<EntryStage | null>(null)
 
 const mastersOnly = useMastersOnlyStub()
 
+// FE-427: which sign-in screen a browser visitor gets, decided once.
+const signInScreen = showsSignInColumns() ? 'login-columns' : 'login'
+
 /** The screen the gate shows (the order of the header's list). */
 type GateScreen =
-  'loading' | 'error' | 'pending' | 'telegram-stub' | 'web-stub' | 'login' | EntryStage
+  | 'loading'
+  | 'error'
+  | 'pending'
+  | 'telegram-stub'
+  | 'web-stub'
+  | 'login'
+  | 'login-columns'
+  | EntryStage
 
 /**
  * The one decision of the gate: the template and the frame both read it, so
@@ -227,7 +244,7 @@ const screen = computed<GateScreen>(() => {
   if (!isAuthenticated.value) {
     if (authStore.heldTelegram) return 'pending'
     if (inTelegram) return 'telegram-stub'
-    return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : 'login'
+    return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : signInScreen
   }
   // FE-411: the app at a computer is for the master and the admin roles.
   if (mastersOnly.value) return 'web-stub'
@@ -236,12 +253,14 @@ const screen = computed<GateScreen>(() => {
 
 // FE-262: a web screen (route meta.web -- the /admin zone) spans the whole
 // window instead of the phone column, once the app itself is on screen. So
-// does the web stub (FE-293): two columns on a laptop. And so does the
-// master's computer workplace while it is open (FE-411).
+// does the web stub (FE-293): two columns on a laptop, as does the sign-in with
+// the way to the bot beside it (FE-427). And so does the master's computer
+// workplace while it is open (FE-411).
 const route = useRoute()
 const wideFrame = computed(
   () =>
     screen.value === 'web-stub' ||
+    screen.value === 'login-columns' ||
     (screen.value === 'app' && (route.meta.web === true || masterWebWide())),
 )
 
