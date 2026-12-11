@@ -229,7 +229,7 @@ const screen = computed<GateScreen>(() => {
     if (inTelegram) return 'telegram-stub'
     return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : 'login'
   }
-  // FE-411: with the computer workplace built, the app at a computer is for the master and the admin roles.
+  // FE-411: the app at a computer is for the master and the admin roles.
   if (mastersOnly.value) return 'web-stub'
   return stage.value
 })
@@ -237,7 +237,7 @@ const screen = computed<GateScreen>(() => {
 // FE-262: a web screen (route meta.web -- the /admin zone) spans the whole
 // window instead of the phone column, once the app itself is on screen. So
 // does the web stub (FE-293): two columns on a laptop. And so does the
-// master's computer workplace while it is open (FE-411, a build switch).
+// master's computer workplace while it is open (FE-411).
 const route = useRoute()
 const wideFrame = computed(
   () =>

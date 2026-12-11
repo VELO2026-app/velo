@@ -43,9 +43,9 @@ export function masterRoutes(): RouteRecordRaw[] {
   return [
     {
       path: '/master',
-      // FE-411: a VITE_MASTER_WEB build mounts the same screens in a computer
-      // workplace when the window allows (MasterWorkplace); the literal drops
-      // that chunk from every other build.
+      // FE-411: the same screens in a computer workplace when the window allows
+      // (MasterWorkplace). A build with VITE_MASTER_WEB=false mounts MasterShell
+      // alone, and the literal drops the workplace chunk from it.
       component: __MASTER_WEB__
         ? () => import('@/views/shells/MasterWorkplace.vue')
         : () => import('@/views/shells/MasterShell.vue'),

@@ -4,9 +4,10 @@
   The web console's left menu (SideMenu): the module groups
   (utils/console/nav.ts -- only the modules this instance has and the admin's
   role may open), and at the
-  bottom the way back to the user mode and who is signed in. FE-411: at a
-  computer with the master's workplace built, instead of the user mode, the
-  switch to that workplace and sign-out (composables/useStaffMenu.ts).
+  bottom the switch to the master's computer workplace, sign-out and who is
+  signed in (FE-411, composables/useStaffMenu.ts). Where there is no such
+  workplace -- a build with VITE_MASTER_WEB=false -- the way back to the user
+  mode instead.
   Masters and Moderation carry the live
   counters of the admin stats query (queries/admin.ts); a
   failed load says so once per run of failures. A demo build (FE-371) also
@@ -108,8 +109,8 @@ const menu = computed<SideMenuGroup[]>(() =>
   })),
 )
 
-// FE-411: at a computer with the master's workplace built there is no user mode;
-// the menu ends as the master's does (composables/useStaffMenu.ts).
+// FE-411: at a computer there is no user mode; the menu ends as the master's
+// does (composables/useStaffMenu.ts).
 const noUserZone = userZoneClosed()
 const staff = useStaffMenu('master', () => t('console.masterCabinet'))
 const actions = computed(() =>

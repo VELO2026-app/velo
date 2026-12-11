@@ -21,6 +21,8 @@
 //   /health, /ready       -- 404: closed in this container (protocol 9.3).
 //   /manifest.webmanifest -- lang of the instance (FE-155), not the golden 'ru'.
 //   /build-info.json      -- the release/commit the build was given.
+//   assets/               -- the master's computer workplace is in the build
+//                            (FE-425): its chunk exists only with it on.
 //
 // Node stdlib + the docker CLI only.
 // Usage: node .github/scripts/docker-smoke.mjs <image> [expected-commit] [expected-release]
@@ -191,6 +193,13 @@ try {
   if (expectedCommit) {
     check(info?.commit === expectedCommit, `build-info.json commit = ${expectedCommit} (got ${JSON.stringify(info?.commit)})`)
   }
+
+  // --- the master's computer workplace is built in (FE-425) -----------------
+  const assets = docker('exec', name, 'ls', '/usr/share/nginx/html/assets').split('\n')
+  check(
+    assets.some((file) => /^MasterWorkplace-[\w-]+\.js$/.test(file)),
+    "the image carries the master's computer workplace (assets/MasterWorkplace-*.js)",
+  )
 
   exitCode = failures.length ? 1 : 0
 } catch (err) {

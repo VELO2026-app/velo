@@ -60,8 +60,9 @@ export default defineConfig({
   // vitest (vitest.config does NOT inherit vite.config).
   // FE-353: the finance demo is off, as in a normal build; a test of the demo build stubs the
   // global (Vitest sets defines as globals).
-  // FE-411: the master's computer workplace is off too, stubbed the same way.
-  define: { ...featureDefines(undefined), __FINANCE_DEMO__: 'false', __MASTER_WEB__: 'false' },
+  // FE-425: the master's computer workplace is on, as in a normal build; a test of the build
+  // without it stubs the global.
+  define: { ...featureDefines(undefined), __FINANCE_DEMO__: 'false', __MASTER_WEB__: 'true' },
 
   resolve: {
     // array form: the exact keys must win before the '@' prefix

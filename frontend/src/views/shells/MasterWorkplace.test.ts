@@ -323,13 +323,13 @@ describe('the /master record and the build switch', () => {
     return (await load()).default
   }
 
-  it('mounts the phone shell without the switch, as every build did', async () => {
-    expect(await shellOfMaster()).toBe(MasterShell)
+  it('mounts the workplace in a normal build', async () => {
+    expect(await shellOfMaster()).toBe(MasterWorkplace)
   })
 
-  it('mounts the workplace with the switch', async () => {
-    vi.stubGlobal('__MASTER_WEB__', true)
+  it('mounts the phone shell with the switch off (VITE_MASTER_WEB=false)', async () => {
+    vi.stubGlobal('__MASTER_WEB__', false)
 
-    expect(await shellOfMaster()).toBe(MasterWorkplace)
+    expect(await shellOfMaster()).toBe(MasterShell)
   })
 })

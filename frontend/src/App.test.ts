@@ -220,6 +220,15 @@ afterEach(() => {
   applyInstanceConfig(null)
 })
 
+/** A phone's window: no media query matches (happy-dom's own is a computer, FE-411). */
+function phoneWindow(): void {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+}
+
 describe('App entry gate (FE-39)', () => {
   it('keeps the splash up while auth has not resolved -- no empty or premature frame', async () => {
     initAuth.mockImplementation(() => new Promise<void>(() => {}))
@@ -315,10 +324,16 @@ describe('App entry gate (FE-39)', () => {
   // web stub on `/` and on user addresses; the console's sign-in (a
   // destination under /admin) keeps the login screen; Telegram keeps its own
   // stub (the Mini App path, initData).
+  // A phone: at a computer a guest gets the sign-in instead (FE-411, webStub.test.ts).
   describe('FE-293: the web stub (login_email off)', () => {
     beforeEach(() => {
+      phoneWindow()
       applyInstanceConfig({ options: { login_email: 'false' } })
       useAuthStore().token = null
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
     })
 
     it('a browser on a user address: the web stub over the whole window, not the login screen', async () => {
@@ -424,7 +439,7 @@ describe('App entry gate (FE-39)', () => {
   // FE-283: a Telegram the instance does not know (the door's 409, login_email
   // on) is a question for the person, in the Mini App and in the browser --
   // neither the stub of a failed Telegram sign-in nor the login screen.
-  describe('FE-411: the computer app is for the master and the admin roles (VITE_MASTER_WEB)', () => {
+  describe('FE-411: the computer app is for the master and the admin roles', () => {
     beforeEach(() => {
       applyInstanceConfig({ options: { login_email: 'false' } })
     })

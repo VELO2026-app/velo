@@ -2,11 +2,11 @@
 // VELO Frontend -- the master's computer workplace (FE-411)
 // =============================================================================
 //
-// A build with VITE_MASTER_WEB=true (the __MASTER_WEB__ literal) shows the
-// master zone as a computer workplace: a menu on the left instead of the tab
-// bar, the same screens in a wider column. It opens where the web console
+// The master zone is a computer workplace: a menu on the left instead of the
+// tab bar, the same screens in a wider column. It opens where the web console
 // does (utils/console/access.ts): a browser, not Telegram, in a window large
-// enough. docs/tz-master-web.md is the decision.
+// enough. Every build has it (FE-425); VITE_MASTER_WEB=false builds without
+// (the __MASTER_WEB__ literal). docs/tz-master-web.md is the decision.
 //
 // What the rest of the app needs to know about it lives here: App.vue widens
 // the frame, views/auth/webStub.ts lets a guest at a computer sign in,
@@ -27,7 +27,7 @@ export const masterWebFrame = /* @__PURE__ */ ref(false)
 /**
  * Whether the app frame must span the window for the workplace.
  *
- * @returns always false in a build without VITE_MASTER_WEB
+ * @returns always false in a build with VITE_MASTER_WEB=false
  */
 export function masterWebWide(): boolean {
   return __MASTER_WEB__ && masterWebFrame.value
@@ -47,7 +47,7 @@ export function isComputerWindow(): boolean {
  * Whether this is a browser driven by a mouse: a computer whatever the size of
  * its window, with no on-screen keyboard that takes height from the page.
  *
- * @returns always false in a build without VITE_MASTER_WEB, and in Telegram
+ * @returns always false in a build with VITE_MASTER_WEB=false, and in Telegram
  */
 export function isMouseBrowser(): boolean {
   return __MASTER_WEB__ && platform.name !== 'telegram' && matches(MOUSE_QUERY)
@@ -67,7 +67,7 @@ export function isComputer(): boolean {
  * Owner 11.12: at a computer there is no user zone and no user mode, only the
  * master's workplace and the admin console.
  *
- * @returns always false in a build without VITE_MASTER_WEB
+ * @returns always false in a build with VITE_MASTER_WEB=false
  */
 export function userZoneClosed(): boolean {
   return __MASTER_WEB__ && isComputer()

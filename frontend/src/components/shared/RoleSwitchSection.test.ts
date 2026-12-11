@@ -162,7 +162,7 @@ describe('RoleSwitchSection', () => {
   })
 
   it('tells a failed switch and stays', async () => {
-    await mount('master', ['master', 'user'])
+    await mount('master', ['master', 'admin'])
     vi.mocked(switchRole).mockRejectedValue(new Error('down'))
 
     rows()[0]?.click()

@@ -26,7 +26,7 @@
     "coverage:budget": "node scripts/coverage-budget.mjs",
     "e2e:smoke": "playwright test --project=smoke",
     "e2e:smoke-alt": "playwright test --project=smoke-alt",
-    "e2e:sweep": "playwright test --project=sweep --project='sweep-layout-*' --project=sweep-console",
+    "e2e:sweep": "playwright test --project=sweep --project='sweep-layout-*' --project=sweep-console --project=sweep-master",
     "visual:record": "playwright test --project=visual-record",
     "e2e:sweep:ci": "playwright test --reporter=github,./e2e/support/crash-reporter.ts,./e2e/support/layout-reporter.ts"
   },

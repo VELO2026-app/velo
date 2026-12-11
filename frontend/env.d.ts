@@ -37,8 +37,8 @@ interface ImportMetaEnv {
   // admin roles and journal (FE-270). Invented data, for a test stand only. The Dockerfile declares
   // no such ARG, so the deploy machine cannot set it.
   readonly VITE_FINANCE_DEMO?: string
-  // 'true' builds the master's computer workplace (FE-411, docs/tz-master-web.md). A trial for the
-  // test stands: the Dockerfile declares no such ARG, so the deploy machine cannot set it.
+  // The master's computer workplace (FE-411, docs/tz-master-web.md) is in every build (FE-425);
+  // 'false' leaves it out. The Dockerfile declares no such ARG: the production image has it.
   readonly VITE_MASTER_WEB?: string
 }
 
@@ -63,7 +63,8 @@ declare const __VELO_FEATURE_FLAGS__: string
 // the dead branch must be cut.
 declare const __FINANCE_DEMO__: boolean
 
-// FE-411: true only with VITE_MASTER_WEB=true. A literal for the same reason as __FINANCE_DEMO__.
+// FE-411: false only with VITE_MASTER_WEB=false. A literal, as __FINANCE_DEMO__, so that build drops
+// the workplace with its chunks.
 declare const __MASTER_WEB__: boolean
 
 // =============================================================================

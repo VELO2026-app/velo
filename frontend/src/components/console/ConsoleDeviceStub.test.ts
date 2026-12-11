@@ -15,6 +15,21 @@ import { useUiStore } from '@/stores/ui'
 import { switchRole } from '@/api/users'
 import type { MasterApplicationInfo, UserResponse } from '@/api/types'
 
+// Telegram or a browser: happy-dom's window is a computer's (FE-411).
+const env = vi.hoisted(() => ({ name: 'standalone' as 'standalone' | 'telegram' }))
+vi.mock('@/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/platform')>()
+  return {
+    ...actual,
+    platform: {
+      ...actual.platform,
+      get name() {
+        return env.name
+      },
+    },
+  }
+})
+
 vi.mock('@/api/users', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/users')>()),
   switchRole: vi.fn(),
@@ -72,6 +87,7 @@ function buttons(): [string | undefined, string | undefined][] {
 }
 
 beforeEach(() => {
+  env.name = 'standalone'
   vi.mocked(switchRole).mockReset()
 })
 
@@ -102,6 +118,10 @@ describe('ConsoleDeviceStub: the console link', () => {
 })
 
 describe('ConsoleDeviceStub: the buttons inside Telegram', () => {
+  beforeEach(() => {
+    env.name = 'telegram'
+  })
+
   it('are the master mode (primary), the user mode and copy for an admin-master', async () => {
     await linkAt('/admin', admin({ status: 'verified' }))
 
@@ -140,8 +160,8 @@ describe('ConsoleDeviceStub: the master mode', () => {
     expect(useUiStore().uiMode).toBe('default')
   })
 
-  // happy-dom is a browser with a large window: stubbing __MASTER_WEB__ makes
-  // it the computer of a build with the master workplace.
+  // happy-dom is a browser with a large window: a computer, which has a user
+  // mode only in a build without the master workplace.
   it.each([
     ['the user mode', false, 'console-stub-user-mode'],
     ['sign-out', true, 'console-stub-sign-out'],
@@ -158,7 +178,7 @@ describe('ConsoleDeviceStub: the master mode', () => {
   })
 })
 
-describe('ConsoleDeviceStub: a computer with the master workplace built', () => {
+describe('ConsoleDeviceStub: a computer, with the master workplace', () => {
   it.each([
     [
       'a master profile',

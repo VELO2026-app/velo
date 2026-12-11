@@ -20,11 +20,12 @@
 //     (owner 1.12): an account made by e-mail has no other way in from a
 //     browser. Read from /config.json like every option: no request of its own.
 //
-//   - The sign-in screen on a computer in a build with the master's computer
-//     workplace (FE-411, VITE_MASTER_WEB): the browser is a way in there.
+//   - The sign-in screen on a computer (FE-411): the browser is a way in to
+//     the master's workplace there.
 //
-// In that build the stub also meets a SIGNED-IN visitor who is not a master
-// (composables/useMastersOnlyStub.ts) and carries WEB_STUB_ACCOUNT.
+// At a computer the stub also meets a SIGNED-IN visitor who is not a master
+// (composables/useMastersOnlyStub.ts) and carries WEB_STUB_ACCOUNT. Both are
+// in every build but one with VITE_MASTER_WEB=false (FE-425).
 //
 // FE-297: the stub does not lose a link. A visitor on `/open/<value>` (the
 // "Open" button of a notification e-mail, FE-287) is led to the bot with
@@ -39,7 +40,7 @@ import { isOpenValue } from '@/router/deepLinks'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 import { isComputerWindow } from '@/utils/masterWeb'
 
-/** FE-411: what a signed-in visitor can do from the stub; null without VITE_MASTER_WEB. */
+/** FE-411: what a signed-in visitor can do from the stub; null with VITE_MASTER_WEB=false. */
 export const WEB_STUB_ACCOUNT = __MASTER_WEB__
   ? defineAsyncComponent(() => import('./WebStubAccount.vue'))
   : null
@@ -64,7 +65,7 @@ function isConsoleAddress(address: string): boolean {
  *   for the root and the sign-in return
  * @param notice - why the last attempt did not get in (loginNotice), or null
  * @returns false for the console's sign-in, with a notice to show, while
- *   login_email is on, and on a computer in a VITE_MASTER_WEB build
+ *   login_email is on, and on a computer (unless VITE_MASTER_WEB=false)
  */
 export function showsWebStub(destination: string | null, notice: LoginNotice | null): boolean {
   if (isOptionEnabled('login_email')) return false

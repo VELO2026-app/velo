@@ -853,7 +853,19 @@ describe('router/guards', () => {
       expect(await open('/user/calendar')).toBe(landed)
     })
 
-    it('stays open in a build without the switch', async () => {
+    it.each([
+      ['in a build without the switch', () => vi.stubGlobal('__MASTER_WEB__', false)],
+      [
+        'on a phone',
+        () =>
+          vi.stubGlobal('matchMedia', () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          })),
+      ],
+    ])('stays open %s', async (_where, arrange) => {
+      arrange()
       setAuthUser({ role: 'master' })
 
       expect(await open('/user/calendar')).toBe('/user/calendar')

@@ -148,11 +148,13 @@ export const SCREENS: VisualScreen[] = [
   // FE-275: the console of the Goodo instance
   { name: 'console-dashboard', role: A },
   { name: 'console-dashboard', role: A, instance: 'goodo' },
+  // FE-425: the computer workplace, no phone sheet of its own
+  { name: 'master-students', role: M, computer: true },
 ]
 `
 const SHOT = visualScreens(SCREENS_TS)
 
-test('visualScreens: reads the rows of screens.ts, leaves out instance variants and the type', () => {
+test('visualScreens: reads the rows of screens.ts, leaves out instance and computer variants and the type', () => {
   assert.deepEqual([...SHOT].sort(), ['console-dashboard', 'practice-detail', 'user-home'])
   assert.equal(visualScreens('').size, 0)
 })

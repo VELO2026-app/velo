@@ -211,6 +211,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   app?.unmount()
   host?.remove()
   app = null
@@ -223,6 +224,15 @@ afterEach(() => {
 })
 
 // -- The relation matrix ------------------------------------------------------
+
+/** A phone's window: no media query matches (happy-dom's own is a computer, FE-411). */
+function phoneWindow(): void {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+}
 
 describe('SchoolPageView -- relation matrix', () => {
   it('the header reads ONLY the school name (owner 2026-10-05, was «Школа «{name}»»)', async () => {
@@ -333,7 +343,6 @@ describe('SchoolPageView -- relation matrix', () => {
     card?.click()
     await flush()
     expect(push).not.toHaveBeenCalled()
-    vi.unstubAllGlobals()
   })
 
   it('«Предстоящие практики» opens the school-scoped calendar (owner 2026-10-01)', async () => {
@@ -845,6 +854,7 @@ describe('SchoolPageView -- §1.6 page body', () => {
   })
 
   it('the curator page carries the edit row, the nav rows and the create CTA (master zone, FE-93)', async () => {
+    phoneWindow()
     routeState.name = 'master-school'
     mockHappyLoad('curator')
     mount()

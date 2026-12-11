@@ -41,7 +41,8 @@
 #                  (.github/scripts/docker-smoke.mjs): /config.json rendered
 #                  from the env under primer.yaml names, no brand, no ${...};
 #                  / 200; /health and /ready 404; manifest lang of the
-#                  instance. Catches what only the machine used to see.
+#                  instance; the master's computer workplace is built in
+#                  (FE-425). Catches what only the machine used to see.
 #                  Runs only when scope's `docker` output says so.
 #   drift-check  — regenerate frontend/src/api/generated.ts from the app's own
 #                  OpenAPI schema and fail on any diff. Read-only w.r.t. the
@@ -669,6 +670,8 @@ jobs:
       # brand skins -- the phone projects only show its device stub.
       # FE-341: the diary routes alone on the synthetic package with the `alt`
       # layouts, whatever the brand packages choose (e2e-stack.yml).
+      # FE-425: the master's computer workplace and the way into it, on both
+      # brand skins.
       projects: >-
         sweep
         sweep-layout-390@velo-brand
@@ -677,6 +680,8 @@ jobs:
         sweep-layout-320@velo-brand
         sweep-console@velo-brand
         sweep-console@goodo-brand
+        sweep-master@velo-brand
+        sweep-master@goodo-brand
     # The brand skin packages may be private (the read key, as visual.yml).
     secrets:
       BRAND_REPO_TOKEN: ${{ secrets.BRAND_REPO_TOKEN }}

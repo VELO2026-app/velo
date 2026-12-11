@@ -9,7 +9,7 @@
  * src/platform/types.ts). When one appears, add a `theme` field here and
  * pass it to the Telegram stub -- the shot name already carries a slot for it.
  */
-import { SWEEP, type SweepRole, type SweepVisit } from '../sweep/routes'
+import { CONSOLE_VIEWPORT, SWEEP, type SweepRole, type SweepVisit } from '../sweep/routes'
 
 /**
  * The states of a screen Visual shoots next to its default look (FE-338): a window or an overlay that
@@ -34,11 +34,17 @@ export interface VisualScreen {
    * for a part of what the full instance asks for.
    */
   instance?: 'goodo'
+  /**
+   * The screen in the master's computer workplace (FE-425): shot in the web console's laptop
+   * window as `<name>@computer`, on the path and the HAR of its phone row.
+   */
+  computer?: true
 }
 
-/** The screenshot's file name (and the test's name): the screen, its state, and its instance. */
+/** The screenshot's file name (and the test's name): the screen, its state, and its variant. */
 export function shotOf(screen: VisualScreen): string {
   const named = screen.state ? `${screen.name}--${screen.state}` : screen.name
+  if (screen.computer) return `${named}@computer`
   return screen.instance ? `${named}@${screen.instance}` : named
 }
 
@@ -83,6 +89,15 @@ export const SCREENS: VisualScreen[] = [
   { name: 'master-messages', role: M },
   // FE-338: the welcome carousel a freshly verified master sees once.
   { name: 'master-dashboard', role: M, state: 'master-onboarding' },
+  // FE-425: the master's computer workplace -- the menu and the wide column, on both skins.
+  { name: 'master-dashboard', role: M, computer: true },
+  { name: 'master-practices', role: M, computer: true },
+  { name: 'master-practice-new', role: M, computer: true },
+  { name: 'master-practice-detail', role: M, computer: true },
+  { name: 'master-analytics', role: M, computer: true },
+  { name: 'master-students', role: M, computer: true },
+  { name: 'master-profile', role: M, computer: true },
+  { name: 'master-messages', role: M, computer: true },
   // FE-275 / FE-272: the web console (the admin zone at /admin), every screen, in the laptop window of its sweep
   // row (webViewport) -- on both skins, as the rest.
   { name: 'console-dashboard', role: A },
@@ -121,5 +136,6 @@ export const VIEWPORT = { width: 390, height: 844 }
 
 /** The window a screen is shot (and recorded) in. */
 export function viewportOf(screen: VisualScreen): { width: number; height: number } {
+  if (screen.computer) return CONSOLE_VIEWPORT
   return rowOf(screen).webViewport ?? VIEWPORT
 }
