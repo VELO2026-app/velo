@@ -136,7 +136,7 @@
             :active="selectedLanguages.includes(l)"
             @click="toggleLanguage(l)"
           >
-            {{ l }}
+            {{ practiceLanguageName(l) }}
           </VChip>
         </div>
         <VButton
@@ -257,7 +257,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { submitMethodChangeRequest, updateMasterLanguages } from '@/api/masters'
 import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
-import { LANGUAGES } from '@/utils/languages'
+import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
