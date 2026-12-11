@@ -16,7 +16,12 @@
 
 import { DateTime } from 'luxon'
 import type { LocationQuery } from 'vue-router'
-import type { AdminTicketQuery, SupportRatingFilter, SupportTicketStatus } from '@/api/support'
+import type {
+  AdminTicketQuery,
+  SupportCountsQuery,
+  SupportRatingFilter,
+  SupportTicketStatus,
+} from '@/api/support'
 import { SUPPORT_CATEGORY_GROUPS, type SupportCategoryGroup } from '@/utils/supportTopics'
 
 /** The periods the list offers: today, the last 7 days, the last 30 days. */
@@ -84,6 +89,34 @@ export function isFiltered(filter: TicketFilter): boolean {
 }
 
 /**
+ * The part of a list query the filters make: category, rating and period. The
+ * tab totals count under it alone (`counts` of the list answer, BE-391).
+ *
+ * @param filter - the filters from the URL
+ * @param timezone - the admin's profile timezone (the period's days are theirs)
+ * @param now - the current moment (a test passes its own)
+ */
+export function filterQueryOf(
+  filter: TicketFilter,
+  timezone: string | undefined,
+  now: DateTime = DateTime.now(),
+): SupportCountsQuery {
+  const query: SupportCountsQuery = {}
+  const group = SUPPORT_CATEGORY_GROUPS.find((g) => g.key === filter.group)
+  if (group) query.categories = group.categories
+  if (filter.ratings.length) query.ratings = filter.ratings
+  const days = TICKET_PERIODS.find((p) => p.key === filter.period)?.days
+  if (days !== undefined) {
+    const today = now.setZone(timezone).startOf('day')
+    const createdFrom = today.minus({ days: days - 1 }).toISO()
+    const createdTo = today.plus({ days: 1 }).toISO()
+    if (createdFrom) query.createdFrom = createdFrom
+    if (createdTo) query.createdTo = createdTo
+  }
+  return query
+}
+
+/**
  * The list query of a status and the filters.
  *
  * @param status - the status the tab lists
@@ -97,17 +130,5 @@ export function ticketQueryOf(
   timezone: string | undefined,
   now: DateTime = DateTime.now(),
 ): AdminTicketQuery {
-  const query: AdminTicketQuery = { status }
-  const group = SUPPORT_CATEGORY_GROUPS.find((g) => g.key === filter.group)
-  if (group) query.categories = group.categories
-  if (filter.ratings.length) query.ratings = filter.ratings
-  const days = TICKET_PERIODS.find((p) => p.key === filter.period)?.days
-  if (days !== undefined) {
-    const today = now.setZone(timezone).startOf('day')
-    const createdFrom = today.minus({ days: days - 1 }).toISO()
-    const createdTo = today.plus({ days: 1 }).toISO()
-    if (createdFrom) query.createdFrom = createdFrom
-    if (createdTo) query.createdTo = createdTo
-  }
-  return query
+  return { status, ...filterQueryOf(filter, timezone, now) }
 }

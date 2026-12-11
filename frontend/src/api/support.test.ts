@@ -21,6 +21,7 @@ import {
   getAdminSupportMessages,
   getAdminTicket,
   getSupportStats,
+  getSupportTabCounts,
   listAdminTickets,
   listPendingRatings,
   rateTicket,
@@ -130,10 +131,61 @@ describe('admin -- the ticket routes', () => {
     expect(url).toContain('created_from=2026-10-20T00%3A00%3A00.000%2B02%3A00')
   })
 
-  it('getAdminTicket reads ONE ticket by its id', async () => {
-    await getAdminTicket('t_9')
+  it('getAdminTicket reads ONE ticket by its id and hands back `opener_context` as the API wrote it', async () => {
+    const context = {
+      role: 'master',
+      practices_count: 4,
+      next_practice_at: '2026-12-20T10:00:00+00:00',
+      paid_cents: 50000,
+      currency: 'uah',
+      tickets_count: 2,
+    }
+    vi.mocked(api.get).mockResolvedValue({ id: 't_9', opener_context: context })
+
+    const read = await getAdminTicket('t_9')
 
     expect(api.get).toHaveBeenCalledWith(`${S}/tickets/t_9`)
+    expect(read.opener_context).toEqual(context)
+  })
+
+  it("listAdminTickets hands back the tabs' `counts` of the answer", async () => {
+    const counts = { open: 135, mine: 12, closed: 4021 }
+    vi.mocked(api.get).mockResolvedValue({ tickets: [], next_cursor: null, counts })
+
+    expect((await listAdminTickets()).counts).toEqual(counts)
+  })
+
+  it('getSupportTabCounts reads the totals from one row of the list under the filters alone', async () => {
+    const counts = { open: 3, mine: 1, closed: 9 }
+    vi.mocked(api.get).mockResolvedValue({ tickets: [], next_cursor: null, counts })
+
+    const read = await getSupportTabCounts({
+      categories: ['complaint_master', 'complaint_user'],
+      ratings: ['5', 'none'],
+      createdFrom: '2026-10-20T00:00:00.000+02:00',
+      createdTo: '2026-10-21T00:00:00.000+02:00',
+    })
+
+    expect(read).toEqual(counts)
+    const url = String(vi.mocked(api.get).mock.calls[0]?.[0])
+    const qs = new URLSearchParams(url.split('?')[1])
+    expect(qs.get('limit')).toBe('1')
+    expect(qs.getAll('category')).toEqual(['complaint_master', 'complaint_user'])
+    expect(qs.getAll('rating')).toEqual(['5', 'none'])
+    expect(qs.get('created_from')).toBe('2026-10-20T00:00:00.000+02:00')
+    expect(qs.get('created_to')).toBe('2026-10-21T00:00:00.000+02:00')
+    // The totals are under the filters and no other: never a status, the holder or a page.
+    expect(qs.has('status')).toBe(false)
+    expect(qs.has('claimed_by_me')).toBe(false)
+    expect(qs.has('cursor')).toBe(false)
+  })
+
+  it('getSupportTabCounts without filters sends the page size only', async () => {
+    vi.mocked(api.get).mockResolvedValue({ tickets: [], next_cursor: null, counts: {} })
+
+    await getSupportTabCounts()
+
+    expect(api.get).toHaveBeenCalledWith(`${S}/tickets?limit=1`)
   })
 
   it('setTicketStatus POSTs {status} to the ticket status route', async () => {

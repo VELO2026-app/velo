@@ -245,11 +245,16 @@ export const adminKeys = {
   supportTicket: (ticketId: string) => ['admin', 'support', 'ticket', ticketId] as const,
   /** `GET /support/threads/{id}/messages` -- one thread's feed (a ticket, or a person's history). */
   supportMessages: (threadId: string) => ['admin', 'support', 'messages', threadId] as const,
-  /** How many tickets some lists hold. Under the ticket lists: a take or a closing moves it. */
-  ticketsCount: (lists: readonly object[]) =>
-    ['admin', 'support', 'tickets', { count: lists }] as const,
-  /** What the side panel shows about the person who wrote (api/supportExtras.ts). */
-  supportUserContext: (userId: string) => ['admin', 'support', 'context', userId] as const,
+  /**
+   * `GET /support/tickets` `counts` -- the totals of the three tabs under one
+   * set of filters. Under the ticket lists: a take or a closing moves it.
+   */
+  supportTabCounts: (filters: object) =>
+    ['admin', 'support', 'tickets', { counts: filters }] as const,
+  /** Prefix of every ticket's side panel (what the person who wrote is, did and paid). */
+  supportOpenerContextAll: () => ['admin', 'support', 'context'] as const,
+  /** `GET /support/tickets/{id}` `opener_context` -- the side panel of one ticket. */
+  supportOpenerContext: (ticketId: string) => ['admin', 'support', 'context', ticketId] as const,
   /** How fast the appeals of one window were answered. Under the stats prefix. */
   supportResponse: (createdFrom: string, createdTo: string) =>
     ['admin', 'support', 'stats', { createdFrom, createdTo, response: true }] as const,
