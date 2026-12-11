@@ -69,6 +69,7 @@ function buildRouter(): Router {
         name: `console-${m.key}`,
         component: StubChild,
       })),
+      { path: '/admin/notifications', name: 'console-notifications', component: StubChild },
       { path: '/', name: 'user-dashboard', component: StubChild },
       { path: '/master/dashboard', name: 'master-dashboard', component: StubChild },
     ],
@@ -176,6 +177,22 @@ describe('ConsoleShell: where the console opens', () => {
     expect(byTestId('console-shell')).not.toBeNull()
     expect(byTestId('console-nav-masters')?.getAttribute('aria-current')).toBe('page')
     expect(byTestId('console-nav-dashboard')?.getAttribute('aria-current')).toBeNull()
+  })
+})
+
+describe('ConsoleShell: the account card', () => {
+  it('opens the admin own notification settings and is the current item there', async () => {
+    await mount('console-dashboard')
+    const card = byTestId('console-me')
+    expect(card?.textContent).toContain('Мои уведомления')
+    expect(card?.getAttribute('aria-current')).toBeNull()
+
+    card?.click()
+    await flush()
+
+    expect(router.currentRoute.value.name).toBe('console-notifications')
+    expect(byTestId('console-me')?.getAttribute('aria-current')).toBe('page')
+    expect(root?.querySelectorAll('[data-testid^="console-nav-"][aria-current]')).toHaveLength(0)
   })
 })
 

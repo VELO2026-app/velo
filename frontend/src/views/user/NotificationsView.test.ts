@@ -112,9 +112,9 @@ async function flush(): Promise<void> {
 }
 
 function rowByLabel(label: string): HTMLElement {
-  const row = Array.from(host?.querySelectorAll<HTMLElement>('.notifications__row') ?? []).find(
-    (r) => r.querySelector('.notifications__label')?.textContent?.trim() === label,
-  )
+  const row = Array.from(
+    host?.querySelectorAll<HTMLElement>('.notification-settings__row') ?? [],
+  ).find((r) => r.querySelector('.notification-settings__label')?.textContent?.trim() === label)
   if (!row) throw new Error(`no row labelled «${label}»`)
   return row
 }
@@ -158,8 +158,8 @@ describe('NotificationsView -- shape', () => {
     mount()
     await flush()
 
-    const labels = Array.from(host?.querySelectorAll('.notifications__label') ?? []).map((n) =>
-      n.textContent?.trim(),
+    const labels = Array.from(host?.querySelectorAll('.notification-settings__label') ?? []).map(
+      (n) => n.textContent?.trim(),
     )
 
     expect(labels).toEqual([
@@ -427,7 +427,8 @@ describe('NotificationsView -- the outside channels (FE-286)', () => {
 
     expect(channelSwitch('email')?.getAttribute('aria-checked')).toBe('true')
     expect(channelSwitch('telegram')?.getAttribute('aria-checked')).toBe('false')
-    const rows = host?.querySelectorAll('.notifications__row, .notification-channels__row') ?? []
+    const rows =
+      host?.querySelectorAll('.notification-settings__row, .notification-channels__row') ?? []
     expect(Array.from(rows).at(-1)?.classList.contains('notification-channels__row')).toBe(true)
   })
 
