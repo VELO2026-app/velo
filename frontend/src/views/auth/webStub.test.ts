@@ -96,6 +96,15 @@ describe('showsSignInColumns', () => {
       expect(showsSignInColumns()).toBe(columns)
     },
   )
+
+  it('a bot named by the build is enough where /config.json names none', () => {
+    vi.stubGlobal('__MASTER_WEB__', true)
+    vi.stubEnv('VITE_TELEGRAM_BOT_URL', BOT)
+    computer.large = true
+    applyInstanceConfig({ telegramBotUrl: '' })
+
+    expect(showsSignInColumns()).toBe(true)
+  })
 })
 
 // FE-297: what an `/open/<value>` address hands on to the bot. The value is read

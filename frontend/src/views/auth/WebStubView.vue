@@ -429,8 +429,6 @@ async function copy(): Promise<void> {
   max-width: calc(2 * (var(--velo-content-width) + 2 * var(--space-10)));
   padding: var(--space-8) 0;
   text-align: center;
-  /* The e-mail forms' fields sit on white here: they keep the card rim (FE-344). */
-  --velo-border-input-rest: var(--velo-border-input-on-card);
 }
 
 .web-stub--sign-in .web-stub__sign-in {
@@ -438,12 +436,23 @@ async function copy(): Promise<void> {
   padding: 0 var(--space-5);
 }
 
-/* The card's rule for text (above): the sign-in's own lines are drawn for the
-   page's background, and gold's pale tints do not pass AA on white. */
-.web-stub--sign-in :deep(.login__message),
-.web-stub--sign-in :deep(.login__hint),
-.web-stub--sign-in :deep(.login__switch) {
-  color: var(--velo-text-primary);
+/* What only the white card needs: below 744 px there is none, and the sign-in
+   keeps the rims and colours it has on the page. */
+@media (min-width: 744px) {
+  /* The e-mail forms' fields sit on white here: they keep the card rim (FE-344). */
+  .web-stub--sign-in .web-stub__body {
+    --velo-border-input-rest: var(--velo-border-input-on-card);
+  }
+
+  /* The sign-in's pale lines are drawn for the page's background, and gold's
+     tints do not pass AA on white (the card's rule for text, above). */
+  .web-stub--sign-in :deep(.login__message),
+  .web-stub--sign-in :deep(.login__hint),
+  .web-stub--sign-in :deep(.login__switch),
+  .web-stub--sign-in :deep(.email-code-actions__action),
+  .web-stub--sign-in :deep(.new-password__rule) {
+    color: var(--velo-text-primary);
+  }
 }
 
 .web-stub--sign-in .web-stub__way {

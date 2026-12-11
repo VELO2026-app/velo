@@ -116,15 +116,19 @@ describe('the rim of a field on a white surface (FE-344)', () => {
     ['VModal', kit('VModal'), '.v-modal__container'],
     ['VBottomSheet', kit('VBottomSheet'), '.v-sheet__panel'],
     ['ConsoleCard', screen('components/console/ConsoleCard.vue'), '.console-card'],
-    [
-      'the sign-in card',
-      screen('views/auth/WebStubView.vue'),
-      '.web-stub--sign-in .web-stub__body',
-    ],
   ])('%s hands its fields the card rim under the rest token', (_name, source, selector) => {
     expect(cssRule(source, selector)).toMatch(
       /--velo-border-input-rest:\s*var\(--velo-border-input-on-card\)/,
     )
+  })
+
+  // The sign-in's card exists from 744 px only (FE-427): below it the fields sit on the page.
+  it('the sign-in card hands it over only where there is a card', () => {
+    const css = stripCssComments(screen('views/auth/WebStubView.vue'))
+    expect(css).toMatch(
+      /@media \(min-width: 744px\) \{\s*\.web-stub--sign-in \.web-stub__body \{\s*--velo-border-input-rest:\s*var\(--velo-border-input-on-card\);\s*\}/,
+    )
+    expect(css.match(/--velo-border-input-rest:/g)).toHaveLength(1)
   })
 
   it.each([
