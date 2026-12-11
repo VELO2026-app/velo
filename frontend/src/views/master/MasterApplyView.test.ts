@@ -709,6 +709,25 @@ describe('MasterApplyView', () => {
       expect(firstApplication().experience.languages).toEqual(['Русский', 'Українська'])
     })
 
+    it('a language unchecked again is not sent', async () => {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2ExceptLanguages()
+      checkboxByLabel('Русский').click()
+      await flush()
+      checkboxByLabel('Українська').click()
+      await flush()
+      checkboxByLabel('Русский').click() // the wrong tap taken back
+      await flush()
+      nextBtn().click()
+      await flush()
+      skipBtn().click()
+      await flush()
+
+      expect(firstApplication().experience.languages).toEqual(['Українська'])
+    })
+
     it('a different EXPERIENCE_OPTIONS pick maps to its own integer, proving the mapping is read per-option, not hardcoded', async () => {
       mount()
       await flush()
