@@ -113,6 +113,8 @@ import LoadingErrorView from '@/views/auth/LoadingErrorView.vue'
 import TelegramStubView from '@/views/auth/TelegramStubView.vue'
 import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
 import { showsWebStub } from '@/views/auth/webStub'
+import { useMastersOnlyStub } from '@/composables/useMastersOnlyStub'
+import { masterWebWide } from '@/utils/masterWeb'
 import BotAccessHint from '@/views/auth/BotAccessHint.vue'
 import WelcomeView from '@/views/auth/WelcomeView.vue'
 import OnboardingView from '@/views/auth/OnboardingView.vue'
@@ -200,6 +202,8 @@ watch(unreachableNavigations, () => toast.error(t('common.connProblem')))
 type EntryStage = 'welcome' | 'onboarding' | 'app'
 const stage = ref<EntryStage | null>(null)
 
+const mastersOnly = useMastersOnlyStub()
+
 /** The screen the gate shows (the order of the header's list). */
 type GateScreen =
   'loading' | 'error' | 'pending' | 'telegram-stub' | 'web-stub' | 'login' | EntryStage
@@ -225,15 +229,20 @@ const screen = computed<GateScreen>(() => {
     if (inTelegram) return 'telegram-stub'
     return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : 'login'
   }
+  // FE-411: with the computer workplace built, the app at a computer is for the master and the admin roles.
+  if (mastersOnly.value) return 'web-stub'
   return stage.value
 })
 
 // FE-262: a web screen (route meta.web -- the /admin zone) spans the whole
 // window instead of the phone column, once the app itself is on screen. So
-// does the web stub (FE-293): two columns on a laptop.
+// does the web stub (FE-293): two columns on a laptop. And so does the
+// master's computer workplace while it is open (FE-411, a build switch).
 const route = useRoute()
 const wideFrame = computed(
-  () => screen.value === 'web-stub' || (screen.value === 'app' && route.meta.web === true),
+  () =>
+    screen.value === 'web-stub' ||
+    (screen.value === 'app' && (route.meta.web === true || masterWebWide())),
 )
 
 /**
