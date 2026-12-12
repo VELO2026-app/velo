@@ -9,7 +9,7 @@
 # (record_user_ledger) and the KEY SHARE of every row referencing the buyer
 # (the master's "Возврат" row, the diary). The same person cancelling one
 # place and buying another of the same master was a 40P01. Every refund
-# now takes the buyers first (payments/service.py lock_buyers).
+# now takes the buyers first (payments/service.py lock_people).
 #
 # One race per path of a refund against that purchase, in both orders --
 # the refund holding the owners while the purchase comes, the purchase
@@ -50,7 +50,7 @@ from app.modules.payments.models import (
     UserLedger,
 )
 from app.modules.payments.refund import refund_booking
-from app.modules.payments.service import lock_buyers, record_user_ledger
+from app.modules.payments.service import lock_people, record_user_ledger
 from app.modules.practices.cancel_service import cancel_practice
 from app.modules.practices.models import Practice
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
@@ -451,7 +451,7 @@ async def test_two_cancels_of_practices_with_buyers_in_common_do_not_deadlock(
 # edit_master_profile wrote the name -- an UPDATE of the users row -- after
 # taking the profile FOR UPDATE. A curator buying a place in his own school
 # holds his row FOR UPDATE and waits for his profile (an owner); cancelling
-# one, he now holds it FOR NO KEY UPDATE (lock_buyers) and waits the same:
+# one, he now holds it FOR NO KEY UPDATE (lock_people) and waits the same:
 # 40P01 either way. The edit takes the row first (users -> master_profiles).
 
 
@@ -582,7 +582,7 @@ async def test_an_empty_set_of_buyers_takes_nothing() -> None:
     statements, stop = _watch_statements()
     try:
         async with get_session_factory()() as s:
-            await lock_buyers(user_ids=set(), session=s)
+            await lock_people(user_ids=set(), session=s)
             await s.rollback()
     finally:
         stop()
@@ -596,13 +596,13 @@ async def test_a_cancel_of_a_practice_without_bookings_takes_no_buyer(
 ) -> None:
     """No booking to refund: no buyer is taken, and the cancel commits."""
     taken: list[set] = []
-    real = refund_module.lock_buyers
+    real = refund_module.lock_people
 
     async def spy(*, user_ids, session):
         taken.append(set(user_ids))
         await real(user_ids=user_ids, session=session)
 
-    monkeypatch.setattr(refund_module, "lock_buyers", spy)
+    monkeypatch.setattr(refund_module, "lock_people", spy)
     practice = await _practice(client, world["m"])
     async with get_session_factory()() as s:
         await _cancel_practice(world["m"], practice)(s)
@@ -620,13 +620,13 @@ async def test_a_repeated_refund_takes_no_buyer(
     """A refund of a purchase no longer pending returns before any lock: the
     buyer is taken once, by the refund that moves the money."""
     taken: list[set] = []
-    real = refund_module.lock_buyers
+    real = refund_module.lock_people
 
     async def spy(*, user_ids, session):
         taken.append(set(user_ids))
         await real(user_ids=user_ids, session=session)
 
-    monkeypatch.setattr(refund_module, "lock_buyers", spy)
+    monkeypatch.setattr(refund_module, "lock_people", spy)
     u = world["u"]
     practice = await _practice(client, world["m"])
     booking_id = await _book(client, u, practice)

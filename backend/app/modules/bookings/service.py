@@ -82,6 +82,7 @@ from app.modules.payments.refund import (
     early_finalize_booking,
     refund_booking,
 )
+from app.modules.payments.service import lock_people
 from app.modules.practices.audience_service import (
     assert_viewer_can_access_practice,
     lock_school_member_key_share,
@@ -954,6 +955,19 @@ async def _finalize_practice_core(
         no_show_count = len(outcomes) - attended_count
 
     practice.status = PracticeStatus.COMPLETED.value
+
+    # BE-357: the people this transaction writes -- the diary rows of
+    # every resolved booking below reference the booker (an FK's KEY
+    # SHARE) -- before the ledgers' owners finalize_purchases takes. Taken
+    # after the master's profile, that KEY SHARE closed a cycle with a
+    # purchase by a participant of another practice of the master (the
+    # buyer's row FOR UPDATE, then the profile: purchase.py LOCKS): 40P01.
+    # Exactly the outcomes: a booking deferred to Zoom's report is not
+    # written here. They are the buyers of the purchases completed below.
+    await lock_people(
+        user_ids={user_id for user_id, _booking_id, _status in outcomes},
+        session=session,
+    )
 
     # Finalize all purchases: unfreeze + commission (double-entry).
     finalized = await finalize_purchases(

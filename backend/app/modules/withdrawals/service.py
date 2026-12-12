@@ -7,7 +7,8 @@
 # CREATE FLOW:
 #   1. Validate payout details exist in MasterProfile.data.payout.
 #   2. Validate amount >= min_withdrawal_cents.
-#   3. Lock MasterProfile with FOR UPDATE (P-07).
+#   3. Lock the master's users row FOR KEY SHARE, then MasterProfile FOR
+#      UPDATE (P-07) -- lock_ledger_owners, users -> master_profiles.
 #   4. Validate available_cents >= amount_cents.
 #   5. Create Withdrawal record with payout_details snapshot.
 #   6. Transfer available -> frozen via double-entry master_ledger.
@@ -32,7 +33,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.modules.masters.models import MasterProfile
-from app.modules.payments.service import record_master_ledger
+from app.modules.payments.service import lock_ledger_owners, record_master_ledger
 from app.modules.users.models import User
 from app.modules.withdrawals.models import Withdrawal, WithdrawalStatus
 from app.modules.withdrawals.schemas import (
@@ -88,6 +89,15 @@ async def create_withdrawal(
         )
 
     # 4. Lock MasterProfile and check available balance (P-07).
+    # BE-357: the master is the owner of the ledger this writes, and the
+    # rows below reference his users row (Withdrawal.user_id,
+    # master_ledger.user_id: an FK's KEY SHARE). Taken after the profile,
+    # that KEY SHARE closed a cycle with a purchase by the same person --
+    # a curator buying a place in his own school holds his row FOR UPDATE
+    # and waits for his profile among the owners (purchase.py LOCKS): 40P01.
+    # lock_ledger_owners takes the row, then the profile, as the purchase
+    # does; the get below takes the profile again and reads the balance.
+    await lock_ledger_owners(user_ids={user.id}, session=session)
     locked_profile = await session.get(
         MasterProfile, user.id, with_for_update=True,
     )

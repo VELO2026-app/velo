@@ -67,13 +67,19 @@
 # (refund.py lock_refund_owners). The buyer's users row comes before the
 # owners: the purchase takes it FOR UPDATE (P-07); the refunds and the late
 # cancel take their buyers' FOR NO KEY UPDATE, sorted (payments/service.py
-# lock_buyers) -- owners first, a refund closed a cycle with a purchase by
-# the same buyer (BE-353). The writers that take a master profile
+# lock_people) -- owners first, a refund closed a cycle with a purchase by
+# the same buyer (BE-353). So does every other row of a person written
+# after the owners, a KEY SHARE of an FK included (BE-357): the completion
+# takes the participants it projects into the diary (lock_people, in
+# bookings/service.py _finalize_practice_core), a withdrawal the master's
+# own row (lock_ledger_owners, withdrawals/service.py). The writers that take a master profile
 # BEFORE a practice (schools/service.py LOCK ORDER: FOR SHARE by a curator
 # creating for a master or publishing his draft, by an offer of
 # mastership) hold a draft, a new practice or no practice at all; these
 # hold a practice that is bought or being bought, never a draft, so they
-# close no cycle with them.
+# close no cycle with them over a practice. Over the master's users row
+# they did -- each wrote a row referencing him after his profile -- and
+# they take it before the profile now (BE-357, lock_people).
 #
 # LIST USER PURCHASES (Frontend Backlog):
 #   Read-only paginated list with practice JOIN for display.

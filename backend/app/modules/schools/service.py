@@ -91,8 +91,18 @@
 # went to nobody. A FOR SHARE and not a no-op UPDATE: that idiom rewrites a
 # column, and this module does not write rows of masters/. The admin side
 # never takes a member row, so the position after member closes no cycle
-# it could open. ONE WINDOW REMAINS, where there is no profile row to lock
-# at all -- see the KNOWN CEILING on _lock_master_profile.
+# it could open. JUST BEFORE THE PROFILE, THE PERSON'S USERS ROW (BE-357,
+# payments/service.py lock_people): users -> master_profiles
+# (users/service.py ORDER). The offer's INSERT references the candidate
+# (an FK's KEY SHARE); taken after the profile, it closed a cycle with a
+# purchase by the candidate where he owns a ledger (a curator buying in
+# his own school: his row FOR UPDATE, then his profile). The same row is
+# what serialises the offer with the writers that CREATE a profile --
+# make_master and the self-provision take it FOR NO KEY UPDATE before
+# their INSERT -- where there is no profile row to lock (_lock_master_
+# profile). It comes after the member row, not before: a purchase of this
+# school's practice takes the member row (KEY SHARE) before its buyer's
+# row, and the offer's member lock would meet it the other way round.
 #
 # THE SCHOOL ROW COMES AFTER THE CHILD ROWS A FUNCTION LOCKS OR DELETES, AND
 # EACH FUNCTION TAKES IT ONCE, AT THE STRENGTH IT ENDS UP NEEDING. Inserting
@@ -179,6 +189,7 @@ from app.modules.masters.models import MasterProfile
 # master. Reading from masters/service.py does not modify it -- six other
 # modules already import from there, and there is no cycle.
 from app.modules.masters.service import _NON_COUNTABLE_PRACTICE_STATUSES
+from app.modules.payments.service import lock_people
 from app.modules.practices.audience_service import (
     master_broadcasts_to_school_clause,
 )
@@ -2600,31 +2611,16 @@ async def _lock_master_profile(user_id: UUID, session: AsyncSession) -> None:
     plain read sees the last committed state of a row nobody can be
     changing.
 
-    KNOWN CEILING -- a profile that does not exist yet cannot be locked.
-      1. Mechanics: with no master_profiles row FOR SHARE locks nothing.
-         make_master and apply_for_master's self-provision CREATE a
-         verified profile by INSERT; one that commits between this lock and
-         the offer's commit has already run announce_pending_master_offers
-         over a set that did not include this offer, and the offer itself
-         read "not verified". The candidate is then verified, the curator
-         sees "awaiting answer", and nobody was asked.
-      2. Status: acknowledged by design.
-      3. Task: none -- the window needs an admin creating a master out of a
-         profile-less member of a school at the same instant that school's
-         curator appoints them, and no product line is open on it.
-      4. Trigger to reopen: a school member whose offer reads
-         awaiting_answer with no school.master_offered notification
-         keyed on that offer in the outbox.
-      5. Agreed fix shape: lock a row that always exists -- the users row,
-         FOR SHARE here and by the profile-creating writers before their
-         INSERT -- which puts "user" into this order ahead of member for
-         every writer of a role.
-      6. Rejected: announcing from offer_school_master again after
-         its own commit (no such hook: P-01, the request commits after the
-         function returns), and re-reading the status after the offer's
-         INSERT -- it narrows the window and does not close it: a profile
-         committed after the re-read and before this commit is missed the
-         same way.
+    With no master_profiles row FOR SHARE locks nothing, and the profile
+    that does not exist yet is the one make_master and apply_for_master's
+    self-provision CREATE, verified, by INSERT. That case is held by the
+    row that always exists: offer_school_master takes the candidate's
+    users row (payments/service.py lock_people, FOR NO KEY UPDATE) before
+    this lock, and both creating writers take it FOR NO KEY UPDATE before
+    their INSERT (lock_user_row). A creation either commits first -- the
+    read under this lock sees "verified" -- or waits for the offer's commit
+    and its announce_pending_master_offers then finds the offer (BE-357;
+    measured by tests/test_be357_lock_order_outside_refunds.py).
     """
     await session.execute(
         select(MasterProfile.user_id)
@@ -3941,6 +3937,10 @@ async def offer_school_master(
             code="already_master",
         )
 
+    # BE-357: THE CANDIDATE'S USERS ROW, before the profile (header, THE
+    # MASTER PROFILE): the offer's INSERT below references him, and the
+    # writers that create a profile wait for this row.
+    await lock_people(user_ids={to_user_id}, session=session)
     # BE-59: THE CANDIDATE'S MASTER PROFILE, FOR SHARE, AND ONLY THEN THEIR
     # VERIFICATION -- the second position of the module's order (header).
     # Read before this lock, the status could be the one a verification was

@@ -104,7 +104,7 @@
 #   Second cycle of the same pair, not through practices: block_student's
 #   master_student upsert holds KEY SHARE on the student's users row, and a
 #   cancellation refunding that student locks the row for the balance --
-#   payments/service.py::lock_buyers (before the master's profile, BE-353)
+#   payments/service.py::lock_people (before the master's profile, BE-353)
 #   and record_user_ledger take it FOR NO KEY UPDATE, which does not
 #   conflict with KEY SHARE (BE-64 follow-up, O2).
 #
@@ -143,6 +143,7 @@ from app.core.exceptions import (
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.groups_models import MasterGroup
 from app.modules.masters.models import MasterProfile
+from app.modules.payments.service import lock_people
 from app.modules.practices.audience_service import (
     count_stranded_active_bookings,
     school_audience_is_dark,
@@ -552,6 +553,15 @@ async def _lock_school_master_or_400(
     first -- READ COMMITTED re-evaluates the predicates against it, and
     this refuses -- or waits for the caller's commit.
 
+    Between the two, the master's users row (BE-357, payments/service.py
+    lock_people): the caller writes a row referencing him after the
+    profile -- the publication's Zoom registrant of the master, an FK's
+    KEY SHARE -- and a purchase by him of a practice where he owns a
+    ledger (a curator buying in his own school) holds that row FOR UPDATE
+    and waits for his profile: 40P01. users -> master_profiles
+    (users/service.py ORDER); the member row stays first, as a purchase of
+    this school's practice takes it before its buyer.
+
     ONE 400 master_not_in_school for every cause: split by cause, the code
     would tell whether an arbitrary user id is a verified master.
 
@@ -576,6 +586,7 @@ async def _lock_school_master_or_400(
         raise BadRequestError(
             _MASTER_NOT_IN_SCHOOL, code="master_not_in_school",
         )
+    await lock_people(user_ids={master_id}, session=session)
     verified = (
         await session.execute(
             select(MasterProfile.user_id)

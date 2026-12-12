@@ -38,7 +38,7 @@
 #   profiles, as a purchase takes its buyer before them: the refunds write
 #   the student's row, and the profiles first closed a cycle with a
 #   purchase by the student of another practice of this master (BE-353,
-#   payments/service.py lock_buyers; taken by lock_refund_owners).
+#   payments/service.py lock_people; taken by lock_refund_owners).
 # =============================================================================
 
 import enum

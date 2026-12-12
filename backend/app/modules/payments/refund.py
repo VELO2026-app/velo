@@ -66,7 +66,7 @@
 #      - Purchase -> REFUNDED; commission_cents stays, a snapshot.
 #
 #   Every refund, the late cancel (B) included, takes its buyer's users row
-#   before the ledgers' owners (lock_buyers; BE-353). Every path of several
+#   before the ledgers' owners (lock_people; BE-353). Every path of several
 #   refunds in one transaction -- C, a block by the master
 #   (masters/groups_service.py block_student), a block in a school
 #   (schools/service.py) -- takes the buyers, then the ledgers' owners, of
@@ -124,7 +124,7 @@ from app.modules.payments.models import (
 )
 from app.modules.payments.purchase import book_platform_share, ledger_owners
 from app.modules.payments.service import (
-    lock_buyers,
+    lock_people,
     lock_ledger_owners,
     record_company_ledger,
     record_master_ledger,
@@ -186,7 +186,7 @@ async def lock_refund_owners(
     curator, then another curator below them both (a school handed over
     between two purchases), or the masters of two practices of a school in
     the order of its loop; and the buyers after the first master's profile
-    (BE-353, lock_buyers). Every booking's person, not only the pending
+    (BE-353, lock_people). Every booking's person, not only the pending
     purchases' buyers: the caller's loop writes rows referencing each of
     them, whatever the purchase. Taking a row it already holds changes
     nothing.
@@ -194,7 +194,7 @@ async def lock_refund_owners(
     booking_ids = [b.id for b in bookings]
     if not booking_ids:
         return
-    await lock_buyers(
+    await lock_people(
         user_ids={b.user_id for b in bookings}, session=session,
     )
     curators = (
@@ -289,8 +289,8 @@ async def refund_booking(
 
     # purchase.py LOCKS: the buyer's row, then every ledger this writes, in
     # one order, before its first write -- owners first closed a cycle with
-    # a purchase by the same buyer (BE-353, lock_buyers).
-    await lock_buyers(user_ids={purchase.user_id}, session=session)
+    # a purchase by the same buyer (BE-353, lock_people).
+    await lock_people(user_ids={purchase.user_id}, session=session)
     await lock_ledger_owners(
         user_ids=ledger_owners(practice, [purchase]), session=session,
     )
@@ -412,7 +412,7 @@ async def early_finalize_booking(
     Even for free practices (paid_cents=0), zero-amount entries
     are created to maintain the double-entry proof-of-path invariant.
 
-    The buyer's users row is taken (lock_buyers) before the ledgers'
+    The buyer's users row is taken (lock_people) before the ledgers'
     owners although nothing here writes it: the CALLER writes it after
     this -- cancel_booking's diary rows reference the buyer, an FK's KEY
     SHARE. With the owners taken first, that write closed the cycle with a
@@ -461,7 +461,7 @@ async def early_finalize_booking(
     # purchase.py LOCKS: the buyer's row (for the caller's write, see the
     # docstring), then every ledger this writes, in one order, before its
     # first write.
-    await lock_buyers(user_ids={purchase.user_id}, session=session)
+    await lock_people(user_ids={purchase.user_id}, session=session)
     await lock_ledger_owners(
         user_ids=ledger_owners(practice, [purchase]), session=session,
     )
@@ -581,7 +581,7 @@ async def refund_completed_purchase(
     practice = await session.get(Practice, purchase.practice_id)
     reason_suffix = f"practice={practice.id}"
 
-    await lock_buyers(user_ids={purchase.user_id}, session=session)
+    await lock_people(user_ids={purchase.user_id}, session=session)
     await lock_ledger_owners(
         user_ids=ledger_owners(practice, [purchase]), session=session,
     )

@@ -66,10 +66,14 @@
 #   on users before record_master_ledger locks master_profiles FOR UPDATE);
 #   make_master takes users and then writes the profile; revoke_master was
 #   the one taking master_profiles first, and it is turned. The KEY SHARE
-#   of a child insert does not conflict with FOR NO KEY UPDATE, so it does
-#   not count as a position in this order. Across two people the money
-#   keeps it too: a refund takes the buyer's users row before the master's
-#   profile, as the purchase does (payments/service.py lock_buyers, BE-353).
+#   of a child insert does not conflict with FOR NO KEY UPDATE, but it does
+#   with the purchase's FOR UPDATE, which then waits for the profile: an
+#   insert referencing a person after his profile is a position in this
+#   order too (BE-357 -- a withdrawal, the completion's diary rows). Across
+#   two people the money keeps it as well: a refund takes the buyer's users
+#   row before the master's profile, as the purchase does, and the
+#   completion its participants' (payments/service.py lock_people, BE-353,
+#   BE-357).
 #
 # LOCK ORDER (BE-202): ADMIN ROSTER -> users -> master_profiles. THE ONE
 # PLACE IT IS WRITTEN; every path that can take the admin capability away
@@ -107,7 +111,7 @@
 #   master M holding admin S's row and waiting for M's profile closes a
 #   40P01 with any writer holding M's profile and then wanting S's row FOR
 #   NO KEY UPDATE or stronger. The refunds take the buyer's row before the
-#   profile for that reason (payments/service.py lock_buyers, BE-353), but
+#   profile for that reason (payments/service.py lock_people, BE-353), but
 #   every such writer would have to, and a test of the drop path does not
 #   find the next one. FOR SHARE on the other holders deadlocks two drops
 #   against each other instead. The advisory lock shares no row with
@@ -124,10 +128,13 @@
 #   the writers that take the profile and then write the users row take the
 #   row first as well (verify and the self-approval, BE-324; the admin's
 #   profile edit with a name, BE-353 -- its tests measure it: profile
-#   first, it was a 40P01 with a purchase or a refund by that master); the
-#   writers that take the profile first (reject / apply / the method edits
-#   / the profile edit without a name, the ledgers, refund_booking) never
-#   take that person's users row after it. The order is kept for the next
+#   first, it was a 40P01 with a purchase or a refund by that master; the
+#   withdrawal, the curator creating or publishing for a master and the
+#   offer of mastership, whose INSERTs reference the person, BE-357); the
+#   writers that take the profile first (reject / apply / the withdrawal of
+#   an application / the method edits / the profile edit without a name)
+#   never take that person's users row after it -- measured by a probe in
+#   BE-357: each, stopped after its last write, leaves the row free. The order is kept for the next
 #   writer, not because a test can turn it red.
 # =============================================================================
 

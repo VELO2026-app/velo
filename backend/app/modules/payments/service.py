@@ -331,33 +331,46 @@ async def lock_ledger_owners(
         )
 
 
-async def lock_buyers(
+async def lock_people(
     *, user_ids: set[UUID], session: AsyncSession,
 ) -> None:
-    """Take the buyers' users rows a refund's transaction is about to
-    write, FOR NO KEY UPDATE, in the order of user_id, BEFORE the ledgers'
-    owners (lock_ledger_owners) -- the order a purchase takes them
-    (purchase.py LOCKS: the buyer FOR UPDATE, then the owners) (BE-353).
+    """Take the users rows of the people a transaction is about to write
+    or reference, FOR NO KEY UPDATE, in the order of user_id, BEFORE any
+    master_profiles row it takes -- users -> master_profiles (users/
+    service.py ORDER), the order a purchase takes its buyer and the
+    ledgers' owners (purchase.py LOCKS: the buyer FOR UPDATE, then the
+    owners) (BE-353, BE-357).
 
-    WHY. A refund writes its buyer's row after the owners' profiles: the
-    wallet (record_user_ledger, FOR NO KEY UPDATE), and the KEY SHARE every
-    INSERT referencing the buyer takes through its FK -- the master's
-    "Возврат" row (master_ledger.counterparty_id), the diary rows its caller
-    projects after it. A purchase by the same person of another practice of
-    the same master holds the buyer's row FOR UPDATE and waits for the
-    master's profile; a refund holding the profile and waiting for the
-    buyer's row closed the cycle (40P01). Taken here, before the owners,
-    the refund waits for the purchase or the purchase for the refund.
+    WHY. A purchase holds the buyer's row FOR UPDATE and waits for the
+    profiles of the practice's master and of its school's curator. A writer
+    holding one of those profiles and then wanting the buyer's row -- the
+    wallet (record_user_ledger, FOR NO KEY UPDATE), or the KEY SHARE every
+    INSERT referencing him takes through its FK -- closed the cycle (40P01).
+    The callers: a refund (its buyer -- the "Возврат" row's counterparty,
+    the wallet, the diary rows its caller projects); the completion of a
+    practice (its participants -- the diary rows; bookings/service.py
+    _finalize_practice_core); a curator creating or publishing for a master
+    (practices/service.py _lock_school_master_or_400 -- the master's Zoom
+    registrant row of the new meeting) and an offer of mastership (schools/service.py
+    offer_school_master -- the offer's row), both of whom hold the
+    master's profile FOR SHARE. Taken here, first, the writer waits for the
+    purchase or the purchase for the writer.
 
-    WHY FOR NO KEY UPDATE. The strongest lock the refund's own writes take
-    on the row (the wallet's balance, not a key column, §0 §8) -- taken
-    early, it is the one the writes would take anyway, and it still lets
-    the KEY SHARE of an FK check through (record_user_ledger, P-07).
+    WHY FOR NO KEY UPDATE. The strongest lock a refund's own writes take on
+    the row (the wallet's balance, not a key column, §0 §8); one helper for
+    one rule, so the others take it too, though their INSERTs need only
+    KEY SHARE: what it costs them is that the person's own writes of his
+    row (a top-up, an edit of his name) wait for the transaction. It still
+    lets the KEY SHARE of an FK check through (record_user_ledger, P-07).
+    For an offer it is also what closes the window of a profile born under
+    it: make_master and the self-provision take the row FOR NO KEY UPDATE
+    before their INSERT, so they wait (schools/service.py
+    _lock_master_profile).
 
     WHY SEVERAL, SORTED. A transaction of several refunds (the master
-    cancels the practice, a block) writes several buyers; two such
-    transactions with buyers in common took them in the order of their
-    loops. One statement per row, so the order is the order of the
+    cancels the practice, a block) or a completion writes several people;
+    two such transactions with people in common took them in the order of
+    their loops. One statement per row, so the order is the order of the
     statements (as lock_ledger_owners). An empty set takes nothing.
     """
     for user_id in sorted(user_ids):
