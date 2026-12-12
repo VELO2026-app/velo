@@ -285,9 +285,10 @@ function onAiConnections(): void {
   void router.push({ name: 'user-ai-connections' })
 }
 
-// tz-whitelabel §4: the «ai» edition module owns the AI connections row;
-// FE-151: the «mcp» instance option turns it on for the instance.
-const aiConnectionsEnabled = featureEnabled('ai') && isOptionEnabled('mcp')
+// tz-whitelabel §4: the «ai» edition module owns the AI connections row
+// (BE-325: on every instance -- the option «mcp» went, the door of the AI
+// clients is on everywhere).
+const aiConnectionsEnabled = featureEnabled('ai')
 // FE-281: the «login_email» instance option owns the sign-in and security row.
 const loginEmailEnabled = isOptionEnabled('login_email')
 

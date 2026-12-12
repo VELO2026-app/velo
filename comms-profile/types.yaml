@@ -680,3 +680,24 @@ types:
     category: practice_reviews
     channels: [in_app, telegram, email]
     delivery: first_with_address
+
+# -- The door of the AI clients (BE-325, comms 4.6; comms deploy/contract/
+#    profile.schema.json, oauthSection). With the option oauth, which velo
+#    requires on every server: the section and the option go together, or
+#    comms does not start.
+#    scopes -- the rights of velo's /mcp, exactly backend
+#      app/modules/mcp/models.py McpScope (what each tool needs; the suite
+#      holds the two equal);
+#    roles -- by role of the person (the roles of the snapshot, BE-324: their
+#      capabilities), the rights a person of that role may give an AI
+#      client. Every right is `user`'s: every person has `user`, and the
+#      tools of /mcp are the student's (owner ruling, BE-138). master and
+#      admin have none of their own while no tool is theirs -- the schema
+#      takes no role with no right.
+#    The texts of the page and of each right are the brands' (texts/comms,
+#    section `oauth` -- BE-358, BE-359). --
+
+oauth:
+  scopes: [read, "diary:write", "bookings:write"]
+  roles:
+    user: [read, "diary:write", "bookings:write"]

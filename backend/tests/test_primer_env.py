@@ -51,7 +51,6 @@ import tests as tests_package
 from app.core import report
 from app.core.config import Settings
 from app.core.i18n import SUPPORTED_LANGUAGES
-from app.modules.mcp.oauth import MCP_OAUTH_CIMD_ALLOWED_HOSTS
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "docker-compose.yml"
@@ -132,6 +131,8 @@ def test_every_variable_of_app_environment_is_declared() -> None:
         "CORS_ORIGINS",
         "PUBLIC_LINK_BASE",
         "MCP_OAUTH_ISSUER_URL",
+        # BE-325: the option mcp went -- /mcp is on everywhere.
+        "OPTION_MCP",
     ],
 )
 def test_a_removed_key_is_neither_passed_nor_declared(removed: str) -> None:
@@ -139,21 +140,15 @@ def test_a_removed_key_is_neither_passed_nor_declared(removed: str) -> None:
     assert removed not in _primer_env()
 
 
-def test_the_cimd_hosts_are_the_cimd_hosts_of_egress() -> None:
-    """MCP_OAUTH_CIMD_ALLOWED_HOSTS equals the CIMD hosts of egress (plan,
-    decision 5): a host velo would fetch but cannot reach, or may reach but
-    would refuse, is a connector that never connects. BE-182: an entry is
-    {host, when: [options]} -- the CIMD hosts are exactly those of `mcp`."""
+def test_egress_is_the_channels_in_transition_alone() -> None:
+    """egress holds the channels in transition and nothing else. It held
+    the CIMD hosts of velo's OAuth server (claude.ai, chatgpt.com) until
+    BE-325: the AI clients' documents are fetched by comms-auth now, the
+    hosts its own business. BE-284: Telegram's sign-in host left with the
+    sign-in -- comms' login module reaches Telegram, velo does not."""
     entries = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["egress"]
     when = {e["host"]: tuple(e["when"]) for e in entries}
-    assert MCP_OAUTH_CIMD_ALLOWED_HOSTS
-    assert {h for h, w in when.items() if w == ("mcp",)} == set(
-        MCP_OAUTH_CIMD_ALLOWED_HOSTS
-    )
-    # The other hosts of egress are the channels in transition, not CIMD.
-    # BE-284: Telegram's sign-in host left with the sign-in -- comms' login
-    # module reaches Telegram, velo does not.
-    assert {h: w for h, w in when.items() if w != ("mcp",)} == {
+    assert when == {
         "zoom.us": ("zoom",),
         "api.zoom.us": ("zoom",),
     }
@@ -883,7 +878,12 @@ def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     opens the public paths alone (`only` and `paths`, held by the next
     test); the target and the body limit stay as they were."""
     primer = _primer()
-    assert _domain_when(primer) == {"frontend": None, "api": None, "pay": "payments"}
+    assert _domain_when(primer) == {
+        "frontend": None,
+        "api": None,
+        "pay": "payments",
+        "auth": "oauth",  # BE-325, tests/test_be325_*
+    }
     routes = primer["host"]["routes"]
     assert routes["pay"]["to"] == "velpay/app:8000"
     assert set(routes["pay"]) == {"to", "only", "paths"}

@@ -1,28 +1,39 @@
 # =============================================================================
-# VELO Backend -- MCP token endpoints for the app (BE-138)
+# VELO Backend -- the "AI connections" endpoints for the app (BE-138, BE-325)
 # =============================================================================
 #
 #   POST /api/v1/users/me/mcp-tokens                  -- mint; the token, once
-#   GET  /api/v1/users/me/mcp-tokens                  -- list, never the secret
-#   POST /api/v1/users/me/mcp-tokens/{token_id}/revoke -- revoke own; idempotent
+#   GET  /api/v1/users/me/mcp-tokens                  -- list, never a secret
+#   POST /api/v1/users/me/mcp-tokens/{token_id}/revoke -- revoke own
+#
+# The list holds two kinds of row (BE-325): the personal tokens the student
+# minted here, and the connections their AI clients were granted on comms'
+# page (app/modules/mcp/connections.py -- one row per client). The revoke
+# takes either: a personal token by its id (idempotent, as before), a
+# connection by its row's id (comms revokes it; a second revoke finds no
+# live row -> 404). comms not answering -> 502 comms_unavailable
+# (connections.py), for the list and for a connection's revoke.
 #
 # Any signed-in user mints tokens for themselves (owner ruling: what /mcp
-# serves is the student's scenarios, whoever holds the account). A deactivated
-# user gets get_current_user's 403 here, as everywhere.
+# serves is the student's scenarios, whoever holds the account). A
+# deactivated user gets get_current_user's 403 here, as everywhere. On on
+# every server (BE-325: the option `mcp` went with the door on everywhere).
 #
-# Someone else's token is a 404 on revoke, the same 404 as no token at all,
-# and never appears in the list: existence is not disclosed.
+# Someone else's token or connection is a 404 on revoke, the same 404 as
+# none at all, and never appears in the list: existence is not disclosed.
 # =============================================================================
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
-from app.core.options import require_option
+from app.core.exceptions import NotFoundError
 from app.modules.auth.dependencies import get_current_user, get_current_user_write
-from app.modules.mcp.models import McpScope, scope_label
+from app.modules.mcp.connections import Connection, list_connections, revoke_connection
+from app.modules.mcp.models import McpScope, McpToken, McpTokenKind, scope_label
 from app.modules.mcp.schemas import (
     McpScopeLabel,
     McpTokenCreate,
@@ -37,20 +48,37 @@ from app.modules.mcp.service import (
 )
 from app.modules.users.models import User
 
-# The MCP gate on this router: require_option("mcp") (BE-182; the
-# killswitch settings.mcp_enabled before it). Same shape as the schools gate
-# in schools/router.py, for the reasons written there: a router-level
-# dependency so no endpoint can forget it; 404 with no machine code, so a
-# client cannot tell "switched off" from "never existed"; it runs before the
-# path dependencies, so an unauthenticated caller gets 404 too.
-_require_mcp = require_option("mcp")
+router = APIRouter(prefix="/api/v1/users/me/mcp-tokens", tags=["mcp"])
 
 
-router = APIRouter(
-    prefix="/api/v1/users/me/mcp-tokens",
-    tags=["mcp"],
-    dependencies=[Depends(_require_mcp)],
-)
+def _token_item(row: McpToken) -> McpTokenItem:
+    return McpTokenItem(
+        id=row.id,
+        kind=McpTokenKind.PERSONAL,
+        name=row.name,
+        prefix=row.prefix,
+        scopes=[McpScope(s) for s in row.scopes],
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        revoked_at=row.revoked_at,
+    )
+
+
+def _connection_item(
+    row: Connection, *, revoked_at: datetime | None = None
+) -> McpTokenItem:
+    """A connection's row; revoked_at only in the answer of its revoke --
+    the list holds live connections alone."""
+    return McpTokenItem(
+        id=row.id,
+        kind=McpTokenKind.OAUTH,
+        name=row.name,
+        prefix=None,
+        scopes=row.scopes,
+        created_at=row.created_at,
+        last_used_at=row.last_used_at,
+        revoked_at=revoked_at,
+    )
 
 
 @router.post(
@@ -71,7 +99,7 @@ async def create_mcp_token_endpoint(
     name, ignoring case (BE-139).
     """
     token, row = await create_mcp_token(user, body, session)
-    return McpTokenCreated(token=token, item=McpTokenItem.model_validate(row))
+    return McpTokenCreated(token=token, item=_token_item(row))
 
 
 @router.get("", response_model=McpTokenListResponse)
@@ -79,10 +107,15 @@ async def list_mcp_tokens_endpoint(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_reader),
 ) -> McpTokenListResponse:
-    """The student's tokens, revoked included, newest first; no secret."""
-    rows = await list_mcp_tokens(user, session)
+    """The student's personal tokens, revoked included, and their AI
+    clients' connections, newest first; no secret. comms not answering ->
+    502 comms_unavailable: a list without the connections would read
+    "none"."""
+    items = [_token_item(r) for r in await list_mcp_tokens(user, session)]
+    items += [_connection_item(c) for c in await list_connections(user.id)]
+    items.sort(key=lambda i: (i.created_at, i.id), reverse=True)
     return McpTokenListResponse(
-        items=[McpTokenItem.model_validate(r) for r in rows],
+        items=items,
         # Always true (schemas.py says why the field stays).
         oauth_connect_available=True,
         scope_labels=[
@@ -97,11 +130,20 @@ async def revoke_mcp_token_endpoint(
     user: User = Depends(get_current_user_write),
     session: AsyncSession = Depends(get_db_session),
 ) -> McpTokenItem:
-    """Revoke one of the student's own tokens.
+    """Revoke one of the student's own personal tokens or connections.
 
-    Repeating it is not an error: an already revoked own token comes back as
-    it stands, with its original revoked_at. 404 mcp_token_not_found for
-    anything else.
+    A personal token: repeating it is not an error -- an already revoked own
+    token comes back as it stands, with its original revoked_at. A
+    connection: comms revokes every connection of that client, the row
+    comes back with revoked_at now; it is no longer listed, so a repeat is
+    the 404.
+    404 mcp_token_not_found for anything else.
     """
-    row = await revoke_mcp_token(user, token_id, session)
-    return McpTokenItem.model_validate(row)
+    try:
+        row = await revoke_mcp_token(user, token_id, session)
+    except NotFoundError:
+        connection = await revoke_connection(user.id, token_id)
+        if connection is None:
+            raise
+        return _connection_item(connection, revoked_at=datetime.now(UTC))
+    return _token_item(row)

@@ -169,3 +169,17 @@ def feed_variant(**fields: Any) -> dict[str, Any]:
         "created_at": CREATED_AT,
         **fields,
     }
+
+
+def connection(**fields: Any) -> dict[str, Any]:
+    """Connection -- one live connection of a person (GET
+    /api/v1/oauth/connections)."""
+    return {
+        "client_id": "https://claude.ai/oauth/mcp-oauth-client-metadata",
+        "client_name": "Claude",
+        "logo_uri": None,
+        "scopes": ["read", "diary:write", "bookings:write"],
+        "created_at": CREATED_AT,
+        "refreshed_at": CREATED_AT,
+        **fields,
+    }

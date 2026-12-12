@@ -49,6 +49,12 @@ dependencies = [
     # transitive dependencies are ranges here and exact, hashed pins in the
     # lock (requirements.txt, BE-189).
     "mcp==2.2.0",
+    # BE-325: the access tokens of comms' door are JWTs, ES256 -- verified
+    # here (app/modules/mcp/comms_access.py). PyJWT and its crypto extra
+    # (cryptography) were already in the lock through mcp; named here
+    # because velo imports them itself, and a lock recompiled without mcp's
+    # need must not drop them.
+    "pyjwt[crypto]>=2.15.1,<3.0",
     # BE-157: IANA time zone data, EXACT version on purpose. It is the source
     # of app/core/timezones.py (which names are stored, and in what spelling)
     # and the ZoneInfo fallback for names the image's system tzdata lacks

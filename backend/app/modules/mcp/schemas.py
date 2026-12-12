@@ -44,12 +44,14 @@ class McpTokenCreate(BaseModel):
 
 
 class McpTokenItem(BaseModel):
-    """One token as the student sees it in the list -- never the secret.
+    """One row of the list as the student sees it -- never a secret.
 
-    kind (BE-141): a personal token, or a connection an AI client obtained
-    through OAuth. For an OAuth connection `prefix` is that of its current
-    refresh token -- it changes on every refresh and means nothing to the
-    student, so the screen shows it for personal tokens only.
+    kind: a personal token (velo's), or an AI client's connection (BE-325:
+    comms', app/modules/mcp/connections.py -- one row per client). A
+    connection has no prefix (null; the screen shows one for personal
+    tokens only), its last_used_at is the client's last refresh, and its
+    revoked_at is null in the list (comms lists live connections alone) and
+    the moment of the revocation in the answer to its revoke.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -57,7 +59,7 @@ class McpTokenItem(BaseModel):
     id: UUID
     kind: McpTokenKind
     name: str
-    prefix: str
+    prefix: str | None
     scopes: list[McpScope]
     created_at: datetime
     last_used_at: datetime | None
@@ -80,13 +82,14 @@ class McpScopeLabel(BaseModel):
 
 
 class McpTokenListResponse(BaseModel):
-    """All of the student's tokens, revoked ones included, newest first --
-    plus what the "AI connections" screen needs around them (BE-150).
+    """The student's personal tokens, revoked ones included, and their AI
+    clients' connections (comms', BE-325), newest first -- plus what the "AI
+    connections" screen needs around them (BE-150).
 
     oauth_connect_available: this server lets an AI client connect with the
-        button. Always true since BE-192: the OAuth keys are required at
-        start on every instance. The field stays for the screen, which still
-        reads it; it goes together with the screen's branch for false.
+        button. Always true: comms' door is on on every server (BE-325, the
+        option oauth is required). The field stays for the screen, which
+        still reads it; it goes together with the screen's branch for false.
     scope_labels: every scope with its description, in the canonical order
         -- the screen's checkboxes and each row's summary.
     """

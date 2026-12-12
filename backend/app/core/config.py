@@ -21,8 +21,7 @@
 #     the code's values. A knob that has an owner's number and nothing else
 #     is not even a field: TRANSCRIPTION_DAILY_LIMIT (modules/ai/quota.py),
 #     SUPPORT_SPAM_RETENTION_DAYS (modules/support/purge.py),
-#     TELEGRAM_LINK_DOMAIN (core/telegram_links.py),
-#     MCP_OAUTH_CIMD_ALLOWED_HOSTS (modules/mcp/oauth.py).
+#     TELEGRAM_LINK_DOMAIN (core/telegram_links.py).
 #
 # AN EXTRA KEY IS NOT REFUSED HERE. pydantic-settings looks up each field in
 # the environment and ignores every other variable (extra='forbid' guards only
@@ -61,8 +60,8 @@ _HOST_RE = re.compile(
 # The instance options velo declares (BE-182, protocol 5.2.3): primer.yaml
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
 OPTIONS = (
-    "payments", "schools", "mcp", "zoom", "telegram", "llm", "login_email",
-    "email", "email_open", "login",
+    "payments", "schools", "zoom", "telegram", "llm", "login_email",
+    "email", "email_open", "login", "oauth",
 )
 
 # The variables that exist only with an option (`when: <option>` in
@@ -136,6 +135,7 @@ _REQUIRED_NON_EMPTY = (
     "default_language",
     "domain_frontend",
     "domain_api",
+    "domain_auth",
     "database_url",
     "telegram_bot_token",
     "support_language",
@@ -186,7 +186,6 @@ class Settings(BaseSettings):
     # starts velo with it false, and velo writes no refusal of its own.
     option_payments: OptionFlag
     option_schools: OptionFlag
-    option_mcp: OptionFlag
     option_zoom: OptionFlag
     option_telegram: OptionFlag
     option_llm: OptionFlag
@@ -197,11 +196,19 @@ class Settings(BaseSettings):
     # `email_open` reaches it as every option of primer.yaml does.
     option_email: OptionFlag
     option_email_open: OptionFlag
-    # BE-284: comms' login module -- the Telegram sign-in of the browser, of
-    # the link from the profile and of MCP OAuth (auth/comms_telegram.py).
+    # BE-284: comms' login module -- the Telegram sign-in of the browser and
+    # of the link from the profile (auth/comms_telegram.py).
     # In options_required with telegram: velo has no browser sign-in
     # without it, and velo writes no refusal of its own.
     option_login: OptionFlag
+    # BE-325: comms' door of the AI clients (comms-auth at domains.auth):
+    # the sign-in, the consent and the tokens of an AI client's connection
+    # to /mcp. In options_required (owner, 12.12: on every server) -- the
+    # section `oauth` of comms-profile/types.yaml and the option go together
+    # or comms does not start, and the profile is one for every server. The
+    # machine never starts velo with it off; velo writes no refusal of its
+    # own. It replaced the option `mcp`: /mcp is always on.
+    option_oauth: OptionFlag
 
     # -- Languages (BE-196, protocol 5.2.2) --
     # The passport's languages: the subset of the product's languages
@@ -236,10 +243,15 @@ class Settings(BaseSettings):
     # The passport's domains.frontend and domains.api: HOSTS, not URLs. The
     # backend builds every origin from them itself (frontend_origin,
     # api_origin below): CORS, the return address of the browser sign-in,
-    # the /z/{code} public links and the OAuth issuer. A value with a scheme,
+    # the /z/{code} public links and /mcp's address. A value with a scheme,
     # port, path or anything but a DNS name is refused at start.
     domain_frontend: str
     domain_api: str
+    # BE-325: the passport's domains.auth -- the host of comms-auth, the
+    # authorization server of the AI clients (`iss` of their tokens and the
+    # one entry of /mcp's authorization_servers). Under the option oauth,
+    # which is required: always there.
+    domain_auth: str
     # BE-312: the passport's domains.pay -- the host of velpay's payment
     # page (velpay -- contract for products 1.6), the same value the machine
     # gives velpay as VELPAY_PUBLIC_URL (https://<host>/). Under the option
@@ -457,6 +469,10 @@ class Settings(BaseSettings):
     # in tests so relay tests drive relay_pending_batch manually --
     # same rationale as the worker toggles below (tests drive manually).
     comms_relay_enabled: bool = True
+    # BE-325: the start sends every person's snapshot again when a migration
+    # asked for it (core/events/resync.py, comms_resyncs). Disabled in tests,
+    # which drive resync_batch themselves -- the same rationale.
+    comms_resync_enabled: bool = True
 
     # -- Comms integration: HTTP proxy (Phase 6 / T1) --
     # The read path of ID-9: velo proxies inbox/badge/prefs to the
@@ -836,11 +852,8 @@ class Settings(BaseSettings):
     # it was pulled lives in the deployment, not in a school's history).
 
     # -- MCP (BE-138, phase 0: personal access tokens) --
-    # option_mcp = false (BE-182; mcp_enabled before it) -> every endpoint of
-    # the token router answers 404, unauthenticated callers included
-    # (require_option, app/core/options.py: no 503, no machine code). Token
-    # verification does not read it; the /mcp gate and the OAuth door
-    # (BE-141) do, in one place: door_closed in app/modules/mcp/server.py.
+    # /mcp and the token endpoints are on on every server (BE-325: the
+    # option `mcp` went -- the door of the AI clients is on everywhere).
     # Live (not revoked) tokens one student may hold. Revoked tokens do not
     # count. The 11th create answers 409 mcp_token_limit_reached.
     mcp_tokens_max_active_per_user: int = 10
@@ -860,29 +873,16 @@ class Settings(BaseSettings):
     # its own; reads keep theirs. Every call counts, refusals included.
     mcp_action_calls_per_hour: int = 10
     mcp_diary_writes_per_hour: int = 30
-    # -- MCP phase 3 (BE-141): OAuth for claude.ai, sign-in through Telegram --
-    # The OAuth issuer is api_origin (BE-192): the public origin of THIS API,
-    # and with /mcp appended the protected resource. The sign-in through
-    # Telegram is comms' login module (BE-284, auth/comms_telegram.py).
-    #
-    # Lifetimes: the access token (the refresh token lives until the student
-    # revokes the connection), the one-time authorization code, and an
-    # authorization in progress (from /authorize to the consent decision).
-    mcp_oauth_access_ttl_seconds: int = 3600
-    mcp_oauth_code_ttl_seconds: int = 60
-    mcp_oauth_request_ttl_seconds: int = 600
-    # Anonymous client registrations per source address per window; the
-    # next one answers 429.
-    mcp_oauth_register_per_source: int = 20
-    mcp_oauth_register_window_seconds: int = 3600
-    # Client ID Metadata Documents (CIMD): the hosts are the constant
-    # MCP_OAUTH_CIMD_ALLOWED_HOSTS in modules/mcp/oauth.py. The document is
-    # kept this long, then fetched again; it may be at most this many bytes
-    # and must arrive within this many seconds -- claude.ai gives the whole
-    # token request 10.
-    mcp_oauth_cimd_cache_seconds: int = 86400
-    mcp_oauth_cimd_max_bytes: int = 16384
-    mcp_oauth_cimd_timeout_seconds: float = 5.0
+    # -- MCP (BE-325): the access tokens of comms-auth --
+    # The keys comms signs them with are read from comms and kept in the
+    # process (modules/mcp/comms_access.py); a token naming a key not held
+    # reads them again at most once per this many seconds -- forged key ids
+    # are not a call to comms each.
+    mcp_comms_keys_refresh_seconds: int = 30
+    # No key held and comms not giving them: /mcp answers 503 with this
+    # Retry-After -- the token cannot be judged, and a 401 would send the
+    # client to sign in again for nothing.
+    mcp_comms_keys_retry_after_seconds: int = 5
 
     # -- Admin (Phase 2.3 / 6.6 / 3.3) --
     # Max length of admin notes on master verify/reject actions
@@ -938,7 +938,7 @@ class Settings(BaseSettings):
         # BE-192: domains.* of the passport are hosts. A URL, a port or a
         # path here would become a second, wrong origin in every link.
         # domains.pay with them while payments is on (BE-312).
-        hosts = ["domain_frontend", "domain_api"]
+        hosts = ["domain_frontend", "domain_api", "domain_auth"]
         if self.option_payments:
             hosts.append("domain_pay")
         for name in hosts:
@@ -1120,8 +1120,30 @@ class Settings(BaseSettings):
     @property
     def api_origin(self) -> str:
         """https://<domains.api>: the public origin of this API -- the base
-        of every /z/{code} link and the OAuth issuer."""
+        of every /z/{code} link and of /mcp."""
         return f"https://{self.domain_api}"
+
+    @property
+    def mcp_resource_url(self) -> str:
+        """https://<domains.api>/mcp: the protected resource of the AI
+        clients -- the `aud` of comms' access tokens, the same value the
+        machine gives comms as OAUTH_RESOURCE_URL (primer.yaml provides).
+        `/mcp` is modules/mcp/server.py MCP_PATH (tests/test_be325_* hold
+        the two equal)."""
+        return f"{self.api_origin}/mcp"
+
+    @property
+    def auth_server_url(self) -> str:
+        """https://<domains.auth>/: comms-auth as the machine gives it to
+        comms (OAUTH_ISSUER, with its trailing slash) -- the one entry of
+        /mcp's authorization_servers."""
+        return f"https://{self.domain_auth}/"
+
+    @property
+    def auth_issuer(self) -> str:
+        """https://<domains.auth>: the `iss` of comms' access tokens --
+        OAUTH_ISSUER without its trailing slash (comms app/auth.py)."""
+        return f"https://{self.domain_auth}"
 
     def option_on(self, name: str) -> bool:
         """Whether the instance option `name` (one of OPTIONS) is on."""

@@ -36,6 +36,9 @@ services:
       # (contract 3 rule 18).
       DOMAIN_FRONTEND: ${DOMAIN_FRONTEND:?}
       DOMAIN_API: ${DOMAIN_API:?}
+      # BE-325: the domain auth (comms-auth, the door of the AI clients),
+      # under the option oauth -- which is required.
+      DOMAIN_AUTH: ${DOMAIN_AUTH:?}
       # BE-312: the domain pay (velpay's page), under the option payments.
       DOMAIN_PAY: ${DOMAIN_PAY:?}
       # The instance's languages and its default among them (protocol
@@ -54,7 +57,6 @@ services:
       # Instance options of the passport (BE-182): `true` or `false`.
       OPTION_PAYMENTS: ${OPTION_PAYMENTS:?}
       OPTION_SCHOOLS: ${OPTION_SCHOOLS:?}
-      OPTION_MCP: ${OPTION_MCP:?}
       OPTION_ZOOM: ${OPTION_ZOOM:?}
       OPTION_TELEGRAM: ${OPTION_TELEGRAM:?}
       OPTION_LLM: ${OPTION_LLM:?}
@@ -62,6 +64,7 @@ services:
       OPTION_EMAIL: ${OPTION_EMAIL:?}
       OPTION_EMAIL_OPEN: ${OPTION_EMAIL_OPEN:?}
       OPTION_LOGIN: ${OPTION_LOGIN:?}
+      OPTION_OAUTH: ${OPTION_OAUTH:?}
       # Channels in transition: they leave with their hosts in egress.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?}
       ZOOM_ACCOUNT_ID: ${ZOOM_ACCOUNT_ID:?}
@@ -123,7 +126,6 @@ services:
       CURRENCY: ${CURRENCY:?}
       OPTION_PAYMENTS: ${OPTION_PAYMENTS:?}
       OPTION_SCHOOLS: ${OPTION_SCHOOLS:?}
-      OPTION_MCP: ${OPTION_MCP:?}
       OPTION_ZOOM: ${OPTION_ZOOM:?}
       OPTION_TELEGRAM: ${OPTION_TELEGRAM:?}
       OPTION_LLM: ${OPTION_LLM:?}
@@ -131,6 +133,7 @@ services:
       OPTION_EMAIL: ${OPTION_EMAIL:?}
       OPTION_EMAIL_OPEN: ${OPTION_EMAIL_OPEN:?}
       OPTION_LOGIN: ${OPTION_LOGIN:?}
+      OPTION_OAUTH: ${OPTION_OAUTH:?}
     depends_on:
       app: { condition: service_healthy }
     healthcheck:

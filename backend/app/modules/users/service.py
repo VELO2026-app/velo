@@ -484,6 +484,17 @@ async def reset_user_to_onboarding(
     row first and may lock this users row after). Imported here, not at the
     top: mcp/service.py imports lock_user_row from this module.
 
+    THE AI CLIENTS' CONNECTIONS ARE REVOKED TOO (BE-325): they are comms'
+    (comms-auth), and the person stays active -- no snapshot tells comms to
+    revoke them. So comms is asked to, FIRST, before anything is written
+    here: comms not answering refuses the whole reset (502 comms_unavailable,
+    mcp/connections.py; the request's transaction rolls back) -- an account
+    reset with an AI client still connected is worse than "try again later"
+    (BE-325 gate, 2.4). comms revoking and this transaction failing after
+    leaves the account as it was and its connections revoked -- the safe
+    side. An access token already given works out its 10 minutes (comms'
+    contract).
+
     EVERY SESSION IS CLOSED (BE-277): "delete" on one device must not leave
     another device inside the account -- the current session goes too
     (delete_sessions_except with nothing kept). The ways in (Telegram, the
@@ -492,8 +503,10 @@ async def reset_user_to_onboarding(
     commit that fails afterwards leaves the account as it was and its
     sessions closed -- the person signs in again, the safe side.
     """
+    from app.modules.mcp.connections import revoke_all_connections
     from app.modules.mcp.service import revoke_all_mcp_tokens
 
+    await revoke_all_connections(user.id)
     await revoke_all_mcp_tokens(user, session)
     await lock_user_row(session, user.id)
 

@@ -26,7 +26,6 @@ export const AI_USER_ROUTES: RouteRecordRaw[] = [
     // BE-138: personal tokens for the user's MCP clients.
     path: 'profile/ai-connections',
     name: 'user-ai-connections',
-    meta: { option: 'mcp' },
     component: () => import('@/views/user/AiConnectionsView.vue'),
   },
   {

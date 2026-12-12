@@ -8,12 +8,13 @@
 # (74280, 79299); the band sits inside it, away from its edges. Every test
 # has its own ids.
 #
-# The browser sign-in, the link from the profile and the Telegram leg of MCP
-# OAuth ask comms' login module (app/modules/auth/comms_telegram.py), faked
-# by tests/comms_login_stub.py behind the REAL comms_login_request. The
-# other test files walk the doors as before (test_auth_browser_login.py,
-# test_be270_account_ways.py, test_be272_unknown_telegram.py,
-# test_mcp_oauth.py); this one pins what is new -- the grid of the gate:
+# The browser sign-in and the link from the profile ask comms' login module
+# (app/modules/auth/comms_telegram.py), faked by tests/comms_login_stub.py
+# behind the REAL comms_login_request. (The Telegram leg of MCP OAuth went
+# with velo's OAuth server, BE-325: the AI clients sign in on comms' page.)
+# The other test files walk the doors as before (test_auth_browser_login.py,
+# test_be270_account_ways.py, test_be272_unknown_telegram.py); this one pins
+# what is new -- the grid of the gate:
 #   - every refusal of comms, by class, as the door answers it: the attempt
 #     gone -> login_expired; Telegram did not prove a user -> telegram_failed
 #     (the answer velo gave while it asked Telegram itself); comms down ->
@@ -26,16 +27,13 @@
 #     its class with that status; the sign-in by code is unchanged; complete
 #     waits COMPLETE_TIMEOUT_SECONDS;
 #   - a state velo kept before the switch (its own, with the old verifier)
-#     ends as login_expired through comms, not as a 500;
-#   - /authorize of MCP with comms down -> temporarily_unavailable to the
-#     client.
+#     ends as login_expired through comms, not as a 500.
 # =============================================================================
 
 import asyncio
 import hashlib
 import json
 from collections.abc import AsyncGenerator
-from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -51,12 +49,12 @@ from app.modules.users.models import User
 from tests.comms_login_stub import DROP, FakeCommsLogin, install_fake_comms_login
 from tests.helpers import auth_headers, band_email, full_cleanup_range
 from tests.test_be270_account_ways import _mail_account
-from tests.test_mcp_oauth import CB, ISSUER, _client_id, _pkce
 
 _TID_MIN = 76840
 _TID_MAX = 76879
 
 FRONT = "https://app.velo.test"
+API = "https://api.velo.test"
 START = "/api/v1/auth/telegram/browser/start"
 COMPLETE = "/api/v1/auth/telegram/browser/complete"
 LINK_START = "/api/v1/users/me/telegram/start"
@@ -87,7 +85,7 @@ def telegram(monkeypatch: pytest.MonkeyPatch) -> FakeCommsLogin:
 @pytest.fixture(autouse=True)
 def configured(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "domain_frontend", FRONT.removeprefix("https://"))
-    monkeypatch.setattr(settings, "domain_api", ISSUER.removeprefix("https://"))
+    monkeypatch.setattr(settings, "domain_api", API.removeprefix("https://"))
     # The doors create an account for an unknown Telegram while login_email
     # is off; this file needs accounts, not the choice (test_be272 has it).
     monkeypatch.setattr(settings, "option_login_email", False)
@@ -502,44 +500,8 @@ async def test_the_link_writes_the_telegram_comms_proved(
     assert resp.json()["telegram_id"] == tid + 1
 
 
-# ---------------------------------------------------------------------------
-# MCP: /authorize with comms down
-# ---------------------------------------------------------------------------
-
-
-async def test_authorize_with_comms_down_tells_the_client(
-    client: AsyncClient, telegram: FakeCommsLogin
-) -> None:
-    cid = await _client_id(client)
-    _, challenge = _pkce()
-
-    def down(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("down", request=request)
-
-    telegram.handler = down  # type: ignore[method-assign]
-    resp = await client.get(
-        "/authorize",
-        params={
-            "client_id": cid,
-            "redirect_uri": CB,
-            "response_type": "code",
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-            "state": "claude-state-1",
-        },
-    )
-    assert resp.status_code == 302, resp.text
-    loc = resp.headers["location"]
-    assert loc.startswith(CB)
-    query = {k: v[0] for k, v in parse_qs(urlsplit(loc).query).items()}
-    assert query["error"] == "temporarily_unavailable"
-    assert query["state"] == "claude-state-1"
-
-
-def test_the_return_addresses_are_the_doors_own() -> None:
-    """The two Redirect URIs BotFather of comms' bot lists (report: the
-    owner's steps)."""
-    from app.modules.mcp.oauth import callback_url
-
+def test_the_return_address_is_the_doors_own() -> None:
+    """The Redirect URI of velo's door BotFather of comms' bot lists (report:
+    the owner's steps). It listed MCP OAuth's callback too, up to BE-325;
+    comms-auth's own return is comms'."""
     assert browser_login.return_url() == f"{FRONT}/auth/telegram/return"
-    assert callback_url() == f"{ISSUER}/oauth/telegram/callback"

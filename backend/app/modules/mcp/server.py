@@ -2,27 +2,31 @@
 # VELO Backend -- the /mcp door (BE-139, MCP phase 1: read tools)
 # =============================================================================
 #
-# A student's AI client (Claude Desktop, Claude Code, Cursor, ...) talks MCP
-# over Streamable HTTP to POST https://api.<domain>/mcp with
-# `Authorization: Bearer velo_pat_...` (the token of BE-138). MCP is not a
+# A student's AI client (Claude Desktop, Claude Code, Cursor, claude.ai,
+# ChatGPT, ...) talks MCP over Streamable HTTP to POST
+# https://api.<domain>/mcp with `Authorization: Bearer <token>` -- a
+# personal token (velo_pat_..., BE-138) or the access token of a connection
+# the person granted on comms' page (BE-325: comms-auth, comms 4.6). MCP is not a
 # second backend: every tool is a thin projection over the SAME service
 # function the REST endpoint calls (tz-mcp §1) -- same visibility, same
 # refusals; a difference found between them is a defect.
 #
 # THE STACK, outside in:
-#   McpGate (this module)    killswitch, Bearer -> 401,
-#                            token verification in its own short session.
-#                            Two kinds of token open it: a personal token and
-#                            an OAuth access token (BE-141, oauth.py) -- same
-#                            scopes, limits, connection rule and audit.
+#   McpGate (this module)    Bearer -> 401, token verification in its own
+#                            short session. Two kinds of token open it, told
+#                            apart by their form: a personal token
+#                            (service.py verify_mcp_token) and comms' access
+#                            token, a JWT (comms_access.py) -- same scopes,
+#                            limits, connection rule and audit. /mcp is on on
+#                            every server (BE-325: the option `mcp` went).
 #   StreamableHTTPASGIApp    the official SDK (mcp==2.2.0), STATELESS: a fresh
 #                            transport per request, no MCP session kept, so
 #                            two workers and a restart between calls are fine.
 #   the four tools           scope, rate limit, their own read session, the
 #                            service call, a whitelist projection.
 #
-# ONE DATABASE CONNECTION AT A TIME (the BE-146 rule). Verifying the token
-# writes last_used_at, so it is a write: it runs in a session of its own,
+# ONE DATABASE CONNECTION AT A TIME (the BE-146 rule). Verifying a personal
+# token writes last_used_at, so it is a write: it runs in a session of its own,
 # committed and CLOSED before the SDK sees the request. Each tool then opens
 # its own read session. The two never overlap -- a tool call holds at most one
 # pooled connection at any instant. The BE-146 static test walks FastAPI
@@ -60,6 +64,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import structlog
+from mcp.server.auth.routes import create_protected_resource_routes
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.streamable_http_manager import (
     StreamableHTTPASGIApp,
@@ -67,7 +72,7 @@ from mcp.server.streamable_http_manager import (
 )
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import AfterValidator, Field, ValidationError
+from pydantic import AfterValidator, AnyHttpUrl, Field, ValidationError
 from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -79,13 +84,22 @@ from app.core.database import get_session_factory
 from app.core.exceptions import ConflictError, UnauthorizedError, VeloError
 from app.core.ratelimit import count_in_window
 from app.core.redis import get_redis
+from app.modules.mcp.comms_access import (
+    KeysUnavailableError,
+    looks_like_jwt,
+    verify_comms_token,
+)
 from app.modules.mcp.models import McpScope, McpTokenKind
-from app.modules.mcp.service import verify_mcp_token
+from app.modules.mcp.service import TOKEN_LITERAL, verify_mcp_token
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
 
 MCP_PATH = "/mcp"
+# RFC 9728: the metadata of the protected resource /mcp, at the well-known
+# path with the resource's own path appended (the MCP SDK's
+# build_resource_metadata_url builds the same).
+PRM_PATH = "/.well-known/oauth-protected-resource" + MCP_PATH
 READ_WINDOW_SECONDS = 60
 CALENDAR_DEFAULT_DAYS = 14
 CALENDAR_MAX_ROWS = 100  # the REST ceiling of GET /bookings/me
@@ -108,11 +122,18 @@ class McpCaller:
     since BE-146."""
 
     user: User
-    token_id: UUID
     scopes: frozenset[McpScope]
-    # A personal token or access obtained with the button (BE-141): the way
-    # to a missing scope differs (_scope_missing).
+    # A personal token or a connection granted on comms' page (BE-325):
+    # the way to a missing scope differs (_scope_missing).
     kind: McpTokenKind
+    # The key of the rate budgets: a personal token's id; for a comms
+    # connection the person and the client (comms_access.py budget_id --
+    # the token names no connection).
+    budget_id: str
+    # What names the access in an audit row and a log line: the personal
+    # token's id, or the client's address of a comms connection. Never the
+    # token, its prefix or its hash.
+    audit: dict[str, str]
 
 
 _STATE_KEY = "mcp_caller"
@@ -142,14 +163,31 @@ async def send_not_found(send) -> None:
     await _send_json(send, 404, {"error": "not_found", "message": "Not found"})
 
 
+def resource_metadata_url() -> str:
+    """The address of /mcp's protected resource metadata (RFC 9728)."""
+    return settings.api_origin + PRM_PATH
+
+
+def prm_routes() -> list:
+    """The route of PRM_PATH: the resource is /mcp (settings.mcp_resource_url,
+    what comms takes as OAUTH_RESOURCE_URL), its one authorization server is
+    comms-auth (settings.auth_server_url, OAUTH_ISSUER as the machine gives
+    it) -- the MCP SDK's handler, read in its body (BE-141 gate). The
+    scopes are velo's."""
+    return create_protected_resource_routes(
+        AnyHttpUrl(settings.mcp_resource_url),
+        [AnyHttpUrl(settings.auth_server_url)],
+        scopes_supported=[s.value for s in McpScope],
+        resource_name="VELO",
+    )
+
+
 async def _unauthorized(send) -> None:
     # One answer for every reason -- no oracle (the same rule as
     # verify_mcp_token). WWW-Authenticate tells an MCP client to ask the
     # user for credentials (tz-mcp §3); it also points at the protected
-    # resource metadata (BE-141; OAuth is always configured, BE-192), which is how
-    # claude.ai finds where to sign in (RFC 9728 §5.1).
-    from app.modules.mcp.oauth import resource_metadata_url
-
+    # resource metadata, which names comms-auth (BE-325) -- how claude.ai
+    # finds where to sign in (RFC 9728 §5.1).
     challenge = (
         f'Bearer realm="velo-mcp", resource_metadata="{resource_metadata_url()}"'
     )
@@ -161,17 +199,52 @@ async def _unauthorized(send) -> None:
     )
 
 
-def door_closed() -> bool:
-    """True when this request must get the plain 404: the option `mcp` is
-    off (BE-182; mcp_enabled before it).
-    Shared by McpGate and the OAuth door (BE-141), so the two can never
-    disagree.
+async def _keys_unavailable(send) -> None:
+    # BE-325: comms' keys could not be read and none is held -- the token
+    # is neither good nor bad yet (comms_access.py). Not a 401: that would
+    # send the client to sign in again for nothing.
+    await _send_json(
+        send,
+        503,
+        {"error": "temporarily_unavailable", "message": "Try again shortly"},
+        headers=[
+            (
+                b"retry-after",
+                str(settings.mcp_comms_keys_retry_after_seconds).encode(),
+            )
+        ],
+    )
 
-    No refusal by host any more (BE-192): the public /z/{code} links live on
-    the API's own host (domains.api) -- the deploy machine has no separate
-    short-link domain -- so a refusal on the public-link host would close
-    /mcp on the only host it is served from."""
-    return not settings.option_mcp
+
+async def _verify(raw: str) -> McpCaller:
+    """The presented token -> the caller, by its form (BE-325): a personal
+    token (velo_pat_...) is velo's, a JWT is comms'; anything else is the
+    one 401. UnauthorizedError or KeysUnavailableError otherwise.
+
+    Each in its own short session, committed (a personal token's
+    last_used_at) and closed before the SDK runs -- the BE-146 rule."""
+    async with get_session_factory()() as session:
+        if raw.startswith(TOKEN_LITERAL):
+            auth = await verify_mcp_token(raw, session)
+            await session.commit()
+            return McpCaller(
+                user=auth.user,
+                scopes=auth.scopes,
+                kind=McpTokenKind.PERSONAL,
+                budget_id=str(auth.token.id),
+                audit={"token_id": str(auth.token.id)},
+            )
+        if looks_like_jwt(raw):
+            access = await verify_comms_token(raw, session)
+            return McpCaller(
+                user=access.user,
+                scopes=access.scopes,
+                kind=McpTokenKind.OAUTH,
+                budget_id=access.budget_id,
+                audit={"client_id": access.client_id},
+            )
+    logger.info("mcp_token_rejected", reason="unknown_form")
+    raise UnauthorizedError("Invalid token")
 
 
 class McpGate:
@@ -181,7 +254,7 @@ class McpGate:
         self.inner = inner
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or door_closed():
+        if scope["type"] != "http":
             await send_not_found(send)
             return
 
@@ -194,14 +267,13 @@ class McpGate:
             await _unauthorized(send)
             return
 
-        # Own short session, committed (last_used_at) and closed before the
-        # SDK runs -- the BE-146 rule, see the module header.
         try:
-            async with get_session_factory()() as session:
-                auth = await verify_mcp_token(raw, session)
-                await session.commit()
+            caller = await _verify(raw)
         except UnauthorizedError:
             await _unauthorized(send)
+            return
+        except KeysUnavailableError:
+            await _keys_unavailable(send)
             return
 
         inner_scope = dict(scope)
@@ -209,12 +281,7 @@ class McpGate:
             (k, v) for k, v in scope["headers"] if k != b"authorization"
         ]
         state = dict(scope.get("state") or {})
-        state[_STATE_KEY] = McpCaller(
-            user=auth.user,
-            token_id=auth.token.id,
-            scopes=auth.scopes,
-            kind=auth.token.kind,
-        )
+        state[_STATE_KEY] = caller
         inner_scope["state"] = state
         await self.inner(inner_scope, receive, send)
 
@@ -299,11 +366,11 @@ ACTION_BUDGET = _Budget("act", "mcp_action_calls_per_hour", 3600)
 DIARY_BUDGET = _Budget("diary", "mcp_diary_writes_per_hour", 3600)
 
 
-async def _limit(token_id: UUID, budget: _Budget) -> CallToolResult | None:
+async def _limit(budget_id: str, budget: _Budget) -> CallToolResult | None:
     """None if the call may proceed, else the refusal. Every call counts,
     refusals included. Redis down -> refuse (owner ruling, BE-139 gate P9):
-    the limit is a §8 measure."""
-    key = f"mcp:{budget.prefix}:{token_id}"
+    the limit is a §8 measure. budget_id: McpCaller.budget_id."""
+    key = f"mcp:{budget.prefix}:{budget_id}"
     try:
         redis = get_redis()
         count = await count_in_window(redis, key, budget.window_seconds)
@@ -311,7 +378,7 @@ async def _limit(token_id: UUID, budget: _Budget) -> CallToolResult | None:
             return None
         ttl = await redis.ttl(key)
     except RedisError:
-        logger.warning("mcp_rate_limit_unavailable", token_id=str(token_id))
+        logger.warning("mcp_rate_limit_unavailable", budget_id=budget_id)
         return tool_error(
             "rate_limit_unavailable",
             "The rate limiter is unavailable; try again shortly.",
@@ -337,7 +404,7 @@ async def _run_read_tool(
     caller = _caller(ctx)
     if McpScope.READ not in caller.scopes:
         return _scope_missing(caller, McpScope.READ)
-    refused = await _limit(caller.token_id, READ_BUDGET)
+    refused = await _limit(caller.budget_id, READ_BUDGET)
     if refused is not None:
         return refused
     try:
@@ -345,19 +412,22 @@ async def _run_read_tool(
             payload = await body(caller.user, session)
     except VeloError as exc:
         return _refusal(exc, tool)
-    logger.info("mcp_tool_called", tool=tool, token_id=str(caller.token_id))
+    logger.info("mcp_tool_called", tool=tool, **caller.audit)
     return _result(payload)
 
 
 def _scope_missing(caller: McpCaller, scope: McpScope) -> CallToolResult:
     """The way to a missing scope depends on the kind of access (owner
     ruling, BE-148): a personal token cannot gain a scope -- a new token is
-    made with it; access given with the button is given again, with the
-    scope allowed on the consent page."""
+    made with it; a connection is given again, with the scope allowed on
+    the consent page (comms', BE-325). An HTTP 403 insufficient_scope, as
+    comms' contract asks of a resource server, is not what velo answers:
+    the right belongs to a tool, the tool is named inside the MCP call, and
+    the refusal stays the tool's (BE-325 gate, 2.3)."""
     if caller.kind is McpTokenKind.OAUTH:
         message = (
             f"This connection has no '{scope.value}' scope. Reconnect VELO in "
-            "your AI client and allow this scope on the VELO consent page."
+            "your AI client and allow this scope on the consent page."
         )
     else:
         message = (
@@ -393,7 +463,7 @@ async def _run_write_tool(
     caller = _caller(ctx)
     if scope not in caller.scopes:
         return _scope_missing(caller, scope)
-    refused = await _limit(caller.token_id, budget)
+    refused = await _limit(caller.budget_id, budget)
     if refused is not None:
         return refused
     try:
@@ -407,7 +477,7 @@ async def _run_write_tool(
         return _refusal(exc, tool)
     except ValidationError as exc:
         return _validation_refusal(exc, tool)
-    logger.info("mcp_tool_called", tool=tool, token_id=str(caller.token_id))
+    logger.info("mcp_tool_called", tool=tool, **caller.audit)
     return _result(payload)
 
 
@@ -422,15 +492,17 @@ async def _mcp_audit(
     **extra: Any,
 ) -> None:
     """The MCP action's own audit row (tz-mcp §5; BE-140 gate P2: the audit
-    schema has no source column, so the source rides in data). The token is
-    named by id only -- never the string, its prefix or its hash."""
+    schema has no source column, so the source rides in data). A personal
+    token is named by id only -- never the string, its prefix or its hash;
+    a comms connection by its client's address (BE-325: the token names no
+    connection)."""
     await record_audit(
         event=event,
         actor_id=caller.user.id,
         actor_type="user",
         target_type=target_type,
         target_id=target_id,
-        data={"source": "mcp", "token_id": str(caller.token_id), "tool": tool, **extra},
+        data={"source": "mcp", **caller.audit, "tool": tool, **extra},
         session=session,
     )
 

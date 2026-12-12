@@ -301,6 +301,21 @@ def test_open_link_outside_email_and_unknown_types_and_fields_are_named(
     ]
 
 
+def test_the_oauth_pages_are_no_type_and_another_section_still_is_named(
+    tmp_path: Path,
+) -> None:
+    """BE-325: a sheet's `oauth:` holds the texts of comms-auth's pages
+    (comms 4.6) -- comms' validate checks them; here they are not "a type
+    of the profile". The pair: any other key that is no type still is."""
+    sheets = _full_locale()
+    sheets["oauth"] = {"title": "VELO", "scopes": {"read": "Read"}}
+    sheets["oauth_pages"] = {"title": "VELO"}
+    _, problems = cct.package_problems(
+        _package(tmp_path, {"ru": sheets}), CONTRACT, PROFILE
+    )
+    assert problems == ["ru/oauth_pages: not a type of the profile"]
+
+
 def test_the_pins_with_and_without_a_texts_package(tmp_path: Path) -> None:
     brands = tmp_path / "brands"
     (brands / "a").mkdir(parents=True)

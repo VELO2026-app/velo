@@ -81,6 +81,13 @@ FRAME_COMMS_VARIABLES = frozenset(
     {"title", "body", "subject", "app_url", "open_link", "button_text"}
 )
 
+# The pages of the AI clients' door (comms 4.6, BE-325): the strings under
+# the key `oauth:` of a sheet -- the sign-in and consent pages of comms-auth
+# and a line for each right of the profile's section `oauth`. No type, no
+# variable of velo's: what they must hold, in every language, is comms' own
+# `validate --texts` (CI, beside this), not repeated here.
+OAUTH_KEY = "oauth"
+
 # The one filter of the template format (form 11): `{name:mask_email}`.
 FILTERS = frozenset({"", "mask_email"})
 
@@ -254,7 +261,7 @@ def template_problems(
         if not isinstance(sheets, dict):
             problems.append(f"{locale}: not a mapping of types")
             continue
-        for type_key in sorted(set(sheets) - set(profile) - {FRAME_KEY}):
+        for type_key in sorted(set(sheets) - set(profile) - {FRAME_KEY, OAUTH_KEY}):
             problems.append(f"{locale}/{type_key}: not a type of the profile")
         problems += frame_problems(locale, sheets.get(FRAME_KEY), contract)
         if cover:

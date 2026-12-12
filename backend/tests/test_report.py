@@ -353,13 +353,17 @@ def test_velo_provides_velpays_seams_only_with_payments(
     address and the frontend's origin, and the machine holds them to this
     list after `up` (seams_verify). Off, the passport has no domain pay, so
     velo does not provide the page's address; the frontend's origin and the
-    storage's point are always there."""
+    storage's point are always there. Since BE-325 the list also ends with
+    comms' door's two (comms-auth's address with oauth on -- on here -- and
+    /mcp's always): the list was exact and stays exact."""
     monkeypatch.setattr(settings, "option_payments", payments)
     page = ["VELPAY_PUBLIC_URL"] if payments else []
     assert report.seams().provides == [
         "PRODUCT_STORAGE_ADDRESS",
         *page,
         "VELPAY_PRODUCT_ORIGIN",
+        "OAUTH_ISSUER",
+        "OAUTH_RESOURCE_URL",
     ]
 
 

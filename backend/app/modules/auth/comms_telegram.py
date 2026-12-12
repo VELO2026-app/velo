@@ -7,9 +7,9 @@
 # /api/v1/login/complete, the option `login`): comms keeps the
 # state and the PKCE verifier, exchanges the code with Telegram and verifies
 # the id_token; velo decides what the proved Telegram means for an account.
-# Two doors use it: the browser sign-in and the link from the profile
-# (browser_login.py, auth/router.py, auth/account_router.py) and the
-# Telegram leg of MCP OAuth (mcp/oauth.py).
+# It serves the browser sign-in and the link from the profile
+# (browser_login.py, auth/router.py, auth/account_router.py). The sign-in of
+# an AI client is comms' own page since BE-325 (comms-auth), not this.
 #
 #   start()    -> POST /api/v1/login/start: where to send the browser
 #                 (comms' authorize_url) and comms' `state`, under which the
@@ -18,12 +18,11 @@
 #                 code: the proved Telegram user, as a TelegramIdentity.
 #
 # THE BOT is comms' (the client id is the id of TELEGRAM_BOT_TOKEN, comms
-# app/api/login.py): BotFather of that bot lists the Redirect URIs of both
-# doors -- browser_login.return_url() and mcp/oauth.py callback_url().
+# app/api/login.py): BotFather of that bot lists the Redirect URI of
+# browser_login.return_url() (and comms-auth's own, comms' business).
 #
 # THE BROWSER is the caller's to bind (§16, steps 4 and 6): comms never sees
-# it. The browser sign-in binds it with its mark (browser_login.py); the MCP
-# door names the account on its consent page (mcp/oauth.py, FORGED POSTS).
+# it. The browser sign-in binds it with its mark (browser_login.py).
 #
 # REFUSALS of complete, by class (REFUSAL_STATUS): the attempt unknown,
 # expired or already taken -> the person starts again (expired); Telegram

@@ -6,6 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.comms_tokens import install_fake_connections
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 
 # telegram_id range for this test file (T-58).
@@ -587,7 +588,9 @@ async def test_phone_survives_relogin(client: AsyncClient) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_delete_me_resets_onboarding(client: AsyncClient) -> None:
+async def test_delete_me_resets_onboarding(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """DELETE /me clears onboarding_completed so the user re-onboards.
 
     MVP semantics: account is NOT erased and NOT deactivated. After delete,
@@ -609,7 +612,9 @@ async def test_delete_me_resets_onboarding(client: AsyncClient) -> None:
         json={"onboarding_completed": True, "phone": "+7 916 000 11 22"},
     )
 
-    # Delete account (MVP reset).
+    # Delete account (MVP reset). BE-325: it first revokes the person's
+    # connections in comms -- none here.
+    install_fake_connections(monkeypatch)
     delete_response = await client.delete(
         "/api/v1/users/me",
         headers=auth_headers(token),

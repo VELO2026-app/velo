@@ -60,12 +60,16 @@ from app.modules.mcp import server as mcp_server
 from app.modules.mcp.server import MCP_PATH, McpGate, build_mcp_app
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.users.models import User, UserRole
+from tests.comms_tokens import (
+    FakeConnections,
+    budget_id_of,
+    comms_access_token,
+    install_fake_connections,
+)
 from tests.helpers import (
     auth_headers,
-    delete_oauth_test_clients,
     full_cleanup_range,
     login_user,
-    mint_oauth_access,
 )
 from tests.test_be146_one_connection_per_request import _watch_pool
 
@@ -93,7 +97,6 @@ async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     yield
     await full_cleanup_range(db_session, _TID_MIN, _TID_MAX, delete_users=True)
     await db_session.commit()
-    await delete_oauth_test_clients()
 
 
 _CREDENTIAL = {"kind": "personal"}
@@ -101,11 +104,27 @@ _CREDENTIAL = {"kind": "personal"}
 
 @pytest.fixture(autouse=True, params=["personal", "oauth"])
 def credential(request: pytest.FixtureRequest):
-    """Which credential _student hands out: a personal token, or the access
-    token of an OAuth grant (BE-141 item 6)."""
+    """Which credential _student hands out: a personal token, or an access
+    token of a connection (BE-141 item 6; since BE-325 comms', signed by the
+    suite's key -- tests/comms_tokens.py)."""
     _CREDENTIAL["kind"] = request.param
     yield request.param
     _CREDENTIAL["kind"] = "personal"
+
+
+@pytest.fixture(autouse=True)
+def connections(monkeypatch: pytest.MonkeyPatch) -> FakeConnections:
+    """BE-325: the list of the "AI connections" asks comms for the
+    connections; none here."""
+    return install_fake_connections(monkeypatch)
+
+
+async def _budget_id(client: AsyncClient, headers: dict, user_id: UUID) -> str:
+    """The key of the student's rate budgets: the personal token's id, or
+    the person and the client of a comms connection (BE-325)."""
+    if _CREDENTIAL["kind"] == "oauth":
+        return budget_id_of(user_id)
+    return (await client.get(TOKENS_URL, headers=headers)).json()["items"][0]["id"]
 
 
 @pytest.fixture
@@ -140,13 +159,13 @@ async def _student(
     client: AsyncClient, tid: int, *, scopes: list[str] | None = None
 ) -> tuple[UUID, dict, str]:
     """A signed-in user with one MCP credential: (user id, session headers,
-    token). The credential is a personal token or an OAuth access token, as
-    the `credential` fixture says -- one row in the student's list either
-    way."""
+    token). The credential is a personal token (a row of the student's
+    list) or a comms access token (BE-325: no row of velo's), as the
+    `credential` fixture says."""
     auth = await login_user(client, telegram_id=tid, first_name="Ученик")
     headers = auth_headers(auth["session_token"])
     if _CREDENTIAL["kind"] == "oauth":
-        access, _, _ = await mint_oauth_access(UUID(auth["user"]["id"]), scopes=scopes)
+        access = comms_access_token(auth["user"]["id"], scopes=scopes)
         return UUID(auth["user"]["id"]), headers, access
     body = {"name": f"t{tid}"} | ({"scopes": scopes} if scopes else {})
     resp = await client.post(TOKENS_URL, json=body, headers=headers)
@@ -254,19 +273,6 @@ def _rest_path(fragment: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-async def test_switched_off_mcp_is_the_apps_plain_404(
-    client: AsyncClient, mcp, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, _, token = await _student(client, 89068)
-    monkeypatch.setattr(settings, "option_mcp", False)
-    for kw in ({}, {"token": token}):
-        resp = await _rpc(client, "tools/list", **kw)
-        assert resp.status_code == 404
-        assert resp.json() == {"error": "not_found", "message": "Not found"}
-    monkeypatch.setattr(settings, "option_mcp", True)
-    assert (await _rpc(client, "tools/list", token=token)).status_code == 200
-
-
 async def test_the_public_link_host_serves_mcp(
     client: AsyncClient, mcp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -276,8 +282,10 @@ async def test_the_public_link_host_serves_mcp(
     closed /mcp on every instance. Pair: the link really is on that host."""
     from app.modules.zoom.service import build_public_practice_link
 
-    _, _, token = await _student(client, 89069)
+    # BE-325: the domain first -- a comms token's `aud` is /mcp's address
+    # on it.
     monkeypatch.setattr(settings, "domain_api", "api.velo.test")
+    _, _, token = await _student(client, 89069)
     assert build_public_practice_link(uuid4()).startswith("https://api.velo.test/z/")
     for host in ("api.velo.test", "API.velo.test:443"):
         resp = await _rpc(client, "tools/list", token=token, host=host)
@@ -288,9 +296,6 @@ async def test_every_bad_credential_gets_the_same_401(
     client: AsyncClient, mcp, db_session: AsyncSession
 ) -> None:
     user_id, headers, token = await _student(client, 89070)
-    revoked_id = (await client.get(TOKENS_URL, headers=headers)).json()["items"][0][
-        "id"
-    ]
 
     async def raw(hdrs: list[tuple[str, str]], path: str = MCP_PATH):
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
@@ -321,17 +326,25 @@ async def test_every_bad_credential_gets_the_same_401(
     assert resp.status_code == 401
     answers.append(resp.json())
 
-    # Revoked, then a deactivated owner (a fresh token for that).
-    await client.post(f"{TOKENS_URL}/{revoked_id}/revoke", headers=headers)
-    answers.append((await raw([("Authorization", f"Bearer {token}")])).json())
-    second = (
-        await client.post(TOKENS_URL, json={"name": "second"}, headers=headers)
-    ).json()
+    # Revoked (a personal token; a comms connection is revoked in comms and
+    # its token lives out its 10 minutes -- comms' contract), then a
+    # deactivated owner (a fresh credential for that).
+    if _CREDENTIAL["kind"] == "personal":
+        revoked_id = (await client.get(TOKENS_URL, headers=headers)).json()["items"][0][
+            "id"
+        ]
+        await client.post(f"{TOKENS_URL}/{revoked_id}/revoke", headers=headers)
+        answers.append((await raw([("Authorization", f"Bearer {token}")])).json())
+        second = (
+            await client.post(TOKENS_URL, json={"name": "second"}, headers=headers)
+        ).json()["token"]
+    else:
+        second = comms_access_token(user_id)
     await db_session.execute(
         update(User).where(User.id == user_id).values(is_active=False)
     )
     await db_session.commit()
-    resp = await raw([("Authorization", f"Bearer {second['token']}")])
+    resp = await raw([("Authorization", f"Bearer {second}")])
     assert resp.status_code == 401
     answers.append(resp.json())
 
@@ -387,7 +400,7 @@ async def test_the_gate_cuts_the_token_out_and_hands_the_caller_on(
     assert all(token not in v.decode("latin-1") for _, v in seen["headers"])
     assert set(seen["state"]) == {"mcp_caller"}
     caller = seen["state"]["mcp_caller"]
-    assert caller.user.id == user_id and caller.scopes and caller.token_id
+    assert caller.user.id == user_id and caller.scopes and caller.budget_id
 
 
 # ---------------------------------------------------------------------------
@@ -437,8 +450,8 @@ async def test_a_tool_call_holds_one_pooled_connection_at_a_time(
 async def test_a_token_without_read_gets_scope_missing_and_spends_nothing(
     client: AsyncClient, mcp
 ) -> None:
-    _, headers, token = await _student(client, 89075, scopes=["diary:write"])
-    token_id = (await client.get(TOKENS_URL, headers=headers)).json()["items"][0]["id"]
+    user_id, headers, token = await _student(client, 89075, scopes=["diary:write"])
+    token_id = await _budget_id(client, headers, user_id)
     for tool in sorted(READ_TOOLS):
         args = {"practice_id": str(uuid4())} if tool == "get_practice" else {}
         is_error, body = await _call(client, token, tool, args)
@@ -451,8 +464,8 @@ async def test_the_61st_call_in_a_window_is_rate_limited(
 ) -> None:
     """The 60th call passes, the 61st does not; listing does not count."""
     assert settings.mcp_read_calls_per_minute == 60
-    _, headers, token = await _student(client, 89076)
-    token_id = (await client.get(TOKENS_URL, headers=headers)).json()["items"][0]["id"]
+    user_id, headers, token = await _student(client, 89076)
+    token_id = await _budget_id(client, headers, user_id)
     key = f"mcp:read:{token_id}"
     redis = get_redis()
     await redis.set(key, 59, ex=60)

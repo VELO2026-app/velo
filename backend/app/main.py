@@ -102,8 +102,7 @@ from app.modules.chats.router import router as chats_router  # Phase 6 / T2
 from app.modules.comms_proxy.router import router as notifications_router  # Phase 6 / T1
 from app.modules.support.router import router as support_router  # B34 / T-38
 from app.modules.mcp.router import router as mcp_tokens_router  # BE-138
-from app.modules.mcp.server import MCP_PATH, build_mcp_app  # BE-139
-from app.modules.mcp.oauth import OAUTH_PATHS, OAuthDoor  # BE-141
+from app.modules.mcp.server import MCP_PATH, build_mcp_app, prm_routes  # BE-139
 
 # Model imports for Alembic and relationship resolution.
 from app.modules.promos.models import Promo  # noqa: F401  # Phase 6.7
@@ -126,6 +125,7 @@ from app.modules.zoom.models import (  # noqa: F401  # E21 + GT-21
 # pipeline -- the old modules/notifications processor is gone, ID-1/ID-8).
 from app.core.comms_listener import run_listener  # BE-134
 from app.core.events.relay import run_relay  # Phase 6 / T0
+from app.core.events.resync import run_resyncs  # BE-325
 from app.modules.velpay.reader import reader_wanted, run_reader  # BE-311
 from app.core.events.models import OutboxEvent  # noqa: F401  # Phase 6 / T0
 
@@ -167,6 +167,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     zoom_report_task: asyncio.Task | None = None
     spam_purge_task: asyncio.Task | None = None
     velpay_reader_task: asyncio.Task | None = None
+    resync_task: asyncio.Task | None = None
     try:
         await init_redis()
 
@@ -192,6 +193,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 enabled=settings.comms_relay_enabled,
                 redis_url_configured=bool(settings.comms_redis_url),
             )
+
+        # BE-325: every person's snapshot to comms again when a migration
+        # asked for it (core/events/resync.py) -- the rollout needs no
+        # operator's step. Once per start, in the background: it ends when
+        # nothing is pending. Every worker runs it; the request's row lock
+        # lets one at a time.
+        if settings.comms_resync_enabled:
+            resync_task = asyncio.create_task(run_resyncs(), name="comms_resync")
+        else:
+            logger.info("comms_resync_disabled")
 
         # Start practice auto-finalizer as background task (Batch 1).
         # Gated by settings for the same reason as the processor above:
@@ -282,6 +293,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             listener_task.cancel()
             with suppress(asyncio.CancelledError):
                 await listener_task
+        if resync_task is not None and not resync_task.done():
+            resync_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await resync_task
 
         # Stop practice auto-finalizer (Batch 1).
         if autofinalizer_task is not None and not autofinalizer_task.done():
@@ -408,13 +423,10 @@ app.include_router(mcp_tokens_router)              # BE-138 (MCP tokens)
 # client's POST may not follow one). An ASGI app as the endpoint, so the
 # gate sees the raw scope; not in the OpenAPI schema.
 app.router.add_route(MCP_PATH, mcp_app.asgi, include_in_schema=False)
-# BE-141: the OAuth paths of /mcp (discovery, registration, authorize, token,
-# Telegram sign-in, consent) -- one ASGI door in front of them all, which
-# answers the plain 404 while MCP is off. Exact
-# paths, every method (the door's own router answers 405); not in OpenAPI.
-_oauth_door = OAuthDoor()
-for _path in OAUTH_PATHS:
-    app.router.add_route(_path, _oauth_door, include_in_schema=False)
+# BE-325: the metadata of /mcp as a protected resource (RFC 9728) -- its
+# authorization server is comms-auth. velo serves no other OAuth path: the
+# sign-in, the consent and the tokens are comms'. Not in OpenAPI.
+app.router.routes.extend(prm_routes())
 
 
 # ---------------------------------------------------------------------------

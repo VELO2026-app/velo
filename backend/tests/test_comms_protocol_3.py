@@ -734,7 +734,9 @@ class TestProfileV2:
 
     def test_schema_version_and_a_non_empty_dictionary(self) -> None:
         doc = self._doc()
-        assert set(doc) == {"version", "types"}
+        # BE-325: the profile also carries comms' door's section `oauth`
+        # (its rights and the roles' grants); the key set stays exact.
+        assert set(doc) == {"version", "types", "oauth"}
         assert doc["version"] == 2
         # 60 since BE-346 (practice.price_set_by_admin);
         # 59 since BE-268 (account.email_changed, login.email_code);

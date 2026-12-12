@@ -28,23 +28,22 @@
 
 import uuid
 from collections.abc import AsyncGenerator
-from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.mcp.models import SCOPE_ACTIONS, McpScope, scope_label
+from tests.comms_tokens import comms_access_token
 from tests.helpers import (
-    delete_oauth_test_clients,
     full_cleanup_range,
-    mint_oauth_access,
 )
-from tests.test_mcp_server import (  # noqa: F401 -- `mcp` is a fixture
+from tests.test_mcp_server import (  # noqa: F401 -- `mcp`, `connections`: fixtures
     TOKENS_URL,
     _call,
     _rpc,
     _student,
+    connections,
     mcp,
 )
 
@@ -61,7 +60,6 @@ async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     yield
     await full_cleanup_range(db_session, _TID_MIN, _TID_MAX, delete_users=True)
     await db_session.commit()
-    await delete_oauth_test_clients()
 
 
 def _value(schema: dict, defs: dict) -> object:
@@ -203,7 +201,7 @@ async def test_access_given_with_the_button_is_told_to_reconnect(
     from tests.helpers import login_user
 
     auth = await login_user(client, telegram_id=74034, first_name="Ученик")
-    access, _, _ = await mint_oauth_access(UUID(auth["user"]["id"]), scopes=["read"])
+    access = comms_access_token(auth["user"]["id"], scopes=["read"])
     args = _args((await _tools(client, access))["save_to_diary"])
     is_error, body = await _call(client, access, "save_to_diary", args)
     assert is_error and body["error"] == "scope_missing"
@@ -228,8 +226,8 @@ async def test_the_list_carries_the_labels_in_canonical_order(
 
 
 async def test_the_list_says_the_button_works_here(client: AsyncClient) -> None:
-    """Always true since BE-192: the OAuth keys are required at start, so
-    every instance offers the button (schemas.py: why the field stays)."""
+    """Always true: comms' door is on on every server (BE-325; schemas.py:
+    why the field stays)."""
     _, headers, _ = await _student(client, 74036)
     body = (await client.get(TOKENS_URL, headers=headers)).json()
     assert body["oauth_connect_available"] is True

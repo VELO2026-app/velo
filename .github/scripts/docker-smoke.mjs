@@ -49,7 +49,6 @@ const ENV = {
   CURRENCY: 'uah',
   OPTION_PAYMENTS: 'false',
   OPTION_SCHOOLS: 'true',
-  OPTION_MCP: 'false',
   OPTION_ZOOM: 'true',
   OPTION_TELEGRAM: 'true',
   OPTION_LLM: 'false',
@@ -57,6 +56,7 @@ const ENV = {
   OPTION_EMAIL: 'true',
   OPTION_EMAIL_OPEN: 'false',
   OPTION_LOGIN: 'true',
+  OPTION_OAUTH: 'false',
 }
 // config.json key -> the env var it must carry (nginx/config.json.template).
 // A dotted key is a key inside a block: `options.payments` is
@@ -69,7 +69,6 @@ const CONFIG = {
   currency: 'CURRENCY',
   'options.payments': 'OPTION_PAYMENTS',
   'options.schools': 'OPTION_SCHOOLS',
-  'options.mcp': 'OPTION_MCP',
   'options.zoom': 'OPTION_ZOOM',
   'options.telegram': 'OPTION_TELEGRAM',
   'options.llm': 'OPTION_LLM',
@@ -77,6 +76,7 @@ const CONFIG = {
   'options.email': 'OPTION_EMAIL',
   'options.email_open': 'OPTION_EMAIL_OPEN',
   'options.login': 'OPTION_LOGIN',
+  'options.oauth': 'OPTION_OAUTH',
 }
 // The value at a dotted CONFIG key, or undefined.
 const at = (obj, key) => key.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj)

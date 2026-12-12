@@ -19,7 +19,8 @@
 #   - list: own only, revoked included, newest first, never the secret;
 #   - revoke: own, repeated (idempotent, one audit row), someone else's and a
 #     missing one (the same 404), the race of two revokes;
-#   - auth and the killswitch, over operations derived from the router;
+#   - auth, over operations derived from the router (the killswitch, the
+#     option `mcp`, is gone since BE-325: the door is always on);
 #   - audit and log: the event is there, no form of the token is;
 #   - account reset (DELETE /users/me) revokes every live token, once; its
 #     race against an /mcp-shaped request (built to deadlock in the wrong
@@ -57,6 +58,7 @@ from app.modules.mcp.router import router as mcp_router
 from app.modules.mcp.schemas import McpTokenCreate
 from app.modules.users import service as users_service
 from app.modules.users.models import User
+from tests.comms_tokens import FakeConnections, install_fake_connections
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
@@ -85,6 +87,13 @@ async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     yield
     await full_cleanup_range(db_session, _TID_MIN, _TID_MAX, delete_users=True)
     await db_session.commit()
+
+
+@pytest.fixture(autouse=True)
+def connections(monkeypatch: pytest.MonkeyPatch) -> FakeConnections:
+    """BE-325: the list and the account reset ask comms for the student's
+    connections; none here -- the personal tokens are this file's subject."""
+    return install_fake_connections(monkeypatch)
 
 
 async def _user(client: AsyncClient, telegram_id: int) -> tuple[UUID, dict]:
@@ -577,7 +586,7 @@ async def test_two_concurrent_revokes_write_one_audit_row(
 
 
 # ---------------------------------------------------------------------------
-# Auth and the killswitch
+# Auth
 # ---------------------------------------------------------------------------
 
 
@@ -603,35 +612,17 @@ def test_the_derived_operations_are_the_served_ones() -> None:
     assert derived <= served
 
 
-async def test_every_operation_is_404_when_the_flag_is_off_and_401_when_on(
+async def test_every_operation_is_401_without_a_session(
     client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Unauthenticated on purpose: with the flag off the router dependency
-    answers before authentication (404 with no code), with it on the same
-    request reaches authentication (401)."""
-    monkeypatch.setattr(settings, "option_mcp", False)
-    for method, path in _operations():
-        resp = await client.request(method, path, json={"name": "n"})
-        assert resp.status_code == 404, (method, path)
-        assert resp.json()["error"] == "not_found"
-
-    monkeypatch.setattr(settings, "option_mcp", True)
+    """Until BE-325 this was the killswitch's test: 404 with the option
+    `mcp` off, 401 with it on -- right while the option existed. BE-325
+    removed the option whole (the door is required, `oauth` in
+    options_required), so its 404 half went with it and the flag-off test
+    of a signed-in user too; the 401 half is what stays true."""
     for method, path in _operations():
         resp = await client.request(method, path, json={"name": "n"})
         assert resp.status_code == 401, (method, path)
-
-
-async def test_the_flag_off_also_hides_the_feature_from_a_signed_in_user(
-    client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _, headers = await _user(client, 89049)
-    monkeypatch.setattr(settings, "option_mcp", False)
-    assert (await client.get(TOKENS_URL, headers=headers)).status_code == 404
-    assert (
-        await client.post(TOKENS_URL, json={"name": "n"}, headers=headers)
-    ).status_code == 404
 
 
 async def test_a_deactivated_user_is_403_on_every_operation(

@@ -7,13 +7,13 @@
   "options": {
     "payments": "${OPTION_PAYMENTS}",
     "schools": "${OPTION_SCHOOLS}",
-    "mcp": "${OPTION_MCP}",
     "zoom": "${OPTION_ZOOM}",
     "telegram": "${OPTION_TELEGRAM}",
     "llm": "${OPTION_LLM}",
     "login_email": "${OPTION_LOGIN_EMAIL}",
     "email": "${OPTION_EMAIL}",
     "email_open": "${OPTION_EMAIL_OPEN}",
-    "login": "${OPTION_LOGIN}"
+    "login": "${OPTION_LOGIN}",
+    "oauth": "${OPTION_OAUTH}"
   }
 }

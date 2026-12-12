@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_session_factory
 from app.modules.auth.password import hash_password
 from app.modules.users.models import User
+from tests.comms_tokens import FakeConnections, install_fake_connections
 from tests.helpers import (
     auth_headers,
     band_email,
@@ -39,6 +40,13 @@ _TID_MAX = 72199
 
 ME = "/api/v1/users/me"
 PW = "plum-orchard-42-river"
+
+
+@pytest.fixture(autouse=True)
+def connections(monkeypatch: pytest.MonkeyPatch) -> FakeConnections:
+    """BE-325: the account reset first revokes the person's connections in
+    comms; none here."""
+    return install_fake_connections(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

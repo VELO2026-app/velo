@@ -51,8 +51,9 @@ from app.modules.payments.models import (  # noqa: F401  # Phase 6.1-6.4
 from app.modules.withdrawals.models import Withdrawal  # noqa: F401  # Phase 6.6
 from app.modules.promos.models import Promo  # noqa: F401  # Phase 6.7
 from app.modules.practices.taxonomy_models import TaxonomyDirection, TaxonomyStyle  # noqa: F401  # R5
-from app.core.events.models import (  # noqa: F401  # Phase 6 / T0, BE-134
+from app.core.events.models import (  # noqa: F401  # Phase 6 / T0, BE-134, BE-325
     CommsFeedCursor,
+    CommsResync,
     OutboxEvent,
 )
 from app.modules.chats.models import ChatThread  # noqa: F401  # Phase 6 / T2

@@ -115,7 +115,9 @@ def test_a_role_outside_the_passport_is_refused(
         build_settings(monkeypatch, server_role=role)
 
 
-@pytest.mark.parametrize("name", ["domain_frontend", "domain_api"])
+# BE-325: the domain of comms-auth too -- the issuer and the metadata's
+# authorization server are built from it.
+@pytest.mark.parametrize("name", ["domain_frontend", "domain_api", "domain_auth"])
 @pytest.mark.parametrize(
     "value",
     [
@@ -176,6 +178,16 @@ def test_debug_logging_is_refused_on_every_role(
         "support_spam_retention_days",
         "telegram_link_domain",
         "mcp_oauth_cimd_allowed_hosts",
+        # BE-325: velo's OAuth server and the option mcp went.
+        "option_mcp",
+        "mcp_oauth_access_ttl_seconds",
+        "mcp_oauth_code_ttl_seconds",
+        "mcp_oauth_request_ttl_seconds",
+        "mcp_oauth_register_per_source",
+        "mcp_oauth_register_window_seconds",
+        "mcp_oauth_cimd_cache_seconds",
+        "mcp_oauth_cimd_max_bytes",
+        "mcp_oauth_cimd_timeout_seconds",
         "postgres_db",
         "postgres_user",
         "postgres_password",

@@ -220,12 +220,12 @@ describe('INSTANCE -- the URL seams read live (getter contract)', () => {
 
 describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
   it('the ten options of primer.yaml, in its order', async () => {
-    // BE-284: login, comms' sign-in module, joined the nine.
+    // BE-284: login, comms' sign-in module, joined the nine. BE-325: oauth,
+    // comms' door of the AI clients, took the place of mcp (velo's own).
     const { OPTION_NAMES } = await loadInstance()
     expect(OPTION_NAMES).toEqual([
       'payments',
       'schools',
-      'mcp',
       'zoom',
       'telegram',
       'llm',
@@ -233,6 +233,7 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
       'email',
       'email_open',
       'login',
+      'oauth',
     ])
   })
 
@@ -306,11 +307,11 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
   it("only the literal 'true' turns an option on", async () => {
     const { applyInstanceConfig, isOptionEnabled } = await loadInstance()
     applyInstanceConfig({
-      options: { payments: 'true', schools: ' true ', mcp: 'false', zoom: 'TRUE', llm: '1' },
+      options: { payments: 'true', schools: ' true ', oauth: 'false', zoom: 'TRUE', llm: '1' },
     })
     expect(isOptionEnabled('payments')).toBe(true)
     expect(isOptionEnabled('schools')).toBe(true)
-    expect(isOptionEnabled('mcp')).toBe(false)
+    expect(isOptionEnabled('oauth')).toBe(false)
     expect(isOptionEnabled('zoom')).toBe(false)
     expect(isOptionEnabled('llm')).toBe(false)
     // Absent from the block: off.
@@ -320,11 +321,11 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
   it('an empty value and an unrendered ${OPTION_X} (the variable unset) are off', async () => {
     const { applyInstanceConfig, isOptionEnabled } = await loadInstance()
     applyInstanceConfig({
-      options: { payments: '', schools: '${OPTION_SCHOOLS}', mcp: '   ' },
+      options: { payments: '', schools: '${OPTION_SCHOOLS}', oauth: '   ' },
     })
     expect(isOptionEnabled('payments')).toBe(false)
     expect(isOptionEnabled('schools')).toBe(false)
-    expect(isOptionEnabled('mcp')).toBe(false)
+    expect(isOptionEnabled('oauth')).toBe(false)
   })
 
   it('a block of placeholders only still means "the instance decides": all off', async () => {

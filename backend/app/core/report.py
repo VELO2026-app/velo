@@ -124,11 +124,16 @@ PROVIDES: dict[str, str | None] = {
     "PRODUCT_STORAGE_ADDRESS": None,
     "VELPAY_PUBLIC_URL": "payments",
     "VELPAY_PRODUCT_ORIGIN": None,
+    # BE-325: what comms requires with oauth on -- comms-auth's address (the
+    # domain auth, only with oauth) and /mcp's (the API's, always).
+    "OAUTH_ISSUER": "oauth",
+    "OAUTH_RESOURCE_URL": None,
 }
 """The names velo gives other stacks: `provides` of primer.yaml (BE-193 --
 the point of velo-storage for comms; BE-310 -- the page's address and the
 frontend's origin for velpay), each with the option it exists under, None
-for always. The machine reads them in /health after `up` and holds each seam
+for always (BE-325: comms-auth's address and /mcp's for comms' door). The
+machine reads them in /health after `up` and holds each seam
 a service requires to one of them (seams_verify): velpay, installed only
 with payments on, requires both of its own. A URL is provided while its
 domain is there: the page's, of the domain pay, only with payments on (the

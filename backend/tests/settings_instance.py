@@ -21,7 +21,6 @@ INSTANCE: dict[str, object] = {
     # prod went with velpay's connection).
     "option_payments": True,
     "option_schools": True,
-    "option_mcp": True,
     "option_zoom": True,
     "option_telegram": True,
     "option_llm": True,
@@ -29,8 +28,12 @@ INSTANCE: dict[str, object] = {
     "option_email": True,
     "option_email_open": True,
     "option_login": True,
+    # BE-325: comms' door of the AI clients, required.
+    "option_oauth": True,
     "domain_frontend": "app.example.com",
     "domain_api": "api.example.com",
+    # BE-325: the host of comms-auth.
+    "domain_auth": "auth.example.com",
     # BE-312: the host of velpay's page, under payments.
     "domain_pay": "pay.example.com",
     # BE-196: the passport's languages, as the machine passes them, and the

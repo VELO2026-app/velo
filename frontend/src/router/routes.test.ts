@@ -84,7 +84,6 @@ describe('route table: instance options (FE-151, meta.option)', () => {
       'console-schools-detail': 'schools',
       'school-join': 'schools',
       'school-master-offer': 'schools',
-      'user-ai-connections': 'mcp',
       'user-security': 'login_email',
       'master-security': 'login_email',
     })

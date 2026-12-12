@@ -51,7 +51,7 @@ RETURN_PATH = "/auth/telegram/return"
 
 # How long a started login waits for its return. Telegram's own page is the
 # slow part (the person confirms in the Telegram app); ten minutes is the
-# lifetime of comms' attempt (§16) and of MCP OAuth's request.
+# lifetime of comms' attempt (§16).
 LOGIN_TTL_SECONDS = 600
 
 _KEY_PREFIX = "auth:browser_login:"

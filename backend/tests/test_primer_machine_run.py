@@ -93,7 +93,13 @@ def test_every_line_at_the_apps_start_is_the_machines_json() -> None:
                 break
     finally:
         process.terminate()
-        process.wait(timeout=20)
+        # Until BE-325: process.wait(timeout=20) -- right while the app
+        # wrote nothing after its startup. Since BE-325 a start may send
+        # every person's snapshot (core/events/resync.py), a log line each:
+        # unread, they fill the pipe, the worker blocks on its write and
+        # never gets to SIGTERM. communicate() reads them to the end while
+        # it waits -- as the machine's log collector does.
+        process.communicate(timeout=20)
     assert lines, "the app wrote nothing at its start"
     stack = _stack_of_the_app()
     for number, line in enumerate(lines, 1):

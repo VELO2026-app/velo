@@ -21,7 +21,7 @@ export type ExternalActivityType = 'vocal' | 'nail_standing' | 'meditation' | 'm
 /** What a token may do through /mcp. What each one allows, phrased for people, is SCOPE_ACTIONS below -- the one description (BE-148); the tools are the truth it is checked against. A StrEnum rather than a Literal so the OpenAPI schema carries a named type for the frontend. The table's ck_mcp_tokens_scopes_known spells the same three values; a fourth scope changes both. */
 export type McpScope = 'read' | 'diary:write' | 'bookings:write'
 
-/** What a row of the list is (BE-141): a personal token the student minted in the app, or a connection an AI client obtained through OAuth. Derived from oauth_client_id, not stored. A StrEnum so the OpenAPI schema carries a named type for the frontend. */
+/** What a row of the "AI connections" list is: a personal token the student minted in the app (this table), or an AI client's connection (BE-325: comms', connections.py). A StrEnum so the OpenAPI schema carries a named type for the frontend. */
 export type McpTokenKind = 'personal' | 'oauth'
 
 /** How the reader of /analytics relates to the practice (BE-78 (2)). Decided by the server's one rights check; the screen maps it to what a tap on a person opens (leader -> the student dossier, curator -> the school student profile, school_master -> a direct message). One person holding several: leader > curator > school_master. */
@@ -1239,19 +1239,19 @@ export interface McpTokenCreated {
   item: McpTokenItem
 }
 
-/** One token as the student sees it in the list -- never the secret. kind (BE-141): a personal token, or a connection an AI client obtained through OAuth. For an OAuth connection `prefix` is that of its current refresh token -- it changes on every refresh and means nothing to the student, so the screen shows it for personal tokens only. */
+/** One row of the list as the student sees it -- never a secret. kind: a personal token (velo's), or an AI client's connection (BE-325: comms', app/modules/mcp/connections.py -- one row per client). A connection has no prefix (null; the screen shows one for personal tokens only), its last_used_at is the client's last refresh, and its revoked_at is null in the list (comms lists live connections alone) and the moment of the revocation in the answer to its revoke. */
 export interface McpTokenItem {
   id: string
   kind: McpTokenKind
   name: string
-  prefix: string
+  prefix: string | null
   scopes: McpScope[]
   created_at: string
   last_used_at: string | null
   revoked_at: string | null
 }
 
-/** All of the student's tokens, revoked ones included, newest first -- plus what the "AI connections" screen needs around them (BE-150). oauth_connect_available: this server lets an AI client connect with the button. Always true since BE-192: the OAuth keys are required at start on every instance. The field stays for the screen, which still reads it; it goes together with the screen's branch for false. scope_labels: every scope with its description, in the canonical order -- the screen's checkboxes and each row's summary. */
+/** The student's personal tokens, revoked ones included, and their AI clients' connections (comms', BE-325), newest first -- plus what the "AI connections" screen needs around them (BE-150). oauth_connect_available: this server lets an AI client connect with the button. Always true: comms' door is on on every server (BE-325, the option oauth is required). The field stays for the screen, which still reads it; it goes together with the screen's branch for false. scope_labels: every scope with its description, in the canonical order -- the screen's checkboxes and each row's summary. */
 export interface McpTokenListResponse {
   items: McpTokenItem[]
   oauth_connect_available: boolean

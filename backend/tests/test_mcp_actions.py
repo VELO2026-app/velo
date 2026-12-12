@@ -50,16 +50,20 @@ from app.modules.mcp.server import PROMPTS
 from app.modules.payments.models import Purchase
 from app.modules.practices.models import PracticeStatus
 from app.modules.users.models import User
-from tests.helpers import delete_oauth_test_clients, full_cleanup_range
+from tests.comms_tokens import CLIENT_ID
+from tests.helpers import full_cleanup_range
 from tests.test_be146_one_connection_per_request import _watch_pool
-from tests.test_mcp_server import (  # noqa: F401 -- `mcp`, `credential`: fixtures
+from tests.test_mcp_server import (  # noqa: F401 -- `mcp`, `credential`, `connections`: fixtures
+    _CREDENTIAL,
     TOKENS_URL,
     _book,
+    _budget_id,
     _call,
     _master,
     _practice,
     _rpc,
     _student,
+    connections,
     credential,
     mcp,
 )
@@ -68,9 +72,10 @@ _TID_MIN = 88600
 _TID_MAX = 88659
 
 # BE-141: `credential` (imported, autouse) runs every test twice -- with a
-# personal token and with an OAuth access token: the access an AI client got
-# through OAuth writes through the same budgets and audit, and the audit's
-# token_id is the id of that access's own row in mcp_tokens.
+# personal token and with an access token of a connection: the access an AI
+# client got writes through the same budgets and audit. BE-325: the
+# connection is comms', its token a JWT; the budgets are the person's and
+# the client's, the audit names the client (server.py McpCaller).
 #
 # Every test here talks to /mcp: the fixture is on for the whole module.
 pytestmark = pytest.mark.usefixtures("mcp")
@@ -91,11 +96,6 @@ async def cleanup(db_session: AsyncSession):
     yield
     await full_cleanup_range(db_session, _TID_MIN, _TID_MAX, delete_users=True)
     await db_session.commit()
-    await delete_oauth_test_clients()
-
-
-async def _token_id(client: AsyncClient, headers: dict) -> str:
-    return (await client.get(TOKENS_URL, headers=headers)).json()["items"][0]["id"]
 
 
 async def _audit(event: str, target_id) -> list[AuditLog]:
@@ -597,8 +597,8 @@ async def test_cancel_reaches_only_own_bookings_and_repeats_like_rest(
 async def test_action_and_diary_budgets_are_separate_from_reads(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
-    _, headers, token = await _student(client, 88619)
-    token_id = await _token_id(client, headers)
+    user_id, headers, token = await _student(client, 88619)
+    token_id = await _budget_id(client, headers, user_id)
     redis = get_redis()
     await redis.set(f"mcp:act:{token_id}", 10, ex=3600)
     await redis.set(f"mcp:diary:{token_id}", 29, ex=3600)
@@ -625,8 +625,8 @@ async def test_action_and_diary_budgets_are_separate_from_reads(
 
 
 async def test_write_scopes_are_checked_and_spend_nothing(client: AsyncClient) -> None:
-    _, headers, token = await _student(client, 88620, scopes=["read"])
-    token_id = await _token_id(client, headers)
+    user_id, headers, token = await _student(client, 88620, scopes=["read"])
+    token_id = await _budget_id(client, headers, user_id)
     for tool, args, scope in (
         ("save_to_diary", {"content": "c"}, "diary:write"),
         ("book_practice", {"practice_id": str(uuid4())}, "bookings:write"),
@@ -644,9 +644,17 @@ async def test_write_scopes_are_checked_and_spend_nothing(client: AsyncClient) -
 async def test_every_action_is_audited_with_source_and_no_form_of_the_token(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
+    """BE-325: a personal token is named by its id; a comms connection by
+    its client's address -- the token names no connection. No form of the
+    token, either way."""
+    kind = _CREDENTIAL["kind"]
     master_id = await _master(client, db_session, 88621)
     user_id, headers, token = await _student(client, 88622)
-    token_id = await _token_id(client, headers)
+    named = (
+        {"client_id": CLIENT_ID}
+        if kind == "oauth"
+        else {"token_id": await _budget_id(client, headers, user_id)}
+    )
     p = await _practice(db_session, master_id, scheduled_at=_future())
     await db_session.commit()
 
@@ -666,9 +674,17 @@ async def test_every_action_is_audited_with_source_and_no_form_of_the_token(
     assert len(rows) == 3
     for row in rows:
         assert row.actor_id == user_id and row.data["source"] == "mcp"
-        assert row.data["token_id"] == token_id
-    prefix, secret = token.split("_", 3)[2], token.split("_", 3)[3]
-    forms = (token, secret, prefix, hashlib.sha256(token.encode()).hexdigest())
+        assert {k: row.data.get(k) for k in ("token_id", "client_id")} == {
+            "token_id": None,
+            "client_id": None,
+        } | named
+    if kind == "oauth":
+        # header.claims.signature: the signature is the secret part.
+        forms = (token, token.rsplit(".", 1)[1])
+    else:
+        prefix, secret = token.split("_", 3)[2], token.split("_", 3)[3]
+        forms = (token, secret, prefix)
+    forms += (hashlib.sha256(token.encode()).hexdigest(),)
     async with get_session_factory()() as s:
         blob = (
             await s.execute(
@@ -679,7 +695,7 @@ async def test_every_action_is_audited_with_source_and_no_form_of_the_token(
                 {"u": user_id},
             )
         ).scalar_one()
-    assert token_id in blob
+    assert next(iter(named.values())) in blob
     for form in forms:
         assert form not in blob
 

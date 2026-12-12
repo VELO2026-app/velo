@@ -39,7 +39,6 @@ from app.modules.auth.account_router import router as account_router
 from app.modules.auth.email_router import router as auth_email_router
 from app.modules.auth.pending_router import router as auth_pending_router
 from app.modules.masters.finance_router import router as finance_router
-from app.modules.mcp.router import router as mcp_router
 from app.modules.payments.purchase_router import purchases_user_router
 from app.modules.payments.purchase_router import router as purchase_router
 from app.modules.payments.router import router as payments_router
@@ -132,12 +131,13 @@ def test_an_unknown_option_is_a_programming_error() -> None:
 
 
 def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> None:
-    s = build_settings(monkeypatch, option_mcp="false", option_llm="false")
+    s = build_settings(monkeypatch, option_schools="false", option_llm="false")
     # BE-268: email and email_open joined the options (comms v4.4); BE-284:
     # login, comms' sign-in module; BE-312: payments, on in the test
-    # instance since prod no longer refuses it.
+    # instance since prod no longer refuses it. BE-325: oauth took mcp's
+    # place (the option switched off here was mcp; it is schools now).
     assert s.enabled_options == [
-        "email", "email_open", "login", "login_email", "payments", "schools",
+        "email", "email_open", "login", "login_email", "oauth", "payments",
         "telegram", "zoom",
     ]
 
@@ -156,7 +156,8 @@ def _routes(*routers) -> set[tuple[str, str]]:
 
 
 # What each option closes, from the routers themselves; single endpoints by
-# path. telegram and login close nothing (options_required).
+# path. telegram, login and oauth close nothing (options_required). mcp
+# closed the token router and /mcp until BE-325: they are on everywhere.
 CLOSED: dict[str, set[tuple[str, str]]] = {
     "payments": _routes(
         payments_router,
@@ -167,7 +168,6 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
         finance_router,
     ),
     "schools": _routes(schools_router, schools_member_router),
-    "mcp": _routes(mcp_router),
     "llm": _routes(transcription_router)
     | {
         (

@@ -24,8 +24,6 @@
 #   schools   both school routers; the 'schools' audience goes dark
 #             (practices/audience_service.py, practices/service.py,
 #             schools/service.py -- the reads of the flag there).
-#   mcp       the token router; /mcp and the OAuth door (door_closed,
-#             mcp/server.py).
 #   zoom      no meeting is made (zoom/service.py, practices/
 #             series_service.py), the Zoom pollers do not start (main.py),
 #             the master's retry and the SDK entry answer 404, and
@@ -35,8 +33,10 @@
 #             sweep is skipped (support/translation.py).
 #   login_email  the sign-up, sign-in and password reset by email
 #             (auth/email_router.py, BE-271).
-#   telegram  nothing: it is in options_required, and the machine never
-#             starts velo with it off.
+#   telegram, login, oauth  nothing: they are in options_required, and the
+#             machine never starts velo with one off. (oauth, BE-325, is
+#             comms' door of the AI clients; it replaced velo's option
+#             `mcp` -- /mcp and the token router are on everywhere.)
 # =============================================================================
 
 from collections.abc import Callable

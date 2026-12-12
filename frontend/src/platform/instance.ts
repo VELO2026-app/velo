@@ -135,7 +135,6 @@ export function applyInstanceConfig(config: InstanceConfig | null | undefined): 
 export const OPTION_NAMES = [
   'payments',
   'schools',
-  'mcp',
   'zoom',
   'telegram',
   'llm',
@@ -143,6 +142,7 @@ export const OPTION_NAMES = [
   'email',
   'email_open',
   'login',
+  'oauth',
 ] as const
 
 /** One instance option. */

@@ -91,6 +91,9 @@ async def setup_infrastructure():
     # Phase 6 / T0: relay tests drive relay_pending_batch manually --
     # the same no-background-race rationale as the workers above.
     settings.comms_relay_enabled = False
+    # BE-325: the start's resync of snapshots -- its tests drive
+    # resync_batch; a live task would emit snapshots under every test.
+    settings.comms_resync_enabled = False
     # BE-311: the reader of velpay's feed -- its tests drive the reader on a
     # fake feed; a live loop would read velpay's address in the suite.
     settings.velpay_feed_enabled = False

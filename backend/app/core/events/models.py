@@ -63,18 +63,22 @@
 
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     Identity,
     Index,
     Integer,
     String,
+    Text,
     func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -230,3 +234,35 @@ class CommsFeedCursor(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+class CommsResync(Base):
+    """A request that every person's snapshot go to comms again (BE-325).
+
+    A migration that changes what a snapshot carries inserts one, named by
+    its reason (be325a1b2c3d: `be325-roles` -- the roles of BE-324); the app
+    does it at its start, batch by batch (core/events/resync.py): `cursor`
+    is the last person sent (users.id order), `sent` how many, `done_at`
+    when the last batch went. The rollout is one button (plan, ruling 25):
+    no operator's step, and a process stopped mid-way goes on from the
+    cursor at the next start.
+    """
+
+    __tablename__ = "comms_resyncs"
+
+    reason: Mapped[str] = mapped_column(Text, primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    cursor: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    sent: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("btrim(reason) <> ''", name="ck_comms_resyncs_reason"),
+        CheckConstraint("sent >= 0", name="ck_comms_resyncs_sent"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<CommsResync {self.reason} sent={self.sent} done={self.done_at}>"

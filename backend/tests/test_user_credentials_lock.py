@@ -62,6 +62,7 @@ from app.modules.users import service as users_service
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import UserUpdate
 from app.modules.users.service import switch_user_role, update_user
+from tests.comms_tokens import FakeConnections, install_fake_connections
 from tests.helpers import full_cleanup_range
 from tests.school_race_harness import race
 
@@ -75,6 +76,13 @@ _LOCK_NOT_AVAILABLE = "55P03"
 # found, and the one the PATCH under test writes.
 _OLD_PHONE = "+4930000000"
 _NEW_PHONE = "+4930000001"
+
+
+@pytest.fixture(autouse=True)
+def connections(monkeypatch: pytest.MonkeyPatch) -> FakeConnections:
+    """BE-325: the account reset first revokes the person's connections in
+    comms; none here."""
+    return install_fake_connections(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

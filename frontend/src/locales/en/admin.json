@@ -420,7 +420,7 @@
             "title": "Schools",
             "hint": "Masters join into schools"
           },
-          "mcp": {
+          "oauth": {
             "title": "MCP",
             "hint": "AI assistants connected to an account"
           },
