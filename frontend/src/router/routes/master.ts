@@ -5,9 +5,12 @@
 //
 // The shell and every screen are lazy (FE-157): a student never downloads
 // them, and for a master the shell chunk loads in parallel with the first
-// screen's chunk and the zone catalog (router/catalogs.ts). Every record
+// screen's chunk and the zone catalogs (router/catalogs.ts). Every record
 // that mounts a views/master screen declares meta.catalogs, directly or
-// through the shell record (pinned by router/catalogs.test.ts). The records
+// through the shell record (pinned by router/catalogs.test.ts). It names the
+// user catalog too (FE-431): master screens and the shared components they
+// mount read user.* keys (notification settings, the school analytics, the
+// security row). The records
 // of an instance option (FE-151: payments, schools) carry meta.option --
 // routes/user.ts explains.
 //
@@ -49,7 +52,7 @@ export function masterRoutes(): RouteRecordRaw[] {
       component: __MASTER_WEB__
         ? () => import('@/views/shells/MasterWorkplace.vue')
         : () => import('@/views/shells/MasterShell.vue'),
-      meta: { catalogs: ['master'], requires: 'master-role' },
+      meta: { catalogs: ['master', 'user'], requires: 'master-role' },
       children: [
         {
           path: 'dashboard',
@@ -306,14 +309,14 @@ export function masterRoutes(): RouteRecordRaw[] {
       path: '/master/invite/:token',
       name: 'master-invite',
       beforeEnter: masterApplyGuard,
-      meta: { catalogs: ['master'] },
+      meta: { catalogs: ['master', 'user'] },
       component: () => import('@/views/master/MasterInviteClaimView.vue'),
     },
     {
       path: '/master/apply',
       name: 'master-apply',
       beforeEnter: masterApplyGuard,
-      meta: { catalogs: ['master'] },
+      meta: { catalogs: ['master', 'user'] },
       component: () => import('@/views/master/MasterApplyView.vue'),
     },
     {
@@ -325,7 +328,7 @@ export function masterRoutes(): RouteRecordRaw[] {
       // -- and therefore this route -- never renders for a logged-out visitor.
       path: '/groups/join/:token',
       name: 'group-join',
-      meta: { catalogs: ['master'] },
+      meta: { catalogs: ['master', 'user'] },
       component: () => import('@/views/master/GroupJoinView.vue'),
     },
     {
@@ -337,7 +340,7 @@ export function masterRoutes(): RouteRecordRaw[] {
       // master/student flavour is resolved by GET /schools/invites/{token}.
       path: '/schools/join/:token',
       name: 'school-join',
-      meta: { option: 'schools', catalogs: ['master'] },
+      meta: { option: 'schools', catalogs: ['master', 'user'] },
       component: () => import('@/views/master/SchoolJoinView.vue'),
     },
     {
@@ -349,14 +352,14 @@ export function masterRoutes(): RouteRecordRaw[] {
       // school page and the accept endpoint decide who sees what.
       path: '/schools/:id/master-offer',
       name: 'school-master-offer',
-      meta: { option: 'schools', catalogs: ['master'] },
+      meta: { option: 'schools', catalogs: ['master', 'user'] },
       component: () => import('@/views/master/SchoolMasterOfferView.vue'),
     },
     {
       path: '/master/pending',
       name: 'master-pending',
       beforeEnter: masterPendingGuard,
-      meta: { catalogs: ['master'] },
+      meta: { catalogs: ['master', 'user'] },
       component: () => import('@/views/master/MasterPendingView.vue'),
     },
   ]

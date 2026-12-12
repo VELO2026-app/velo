@@ -16,10 +16,12 @@
 // What loads when (FE-157):
 //   - ru CORE is eager (in the main bundle): every domain file of the folder
 //     except the zone catalogs below.
-//   - ZONE catalogs (ZONE_CATALOGS: master.json, admin.json) load before a
-//     route of their zone resolves -- the route declares them in
+//   - ZONE catalogs (ZONE_CATALOGS: master.json, admin.json, user.json) load
+//     before a route of their zone resolves -- the route declares them in
 //     meta.catalogs, router/catalogs.ts awaits ensureCatalogs. A student
-//     never downloads them.
+//     never downloads the master and admin ones; a master and an admin
+//     never download the user one unless a screen of theirs reads it (FE-431:
+//     user.json was a third of the startup catalogs).
 //   - Other locales load on a switch (setLocale) or a warm-up (warmLocale,
 //     the language switcher); until then fallbackLocale covers.
 //   - timezones.json is DATA, not messages: utils/timezoneCities.ts reads it
@@ -46,7 +48,7 @@ import { INSTANCE, isSupportedLocale, SUPPORTED_LOCALES, type Locale } from '@/p
 import { SKIN_BRAND } from 'virtual:skin-brand'
 
 /** Catalog files that load with their zone's routes, not with the locale. */
-export const ZONE_CATALOGS = ['master', 'admin'] as const
+export const ZONE_CATALOGS = ['master', 'admin', 'user'] as const
 export type ZoneCatalog = (typeof ZONE_CATALOGS)[number]
 
 type CatalogPart = 'core' | ZoneCatalog
@@ -60,12 +62,18 @@ type CatalogModule = { default: Messages }
 // the two together. Keeping the ru zone files out of the eager glob is what
 // puts them in chunks of their own.
 const eagerDefault = import.meta.glob<CatalogModule>(
-  ['./ru/*.json', '!./ru/master.json', '!./ru/admin.json', '!./ru/timezones.json'],
+  [
+    './ru/*.json',
+    '!./ru/master.json',
+    '!./ru/admin.json',
+    '!./ru/user.json',
+    '!./ru/timezones.json',
+  ],
   { eager: true },
 )
 const lazyLoaders: Record<string, () => Promise<CatalogModule>> = {
   ...import.meta.glob<CatalogModule>(['./*/*.json', '!./ru/*.json', '!./*/timezones.json']),
-  ...import.meta.glob<CatalogModule>(['./ru/master.json', './ru/admin.json']),
+  ...import.meta.glob<CatalogModule>(['./ru/master.json', './ru/admin.json', './ru/user.json']),
 }
 
 const ruCore: Messages = {}
