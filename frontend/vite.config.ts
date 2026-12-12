@@ -51,12 +51,12 @@ import type { Plugin } from 'vite'
 const ZOOM_SDK_MODULE =
   /[\\/]node_modules[\\/](@zoom[\\/]meetingsdk|react|react-dom|react-redux|redux|redux-thunk|lodash|scheduler|use-sync-external-store|hoist-non-react-statics|react-is)[\\/]/
 
-/** FE-167: a core catalog file of en/uk (not master/admin/timezones). Plain
+/** FE-167: a core catalog file of en/uk (not master/admin/user/timezones). Plain
  * `.json` ids only: a `?raw`-style import must not drag its importer into the
  * locale chunk. The zone names repeat ZONE_CATALOGS (src/locales/index.ts);
  * catalogs.test.ts pins the two together. */
 const LOCALE_CORE_CATALOG =
-  /[\\/]src[\\/]locales[\\/](en|uk)[\\/](?!master\.json|admin\.json|timezones\.json)[^\\/?]+\.json$/
+  /[\\/]src[\\/]locales[\\/](en|uk)[\\/](?!master\.json|admin\.json|user\.json|timezones\.json)[^\\/?]+\.json$/
 
 /** tz-whitelabel §3: apply the skin's ASSETS on the build -- the deploy puts
  * the package into public/skin/ (FE-131: the machine's format, assets under
