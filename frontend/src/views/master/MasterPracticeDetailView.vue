@@ -47,8 +47,9 @@
 
 <template>
   <div class="practice-detail">
-    <VHeader :title="headerTitle" show-back @back="router.back()">
-      <template v-if="isUpcoming" #action>
+    <VHeader :title="headerTitle" :wrap-title="web" show-back @back="router.back()">
+      <!-- The workplace draws the edit and cancel actions as buttons (MasterWebPracticeDetail). -->
+      <template v-if="isUpcoming && !web" #action>
         <VMenu :aria-label="t('masterScreens.masterPracticeDetail.menuAria')">
           <template #default="{ close }">
             <!-- Pencil → edit, trash → delete/cancel (Q1=A,
@@ -93,8 +94,43 @@
     </div>
 
     <template v-else-if="practice">
+      <!-- ===================== THE COMPUTER WORKPLACE (FE-433) =====================
+           The practice as the console writes one: the state and the actions, the figures, a table
+           of the participants (and the reviews of a finished practice), the practice's own data
+           on the right. Loaded on demand: a phone never fetches it. This view keeps the data,
+           the requests and the navigation and hands them down. -->
+      <MasterWebPracticeDetail
+        v-if="web"
+        :practice="practice"
+        :is-past="isPast"
+        :attendance="attendance"
+        :attendance-failed="attendanceError"
+        :when-label="whenLabel"
+        :duration-label="durationLabel"
+        :direction-name="directionName"
+        :difficulty-label="difficultyLabel"
+        :recurrence-label="recurrenceLabel"
+        :rating-pcts="ratingPcts"
+        :reviews="webReviews"
+        :zoom="webZoom"
+        :public-link="publicLink"
+        :copying="copyingShared"
+        :destructive-label="destructiveLabel"
+        @zoom="onWebZoom"
+        @retry-zoom="onWebRetryZoom"
+        @edit="goEdit"
+        @destructive="openDestructive"
+        @check-ins="goCheckins"
+        @attendance="goRoster"
+        @retry-attendance="loadAttendance"
+        @retry-reviews="loadReviews"
+        @expand-reviews="expandReviews"
+        @more-reviews="loadMoreReviews"
+        @copy-link="onCopySharedLink"
+      />
+
       <!-- ===================== UPCOMING hub (WI-B) ===================== -->
-      <div v-if="isUpcoming" class="practice-detail__content">
+      <div v-else-if="isUpcoming" class="practice-detail__content">
         <!-- FE-24 (GT P5): the school audience stopped matching this master
              (they left or were removed from the practice's school, the school
              froze, or schools are switched off). Nobody but the master and the
@@ -429,7 +465,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted } from 'vue'
 import { useNow } from '@/composables/useNow'
 import { useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
@@ -466,6 +502,12 @@ import { zonePercents, zoneTotal, type MoodScaleKey } from '@/utils/moodScale'
 // directly (same as EntryView).
 import { IconTrash } from '@/components/icons'
 import { DIFFICULTY_DOTS, DIFFICULTY_LABEL, recurrenceDaysLabel } from '@/utils/displayHelpers'
+import { directionLabel } from '@/utils/methodTaxonomy'
+import { masterWebFrame } from '@/utils/masterWeb'
+import type {
+  PracticeDetailReviews,
+  PracticeDetailZoom,
+} from '@/components/masterWeb/MasterWebPracticeDetail.vue'
 import { formatDateShort, formatTime } from '@/utils/format'
 import { useToast } from '@/composables/useToast'
 import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
@@ -479,9 +521,18 @@ import type {
   ReviewItem,
 } from '@/api/types'
 
+// The computer workplace's practice (FE-433) is its own chunk: it holds the console's components,
+// which only a computer draws. Not a static import, so a phone never fetches it.
+const MasterWebPracticeDetail = defineAsyncComponent(
+  () => import('@/components/masterWeb/MasterWebPracticeDetail.vue'),
+)
+
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+// True while the workplace is on screen (set by MasterWorkplace, so it follows the window): the
+// screen's title and its blocks are the computer's then, the data and the actions the same.
+const web = masterWebFrame
 const queryCache = useQueryCache()
 
 const practiceId = routeParam(route, 'id')
@@ -501,11 +552,14 @@ const isPast = computed(
 )
 const isUpcoming = computed((): boolean => practice.value != null && !isPast.value)
 const isDraft = computed((): boolean => practice.value?.status === 'draft')
-const headerTitle = computed((): string =>
-  isPast.value
+// The workplace names the screen by the practice, as the console's page does; a title that is
+// still unknown is the phone's word.
+const headerTitle = computed((): string => {
+  if (web.value && practice.value) return practice.value.title
+  return isPast.value
     ? t('masterScreens.masterPracticeDetail.pastTitle')
-    : t('masterScreens.masterPracticeDetail.practiceWord'),
-)
+    : t('masterScreens.masterPracticeDetail.practiceWord')
+})
 const destructiveLabel = computed((): string =>
   isDraft.value ? t('ui.delete') : t('masterScreens.masterPracticeDetail.cancelCta'),
 )
@@ -594,6 +648,23 @@ async function onCopySharedLink(): Promise<void> {
   } finally {
     copyingShared.value = false
   }
+}
+
+// -- The computer workplace's blocks (FE-433): the same state, handed to MasterWebPracticeDetail --
+const directionName = computed((): string | null =>
+  practice.value?.direction ? directionLabel(practice.value.direction) : null,
+)
+
+const webZoom = computed((): PracticeDetailZoom => {
+  const p = zoomPractice.value
+  if (!p || !zoomEnabled) return { shown: false, state: 'pending', retrying: false }
+  return { shown: true, state: zoomStateFor(p), retrying: retryingId.value === p.id }
+})
+function onWebZoom(): void {
+  if (zoomPractice.value) void onZoom(zoomPractice.value)
+}
+function onWebRetryZoom(): void {
+  if (zoomPractice.value) void onRetryZoom(zoomPractice.value)
 }
 
 // Accordion open state (local per-screen cards, was VAccordion — PROMPT №158).
@@ -690,6 +761,20 @@ function expandReviews(): void {
   reviewsExpanded.value = true
   if (hasMoreReviews.value) void loadMoreReviews()
 }
+
+/** The reviews block of the workplace: the rows to show now and which "more" button is due. */
+const webReviews = computed((): PracticeDetailReviews => ({
+  items: visibleReviews.value,
+  total: reviewsTotal.value,
+  loading: reviewsLoading.value,
+  failed: reviewsFailed.value,
+  more:
+    !reviewsExpanded.value && hiddenReviewsCount.value > 0
+      ? 'expand'
+      : hasMoreReviews.value
+        ? 'next'
+        : null,
+}))
 
 async function loadReviews(): Promise<void> {
   reviewsLoading.value = true

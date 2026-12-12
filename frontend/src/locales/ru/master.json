@@ -706,6 +706,45 @@
       "rosterStats": {
         "attended": "Присутствовало",
         "noShow": "Не пришли"
+      },
+      "web": {
+        "state": {
+          "draft": "Черновик",
+          "upcoming": "Предстоит",
+          "live": "Идёт",
+          "past": "Завершена",
+          "cancelled": "Отменена"
+        },
+        "stats": {
+          "free": "Свободно"
+        },
+        "participants": {
+          "title": "Участники",
+          "empty": "Пока никто не записался",
+          "columns": {
+            "name": "Участник",
+            "checkin": "Check-in",
+            "status": "Статус"
+          }
+        },
+        "booking": {
+          "confirmed": "Записан",
+          "attended": "Был",
+          "no_show": "Не пришёл",
+          "pending": "Ожидает",
+          "cancelled": "Отменена"
+        },
+        "about": {
+          "title": "О практике",
+          "when": "Когда",
+          "duration": "Длительность",
+          "direction": "Направление",
+          "difficulty": "Сложность",
+          "recurrence": "Повторение"
+        },
+        "link": {
+          "title": "Публичная ссылка"
+        }
       }
     },
     "masterPractices": {
