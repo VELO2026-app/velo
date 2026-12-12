@@ -56,6 +56,7 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import MasterProfileView from '@/views/master/MasterProfileView.vue'
 import { useAuthStore } from '@/stores/auth'
+import { masterWebFrame } from '@/utils/masterWeb'
 import { applyInstanceConfig } from '@/platform/instance'
 import * as mastersApi from '@/api/masters'
 import * as chatsApi from '@/api/chats'
@@ -414,3 +415,35 @@ describe('MasterProfileView', () => {
 //   here (role_switch stays null in every fixture); its own internals belong
 //   to its own component test, not this screen's.
 // =============================================================================
+
+// FE-429: at the computer workplace the profile has a page title like every other screen, the
+// name under it stops being the page's h1, and «Log out» is left to the menu beside the screen
+// (it has its own). A phone keeps the old screen.
+describe('MasterProfileView at the computer workplace', () => {
+  afterEach(() => {
+    masterWebFrame.value = false
+  })
+
+  const logoutRow = (): HTMLElement | undefined => rowByLabel('Выйти')
+  const titles = (): string[] =>
+    Array.from(host?.querySelectorAll('h1') ?? []).map((h) => h.textContent?.trim() ?? '')
+
+  it('has a title, the name as a lower heading, and no second «Выйти»', async () => {
+    masterWebFrame.value = true
+    mount()
+    await flush()
+
+    expect(titles()).toEqual(['Профиль и настройки'])
+    expect(host?.querySelector('h2.master-profile__name')).not.toBeNull()
+    expect(logoutRow()).toBeUndefined()
+  })
+
+  it('on a phone: no title, the name is the h1, «Выйти» is a row', async () => {
+    mount()
+    await flush()
+
+    expect(titles()).toEqual([displayName()])
+    expect(host?.querySelector('.master-profile__top-row')).toBeNull()
+    expect(logoutRow()).toBeDefined()
+  })
+})

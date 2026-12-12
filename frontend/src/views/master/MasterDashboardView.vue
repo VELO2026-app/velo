@@ -83,7 +83,10 @@
           <h1 class="master-dashboard__title velo-type-heading">
             {{ t('masterScreens.masterDashboard.title') }}
           </h1>
+          <!-- At a computer (FE-429) the menu beside the screen has «Notifications»:
+               the bell would be a second door to the same place. -->
           <button
+            v-if="!web"
             class="master-dashboard__bell"
             type="button"
             :aria-label="t('masterScreens.masterDashboard.notifications')"
@@ -369,12 +372,15 @@ import { formatCardDateTime, formatDuration, formatParticipants } from '@/utils/
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { practiceHasEnded } from '@/utils/practiceStatus'
+import { masterWebWide } from '@/utils/masterWeb'
 import { getMasterStats } from '@/api/masters'
 import { listNotifications } from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import type { PracticeResponse, MasterStatsResponse } from '@/api/types'
 
 const router = useRouter()
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); follows the window.
+const web = computed(masterWebWide)
 const masterStore = useMasterStore()
 // Skipped when the guard already loaded it this session.
 const {

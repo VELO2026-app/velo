@@ -53,7 +53,14 @@
     <!-- Header -->
     <VHeader :title="t('masterScreens.masterPractices.title')">
       <template #action>
+        <!-- At a computer (FE-429) the console's own way: a button with its label,
+             right of the title, not a round "+". -->
+        <VButton v-if="web" size="sm" @click="goNew">
+          <IconPlus :size="16" />
+          {{ t('masterScreens.masterPractices.createAria') }}
+        </VButton>
         <button
+          v-else
           class="master-practices__add-btn"
           :aria-label="t('masterScreens.masterPractices.createAria')"
           @click="goNew"
@@ -246,6 +253,7 @@
 import { t } from '@/locales'
 import { ref, computed, onMounted, onScopeDispose, watch } from 'vue'
 import { useNow } from '@/composables/useNow'
+import { masterWebWide } from '@/utils/masterWeb'
 import { useDayStrip } from '@/composables/useDayStrip'
 import { useRoute, useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
@@ -274,6 +282,8 @@ import type { PracticeResponse } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); follows the window.
+const web = computed(masterWebWide)
 const toast = useToast()
 // Practices' insights in the Colada cache, shared with Analytics / the
 // practice screen -- often warm (composables/queries/diary.ts).

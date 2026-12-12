@@ -48,11 +48,14 @@ html.velo-master-web .master-web {
 }
 
 html.velo-master-web .master-web__main {
-  /* One column in the middle of the free area; every screen shares that axis.
-     This is the reading width (forms, details, chat); lists and dashboards
-     widen it below. The side never gets thinner than the console's page padding
-     (--space-8, ConsolePage.vue). */
-  --velo-web-max: clamp(720px, 40%, 840px);
+  /* One column in the middle of the free area, the same for every screen, so a
+     title never moves from one screen to the next (FE-429; the console has one
+     frame too, ConsolePage.vue). A form, a detail or a thread keeps its reading
+     width inside it, at the column's left edge under the title
+     (--velo-web-narrow). The side never gets thinner than the console's page
+     padding (--space-8). */
+  --velo-web-max: clamp(1200px, 62%, 1440px);
+  --velo-web-narrow: 720px;
   --velo-web-column: min(var(--velo-web-max), 100% - 2 * var(--space-8));
   --velo-web-side: calc((100% - var(--velo-web-column)) / 2);
 
@@ -62,30 +65,6 @@ html.velo-master-web .master-web__main {
   min-width: 0;
   height: 100%;
   background: var(--velo-glass-white-35);
-}
-
-/* Two columns of cards. */
-html.velo-master-web
-  .master-web__main:has(.mobile-layout__main > :is(.analytics, .master-profile)) {
-  --velo-web-max: 960px;
-}
-
-/* Lists and the dashboard: two or three columns of cards. */
-html.velo-master-web
-  .master-web__main:has(
-    .mobile-layout__main
-      > :is(
-        .master-dashboard,
-        .master-practices,
-        .students,
-        .groups,
-        .group-detail,
-        .mcg,
-        .school-members,
-        .promo
-      )
-  ) {
-  --velo-web-max: clamp(1200px, 62%, 1440px);
 }
 
 html.velo-master-web .master-web__main > .mobile-layout {
@@ -99,16 +78,45 @@ html.velo-master-web .master-web__main .mobile-layout__main:not(.mobile-layout__
   padding-inline: var(--velo-web-side);
 }
 
+/* A screen is as wide as the column when it is a list, the dashboard, analytics
+   or the profile (cards in columns, below). Any other -- a form, a detail, a
+   message list -- reads at its own width from the column's left edge. The first
+   rule is the default and weak on purpose (`:where`), so the list below beats it. */
+html.velo-master-web
+  .master-web__main
+  .mobile-layout__main:where(:not(.mobile-layout__main--fill))
+  > * {
+  max-width: var(--velo-web-narrow);
+}
+
+html.velo-master-web
+  .master-web__main
+  .mobile-layout__main
+  > :is(
+    .master-dashboard,
+    .master-practices,
+    .students,
+    .groups,
+    .group-detail,
+    .mcg,
+    .school-members,
+    .promo,
+    .analytics,
+    .master-profile
+  ) {
+  max-width: none;
+}
+
 /* The header's own rail brings its title and buttons to the column's edges. */
 html.velo-master-web .master-web__main .mobile-layout__island {
   inset-inline: calc(var(--velo-web-side) - var(--velo-rail-pad-x));
 }
 
-/* A fill screen (the chat) owns its layout: the whole of it sits in the column. */
+/* A fill screen (the chat) owns its layout: it reads at the narrow width, from
+   the column's left edge. */
 html.velo-master-web .master-web__main .mobile-layout__main--fill > * {
-  width: 100%;
-  max-width: var(--velo-web-column);
-  margin-inline: auto;
+  width: min(100%, var(--velo-web-narrow), var(--velo-web-column));
+  margin-inline: var(--velo-web-side) auto;
 }
 
 /* The screen's title as the console writes a page title (ConsolePage.vue), at
@@ -117,33 +125,169 @@ html.velo-master-web .master-web__main .v-header--floating {
   padding-block: var(--space-5) var(--space-4);
 }
 
+/* The title stands at the same place on every screen (FE-429). The header row is
+   as high as the tallest thing that can stand in it, so a screen with a button
+   on the right does not push its title down; and a sub-screen's "back" (a form,
+   a detail) goes to the right end of the row, where the console puts its "to the
+   list" action, not before the title. */
+html.velo-master-web .master-web__main .v-header--floating .v-header__left {
+  flex: 1 1 auto;
+  min-height: var(--velo-size-46);
+}
+
+html.velo-master-web .master-web__main .v-header--floating .v-back {
+  order: 2;
+  margin-inline-start: auto;
+}
+
+/* A screen the menu opens (MasterShell marks it) needs no "back": the menu is the way out. */
+html.velo-master-web
+  .master-web__main
+  .mobile-layout[data-menu-section]
+  .v-header--floating
+  .v-back {
+  display: none;
+}
+
+/* The dashboard and the profile write their own title (their routes are
+   headerless): the same row height, and the same top as a header's padding
+   (--space-5) over the island's clearance. */
+html.velo-master-web .master-web__main :is(.master-dashboard__top-row, .master-profile__top-row) {
+  min-height: var(--velo-size-46);
+  margin-top: calc(var(--space-5) - var(--velo-fog-headerless-top));
+}
+
 html.velo-master-web .master-web__main .v-header__title,
-html.velo-master-web .master-web__main .master-dashboard__title {
+html.velo-master-web .master-web__main :is(.master-dashboard__title, .master-profile__title) {
   font-size: var(--velo-fs-28);
   font-weight: inherit;
   color: var(--velo-text-primary);
   -webkit-text-stroke: var(--velo-text-stroke-strong);
 }
 
-/* -- Controls: a pointer does not need a button the width of the screen -- */
+/* -- Controls: a pointer does not need a thumb's target (FE-429) --
+   The console's own: a button 44 px high with a 14 px label (VButton `sm`), not
+   one the width of the screen; a switch as wide as its labels. */
+
+html.velo-master-web .master-web__main .v-btn--md {
+  min-height: var(--velo-size-44);
+  font-size: var(--velo-fs-14);
+}
 
 html.velo-master-web .master-web__main .v-btn--block {
   display: flex;
-  align-self: center;
-  max-width: 360px;
-  margin-inline: auto;
+  align-self: flex-start;
+  max-width: 280px;
+  margin-inline: 0;
+}
+
+/* A switch of periods or tabs is as wide as its labels, not as the column. The
+   `fit` tabs (FE-345) size themselves from a container query and stay as they
+   were. */
+html.velo-master-web
+  .master-web__main
+  :is(.v-segment-track--toggle, .v-segment-track--tabs):not(.v-segment-track--fit) {
+  width: fit-content;
+}
+
+html.velo-master-web
+  .master-web__main
+  .v-segment-track--tabs:not(.v-segment-track--fit)
+  .v-segment-track__btn {
+  flex: 0 0 auto;
+  padding-inline: var(--space-4);
+  font-size: var(--velo-fs-14);
 }
 
 html.velo-master-web
   .master-web__main
   :is(
-    .v-segment-track,
+    .v-segment-track--fit,
     .students__search,
     .groups__search,
     .group-detail__search,
     .school-members__search
   ) {
   max-width: 480px;
+}
+
+/* An empty state's action: the kit's secondary button is a pale glass pill that
+   reads as switched off on gold. It is the one thing to do on that screen, so it
+   is drawn as the primary button (same fill and label as VButton `primary`). */
+html.velo-master-web .master-web__main .v-empty__action .v-btn--secondary:not(:disabled) {
+  background: var(--velo-primary);
+  color: var(--velo-white);
+}
+
+html.velo-master-web .master-web__main .v-empty__action .v-btn--secondary:hover:not(:disabled) {
+  background: var(--velo-primary-dark);
+}
+
+/* -- Surfaces: the console's card (ConsoleCard.vue, FE-429) --
+   Radius 22 and the glass shadow, on the tokens the console already uses. The
+   shadow is a computer's: a phone keeps its flat cards (ruling PROMPT №437), and
+   these rules are not there on a phone. A card that holds content (not a row)
+   takes the console's padding as well. */
+
+html.velo-master-web
+  .master-web__main
+  :is(
+    .v-card,
+    .v-stat,
+    .v-menu-row,
+    .v-list-row,
+    .master-dashboard__practice-card,
+    .mp-card,
+    .students__row,
+    .chat-row,
+    .cg-row,
+    .hero-card,
+    .mn-card,
+    .mn-days-card,
+    .practice-detail__review,
+    .support__card,
+    .support__hero,
+    .use-template,
+    .edit-profile__avatar-block,
+    .week-strip__day,
+    .week-strip__month-chip
+  ) {
+  border-radius: var(--velo-radius-22);
+  box-shadow: var(--velo-shadow-glass);
+}
+
+html.velo-master-web .master-web__main .v-card:not(.v-card--no-padding, .v-card--pad-sm) {
+  padding: var(--space-5);
+}
+
+/* The profile's menu sections are cards with their title inside, as the console
+   writes a settings card (ConsoleCard.vue): the rows lose their own plate and
+   stand on the section's. */
+html.velo-master-web .master-web__main .master-profile__menu-section {
+  align-self: start;
+  padding: var(--space-5);
+  border-radius: var(--velo-radius-22);
+  background: var(--velo-bg-card-solid);
+  box-shadow: var(--velo-shadow-glass);
+}
+
+html.velo-master-web .master-web__main .master-profile__menu-section .v-menu-row {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  html.velo-master-web .master-web__main .master-profile__menu-section .v-menu-row:hover {
+    background: var(--velo-glass-blue-15);
+  }
+}
+
+/* A section's title as the console writes a card title: the regular weight and
+   the stroke the skin gives it, not the phone's bold. */
+html.velo-master-web .master-web__main :is(.velo-section-title, .master-profile__menu-title) {
+  font-weight: inherit;
+  -webkit-text-stroke: var(--velo-text-stroke-strong);
 }
 
 /* -- Cards in columns --

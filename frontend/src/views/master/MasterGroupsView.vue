@@ -41,7 +41,13 @@
            own right edge -- VHeader's #action slot already sits flush
            with the header row's right side, same rail). -->
       <template #action>
+        <!-- At a computer (FE-429): the console's button with its label, not a round "+". -->
+        <VButton v-if="web" size="sm" @click="onCreate">
+          <IconPlusFilled :size="16" />
+          {{ t('masterScreens.masterGroups.newAria') }}
+        </VButton>
         <button
+          v-else
           type="button"
           class="groups__add-btn"
           :aria-label="t('masterScreens.masterGroups.newAria')"
@@ -202,10 +208,13 @@ import { getGroups, searchGroupMemberships } from '@/api/groups'
 import { extractApiError } from '@/composables/useApiError'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
+import { masterWebWide } from '@/utils/masterWeb'
 import { groupDisplayName } from '@/utils/groupNames'
 import type { GroupListItem, GroupSearchMemberItem } from '@/api/groups'
 
 const router = useRouter()
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); follows the window.
+const web = computed(masterWebWide)
 const { onFieldFocus } = useKeyboardFieldScroll()
 
 const groups = ref<GroupListItem[]>([])
