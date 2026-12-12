@@ -9,7 +9,8 @@
  * (docs/testing.md, rule 12).
  *
  * The host is the button of the report: the copy button under the MCP address
- * (the address shows only with an API base and the `mcp` option on).
+ * (the address shows only with an API base; BE-325: the door is on every
+ * instance, the option `oauth` is required).
  */
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
@@ -20,7 +21,7 @@ test('the copy button of the AI-connections screen: icon and label in one row', 
 }) => {
   await page.route('**/config.json', (route) =>
     route.fulfill({
-      json: { apiBaseUrl: 'https://api.example.test', options: { mcp: 'true' } },
+      json: { apiBaseUrl: 'https://api.example.test', options: { oauth: 'true' } },
     }),
   )
   const api = await mockApi(page)

@@ -31,6 +31,14 @@
 #                                                 threads + claim (support
 #                                                 proxy, B34/№712/№713)
 #   - backend/app/modules/comms_proxy/router.py  /api/v1/recipients/* calls
+#   - backend/app/modules/mcp/connections.py     /api/v1/oauth/connections
+#                                                 (the "AI connections" list,
+#                                                 every page) and .../revoke
+#                                                 (one client from the list;
+#                                                 every client on the account
+#                                                 reset) -- comms 4.6, BE-325
+#   - backend/app/modules/mcp/comms_access.py    /api/v1/oauth/keys (/mcp's
+#                                                 check of a comms token)
 #   - frontend/src/api/chats.ts, support.ts, notifications.ts  wire shapes
 #
 # STATE: in-memory, deliberately. A restart loses threads/messages and that
@@ -48,6 +56,12 @@
 #     routes believe whatever the return says; without it they answer 404, as
 #     a comms with the option `login` off. NEVER on a stand the internet
 #     reaches: anyone could sign in as anyone.
+#   - comms-auth (comms 4.6, BE-325): no sign-in, no consent, no AI client
+#     ever connects and no access token is ever signed. So the connections
+#     are empty unless POST /__seed_connections fills them (dev eyes, the
+#     list's pages), and the published key set is EMPTY: velo refuses every
+#     comms token at /mcp (unknown kid, 401) -- what an instance with no
+#     signed token would do. Personal tokens (velo's own) work as ever.
 #   - inbox EVENTS: the relay is off, so no real event ever lands here; the
 #     inbox is servable state only -- POST /__seed fills it by hand for FE-11
 #     feed work (dev eyes only; the product seed still never fakes unread).
@@ -65,7 +79,7 @@ from urllib.parse import urlencode
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 DEFAULT_TOKEN = "velo-dev-comms-stub"
 
@@ -604,6 +618,97 @@ def patch_prefs(user_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
+# -- the AI clients' connections and keys (comms 4.6, BE-325) -------------------
+# Shapes: comms deploy/contract/openapi.json v4.6.0 -- Connections,
+# ConnectionsRevoke, ConnectionsRevoked, SigningKeys. Empty unless seeded
+# (header, NOT MODELED).
+
+# recipient id -> live connections, newest grant first (comms' order).
+_connections: dict[str, list[dict[str, Any]]] = {}
+
+
+@app.get("/api/v1/oauth/connections")
+def list_connections(
+    recipient_id: uuid.UUID,
+    limit: int = Query(20, ge=1, le=100),
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    """One page of the person's live connections. The cursor is opaque to
+    velo (it echoes next_cursor back); here it is the next row's offset."""
+    rows = _connections.get(str(recipient_id), [])
+    start = 0
+    if cursor is not None:
+        if not cursor.isdigit() or int(cursor) > len(rows):
+            raise HTTPException(status_code=422, detail="stub: unknown cursor")
+        start = int(cursor)
+    end = start + limit
+    return {
+        "items": [dict(r) for r in rows[start:end]],
+        "next_cursor": str(end) if end < len(rows) else None,
+    }
+
+
+class ConnectionsRevokeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recipient_id: uuid.UUID
+    client_id: str | None = Field(default=None, min_length=1, max_length=2048)
+
+
+@app.post("/api/v1/oauth/connections/revoke")
+def revoke_connections(body: ConnectionsRevokeIn) -> dict[str, int]:
+    """Every connection of the person to the client named, or to every
+    client without one; 0 when none was left."""
+    person = str(body.recipient_id)
+    rows = _connections.get(person, [])
+    kept = [
+        r for r in rows if body.client_id is not None and r["client_id"] != body.client_id
+    ]
+    _connections[person] = kept
+    return {"revoked": len(rows) - len(kept)}
+
+
+@app.get("/api/v1/oauth/keys")
+def signing_keys() -> dict[str, list[dict[str, str]]]:
+    """No comms-auth signs here: no key (header, NOT MODELED)."""
+    return {"keys": []}
+
+
+class SeedConnection(BaseModel):
+    client_id: str = Field(min_length=1, max_length=2048)
+    client_name: str | None = None
+    scopes: list[str] = ["read", "diary:write", "bookings:write"]
+    minutes_ago: int = 0
+
+
+class SeedConnectionsRequest(BaseModel):
+    recipient_id: uuid.UUID
+    connections: list[SeedConnection]
+
+
+@app.post("/__seed_connections")
+def seed_connections(body: SeedConnectionsRequest) -> dict[str, Any]:
+    """DEV ONLY: give a person live connections (the list's rows and pages);
+    replaces what the person had."""
+    now = datetime.now(UTC)
+    rows = []
+    for c in body.connections:
+        granted = (now - timedelta(minutes=c.minutes_ago)).isoformat()
+        rows.append(
+            {
+                "client_id": c.client_id,
+                "client_name": c.client_name,
+                "logo_uri": None,
+                "scopes": list(c.scopes),
+                "created_at": granted,
+                "refreshed_at": granted,
+            }
+        )
+    rows.sort(key=lambda r: r["created_at"], reverse=True)
+    _connections[str(body.recipient_id)] = rows
+    return {"items": [dict(r) for r in rows], "next_cursor": None}
+
+
 # -- sign-in: only with --fake-login (header, NOT MODELED) ----------------------
 # velo's browser sign-in (backend/app/modules/auth/comms_telegram.py): start
 # hands out the page to send the browser to, complete says who came back. The
@@ -675,6 +780,7 @@ def state() -> dict[str, Any]:
         "read_pointers": {f"{tid}|{uid}": seq for (tid, uid), seq in _read_seq.items()},
         "prefs": _prefs,
         "inbox": {uid: [dict(i) for i in items] for uid, items in _inbox.items()},
+        "connections": {uid: [dict(r) for r in rows] for uid, rows in _connections.items()},
     }
 
 

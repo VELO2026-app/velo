@@ -8,17 +8,18 @@ import type { Page } from '@playwright/test'
 
 /**
  * The options of the Goodo instance as goodo-dev carries them (OPTION_* of
- * ~/work/velo-dev/goodo/goodo.env, the owner's call): no payments, no mcp, no
- * llm; schools, zoom and telegram on.
+ * ~/work/velo-dev/goodo/goodo.env, the owner's call): no payments, no llm;
+ * schools, zoom and telegram on; oauth on, as on every instance since BE-325
+ * (the AI clients' door, a required option -- the option mcp is gone).
  */
 export const GOODO_INSTANCE_CONFIG = {
   options: {
     payments: 'false',
     schools: 'true',
-    mcp: 'false',
     zoom: 'true',
     telegram: 'true',
     llm: 'false',
+    oauth: 'true',
   },
 } as const
 
