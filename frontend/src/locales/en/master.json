@@ -408,7 +408,22 @@
       "nearestOne": "Nearest practice",
       "zoomCreateFailed": "Failed to create the Zoom meeting",
       "emptyNewMaster": "No data yet — create your first practice",
-      "emptyUpcoming": "No upcoming practices"
+      "emptyUpcoming": "No upcoming practices",
+      "web": {
+        "figures": "Figures",
+        "participants": "Participants",
+        "columns": {
+          "when": "When",
+          "title": "Name",
+          "booked": "Booked",
+          "checkins": "Check-ins",
+          "actions": "Actions"
+        },
+        "delta": {
+          "vsPrevious": "vs previous period",
+          "none": "nothing to compare with"
+        }
+      }
     },
     "masterFinance": {
       "title": "Withdrawals",
