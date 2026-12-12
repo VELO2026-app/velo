@@ -3,7 +3,7 @@
 // =============================================================================
 // The startup JS names every lazy chunk: the dependency list of the routes
 // (`__vite__mapDeps`) holds `assets/Name-HASH.js` and `assets/Name-HASH.css`
-// for hundreds of files. The HASH of a file follows its bytes, so a one-line
+// (426 names at FE-434). The HASH of a file follows its bytes, so a one-line
 // CSS edit renames a chunk, and gzip packs the startup chunk by a few bytes
 // differently: ~17 B of noise (sigma), ~100 B from the lowest to the highest
 // draw, with the same code. A gate with 14 B of room (FE-429 review) turned
@@ -11,10 +11,11 @@
 //
 // The measure therefore gzips the files with every chunk-name hash replaced by
 // one constant of the same length. The bytes stay the same; only the part that
-// follows from names, not from code, is gone. The number is the size of the
-// code plus a fixed cost of one name, lower than the download by the cost of
-// the hashes (~4.2 kB at 422 names): the ceiling in bundle-budget.json is set
-// for this measure (docs/agents/bundle.md).
+// follows from names, not from code, is gone. The number is lower than the
+// download by what the hashes cost: ~4.3 kB, 4320 B on the core build. The
+// gzip ceilings in bundle-budget.json are set for this measure (150 kB as
+// shipped less NAME_COST_LIMIT, scripts/lib/bundle-budget.mjs), and the gate
+// fails when the cost passes the limit (docs/agents/bundle.md).
 //
 // Pure functions, no I/O: node:test pins them (chunk-names.test.mjs).
 // =============================================================================

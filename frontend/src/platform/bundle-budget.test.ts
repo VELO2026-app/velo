@@ -181,10 +181,10 @@ describe('bundle-report: chunk-name hashes are not part of the measure', () => {
    * (like the route dependency list of the real app chunk): the code is the
    * same for every `hashSeed`, only the names differ.
    */
-  function namedDist(name: string, hashSeed: number): string {
+  function namedDist(name: string, hashSeed: number, chunks = LAZY_CHUNKS): string {
     const dir = join(root, name)
     mkdirSync(join(dir, 'assets'), { recursive: true })
-    const names = hashes(hashSeed, LAZY_CHUNKS + 1).map((h, i) =>
+    const names = hashes(hashSeed, chunks + 1).map((h, i) =>
       i === 0 ? `app-${h}.js` : `Lazy${i}-${h}.js`,
     )
     const [appName, ...lazyNames] = names as [string, ...string[]]
@@ -249,6 +249,30 @@ describe('bundle-report: chunk-name hashes are not part of the measure', () => {
     )
   })
 
+  it('fails when the names cost more than the ceiling leaves for them', () => {
+    // 1500 names: the hashes cost ~15 kB of gzip, over the 4500 B limit.
+    const dir = namedDist('names-cost', 3, 1500)
+    const { entry, startup } = report(dir)
+    const budgetPath = join(dir, 'budget.json')
+    writeFileSync(
+      budgetPath,
+      JSON.stringify({
+        ceiling: CEILING,
+        entryGzip: entry.gzip,
+        precacheBytes,
+        startupGzip: startup.gzip,
+      }),
+    )
+    const r = spawnSync('node', [script, '--dist', dir, '--budget', budgetPath], {
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+    })
+    expect(startup.gzipBuilt - startup.gzip).toBeGreaterThan(4500)
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('Bundle budget: FAIL')
+    expect(r.stdout).toMatch(/the chunk names cost \d+ B, more than the 4500 B/)
+  })
+
   describe('--base and --save-sizes', () => {
     const dir = namedDist('base-sizes', 5)
     const { entry, startup } = report(dir)
@@ -297,7 +321,7 @@ describe('bundle-report: chunk-name hashes are not part of the measure', () => {
       expect(r.stdout).toContain('+1.00 kB')
     })
 
-    it('does not compare with a base taken before the measure (names as built, ~4 kB higher)', () => {
+    it('does not compare with a base taken before the measure (names as built, ~4.3 kB higher)', () => {
       const r = run('--base', baseFile('base-old.json', {}))
       expect(r.status).toBe(0)
       expect(r.stdout).not.toContain('+1.00 kB')

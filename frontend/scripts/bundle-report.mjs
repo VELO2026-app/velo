@@ -11,7 +11,7 @@
 // one constant (FE-434, scripts/lib/chunk-names.mjs): a CSS edit renames a
 // chunk, and gzip packs the startup chunk by up to ~100 B differently with the
 // same code. The result is the size of the code, lower than the download by
-// the cost of the names (~4.2 kB); `gzipBuilt` in --json (and "as built" in the
+// the cost of the names (~4.3 kB, 4320 B on the core build); `gzipBuilt` in --json (and "as built" in the
 // report) is the gzip of the files as they are. Raw bytes and the precache are
 // not affected.
 //
@@ -28,7 +28,9 @@
 //   - a size is above the ceiling (hard limit, no tolerance), or
 //   - a size is more than 2% above the floating budget, or
 //   - a size is more than 2% below it (the failure prints the value to lower
-//     the budget to, so a saving is locked in the same PR).
+//     the budget to, so a saving is locked in the same PR), or
+//   - the hashes in chunk names cost more than NAME_COST_LIMIT (the ceiling no
+//     longer covers the download, see the measure above).
 // It prints a markdown table (delta against the budget and against the base
 // branch build) and appends it to $GITHUB_STEP_SUMMARY when that is set (CI).
 // --base <file> reads the base build sizes ({entryGzip, precacheBytes}) for the
@@ -76,7 +78,7 @@ const frontendDir = fileURLToPath(new URL('..', import.meta.url))
 /**
  * How the gzip numbers are taken. Saved with --save-sizes; a --base file of
  * another measure (an older run kept in the CI cache, taken with the names as
- * built) is not compared: it is ~4.2 kB higher for the same code.
+ * built) is not compared: it is ~4.3 kB higher for the same code.
  */
 const MEASURE = 'chunk-names-constant'
 
@@ -391,11 +393,16 @@ if (argv.includes('--modules')) {
     // A build with a skin package writes dist/skin/report.json; a core
     // build prunes dist/skin/. The skinned line holds the production size (FE-230).
     const skinned = existsSync(join(distDir, 'skin', 'report.json'))
-    const checked = checkBudget(sizes, budgetFor(budget, skinned), skinned ? null : base)
-    const failures = checked.failures
-    // What the user downloads: the gate does not look at it (it moves with the
-    // hashes), the line keeps the cost of the chunk names in sight.
-    const md = `${checked.md}\n\nAs shipped (chunk names not normalized, not gated): app chunk ${kb(r.entry.gzipBuilt)} gzip, startup JS ${kb(r.startup.gzipBuilt)} gzip.`
+    // `built` is what the user downloads. The gate does not hold the size to
+    // it (it moves with the hashes); it holds the cost of the names to
+    // NAME_COST_LIMIT, which is what the ceiling leaves for them.
+    const built = { entryGzip: r.entry.gzipBuilt, startupGzip: r.startup.gzipBuilt }
+    const { md, failures } = checkBudget(
+      sizes,
+      budgetFor(budget, skinned),
+      skinned ? null : base,
+      built,
+    )
     console.log(md)
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`)
