@@ -42,6 +42,17 @@ export const LOWER_HEADROOM_PCT = 1
  */
 export const DEFAULT_CEILING = { entryGzip: 150000, precacheBytes: 1000000, startupGzip: 150000 }
 
+/**
+ * What the hashes in chunk names may cost, in gzip bytes (FE-434): the gzip
+ * measure is taken with them replaced by a constant, so the download is the
+ * measure plus this cost. The gzip ceilings in bundle-budget.json are the
+ * FE-157 target (DEFAULT_CEILING, as shipped) less this limit; 4320 B on the
+ * core build at 426 names, 4283..4357 B over 300 random draws of hashes.
+ * A build whose names cost more can pass the ceiling and still ship over the
+ * target, so it fails (checkBudget).
+ */
+export const NAME_COST_LIMIT = 4500
+
 /** Label that allows raising the floating budget. */
 export const GROWTH_LABEL = 'bundle-growth'
 
@@ -123,9 +134,13 @@ export function suggestBudget(actual) {
  * @param sizes - Measured `{ entryGzip, precacheBytes, startupGzip }`; precacheBytes is null when dist/ has no sw.js.
  * @param budget - Parsed bundle-budget.json (must pass assertBudgetShape).
  * @param [base] - Measured sizes of the base branch build; omitted when unknown.
+ * @param [built] - gzip of the same files as shipped, `{ entryGzip, startupGzip }`
+ * (the chunk names not normalized). When given, the summary names what the
+ * chunk names cost, and a startup JS whose names cost more than
+ * NAME_COST_LIMIT fails.
  * @returns Markdown summary and the failures (empty = within budget).
  */
-export function checkBudget(sizes, budget, base) {
+export function checkBudget(sizes, budget, base, built) {
   const failures = []
   const rows = []
   for (const { key, name } of METRICS) {
@@ -162,6 +177,19 @@ export function checkBudget(sizes, budget, base) {
       `| ${name} | ${kb(value)} | ${kb(actual)} | ${delta(actual, value)} | ${vsBase} | ceiling ${kb(ceiling)}, window ${kb(lower)}..${kb(upper)} | ${problems.length ? 'FAIL' : 'ok'} |`,
     )
   }
+  const asShipped = []
+  if (built) {
+    const cost = built.startupGzip - sizes.startupGzip
+    asShipped.push(
+      `As shipped (chunk names not normalized, not gated): app chunk ${kb(built.entryGzip)} gzip, startup JS ${kb(built.startupGzip)} gzip. The names cost ${cost} B of the ${NAME_COST_LIMIT} B the ceiling leaves for them.`,
+      '',
+    )
+    if (cost > NAME_COST_LIMIT) {
+      failures.push(
+        `startup JS: the chunk names cost ${cost} B, more than the ${NAME_COST_LIMIT} B the ceiling leaves for them (${kb(DEFAULT_CEILING.startupGzip)} target less the ceiling ${kb(budget.ceiling.startupGzip)}). The download can pass ${kb(DEFAULT_CEILING.startupGzip)} while the measure is under the ceiling. Check the cost (gzipBuilt - gzip in \`bundle-report.mjs --json\`), then set NAME_COST_LIMIT and the ceiling together; the ceiling is the owner's (\`${CEILING_LABEL}\`). See docs/agents/bundle.md.`,
+      )
+    }
+  }
   const md = [
     `### Bundle budget${budget.line ? ` (${budget.line} build${budget.package ? `, ${budget.package}${budget.tag ? ` ${budget.tag}` : ''}` : ''})` : ''}: ${failures.length ? 'FAIL' : 'ok'}`,
     '',
@@ -169,6 +197,7 @@ export function checkBudget(sizes, budget, base) {
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
     '',
+    ...asShipped,
     ...failures.map((f) => `- ${f}`),
     ...(failures.length
       ? [

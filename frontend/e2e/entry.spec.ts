@@ -113,9 +113,14 @@ test.describe('browser tab', () => {
     await seedSession(page)
 
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Loading' })).toBeAttached()
+    // The splash and its heading stand for the whole restore, in the language
+    // the device has by then (the profile's language, English here, comes in
+    // with users/me and only a few frames ahead of the dashboard: FE-431
+    // loads the student catalog in the same step as the first route).
+    await expect(page.getByTestId('splash').getByRole('heading')).toBeAttached()
 
     await expect(page).toHaveURL(/\/user\/dashboard$/)
+    await expect(page.getByTestId('splash')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Loading' })).toHaveCount(0)
     expect(api.unhandled).toEqual([])
   })

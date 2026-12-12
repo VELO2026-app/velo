@@ -59,6 +59,9 @@ export function userRoutes(modules: UserModuleRoutes): RouteRecordRaw[] {
     {
       path: '/user',
       component: UserShell,
+      // FE-431: the student catalog (user.json) is a zone catalog, fetched in
+      // parallel with the screen chunk and merged before the route resolves.
+      meta: { catalogs: ['user'] },
       children: [
         {
           path: 'dashboard',

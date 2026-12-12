@@ -404,6 +404,16 @@ const ZONE_FOLDERS = {
   master: ['src/views/master/', 'src/components/masterWeb/'],
   // FE-272: the admin zone is the web console.
   admin: ['src/views/console/', 'src/components/console/'],
+  // FE-431: the student screens, the master ones (every master route record
+  // names the user catalog next to the master one, routes/master.ts) and the
+  // admin's own notification settings (its route record asks for it,
+  // routes/console.ts).
+  user: [
+    'src/views/user/',
+    'src/views/master/',
+    'src/components/masterWeb/',
+    'src/views/console/ConsoleNotificationsView.vue',
+  ],
 }
 const ZONE_READER_EXCEPTIONS = {
   // The status / category labels read adminScreens.adminSupport.*; the user

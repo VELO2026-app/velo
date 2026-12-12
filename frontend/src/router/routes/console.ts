@@ -122,10 +122,13 @@ export function consoleRoutes(): RouteRecordRaw[] {
           component: screen('console-schools-detail'),
         },
         // FE-428: the admin's own notification settings. No module, so no role
-        // level closes it (router/consolePermissions.ts).
+        // level closes it (router/consolePermissions.ts). The screen mounts the
+        // shared NotificationSettings, which reads user.* keys: this record
+        // asks for the user catalog (FE-431).
         {
           path: 'notifications',
           name: 'console-notifications',
+          meta: { catalogs: ['user'] },
           component: screen('console-notifications'),
         },
         // FE-270: where a link into a module the role may not open lands. The
