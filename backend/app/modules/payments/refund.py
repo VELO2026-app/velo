@@ -41,6 +41,30 @@
 #      - All waitlist entries -> left.
 #      - Recalculate current_participants -> 0 (Frontend Backlog A-03).
 #
+#   D) An admin corrects a COMPLETED purchase's outcome to not_billable
+#      (refund_completed_purchase, BE-336; owner 10.12: "as an early
+#      cancel"). The money is out of frozen already -- the completion, or a
+#      late cancel, made it available -- so each movement of the purchase
+#      and of B is taken back by its own row, out of available:
+#          master_ledger(+platform, available) "Возврат комиссии"
+#            + company_ledger(-platform, commission)
+#          master_ledger(-(credit - school), available) "Возврат"
+#          the curator's master_ledger(-school, available) "Возврат"
+#          user_ledger(+paid_cents)
+#          company promo: company_ledger(+discount_cents, marketing reversal)
+#      (credit: what the master was credited at the purchase, KEY PROMO
+#      INSIGHT below; platform: the purchase's commission_cents.) Row by
+#      row, so the master's income and feed -- the sums of the titled rows
+#      -- come to 0 for the purchase, and the platform's commission leaves
+#      the company's ledger as commission.
+#      Refused, before any write, when the master's or the curator's
+#      available balance is below his part (credit - school - platform; the
+#      school's share; both when the curator is the master) -- 409
+#      refund_exceeds_available: the money was withdrawn, and the owner
+#      decides outside the system (10.12); no negative balance, no refund
+#      at the platform's expense.
+#      - Purchase -> REFUNDED; commission_cents stays, a snapshot.
+#
 #   Every path of several refunds in one transaction -- C, a block by the
 #   master (masters/groups_service.py block_student), a block in a school
 #   (schools/service.py) -- takes the ledgers' owners of all of them before
@@ -66,8 +90,10 @@
 #
 # INVARIANTS:
 #   - Every refund/early-finalize creates EVEN number of ledger entries
-#   - A refund touches pending purchases only, and returns the school's
-#     share frozen at the purchase from the curator of its snapshot (BE-302)
+#   - refund_booking touches pending purchases only, and returns the
+#     school's share frozen at the purchase from the curator of its
+#     snapshot (BE-302); refund_completed_purchase touches completed ones
+#     only, out of available (D)
 #   - SUM(all ledgers) = 0 after each operation
 #   - Free practices (paid_cents=0) get zero-amount entries (proof of path)
 #   - Purchase.status guards against double processing (idempotency)
@@ -84,8 +110,9 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, VeloError
 from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import (
     CompanyLedgerType,
     LedgerStatus,
@@ -102,6 +129,7 @@ from app.modules.payments.service import (
 )
 from app.modules.practices.models import Practice
 from app.modules.promos.models import Promo, PromoType
+from app.modules.users.models import User
 from app.modules.waitlist.models import ACTIVE_STATUSES as WL_ACTIVE, WaitlistStatus, Waitlist
 
 logger = structlog.get_logger()
@@ -127,6 +155,16 @@ async def _get_master_frozen_amount(
             credit = purchase.amount_cents
 
     return credit - purchase.school_share_cents
+
+
+async def purchase_credit(purchase: Purchase, session: AsyncSession) -> int:
+    """What the master was credited at the purchase: amount_cents under a
+    company promo, else paid_cents (KEY PROMO INSIGHT). Above 0 -- the
+    purchase moved money, the buyer's or the platform's; 0 -- a purchase
+    the company pays (BE-317), a free practice, a master's promo of 100%."""
+    return await _get_master_frozen_amount(purchase, session) + (
+        purchase.school_share_cents
+    )
 
 
 async def lock_refund_owners(
@@ -494,6 +532,157 @@ async def early_finalize_booking(
         school_share_cents=purchase.school_share_cents,
     )
 
+    return purchase
+
+
+async def refund_completed_purchase(
+    *,
+    purchase: Purchase,
+    admin: User,
+    session: AsyncSession,
+) -> Purchase:
+    """Refund a COMPLETED purchase with money -- scenario D in the header
+    (BE-336): an admin corrected its session's outcome to not_billable.
+
+    The caller (bookings/outcome_service.py correct_session_outcome) holds
+    the outcome's row and this purchase FOR UPDATE, and has decided that
+    it is completed and moved money (purchase_credit > 0). Here, in the
+    order the purchase takes them (purchase.py LOCKS) -- the buyer's row
+    first, then the ledgers' owners: a refund taking the owners first
+    closes a cycle with a purchase of the same buyer (BE-353) -- then the
+    owners' available balances checked against their parts, then the rows.
+
+    Raises:
+        VeloError: 409 refund_exceeds_available -- the master's or the
+            curator's available balance is below his part; nothing written.
+    """
+    practice = await session.get(Practice, purchase.practice_id)
+    reason_suffix = f"practice={practice.id}"
+
+    await session.execute(
+        select(User.id)
+        .where(User.id == purchase.user_id)
+        .with_for_update(key_share=True)
+    )
+    await lock_ledger_owners(
+        user_ids=ledger_owners(practice, [purchase]), session=session,
+    )
+
+    master_return = await _get_master_frozen_amount(purchase, session)
+    platform = purchase.commission_cents
+    school = purchase.school_share_cents
+    is_company = await _is_company_promo(purchase, session)
+
+    # Each owner's part, a curator who is the master summed into one.
+    parts = {practice.master_id: master_return - platform}
+    if purchase.school_curator_user_id is not None:
+        curator = purchase.school_curator_user_id
+        parts[curator] = parts.get(curator, 0) + school
+    for owner, needed in sorted(parts.items()):
+        # The cache the withdrawal checks (withdrawals/service.py), read
+        # fresh under the profile's lock just taken.
+        available = (
+            await session.execute(
+                select(MasterProfile.available_cents).where(
+                    MasterProfile.user_id == owner
+                )
+            )
+        ).scalar_one()
+        if available < needed:
+            raise VeloError(
+                "The available balance does not cover this person's part "
+                "of the refund: the money was withdrawn",
+                code="refund_exceeds_available",
+                extra={
+                    "user_id": str(owner),
+                    "needed_cents": needed,
+                    "available_cents": available,
+                },
+                status_code=409,
+            )
+
+    # The platform's share back to the master, then the master's credit
+    # less the school's share back to the buyer.
+    await record_master_ledger(
+        user_id=practice.master_id,
+        amount_cents=platform,
+        reason=f"commission_refund:{reason_suffix}",
+        is_frozen=False,
+        practice_id=practice.id,
+        session=session,
+        title="Возврат комиссии",
+    )
+    await record_company_ledger(
+        amount_cents=-platform,
+        ledger_type=CompanyLedgerType.COMMISSION.value,
+        reason=f"commission_refund:{reason_suffix}",
+        reference_id=purchase.id,
+        session=session,
+    )
+    await record_master_ledger(
+        user_id=practice.master_id,
+        amount_cents=-master_return,
+        reason=f"refund:{reason_suffix}",
+        is_frozen=False,
+        practice_id=practice.id,
+        session=session,
+        title="Возврат",
+        counterparty_id=purchase.user_id,
+    )
+    if purchase.school_curator_user_id is not None:
+        await record_master_ledger(
+            user_id=purchase.school_curator_user_id,
+            amount_cents=-school,
+            reason=f"refund:{reason_suffix}",
+            is_frozen=False,
+            practice_id=practice.id,
+            session=session,
+            title="Возврат",
+            counterparty_id=practice.master_id,
+        )
+    await record_user_ledger(
+        user_id=purchase.user_id,
+        amount_cents=purchase.paid_cents,
+        reason=f"refund:{reason_suffix}",
+        session=session,
+    )
+    if is_company:
+        await record_company_ledger(
+            amount_cents=purchase.discount_cents,
+            ledger_type=CompanyLedgerType.MARKETING.value,
+            reason=f"refund_promo:{reason_suffix}",
+            reference_id=purchase.id,
+            session=session,
+        )
+
+    purchase.status = PurchaseStatus.REFUNDED.value
+
+    await record_audit(
+        event="purchase_refunded",
+        actor_id=admin.id,
+        actor_type="admin",
+        target_type="purchase",
+        target_id=purchase.id,
+        data={
+            "practice_id": str(practice.id),
+            "booking_id": str(purchase.booking_id),
+            "refunded_cents": purchase.paid_cents,
+            "master_reversal_cents": master_return,
+            "school_share_reversal_cents": school,
+            "commission_reversal_cents": platform,
+            "marketing_reversal_cents": purchase.discount_cents if is_company else 0,
+            "trigger": "outcome_corrected",
+        },
+        session=session,
+    )
+    logger.info(
+        "completed_purchase_refunded",
+        purchase_id=str(purchase.id),
+        booking_id=str(purchase.booking_id),
+        refunded_cents=purchase.paid_cents,
+        master_reversal_cents=master_return,
+        commission_reversal_cents=platform,
+    )
     return purchase
 
 
