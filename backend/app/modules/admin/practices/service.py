@@ -22,17 +22,35 @@
 #   takes it the same way, so the two writers of the column queue, and this
 #   path takes no other row.
 #
+# PRICE (PATCH /admin/practices/{id}/price, BE-346): the admin sets the
+#   price of one practice by the one price rule (practices/service.py
+#   resolve_price_change -- CQ-05, the pricing invariant, BE-182), with an
+#   audit row, and tells the practice's master -- never when the admin is
+#   that master. FOR UPDATE on the practice and no other row: a booking
+#   (create_booking, confirm_waitlist) takes the same row before it buys,
+#   so the active-booking count of CQ-05 is read with no booking in
+#   flight, and a booking after the change buys at the new price. The lock
+#   order cannot cycle: the booking paths take a school-member key first,
+#   then the practice; this path takes the practice alone.
+#
 # SESSION RULES: no commit (P-01), ORM-only; read-only but for the above.
 # =============================================================================
 
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
+from app.core.events.notify import emit_notification
+from app.core.events.reminders import (
+    PRICE_SET_REVOKES,
+    format_event_time,
+    practice_correlation,
+    revoke_practice_state,
+)
 from app.core.exceptions import NotFoundError
 from app.modules.admin.practices.schemas import (
     AdminPracticeDetailResponse,
@@ -47,6 +65,7 @@ from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.outcome_models import SessionOutcomeRow
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.service import resolve_price_change
 from app.modules.practices.service_kinds import check_service_kind_change
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User
@@ -292,6 +311,101 @@ async def set_practice_service_kind(
         service_kind=service_kind,
     )
     return practice
+
+
+# The notification of a price an admin set (BE-346): its type, and the key
+# prefix -- one job per change (uuid4), as each change is a fact of its own.
+PRICE_SET_TYPE = "practice.price_set_by_admin"
+_PRICE_SET_KEY = "practice-price-set-by-admin"
+
+
+async def set_practice_price(
+    practice_id: UUID,
+    is_free: bool,
+    price_cents: int,
+    admin: User,
+    session: AsyncSession,
+) -> Practice:
+    """The admin sets the price of one practice (module header).
+
+    404 -- no such practice, or a deleted one; every other status may have
+    its price changed, as in update_practice. The stored pair sent again
+    writes nothing, audits nothing and tells nobody -- even with active
+    bookings, as nothing changes. A change goes by the one price rule
+    (400 active bookings, 400 a paid practice at 0, 409
+    payments_unavailable), is audited from -> to and told to the master.
+    One practice: a series root's price does not reach its children
+    already born, each is set on its own.
+    """
+    practice = (
+        await session.execute(
+            select(Practice).where(Practice.id == practice_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if practice is None or practice.status == PracticeStatus.DELETED.value:
+        raise NotFoundError("Practice not found")
+
+    before = {"is_free": practice.is_free, "price_cents": practice.price_cents}
+    if before == {"is_free": is_free, "price_cents": price_cents}:
+        return practice
+    price = await resolve_price_change(
+        practice, {"is_free": is_free, "price_cents": price_cents}, session,
+    )
+    practice.is_free = is_free
+    practice.price_cents = price
+    await session.flush()
+    await record_audit(
+        event="practice_price_set",
+        actor_id=admin.id,
+        actor_type="admin",
+        target_type="practice",
+        target_id=practice.id,
+        data={
+            "from": before,
+            "to": {"is_free": practice.is_free, "price_cents": practice.price_cents},
+        },
+        session=session,
+    )
+    if practice.master_id != admin.id:
+        await _tell_master_of_price(practice, session)
+    logger.info(
+        "practice_price_set",
+        practice_id=str(practice.id),
+        admin_id=str(admin.id),
+        is_free=practice.is_free,
+        price_cents=practice.price_cents,
+    )
+    return practice
+
+
+async def _tell_master_of_price(practice: Practice, session: AsyncSession) -> None:
+    """Tell the practice's master an admin changed its price, in the
+    request's transaction (a notification about a change a rollback undid
+    would announce what did not happen). The words are the brands'
+    templates; the job carries the practice's title and time, no amounts.
+
+    BE-171: the new price is the practice's current one for the master --
+    an earlier price notification not yet delivered is revoked first, so
+    the master is not told a superseded price last."""
+    # The reader is the master -> the practice's zone (BE-102 notification time).
+    when_text = format_event_time(practice.scheduled_at, practice.timezone)
+    await revoke_practice_state(
+        session, practice_id=str(practice.id), types=PRICE_SET_REVOKES,
+    )
+    await emit_notification(
+        session,
+        idempotency_key=f"{_PRICE_SET_KEY}:{practice.id}:{uuid4()}",
+        type=PRICE_SET_TYPE,
+        correlation=practice_correlation(str(practice.id)),
+        target_type="user",
+        target_value=str(practice.master_id),
+        action_data={
+            "action": "open_practice",
+            "params": {"practice_id": str(practice.id)},
+            "practice_title": practice.title,
+            "scheduled_at": when_text,
+        },
+    )
 
 
 # -- Zoom attendance (E21 step G, PROMPT №521) --

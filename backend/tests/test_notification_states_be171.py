@@ -202,6 +202,12 @@ def test_no_revocation_list_names_a_reminder() -> None:
 
 
 def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
+    """CANCELLATION_REVOKES was the three going-ahead types and the
+    curator's acts, and the set below said exactly that -- right while
+    nobody but a curator told a master about the master's own practice.
+    BE-346 added the admin's price change (practice.price_set_by_admin,
+    owner's gate ruling): a cancellation makes an undelivered "the price
+    changed" stale as it does a curator's act, so the set names it too."""
     declared = set(yaml.safe_load((_PROFILE / "types.yaml").read_text())["types"])
     for types in (BOOKING_STATE_TYPES, CANCELLATION_REVOKES, PRACTICE_STATE_TYPES):
         assert set(types) <= declared
@@ -225,6 +231,7 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
         "waitlist.spot_available",
         "school.practice_published",
         *acts,
+        "practice.price_set_by_admin",
     }
 
 

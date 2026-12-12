@@ -1694,6 +1694,12 @@ export interface PracticeInsightsResponse {
   comments_count: number
 }
 
+export interface PracticePriceResponse {
+  practice_id: string
+  is_free: boolean
+  price_cents: number
+}
+
 /** Practice representation returned by all endpoints. Calendar taxonomy (direction / style / difficulty) is surfaced here as top-level optional fields. The service extracts them from the data.taxonomy JSONB sandbox in practice_to_response(). They are optional because practices created before the Calendar iteration have an empty data sandbox (-> None), and model_validate() on a raw ORM object would not populate them otherwise. */
 export interface PracticeResponse {
   id: string
@@ -2381,6 +2387,12 @@ export interface SetInvoiceIssuedRequest {
 /** PATCH /admin/masters/{user_id}/can-create-schools -- request body. GT-15. ONE toggle rather than a grant endpoint and a revoke endpoint: the thing being set is a single boolean, and a pair of verbs would make "grant twice" and "revoke what was never granted" two separate questions to answer instead of one idempotent write. Not routed through a second verification: verify_master goes through _load_pending_profile, which answers 409 on anything that is not pending -- so an already-verified master could never be reached that way, which is precisely the master this endpoint exists for. */
 export interface SetMasterSchoolRightRequest {
   can_create_schools: boolean
+}
+
+/** PATCH /admin/practices/{id}/price (BE-346): the admin sets the price of one practice -- the whole pricing state, both keys required, by type (strict: no "500", no 1.0, no 1 for true). A free practice costs 0: a body that is free AND names a price above 0 contradicts itself and is refused here (422), not resolved to 0 as the master's edit resolves it -- this route is new and has no client to keep. */
+export interface SetPracticePriceRequest {
+  is_free: boolean
+  price_cents: number
 }
 
 /** PATCH /admin/practices/{id}/service-kind (BE-318): the admin sets the kind of one practice. The key is required; null is "no kind", which the rule refuses while the catalog has an active one. */

@@ -445,6 +445,12 @@ CURATOR_ACT_TYPES = [
 # A reschedule makes an earlier, undelivered reschedule stale.
 RESCHEDULE_REVOKES = ["practice.rescheduled"]
 
+# What an admin tells a master about the price of the master's practice
+# (BE-346): each change is the practice's current price for the master, so
+# a new one makes an earlier, undelivered one stale. Carries the
+# practice's correlation.
+PRICE_SET_REVOKES = ["practice.price_set_by_admin"]
+
 # A cancellation makes everything about the practice going ahead stale --
 # per practice; the bookings' own states go per booking
 # (revoke_booking_state).
@@ -453,6 +459,7 @@ CANCELLATION_REVOKES = [
     "waitlist.spot_available",
     "school.practice_published",
     *CURATOR_ACT_TYPES,
+    *PRICE_SET_REVOKES,
 ]
 
 # Every type that carries the practice's correlation since BE-171 (besides
@@ -486,7 +493,7 @@ async def revoke_practice_state(
     """Revoke the practice's undelivered notifications of `types` -- for
     every recipient (no target: the practice's new state is news to all of
     them). The caller names the transition's list (RESCHEDULE_REVOKES,
-    CANCELLATION_REVOKES, CURATOR_ACT_TYPES)."""
+    CANCELLATION_REVOKES, CURATOR_ACT_TYPES, PRICE_SET_REVOKES)."""
     await emit_reminder_cancel(
         session,
         types=list(types),

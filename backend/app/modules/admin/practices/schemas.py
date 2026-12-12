@@ -11,6 +11,8 @@
 # SetPracticeServiceKindRequest /
 # PracticeServiceKindResponse:     PATCH /admin/practices/{id}/service-kind
 #                                  (BE-318).
+# SetPracticePriceRequest /
+# PracticePriceResponse:           PATCH /admin/practices/{id}/price (BE-346).
 #
 # status is a temporal split ("upcoming" if scheduled_at >= now, else "past").
 # Times are raw (scheduled_at + duration_minutes); the frontend formats them.
@@ -23,7 +25,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 
@@ -135,6 +137,37 @@ class SetPracticeServiceKindRequest(BaseModel):
 class PracticeServiceKindResponse(BaseModel):
     practice_id: UUID
     service_kind: str | None
+
+
+# The column practice.price_cents is an int4 (practices/models.py): a price
+# above it is not a price the database can hold.
+PRICE_CENTS_MAX = 2_147_483_647
+
+
+class SetPracticePriceRequest(BaseModel):
+    """PATCH /admin/practices/{id}/price (BE-346): the admin sets the price
+    of one practice -- the whole pricing state, both keys required, by type
+    (strict: no "500", no 1.0, no 1 for true). A free practice costs 0: a
+    body that is free AND names a price above 0 contradicts itself and is
+    refused here (422), not resolved to 0 as the master's edit resolves it
+    -- this route is new and has no client to keep."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    is_free: bool
+    price_cents: int = Field(ge=0, le=PRICE_CENTS_MAX)
+
+    @model_validator(mode="after")
+    def _free_costs_nothing(self) -> "SetPracticePriceRequest":
+        if self.is_free and self.price_cents != 0:
+            raise ValueError("a free practice has price_cents 0")
+        return self
+
+
+class PracticePriceResponse(BaseModel):
+    practice_id: UUID
+    is_free: bool
+    price_cents: int
 
 
 # -- Zoom attendance (E21 step G, PROMPT №521) --

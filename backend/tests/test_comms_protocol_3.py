@@ -734,6 +734,7 @@ class TestProfileV2:
         doc = self._doc()
         assert set(doc) == {"version", "types"}
         assert doc["version"] == 2
+        # 60 since BE-346 (practice.price_set_by_admin);
         # 59 since BE-268 (account.email_changed, login.email_code);
         # 57 since BE-272 (account.telegram_linked);
         # 56 since BE-271 (account.exists / account.password_changed);
@@ -749,7 +750,7 @@ class TestProfileV2:
         # (practice_created_for_master); 39 after BE-59 B1 (member_demoted);
         # 38 after BE-59 A (master_verification_required,
         # master_offer_closed); 36 before.
-        assert len(doc["types"]) == 59
+        assert len(doc["types"]) == 60
 
     def test_every_record_is_closed(self) -> None:
         """An unknown key refuses comms startup; only x-... is tolerated.
@@ -839,10 +840,11 @@ class TestProfileV2:
         # 33 pre-BE-59, +2 A, +1 B1, +1 BE-102, +3 BE-63, +2 BE-104,
         # +2 BE-79 (1a), +1 BE-166 (support.translation_unavailable), +1
         # BE-162 delivery 3 (prompt.rate_support), +2 BE-162 delivery 2
-        # (support.ticket_assigned / _released). The
+        # (support.ticket_assigned / _released), +1 BE-346
+        # (practice.price_set_by_admin). The
         # llm types are not for people and have no telegram to lose:
         # test_the_llm_types_are_the_two_translations_and_voice.
-        assert len(velo) == 48
+        assert len(velo) == 49
         assert sorted(comms_own) == [
             "msg.participant_message",
             "msg.support_message",
