@@ -449,8 +449,8 @@ describe('ConsoleDashboardView: needs attention', () => {
 })
 
 describe('ConsoleDashboardView: figures', () => {
-  // The overview still carries revenue_cents: the figure is not the dashboard's
-  // (FE-390), whatever the API sends.
+  // The overview carries no money fields since BE-355; the dashboard has no
+  // revenue tile either, the month report in Finance is the one revenue (FE-390).
   it('shows practices, new users and new masters with their change, and no revenue', async () => {
     await mount()
 
