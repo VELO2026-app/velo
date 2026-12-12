@@ -79,6 +79,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { masterWebFrame } from '@/utils/masterWeb'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
@@ -1308,6 +1309,21 @@ describe('MasterPracticesView', () => {
       expect(dottedPills()).toEqual([0, 1, 5])
     })
 
+    it('a day without practices: «Создать» is the primary button at the workplace, the pale one on a phone (FE-429)', async () => {
+      mount()
+      await flush()
+      await pickDay(2)
+      expect(buttonWith('Создать')?.classList.contains('v-btn--secondary')).toBe(true)
+
+      masterWebFrame.value = true
+      try {
+        await flush()
+        expect(buttonWith('Создать')?.classList.contains('v-btn--primary')).toBe(true)
+      } finally {
+        masterWebFrame.value = false
+      }
+    })
+
     it('a day without practices says so and offers «Создать»', async () => {
       mount()
       await flush()
@@ -1870,4 +1886,44 @@ describe('MasterPracticesView', () => {
   //     omitted; .vue:102-106 renders it and PracticeResponse has both
   //     total_sessions and completed_sessions. Tested above.
   // ===========================================================================
+})
+
+// FE-429: at the computer workplace «Create a practice» is a button with its label right of the
+// title (the console's way), not a round «+». A phone keeps the «+».
+describe('MasterPracticesView create control', () => {
+  afterEach(() => {
+    masterWebFrame.value = false
+  })
+
+  it('at the workplace: a labelled button that opens the create form, no «+»', async () => {
+    masterWebFrame.value = true
+    mount()
+    await flush()
+
+    expect(addButton()).toBeNull()
+    const button = buttonWith('Создать практику')
+    expect(button).toBeDefined()
+    button?.click()
+    await flush()
+    expect(push).toHaveBeenCalledWith({ name: 'master-practice-new' })
+  })
+
+  it('at the workplace: the empty list offers the primary «Создать», a phone the pale one', async () => {
+    vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([]))
+    mount()
+    await flush()
+    expect(buttonWith('Создать')?.classList.contains('v-btn--secondary')).toBe(true)
+
+    masterWebFrame.value = true
+    await flush()
+    expect(buttonWith('Создать')?.classList.contains('v-btn--primary')).toBe(true)
+  })
+
+  it('on a phone: the round «+», no labelled button', async () => {
+    mount()
+    await flush()
+
+    expect(addButton()).not.toBeNull()
+    expect(buttonWith('Создать практику')).toBeUndefined()
+  })
 })

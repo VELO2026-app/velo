@@ -58,6 +58,7 @@ from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import MasterApplyRequest, MasterPublicResponse
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.users.models import User, UserRole
+from app.modules.users.service import lock_user_row
 
 logger = structlog.get_logger()
 
@@ -175,6 +176,10 @@ async def apply_for_master(
     # (invite -> apply -> approve -> switch) always have a profile, so they never
     # reach the verified-create branch.
     if user.role == UserRole.MASTER:
+        # BE-324: the self-provision writes the users row (the comms roles,
+        # sync_membership_delta) -- the row first, then the profile: LOCK
+        # ORDER users -> master_profiles (users/service.py).
+        await lock_user_row(session, user.id)
         stmt = (
             select(MasterProfile)
             .where(MasterProfile.user_id == user.id)

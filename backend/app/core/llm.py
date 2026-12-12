@@ -3,7 +3,9 @@
 # =============================================================================
 #
 # comms carries a letter to a model and keeps the answer; it never reads
-# either (comms deploy/INTEGRATION.md section 11). Two calls, one each way:
+# either (comms deploy/contract: events.schema.json, notification_request
+# `llm`; openapi.json, GET /api/v1/notifications/by-key). Two calls, one
+# each way:
 #
 #   enqueue_llm_job -- a notification_request of an llm type through the
 #     OUTBOX, in the caller's transaction: the job exists exactly when the

@@ -4,7 +4,7 @@
 #
 # comms says "this job changed -- go read it" by writing the job's key into
 # its own redis stream, <COMMS_EVENTS_STREAM>:changes (comms
-# deploy/INTEGRATION.md section 10). A push is a HINT: the read by key is
+# deploy/contract/push.schema.json). A push is a HINT: the read by key is
 # the truth, and a push may be lost, repeated or reordered. So the listener
 # is two readers of one fact, and either alone is enough:
 #

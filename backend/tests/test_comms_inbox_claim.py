@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.modules.support.models import SupportThread, SupportTicket
 from app.modules.users.models import User, UserRole
+from tests import comms_shapes as shapes
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 
 _TID_MIN = 88500
@@ -59,14 +60,19 @@ async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 
 
 def _item(title: str) -> dict:
-    """One inbox row as comms 3.0.0 serializes it -- no `priority`."""
+    """One inbox row as comms serializes it (openapi.json InboxItem).
+
+    BE-324: the row was {delivery_id, ..., status}, comms 3.0.0's; comms
+    names the delivery `id` and gives its `sent_at`, and has no `status` --
+    the contract guard holds the fake to that. velo passes the row as it
+    came, so nothing here reads the difference."""
     return {
-        "delivery_id": str(uuid4()),
+        "id": str(uuid4()),
         "type": "booking.confirmed",
         "title": title,
         "body": "b",
         "action_data": None,
-        "status": "delivered",
+        "sent_at": "2026-09-30T10:00:00+00:00",
         "read_at": None,
         "created_at": "2026-09-30T10:00:00+00:00",
     }
@@ -110,6 +116,10 @@ class TestInbox:
         assert resp.status_code == 200
         assert resp.json() == {"items": rows, "next_cursor": "c2", "unread": 2}
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no inbox page of another shape: the test holds that velo "
+        "refuses each with a 502"
+    )
     async def test_every_unknown_shape_is_a_502_with_nothing_of_it_inside(
         self, client: AsyncClient, monkeypatch,
     ) -> None:
@@ -159,6 +169,10 @@ class TestInbox:
             "items": rows, "next_cursor": None, "unread": 1,
         }
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no inbox page of another shape: the test holds what velo "
+        "logs of one"
+    )
     async def test_the_refusal_logs_the_shape_and_no_row_content(
         self, client: AsyncClient, monkeypatch,
     ) -> None:
@@ -243,10 +257,11 @@ class TestClaim:
     ) -> None:
         """POVTOR: comms answers by outcome -- claimed: true both times."""
         admin, thread_id = await _admin_and_thread(client, db_session)
-        body = {
-            "claimed": True,
-            "thread": {"id": str(thread_id), "assignee": admin["user"]["id"]},
-        }
+        # BE-324: the answer in its contract form (comms_shapes).
+        body = shapes.claimed(
+            id=str(thread_id), assignee=admin["user"]["id"],
+            operator_kind="section", kind="ticket",
+        )
         with (
             patch.object(settings, "comms_api_url", "http://comms-test.invalid"),
             patch("app.core.comms.httpx.AsyncClient", _wire(200, body)),

@@ -87,6 +87,11 @@ dev = [
     "pytest-asyncio>=0.24.0,<1.0",
     # Linting (ruff replaces black + flake8 + isort)
     "ruff>=0.7.0,<1.0",
+    # BE-324: the suite checks what velo sends comms, and what its fakes of
+    # comms answer, against comms' deploy/contract (tests/comms_contract.py).
+    # Already in the lock through mcp; named here because the tests use it
+    # themselves.
+    "jsonschema>=4.26.0,<5.0",
 ]
 
 [build-system]

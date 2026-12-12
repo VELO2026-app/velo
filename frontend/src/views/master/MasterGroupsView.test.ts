@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setLocale } from '@/locales'
 import MasterGroupsView from '@/views/master/MasterGroupsView.vue'
+import { masterWebFrame } from '@/utils/masterWeb'
 import * as groupsApi from '@/api/groups'
 import type { GroupListItem, GroupSearchMemberItem } from '@/api/groups'
 
@@ -562,5 +563,37 @@ describe('MasterGroupsView', () => {
       await searchFor('совсемничего')
       expect(text()).toContain('Никого не найдено')
     })
+  })
+})
+
+// FE-429: at the computer workplace «New group» is a button with its label (the console's way),
+// not a round «+». A phone keeps the «+».
+describe('MasterGroupsView create control', () => {
+  afterEach(() => {
+    masterWebFrame.value = false
+  })
+
+  const labelled = (): HTMLButtonElement | undefined =>
+    Array.from(host?.querySelectorAll<HTMLButtonElement>('.v-header button') ?? []).find(
+      (b) => b.textContent?.trim() === 'Новая группа',
+    )
+
+  it('at the workplace: a labelled button that opens the create screen, no «+»', async () => {
+    masterWebFrame.value = true
+    mount()
+    await flush()
+
+    expect(host?.querySelector('.groups__add-btn')).toBeNull()
+    labelled()?.click()
+    await flush()
+    expect(push).toHaveBeenCalledWith({ name: 'master-group-create' })
+  })
+
+  it('on a phone: the round «+», no labelled button', async () => {
+    mount()
+    await flush()
+
+    expect(host?.querySelector('.groups__add-btn')).not.toBeNull()
+    expect(labelled()).toBeUndefined()
   })
 })

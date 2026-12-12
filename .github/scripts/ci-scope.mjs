@@ -109,6 +109,10 @@ const VISUAL = [
   // views/shells/masterWorkplace.css (the desktop master workplace) changes
   // what every master screen looks like, yet touches no .vue and no styles/.
   /^frontend\/src\/.*\.css$/,
+  // FE-429: the page the app starts in. Its skin slots (theme color, font and
+  // photo preloads, FE-426) and the static #app-bg layer decide what is on
+  // screen before any template runs, yet it is no .vue.
+  /^frontend\/index\.html$/,
   /^pnpm-lock\.yaml$/,
   // FE-212: the comparison itself, so a PR that changes it also runs it.
   // Only what decides how the shots are taken and that no other job runs the

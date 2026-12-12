@@ -52,6 +52,7 @@ from app.modules.support.models import (
     SupportTranslationJob,
 )
 from app.modules.users.models import User, UserRole
+from tests import comms_shapes as shapes
 from tests.helpers import (
     auth_headers,
     fresh_execute,
@@ -131,10 +132,11 @@ class FakeComms:
         return out
 
     def _route(self, method: str, path: str, params: dict, body: Any) -> Any:
+        # BE-324: the answers in their contract form (tests/comms_shapes.py).
         if path == "/api/v1/sections":
-            return {"id": "5ec7a000-0000-4000-8000-000000000001", "key": "support"}
+            return shapes.section(id="5ec7a000-0000-4000-8000-000000000001")
         if path == "/api/v1/threads" and method == "POST":
-            return {"id": str(uuid4()), **body}
+            return shapes.thread_created(**body)
         if path == "/api/v1/threads" and method == "GET":
             return {"items": self.client_items, "next_cursor": None}
         if path == "/api/v1/threads/unread-counts":
@@ -167,9 +169,9 @@ class FakeComms:
         if path.endswith("/read"):
             return {"unread": 0}
         if path.endswith("/status"):
-            return {"id": thread_id, "status": body["status"]}
+            return shapes.thread(id=thread_id, status=body["status"])
         if path.endswith("/claim"):
-            return {"claimed": True, "thread": {"id": thread_id}}
+            return shapes.claimed(id=thread_id)
         raise AssertionError(f"unexpected comms call {method} {path}")
 
 
@@ -765,19 +767,17 @@ class TestOneConversation:
         theirs = await _ticket(db_session, stranger["user"]["id"])
 
         def section_row(tid: UUID, minute: int, *, message: bool = True) -> dict:
-            return {
-                "id": str(tid),
-                "client": uid,
-                "operator_kind": "section",
-                "operator_value": str(uuid4()),
-                "assignee": None,
-                "kind": "ticket",
-                "status": "open",
-                "title": None,
-                "last_message_at": f"2026-10-25T10:{minute:02d}:00+00:00"
+            # BE-324: the row in its contract form (comms_shapes).
+            return shapes.thread(
+                id=str(tid),
+                client=uid,
+                operator_kind="section",
+                kind="ticket",
+                last_message_at=f"2026-10-25T10:{minute:02d}:00+00:00"
                 if message
                 else None,
-                "created_at": "2026-10-25T09:00:00+00:00",
+                created_at="2026-10-25T09:00:00+00:00",
+            ) | {
                 "unread": 1,
                 "last_message": (
                     {

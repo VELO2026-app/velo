@@ -185,6 +185,7 @@ def _comms_thread(thread_id: str, **extra) -> dict:
         "priority": None,
         "last_message_at": None,
         "created_at": "2026-08-01T10:30:00+00:00",
+        "revision": 1,  # BE-324: comms 4.6 answers it (openapi.json)
         **extra,
     }
 
@@ -780,6 +781,10 @@ class TestMasterListPrivacyFilter:
         )
         assert resp.json()["threads"] == []
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no thread of another form and none without operator_kind: "
+        "the test holds that velo drops such a row"
+    )
     async def test_unknown_form_and_missing_key_do_not_pass(
         self, client: AsyncClient, db_session: AsyncSession, monkeypatch
     ) -> None:
@@ -875,6 +880,10 @@ class TestMasterListPrivacyFilter:
         assert first.json() == second.json()
         assert len(first.json()["threads"]) == 1
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no junk row and no page of another shape: the test holds "
+        "velo's reading of them"
+    )
     async def test_junk_rows_are_dropped_and_an_unknown_shape_is_a_502(
         self, client: AsyncClient, db_session: AsyncSession, monkeypatch
     ) -> None:

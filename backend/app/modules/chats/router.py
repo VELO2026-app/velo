@@ -895,7 +895,8 @@ async def _read_client_list(
     user_locale: str | None,
 ) -> tuple[list[Any], str | None]:
     """One page of comms' CLIENT list for the session's user (comms 3.9.0,
-    INTEGRATION.md section 13): the threads in which they are the client
+    deploy/contract/openapi.json, GET /api/v1/threads with `client`): the
+    threads in which they are the client
     -- their DMs and their support conversation -- most recently active
     first, each with its unread count and its last message; with
     `user_locale` the last message also says what became of it in the
@@ -1124,7 +1125,8 @@ def _merge_client_rows(
     #      carries the client list's own cursor next to the operator
     #      list's, and the page takes the newer rows of the two.
     #   6. Rejected: decoding comms' cursor to place rows -- it is opaque
-    #      (INTEGRATION.md section 5); and walking both lists by two
+    #      (deploy/contract/openapi.json, ThreadPage.next_cursor); and
+    #      walking both lists by two
     #      cursors with a count of rows to skip -- a thread that gets a
     #      message between two pages moves up and shifts the count, and a
     #      row is skipped silently.

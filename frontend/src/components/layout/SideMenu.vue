@@ -8,10 +8,10 @@
 
   Below 1200px (a tablet, a small laptop) it folds to an icon rail: captions
   and labels hide, the name stays as the item's tooltip and accessible name,
-  a counter sits on the icon. Colours and sizes are skin tokens only.
+  a counter (or a dot) sits on the icon. Colours and sizes are skin tokens only.
 
   Test ids start with the caller's `testId`: `<testId>-sidebar`,
-  `<testId>-nav-<item key>`, `<testId>-nav-count`.
+  `<testId>-nav-<item key>`, `<testId>-nav-count`, `<testId>-nav-dot`.
 -->
 
 <template>
@@ -44,6 +44,13 @@
           <span v-if="item.count" class="side-menu__count" :data-testid="`${testId}-nav-count`">
             {{ item.count }}
           </span>
+          <span
+            v-if="item.dot"
+            class="side-menu__dot"
+            role="img"
+            :aria-label="item.dot"
+            :data-testid="`${testId}-nav-dot`"
+          />
         </RouterLink>
       </div>
     </nav>
@@ -246,6 +253,15 @@ const emit = defineEmits<{
   color: var(--velo-primary);
 }
 
+/* A dot with no number: the same pink as the counter, at the row's end. */
+.side-menu__dot {
+  flex: 0 0 auto;
+  width: var(--velo-size-10);
+  height: var(--velo-size-10);
+  border-radius: var(--radius-full);
+  background: var(--velo-pink-300);
+}
+
 .side-menu__footer {
   display: flex;
   flex-direction: column;
@@ -335,6 +351,12 @@ const emit = defineEmits<{
   .side-menu__icon {
     width: 20px;
     height: 20px;
+  }
+
+  .side-menu__dot {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-3);
   }
 
   .side-menu__count {

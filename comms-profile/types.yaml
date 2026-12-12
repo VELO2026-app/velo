@@ -60,7 +60,7 @@
 # comms startup fence over profile data rejects them (decision 13).
 #
 # RECIPIENT SCHEDULE (BE-132, owner ruling 2026-10-11; comms field since
-# 3.3.0, deploy/INTEGRATION.md section 3): comms holds a delivery outside
+# 3.3.0, deploy/contract/profile.schema.json): comms holds a delivery outside
 # the person's allowed periods until the next one opens. A type whose job
 # carries an `expiry_at` that runs out before that never arrives at all,
 # so four types declare `recipient_schedule: bypass` and go at any hour
@@ -283,7 +283,8 @@ types:
   # write it. channels exactly [email], the lane interactive (someone waits
   # for it right now), no address_target -- what comms requires. And
   # recipient_schedule: bypass: a code lives 10 minutes and cannot wait for
-  # the person's allowed hours (comms INTEGRATION.md, recipient_schedule).
+  # the person's allowed hours (comms deploy/contract/profile.schema.json,
+  # recipient_schedule).
   # No category: a code one could mute is a sign-in one could not finish.
   login.email_code:
     channels: [email]
@@ -314,7 +315,8 @@ types:
     recipient_schedule: bypass
 
   # -- BE-162 delivery 2: a ticket changed hands. comms tells nobody on an
-  #    assign or a release (INTEGRATION.md section 14), so velo does:
+  #    assign or a release (deploy/contract/openapi.json, POST
+  #    /api/v1/threads/{thread_id}/assign and /release), so velo does:
   #    assigned -- to the admin it was handed to; released -- to every
   #    admin (group:admins), it is in the pool again. NO category and
   #    recipient_schedule: bypass, for the reason support.message_received
@@ -332,7 +334,8 @@ types:
     recipient_schedule: bypass
 
   # -- BE-166: support translation, one llm type per direction (comms
-  #    deploy/INTEGRATION.md sections 11-12: one mechanism, the direction is
+  #    deploy/contract: events.schema.json `llm`, openapi.json the variants
+  #    of a message -- one mechanism, the direction is
   #    the type). comms carries the letter to a model, the backend reads the
   #    answer by key and writes the result next to the message as a VARIANT
   #    -- the original is never changed (support/translation.py).
@@ -364,7 +367,7 @@ types:
     expires_after: 15m
 
   # -- BE-184: voice input -- a recording to a model, the transcript back
-  #    (comms deploy/INTEGRATION.md section 11, `llm_audio`). The backend
+  #    (comms deploy/contract/events.schema.json, `llm_audio`). The backend
   #    puts the recording into velo-storage and the job carries a signed
   #    link to it; comms fetches the body and appends it to the letter
   #    (backend app/modules/ai/transcription.py). The person waits on the

@@ -135,6 +135,7 @@ class _Wire:
                         "title": (json or {}).get("title"), "priority": None,
                         "last_message_at": None,
                         "created_at": "2026-09-28T10:00:00+00:00",
+                        "revision": 1,  # BE-324: comms 4.6 answers it (openapi.json)
                         "created": True,
                     })
                 return httpx.Response(200, json={})
@@ -146,6 +147,16 @@ class _Wire:
             c["headers"].get(_KEY) for c in self.calls
             if c["method"] == "POST" and c["url"].endswith(suffix)
         ]
+
+
+
+# BE-324: a route of comms, so the request is one comms takes and the
+# contract guard judges only the answers. It was "/api/v1/x", a route comms
+# does not have: velo's reading of a refusal does not depend on the route.
+_ROUTE = "/api/v1/threads/00000000-0000-4000-8000-0000000000aa/messages"
+_OFF = pytest.mark.comms_off_contract(
+    "a refusal body comms never sends: the test holds that velo cannot read it"
+)
 
 
 @pytest.fixture
@@ -400,7 +411,7 @@ class TestRefusals:
     ) -> None:
         wire.refusal = (status, _refusal(cls, "the reason"))
         with pytest.raises(HTTPException) as caught:
-            await comms_request("GET", "/api/v1/x")
+            await comms_request("GET", _ROUTE)
         assert caught.value.status_code == status
         assert caught.value.detail == "the reason"
 
@@ -409,9 +420,9 @@ class TestRefusals:
     ) -> None:
         wire.refusal = (403, _refusal("forbidden", "claim it first"))
         with pytest.raises(HTTPException) as default:
-            await comms_request("GET", "/api/v1/x")
+            await comms_request("GET", _ROUTE)
         with pytest.raises(HTTPException) as opted:
-            await comms_request("GET", "/api/v1/x", forward_403=True)
+            await comms_request("GET", _ROUTE, forward_403=True)
         assert default.value.status_code == 502
         assert (opted.value.status_code, opted.value.detail) == (
             403, "claim it first",
@@ -425,10 +436,14 @@ class TestRefusals:
             (409, _refusal("stale_snapshot")),  # a sync-event class
             (409, _refusal("recipient_deleted")),
             (404, _refusal("conflict")),  # class and status disagree
-            (422, _refusal("no_such_class")),
-            (422, {"detail": "comms 2.0.0 form"}),  # no envelope
-            (422, {"error": "a string"}),
-            (422, "not json at all"),
+            # BE-324: the four below are bodies comms never sends -- a class
+            # it does not have, no envelope, no object, no JSON: the test
+            # holds velo's reading of each, so the contract guard records
+            # them and does not fail it.
+            pytest.param(422, _refusal("no_such_class"), marks=_OFF),
+            pytest.param(422, {"detail": "comms 2.0.0 form"}, marks=_OFF),
+            pytest.param(422, {"error": "a string"}, marks=_OFF),
+            pytest.param(422, "not json at all", marks=_OFF),
         ],
     )
     async def test_a_refusal_we_cannot_read_is_a_502(
@@ -436,7 +451,7 @@ class TestRefusals:
     ) -> None:
         wire.refusal = (status, body)
         with pytest.raises(HTTPException) as caught:
-            await comms_request("GET", "/api/v1/x")
+            await comms_request("GET", _ROUTE)
         assert caught.value.status_code == 502
 
     async def test_the_unreadable_refusal_logs_class_and_status_not_text(
@@ -444,11 +459,11 @@ class TestRefusals:
     ) -> None:
         wire.refusal = (404, _refusal("conflict", "secret text"))
         with patch("app.core.comms.logger") as log, pytest.raises(HTTPException):
-            await comms_request("GET", "/api/v1/x")
+            await comms_request("GET", _ROUTE)
         log.error.assert_called_once()
         assert log.error.call_args.args == ("comms_refusal_shape_unexpected",)
         assert log.error.call_args.kwargs == {
-            "path": "/api/v1/x", "status": 404, "error_class": "conflict",
+            "path": _ROUTE, "status": 404, "error_class": "conflict",
             "body_type": "dict",
         }
         assert "secret text" not in repr(log.error.call_args)

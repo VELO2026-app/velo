@@ -646,7 +646,8 @@ def login_complete(body: LoginCompleteIn) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="stub: unknown login state")
     _login_states.remove(body.state)
     telegram_id, _, first_name = body.code.partition(":")
-    # Every key is always there, empty is null (comms INTEGRATION §16).
+    # Every key is always there, empty is null (comms
+    # deploy/contract/openapi.json, POST /api/v1/login/complete).
     return {
         "telegram": {
             "id": int(telegram_id),

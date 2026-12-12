@@ -101,6 +101,7 @@ def _thread_payload(
         "priority": None,
         "last_message_at": None,
         "created_at": THREAD_CREATED_AT,
+        "revision": 1,  # BE-324: comms 4.6 answers it (openapi.json)
         "created": created,
     }
 

@@ -14,7 +14,10 @@ dependencies:
   # every type and channel there. Since v4.5 (BE-290) a set may carry the
   # frame of a letter (email_frame.html and the strings under
   # `email_frame:`, every string in every language) and a sheet's `html`.
-  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.5,<5", data: { profile: comms-profile } }
+  # Since v4.6 (BE-324) the snapshot carries the person's roles, and the form
+  # of everything velo exchanges with comms is comms' deploy/contract files,
+  # which velo's CI checks the suite against at this lock.
+  comms: { repo: git@github.com:aivis-one/comms.git, version: ">=4.6,<5", data: { profile: comms-profile } }
   # velpay, the payment service (BE-310; velpay -- contract for products,
   # section 1): one copy beside the instance, installed only while the option
   # payments is on. Its seams both ways are below (env, provides), its page
@@ -39,7 +42,7 @@ editions:
 # EMAIL_OPEN_URL, the frontend's https address); the machine refuses an
 # option the product does not declare. login_email needs email: comms and
 # velo's Settings both refuse to start without it. login is comms' too
-# (INTEGRATION.md §3a, §16; BE-284): its sign-in module -- the Telegram
+# (deploy/contract/openapi.json, /api/v1/login/*; BE-284): its sign-in module -- the Telegram
 # sign-in of the browser, of the link from the profile and of MCP OAuth --
 # and required with telegram: velo has no browser sign-in of its own.
 # comms asks the owner for the bot's sign-in secret when login is on.

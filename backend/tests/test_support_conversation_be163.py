@@ -301,6 +301,7 @@ def _row(
         "priority": None,
         "last_message_at": _at(activity) if activity else None,
         "created_at": _at(0),
+        "revision": 1,  # BE-324: comms 4.6 answers it (openapi.json)
         "unread": 0,
         "last_message": last_message,
         **extra,
@@ -649,6 +650,10 @@ class TestUserList:
         assert resp.status_code == 200
         assert resp.json() == {"threads": [], "next_cursor": None}
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no junk row nor a thread of another form: the test holds "
+        "that nothing of them passes"
+    )
     async def test_nothing_of_anyone_elses_ever_passes(
         self,
         client: AsyncClient,
@@ -1072,6 +1077,9 @@ class TestMasterList:
 
 
 class TestConversation:
+    @pytest.mark.comms_off_contract(
+        "comms answers no junk item in a feed: the test holds that velo drops it"
+    )
     async def test_feed_by_section_4_and_one_job_for_the_lost_reply(
         self,
         client: AsyncClient,

@@ -56,32 +56,48 @@
 # write and this module emits ONLY on the delta -- so a no-op write
 # (re-verify of an already-verified master) emits nothing.
 #
-# ORDERING BELT: when a membership is ADDED, an identity snapshot is
-# emitted first in the same transaction. The contract requires
-# user_upserted to precede group_changed for a new user; the snapshot
-# is idempotent, so the belt costs one harmless event and removes the
-# ordering hazard entirely (e.g. a CLI role change on a seeded user
-# that was never backfilled).
+# ROLES FOLLOW GROUPS (BE-324, comms 4.6). The snapshot carries the
+# person's `roles`: `user` always, plus the role of every capability group
+# held (ROLE_BY_GROUP: masters -> master, admins -> admin). They are kept
+# in users.comms_roles, and sync_membership_delta is the one writer: on a
+# delta it writes the column first, so the snapshot it emits carries the
+# new roles at a new version (the trigger compares the column). A
+# switch of the UI mode changes no capability and so no role.
+#
+# A SNAPSHOT ON EVERY DELTA, then the membership. On an ADD the contract
+# also requires user_upserted to precede group_changed for a new user
+# (the ordering belt: a CLI role change on a seeded user that was never
+# backfilled); on a DROP the snapshot is what tells comms the role is
+# gone. Up to BE-324 a drop emitted the membership alone.
 #
 # The `user` parameter is duck-typed (id / telegram_id / email /
-# language / timezone / is_active / snapshot_version) -- core does not import
-# app.modules.users to stay cycle-free; every caller passes the ORM
-# User.
+# language / timezone / is_active / comms_roles / snapshot_version) --
+# core does not import app.modules.users to stay cycle-free; every
+# caller passes the ORM User.
 # =============================================================================
 
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Text, bindparam, select, text
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.service import (
     EVENT_GROUP_CHANGED,
     EVENT_SECTION_MEMBERSHIP_CHANGED,
     EVENT_USER_UPSERTED,
+    GROUP_ADMINS,
+    GROUP_MASTERS,
     SECTIONS_BY_GROUP,
     emit_event,
 )
+
+# The role every person holds, and the role each capability group gives
+# (module header, ROLES FOLLOW GROUPS). The names are users.models.UserRole's
+# values; core does not import the users module.
+ROLE_USER = "user"
+ROLE_BY_GROUP: dict[str, str] = {GROUP_MASTERS: "master", GROUP_ADMINS: "admin"}
 
 
 class SyncedUser(Protocol):
@@ -93,6 +109,7 @@ class SyncedUser(Protocol):
     language: str
     timezone: str
     is_active: bool
+    comms_roles: list[str]
     snapshot_version: int
 
 
@@ -123,7 +140,10 @@ def user_snapshot(user: SyncedUser) -> dict[str, Any]:
                       reach comms; NULL -> null;
       locale       <- User.language;
       timezone     <- User.timezone (IANA name);
-      active       <- User.is_active.
+      active       <- User.is_active;
+      roles        <- User.comms_roles (BE-324): sorted, each once,
+                      `user` always -- never [], which comms reads as
+                      "no role".
     email, locale and timezone pass _present: blank -> null.
 
     Pure: it reads what the object holds. Only emit_user_upserted
@@ -137,6 +157,7 @@ def user_snapshot(user: SyncedUser) -> dict[str, Any]:
         "locale": _present(user.language),
         "timezone": _present(user.timezone),
         "active": user.is_active,
+        "roles": list(user.comms_roles),
     }
 
 
@@ -244,6 +265,44 @@ async def emit_membership(
         )
 
 
+async def _write_role(
+    session: AsyncSession, user: SyncedUser, *, role: str, has: bool
+) -> None:
+    """Add `role` to users.comms_roles or take it away, in one statement.
+
+    IT WRITES THE PERSON'S users ROW. LOCK ORDER is users -> master_profiles
+    (users/service.py): a caller that locks the master profile takes the
+    users row first (lock_user_row), or this UPDATE inverts the order and
+    deadlocks against a path that holds the row and waits for the profile.
+
+    One UPDATE that reads and writes the stored list under the row's lock,
+    so two capability changes of one person in two transactions cannot
+    lose each other's role. The list stays sorted (in byte order, as
+    Python's sorted() orders these names) and each name once. Through the
+    database and not the ORM object: callers do not all hand in an object
+    of this session (emit_user_upserted says why); the snapshot re-reads
+    the row.
+    """
+    await session.flush()
+    table = type(user).__tablename__
+    roles = (
+        "SELECT DISTINCT r FROM unnest(array_append(comms_roles, :role)) AS r"
+        if has
+        else "SELECT r FROM unnest(comms_roles) AS r WHERE r <> :role"
+    )
+    await session.execute(
+        text(
+            f"UPDATE {table} SET comms_roles = "
+            f'ARRAY(SELECT r FROM ({roles}) AS roles ORDER BY r COLLATE "C") '
+            "WHERE id = :id"
+        ).bindparams(
+            bindparam("role", type_=Text),
+            bindparam("id", type_=PG_UUID(as_uuid=True)),
+        ),
+        {"role": role, "id": user.id},
+    )
+
+
 async def sync_membership_delta(
     session: AsyncSession,
     user: SyncedUser,
@@ -252,17 +311,19 @@ async def sync_membership_delta(
     had: bool,
     has: bool,
 ) -> None:
-    """Project the membership iff the capability actually changed.
+    """Project the capability iff it actually changed.
 
-    The group and its sections go through emit_membership. On ADD, an
-    identity snapshot is emitted first (ordering belt, see module
-    header). On no delta -- silence: re-verifying a verified master or
-    re-running an authoritative CLI role set emits nothing.
+    On a delta: the group's role is written to users.comms_roles (the
+    trigger raises the snapshot version), an identity snapshot with the
+    new roles is emitted, then the group and its sections go through
+    emit_membership (module header: A SNAPSHOT ON EVERY DELTA). On no
+    delta -- silence: re-verifying a verified master or re-running an
+    authoritative CLI role set emits nothing.
     """
     if had == has:
         return
-    if has:
-        await emit_user_upserted(session, user)
+    await _write_role(session, user, role=ROLE_BY_GROUP[group_key], has=has)
+    await emit_user_upserted(session, user)
     await emit_membership(
         session,
         group_key=group_key,

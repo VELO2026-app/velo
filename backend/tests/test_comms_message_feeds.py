@@ -209,6 +209,10 @@ class TestFeeds:
         assert body == {"messages": _fed(url, rows), "next_cursor": "older"}
         assert "items" not in body
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no feed of another shape: the test holds that velo refuses "
+        "each with a 502"
+    )
     async def test_every_unknown_shape_is_a_502_with_nothing_of_it_inside(
         self, client, db_session, monkeypatch, setup, seam, url,
     ) -> None:
@@ -237,6 +241,10 @@ class TestFeeds:
         assert resp.status_code == 200
         assert resp.json() == {"messages": [], "next_cursor": None}
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no message short of its fields: the test holds that velo "
+        "passes it as it came"
+    )
     async def test_a_row_short_of_fields_is_passed_as_it_came(
         self, client, db_session, monkeypatch, setup, seam, url,
     ) -> None:
@@ -279,6 +287,10 @@ class TestFeeds:
             "messages": _fed(url, rows), "next_cursor": None,
         }
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no feed of another shape: the test holds what velo logs of "
+        "one"
+    )
     async def test_the_refusal_logs_the_shape_and_no_message_text(
         self, client, db_session, monkeypatch, setup, seam, url,
     ) -> None:

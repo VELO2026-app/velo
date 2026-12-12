@@ -20,7 +20,7 @@
 #
 # HOW A TAKE TRAVELS (BE-184). The product has no way out to the internet on
 # the deploy machine (protocol 4.1), so the model is asked by comms, over its
-# llm channel (comms deploy/INTEGRATION.md section 11):
+# llm channel (comms deploy/contract/events.schema.json, `llm_audio`):
 #
 #   1. the recording goes into the `voice` bucket of velo-storage under
 #      <person>/<take>, and is signed for LINK_TTL_SECONDS (core/storage.py);

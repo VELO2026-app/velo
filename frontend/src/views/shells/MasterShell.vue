@@ -14,6 +14,7 @@
     :fill="isFillRoute"
     :fog="isFogRoute"
     :hide-tab-bar="hideTabBar"
+    :data-menu-section="menuSection ? '' : undefined"
     v-bind="fogTuning"
     @navigate="router.push($event)"
     @intent="warmRoute(router, $event)"
@@ -31,6 +32,7 @@ import { MobileLayout } from '@/components/layout'
 import { MASTER_TABS, type TabItem } from '@/router/tabs'
 import { useKeyboardOpen } from '@/composables/useKeyboardOpen'
 import { useMasterSchoolsEntry } from '@/composables/useMasterSchoolsEntry'
+import { isMasterWebMenuPath } from '@/views/shells/masterWebMenu'
 
 const props = defineProps<{
   /** The computer workplace (MasterWorkplace): no tab bar. */
@@ -39,6 +41,10 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+
+// At the computer the menu is the way in and out of its sections: their headers have no "back"
+// (masterWorkplace.css hides it under this mark; a phone's header is as it was).
+const menuSection = computed(() => props.web === true && isMasterWebMenuPath(route.path))
 
 // The one conditional tab is «Schools» (composables/useMasterSchoolsEntry.ts).
 const hasSchools = useMasterSchoolsEntry()

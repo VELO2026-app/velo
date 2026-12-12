@@ -244,6 +244,22 @@ test('pull request: a comment-only edit of such a stylesheet still runs the comp
   assert.equal(got.visual, 'true')
 })
 
+// FE-429: the start page (skin slots, the static #app-bg layer) is drawn before any template.
+test('pull request: the start page frontend/index.html -> visual', () => {
+  const { dir, commit } = repo()
+  const file = 'frontend/index.html'
+  commit({ [file]: '<div id="app-bg"></div>\n' }, 'base of the file')
+  commit({ [file]: '<div id="app-bg" class="x"></div>\n' })
+  assert.equal(classify(dir, 'HEAD^1', 'HEAD').visual, 'true')
+})
+
+test('pull request: another index.html (not the app start page) -> no visual', () => {
+  const { dir, commit } = repo()
+  commit({ 'frontend/e2e/support/index.html': '<p>a</p>\n' }, 'base')
+  commit({ 'frontend/e2e/support/index.html': '<p>b</p>\n' })
+  assert.equal(classify(dir, 'HEAD^1', 'HEAD').visual, 'false')
+})
+
 test('pull request: a stylesheet outside src/ -> no visual', () => {
   const { dir, commit } = repo()
   commit({ 'frontend/e2e/support/page.css': '.a { color: red; }\n' }, 'base')

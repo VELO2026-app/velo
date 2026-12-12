@@ -27,6 +27,7 @@
 # so no comms stack is needed.
 # =============================================================================
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
@@ -87,7 +88,16 @@ BAND_MIN, BAND_MAX = 89400, 89499
 
 # Synthetic recipient_id prefix for rows emitted directly (not via a
 # band user): lets the cleanup fixture target OUR rows and only ours.
-SYNTH = "t89400-"
+# BE-324: a synthetic recipient is a uuid, as comms' events.schema.json
+# wants every recipient_id (the contract guard holds every outbox row to it):
+# the band's prefix, then 12 hex digits of the tag. The prefix still marks
+# the suite's rows for the cleanup (LIKE 'SYNTH%'). It was "t89400-<tag>".
+SYNTH = "89400000-0000-4000-8000-"
+
+
+def synth(tag: str) -> str:
+    """The synthetic recipient id of `tag`."""
+    return SYNTH + hashlib.sha256(tag.encode()).hexdigest()[:12]
 
 
 @pytest.fixture(autouse=True)
@@ -175,11 +185,11 @@ class TestEmitEvent:
     async def test_stamps_version_and_orders_ids(self, db_session):
         e1 = await emit_event(
             db_session, EVENT_GROUP_CHANGED,
-            {"group_key": "masters", "recipient_id": f"{SYNTH}x", "member": True},
+            {"group_key": "masters", "recipient_id": synth("x"), "member": True},
         )
         e2 = await emit_event(
             db_session, EVENT_GROUP_CHANGED,
-            {"group_key": "masters", "recipient_id": f"{SYNTH}y", "member": False},
+            {"group_key": "masters", "recipient_id": synth("y"), "member": False},
         )
         assert e1.payload["v"] == 1
         assert e2.id > e1.id  # publication order mirrors emission order
@@ -188,7 +198,7 @@ class TestEmitEvent:
     async def test_same_transaction_rollback_kills_event(self, db_session):
         await emit_event(
             db_session, EVENT_GROUP_CHANGED,
-            {"group_key": "masters", "recipient_id": f"{SYNTH}z", "member": True},
+            {"group_key": "masters", "recipient_id": synth("z"), "member": True},
         )
         await db_session.rollback()
         # Scoped to OUR rows: the shared live outbox may hold foreign
@@ -236,7 +246,7 @@ class TestRelay:
             await emit_event(
                 db_session, EVENT_GROUP_CHANGED,
                 {"group_key": "masters",
-                 "recipient_id": f"{SYNTH}r{n}", "member": True},
+                 "recipient_id": synth(f"r{n}"), "member": True},
             )
         # NO commit: the rows stay invisible to the live server relay
         # (post-T0 finding #1); the pass runs in OUR transaction.
@@ -251,7 +261,7 @@ class TestRelay:
             json.loads(fields[b"data"])["recipient_id"]
             for _, fields in entries
         ]
-        assert recipients == [f"{SYNTH}r{n}" for n in range(3)]  # id order on the wire
+        assert recipients == [synth(f"r{n}") for n in range(3)]  # id order on the wire
         assert entries[0][1][b"event"] == EVENT_GROUP_CHANGED.encode()
 
         events = await _synth_events(db_session)
@@ -273,7 +283,7 @@ class TestRelay:
             e = await emit_event(
                 db_session, EVENT_GROUP_CHANGED,
                 {"group_key": "masters",
-                 "recipient_id": f"{SYNTH}p{n}", "member": True},
+                 "recipient_id": synth(f"p{n}"), "member": True},
             )
             ids.append(e.id)
         poison_id = ids[0]  # uncommitted -- invisible to the live relay
@@ -281,7 +291,7 @@ class TestRelay:
         real_xadd = redis.xadd
 
         async def xadd_poisoned(stream_name, fields, *a, **kw):
-            if json.loads(fields["data"])["recipient_id"] == f"{SYNTH}p0":
+            if json.loads(fields["data"])["recipient_id"] == synth("p0"):
                 raise RuntimeError("malformed for the wire")
             return await real_xadd(stream_name, fields, *a, **kw)
 
@@ -307,7 +317,7 @@ class TestRelay:
             json.loads(fields[b"data"])["recipient_id"]
             for _, fields in entries
         ]
-        assert recipients == [f"{SYNTH}p1", f"{SYNTH}p2"]  # the pipe kept moving
+        assert recipients == [synth("p1"), synth("p2")]  # the pipe kept moving
 
         events = await _synth_events(db_session)
         poison = next(e for e in events if e.id == poison_id)
@@ -325,7 +335,7 @@ class TestRelay:
         await _park_foreign_pending(db_session)
         await emit_event(
             db_session, EVENT_GROUP_CHANGED,
-            {"group_key": "masters", "recipient_id": f"{SYNTH}c0", "member": True},
+            {"group_key": "masters", "recipient_id": synth("c0"), "member": True},
         )
         # NO commit (see the ordering test).
         with patch.object(
@@ -346,6 +356,9 @@ class TestRelay:
             db_session, EVENT_USER_UPSERTED,
             {
                 "recipient_id": "00000000-0000-0000-0000-000000000000",
+                # BE-324: the version is a required field of the snapshot
+                # (events.schema.json); the hand-made document lacked it.
+                "version": 1,
                 "telegram_id": None,
                 "email": None,
                 "locale": "en",
@@ -363,7 +376,7 @@ class TestRelay:
         assert "_request_id" not in data
         # Snapshot discipline: every contract key present, explicit nulls.
         assert set(data) == {
-            "v", "recipient_id", "telegram_id", "email", "locale",
+            "v", "recipient_id", "version", "telegram_id", "email", "locale",
             "timezone", "active",
         }
         await db_session.rollback()
@@ -390,7 +403,7 @@ class TestRelayHardening:
         return await emit_event(
             session, EVENT_GROUP_CHANGED,
             {"group_key": "masters",
-             "recipient_id": f"{SYNTH}{tag}", "member": True},
+             "recipient_id": synth(tag), "member": True},
         )
 
     @staticmethod
@@ -412,7 +425,7 @@ class TestRelayHardening:
         real_xadd = redis.xadd
 
         async def xadd_poisoned(stream_name, fields, *a, **kw):
-            if json.loads(fields["data"])["recipient_id"] == f"{SYNTH}bo-p":
+            if json.loads(fields["data"])["recipient_id"] == synth("bo-p"):
                 raise RuntimeError("malformed for the wire")
             return await real_xadd(stream_name, fields, *a, **kw)
 
@@ -504,7 +517,7 @@ class TestRelayHardening:
         real_xadd = redis.xadd
 
         async def xadd_poisoned(stream_name, fields, *a, **kw):
-            if json.loads(fields["data"])["recipient_id"] == f"{SYNTH}hd-p":
+            if json.loads(fields["data"])["recipient_id"] == synth("hd-p"):
                 raise RuntimeError("malformed for the wire")
             return await real_xadd(stream_name, fields, *a, **kw)
 
@@ -596,7 +609,7 @@ class TestRelayHardening:
         real_xadd = redis.xadd
 
         async def xadd_bad_data(stream_name, fields, *a, **kw):
-            if json.loads(fields["data"])["recipient_id"] == f"{SYNTH}de-p":
+            if json.loads(fields["data"])["recipient_id"] == synth("de-p"):
                 raise RedisDataError("invalid input for XADD")
             return await real_xadd(stream_name, fields, *a, **kw)
 
@@ -663,7 +676,7 @@ class TestRelayHardening:
         assert await relay_pending_batch(redis, session=db_session) == (1, 0)
         entries = await redis.xrange(stream)
         assert any(
-            json.loads(f[b"data"])["recipient_id"] == f"{SYNTH}rq"
+            json.loads(f[b"data"])["recipient_id"] == synth("rq")
             for _, f in entries
         )
         await db_session.rollback()
@@ -829,6 +842,9 @@ class TestIdentitySync:
             # to stop at is_active -- complete for the unversioned
             # snapshot; the SyncedUser protocol now has one field more.
             snapshot_version = 1
+            # BE-324, comms 4.6: the snapshot carries the roles -- the
+            # SyncedUser protocol has one field more again.
+            comms_roles = ["user"]
 
         snap = user_snapshot(Duck())
         assert snap["email"] == sent
@@ -1074,7 +1090,7 @@ class TestOneActiveRelay:
                 await emit_event(
                     session, EVENT_GROUP_CHANGED,
                     {"group_key": "masters",
-                     "recipient_id": f"{SYNTH}one{n}", "member": True},
+                     "recipient_id": synth(f"one{n}"), "member": True},
                 )
 
     async def _park_foreign(self, session) -> None:
@@ -1111,7 +1127,7 @@ class TestOneActiveRelay:
             entries = await redis.xrange(stream)
             assert [
                 json.loads(f[b"data"])["recipient_id"] for _, f in entries
-            ] == [f"{SYNTH}one0"]
+            ] == [synth("one0")]
         finally:
             await b.rollback()
             await a.rollback()
@@ -1127,6 +1143,6 @@ class TestOneActiveRelay:
             assert await relay_pending_batch(redis, session=c) == (1, 0)
             entries = await redis.xrange(stream)
             assert json.loads(entries[-1][1][b"data"])["recipient_id"] == (
-                f"{SYNTH}one0"
+                synth("one0")
             )
             await c.rollback()

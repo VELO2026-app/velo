@@ -18,6 +18,11 @@ export interface SideMenuItem {
   active: boolean
   /** A live counter beside the label; absent or 0 shows none. */
   count?: number | undefined
+  /**
+   * A dot with no number (something unread, FE-429): this is its accessible
+   * text. Absent shows none. The folded rail puts it on the icon, like a counter.
+   */
+  dot?: string | undefined
 }
 
 /** A run of sections, with a caption or without one. */

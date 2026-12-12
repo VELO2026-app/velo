@@ -32,9 +32,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -77,6 +78,12 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         CheckConstraint(
             "password_hash IS NULL OR email IS NOT NULL",
             name="ck_users_password_needs_email",
+        ),
+        # Migration be324a1b2c3d; what it holds is said at comms_roles.
+        CheckConstraint(
+            "comms_roles @> ARRAY['user']::text[] "
+            "AND comms_roles <@ ARRAY['admin', 'master', 'user']::text[]",
+            name="ck_users_comms_roles",
         ),
     )
 
@@ -185,7 +192,7 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     # (migration cm21a1b2c3d4; since be265a1b2c3d it watches the email
     # column) raises it by one whenever a field of the comms identity
     # snapshot changes -- telegram_id, language, timezone, is_active,
-    # email -- and pins it otherwise, so a value
+    # email, comms_roles (since be324a1b2c3d) -- and pins it otherwise, so a value
     # assigned here is overwritten. comms applies a snapshot only when its
     # version is higher than the stored one. The ORM value goes stale after
     # any UPDATE; core/events/sync.py re-reads it from the row together with
@@ -194,6 +201,23 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         BigInteger,
         default=1,
         server_default="1",
+    )
+
+    # -- Comms roles (BE-324, comms 4.6) --
+    # The person's roles as the comms snapshot carries them (`roles` of
+    # user_upserted): the CAPABILITIES, not the switchable mode in `role`
+    # (owner, 12.12) -- `user` always, `master` while the master profile is
+    # verified, `admin` while the admin capability is held (role admin or
+    # the switched-away-admin marker). Sorted, each once; never without
+    # `user` and never another name (ck_users_comms_roles).
+    # WRITTEN IN ONE PLACE: core/events/sync.py sync_membership_delta, the
+    # place every change of a capability already passes for its group --
+    # the roles and the groups move together. The trigger of snapshot_version
+    # compares this column, so a change of roles raises the version.
+    comms_roles: Mapped[list[str]] = mapped_column(
+        ARRAY(Text),
+        nullable=False,
+        server_default=text("'{user}'"),
     )
 
     # -- Balance (Phase 6.1, TD-033) --

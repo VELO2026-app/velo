@@ -22,11 +22,11 @@
 #                           confirmed + neither                     -> no_show
 #                           (system actor; shared core _finalize_practice_core)
 #
-# PURCHASE INTEGRATION (Phase 6.4):
+# PURCHASES (Phase 6.4):
 #   create_booking:         creates Purchase + double-entry ledger (always, even free)
 #   auto_finalize_practice: finalizes Purchases (unfreeze + commission)
 #
-# PROMO INTEGRATION (Phase 6.7 Batch 4):
+# PROMO CODES (Phase 6.7 Batch 4):
 #   create_booking: optional promo param, passed to create_purchase_for_booking.
 #   Promo validation happens in the caller (router or purchase_router).
 #
@@ -43,7 +43,7 @@
 # CAPACITY:
 #   Checked via COUNT of active bookings, not current_participants (TD-034).
 #
-# WAITLIST INTEGRATION (Phase 5.3):
+# WAITLIST (Phase 5.3):
 #   After cancelling a booking, process_waitlist is called.
 #
 # SESSION RULES:

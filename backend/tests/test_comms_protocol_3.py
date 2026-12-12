@@ -76,11 +76,13 @@ _TID_P3 = 88012
 PRACTICES_URL = "/api/v1/practices"
 
 # Synthetic ids for the rows sections 1-2 emit directly.
-SYNTH_USER = "bbbbbbbb-88000000-4000-8000-000000000001"
-SYNTH_BOOKING = "bbbbbbbb-88000000-4000-8000-000000000002"
-SYNTH_BOOKING_2 = "bbbbbbbb-88000000-4000-8000-000000000003"
-SYNTH_BOOKING_3 = "bbbbbbbb-88000000-4000-8000-000000000004"
-SYNTH_PRACTICE = "bbbbbbbb-88000000-4000-8000-000000000005"
+# BE-324: uuids in form (8-4-4-4-12), as comms' events.schema.json wants a
+# target_value; the second group had eight digits.
+SYNTH_USER = "bbbbbbbb-8800-4000-8000-000000000001"
+SYNTH_BOOKING = "bbbbbbbb-8800-4000-8000-000000000002"
+SYNTH_BOOKING_2 = "bbbbbbbb-8800-4000-8000-000000000003"
+SYNTH_BOOKING_3 = "bbbbbbbb-8800-4000-8000-000000000004"
+SYNTH_PRACTICE = "bbbbbbbb-8800-4000-8000-000000000005"
 _SYNTH_TARGETS = {SYNTH_USER}
 _SYNTH_CORRELATIONS = {
     booking_correlation(SYNTH_BOOKING),
@@ -766,8 +768,8 @@ class TestProfileV2:
         `llm_sets`; so the set is per kind -- a type for people as before,
         an llm type (channels: [llm]) its own. BE-184 widened the llm set
         by the three fields voice declares: retry_max_attempts, answer_keep
-        and max_audio_bytes (comms deploy/INTEGRATION.md section 3, the type
-        record). Which llm types, and their values, is
+        and max_audio_bytes (comms deploy/contract/profile.schema.json, the
+        type record). Which llm types, and their values, is
         test_the_llm_types_are_the_two_translations_and_voice's.
         BE-268 (comms v4.4) widened the set for people by three fields:
         `delivery` (first_with_address, part B), `lane` (the code letter,
@@ -984,7 +986,8 @@ class TestRecipientSchedule:
         reach the person at any hour, so nobody comes to a cancelled one.
         Ten -- and the test said ten, rightly. BE-268 added the eleventh,
         login.email_code: a code that lives ten minutes cannot wait for the
-        person's allowed hours (comms INTEGRATION.md, recipient_schedule).
+        person's allowed hours (comms deploy/contract/profile.schema.json,
+        recipient_schedule).
         """
         types = _strict(_profile_dir() / "types.yaml")["types"]
         declaring = {k for k, v in types.items() if "recipient_schedule" in v}

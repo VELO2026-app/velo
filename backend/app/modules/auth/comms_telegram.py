@@ -3,7 +3,8 @@
 # =============================================================================
 #
 # "Log In With Telegram" (OpenID Connect) is comms' universal mechanics
-# (comms deploy/INTEGRATION.md §16, the option `login`): comms keeps the
+# (comms deploy/contract/openapi.json, POST /api/v1/login/start and
+# /api/v1/login/complete, the option `login`): comms keeps the
 # state and the PKCE verifier, exchanges the code with Telegram and verifies
 # the id_token; velo decides what the proved Telegram means for an account.
 # Two doors use it: the browser sign-in and the link from the profile

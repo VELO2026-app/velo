@@ -9,7 +9,8 @@
 # app is an httpx.AsyncClient too, and stays the real one) -- the same seam
 # as test_be271_email_login.install_fake_comms.
 #
-# It answers as comms deploy/INTEGRATION.md §16 describes (v4.4 = v4.5):
+# It answers as comms deploy/contract/openapi.json describes /api/v1/login/*
+# (v4.4 = v4.5 = v4.6), and the contract guard holds it to that file:
 #   POST /api/v1/login/start    -> 200 {state (43 characters), authorize_url,
 #                                  expires_at}; the attempt kept with its
 #                                  redirect_uri and bot_access;
@@ -54,6 +55,15 @@ DROP = object()
 _REAL_CLIENT = httpx.AsyncClient
 
 
+
+def _refused(status: int, error: dict, headers: dict | None = None) -> httpx.Response:
+    """A refusal in comms' one form, {"error": {class, message, ...}}
+    (openapi.json Refusal). BE-324: the fake answered without `message`,
+    which comms always gives; velo reads the class."""
+    return httpx.Response(
+        status, json={"error": {"message": "refused", **error}}, headers=headers
+    )
+
 class FakeCommsLogin:
     """comms' login module for Telegram, in memory (module header)."""
 
@@ -91,7 +101,7 @@ class FakeCommsLogin:
         self.starts.append(body)
         if self.refuse_start is not None:
             status, error = self.refuse_start
-            return httpx.Response(status, json={"error": error})
+            return _refused(status, error)
         state = secrets.token_urlsafe(32)
         # Shaped as comms' own (login/attempts.py): Telegram's authorize URL
         # with the client, the return, the scope, the state and PKCE.
@@ -129,18 +139,18 @@ class FakeCommsLogin:
         self.completes.append(body)
         if self.refuse_complete is not None:
             status, error = self.refuse_complete
-            return httpx.Response(status, json={"error": error})
+            return _refused(status, error)
         attempt = self.attempts.get(body["state"])
         if attempt is None:
-            return httpx.Response(404, json={"error": {"class": "login_unknown"}})
+            return _refused(404, {"class": "login_unknown"})
         if attempt["taken"]:
-            return httpx.Response(409, json={"error": {"class": "login_replayed"}})
+            return _refused(409, {"class": "login_replayed"})
         attempt["taken"] = True
         if self.complete_answer is not None:
             return self.complete_answer
         code = body["code"]
         if not code.startswith("tg-") or not code[3:].isdigit():
-            return httpx.Response(422, json={"error": {"class": "provider_refused"}})
+            return _refused(422, {"class": "provider_refused"})
         tid = int(code[3:])
         granted = attempt["bot_access"] if self.granted is None else self.granted
         telegram = {

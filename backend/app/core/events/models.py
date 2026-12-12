@@ -212,7 +212,8 @@ class OutboxEvent(Base):
 class CommsFeedCursor(Base):
     """Where a consumer of comms' changes feed stopped (BE-134).
 
-    comms deploy/INTEGRATION.md section 9: the cursor is kept with the
+    comms deploy/contract/openapi.json, GET /api/v1/notifications/changes
+    (and push.schema.json: read, then acknowledge): the cursor is kept with the
     product's own state and stored only AFTER the page it ends was acted
     on -- never before. One row per consumer, written only by the one
     active listener (core/comms_listener.py holds an advisory lock for
