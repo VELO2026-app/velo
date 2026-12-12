@@ -13,12 +13,12 @@
     <template v-if="value === null || value === undefined">
       <span aria-hidden="true">—</span>
       <span class="velo-sr-only">{{
-        failed ? t('console.delta.failed') : t('console.delta.none')
+        failed ? t('console.delta.failed') : (labels?.none ?? t('console.delta.none'))
       }}</span>
     </template>
     <template v-else>
       <span class="delta__value">{{ text }}</span>
-      <span class="delta__vs">{{ t('console.delta.vsPrevious') }}</span>
+      <span class="delta__vs">{{ labels?.vsPrevious ?? t('console.delta.vsPrevious') }}</span>
     </template>
   </span>
 </template>
@@ -34,6 +34,8 @@ const props = defineProps<{
   unit: 'pct' | 'points'
   /** The comparison could not be read (no `value` then): the dash says so, not "nothing to compare with". */
   failed?: boolean
+  /** The two words the line reads, for a screen whose zone does not carry the console catalog (the master's cabinet, FE-432). */
+  labels?: { vsPrevious: string; none: string }
 }>()
 
 const tone = computed<'up' | 'down' | 'flat'>(() => {
