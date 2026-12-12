@@ -30,6 +30,12 @@
       2 upcoming practice cards, each with
       "Edit" -> edit and "Check-ins" -> attendance.
 
+  At the computer workplace (FE-432; the `web` flag, set by MasterWorkplace) the screen keeps its
+  title row and swaps everything under it for MasterWebDashboard: the console's dashboard
+  components (figure tiles, a card with a table of the nearest practices, the practice's actions
+  in its row). This view stays the owner of the queries, the stats and the navigation and hands
+  them down; the phone and Telegram draw the blocks below as before (`v-if="!web"`).
+
   No stubs left on this screen. The stats grid is real (E7 -- GET
   /masters/me/stats, week|month|quarter, the toggle refetches it); the
   practice-card meta -- check-ins (checkin_count), recurrence
@@ -98,7 +104,7 @@
             </span>
           </button>
         </div>
-        <div class="master-dashboard__period">
+        <div v-if="!web" class="master-dashboard__period">
           <VSegmentTrack
             v-model="period"
             :options="PERIOD_OPTIONS"
@@ -108,12 +114,34 @@
         </div>
       </div>
 
+      <!-- The computer workplace (FE-432): the figures and the nearest practices as the console's
+           dashboard writes them. Loaded on demand: a phone never fetches it. -->
+      <MasterWebDashboard
+        v-if="web"
+        v-model:period="period"
+        :period-options="PERIOD_OPTIONS"
+        :stats="stats"
+        :stats-failed="statsFailed"
+        :stats-error="statsErrorText"
+        :nearest="webNearest"
+        :zoom="webZoom"
+        @retry-stats="loadStats"
+        @retry-upcoming="retryUpcoming"
+        @retry-past="retryPast"
+        @open-practice="openPractice"
+        @check-ins="onCheckIns"
+        @zoom="onZoom"
+        @retry-zoom="onRetryZoom"
+        @create-practice="onCreatePractice"
+        @open-groups="onGroups"
+      />
+
       <!-- ================================================================
            FIGURES BLOCK (FE-301): the 2 stat cards and the my-groups row are
            ONE block, 10 px apart (.velo-items). The cards narrow to equal
            halves of the working area (.velo-items--fill).
            ================================================================ -->
-      <div class="velo-items velo-items--column">
+      <div v-if="!web" class="velo-items velo-items--column">
         <!-- Income card removed from the dashboard (operator tester-fix 2026-06-17). -->
         <!-- A failed read must not pass for a stat row of dashes: "—" reads as "still
              loading" (FE-257). -->
@@ -150,10 +178,10 @@
       <!-- Shown whenever there is no upcoming practice (not only brand-new
            masters) — operator tester-fix 2026-06-17; the "first" wording dropped. -->
       <VButton
-        v-if="nearestPractices.length === 0 && !upcomingRetryable"
+        v-if="!web && nearestPractices.length === 0 && !upcomingRetryable"
         variant="primary"
         block
-        @click="router.push({ name: 'master-practice-new' })"
+        @click="onCreatePractice"
       >
         {{ t('masterScreens.masterDashboard.createPractice') }}
       </VButton>
@@ -164,7 +192,7 @@
            practice cards 10 px apart (.velo-items). The title is hidden while the
            zero-state card waits for the past list (pastUnsettled).
            ================================================================ -->
-      <div class="velo-block">
+      <div v-if="!web" class="velo-block">
         <h2 v-if="!pastUnsettled" class="velo-section-title">
           {{
             nearestPractices.length > 1
@@ -272,13 +300,7 @@
               >
                 Zoom
               </VButton>
-              <VButton
-                variant="primary"
-                block
-                @click="router.push({ name: 'master-attendance', params: { id: practice.id } })"
-              >
-                Check-ins
-              </VButton>
+              <VButton variant="primary" block @click="onCheckIns(practice)"> Check-ins </VButton>
             </div>
             <VBadge
               v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
@@ -339,7 +361,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { activeHTMLElement } from '@/platform/dom'
-import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, nextTick, onMounted, watch } from 'vue'
 import { useNow } from '@/composables/useNow'
 import { useRouter } from 'vue-router'
 import {
@@ -373,10 +395,20 @@ import { practiceIconFor } from '@/utils/displayHelpers'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import { masterWebFrame } from '@/utils/masterWeb'
+import type {
+  MasterDashboardNearest,
+  MasterDashboardRow,
+} from '@/components/masterWeb/MasterWebDashboard.vue'
 import { getMasterStats } from '@/api/masters'
 import { listNotifications } from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import type { PracticeResponse, MasterStatsResponse } from '@/api/types'
+
+// The computer workplace's dashboard (FE-432) is its own chunk: it holds the console's components,
+// which only a computer draws. Not a static import, so a phone never fetches it.
+const MasterWebDashboard = defineAsyncComponent(
+  () => import('@/components/masterWeb/MasterWebDashboard.vue'),
+)
 
 const router = useRouter()
 // The computer workplace (its menu does the bell, the log out and the back; FE-429); set by
@@ -589,6 +621,13 @@ function onGroups(): void {
 function openPractice(p: PracticeResponse): void {
   void router.push({ name: 'master-practice-detail', params: { id: p.id } })
 }
+// The practice's action buttons, shared by the phone's card and the workplace's table row.
+function onCheckIns(p: PracticeResponse): void {
+  void router.push({ name: 'master-attendance', params: { id: p.id } })
+}
+function onCreatePractice(): void {
+  void router.push({ name: 'master-practice-new' })
+}
 // «Zoom» on a card (FE-413: shared with the practice screen). Every card here is
 // the current master's OWN practice (the upcoming list is scoped server-side),
 // which useMasterZoomEntry requires.
@@ -599,6 +638,41 @@ const {
   enter: onZoom,
   retry: onRetryZoom,
 } = useMasterZoomEntry()
+
+// A row of the workplace's table: the practice and its two lines, written by the same helpers
+// the phone's card reads (the component takes them finished, see MasterDashboardRow).
+function webRow(practice: PracticeResponse): MasterDashboardRow {
+  return {
+    practice,
+    meta: [recurrenceLabel(practice), remainingSessionsLabel(practice)]
+      .filter((part): part is string => part !== null)
+      .join(' · '),
+    checkIns: checkinLabel(practice),
+  }
+}
+// What the workplace's nearest-practices card shows, in the order the phone's block reads the
+// same states: the upcoming list first (loading, failed, the cards), then the past list that
+// decides which empty text is true (FE-257). A loader or an error of the past list stands
+// without the heading (`pastUnsettled`), as on the phone.
+const webNearest = computed((): MasterDashboardNearest => {
+  if (upcoming.loading.value) return { kind: 'loading', titled: true }
+  if (upcomingRetryable.value) {
+    return { kind: 'failed', titled: true, text: upcomingErrorText.value, retry: 'upcoming' }
+  }
+  if (nearestPractices.value.length > 0) {
+    return { kind: 'list', rows: nearestPractices.value.map(webRow) }
+  }
+  if (past.loading.value) return { kind: 'loading', titled: false }
+  if (pastRetryable.value) {
+    return { kind: 'failed', titled: false, text: pastErrorText.value, retry: 'past' }
+  }
+  return { kind: 'empty', newMaster: isNewMaster.value }
+})
+const webZoom = computed(() => ({
+  enabled: zoomEnabled,
+  retryingId: retryingId.value,
+  stateFor: zoomStateFor,
+}))
 
 // =========================================================================
 // Post-approval onboarding carousel (Phase D, slice-1). Shown ONCE to a

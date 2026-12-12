@@ -408,7 +408,22 @@
       "nearestOne": "Найближча практика",
       "zoomCreateFailed": "Не вдалося створити зустріч Zoom",
       "emptyNewMaster": "Даних поки немає — створіть першу практику",
-      "emptyUpcoming": "Немає майбутніх практик"
+      "emptyUpcoming": "Немає майбутніх практик",
+      "web": {
+        "figures": "Показники",
+        "participants": "Учасники",
+        "columns": {
+          "when": "Коли",
+          "title": "Назва",
+          "booked": "Записано",
+          "checkins": "Check-ins",
+          "actions": "Дії"
+        },
+        "delta": {
+          "vsPrevious": "до минулого періоду",
+          "none": "немає даних для порівняння"
+        }
+      }
     },
     "masterFinance": {
       "title": "Виведення коштів",

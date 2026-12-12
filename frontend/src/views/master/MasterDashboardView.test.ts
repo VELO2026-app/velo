@@ -1764,4 +1764,231 @@ describe('MasterDashboardView at the computer workplace', () => {
 
     expect(host?.querySelector('.master-dashboard__bell')).not.toBeNull()
   })
+
+  // FE-432: under the title the workplace draws the console's dashboard (MasterWebDashboard, loaded
+  // on demand). The view still owns the queries, the stats and the navigation: these tests drive it
+  // through the real DOM of the web dashboard, as the phone's tests above drive the phone's blocks.
+  describe('the console-style dashboard (FE-432)', () => {
+    async function mountWeb(): Promise<void> {
+      masterWebFrame.value = true
+      mount()
+      await flush()
+      // The web dashboard is its own chunk: a lazy import, then the render.
+      await vi.dynamicImportSettled()
+      await flush()
+    }
+
+    function webRows(): HTMLElement[] {
+      return Array.from(
+        host?.querySelectorAll<HTMLElement>('[data-testid="console-table-row"]') ?? [],
+      )
+    }
+    function webRowTitles(): string[] {
+      return webRows().map((row) =>
+        norm(row.querySelector('.master-web-dashboard__name')?.textContent).trim(),
+      )
+    }
+    function webTiles(): string[][] {
+      return Array.from(host?.querySelectorAll('[data-testid="figure-tile"]') ?? []).map((tile) => [
+        norm(tile.querySelector('.figure-tile__value')?.textContent).trim(),
+        norm(tile.querySelector('.delta__value')?.textContent).trim(),
+      ])
+    }
+    function webButton(scope: ParentNode | null | undefined, label: string) {
+      return Array.from(scope?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
+        (b) => norm(b.textContent).trim() === label,
+      )
+    }
+    function webCardTitle(): string | undefined {
+      const title = host?.querySelector('[data-testid="master-web-nearest"] .console-card__title')
+      return title ? norm(title.textContent).trim() : undefined
+    }
+
+    it("draws the figures and the two nearest practices as the console does, not the phone's blocks", async () => {
+      await mountWeb()
+
+      expect(webTiles()).toEqual([
+        ['12', '+23%'],
+        ['148', '-9%'],
+      ])
+      // P_THIRD is the third nearest: the preview is still two.
+      expect(webRowTitles()).toEqual(['Утренняя практика', 'Вечерняя практика'])
+      expect(host?.querySelector('.master-dashboard__practice-block')).toBeNull()
+      expect(host?.querySelector('.v-stat')).toBeNull()
+      // The period switch is the dashboard's own, not the phone's under the title.
+      expect(host?.querySelector('.v-segment-track')).toBeNull()
+      expect(host?.querySelectorAll('.v-segment')).toHaveLength(1)
+    })
+
+    it("writes a series' weekdays, remaining sessions and check-ins into its row, as the phone's card does", async () => {
+      mockBucketedPractices([P_SERIES])
+      await mountWeb()
+
+      const row = webRows()[0]
+      expect(
+        norm(
+          row?.querySelector('.master-web-dashboard__practice .master-web-dashboard__meta')
+            ?.textContent,
+        ).trim(),
+      ).toBe('Пн, Ср, Пт · Осталось 5 из 8 занятий')
+      // Seats 6 of 10 and 4 check-ins (the phone's «4/10»).
+      expect(
+        Array.from(row?.querySelectorAll('[role="cell"]') ?? [])
+          .map((cell) => norm(cell.textContent).trim())
+          .at(3),
+      ).toBe('4/10')
+    })
+
+    it("asks the stats of the period it is switched to and shows that period's figures", async () => {
+      await mountWeb()
+
+      webButton(host, 'Месяц')?.click()
+      await flush()
+
+      // 40 practices, 0% against the period before; 500 participants, no base to compare with.
+      expect(webTiles()).toEqual([
+        ['40', '0%'],
+        ['500', ''],
+      ])
+    })
+
+    it('opens a practice from its row, takes the check-ins and the groups to their screens', async () => {
+      await mountWeb()
+
+      webRows()[1]?.click()
+      expect(push).toHaveBeenLastCalledWith({
+        name: 'master-practice-detail',
+        params: { id: 'p2' },
+      })
+
+      webButton(webRows()[0], 'Check-ins')?.click()
+      expect(push).toHaveBeenLastCalledWith({
+        name: 'master-attendance',
+        params: { id: 'p1' },
+      })
+
+      webButton(host, 'Мои группы')?.click()
+      expect(push).toHaveBeenLastCalledWith({ name: 'master-groups' })
+    })
+
+    it('enters an active meeting through «Zoom» and retries a failed one', async () => {
+      vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
+        practice('failed1', { zoom_meeting_status: 'active' }),
+      )
+      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
+        page([
+          practice('active1', {
+            title: 'Активная',
+            scheduled_at: '2026-07-21T07:00:00Z',
+            zoom_meeting_status: 'active',
+          }),
+          practice('failed1', {
+            title: 'Сорвавшаяся',
+            scheduled_at: '2026-07-22T07:00:00Z',
+            zoom_meeting_status: 'create_failed',
+          }),
+        ]),
+      )
+      await mountWeb()
+
+      webButton(webRows()[0], 'Zoom')?.click()
+      expect(push).toHaveBeenLastCalledWith({
+        name: 'master-practice-live',
+        params: { practiceId: 'active1' },
+      })
+
+      webButton(webRows()[1], 'Повторить')?.click()
+      await flush()
+      expect(practicesApi.retryZoomMeeting).toHaveBeenCalledExactlyOnceWith('failed1')
+    })
+
+    it('offers to create a practice when none is coming, and says whether this master is new', async () => {
+      mockBucketedPractices([])
+      await mountWeb()
+
+      expect(text()).toContain(EMPTY_NEW)
+      expect(webCardTitle()).toBe('Ближайшая практика')
+      // One door to creating: the card's, not the phone's block button as well.
+      expect(
+        Array.from(host?.querySelectorAll('button') ?? []).filter(
+          (b) => norm(b.textContent).trim() === 'Создать практику',
+        ),
+      ).toHaveLength(1)
+      webButton(host, 'Создать практику')?.click()
+      expect(push).toHaveBeenLastCalledWith({ name: 'master-practice-new' })
+    })
+
+    it('a FAILED practices load is an error with «Повторить», not «no practices»; retrying brings the list', async () => {
+      vi.mocked(mastersApi.getMyPractices).mockRejectedValue(new TypeError('network down'))
+      await mountWeb()
+
+      expect(text()).toContain('Не удалось загрузить')
+      expect(webButton(host, 'Создать практику')).toBeUndefined()
+      expect(webRows()).toHaveLength(0)
+
+      mockBucketedPractices([P_SOON])
+      webButton(host, 'Повторить')?.click()
+      await flush()
+
+      expect(text()).not.toContain('Не удалось загрузить')
+      expect(webRowTitles()).toEqual(['Утренняя практика'])
+    })
+
+    it('a FAILED past list is not «new master»: an error without the heading, then the truth', async () => {
+      vi.mocked(mastersApi.getMyPractices).mockImplementation(async (bucket) => {
+        if (bucket === 'past') throw new TypeError('network down')
+        return page([])
+      })
+      await mountWeb()
+
+      expect(text()).toContain('Не удалось загрузить')
+      expect(text()).not.toContain(EMPTY_NEW)
+      expect(webCardTitle()).toBeUndefined()
+
+      mockBucketedPractices([P_COMPLETED])
+      webButton(host, 'Повторить')?.click()
+      await flush()
+
+      expect(text()).toContain('Нет предстоящих практик')
+      expect(webCardTitle()).toBe('Ближайшая практика')
+    })
+
+    it('waits for the past list before it says «new master»', async () => {
+      let answerPast: (v: ReturnType<typeof page>) => void = () => {}
+      vi.mocked(mastersApi.getMyPractices).mockImplementation(async (bucket) => {
+        if (bucket === 'upcoming') return page([])
+        return new Promise((resolve) => (answerPast = resolve))
+      })
+      await mountWeb()
+
+      expect(host?.querySelector('[data-testid="master-web-nearest-loading"]')).not.toBeNull()
+      expect(text()).not.toContain(EMPTY_NEW)
+      expect(webCardTitle()).toBeUndefined()
+
+      answerPast(page([P_COMPLETED]))
+      await flush()
+
+      expect(text()).toContain('Нет предстоящих практик')
+      expect(webCardTitle()).toBe('Ближайшая практика')
+    })
+
+    it('a FAILED stats read is an error in place of the tiles; retrying brings the figures', async () => {
+      vi.mocked(mastersApi.getMasterStats).mockRejectedValueOnce(new TypeError('boom'))
+      await mountWeb()
+
+      expect(webTiles()).toEqual([])
+      expect(host?.querySelector('[data-testid="master-web-stats-failed"]')).not.toBeNull()
+
+      webButton(
+        host?.querySelector('[data-testid="master-web-stats-failed"]'),
+        'Повторить',
+      )?.click()
+      await flush()
+
+      expect(webTiles()).toEqual([
+        ['12', '+23%'],
+        ['148', '-9%'],
+      ])
+    })
+  })
 })

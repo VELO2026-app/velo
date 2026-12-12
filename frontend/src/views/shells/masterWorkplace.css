@@ -234,7 +234,6 @@ html.velo-master-web
     .v-stat,
     .v-menu-row,
     .v-list-row,
-    .master-dashboard__practice-card,
     .mp-card,
     .students__row,
     .chat-row,
@@ -301,8 +300,7 @@ html.velo-master-web
     .mcg__content,
     .promo__list,
     .master-profile__menus,
-    .analytics div:has(> .analytics__practice),
-    .master-dashboard div:has(> .master-dashboard__practice-block)
+    .analytics div:has(> .analytics__practice)
   ) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
@@ -353,12 +351,6 @@ html.velo-master-web
   > .v-show-more {
   grid-column: 1 / -1;
   justify-self: center;
-}
-
-/* The dashboard's figures: the two numbers and the groups row side by side. */
-html.velo-master-web .master-web__main .master-dashboard > .velo-items--column {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 
 /* -- Forms: a card of the console to a block (FE-433) --
