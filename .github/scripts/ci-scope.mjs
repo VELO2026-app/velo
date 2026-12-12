@@ -18,7 +18,8 @@
 //   visual = true | false  -- the PR touches what the screens are drawn from
 //                             (FE-162): styles, tokens, velo-ui, public
 //                             assets, components and views (.vue, FE-234),
-//                             the lockfile, the brand pins -- or the
+//                             the stylesheets next to them (.css under src,
+//                             FE-429), the lockfile, the brand pins -- or the
 //                             comparison itself (FE-212)
 //
 // Every file lands in exactly one class; the PR takes the strongest one.
@@ -104,6 +105,10 @@ const VISUAL = [
   // views, App.vue, the shells): that is what a skin paints. Templates only:
   // a .ts edit there is code the other jobs police.
   /^frontend\/src\/.*\.vue$/,
+  // FE-429: and the stylesheets that live beside them. A PR that edits only
+  // views/shells/masterWorkplace.css (the desktop master workplace) changes
+  // what every master screen looks like, yet touches no .vue and no styles/.
+  /^frontend\/src\/.*\.css$/,
   /^pnpm-lock\.yaml$/,
   // FE-212: the comparison itself, so a PR that changes it also runs it.
   // Only what decides how the shots are taken and that no other job runs the
