@@ -220,6 +220,37 @@ for (const file of [
   })
 }
 
+// FE-429: a stylesheet under src/ outside styles/ (the desktop master
+// workplace lives in views/shells/masterWorkplace.css) is drawn on both skins.
+for (const file of [
+  'frontend/src/views/shells/masterWorkplace.css',
+  'frontend/src/components/ui/button.css',
+]) {
+  test(`pull request: a stylesheet beside the screens (${file}) -> visual`, () => {
+    const { dir, commit } = repo()
+    commit({ [file]: '.a { color: red; }\n' }, 'base of the file')
+    commit({ [file]: '.a { color: blue; }\n' })
+    assert.equal(classify(dir, 'HEAD^1', 'HEAD').visual, 'true')
+  })
+}
+
+test('pull request: a comment-only edit of such a stylesheet still runs the comparison', () => {
+  const { dir, commit } = repo()
+  const file = 'frontend/src/views/shells/masterWorkplace.css'
+  commit({ [file]: '/* a */\n.a { color: red; }\n' }, 'base of the file')
+  commit({ [file]: '/* b */\n.a { color: red; }\n' })
+  const got = classify(dir, 'HEAD^1', 'HEAD')
+  assert.equal(got.frontend, 'light')
+  assert.equal(got.visual, 'true')
+})
+
+test('pull request: a stylesheet outside src/ -> no visual', () => {
+  const { dir, commit } = repo()
+  commit({ 'frontend/e2e/support/page.css': '.a { color: red; }\n' }, 'base')
+  commit({ 'frontend/e2e/support/page.css': '.a { color: blue; }\n' })
+  assert.equal(classify(dir, 'HEAD^1', 'HEAD').visual, 'false')
+})
+
 test('pull request: a .ts file under components -> no visual', () => {
   const { dir, commit } = repo()
   commit({ 'frontend/src/components/ui/helper.ts': 'export const a = 1\n' }, 'base')
