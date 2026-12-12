@@ -147,9 +147,161 @@ describe('bundle-report --budget', () => {
     ) as Budget
     expect(Number.isFinite(b.entryGzip)).toBe(true)
     expect(Number.isFinite(b.precacheBytes)).toBe(true)
-    expect(b.ceiling?.entryGzip).toBe(150_000)
-    expect(b.ceiling?.precacheBytes).toBe(1_000_000)
     expect(Number.isFinite(b.startupGzip)).toBe(true)
-    expect(b.ceiling?.startupGzip).toBe(150_000)
+    // FE-434: the gzip ceilings are for the measure with the chunk names
+    // normalized, the FE-157 target of 150 kB as shipped less the names' cost.
+    expect(b.ceiling?.entryGzip).toBe(145_500)
+    expect(b.ceiling?.startupGzip).toBe(145_500)
+    expect(b.ceiling?.precacheBytes).toBe(1_000_000)
+  })
+})
+
+// FE-434: the gzip of the startup JS must not follow the hashes in chunk names.
+describe('bundle-report: chunk-name hashes are not part of the measure', () => {
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
+  const LAZY_CHUNKS = 300
+
+  /** `count` distinct 8-char base64url hashes from a seeded generator. */
+  function hashes(seedStart: number, count: number): string[] {
+    let state = seedStart
+    const out = new Set<string>()
+    while (out.size < count) {
+      let hash = ''
+      for (let i = 0; i < 8; i++) {
+        state = (state * 1103515245 + 12345) & 0x7fffffff
+        hash += ALPHABET[(state >> 8) % ALPHABET.length]
+      }
+      out.add(hash)
+    }
+    return [...out]
+  }
+
+  /**
+   * A dist with one startup entry that lists LAZY_CHUNKS lazy chunk names
+   * (like the route dependency list of the real app chunk): the code is the
+   * same for every `hashSeed`, only the names differ.
+   */
+  function namedDist(name: string, hashSeed: number): string {
+    const dir = join(root, name)
+    mkdirSync(join(dir, 'assets'), { recursive: true })
+    const names = hashes(hashSeed, LAZY_CHUNKS + 1).map((h, i) =>
+      i === 0 ? `app-${h}.js` : `Lazy${i}-${h}.js`,
+    )
+    const [appName, ...lazyNames] = names as [string, ...string[]]
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<script type="module" src="/assets/index-a.js"></script>',
+    )
+    writeFileSync(join(dir, 'assets/index-a.js'), `import"./${appName}";`)
+    const deps = lazyNames.map((n) => `"assets/${n}"`).join(',')
+    writeFileSync(join(dir, `assets/${appName}`), `${noise};const __vite__mapDeps=[${deps}];`)
+    for (const lazy of lazyNames) writeFileSync(join(dir, `assets/${lazy}`), 'export default 1')
+    writeFileSync(join(dir, 'pre.bin'), Buffer.alloc(precacheBytes))
+    writeFileSync(join(dir, 'sw.js'), 'precacheAndRoute([{url:"pre.bin",revision:null}],{})')
+    return dir
+  }
+
+  interface Report {
+    entry: { bytes: number; gzip: number; gzipBuilt: number }
+    startup: { bytes: number; gzip: number; gzipBuilt: number }
+  }
+  const report = (dir: string): Report =>
+    JSON.parse(
+      spawnSync('node', [script, '--dist', dir, '--json'], { encoding: 'utf8' }).stdout,
+    ) as Report
+
+  it('two builds of the same code under different names measure the same bytes', () => {
+    const a = report(namedDist('names-a', 1))
+    const b = report(namedDist('names-b', 99))
+    expect(b.startup.bytes).toBe(a.startup.bytes)
+    expect(b.startup.gzip).toBe(a.startup.gzip)
+    expect(b.entry.gzip).toBe(a.entry.gzip)
+    // The fixture is sensitive: the files as shipped do pack differently.
+    expect(b.startup.gzipBuilt).not.toBe(a.startup.gzipBuilt)
+    // And the measure is the code without the cost of the names.
+    expect(a.startup.gzip).toBeLessThan(a.startup.gzipBuilt)
+  })
+
+  it('a budget taken from one build passes the other: the gate sees no change', () => {
+    const a = report(namedDist('gate-a', 7))
+    const dir = namedDist('gate-b', 1234)
+    const budgetPath = join(dir, 'budget.json')
+    writeFileSync(
+      budgetPath,
+      JSON.stringify({
+        ceiling: { entryGzip: a.entry.gzip, precacheBytes: 1_000_000, startupGzip: a.startup.gzip },
+        entryGzip: a.entry.gzip,
+        precacheBytes,
+        startupGzip: a.startup.gzip,
+      }),
+    )
+    const r = spawnSync('node', [script, '--dist', dir, '--budget', budgetPath], {
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+    })
+    // Even the ceiling at exactly the measured size holds: no name noise on top.
+    expect(r.status).toBe(0)
+    expect(r.stdout).toContain('Bundle budget: ok')
+    expect(r.stdout).toContain('(±0.0%)')
+    // The download size stays in sight, not gated.
+    expect(r.stdout).toMatch(
+      /As shipped \(chunk names not normalized, not gated\): app chunk [\d.]+ kB gzip/,
+    )
+  })
+
+  describe('--base and --save-sizes', () => {
+    const dir = namedDist('base-sizes', 5)
+    const { entry, startup } = report(dir)
+    const budgetPath = join(dir, 'budget.json')
+    writeFileSync(
+      budgetPath,
+      JSON.stringify({
+        ceiling: CEILING,
+        entryGzip: entry.gzip,
+        precacheBytes,
+        startupGzip: startup.gzip,
+      }),
+    )
+    const run = (...extra: string[]) =>
+      spawnSync('node', [script, '--dist', dir, '--budget', budgetPath, ...extra], {
+        encoding: 'utf8',
+        env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+      })
+    const baseFile = (name: string, extra: object) => {
+      const path = join(dir, name)
+      writeFileSync(
+        path,
+        JSON.stringify({
+          entryGzip: entry.gzip - 1000,
+          precacheBytes,
+          startupGzip: startup.gzip - 1000,
+          ...extra,
+        }),
+      )
+      return path
+    }
+
+    it('writes the measure into the saved sizes', () => {
+      const saved = join(dir, 'saved.json')
+      expect(run('--save-sizes', saved).status).toBe(0)
+      const sizes = JSON.parse(readFileSync(saved, 'utf8')) as Record<string, unknown>
+      expect(sizes).toMatchObject({
+        entryGzip: entry.gzip,
+        startupGzip: startup.gzip,
+        measure: 'chunk-names-constant',
+      })
+    })
+
+    it('compares with a base taken with the same measure', () => {
+      const r = run('--base', baseFile('base-same.json', { measure: 'chunk-names-constant' }))
+      expect(r.stdout).toContain('+1.00 kB')
+    })
+
+    it('does not compare with a base taken before the measure (names as built, ~4 kB higher)', () => {
+      const r = run('--base', baseFile('base-old.json', {}))
+      expect(r.status).toBe(0)
+      expect(r.stdout).not.toContain('+1.00 kB')
+      expect(r.stdout).toMatch(/\| n\/a \|/)
+    })
   })
 })

@@ -7,6 +7,14 @@
 //   - the PWA precache: entry count and bytes (parsed from dist/sw.js);
 //   - the 15 largest files of dist/.
 //
+// Every gzip number is taken after the hashes in chunk names are replaced by
+// one constant (FE-434, scripts/lib/chunk-names.mjs): a CSS edit renames a
+// chunk, and gzip packs the startup chunk by up to ~100 B differently with the
+// same code. The result is the size of the code, lower than the download by
+// the cost of the names (~4.2 kB); `gzipBuilt` in --json (and "as built" in the
+// report) is the gzip of the files as they are. Raw bytes and the precache are
+// not affected.
+//
 // Usage (from frontend/):
 //   node scripts/bundle-report.mjs                 human-readable report
 //   node scripts/bundle-report.mjs --json          the same facts as JSON (CI)
@@ -24,8 +32,10 @@
 // It prints a markdown table (delta against the budget and against the base
 // branch build) and appends it to $GITHUB_STEP_SUMMARY when that is set (CI).
 // --base <file> reads the base build sizes ({entryGzip, precacheBytes}) for the
-// "vs base" column; --save-sizes <file> writes this build's sizes in that shape
-// (CI keeps them from the pushes to the base branch). Raising the budget needs
+// "vs base" column (a file taken with another measure, e.g. before FE-434, has
+// no matching `measure` and is skipped); --save-sizes <file> writes this
+// build's sizes in that shape (CI keeps them from the pushes to the base
+// branch). Raising the budget needs
 // the `bundle-growth` label, raising the ceiling `bundle-ceiling`: the
 // bundle-budget-guard CI job checks the labels, no build needed.
 //
@@ -59,8 +69,16 @@ import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { assertBudgetShape, budgetFor, checkBudget } from './lib/bundle-budget.mjs'
+import { createNameNormalizer } from './lib/chunk-names.mjs'
 
 const frontendDir = fileURLToPath(new URL('..', import.meta.url))
+
+/**
+ * How the gzip numbers are taken. Saved with --save-sizes; a --base file of
+ * another measure (an older run kept in the CI cache, taken with the names as
+ * built) is not compared: it is ~4.2 kB higher for the same code.
+ */
+const MEASURE = 'chunk-names-constant'
 
 /** Return the value after `--name`, or undefined when the flag is absent. */
 function flagValue(argv, name) {
@@ -88,16 +106,27 @@ function walkFiles(dir) {
   return out
 }
 
+/**
+ * gzip of one file's bytes: `gzip` after the chunk-name hashes are replaced
+ * (the measure, FE-434), `gzipBuilt` as the file is shipped.
+ */
+function gzipOf(buf, normalize) {
+  return { gzip: gzipSync(normalize(buf)).length, gzipBuilt: gzipSync(buf).length }
+}
+
 /** Sum raw and gzip bytes of the given dist-relative files. */
-function sumSizes(distDir, files) {
+function sumSizes(distDir, files, normalize) {
   let bytes = 0
   let gzip = 0
+  let gzipBuilt = 0
   for (const file of files) {
     const buf = readFileSync(join(distDir, file))
     bytes += buf.length
-    gzip += gzipSync(buf).length
+    const g = gzipOf(buf, normalize)
+    gzip += g.gzip
+    gzipBuilt += g.gzipBuilt
   }
-  return { files: files.length, bytes, gzip }
+  return { files: files.length, bytes, gzip, gzipBuilt }
 }
 
 /**
@@ -165,36 +194,43 @@ function report(distDir) {
   }
   const appFile = appChunks[0]
   const appBuf = readFileSync(join(distDir, appFile))
+  // Vite hashes what it emits into assets/; public files keep their names (a
+  // `master-verdict-approved.svg` is not a hash).
+  const normalize = createNameNormalizer(assets)
   return {
     dist: distDir,
-    entry: { file: appFile, bytes: appBuf.length, gzip: gzipSync(appBuf).length },
-    js: sumSizes(distDir, js),
+    entry: { file: appFile, bytes: appBuf.length, ...gzipOf(appBuf, normalize) },
+    js: sumSizes(distDir, js, normalize),
     jsWithoutZoom: sumSizes(
       distDir,
       js.filter((f) => !/^assets\/zoom-sdk-/.test(f)),
+      normalize,
     ),
-    css: sumSizes(distDir, css),
-    startup: sumSizes(distDir, startupJs(distDir)),
+    css: sumSizes(distDir, css, normalize),
+    startup: sumSizes(distDir, startupJs(distDir), normalize),
     precache: precacheOf(distDir),
     top: [...files].sort((a, b) => b.bytes - a.bytes).slice(0, 15),
   }
+}
+
+/** "gzip 134.72 kB (as built 138.98 kB)": the measure, then the files as shipped. */
+function gzipText(sizes) {
+  return `gzip ${kb(sizes.gzip)} (as built ${kb(sizes.gzipBuilt)})`
 }
 
 /** Print the report for humans. */
 function printReport(r) {
   const line = (label, v) => console.log(`${label.padEnd(24)}${v}`)
   console.log(`bundle-report: ${relative(process.cwd(), r.dist) || '.'}`)
-  line('app chunk', `${r.entry.file}  ${kb(r.entry.bytes)} | gzip ${kb(r.entry.gzip)}`)
-  line('JS total', `${r.js.files} files  ${kb(r.js.bytes)} | gzip ${kb(r.js.gzip)}`)
+  console.log('gzip: chunk-name hashes replaced by a constant; "as built" = the files as shipped')
+  line('app chunk', `${r.entry.file}  ${kb(r.entry.bytes)} | ${gzipText(r.entry)}`)
+  line('JS total', `${r.js.files} files  ${kb(r.js.bytes)} | ${gzipText(r.js)}`)
   line(
     'JS without zoom-sdk',
-    `${r.jsWithoutZoom.files} files  ${kb(r.jsWithoutZoom.bytes)} | gzip ${kb(r.jsWithoutZoom.gzip)}`,
+    `${r.jsWithoutZoom.files} files  ${kb(r.jsWithoutZoom.bytes)} | ${gzipText(r.jsWithoutZoom)}`,
   )
-  line('CSS total', `${r.css.files} files  ${kb(r.css.bytes)} | gzip ${kb(r.css.gzip)}`)
-  line(
-    'startup JS',
-    `${r.startup.files} files  ${kb(r.startup.bytes)} | gzip ${kb(r.startup.gzip)}`,
-  )
+  line('CSS total', `${r.css.files} files  ${kb(r.css.bytes)} | ${gzipText(r.css)}`)
+  line('startup JS', `${r.startup.files} files  ${kb(r.startup.bytes)} | ${gzipText(r.startup)}`)
   if (r.precache) {
     line('precache', `${r.precache.entries} entries  ${kb(r.precache.bytes)}`)
     if (r.precache.missing.length) {
@@ -348,18 +384,24 @@ if (argv.includes('--modules')) {
       startupGzip: r.startup.gzip,
     }
     const basePath = flagValue(argv, '--base')
-    const base =
+    const baseSizes =
       basePath && existsSync(basePath) ? JSON.parse(readFileSync(basePath, 'utf8')) : null
+    // A base taken with another measure is not comparable: the column says n/a.
+    const base = baseSizes?.measure === MEASURE ? baseSizes : null
     // A build with a skin package writes dist/skin/report.json; a core
     // build prunes dist/skin/. The skinned line holds the production size (FE-230).
     const skinned = existsSync(join(distDir, 'skin', 'report.json'))
-    const { md, failures } = checkBudget(sizes, budgetFor(budget, skinned), skinned ? null : base)
+    const checked = checkBudget(sizes, budgetFor(budget, skinned), skinned ? null : base)
+    const failures = checked.failures
+    // What the user downloads: the gate does not look at it (it moves with the
+    // hashes), the line keeps the cost of the chunk names in sight.
+    const md = `${checked.md}\n\nAs shipped (chunk names not normalized, not gated): app chunk ${kb(r.entry.gzipBuilt)} gzip, startup JS ${kb(r.startup.gzipBuilt)} gzip.`
     console.log(md)
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`)
     }
     const savePath = flagValue(argv, '--save-sizes')
-    if (savePath) writeFileSync(savePath, `${JSON.stringify(sizes)}\n`)
+    if (savePath) writeFileSync(savePath, `${JSON.stringify({ ...sizes, measure: MEASURE })}\n`)
     if (failures.length) process.exit(1)
   } else if (asJson) console.log(JSON.stringify(r, null, 2))
   else printReport(r)
