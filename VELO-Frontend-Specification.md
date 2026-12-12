@@ -234,7 +234,7 @@ Browser / Telegram
 >   `GET /masters/me/transactions`, `GET /masters/me/students` (+`/{id}`),
 >   `GET /masters/me/reviews?attention=` (cross-practice, поле `practice_title`),
 >   `GET /practices/{id}/reviews` (+`attention`), `GET /admin/metrics/check-in|feedback|return`,
->   `GET /admin/revenue`, `GET /admin/practices` (+`/{id}` + roster). Типы — в
+>   `GET /admin/revenue` [удалён 2026-12-12 `d123246`], `GET /admin/practices` (+`/{id}` + roster). Типы — в
 >   `generated.ts` (118 типов после регенерации). Подробности контрактов — Бэковый
 >   Кодекс §2.
 > - **Авто-финализация по длительности — закрыта бэкендом.** Практики `scheduled/live`

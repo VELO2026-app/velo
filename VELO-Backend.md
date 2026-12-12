@@ -34,7 +34,7 @@
 > + `GET /masters/me/transactions` (миграция `9f1e2d3c4b5a`: `title` +
 > `counterparty_id` в `master_ledger`); E5 — CRM `GET /masters/me/students` (+`/{id}`);
 > E9 — admin-оверсайт `GET /admin/metrics/check-in|feedback|return`,
-> `GET /admin/revenue`, `GET /admin/practices` (+`/{id}` + roster) + seed-выводы
+> `GET /admin/revenue` [удалён 2026-12-12 `d123246`], `GET /admin/practices` (+`/{id}` + roster) + seed-выводы
 > для населения payout. **#3** — cross-practice лента отзывов мастера
 > `GET /masters/me/reviews?attention=` (новое поле `practice_title`).
 > **Внешний код-ревью (0 critical, 7/10):** W-1 — явка теперь засчитывается и по
@@ -582,7 +582,7 @@ PATCH /api/v1/admin/promos/{id}/deactivate          -- Деактивирова�
 GET  /api/v1/admin/metrics/check-in?period=week|month   -- Метрика чек-инов (E9/4a)
 GET  /api/v1/admin/metrics/feedback?period=week|month   -- Метрика фидбэка (E9/4a)
 GET  /api/v1/admin/metrics/return?period=week|month     -- Метрика возвращаемости (E9/4a)
-GET  /api/v1/admin/revenue?period=week|month            -- Выручка платформы (E9/4b)
+[REMOVED 2026-12-12 `d123246`] GET /api/v1/admin/revenue -- Выручка платформы (E9/4b); выручка теперь одна, отчёт за месяц
 GET  /api/v1/admin/practices?scope=all|upcoming|past    -- Глобальный список практик (E9/4c)
 GET  /api/v1/admin/practices/{id}                       -- Деталь практики + roster (E9/4c)
 
@@ -680,7 +680,7 @@ GET   /api/v1/service-kinds                              -- Активные в�
 > attended-броням → rate ≤ 100%); return→`{rate_pct, total_users, returning,
 > top_users}`. `revenue` → `{ revenue_cents (=GMV, SUM `paid_cents` completed),
 > commission_cents, payout_cents (NET, approved за период), per_master }` — тот же
-> ledger-слой, что E2. `practices` — пагинированный список (исключает draft/deleted,
+> ledger-слой, что E2 [`revenue` удалён 2026-12-12 `d123246`]. `practices` — пагинированный список (исключает draft/deleted,
 > `scheduled_at desc`) + деталь с roster; `status` временной (upcoming/past). Имена
 > схем — `Admin*`/уникальные (урок: `RatingDistribution` коллизился с diary →
 > `FeedbackRatingDistribution`). Seed (4d) населяет `payout` реальными
@@ -689,8 +689,8 @@ GET   /api/v1/service-kinds                              -- Активные в�
 
 > **E7 (период-обзор админа).** `GET /admin/stats/overview?period=week|month` ->
 > `AdminStatsOverviewResponse`: рост (`new_users`, `new_masters`, `practices_count`
-> + `*_delta_pct`), выручка (`revenue_cents` + delta, `commission_cents`),
-> вовлечённость (`checkin_rate_pct`/`feedback_rate_pct`/`return_rate_pct` +
+> + `*_delta_pct`), выручка (`revenue_cents` + delta, `commission_cents`; удалена
+> 2026-12-12 `d123246`), вовлечённость (`checkin_rate_pct`/`feedback_rate_pct`/`return_rate_pct` +
 > `*_rate_delta` в процентных ПУНКТАХ через `rate_delta_pp`) и `pending_reports`
 > (period-independent). Один вызов заменяет прежний фан-аут дашборда по
 > `/admin/stats` + `/admin/revenue` + три `/admin/metrics`. Определения выручки и
