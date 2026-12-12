@@ -4,10 +4,13 @@
 // =============================================================================
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   assertBudgetShape,
   budgetFor,
   checkBudget,
+  DEFAULT_CEILING,
+  NAME_COST_LIMIT,
   checkBudgetRaise,
   suggestBudget,
   CEILING_LABEL,
@@ -212,4 +215,51 @@ test('introducing the startup metric at the FE-157 target is no raise (FE-169)',
 
 test('a base without a budget file checks nothing', () => {
   assert.deepEqual(checkBudgetRaise(null, BUDGET, []), [])
+})
+
+// FE-434: the cost of the hashes in chunk names is held to what the ceiling leaves for it.
+const BUILT = (startupGzip, entryGzip = 130000) => ({ entryGzip, startupGzip })
+
+test('the names cost is named in the summary and may reach the limit', () => {
+  const { failures, md } = checkBudget(
+    at(100000, 500000, 110000),
+    BUDGET,
+    undefined,
+    BUILT(110000 + NAME_COST_LIMIT),
+  )
+  assert.deepEqual(failures, [])
+  assert.match(
+    md,
+    /As shipped \(chunk names not normalized, not gated\): app chunk 130\.00 kB gzip/,
+  )
+  assert.match(md, new RegExp(`The names cost ${NAME_COST_LIMIT} B of the ${NAME_COST_LIMIT} B`))
+})
+
+test('names that cost more than the limit fail the build, one byte is enough', () => {
+  const { failures, md } = checkBudget(
+    at(100000, 500000, 110000),
+    BUDGET,
+    undefined,
+    BUILT(110000 + NAME_COST_LIMIT + 1),
+  )
+  assert.equal(failures.length, 1)
+  assert.match(failures[0], /the chunk names cost 4501 B, more than the 4500 B/)
+  assert.match(failures[0], /the ceiling is the owner's/)
+  assert.match(md, /Bundle budget: FAIL/)
+})
+
+test('without the as-shipped sizes the names are not looked at', () => {
+  const { failures, md } = checkBudget(at(100000, 500000), BUDGET)
+  assert.deepEqual(failures, [])
+  assert.doesNotMatch(md, /As shipped/)
+})
+
+test('the committed gzip ceilings are the FE-157 target less the names limit', () => {
+  const committed = JSON.parse(
+    readFileSync(new URL('../../bundle-budget.json', import.meta.url), 'utf8'),
+  )
+  for (const key of ['entryGzip', 'startupGzip']) {
+    assert.equal(DEFAULT_CEILING[key] - committed.ceiling[key], NAME_COST_LIMIT, key)
+  }
+  assert.equal(committed.ceiling.precacheBytes, DEFAULT_CEILING.precacheBytes)
 })
