@@ -16,8 +16,8 @@
 #     bookings/service.py cancel_booking -- in the SAME branch of the deadline
 #       as the money: before it an early cancel (refund, not_billable), on or
 #       after it a late cancel (the master keeps the money, late_cancel); the
-#       deadline is settings.cancellation_deadline_hours, the passport's
-#       CANCELLATION_DEADLINE_HOURS
+#       deadline is the instance's settings' cancellation_deadline_hours
+#       (BE-360), read at the cancellation
 #     payments/refund.py refund_all_bookings_for_practice -- the master
 #       cancelled the practice: not_billable
 #     schools/service.py -- blocked in the school: not_billable

@@ -9,7 +9,8 @@
 # NOTHING; with the snapshots of that moment (B2B by the company that pays
 # the purchase, BE-317; direction, date, master). An admin corrects with a
 # reason, audited.
-# The deadline is the passport's CANCELLATION_DEADLINE_HOURS.
+# The deadline is the instance's settings' cancellation_deadline_hours (BE-360;
+# the passport's CANCELLATION_DEADLINE_HOURS before it).
 # =============================================================================
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
@@ -45,7 +46,7 @@ from app.modules.zoom.models import (
     ZoomRegistrantRole,
     ZoomRegistrantStatus,
 )
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 
 BAND_MIN, BAND_MAX = 88940, 88959
 
@@ -192,7 +193,7 @@ async def test_a_cancel_exactly_on_the_deadline_is_late_as_the_money(
     scheduled_at = practice.scheduled_at
     booking_id = await _api_booking(client, db_session, practice, h)
     deadline = scheduled_at - timedelta(
-        hours=settings.cancellation_deadline_hours,
+        hours=await instance_value("cancellation_deadline_hours"),
     )
 
     class _AtTheDeadline(datetime):
@@ -320,7 +321,7 @@ async def _purchase(
             paid_cents=0,
             currency=settings.currency,
             commission_cents=0,
-            platform_share_percent=settings.platform_share_percent,
+            platform_share_percent=await instance_value("platform_share_percent"),
             school_share_percent=0,
             company_school_id=company_school_id,
             status=PurchaseStatus.PENDING.value,

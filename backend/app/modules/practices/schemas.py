@@ -6,7 +6,10 @@
 # VALIDATION:
 #   - scheduled_at must be in the future
 #   - timezone must be a known IANA name; stored canonical (core/timezones.py)
-#   - duration_minutes must be within config bounds
+#   - duration_minutes, max_participants' ceiling and a series' count are
+#     checked by the service against the instance's settings (BE-360,
+#     practices/service.py check_practice_bounds): a validator here cannot
+#     read the database, and an admin changes them on the fly
 #   - practice_type validated via @field_validator against settings.practice_allowed_types
 #   - difficulty validated via @field_validator against settings.practice_allowed_difficulties
 #   - direction / style membership is validated in the SERVICE layer, NOT here
@@ -43,8 +46,7 @@
 #     settings.practice_title_max_length      -- title Field limit
 #     settings.practice_description_max_length
 #     settings.practice_timezone_max_length
-#     settings.practice_max_participants_limit
-#   Change any of these in config.py -- schemas update automatically.
+# #   Change any of these in config.py -- schemas update automatically.
 #
 # PRACTICE SUMMARY (Frontend Backlog A-03):
 #   Lightweight practice representation for embedding in booking /
@@ -127,8 +129,9 @@ def check_school_audience(
 # same JSONB sandbox as taxonomy) and drives child-occurrence generation when
 # the series is published (draft -> scheduled). Closed vocabularies (period /
 # end) stay as Literal -- by-design, not config-driven, matching the feed's
-# duration_bucket / time_of_day. The occurrence ceiling IS config-driven
-# (settings.practice_series_max_occurrences).
+# duration_bucket / time_of_day. The occurrence ceiling is the instance's
+# settings' practice_series_max_occurrences, checked by the service at
+# creation and at the series' birth (BE-360, check_practice_bounds).
 
 
 class RecurrenceSpec(BaseModel):
@@ -173,10 +176,10 @@ class RecurrenceSpec(BaseModel):
     def _check_consistency(self) -> "RecurrenceSpec":
         """Cross-field rules: weekday requirement + end-condition payloads.
 
-        The cap comes from config; an explicit after_count above it is rejected
-        here (-> 422). daily ignores `days`, so no weekday requirement applies.
+        The cap is not here (BE-360): an explicit after_count above it is
+        refused by the service (-> 422). daily ignores `days`, so no weekday
+        requirement applies.
         """
-        cap = settings.practice_series_max_occurrences
         if self.period in ("weekly", "biweekly") and not self.days:
             raise ValueError(
                 f"recurrence days are required for period '{self.period}'"
@@ -184,11 +187,6 @@ class RecurrenceSpec(BaseModel):
         if self.end == "after_count":
             if self.count is None:
                 raise ValueError("count is required when end='after_count'")
-            if self.count > cap:
-                raise ValueError(
-                    f"count must be <= {cap} (series occurrence cap), "
-                    f"got {self.count}"
-                )
         elif self.end == "until_date" and self.until_date is None:
             raise ValueError("until_date is required when end='until_date'")
         return self
@@ -213,9 +211,8 @@ class CreatePracticeRequest(BaseModel):
     scheduled_at: datetime
     duration_minutes: int
     timezone: str = Field(max_length=settings.practice_timezone_max_length)
-    max_participants: int | None = Field(
-        default=None, ge=1, le=settings.practice_max_participants_limit,
-    )
+    # The ceiling is the service's (BE-360, check_practice_bounds).
+    max_participants: int | None = Field(default=None, ge=1)
     parent_practice_id: UUID | None = None
 
     # -- Pricing (Phase 4.3/4.4) --
@@ -377,18 +374,6 @@ class CreatePracticeRequest(BaseModel):
                 f"Invalid IANA timezone: {v}"
             ) from None
 
-    @field_validator("duration_minutes")
-    @classmethod
-    def duration_in_range(cls, v: int) -> int:
-        """Validate duration is within configured bounds."""
-        mn = settings.practice_min_duration_minutes
-        mx = settings.practice_max_duration_minutes
-        if v < mn or v > mx:
-            raise ValueError(
-                f"duration_minutes must be between {mn} and {mx}"
-            )
-        return v
-
 
 class UpdatePracticeRequest(BaseModel):
     """PATCH /api/v1/practices/{id} -- request body.
@@ -422,9 +407,8 @@ class UpdatePracticeRequest(BaseModel):
     timezone: str | None = Field(
         default=None, max_length=settings.practice_timezone_max_length,
     )
-    max_participants: int | None = Field(
-        default=None, ge=1, le=settings.practice_max_participants_limit,
-    )
+    # The ceiling is the service's (BE-360, check_practice_bounds).
+    max_participants: int | None = Field(default=None, ge=1)
     # parent_practice_id is DELIBERATELY absent (C2): it is the series
     # identity, set once by the series generator at creation time, not a
     # mutable attribute. It used to be here and flowed into the update
@@ -600,22 +584,6 @@ class UpdatePracticeRequest(BaseModel):
             raise ValueError(
                 f"Invalid IANA timezone: {v}"
             ) from None
-
-    @field_validator("duration_minutes")
-    @classmethod
-    def duration_in_range(
-        cls, v: int | None,
-    ) -> int | None:
-        """Validate duration is within configured bounds."""
-        if v is None:
-            return v
-        mn = settings.practice_min_duration_minutes
-        mx = settings.practice_max_duration_minutes
-        if v < mn or v > mx:
-            raise ValueError(
-                f"duration_minutes must be between {mn} and {mx}"
-            )
-        return v
 
 
 class AudiencePreviewRequest(BaseModel):

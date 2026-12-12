@@ -35,8 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.audit import record_audit
-from app.core.config import settings
 from app.core.exceptions import ConflictError, NotFoundError, VeloError
+from app.core.instance_settings import read_instance_settings
 from app.modules.admin.schools.schemas import (
     AdminSchoolCuratorRef,
     AdminSchoolListItem,
@@ -300,19 +300,25 @@ async def set_school_share(
 ) -> SchoolShareResponse:
     """Set the school's share of its paid practices (BE-302).
 
-    The school row is locked for the write. The share and the platform's
-    (the passport's PLATFORM_SHARE_PERCENT) are at most 100 together,
-    checked before anything else -- the same share again included: a share
-    the passport has since outgrown is refused again, not confirmed. The
-    same share again then writes nothing, no audit either.
+    The share and the platform's (the instance's settings, BE-360) are at
+    most 100 together, checked before anything else -- the same share again
+    included. The same share again then writes nothing, no audit either.
+
+    Locks, in the order of every writer of the two (ruling 36.1): the row of
+    the instance's settings FOR SHARE, then the school FOR UPDATE. The
+    platform's share cannot change until this commits -- its writer takes
+    the settings FOR UPDATE and checks every school
+    (admin/settings/service.py) -- so the share written here is checked
+    against the platform's share that stands.
 
     It reaches the purchases made from now on (payments/purchase.py takes
     the share into each purchase); a purchase already made keeps its own.
     """
+    instance = await read_instance_settings(session, lock="share")
     school = await session.get(School, school_id, with_for_update=True)
     if school is None:
         raise NotFoundError("School not found", code="school_not_found")
-    platform = settings.platform_share_percent
+    platform = instance.platform_share_percent
     if share_percent + platform > 100:
         raise VeloError(
             f"The school's share and the platform's ({platform}%) are "

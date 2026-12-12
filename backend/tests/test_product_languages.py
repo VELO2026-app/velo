@@ -13,7 +13,8 @@
 #     row and the comms snapshot untouched;
 #   - support/translation.py LANGUAGE_NAMES names exactly the product's
 #     languages: a translation target is always one of them.
-# SUPPORT_LANGUAGE against the same set: tests/test_support_translation.py.
+# The support language (the instance's settings, BE-360) against the same
+# set: tests/test_support_translation.py.
 #
 # telegram_id band: 74220-74239.
 # =============================================================================
@@ -67,7 +68,8 @@ def test_the_product_languages_are_en_ru_uk() -> None:
 
 
 def test_every_translation_target_has_a_name_and_nothing_else_does() -> None:
-    """A target is settings.support_language or reply_language() -- both in
+    """A target is the support language (the instance's settings) or
+    reply_language() -- both in
     SUPPORTED_LANGUAGES -- so a name outside it is unreachable text and a
     missing one would put a bare code into the model's letter."""
     assert set(LANGUAGE_NAMES) == SUPPORTED_LANGUAGES

@@ -20,7 +20,6 @@
 
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
 from uuid import UUID
 
 import pytest
@@ -28,7 +27,6 @@ from httpx import AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.service import auto_finalize_practice
 from app.modules.masters.models import MasterProfile
@@ -47,7 +45,13 @@ from app.modules.payments.purchase import (
 from app.modules.payments.service import record_user_ledger
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
+from tests.helpers import (
+    InstanceValues,
+    auth_headers,
+    fresh_execute,
+    full_cleanup_range,
+    login_user,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -334,8 +338,12 @@ async def test_purchase_own_practice_blocked(
 async def test_finalize_paid_practice_commission(
     client: AsyncClient,
     db_session: AsyncSession,
+    instance_values: InstanceValues,
 ) -> None:
     """Finalize: unfreeze + commission deducted from master."""
+    # The share the expectations below are written for (BE-360: the
+    # store starts at 0, where every commission is 0 and proves nothing).
+    await instance_values(platform_share_percent=15)
     master_data = await _make_verified_master(
         client, db_session, telegram_id=75050,
     )
@@ -387,7 +395,7 @@ async def test_finalize_paid_practice_commission(
     purchase = result.scalar_one()
     assert purchase.status == PurchaseStatus.COMPLETED.value
 
-    expected_commission = int(10000 * settings.platform_share_percent / 100)
+    expected_commission = 1500  # 15% of 10000
     assert purchase.commission_cents == expected_commission
     assert purchase.completed_at is not None
 
@@ -681,6 +689,7 @@ async def test_booking_endpoint_also_creates_purchase(
 async def test_configurable_platform_share_percent(
     client: AsyncClient,
     db_session: AsyncSession,
+    instance_values: InstanceValues,
 ) -> None:
     """The platform's share is configurable via settings -- and since BE-302
     it is the share of the PURCHASE, not of the completion.
@@ -688,10 +697,11 @@ async def test_configurable_platform_share_percent(
     Before BE-302 this test was named for the commission's percent: it
     patched that setting at the completion, and that was right then --
     finalize_purchases read the constant as it completed.
-    BE-302 removed the constant: the passport's PLATFORM_SHARE_PERCENT is
-    taken into the purchase when it is made. So the share is set at the
-    booking (20%) and changed before the completion (5%): the purchase's
-    20% wins."""
+    BE-302 removed the constant: the passport's PLATFORM_SHARE_PERCENT was
+    taken into the purchase when it is made; since BE-360 it is the
+    instance's settings, changed by the admin on the fly. So the share is
+    set at the booking (20%) and changed before the completion (5%): the
+    purchase's 20% wins."""
     master_data = await _make_verified_master(
         client, db_session, telegram_id=75100,
     )
@@ -716,12 +726,12 @@ async def test_configurable_platform_share_percent(
         await topup_session.commit()
 
     # Book (the purchase takes 20%) + join.
-    with patch.object(settings, "platform_share_percent", 20):
-        resp = await client.post(
-            BOOKINGS_URL,
-            json={"practice_id": practice_id},
-            headers=auth_headers(user_data["session_token"]),
-        )
+    await instance_values(platform_share_percent=20)
+    resp = await client.post(
+        BOOKINGS_URL,
+        json={"practice_id": practice_id},
+        headers=auth_headers(user_data["session_token"]),
+    )
     booking_id = resp.json()["id"]
     await client.post(
         f"{BOOKINGS_URL}/{booking_id}/join",
@@ -729,9 +739,9 @@ async def test_configurable_platform_share_percent(
     )
 
     # Finalize under another share (5%) via the system auto-close path.
-    with patch.object(settings, "platform_share_percent", 5):
-        await auto_finalize_practice(UUID(practice_id), db_session)
-        await db_session.commit()
+    await instance_values(platform_share_percent=5)
+    await auto_finalize_practice(UUID(practice_id), db_session)
+    await db_session.commit()
 
     db_session.expire_all()
     stmt = select(Purchase).where(Purchase.booking_id == booking_id)

@@ -43,7 +43,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.events.models import OutboxEvent
 from app.modules.chats.models import ChatThread
 from app.modules.chats.router import _decode_client_cursor, _decode_master_cursor
@@ -65,7 +64,7 @@ from app.modules.support.translation import (
     render_for_client,
 )
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import InstanceValues, auth_headers, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
 BAND_MIN, BAND_MAX = 79400, 79439
@@ -119,8 +118,8 @@ async def _band(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 
 
 @pytest.fixture(autouse=True)
-def _support_language(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "support_language", "en")
+async def _support_language(instance_values: InstanceValues) -> None:
+    await instance_values(support_language="en")
 
 
 class FakeComms:

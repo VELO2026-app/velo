@@ -71,7 +71,13 @@ from app.core.events.service import (
     EVENT_REMINDER_CANCEL,
 )
 from app.modules.users.models import User
-from tests.helpers import auth_headers, cleanup_range, fresh_execute, login_user
+from tests.helpers import (
+    auth_headers,
+    cleanup_range,
+    fresh_execute,
+    instance_value,
+    login_user,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -347,9 +353,11 @@ class TestReminderOrchestration:
         assert "correlation" not in p
         sent_at = datetime.fromisoformat(p["scheduled_at"])
         expiry = datetime.fromisoformat(p["expiry_at"])
-        delay = timedelta(seconds=settings.prompt_feedback_delay_seconds)
+        delay = timedelta(
+            seconds=await instance_value("prompt_feedback_delay_seconds"),
+        )
         window = timedelta(
-            seconds=settings.prompt_feedback_expiry_seconds,
+            seconds=await instance_value("prompt_feedback_expiry_seconds"),
         )
         assert before + delay <= sent_at <= before + delay + timedelta(
             minutes=1,

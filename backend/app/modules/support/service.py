@@ -51,6 +51,7 @@ from app.core.comms import comms_request, message_key, read_comms_page
 from app.core.config import settings
 from app.core.events import SECTION_SUPPORT_KEY, SECTION_SUPPORT_LABEL
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.instance_settings import read_instance_settings
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.payments.models import Purchase, PurchaseStatus
@@ -373,7 +374,7 @@ async def _post_and_route(
         pointer=pointer,
         message_id=UUID(str(message_id)),
         direction=TO_SUPPORT,
-        locale=settings.support_language,
+        locale=(await read_instance_settings(session)).support_language,
         text=body,
     )
     # KNOWN CEILING (a message without its admin signal):
@@ -526,7 +527,9 @@ async def client_support_messages(
     else:
         anchors, boundary = _decode_feed_cursor(cursor)
         anchors = {tid: a for tid, a in anchors.items() if tid in by_id}
-    user_locale = translation.reply_language(client)
+    user_locale = translation.reply_language(
+        client, (await read_instance_settings(session)).support_language,
+    )
 
     # What each thread offers below the boundary: (the anchor its page was
     # read from, that page as comms gave it, its keyed rows below the
@@ -668,7 +671,12 @@ async def get_admin_support_messages(
     # of an admin's reply for the user (translation.admin_feed). The feed
     # pages exactly alike with any locale.
     client = await session.get(User, pointer.client_user_id)
-    user_locale = translation.reply_language(client) if client is not None else None
+    support_language = (await read_instance_settings(session)).support_language
+    user_locale = (
+        translation.reply_language(client, support_language)
+        if client is not None
+        else None
+    )
 
     async def _page(locale: str) -> tuple[list[Any], str | None]:
         params: dict[str, Any] = {"limit": limit, "locale": locale}
@@ -684,7 +692,7 @@ async def get_admin_support_messages(
             payload, path="/api/v1/threads/{thread_id}/messages",
         )
 
-    messages, next_cursor = await _page(settings.support_language)
+    messages, next_cursor = await _page(support_language)
     user_items: list[Any] = []
     if user_locale is not None:
         user_items, _ = await _page(user_locale)
@@ -735,7 +743,13 @@ async def send_admin_support_message(
         idempotency_key=message_key(admin.id, idempotency_key),
     )
     client = await session.get(User, pointer.client_user_id)
-    target = translation.reply_language(client) if client is not None else None
+    target = (
+        translation.reply_language(
+            client, (await read_instance_settings(session)).support_language,
+        )
+        if client is not None
+        else None
+    )
     message_id = message.get("id") if isinstance(message, dict) else None
     if target is not None and message_id is not None:
         await translation.enqueue(

@@ -27,12 +27,11 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.modules.chats.models import ChatThread
 from app.modules.masters.models import MasterProfile
 from app.modules.support.models import SupportThread
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 
 _TID_MIN = 88300
 _TID_MAX = 88399
@@ -128,13 +127,14 @@ async def _support(client: AsyncClient, db_session: AsyncSession):
     """A support thread pointer; returns (admin auth, thread id).
 
     The opener reads the support language -- set HERE, whatever the
-    environment's SUPPORT_LANGUAGE is: see _fed for why the tests rest on
+    instance's settings hold (BE-360; the environment's SUPPORT_LANGUAGE
+    before it): see _fed for why the tests rest on
     it and what made the old form false.
     """
     admin = await _login(client, db_session, _TID_ADMIN, UserRole.ADMIN.value)
     opener = await _login(client, db_session, _TID_OPENER)
     opener_row = await db_session.get(User, UUID(opener["user"]["id"]))
-    opener_row.language = settings.support_language
+    opener_row.language = await instance_value("support_language")
     await db_session.commit()
     thread_id = uuid4()
     db_session.add(
@@ -159,8 +159,8 @@ def _fed(url: str, rows: list[dict]) -> list[dict]:
     untouched, which is what these tests hold.
 
     "The client reads the support language" is SET BY THE TEST (_support
-    gives the opener settings.support_language), not assumed of the
-    environment. It used to be assumed: a fresh user reads the default
+    gives the opener the support language of the instance's settings), not
+    assumed of the environment. It used to be assumed: a fresh user reads the default
     language, `en`, and so does SUPPORT_LANGUAGE by default -- true in a
     sandbox, false on the stand, where the owner set SUPPORT_LANGUAGE=ru on
     24.10 for the live check of BE-166. There the opener became a reader of

@@ -20,7 +20,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete, event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.database import get_engine, get_session_factory
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.models import MasterProfile
@@ -31,7 +30,7 @@ from app.modules.practices.service_kind_models import PracticeServiceKind
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
 from app.modules.schools.service import delete_school
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import InstanceValues, auth_headers, full_cleanup_range, login_user
 
 BAND_MIN, BAND_MAX = 79860, 79899
 
@@ -58,9 +57,9 @@ async def _clean(session: AsyncSession) -> None:
 @pytest.fixture(autouse=True)
 async def _cleanup(
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> AsyncGenerator[None, None]:
-    monkeypatch.setattr(settings, "platform_share_percent", 15)
+    await instance_values(platform_share_percent=15)
     await _clean(db_session)
     yield
     await _clean(db_session)

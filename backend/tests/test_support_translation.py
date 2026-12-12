@@ -45,8 +45,13 @@ from app.modules.support.router import router as support_router
 from app.modules.support.service import MESSAGE_RECEIVED_TYPE
 from app.modules.users.models import User, UserRole
 from tests import comms_shapes as shapes
-from tests.helpers import auth_headers, full_cleanup_range, login_user
-from tests.settings_instance import build_settings
+from tests.helpers import (
+    InstanceValues,
+    auth_headers,
+    full_cleanup_range,
+    instance_value,
+    login_user,
+)
 
 _TID_MIN = 88700
 _TID_MAX = 88799
@@ -267,11 +272,13 @@ async def ship(session: AsyncSession, fake: FakeComms) -> list[dict]:
 
 
 @pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch) -> FakeComms:
+async def fake(
+    monkeypatch: pytest.MonkeyPatch, instance_values: InstanceValues,
+) -> FakeComms:
     comms = FakeComms()
     for seam in _SEAMS:
         monkeypatch.setattr(seam, comms)
-    monkeypatch.setattr(settings, "support_language", "en")
+    await instance_values(support_language="en")
     return comms
 
 
@@ -1093,30 +1100,54 @@ async def test_one_listener_holds_the_lock_and_a_dead_connection_frees_it() -> N
 # ---------------------------------------------------------------------------
 
 
+async def _admin_headers(client: AsyncClient, db_session: AsyncSession) -> dict:
+    admin = await login_user(client, telegram_id=_TID_ADMIN, first_name="Admin")
+    row = await db_session.get(User, UUID(admin["user"]["id"]))
+    row.role = UserRole.ADMIN.value
+    await db_session.commit()
+    return auth_headers(admin["session_token"])
+
+
 @pytest.mark.parametrize("value", ["xx", "", "EN", "pt", "de", "es"])
-async def test_a_support_language_the_backend_does_not_know_refuses_the_start(
+async def test_a_support_language_the_backend_does_not_know_is_refused(
     value: str,
-    monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    instance_values: InstanceValues,
 ) -> None:
-    """BE-196: built from tests/settings_instance.py (every product
-    language on) instead of the process environment, as the rest of the
-    startup contract is: the environment is CI's ci.env or velo-test's
-    passport, and the case must not ride on either. The refusal is the
-    same; the set it is checked against is now the instance's -- a product
-    language the instance has off: tests/test_instance_languages.py."""
-    with pytest.raises(ValueError, match="SUPPORT_LANGUAGE"):
-        build_settings(monkeypatch, support_language=value)
+    """BE-360: the support language is the instance's settings, the admin's
+    to change (owner ruling 37); the passport's SUPPORT_LANGUAGE, whose
+    value refused the start, is gone. The same values are refused by the
+    admin's PATCH now, and the store keeps what it had."""
+    await instance_values(support_language="en")
+    resp = await client.patch(
+        "/api/v1/admin/settings",
+        json={"support_language": value},
+        headers=await _admin_headers(client, db_session),
+    )
+    assert resp.status_code == 422, resp.text
+    assert await instance_value("support_language") == "en"
 
 
 @pytest.mark.parametrize("value", ["en", "ru", "uk"])
 async def test_every_backend_language_is_a_support_language(
     value: str,
+    client: AsyncClient,
+    db_session: AsyncSession,
+    instance_values: InstanceValues,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Every product language can be the support language of an instance
-    that has it on. BE-196: from tests/settings_instance.py rather than the
-    environment -- on a velo-test passport without uk this read the
-    passport's languages, not the product's, and went red for uk."""
-    s = build_settings(monkeypatch, support_language=value)
-    assert value in s.languages
-    assert s.support_language == value
+    """Every product language can be the support language -- BE-360,
+    ruling 37: of the PRODUCT's languages, not only the instance's (before
+    it, the passport's value had to be among the instance's, BE-196). So
+    the instance here has en alone, and ru and uk are taken all the same."""
+    monkeypatch.setattr(settings, "languages", ("en",))
+    await instance_values(support_language="en")
+    resp = await client.patch(
+        "/api/v1/admin/settings",
+        json={"support_language": value},
+        headers=await _admin_headers(client, db_session),
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["support_language"] == value
+    assert await instance_value("support_language") == value

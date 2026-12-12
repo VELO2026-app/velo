@@ -66,11 +66,7 @@ from tests.comms_tokens import (
     comms_access_token,
     install_fake_connections,
 )
-from tests.helpers import (
-    auth_headers,
-    full_cleanup_range,
-    login_user,
-)
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 from tests.test_be146_one_connection_per_request import _watch_pool
 
 _TID_MIN = 89068
@@ -463,7 +459,7 @@ async def test_the_61st_call_in_a_window_is_rate_limited(
     client: AsyncClient, mcp
 ) -> None:
     """The 60th call passes, the 61st does not; listing does not count."""
-    assert settings.mcp_read_calls_per_minute == 60
+    assert await instance_value("mcp_read_calls_per_minute") == 60
     user_id, headers, token = await _student(client, 89076)
     token_id = await _budget_id(client, headers, user_id)
     key = f"mcp:read:{token_id}"

@@ -37,7 +37,7 @@
 
 import os
 import subprocess
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import cache
 
 import pytest
@@ -46,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import dispose_engine, get_session_factory
+from app.core.instance_settings import read_instance_settings
 from app.core.redis import close_redis, get_redis, init_redis
 from app.main import app
 from tests import pg_isolation
@@ -114,10 +115,11 @@ async def setup_infrastructure():
     # it happens to run in. On the deploy machine the suite runs with velo-test's
     # passport, whose languages may be any subset; a test that PATCHes uk or
     # expects a person's language to read as en must not turn on which. A
-    # test of another set monkeypatches these two itself. SUPPORT_LANGUAGE is
-    # not pinned: the support tests read settings.support_language as they
-    # find it (test_support_t1.py says why), and it is among these languages
-    # whatever the passport says.
+    # test of another set monkeypatches these two itself. The support
+    # language is not pinned: it is the instance's settings' (BE-360), which
+    # the migration starts at the environment's DEFAULT_LANGUAGE; the support
+    # tests read it from the store as they find it (test_support_t1.py says
+    # why), and it is among the product's languages whatever it is.
     settings.languages = ("en", "ru", "uk")
     settings.default_language = "en"
 
@@ -323,6 +325,39 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
+
+
+@pytest.fixture
+async def instance_values() -> AsyncGenerator[
+    Callable[..., Awaitable[None]], None
+]:
+    """BE-360: put values of the instance's settings for one test.
+
+    `await instance_values(platform_share_percent=15, ...)` writes them into
+    the one row in a session of its own and COMMITS -- the code under test
+    reads the row in its own sessions, other processes' way -- and each
+    value is put back as it was at teardown, so no test leaves the suite a
+    store it did not find. The values go in one UPDATE: a pair of them
+    (min and max duration, say) is checked by the database on the final
+    row, not on a half-written one. A test that puts the same name twice
+    gets back the value from before its first put.
+    """
+    before: dict[str, object] = {}
+
+    async def _write(values: dict[str, object]) -> None:
+        async with get_session_factory()() as session:
+            row = await read_instance_settings(session, lock="update")
+            for name, value in values.items():
+                before.setdefault(name, getattr(row, name))
+                setattr(row, name, value)
+            await session.commit()
+
+    async def put(**values: object) -> None:
+        await _write(values)
+
+    yield put
+    if before:
+        await _write(dict(before))
 
 
 @pytest.fixture

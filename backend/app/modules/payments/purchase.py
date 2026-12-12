@@ -35,7 +35,8 @@
 #
 # SHARES (BE-302, owner 07.12). A paid practice is shared by the platform,
 # the practice's school and its master: platform + school + master = 100%.
-#   - The platform's share is the passport's PLATFORM_SHARE_PERCENT.
+#   - The platform's share is the instance's settings' (BE-360), read when
+#     the purchase is made.
 #   - The school's share is School.share_percent, set by an admin; a
 #     practice outside any school has none.
 #   - The master gets the rest.
@@ -109,6 +110,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
+from app.core.instance_settings import read_instance_settings
 from app.modules.bookings.models import Booking
 from app.modules.company_limits.service import decide_payer
 from app.modules.payments.models import (
@@ -149,10 +151,14 @@ async def _school_share(
     practice outside any school.
 
     The share is cut to what the platform's leaves (100 - platform) when
-    the two exceed 100 together: the admin set the school's share under
-    the passport's share of that time, and the passport was raised since.
-    The purchase is not refused for a setting of the instance; the cut is
-    logged as an error for the admin to set the school's share again.
+    the two exceed 100 together. The writers of the two keep them at most
+    100 under one lock (ruling 36.1: admin/settings/service.py,
+    admin/schools/service.py set_school_share), but the purchase reads them
+    without it, in two statements: an admin may lower the platform's share
+    and raise a school's in between, and this purchase then reads the old
+    platform's share with the new school's -- over 100. The purchase is not
+    refused for that; the cut keeps the purchase's CHECK (the two at most
+    100), and it is logged as an error -- in this race with nothing broken.
     """
     # Read through the practice's row as the database has it, not through
     # practice.school_id of the instance: the caller holds the row FOR
@@ -272,7 +278,9 @@ async def create_purchase_for_booking(
 
     # The shares of this moment (SHARES in the header), and the ledgers'
     # owners in one order before the first write (LOCKS).
-    platform_share_percent = settings.platform_share_percent
+    platform_share_percent = (
+        await read_instance_settings(session)
+    ).platform_share_percent
     school_share_percent, school_curator_user_id = await _school_share(
         practice, platform_share_percent, session,
     )

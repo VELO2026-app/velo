@@ -163,24 +163,15 @@ env:
   # params.velo.<name> of the passport
   # `when: <option>`: with the option off the machine passes its literal
   # and the backend neither checks nor reads the variable (protocol 5.2.3).
-  SUPPORT_LANGUAGE:         { source: param }
   # BE-295: the instance's currency, lowercase ISO 4217 -- `eur` or `uah`
   # (backend core/currency.py); no default, the backend and the frontend
   # (/config.json) both take it.
   CURRENCY:                 { source: param }
-  # BE-245: the deadline of a late cancel, in hours -- ONE for the money (a
-  # cancel before it is refunded, after it the master keeps the money) and
-  # for the session's outcome (late_cancel, billable). Each instance names it.
-  CANCELLATION_DEADLINE_HOURS: { source: param }
   # BE-246: the instance's time zone, an IANA name in its canonical form --
   # `Europe/Kyiv`, not `Europe/Kiev` (backend core/timezones.py); no
   # default. The day of a session for its price and rate, and the day
   # periods of the money reports start. The backend alone takes it.
   TIMEZONE:                 { source: param }
-  # BE-302: the platform's share of every paid practice, whole percent
-  # 0..100 of what the participant paid; no default. A school's share is
-  # set per school, the master gets the rest. The backend alone takes it.
-  PLATFORM_SHARE_PERCENT:   { source: param }
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }

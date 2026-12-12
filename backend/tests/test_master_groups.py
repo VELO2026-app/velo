@@ -75,6 +75,7 @@ from tests.helpers import (
     fresh_execute,
     fresh_get,
     full_cleanup_range,
+    instance_value,
     login_user,
 )
 
@@ -296,7 +297,7 @@ async def _purchase(
         amount_cents=paid_cents,
         paid_cents=paid_cents,
         currency=settings.currency,
-        platform_share_percent=settings.platform_share_percent,
+        platform_share_percent=await instance_value("platform_share_percent"),
         school_share_percent=0,
         status=PurchaseStatus.PENDING.value,
     )

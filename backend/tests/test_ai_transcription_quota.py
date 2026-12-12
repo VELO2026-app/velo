@@ -19,8 +19,9 @@
 # THE LIMIT IS PATCHED to small numbers rather than driven to 60 with sixty
 # requests, except where 60 itself is the point -- there the counter is
 # seeded to 59 through the module's own key function, so the test sends two
-# requests, not sixty. The limit itself is a constant of the code (BE-192),
-# patched on the module, quota.TRANSCRIPTION_DAILY_LIMIT.
+# requests, not sixty. The limit is the instance's settings' (BE-360; a
+# constant of the code since BE-192 before it), put for one test by the
+# instance_values fixture.
 # =============================================================================
 
 import asyncio
@@ -55,7 +56,13 @@ from app.modules.ai.transcription import (
     TranscriptionFailedError,
     TranscriptionUnavailableError,
 )
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import (
+    InstanceValues,
+    auth_headers,
+    full_cleanup_range,
+    instance_value,
+    login_user,
+)
 
 TRANSCRIBE_URL = "/api/v1/ai/transcribe"
 
@@ -109,22 +116,26 @@ def _today_key(user_id: UUID) -> str:
 # ===================================================================
 
 
-def test_the_limit_is_sixty() -> None:
-    """The owner's number, a constant in the code since BE-192 -- no
-    instance value can move it."""
-    assert quota.TRANSCRIPTION_DAILY_LIMIT == 60
+async def test_the_limit_is_sixty() -> None:
+    """The owner's number. Until BE-360 a constant in the code that no
+    instance value could move -- right then; BE-360 made it the instance's
+    settings, the admin's to change on the fly. What holds now: the store
+    starts at 60 (and 0 closes transcription:
+    test_be360_instance_settings)."""
+    assert await instance_value("transcription_daily_limit") == 60
 
 
 async def test_up_to_the_limit_passes_and_the_next_never_reaches_the_provider(
     client: AsyncClient,
+    instance_values: InstanceValues,
 ) -> None:
     """Three of three pass; the fourth is a coded 429 and the provider is
     not called for it -- the stub stays at three awaits."""
     token, _ = await _login(client)
     transcribe = AsyncMock(return_value="привет")
 
-    with patch.object(quota, "TRANSCRIPTION_DAILY_LIMIT", 3), \
-         patch(_TRANSCRIBE_SEAM, transcribe):
+    await instance_values(transcription_daily_limit=3)
+    with patch(_TRANSCRIBE_SEAM, transcribe):
         passed = [await _transcribe(client, token) for _ in range(3)]
         refused = await _transcribe(client, token)
 
@@ -138,14 +149,15 @@ async def test_up_to_the_limit_passes_and_the_next_never_reaches_the_provider(
 
 async def test_the_sixtieth_passes_and_the_sixty_first_is_refused(
     client: AsyncClient,
+    instance_values: InstanceValues,
 ) -> None:
     """The owner's number itself, at its edge: 59 already spent today."""
     token, user_id = await _login(client)
     await get_redis().set(_today_key(user_id), 59, ex=QUOTA_KEY_TTL_SECONDS)
     transcribe = AsyncMock(return_value="шестидесятая")
 
-    with patch.object(quota, "TRANSCRIPTION_DAILY_LIMIT", 60), \
-         patch(_TRANSCRIBE_SEAM, transcribe):
+    await instance_values(transcription_daily_limit=60)
+    with patch(_TRANSCRIBE_SEAM, transcribe):
         sixtieth = await _transcribe(client, token)
         sixty_first = await _transcribe(client, token)
 
@@ -155,14 +167,16 @@ async def test_the_sixtieth_passes_and_the_sixty_first_is_refused(
     assert transcribe.await_count == 1
 
 
-async def test_two_people_do_not_share_a_counter(client: AsyncClient) -> None:
+async def test_two_people_do_not_share_a_counter(
+    client: AsyncClient, instance_values: InstanceValues,
+) -> None:
     """One person's used-up day leaves the next person's untouched."""
     first, _ = await _login(client, 74171)
     second, _ = await _login(client, 74172)
     transcribe = AsyncMock(return_value="текст")
 
-    with patch.object(quota, "TRANSCRIPTION_DAILY_LIMIT", 1), \
-         patch(_TRANSCRIBE_SEAM, transcribe):
+    await instance_values(transcription_daily_limit=1)
+    with patch(_TRANSCRIBE_SEAM, transcribe):
         assert (await _transcribe(client, first)).status_code == 200
         assert (await _transcribe(client, first)).status_code == 429
         other = await _transcribe(client, second)
@@ -176,21 +190,23 @@ async def test_two_people_do_not_share_a_counter(client: AsyncClient) -> None:
 # ===================================================================
 
 
-async def test_a_new_utc_day_gives_a_fresh_count() -> None:
+async def test_a_new_utc_day_gives_a_fresh_count(
+    instance_values: InstanceValues,
+) -> None:
     """The date is in the key: the last second of a day is still that day,
     the first second of the next one is a new key."""
     user_id = uuid4()
     late = datetime(2026, 10, 31, 23, 59, 58, tzinfo=UTC)
 
-    with patch.object(quota, "TRANSCRIPTION_DAILY_LIMIT", 1):
-        await consume_transcription_quota(user_id, now=late)
-        with pytest.raises(TranscriptionQuotaExceededError):
-            await consume_transcription_quota(
-                user_id, now=late + timedelta(seconds=1),
-            )
+    await instance_values(transcription_daily_limit=1)
+    await consume_transcription_quota(user_id, now=late)
+    with pytest.raises(TranscriptionQuotaExceededError):
         await consume_transcription_quota(
-            user_id, now=late + timedelta(seconds=2),
+            user_id, now=late + timedelta(seconds=1),
         )
+    await consume_transcription_quota(
+        user_id, now=late + timedelta(seconds=2),
+    )
 
     redis = get_redis()
     assert await redis.get(quota_key(user_id, late.date())) == "2"
@@ -237,6 +253,7 @@ async def test_the_key_expires_but_never_inside_its_own_day() -> None:
 )
 async def test_a_broken_payload_spends_nothing(
     client: AsyncClient, audio: str, status: int, code: str,
+    instance_values: InstanceValues,
 ) -> None:
     """The payload is judged before the quota. With a limit of one, a broken
     take followed by a good one must still let the good one through -- and
@@ -244,8 +261,8 @@ async def test_a_broken_payload_spends_nothing(
     token, _ = await _login(client)
     transcribe = AsyncMock(return_value="текст")
 
-    with patch.object(quota, "TRANSCRIPTION_DAILY_LIMIT", 1), \
-         patch(_TRANSCRIBE_SEAM, transcribe):
+    await instance_values(transcription_daily_limit=1)
+    with patch(_TRANSCRIBE_SEAM, transcribe):
         broken = await _transcribe(client, token, audio)
         good = await _transcribe(client, token)
         after = await _transcribe(client, token)
@@ -290,14 +307,15 @@ async def test_an_anonymous_caller_spends_nothing(client: AsyncClient) -> None:
 )
 async def test_a_failed_provider_call_still_spends_a_unit(
     client: AsyncClient, failure: Exception, status: int, code: str,
+    instance_values: InstanceValues,
 ) -> None:
     """A call that reached the provider is paid for, whatever it returned
     (owner decision): with a limit of one, the next take is refused."""
     token, _ = await _login(client)
     transcribe = AsyncMock(side_effect=failure)
 
-    with patch.object(quota, "TRANSCRIPTION_DAILY_LIMIT", 1), \
-         patch(_TRANSCRIBE_SEAM, transcribe):
+    await instance_values(transcription_daily_limit=1)
+    with patch(_TRANSCRIBE_SEAM, transcribe):
         failed = await _transcribe(client, token)
         next_take = await _transcribe(client, token)
 
@@ -342,6 +360,7 @@ async def test_redis_down_refuses_without_reaching_the_provider(
 
 async def test_two_takes_racing_at_the_limit_let_exactly_one_through(
     client: AsyncClient,
+    instance_values: InstanceValues,
 ) -> None:
     """59 spent, two takes at once. The invariant, not a winner: exactly one
     200 and one 429, the counter at 61, and one paid call.
@@ -363,8 +382,8 @@ async def test_two_takes_racing_at_the_limit_let_exactly_one_through(
         await consume_transcription_quota(user)
 
     transcribe = AsyncMock(return_value="один")
-    with patch.object(quota, "TRANSCRIPTION_DAILY_LIMIT", 60), \
-         patch(_TRANSCRIBE_SEAM, transcribe), \
+    await instance_values(transcription_daily_limit=60)
+    with patch(_TRANSCRIBE_SEAM, transcribe), \
          patch(_QUOTA_SEAM, both_at_once):
         responses = await asyncio.wait_for(
             asyncio.gather(_transcribe(client, token), _transcribe(client, token)),

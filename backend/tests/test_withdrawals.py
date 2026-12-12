@@ -21,17 +21,19 @@ from datetime import datetime, timezone
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import update, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.service import record_master_ledger
 from app.modules.withdrawals.models import Withdrawal, WithdrawalStatus
 from app.modules.users.models import User, UserRole
 from tests.helpers import (
+    InstanceValues,
     auth_headers,
     fresh_execute,
     full_cleanup_range,
+    instance_value,
     login_user,
     switch_self_to_master,
 )
@@ -233,7 +235,7 @@ async def test_withdraw_success(
     assert resp.status_code == 201
     data = resp.json()
     assert data["amount_cents"] == 5000
-    assert data["fee_cents"] == settings.withdrawal_fee_cents
+    assert data["fee_cents"] == await instance_value("withdrawal_fee_cents")
     assert data["status"] == "pending"
     assert data["payout_details"]["method"] == "bank_transfer"
 
@@ -334,12 +336,21 @@ async def test_withdraw_below_minimum(
 async def test_withdraw_fee_exceeds_amount(
     client: AsyncClient,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> None:
-    """Fee >= amount: 400 (master would receive nothing)."""
-    # Override settings so fee >= min_withdrawal, allowing us to hit the guard.
-    monkeypatch.setattr(settings, "min_withdrawal_cents", 100)
-    monkeypatch.setattr(settings, "withdrawal_fee_cents", 500)
+    """The master never receives nothing: the fee is below every amount.
+
+    Before BE-360 this test set the fee (500) above the minimum (100) in
+    config and asked for 500: the service's own guard answered 400. It was
+    right then -- nothing held the two values apart. BE-360 made them the
+    instance's settings with the pair fee < minimum held by the database
+    (ck_instance_settings_pair_withdrawal) and the admin's PATCH, so the
+    state is unreachable and the guard went with it. The reachable form:
+    the store refuses the pair, and a withdrawal of exactly the minimum
+    leaves the master more than 0."""
+    with pytest.raises(IntegrityError, match="pair_withdrawal"):
+        await instance_values(min_withdrawal_cents=100, withdrawal_fee_cents=500)
+    await instance_values(min_withdrawal_cents=600, withdrawal_fee_cents=500)
 
     master = await _make_verified_master(client, db_session)
     await _set_payout_details(client, master["session_token"])
@@ -347,14 +358,14 @@ async def test_withdraw_fee_exceeds_amount(
         db_session, master["user_id"], 10000,
     )
 
-    # amount=500, fee=500 → fee >= amount → 400.
     resp = await client.post(
         WITHDRAW_URL,
-        json={"amount_cents": 500},
+        json={"amount_cents": 600},
         headers=auth_headers(master["session_token"]),
     )
-    assert resp.status_code == 400
-    assert "fee" in resp.json()["message"].lower()
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["fee_cents"] == 500
+    assert resp.json()["amount_cents"] - resp.json()["fee_cents"] == 100
 
 
 @pytest.mark.asyncio

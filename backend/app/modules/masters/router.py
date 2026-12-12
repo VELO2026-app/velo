@@ -14,8 +14,8 @@
 #   MasterProfile.data.get("payout"). Returns None when not configured.
 #
 # CR-01: _make_profile_response() now includes min_withdrawal_cents and
-#   withdrawal_fee_cents from settings so frontend has a single source
-#   of truth for financial limits.
+#   withdrawal_fee_cents (the instance's settings, BE-360) so frontend has a
+#   single source of truth for financial limits.
 #
 # S-4 (Calendar iteration): GET /{user_id} returns the user-facing public
 #   profile (MasterPublicResponse). It is declared AFTER all /me* routes so
@@ -31,9 +31,9 @@ import structlog
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.database import get_db_reader, get_db_session
 from app.core.exceptions import BadRequestError
+from app.core.instance_settings import read_instance_settings
 from app.modules.auth.dependencies import (
     get_current_master,
     get_current_user,
@@ -69,8 +69,8 @@ logger = structlog.get_logger()
 router = APIRouter(prefix="/api/v1/masters", tags=["masters"])
 
 
-def _make_profile_response(
-    master_tuple: tuple[User, MasterProfile],
+async def _make_profile_response(
+    master_tuple: tuple[User, MasterProfile], session: AsyncSession,
 ) -> MasterProfileResponse:
     """Build MasterProfileResponse from ORM objects.
 
@@ -82,8 +82,9 @@ def _make_profile_response(
     F7: payout field is extracted from data.get("payout").
     Returns None when master has not configured payout details yet.
 
-    CR-01: min_withdrawal_cents and withdrawal_fee_cents are sourced
-    from settings so the frontend does not need to hardcode them.
+    CR-01: min_withdrawal_cents and withdrawal_fee_cents come with the
+    profile so the frontend does not hardcode them -- the instance's
+    settings' of this request (BE-360).
     """
     _user, profile = master_tuple
     data = profile.data
@@ -100,6 +101,7 @@ def _make_profile_response(
         MethodChangeRequest(**mcr_raw) if mcr_raw else None
     )
 
+    instance = await read_instance_settings(session)
     return MasterProfileResponse(
         user_id=profile.user_id,
         status=account.get("status", "pending"),
@@ -110,8 +112,8 @@ def _make_profile_response(
         experience_years=prof.get("experience_years"),
         frozen_cents=profile.frozen_cents,
         available_cents=profile.available_cents,
-        min_withdrawal_cents=settings.min_withdrawal_cents,
-        withdrawal_fee_cents=settings.withdrawal_fee_cents,
+        min_withdrawal_cents=instance.min_withdrawal_cents,
+        withdrawal_fee_cents=instance.withdrawal_fee_cents,
         payout=payout,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
@@ -225,7 +227,7 @@ async def get_my_master_profile(
     F7: Response now includes payout field (None until configured).
     CR-01: Response now includes withdrawal limits from settings.
     """
-    return _make_profile_response(master_tuple)
+    return await _make_profile_response(master_tuple, session)
 
 
 # ===================================================================
@@ -353,7 +355,7 @@ async def update_languages(
     await session.flush()
     await session.refresh(profile)
 
-    return _make_profile_response((user, profile))
+    return await _make_profile_response((user, profile), session)
 
 
 # ===================================================================
@@ -400,7 +402,7 @@ async def submit_method_change(
     await session.flush()
     await session.refresh(profile)
 
-    return _make_profile_response((user, profile))
+    return await _make_profile_response((user, profile), session)
 
 
 # ===================================================================

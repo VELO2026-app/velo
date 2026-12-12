@@ -45,15 +45,10 @@ services:
       # 5.2.2, BE-196): LANGUAGES is codes joined by commas, `en,ru,uk`.
       LANGUAGES: ${LANGUAGES:?}
       DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:?}
-      SUPPORT_LANGUAGE: ${SUPPORT_LANGUAGE:?}
       # The instance's currency (BE-295): lowercase ISO 4217, `eur` or `uah`.
       CURRENCY: ${CURRENCY:?}
-      # The deadline of a late cancel in hours (BE-245): money and outcome.
-      CANCELLATION_DEADLINE_HOURS: ${CANCELLATION_DEADLINE_HOURS:?}
       # The instance's time zone (BE-246): an IANA name, `Europe/Kyiv`.
       TIMEZONE: ${TIMEZONE:?}
-      # The platform's share of a paid practice, percent 0..100 (BE-302).
-      PLATFORM_SHARE_PERCENT: ${PLATFORM_SHARE_PERCENT:?}
       # Instance options of the passport (BE-182): `true` or `false`.
       OPTION_PAYMENTS: ${OPTION_PAYMENTS:?}
       OPTION_SCHOOLS: ${OPTION_SCHOOLS:?}

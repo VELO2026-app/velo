@@ -9,7 +9,7 @@
 # DiaryEvent: append-only timeline journal -- the unified feed backbone.
 #
 # CHECKIN LIFECYCLE:
-#   Window opens: scheduled_at - checkin_window_hours (config).
+#   Window opens: scheduled_at - checkin_window_hours (instance settings).
 #   Window closes: scheduled_at.
 #   Condition: booking.status == confirmed.
 #   Insert-once: one checkin per booking, immutable. Resubmission rejected.

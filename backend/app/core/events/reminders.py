@@ -76,6 +76,7 @@ from app.core.events.notify import (
     emit_notification,
     emit_reminder_cancel,
 )
+from app.core.instance_settings import read_instance_settings
 
 logger = structlog.get_logger()
 
@@ -379,6 +380,9 @@ async def schedule_feedback_prompt(
     is the fact "this attendee of this practice was asked" -- one per
     pair."""
     now = datetime.now(UTC)
+    # The delay and the life of THIS moment (the instance's settings,
+    # BE-360); a prompt already queued keeps its own.
+    instance = await read_instance_settings(session)
     action_data: dict[str, Any] = {
         "action": "open_feedback",
         "params": {"practice_id": practice_id},
@@ -392,10 +396,10 @@ async def schedule_feedback_prompt(
         target_value=user_id,
         action_data=action_data,
         scheduled_at=now + timedelta(
-            seconds=settings.prompt_feedback_delay_seconds,
+            seconds=instance.prompt_feedback_delay_seconds,
         ),
         expiry_at=now + timedelta(
-            seconds=settings.prompt_feedback_expiry_seconds,
+            seconds=instance.prompt_feedback_expiry_seconds,
         ),
     )
 

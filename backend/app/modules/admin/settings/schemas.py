@@ -1,0 +1,127 @@
+# =============================================================================
+# VELO Backend -- Admin settings: schemas and THE bounds table (BE-360)
+# =============================================================================
+#
+# BOUNDS is the one place of the code that holds the bounds of each value of
+# the instance's settings (core/instance_settings.py). The admin's PATCH
+# builds its Field(ge, le) from it; the migration be360a1b2c3d wrote the same
+# numbers as CHECKs of its own (a migration is a snapshot of its day -- a
+# bound changed later is a new migration and a change here, together), and
+# tests/test_be360_instance_settings.py compares the two: a drift is red.
+#
+# PAIRS: values bound to each other, refused together with both names
+# (service.py check_pairs). The database holds each pair as a CHECK too.
+#
+# The support language is not a number: one of the product's languages
+# (core/i18n.py SUPPORTED_LANGUAGES), checked in the service -- a CHECK
+# would be a second copy of that list.
+# =============================================================================
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, Field, create_model
+
+# (least, greatest) of each whole-number value, both included.
+BOUNDS: dict[str, tuple[int, int]] = {
+    "platform_share_percent": (0, 100),
+    "cancellation_deadline_hours": (0, 720),
+    "min_withdrawal_cents": (1, 1_000_000_000),
+    "withdrawal_fee_cents": (0, 1_000_000_000),
+    "practice_min_duration_minutes": (1, 1440),
+    "practice_max_duration_minutes": (1, 1440),
+    "practice_max_participants_limit": (1, 1_000_000),
+    "practice_series_max_occurrences": (1, 366),
+    "practice_duration_long_min_minutes": (1, 1440),
+    "practice_time_night_start_hour": (0, 23),
+    "practice_time_morning_start_hour": (0, 23),
+    "practice_time_day_start_hour": (0, 23),
+    "practice_time_evening_start_hour": (0, 23),
+    "practice_autofinalize_buffer_minutes": (0, 1440),
+    "checkin_window_hours": (1, 720),
+    "feedback_window_hours": (1, 720),
+    "prompt_feedback_delay_seconds": (0, 604_800),
+    "prompt_feedback_expiry_seconds": (60, 2_592_000),
+    "session_ttl_days": (1, 365),
+    "master_invite_ttl_seconds": (60, 2_592_000),
+    "mcp_tokens_max_active_per_user": (1, 100),
+    # 0 closes the action (ruling 38).
+    "mcp_read_calls_per_minute": (0, 10_000),
+    "mcp_action_calls_per_hour": (0, 10_000),
+    "mcp_diary_writes_per_hour": (0, 10_000),
+    "transcription_daily_limit": (0, 10_000),
+}
+
+# The discounts of a promo code: each whole percent within these, the list
+# this long, no value twice.
+DISCOUNT_BOUNDS: tuple[int, int] = (1, 100)
+DISCOUNTS_LENGTH: tuple[int, int] = (1, 10)
+
+# Values bound to each other: (lower, higher), the lower strictly below the
+# higher unless `or_equal`.
+PAIRS: tuple[tuple[str, str, bool], ...] = (
+    ("practice_min_duration_minutes", "practice_max_duration_minutes", True),
+    ("withdrawal_fee_cents", "min_withdrawal_cents", False),
+    ("prompt_feedback_delay_seconds", "prompt_feedback_expiry_seconds", False),
+    ("practice_time_night_start_hour", "practice_time_morning_start_hour", False),
+    ("practice_time_morning_start_hour", "practice_time_day_start_hour", False),
+    ("practice_time_day_start_hour", "practice_time_evening_start_hour", False),
+)
+
+# Every value of the settings, in the order of the response.
+NAMES: tuple[str, ...] = (
+    *BOUNDS.keys(), "promo_allowed_discounts", "support_language",
+)
+
+_STRICT = ConfigDict(extra="forbid", strict=True)
+
+
+def _change_fields() -> dict[str, Any]:
+    """Every value optional, none nullable: a value not named is left as it
+    is (the default None is never validated and never dumped -- the router
+    takes exclude_unset), a value named with null is refused by its type,
+    as every value of the settings is NOT NULL."""
+    fields: dict[str, Any] = {
+        name: (int, Field(default=None, ge=low, le=high))
+        for name, (low, high) in BOUNDS.items()
+    }
+    low, high = DISCOUNT_BOUNDS
+    short, long = DISCOUNTS_LENGTH
+    fields["promo_allowed_discounts"] = (
+        list[Annotated[int, Field(ge=low, le=high)]],
+        Field(default=None, min_length=short, max_length=long),
+    )
+    fields["support_language"] = (str, Field(default=None))
+    return fields
+
+
+# PATCH /admin/settings: any of the values, by name; an unknown name, a
+# value of another type ("5", 5.0, true), null or out of its bounds is a 422.
+SettingsChange = create_model(
+    "SettingsChange", __config__=_STRICT, **_change_fields(),
+)
+
+
+def _response_fields() -> dict[str, Any]:
+    fields: dict[str, Any] = {name: (int, ...) for name in BOUNDS}
+    fields["promo_allowed_discounts"] = (list[int], ...)
+    fields["support_language"] = (str, ...)
+    return fields
+
+
+# GET and PATCH /admin/settings: every value as it is now.
+AdminSettings = create_model("AdminSettings", **_response_fields())
+
+
+class AppSettings(BaseModel):
+    """GET /api/v1/settings: the values the app shows (ruling of the BE-360
+    gate, 2.6) -- the windows of the diary, the discounts of a promo code,
+    the bounds of the practice form and the "long practice" of the catalog.
+    The withdrawal's minimum and fee come with the master's profile."""
+
+    checkin_window_hours: int
+    feedback_window_hours: int
+    promo_allowed_discounts: list[int]
+    practice_min_duration_minutes: int
+    practice_max_duration_minutes: int
+    practice_max_participants_limit: int
+    practice_series_max_occurrences: int
+    practice_duration_long_min_minutes: int

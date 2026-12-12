@@ -29,8 +29,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
-from app.core.config import settings
 from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.instance_settings import read_instance_settings
 from app.modules.practices.models import Practice
 from app.modules.promos.models import Promo, PromoType
 from app.modules.promos.schemas import (
@@ -64,11 +64,11 @@ async def create_master_promo(
     Raises:
         BadRequestError: Invalid discount, duplicate code, or practice not owned.
     """
-    # 1. Validate discount_percent.
-    if body.discount_percent not in settings.promo_allowed_discounts:
-        raise BadRequestError(
-            f"Discount must be one of: {settings.promo_allowed_discounts}"
-        )
+    # 1. Validate discount_percent -- against the set of THIS moment (the
+    # instance's settings, BE-360); a promo code already made keeps its own.
+    allowed = (await read_instance_settings(session)).promo_allowed_discounts
+    if body.discount_percent not in allowed:
+        raise BadRequestError(f"Discount must be one of: {allowed}")
 
     # 2. Validate validity window.
     if body.valid_until and body.valid_until <= body.valid_from:

@@ -255,7 +255,8 @@ async def _pull_practice_into_checkin_window(
 ) -> Practice:
     """Move the practice close enough that the check-in window is open.
 
-    The window is settings.checkin_window_hours before the start; the
+    The window is the instance's settings' checkin_window_hours before the
+    start (24 at the start of the store); the
     default draft above sits eight days out, which is outside it.
     """
     practice = await db_session.get(Practice, UUID(practice_id))

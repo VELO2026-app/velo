@@ -13,8 +13,8 @@
 #   or None). Extracted from data.get("payout") in _make_profile_response().
 #
 # CR-01: MasterProfileResponse gains min_withdrawal_cents and
-#   withdrawal_fee_cents (from settings). Frontend no longer needs to
-#   hardcode these values in utils/constants.ts.
+#   withdrawal_fee_cents (the instance's settings). Frontend no longer
+#   needs to hardcode these values in utils/constants.ts.
 #
 # DOCUMENTS: list[dict] for now (JSONB sandbox). Each dict is freeform --
 #   could be {"type": "certificate", "number": "123"} or
@@ -207,8 +207,8 @@ class MasterProfileResponse(BaseModel):
     F7: payout field added -- extracted from data.get("payout").
     None when master has not configured payout details yet.
 
-    CR-01: min_withdrawal_cents and withdrawal_fee_cents added from
-    settings so frontend does not hardcode financial constants.
+    CR-01: min_withdrawal_cents and withdrawal_fee_cents added from the
+    instance's settings (BE-360) so frontend does not hardcode them.
     """
 
     user_id: UUID
@@ -221,7 +221,7 @@ class MasterProfileResponse(BaseModel):
     experience_years: int | None = None
     frozen_cents: int
     available_cents: int
-    # CR-01: withdrawal limits from settings -- single source of truth.
+    # CR-01: withdrawal limits, the instance's settings (BE-360).
     min_withdrawal_cents: int
     withdrawal_fee_cents: int
     # F7: payout details (None until master sets them via PATCH /me/payout)

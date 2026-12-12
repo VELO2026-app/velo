@@ -63,7 +63,13 @@ from app.modules.payments.models import Purchase, PurchaseStatus
 from app.modules.practices.models import Practice
 from app.modules.users.models import User, UserRole
 from scripts.check_comms_texts import load_contract
-from tests.helpers import auth_headers, full_cleanup_range, login_user, sent_data
+from tests.helpers import (
+    auth_headers,
+    full_cleanup_range,
+    instance_value,
+    login_user,
+    sent_data,
+)
 
 _TID_MIN = 88000
 _TID_MAX = 88099
@@ -501,7 +507,7 @@ async def _seed_booking(
             amount_cents=0,
             paid_cents=0,
             currency=settings.currency,
-            platform_share_percent=settings.platform_share_percent,
+            platform_share_percent=await instance_value("platform_share_percent"),
             school_share_percent=0,
             status=PurchaseStatus.PENDING.value,
         )

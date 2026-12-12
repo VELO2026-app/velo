@@ -36,10 +36,12 @@
 #
 # SESSION INDEX (W-06, FIX 2.3):
 #   Key:   user_sessions:{user_id}
-#   Type:  Redis ZSET (Sorted Set), score = creation timestamp
-#   TTL:   Same as session TTL
+#   Type:  Redis ZSET (Sorted Set), score = the token's END (its creation
+#          plus the TTL it was given -- BE-360: the TTL is the instance's
+#          settings and may change between two sign-ins)
+#   TTL:   The longest TTL of its tokens (create_session: NX, then GT)
 #   Purpose: Reverse index for logout-all. Sorted Set allows efficient
-#            GC of expired tokens via ZREMRANGEBYSCORE on each login.
+#            GC of ended tokens via ZREMRANGEBYSCORE on each login.
 #            Prevents unbounded memory growth from dead session entries.
 #
 # CRITICAL-4: Rate limiting for POST /auth/telegram.
@@ -65,8 +67,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.database import get_session_factory
 from app.core.events import emit_user_upserted  # Phase 6 / T0
 from app.core.exceptions import TooManyRequestsError
+from app.core.instance_settings import read_instance_settings
 from app.core.ratelimit import count_in_window, limitable_source
 from app.core.redis import get_redis
 from app.core.telegram_links import TELEGRAM_LINK_DOMAIN, normalize_telegram_url
@@ -113,14 +117,14 @@ _SESSION_ID_HEX = 32
 # which would bypass the initData expiry check.
 
 
-def _get_session_ttl() -> int:
-    """Session TTL in seconds, computed at call time (not import time).
-
-    TD-021: previously this was a module-level constant computed at import.
-    Tests could not override SESSION_TTL_DAYS because the value was already
-    baked in. Now it reads settings.session_ttl_days on every call.
-    """
-    return settings.session_ttl_days * 24 * 60 * 60
+async def _get_session_ttl() -> int:
+    """Session TTL in seconds: the instance's settings' session_ttl_days at
+    THIS sign-in (BE-360), read in a short session of its own -- the callers
+    of create_session hold none. A session already open keeps the TTL it
+    was given (create_session: the index outlives each of its tokens)."""
+    async with get_session_factory()() as session:
+        days = (await read_instance_settings(session)).session_ttl_days
+    return days * 24 * 60 * 60
 
 
 # ---------------------------------------------------------------------------
@@ -541,10 +545,10 @@ async def create_session(
     Also registers the token in the user's session index (W-06)
     so logout-all can find and invalidate all sessions.
 
-    FIX 2.3: Session index uses Sorted Set (ZSET) with creation
-    timestamp as score instead of plain SET. On each login, expired
-    tokens are garbage-collected via ZREMRANGEBYSCORE to prevent
-    unbounded memory growth.
+    FIX 2.3: Session index uses Sorted Set (ZSET) with the token's end
+    (BE-360: now + its TTL, not its creation) as score instead of plain
+    SET. On each login, expired tokens are garbage-collected via
+    ZREMRANGEBYSCORE to prevent unbounded memory growth.
 
     CRITICAL-05: All Redis writes (SET + ZADD + ZREMRANGEBYSCORE + EXPIRE)
     are executed in a single MULTI/EXEC pipeline for atomicity.
@@ -555,7 +559,7 @@ async def create_session(
         raise ValueError(f"unknown session method {method!r}")
     token = secrets.token_urlsafe(48)
     redis = get_redis()
-    ttl = _get_session_ttl()
+    ttl = await _get_session_ttl()
     now = datetime.now(UTC)
     now_ts = now.timestamp()
 
@@ -573,18 +577,25 @@ async def create_session(
     session_key = f"{_SESSION_PREFIX}{token}"
     index_key = f"{_USER_SESSIONS_PREFIX}{user.id}"
 
-    # GC cutoff: remove tokens whose creation time is older than TTL.
-    # These sessions have expired by Redis TTL but their entries
-    # remain in the Sorted Set.
-    cutoff = now_ts - ttl
+    # The index's score is the token's OWN end (now + its TTL), not its
+    # birth: the TTL is the instance's setting and an admin may change it on
+    # the fly (BE-360), so a token's end is not "birth + the TTL of now".
+    # GC removes exactly the tokens past their end -- a token given a longer
+    # TTL before a change stays in the index, and logout-all still finds it.
+    expires_ts = now_ts + ttl
+    cutoff = now_ts
 
     # CRITICAL-05: MULTI/EXEC pipeline for atomic session creation.
     # All four operations execute as a single atomic unit.
     pipe = redis.pipeline(transaction=True)
     pipe.set(session_key, session_data, ex=ttl)
-    pipe.zadd(index_key, {token: now_ts})
+    pipe.zadd(index_key, {token: expires_ts})
     pipe.zremrangebyscore(index_key, "-inf", cutoff)
-    pipe.expire(index_key, ttl)
+    # The index lives as long as its longest token: a TTL for a new index
+    # (NX), a longer one for an index whose tokens end sooner (GT) -- never
+    # a shorter one, which would drop tokens a lowered TTL left alive.
+    pipe.expire(index_key, ttl, nx=True)
+    pipe.expire(index_key, ttl, gt=True)
     results = await pipe.execute()
 
     # results[2] is the count of removed expired tokens from GC.

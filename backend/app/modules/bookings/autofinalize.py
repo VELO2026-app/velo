@@ -61,6 +61,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.instance_settings import read_instance_settings
 from app.modules.bookings.service import (
     auto_finalize_practice,
     auto_start_practice,
@@ -96,7 +97,6 @@ async def run_autofinalizer() -> None:
         "practice_autofinalizer_started",
         poll_interval=base_interval,
         max_backoff=max_backoff,
-        buffer_minutes=settings.practice_autofinalize_buffer_minutes,
     )
 
     while True:
@@ -172,11 +172,15 @@ async def _claim_overdue_ids() -> list:
     """
     factory = get_session_factory()
     now = datetime.now(UTC)
-    buffer_min = settings.practice_autofinalize_buffer_minutes
     batch_size = settings.practice_autofinalize_batch_size
 
     try:
         async with factory() as session:
+            # The buffer of THIS pass (the instance's settings, BE-360): a
+            # change reaches the next pass.
+            buffer_min = (
+                await read_instance_settings(session)
+            ).practice_autofinalize_buffer_minutes
             stmt = (
                 select(Practice.id)
                 .where(

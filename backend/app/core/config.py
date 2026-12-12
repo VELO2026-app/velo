@@ -19,8 +19,7 @@
 #     three of them together.
 #   - Code knobs: a default, and no key in compose -- on the machine they are
 #     the code's values. A knob that has an owner's number and nothing else
-#     is not even a field: TRANSCRIPTION_DAILY_LIMIT (modules/ai/quota.py),
-#     SUPPORT_SPAM_RETENTION_DAYS (modules/support/purge.py),
+#     is not even a field: SUPPORT_SPAM_RETENTION_DAYS (modules/support/purge.py),
 #     TELEGRAM_LINK_DOMAIN (core/telegram_links.py).
 #
 # AN EXTRA KEY IS NOT REFUSED HERE. pydantic-settings looks up each field in
@@ -138,7 +137,6 @@ _REQUIRED_NON_EMPTY = (
     "domain_auth",
     "database_url",
     "telegram_bot_token",
-    "support_language",
     "storage_endpoint",
     "storage_secret_key",
 )
@@ -169,6 +167,12 @@ class Settings(BaseSettings):
     - Type conversion (str -> int, str -> bool)
     - Validation (missing required vars -> clear error at startup)
     - Defaults (optional vars get fallback values)
+
+    What an admin changes on the fly (the platform's share, cancellation,
+    withdrawals, promos, practice bounds, windows, session and invite
+    lifetimes, the support language, the AI clients' limits) is not here:
+    it is the instance's settings, one row in the database
+    (core/instance_settings.py, BE-360).
     """
 
     # -- Application --
@@ -271,17 +275,6 @@ class Settings(BaseSettings):
     # domain swap does NOT require a new value from comms.
     telegram_bot_url: str = ""
 
-    # -- Sessions --
-    # How long a session token lives in Redis (days).
-    session_ttl_days: int = 30
-
-    # -- Master invites --
-    # How long a generic one-time master invite link stays claimable
-    # (seconds). Owner's decision, BE-44: 7 days. Before it the token had no
-    # expiry, so a leaked link stayed valid until somebody claimed it. An
-    # expired link answers exactly like a consumed one (404 invite_invalid).
-    master_invite_ttl_seconds: int = 604800
-
     # -- Auth security (Phase 1 auth/service.py) --
     # Telegram initData validity window (seconds). Telegram signs initData
     # with auth_date; we reject tokens older than this threshold.
@@ -305,9 +298,6 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # -- Practices (Phase 4.1/4.2/4.3) --
-    practice_min_duration_minutes: int = 5
-    practice_max_duration_minutes: int = 480
-
     # Allowed values for Practice.practice_type.
     # Validated in practices/schemas.py via @field_validator -- no Literal.
     # To add a new type: add it here, run migration, update frontend.
@@ -336,24 +326,6 @@ class Settings(BaseSettings):
     ]
     practice_style_max_length: int = 100
 
-    # -- Calendar feed filters (Calendar iteration) --
-    # Thresholds for the duration_bucket and time_of_day feed filters.
-    # Kept here (NO-LITERALS) so the boundaries are tunable in one place;
-    # the allowed bucket *names* stay as Literal in the router signature.
-    #
-    # duration_bucket: "short" = duration_minutes < N, "long" = >= N.
-    practice_duration_long_min_minutes: int = 60
-    #
-    # time_of_day buckets by the practice's LOCAL hour (0-23), computed in
-    # the practice timezone. Half-open ranges [start, next_start):
-    #   night   [0, 5)    morning [5, 12)
-    #   day     [12, 17)  evening [17, 24)
-    # Boundaries are the inclusive start hour of each bucket.
-    practice_time_night_start_hour: int = 0
-    practice_time_morning_start_hour: int = 5
-    practice_time_day_start_hour: int = 12
-    practice_time_evening_start_hour: int = 17
-
     # Statuses allowed in PATCH /practices/{id} (I-04).
     # "cancelled" is excluded: the only path to cancelled is
     # POST /practices/{id}/cancel which handles refunds.
@@ -373,20 +345,6 @@ class Settings(BaseSettings):
     practice_description_max_length: int = 5000
     practice_timezone_max_length: int = 50
 
-    # Upper cap for max_participants (ge=1 enforced in schema).
-    practice_max_participants_limit: int = 10000
-
-    # -- Practice series / recurrence (E3) --
-    # A "series" practice (practice_type=series WITH a recurrence spec) is
-    # materialized into child Practice rows when it is published (draft ->
-    # scheduled). This is the hard ceiling on the TOTAL number of occurrences in
-    # one series (the root + its generated children). It backs both the
-    # schema-level guard (an explicit recurrence after_count > this -> 422) and
-    # the generation cap (until_date / never are silently truncated to this many
-    # occurrences). The frontend create form defaults the repeat count to 40, so
-    # the ceiling matches that default. NO-LITERALS: tunable here, not inline.
-    practice_series_max_occurrences: int = 40
-
     # PROMPT №559: a duplicate practice submission (master retries after the
     # frontend's own request timeout, believing the first attempt failed --
     # MEASURED on prod: 09:56:48, 09:57:07, 10:00:30, three complete series)
@@ -396,35 +354,6 @@ class Settings(BaseSettings):
     # NO-LITERALS: tunable here, not inline. See create_practice's docstring
     # for exactly what this window does and does not cover.
     practice_duplicate_submit_window_minutes: int = 10
-
-    # -- The platform's share (BE-302) --
-    # The share of every paid practice the platform keeps, in whole percent
-    # of what the participant paid (Purchase.paid_cents). A param of the
-    # passport (PLATFORM_SHARE_PERCENT), one per instance, no default. A
-    # school's own share (School.share_percent) and this one are taken into
-    # the purchase when it is made (payments/purchase.py); the master gets
-    # the rest. Bounds by the field: an integer 0..100.
-    platform_share_percent: int = Field(ge=0, le=100)
-
-    # -- Cancellation (Phase 6.5) --
-    # Hours before practice.scheduled_at when free cancellation is allowed.
-    # Cancel > N hours before -> 100% refund.
-    # Cancel <= N hours before -> 0% refund (early finalize, master keeps money).
-    # BE-245: a param of the passport (CANCELLATION_DEADLINE_HOURS), no
-    # default -- the same N decides the session's outcome (late_cancel,
-    # billable) in the same branch, bookings/service.py cancel_booking.
-    cancellation_deadline_hours: int = Field(ge=0)
-
-    # -- Withdrawals (Phase 6.6) --
-    # Minimum withdrawal amount in EUR cents. 5000 = EUR 50.00.
-    min_withdrawal_cents: int = 5000
-    # Fixed platform fee deducted from withdrawal amount. 200 = EUR 2.00.
-    withdrawal_fee_cents: int = 200
-
-    # -- Promos (Phase 6.7) --
-    # Allowed discount percentages for both company and master promos.
-    # Validated in service layer when creating a promo.
-    promo_allowed_discounts: list[int] = [5, 25, 50, 75, 100]
 
     # -- Comms integration: outbox relay (Phase 6 / T0) --
     # The transactional-outbox relay ships domain events to the comms
@@ -513,15 +442,6 @@ class Settings(BaseSettings):
     # every rollout.
     storage_secret_key: str
 
-    # -- Support translation (BE-166, owner ruling 2026-10-22) --
-    # The ONE language every support admin writes in. A user's message is
-    # translated INTO it, an admin's reply is translated FROM it into the
-    # user's language (users.language) -- unless the two are the same, when
-    # the reply goes as it is. An admin's own interface language plays no
-    # part. A param of the passport with no default (protocol 5.2, BE-196),
-    # one of the instance's languages, or the start is refused below.
-    support_language: str
-
     # -- The instance's currency (BE-295) --
     # One per instance: a param of the passport (params.velo.CURRENCY), no
     # default -- an instance without it does not start. Lowercase ISO 4217,
@@ -549,13 +469,6 @@ class Settings(BaseSettings):
     # the reminder_cancel event. Leads mirror the dead donor series
     # (reminders.py: 24h / 1h / 10min, min lead 5 min).
     booking_reminder_min_lead_seconds: int = 300
-    # Post-practice prompt (ID-6): practice_outcome schedules
-    # prompt.leave_feedback at outcome + delay, expiring after the
-    # window below (Master-chat 2026-07-28: feedback only in v1;
-    # prompt.leave_review is registered in the profile but not
-    # scheduled -- enabling it is a one-liner at the outcome site).
-    prompt_feedback_delay_seconds: int = 3600
-    prompt_feedback_expiry_seconds: int = 259200
 
     # -- Practice lifecycle automation (Batch 1, extended) --
     # Practices are driven entirely by the clock -- the master no longer starts
@@ -565,17 +478,10 @@ class Settings(BaseSettings):
     #   * start:  scheduled -> live       once scheduled_at has passed
     #                                     (and the end has not yet passed).
     #   * finish: scheduled/live -> completed once the scheduled END has passed
-    #             (scheduled_at + duration_minutes + buffer), running the full
-    #             settlement core (attendance + ledger unfreeze/commission +
-    #             diary projection + feedback push) from the system actor.
-    #
-    # Auto-finalize a practice this many minutes after its scheduled END
-    # (scheduled_at + duration_minutes + buffer). Customer requirement: a
-    # practice finishes STRICTLY when its master-set duration elapses, so the
-    # buffer is 0 (end == scheduled_at + duration_minutes). Raise only if a
-    # technical grace period is ever needed. FINANCIAL TIMING: purchase unfreeze
-    # + commission settle ~at the practice end.
-    practice_autofinalize_buffer_minutes: int = 0
+    #             (scheduled_at + duration_minutes + the buffer of the
+    #             instance's settings), running the full settlement core
+    #             (attendance + ledger unfreeze/commission + diary projection
+    #             + feedback push) from the system actor.
     # Worker polling interval in seconds (resets on work found, backs off when
     # idle). Kept short so start/finish (and the feedback prompt that fires on
     # finish) happen close to the actual moment, not up to a poll late.
@@ -595,12 +501,6 @@ class Settings(BaseSettings):
     practice_autofinalize_batch_size: int = 50
 
     # -- Diary (Phase 8) --
-    # Hours before practice.scheduled_at when check-in window opens.
-    # Changed 3 -> 24 (customer request 2026-06-03): the window now opens a
-    # full day ahead so users can check in well before the practice.
-    checkin_window_hours: int = 24
-    # Hours after practice completion when feedback window closes.
-    feedback_window_hours: int = 72
     # Max length of comment in check-ins and feedbacks.
     # SUGGESTION-12.1: sourced here and referenced in diary/schemas.py
     # via settings.diary_comment_max_length -- change once, applies everywhere.
@@ -854,25 +754,13 @@ class Settings(BaseSettings):
     # -- MCP (BE-138, phase 0: personal access tokens) --
     # /mcp and the token endpoints are on on every server (BE-325: the
     # option `mcp` went -- the door of the AI clients is on everywhere).
-    # Live (not revoked) tokens one student may hold. Revoked tokens do not
-    # count. The 11th create answers 409 mcp_token_limit_reached.
-    mcp_tokens_max_active_per_user: int = 10
     # Verification refreshes mcp_tokens.last_used_at at most once per this
     # many seconds per token, so /mcp traffic is not a write per request.
     mcp_token_last_used_interval_seconds: int = 60
     # -- MCP phase 1 (BE-139): /mcp and the read tools --
-    # Read-tool calls per token per fixed 60-second window (owner ruling).
-    # Counted per tools/call, not per HTTP request; the 61st call answers
-    # the tool error rate_limited with the seconds left in the window.
-    mcp_read_calls_per_minute: int = 60
     # A master's free text (description, what to prepare, contraindications)
     # is cut to this many characters in get_practice, with truncated: true.
     mcp_master_text_max_chars: int = 2000
-    # -- MCP phase 2 (BE-140): write tools, per token per fixed hour --
-    # book_practice + cancel_my_booking share one budget; save_to_diary has
-    # its own; reads keep theirs. Every call counts, refusals included.
-    mcp_action_calls_per_hour: int = 10
-    mcp_diary_writes_per_hour: int = 30
     # -- MCP (BE-325): the access tokens of comms-auth --
     # The keys comms signs them with are read from comms and kept in the
     # process (modules/mcp/comms_access.py); a token naming a key not held
@@ -979,16 +867,6 @@ class Settings(BaseSettings):
         if self.default_language not in self.languages:
             raise ValueError(
                 f"DEFAULT_LANGUAGE={self.default_language!r} is not one of "
-                f"the instance's languages: {', '.join(self.languages)}"
-            )
-
-        # BE-166: support writes in a language every person of the instance
-        # may read, so the support language is one the instance has on
-        # (BE-196); anything else would translate every reply into a
-        # language nobody here can choose -- refused at start.
-        if self.support_language not in self.languages:
-            raise ValueError(
-                f"SUPPORT_LANGUAGE={self.support_language!r} is not one of "
                 f"the instance's languages: {', '.join(self.languages)}"
             )
 

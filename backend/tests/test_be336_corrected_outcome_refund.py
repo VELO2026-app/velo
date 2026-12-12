@@ -31,7 +31,6 @@ import app.modules.payments.purchase as purchase_module
 import app.modules.payments.refund as refund_module
 import app.modules.withdrawals.service as withdrawal_module
 from app.core.audit import AuditLog
-from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.exceptions import ConflictError, VeloError
 from app.core.instance_time import instance_day
@@ -65,7 +64,7 @@ from app.modules.promos.models import Promo, PromoType
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
 from app.modules.users.models import User, UserRole
 from app.modules.withdrawals.service import create_withdrawal
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import InstanceValues, auth_headers, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
 BAND_MIN, BAND_MAX = 79980, 80019
@@ -93,11 +92,13 @@ async def _clean(session: AsyncSession) -> None:
 @pytest.fixture(autouse=True)
 async def _cleanup(
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> AsyncGenerator[None, None]:
-    monkeypatch.setattr(settings, "platform_share_percent", PLATFORM)
-    monkeypatch.setattr(settings, "min_withdrawal_cents", 1)
-    monkeypatch.setattr(settings, "withdrawal_fee_cents", 0)
+    await instance_values(
+        platform_share_percent=PLATFORM,
+        min_withdrawal_cents=1,
+        withdrawal_fee_cents=0,
+    )
     await _clean(db_session)
     yield
     await _clean(db_session)

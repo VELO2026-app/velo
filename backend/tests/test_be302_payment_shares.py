@@ -7,14 +7,16 @@
 # the pre-gate of variant B (owner 09.12: the school's share is written at
 # the purchase, frozen, freed at the completion, returned by every refund);
 # the report maps them -- the three axes of the twins, the route of the
-# school's share, the passport's PLATFORM_SHARE_PERCENT, the checks of the
+# school's share, the platform's share of the instance's settings (BE-360;
+# the passport's PLATFORM_SHARE_PERCENT before it), the checks of the
 # snapshot, and the races of purchase.py LOCKS: two purchases, two refunds,
 # two completions of a crossed curation; a purchase by a curator against a
 # refund that returns his share; a block's refunds of two curators against
 # a purchase.
 #
-# THE PLATFORM'S SHARE IS SET HERE, 15, not read from the environment: the
-# machine's passport names its own, and the sums below are written for 15.
+# THE PLATFORM'S SHARE IS SET HERE, 15, into the instance's settings (the
+# instance_values fixture, put back at teardown): the store starts at 0
+# (owner, BE-360), and the sums below are written for 15.
 #
 # Every money row of a practice names it in its reason (`...practice=<id>`),
 # so "the three ledgers still sum to 0" is checked per practice of this file,
@@ -27,7 +29,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from pydantic import ValidationError
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +38,6 @@ import app.modules.masters.groups_service as groups_module
 import app.modules.payments.purchase as purchase_module
 import app.modules.payments.refund as refund_module
 from app.core.audit import AuditLog
-from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.exceptions import BadRequestError
 from app.modules.bookings.models import Booking, BookingStatus
@@ -63,15 +63,21 @@ from app.modules.promos.models import Promo, PromoType
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
 from app.modules.schools.service import block_school_member
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import (
+    InstanceValues,
+    auth_headers,
+    full_cleanup_range,
+    instance_value,
+    login_user,
+)
 from tests.school_race_harness import assert_no_deadlock, race
-from tests.settings_instance import MISSING, build_settings
 
 BAND_MIN, BAND_MAX = 79700, 79739
 
 BOOKINGS = "/api/v1/bookings"
 PRACTICES = "/api/v1/practices"
 SHARE = "/api/v1/admin/schools/{}/share"
+ADMIN_SETTINGS = "/api/v1/admin/settings"
 PROMO_PREFIX = "BE302"
 
 PLATFORM = 15
@@ -106,9 +112,9 @@ async def _clean(session: AsyncSession) -> None:
 @pytest.fixture(autouse=True)
 async def _cleanup(
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> AsyncGenerator[None, None]:
-    monkeypatch.setattr(settings, "platform_share_percent", PLATFORM)
+    await instance_values(platform_share_percent=PLATFORM)
     await _clean(db_session)
     yield
     await _clean(db_session)
@@ -432,14 +438,14 @@ async def test_a_curator_of_his_own_practice_gets_both_rows(
 async def test_the_shares_by_the_snapshot(
     client: AsyncClient,
     world: dict,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
     platform: int,
     school_share: int,
     price: int,
     expected: tuple[int, int, int],
 ) -> None:
     a, b, u = world["a"], world["b"], world["u"]
-    monkeypatch.setattr(settings, "platform_share_percent", platform)
+    await instance_values(platform_share_percent=platform)
     school = await _school(b, share=school_share)
     practice = await _practice(client, a, school_id=school, price=price)
     await _topup(u)
@@ -539,7 +545,7 @@ async def test_the_share_goes_to_the_curator_of_the_purchase(
 
 
 async def test_shares_changed_after_the_purchase_do_not_reach_it(
-    client: AsyncClient, world: dict, monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient, world: dict, instance_values: InstanceValues,
 ) -> None:
     """Two purchases of one practice, one completion: each by its own
     snapshot, whatever the shares are at the completion."""
@@ -550,10 +556,10 @@ async def test_shares_changed_after_the_purchase_do_not_reach_it(
     await _topup(v)
     first = await _book(client, u, practice)
     await _set_share(school, 20)
-    monkeypatch.setattr(settings, "platform_share_percent", 5)
+    await instance_values(platform_share_percent=5)
     second = await _book(client, v, practice)
     await _set_share(school, 50)
-    monkeypatch.setattr(settings, "platform_share_percent", 40)
+    await instance_values(platform_share_percent=40)
 
     await _finalize(practice)
 
@@ -568,15 +574,17 @@ async def test_shares_changed_after_the_purchase_do_not_reach_it(
 
 
 async def test_a_share_over_what_the_platform_leaves_is_cut_at_the_purchase(
-    client: AsyncClient, world: dict, monkeypatch: pytest.MonkeyPatch,
+    client: AsyncClient, world: dict, instance_values: InstanceValues,
 ) -> None:
-    """The school's 20% was set under the platform's 15%; the passport says
-    90 now. The purchase takes 10 -- what is left -- and says so."""
+    """The school's 20% was set under the platform's 15%; the settings say
+    90 now -- written past the admin's check of BE-360, the state the race
+    of an admin's commission against a purchase leaves (purchase.py
+    _school_share). The purchase takes 10 -- what is left -- and says so."""
     a, b, u = world["a"], world["b"], world["u"]
     school = await _school(b, share=20)
     practice = await _practice(client, a, school_id=school)
     await _topup(u)
-    monkeypatch.setattr(settings, "platform_share_percent", 90)
+    await instance_values(platform_share_percent=90)
     with capture_logs() as logs:
         booking = await _book(client, u, practice)
 
@@ -1052,12 +1060,12 @@ async def test_the_shares_together_are_at_most_100(
             assert (await s.get(School, school)).share_percent == 0
 
 
-async def test_a_share_the_passport_outgrew_is_refused_again(
-    client: AsyncClient, world: dict, monkeypatch: pytest.MonkeyPatch,
+async def test_a_share_the_platform_outgrew_is_refused_again(
+    client: AsyncClient, world: dict, instance_values: InstanceValues,
 ) -> None:
     """20 was right under 15; under 90 the same 20 is refused, not confirmed."""
     school = await _school(world["b"], share=20)
-    monkeypatch.setattr(settings, "platform_share_percent", 90)
+    await instance_values(platform_share_percent=90)
     resp = await client.put(
         SHARE.format(school), json={"share_percent": 20}, headers=world["admin"]["h"],
     )
@@ -1119,36 +1127,64 @@ async def test_only_the_admin_sets_a_share(
 
 
 # ---------------------------------------------------------------------------
-# PLATFORM_SHARE_PERCENT of the passport
+# The platform's share of the instance's settings (BE-360)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"), [(0, 0), (15, 15), (100, 100), ("7", 7)],
-)
-def test_the_passports_share_is_taken(
-    monkeypatch: pytest.MonkeyPatch, value: object, expected: int,
+@pytest.mark.parametrize("value", [0, 15, 100])
+async def test_the_admins_share_is_taken(
+    client: AsyncClient,
+    world: dict,
+    instance_values: InstanceValues,
+    value: int,
 ) -> None:
-    built = build_settings(monkeypatch, platform_share_percent=value)
-    assert built.platform_share_percent == expected
+    """BE-360: these were the passport's values the start took
+    (PLATFORM_SHARE_PERCENT); the param is gone, the admin sets the share
+    and the next purchase takes it. No school holds a share here, so no
+    value of 0..100 is refused by the 100 % check. The string "7" of the
+    passport is not a case any more: the admin's body is JSON, strict --
+    test_a_share_the_admin_cannot_give_is_refused."""
+    await instance_values(platform_share_percent=PLATFORM)
+    resp = await client.patch(
+        ADMIN_SETTINGS,
+        json={"platform_share_percent": value},
+        headers=world["admin"]["h"],
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["platform_share_percent"] == value
+    assert await instance_value("platform_share_percent") == value
 
 
 @pytest.mark.parametrize(
     "value",
     [
-        pytest.param(MISSING, id="absent"),
+        pytest.param(None, id="null"),
         pytest.param("", id="empty"),
         pytest.param(-1, id="negative"),
         pytest.param(101, id="over-100"),
-        pytest.param("1.5", id="a-fraction"),
+        pytest.param(1.5, id="a-fraction"),
+        pytest.param("7", id="a-string"),
         pytest.param("fifteen", id="a-word"),
     ],
 )
-def test_a_share_the_passport_cannot_give_refuses_the_start(
-    monkeypatch: pytest.MonkeyPatch, value: object,
+async def test_a_share_the_admin_cannot_give_is_refused(
+    client: AsyncClient,
+    world: dict,
+    instance_values: InstanceValues,
+    value: object,
 ) -> None:
-    with pytest.raises(ValidationError, match="platform_share_percent"):
-        build_settings(monkeypatch, platform_share_percent=value)
+    """BE-360: what refused the start as a passport's value (absent, empty,
+    out of 0..100, not a whole number) is now refused by the admin's
+    PATCH, and the store keeps what it had. "Absent" has no twin: a body
+    without the name does not change it (test_be360_instance_settings)."""
+    await instance_values(platform_share_percent=PLATFORM)
+    resp = await client.patch(
+        ADMIN_SETTINGS,
+        json={"platform_share_percent": value},
+        headers=world["admin"]["h"],
+    )
+    assert resp.status_code == 422, resp.text
+    assert await instance_value("platform_share_percent") == PLATFORM
 
 
 # ---------------------------------------------------------------------------

@@ -139,7 +139,9 @@ from app.core.exceptions import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    VeloError,
 )
+from app.core.instance_settings import InstanceSettings, read_instance_settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.groups_models import MasterGroup
 from app.modules.masters.models import MasterProfile
@@ -1081,6 +1083,58 @@ def _refuse_paid_without_payments() -> None:
         )
 
 
+def check_practice_bounds(
+    instance: InstanceSettings,
+    *,
+    duration_minutes: int | None,
+    max_participants: int | None,
+    recurrence_count: int | None = None,
+) -> None:
+    """The bounds of a practice by the instance's settings of THIS request
+    (BE-360): the duration, the places, a series' count. `instance` is the
+    row the caller read once and goes on using. A None is a value the
+    request does not name -- nothing to check.
+
+    Callers: create_practice and update_practice (the fields of the body),
+    generate_series_occurrences (the series' count at its birth -- a count
+    the cap allowed when the draft was made and an admin lowered since is
+    refused there, not cut: the master named the number).
+
+    Not in the request schemas: a pydantic validator is synchronous and
+    cannot read the database, and the bounds are the admin's to change on
+    the fly. The refusal keeps the code the client knows, validation_error
+    (422), and the words the schema used. What is already made is not
+    checked again: a practice outside new bounds is edited in its other
+    fields as before, a series already born keeps its occurrences.
+    """
+    if duration_minutes is not None:
+        mn = instance.practice_min_duration_minutes
+        mx = instance.practice_max_duration_minutes
+        if duration_minutes < mn or duration_minutes > mx:
+            raise VeloError(
+                f"duration_minutes must be between {mn} and {mx}",
+                code="validation_error",
+                status_code=422,
+            )
+    if max_participants is not None:
+        limit = instance.practice_max_participants_limit
+        if max_participants > limit:
+            raise VeloError(
+                f"max_participants must be <= {limit}",
+                code="validation_error",
+                status_code=422,
+            )
+    if recurrence_count is not None:
+        cap = instance.practice_series_max_occurrences
+        if recurrence_count > cap:
+            raise VeloError(
+                f"count must be <= {cap} (series occurrence cap), "
+                f"got {recurrence_count}",
+                code="validation_error",
+                status_code=422,
+            )
+
+
 async def resolve_price_change(
     practice: Practice,
     update: Mapping[str, Any],
@@ -1887,6 +1941,18 @@ async def create_practice(
     the master's notification written when a practice was really created
     for somebody else (_tell_master_of_curator_act).
     """
+    # BE-360: the bounds of the settings first, where the schema checked
+    # them before -- ahead of the dedup and of every other check.
+    check_practice_bounds(
+        await read_instance_settings(session),
+        duration_minutes=body.duration_minutes,
+        max_participants=body.max_participants,
+        recurrence_count=(
+            body.recurrence.count
+            if body.recurrence is not None and body.recurrence.end == "after_count"
+            else None
+        ),
+    )
     # BE-102: before the dedup, which would otherwise hand the target's
     # existing practice to a caller who has not passed the checks.
     master_id = await _effective_master_id_or_4xx(user, body, session)
@@ -2470,6 +2536,13 @@ async def update_practice(
         curator_act) -- once per publication, once per edit that wrote
         something; a repeated request that changes nothing tells nobody.
     """
+    # BE-360: the bounds of the settings first, where the schema checked
+    # them before -- the fields the body names only.
+    check_practice_bounds(
+        await read_instance_settings(session),
+        duration_minutes=body.duration_minutes,
+        max_participants=body.max_participants,
+    )
     # BE-63: a plain read first, to learn whose practice and which school
     # before any lock -- the curator's publication must take the master's
     # rows ahead of the practice. practices.master_id has no writer after

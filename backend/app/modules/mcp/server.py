@@ -82,6 +82,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.exceptions import ConflictError, UnauthorizedError, VeloError
+from app.core.instance_settings import read_instance_settings
 from app.core.ratelimit import count_in_window
 from app.core.redis import get_redis
 from app.modules.mcp.comms_access import (
@@ -352,8 +353,9 @@ def _caller(ctx: Context) -> McpCaller:
 
 @dataclass(frozen=True)
 class _Budget:
-    """A per-token rate budget: its Redis key prefix, its ceiling (a
-    settings field, read at call time) and its fixed window."""
+    """A per-token rate budget: its Redis key prefix, its ceiling (the name
+    of a value of the instance's settings, read at each call -- BE-360) and
+    its fixed window."""
 
     prefix: str
     limit_setting: str
@@ -367,14 +369,26 @@ DIARY_BUDGET = _Budget("diary", "mcp_diary_writes_per_hour", 3600)
 
 
 async def _limit(budget_id: str, budget: _Budget) -> CallToolResult | None:
-    """None if the call may proceed, else the refusal. Every call counts,
-    refusals included. Redis down -> refuse (owner ruling, BE-139 gate P9):
-    the limit is a §8 measure. budget_id: McpCaller.budget_id."""
+    """None if the call may proceed, else the refusal. Under an open
+    budget every call counts, refusals included; a budget of 0 is closed
+    (BE-360, ruling 38) and counts nothing. Redis down -> refuse (owner
+    ruling, BE-139 gate P9): the limit is a §8 measure. budget_id:
+    McpCaller.budget_id."""
+    async with get_session_factory()() as session:
+        instance = await read_instance_settings(session)
+    limit = getattr(instance, budget.limit_setting)
+    if limit == 0:
+        # 0 closes the action to every AI client (ruling 38): no wait helps,
+        # so no retry hint, and the call is not counted.
+        return tool_error(
+            "rate_limited",
+            "This kind of call is closed on this instance by its admin.",
+        )
     key = f"mcp:{budget.prefix}:{budget_id}"
     try:
         redis = get_redis()
         count = await count_in_window(redis, key, budget.window_seconds)
-        if count <= getattr(settings, budget.limit_setting):
+        if count <= limit:
             return None
         ttl = await redis.ttl(key)
     except RedisError:

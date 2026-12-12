@@ -64,7 +64,7 @@ from app.modules.schools.service import block_school_member
 from app.modules.users.models import User, UserRole
 from app.modules.waitlist.models import Waitlist, WaitlistStatus
 from app.modules.waitlist.service import confirm_waitlist
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import InstanceValues, auth_headers, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
 BAND_MIN, BAND_MAX = 79820, 79859
@@ -104,9 +104,9 @@ async def _clean(session: AsyncSession) -> None:
 @pytest.fixture(autouse=True)
 async def _cleanup(
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> AsyncGenerator[None, None]:
-    monkeypatch.setattr(settings, "platform_share_percent", PLATFORM)
+    await instance_values(platform_share_percent=PLATFORM)
     await _clean(db_session)
     yield
     await _clean(db_session)

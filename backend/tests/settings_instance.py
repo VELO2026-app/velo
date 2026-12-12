@@ -37,18 +37,13 @@ INSTANCE: dict[str, object] = {
     # BE-312: the host of velpay's page, under payments.
     "domain_pay": "pay.example.com",
     # BE-196: the passport's languages, as the machine passes them, and the
-    # instance's default and support language among them.
+    # instance's default among them.
     "languages": "en,ru,uk",
     "default_language": "en",
-    "support_language": "en",
     # BE-295: the instance's currency, a param of the passport.
     "currency": "uah",
-    # BE-245: the deadline of a late cancel, a param of the passport.
-    "cancellation_deadline_hours": 24,
     # BE-246: the instance's time zone, a param of the passport.
     "timezone": "Europe/Kyiv",
-    # BE-302: the platform's share of a paid practice, a param of the passport.
-    "platform_share_percent": 15,
     "database_url": "postgresql+asyncpg://u:p@h/db",
     "telegram_bot_token": "123456:bot-token",
     "zoom_account_id": "zoom-account",

@@ -31,7 +31,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog
-from app.core.config import settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import (
@@ -46,7 +45,7 @@ from app.modules.payments.service import record_user_ledger
 from app.modules.practices.models import PracticeStatus
 from app.modules.users.models import User, UserRole
 from app.modules.waitlist.models import Waitlist, WaitlistStatus
-from tests.helpers import auth_headers, fresh_execute, login_user
+from tests.helpers import InstanceValues, auth_headers, fresh_execute, login_user
 
 
 # ---------------------------------------------------------------------------
@@ -388,8 +387,12 @@ async def test_refund_double_entry_sum_zero(
 async def test_late_cancel_paid_early_finalize(
     client: AsyncClient,
     db_session: AsyncSession,
+    instance_values: InstanceValues,
 ) -> None:
     """Cancel < 24h before: no refund, Purchase -> COMPLETED with commission."""
+    # The share the expectations below are written for (BE-360: the
+    # store starts at 0, where every commission is 0 and proves nothing).
+    await instance_values(platform_share_percent=15)
     master_data = await _make_verified_master(
         client, db_session, telegram_id=76004,
     )
@@ -418,7 +421,7 @@ async def test_late_cancel_paid_early_finalize(
     assert purchase.status == PurchaseStatus.COMPLETED.value
 
     # Commission calculated.
-    expected_commission = int(10000 * settings.platform_share_percent / 100)
+    expected_commission = 1500  # 15% of 10000
     assert purchase.commission_cents == expected_commission
     assert purchase.completed_at is not None
 
@@ -868,8 +871,12 @@ async def test_audit_log_refund(
 async def test_audit_log_late_cancel(
     client: AsyncClient,
     db_session: AsyncSession,
+    instance_values: InstanceValues,
 ) -> None:
     """Late cancel creates audit entry with event=purchase_completed, trigger=late_cancel."""
+    # The share the expectations below are written for (BE-360: the
+    # store starts at 0, where every commission is 0 and proves nothing).
+    await instance_values(platform_share_percent=15)
     master_data = await _make_verified_master(
         client, db_session, telegram_id=76016,
     )
@@ -898,9 +905,7 @@ async def test_audit_log_late_cancel(
         ),
     )).scalar_one()
     assert audit.data["trigger"] == "late_cancel"
-    assert audit.data["commission_cents"] == int(
-        3000 * settings.platform_share_percent / 100,
-    )
+    assert audit.data["commission_cents"] == 450  # 15% of 3000
 
 
 @pytest.mark.asyncio

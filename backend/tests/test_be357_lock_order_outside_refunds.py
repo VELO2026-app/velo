@@ -40,7 +40,6 @@ import app.modules.payments.purchase as purchase_module
 import app.modules.practices.service as practices_module
 import app.modules.schools.service as schools_module
 import app.modules.withdrawals.service as withdrawals_module
-from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
 from app.modules.admin.users.service import make_master
@@ -68,7 +67,7 @@ from app.modules.users.models import User, UserRole
 from app.modules.withdrawals.models import Withdrawal
 from app.modules.withdrawals.service import create_withdrawal
 from app.modules.zoom.models import ZoomMeeting, ZoomRegistrant
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import InstanceValues, auth_headers, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
 BAND_MIN, BAND_MAX = 80220, 80259
@@ -95,11 +94,13 @@ async def _clean(session: AsyncSession) -> None:
 @pytest.fixture(autouse=True)
 async def _cleanup(
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> AsyncGenerator[None, None]:
-    monkeypatch.setattr(settings, "platform_share_percent", PLATFORM)
-    monkeypatch.setattr(settings, "min_withdrawal_cents", 1)
-    monkeypatch.setattr(settings, "withdrawal_fee_cents", 0)
+    await instance_values(
+        platform_share_percent=PLATFORM,
+        min_withdrawal_cents=1,
+        withdrawal_fee_cents=0,
+    )
     await _clean(db_session)
     yield
     await _clean(db_session)

@@ -95,6 +95,7 @@ from app.core.exceptions import (
     ForbiddenError,
     NotFoundError,
 )
+from app.core.instance_settings import read_instance_settings
 from app.modules.auth.dependencies import get_current_user
 from app.modules.chats.models import ChatThread
 from app.modules.masters.groups_service import MasterLinkAction, has_master_link
@@ -1219,7 +1220,9 @@ async def list_chats(
     badges.
     """
     _reject_actor_override(request)
-    user_locale = reply_language(user)
+    user_locale = reply_language(
+        user, (await read_instance_settings(session)).support_language,
+    )
 
     if user.role == UserRole.MASTER:
         comms_cursor: str | None = None

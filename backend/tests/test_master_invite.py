@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.modules.users.models import User
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 
 TID_MIN = 89503
 TID_MAX = 89508
@@ -150,9 +150,9 @@ async def test_issued_invite_expires(
     redis = get_redis()
     assert await redis.exists(key) == 1
     ttl = await redis.ttl(key)
-    assert settings.master_invite_ttl_seconds - 60 < ttl
-    assert ttl <= settings.master_invite_ttl_seconds
-    assert settings.master_invite_ttl_seconds == 7 * 24 * 3600
+    assert await instance_value("master_invite_ttl_seconds") - 60 < ttl
+    assert ttl <= await instance_value("master_invite_ttl_seconds")
+    assert await instance_value("master_invite_ttl_seconds") == 7 * 24 * 3600
 
 
 async def test_issue_503_when_bot_url_unset(

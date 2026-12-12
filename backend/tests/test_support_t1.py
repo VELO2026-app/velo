@@ -62,11 +62,10 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.modules.support.service as support_service
-from app.core.config import settings
 from app.core.events.models import OutboxEvent
 from app.modules.support.models import SupportThread, SupportTicket
 from app.modules.users.models import User
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 
 BAND_MIN, BAND_MAX = 89870, 89899
 _COMMS_SEAM = "app.modules.support.service.comms_request"
@@ -240,7 +239,7 @@ class TestAdminThreadMessages:
             client, telegram_id=BAND_MIN + 18, first_name="Cleo",
         )
         student_row = await db_session.get(User, UUID(student["user"]["id"]))
-        student_row.language = settings.support_language
+        student_row.language = await instance_value("support_language")
         await db_session.commit()
         thread_id = uuid4()
         # client_user_id is a real FK -> users.id; a bare uuid4() would 500.
@@ -284,7 +283,7 @@ class TestAdminThreadMessages:
                     **rows[0],
                     "original": rows[0]["body"],
                     "translation": {
-                        "locale": settings.support_language,
+                        "locale": await instance_value("support_language"),
                         "state": "preparing",
                         "source_locale": None,
                         "retryable": False,
@@ -297,7 +296,8 @@ class TestAdminThreadMessages:
             "GET", f"/api/v1/threads/{thread_id}/messages",
         )
         assert fake.await_count == 1
-        assert fake.await_args.kwargs["params"]["locale"] == settings.support_language
+        support_language = await instance_value("support_language")
+        assert fake.await_args.kwargs["params"]["locale"] == support_language
 
 
 class TestAdminReply:

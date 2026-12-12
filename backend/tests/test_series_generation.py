@@ -30,9 +30,14 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, login_user, full_cleanup_range, switch_self_to_master
+from tests.helpers import (
+    auth_headers,
+    full_cleanup_range,
+    instance_value,
+    login_user,
+    switch_self_to_master,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -272,7 +277,7 @@ async def test_recurrence_after_count_over_cap_rejected(
 ) -> None:
     """An explicit after_count above the occurrence cap is a 422."""
     auth = await _make_verified_master(client, db_session)
-    over = settings.practice_series_max_occurrences + 1
+    over = await instance_value("practice_series_max_occurrences") + 1
     resp = await client.post(
         PRACTICES_URL,
         json=_series_body(
@@ -516,7 +521,8 @@ async def test_series_never_caps_at_max_occurrences(
 
     items = await _scheduled_items(client, auth, master_id)
     children = _children_of(items, root_id)
-    assert len(children) == settings.practice_series_max_occurrences - 1
+    cap = await instance_value("practice_series_max_occurrences")
+    assert len(children) == cap - 1
 
 
 # ---------------------------------------------------------------------------

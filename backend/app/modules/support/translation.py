@@ -2,7 +2,8 @@
 # VELO Backend -- support translation through comms variants (BE-166)
 # =============================================================================
 #
-# Support admins write and read ONE language (settings.support_language);
+# Support admins write and read ONE language (the instance's settings'
+# support_language, BE-360 -- read at each use, ruling 37);
 # users write in theirs. Every message goes into the comms thread at once,
 # as written, in both directions -- nobody waits for a model, and the
 # author's text is never replaced. A translation is a VARIANT that comms
@@ -80,6 +81,7 @@ from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.events.notify import emit_notification
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.instance_settings import read_instance_settings
 from app.core.llm import LlmResult, enqueue_llm_job, read_llm_job
 from app.modules.support.models import (
     OUTCOME_DECLINED,
@@ -116,9 +118,10 @@ _SEARCH_PAGE = 100
 _BATCH = 200
 
 # The name of a TARGET language for the model's letter (_name, letter). A
-# target is always settings.support_language or reply_language() -- both
-# among the instance's languages (BE-196), a subset of core/i18n.py
-# SUPPORTED_LANGUAGES -- so this holds exactly the product's languages
+# target is always the support language (one of core/i18n.py
+# SUPPORTED_LANGUAGES, BE-360 ruling 37) or reply_language() (one of the
+# instance's languages, a subset of them) -- so this holds exactly the
+# product's languages
 # (BE-188; tests/test_product_languages.py pins the equality). The source
 # language comes from the model and never passes through here.
 LANGUAGE_NAMES = {
@@ -300,11 +303,16 @@ def parse_translation(result: LlmResult, target: str) -> TranslationOutcome:
 # ---------------------------------------------------------------------------
 
 
-def reply_language(user: User) -> str | None:
+def reply_language(user: User, support_language: str) -> str | None:
     """The language an admin's reply to `user` is translated into -- or
-    None: the user reads the support language, nothing is queued."""
+    None: the user reads the support language, nothing is queued.
+
+    `support_language`: the instance's settings' of this request (the
+    caller reads them; BE-360). A change of it reaches the next request: the
+    feed then asks comms for variants in the new language, and the catch-up
+    (admin_feed) queues the ones it lacks."""
     target = settings.language_of(user.language)
-    return None if target == settings.support_language else target
+    return None if target == support_language else target
 
 
 async def enqueue(
@@ -728,11 +736,16 @@ async def retry(
     if message is None or not isinstance(message.get("body"), str):
         raise NotFoundError("Message not found in this thread")
     direction = _direction_of(message, pointer)
+    support_language = (await read_instance_settings(session)).support_language
     if direction == TO_SUPPORT:
-        locale = settings.support_language
+        locale = support_language
     else:
         client = await session.get(User, pointer.client_user_id)
-        locale = reply_language(client) if client is not None else None
+        locale = (
+            reply_language(client, support_language)
+            if client is not None
+            else None
+        )
         if locale is None:
             raise ConflictError("This reply needs no translation")
     latest = await _latest(session, message_id, locale, lock=True)
@@ -852,7 +865,7 @@ async def admin_feed(
     has no job in our queue -- its job was lost with a rolled-back request,
     or it predates BE-166 -- is queued now, with the text on this page.
     """
-    support = settings.support_language
+    support = (await read_instance_settings(session)).support_language
     for_user: dict[UUID, dict[str, Any]] = {
         mid: item
         for item in user_items

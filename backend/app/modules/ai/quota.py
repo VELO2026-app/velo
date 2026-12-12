@@ -5,9 +5,10 @@
 # WHAT IT BOUNDS. POST /api/v1/ai/transcribe is a PAID call: every request
 # that reaches the provider is billed to our key. Authentication alone let one
 # signed-in account spend the whole budget in a loop. This caps it at
-# TRANSCRIPTION_DAILY_LIMIT transcriptions per person per UTC day (owner
-# decision: 60; a constant since BE-192 -- the owner's number, the same on
-# every instance).
+# transcription_daily_limit transcriptions per person per UTC day -- the
+# instance's settings' (BE-360; it starts at the owner's 60 of BE-67), read
+# at each take: a change reaches the next take, today's count included.
+# 0 closes transcription (ruling 38): every take is refused, none counted.
 #
 # WHY HERE AND NOT IN transcription.py. That module hands the take to comms
 # (BE-184), and comms knows the request key, not a person's budget: the
@@ -65,15 +66,13 @@ from uuid import UUID
 
 import structlog
 
+from app.core.database import get_session_factory
 from app.core.exceptions import TooManyRequestsError
+from app.core.instance_settings import read_instance_settings
 from app.core.ratelimit import count_in_window
 from app.core.redis import get_redis
 
 logger = structlog.get_logger()
-
-# BE-67: transcriptions one person may make per UTC day (owner decision: 60).
-# Counted before the provider is called, failed calls included.
-TRANSCRIPTION_DAILY_LIMIT = 60
 
 # Two days: longer than any day the key can count, so the key never expires
 # while its date is still today. It only clears yesterday's key away.
@@ -117,14 +116,19 @@ async def consume_transcription_quota(
     """
     moment = now if now is not None else datetime.now(UTC)
     day = moment.astimezone(UTC).date()
+    # The limit of THIS take (module header); the route holds no session.
+    async with get_session_factory()() as session:
+        limit = (await read_instance_settings(session)).transcription_daily_limit
+    if limit == 0:
+        raise TranscriptionQuotaExceededError()
     count = await count_in_window(
         get_redis(), quota_key(user_id, day), QUOTA_KEY_TTL_SECONDS,
     )
-    if count > TRANSCRIPTION_DAILY_LIMIT:
+    if count > limit:
         logger.warning(
             "transcription_quota_exceeded",
             user_id=str(user_id),
             count=count,
-            limit=TRANSCRIPTION_DAILY_LIMIT,
+            limit=limit,
         )
         raise TranscriptionQuotaExceededError()

@@ -15,12 +15,12 @@ from httpx import AsyncClient
 from sqlalchemy import update, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.modules.users.models import User, UserRole
 from tests.helpers import (
     auth_headers,
     fresh_execute,
     full_cleanup_range,
+    instance_value,
     login_user,
     switch_self_to_master,
 )
@@ -257,7 +257,7 @@ async def test_approve_double_entry_balanced(
         ),
         {"reason": f"withdrawal_approved:{withdrawal_id}"},
     )).one()
-    assert fee_row.total == settings.withdrawal_fee_cents
+    assert fee_row.total == await instance_value("withdrawal_fee_cents")
 
     # Verify: the withdrawal row records the payout (amount - fee), and the
     # ledger entries of the approval sum to minus that payout.
@@ -270,7 +270,7 @@ async def test_approve_double_entry_balanced(
     )).one()
     assert w_row.status == "approved"
     assert w_row.amount_cents == 5000
-    assert w_row.fee_cents == settings.withdrawal_fee_cents
+    assert w_row.fee_cents == await instance_value("withdrawal_fee_cents")
     payout = w_row.amount_cents - w_row.fee_cents
     sum_row = (await db_session.execute(
         text(

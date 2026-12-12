@@ -177,7 +177,7 @@ class School(UUIDMixin, TimestampMixin, Base):
     # BE-302: the school's share of every paid practice of the school, whole
     # percent of what the participant paid. Set by an admin (PUT
     # /admin/schools/{id}/share), never by the curator. The school's share
-    # and the platform's (PLATFORM_SHARE_PERCENT) are at most 100 together
+    # and the platform's (instance settings, BE-360) are at most 100 together
     # when the admin sets it; the purchase takes both, and the curator of
     # that moment as the receiver, into itself (payments/purchase.py). 0 is
     # a school that takes nothing.

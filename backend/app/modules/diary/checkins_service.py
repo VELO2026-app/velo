@@ -18,8 +18,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
-from app.core.config import settings
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.instance_settings import read_instance_settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import Checkin, CheckType
 from app.modules.diary.notify_master import notify_master_of_checkin
@@ -132,9 +132,9 @@ async def upsert_checkin(
     await assert_viewer_not_blocked(user.id, practice, session)
 
     now = datetime.now(UTC)
-    window_open = practice.scheduled_at - timedelta(
-        hours=settings.checkin_window_hours,
-    )
+    # The window of THIS moment (the instance's settings, BE-360).
+    window_hours = (await read_instance_settings(session)).checkin_window_hours
+    window_open = practice.scheduled_at - timedelta(hours=window_hours)
 
     # Closed BEFORE the status check: past the start, any live booking --
     # still confirmed, or already attended / no_show -- hears that the
@@ -151,7 +151,7 @@ async def upsert_checkin(
     if now < window_open:
         raise BadRequestError(
             f"Check-in window opens "
-            f"{settings.checkin_window_hours}h before the practice",
+            f"{window_hours}h before the practice",
             code="checkin_window_not_open",
         )
 

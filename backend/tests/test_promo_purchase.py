@@ -74,7 +74,14 @@ from app.modules.payments.service import record_user_ledger
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.promos.models import Promo, PromoType
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
+from tests.helpers import (
+    InstanceValues,
+    auth_headers,
+    fresh_execute,
+    full_cleanup_range,
+    instance_value,
+    login_user,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -493,14 +500,14 @@ async def test_company_promo_double_entry(
 async def test_company_promo_finalize_commission_on_paid(
     client: AsyncClient,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> None:
     """After finalize: commission = 15% of paid_cents (not amount_cents).
 
-    The 15% is set here (BE-302): it was a constant of the code, and is
-    now the passport's PLATFORM_SHARE_PERCENT, which the machine's
-    passport names as it likes; the sums below are written for 15."""
-    monkeypatch.setattr(settings, "platform_share_percent", 15)
+    The 15% is set here (BE-302): it was a constant of the code, then the
+    passport's PLATFORM_SHARE_PERCENT, and is now the instance's settings
+    (BE-360), which start at 0; the sums below are written for 15."""
+    await instance_values(platform_share_percent=15)
     master_data = await _make_verified_master(client, db_session, 81016)
     practice_id = await _create_practice(client, master_data, price_cents=10000)
 
@@ -946,13 +953,13 @@ async def test_refund_company_promo(
 async def test_late_cancel_company_promo(
     client: AsyncClient,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> None:
     """Late cancel with company promo: master keeps full amount, commission on paid.
 
     The 15% is set here (BE-302), as in
     test_company_promo_finalize_commission_on_paid."""
-    monkeypatch.setattr(settings, "platform_share_percent", 15)
+    await instance_values(platform_share_percent=15)
     master_data = await _make_verified_master(client, db_session, 81042)
     # Practice in 1 hour (within 24h deadline).
     practice_id = await _create_practice(
@@ -1257,7 +1264,7 @@ async def test_purchase_negative_paid_cents_rejected_by_db(
                 paid_cents=-50,
                 commission_cents=0,
                 currency=settings.currency,
-                platform_share_percent=settings.platform_share_percent,
+                platform_share_percent=await instance_value("platform_share_percent"),
                 school_share_percent=0,
                 status=PurchaseStatus.PENDING.value,
             )
@@ -1299,7 +1306,7 @@ async def test_purchase_zero_cents_free_practice_still_succeeds_at_db(
         paid_cents=0,
         commission_cents=0,
         currency=settings.currency,
-        platform_share_percent=settings.platform_share_percent,
+        platform_share_percent=await instance_value("platform_share_percent"),
         school_share_percent=0,
         status=PurchaseStatus.PENDING.value,
     )

@@ -105,6 +105,7 @@ from app.modules.chats.router import router as chats_router  # Phase 6 / T2
 from app.modules.comms_proxy.router import router as notifications_router  # Phase 6 / T1
 from app.modules.support.router import router as support_router  # B34 / T-38
 from app.modules.mcp.router import router as mcp_tokens_router  # BE-138
+from app.modules.settings.router import router as app_settings_router  # BE-360
 from app.modules.mcp.server import MCP_PATH, build_mcp_app, prm_routes  # BE-139
 
 # Model imports for Alembic and relationship resolution.
@@ -423,6 +424,7 @@ app.include_router(notifications_router)          # Phase 6 / T1 (comms proxy)
 app.include_router(chats_router)                   # Phase 6 / T2 (chat proxy)
 app.include_router(support_router)                 # B34 / T-38 (support proxy)
 app.include_router(mcp_tokens_router)              # BE-138 (MCP tokens)
+app.include_router(app_settings_router)            # BE-360 (the instance's settings)
 # BE-139: exactly /mcp, every method, no trailing-slash redirect (an MCP
 # client's POST may not follow one). An ASGI app as the endpoint, so the
 # gate sees the raw scope; not in the OpenAPI schema.

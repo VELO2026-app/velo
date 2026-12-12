@@ -36,7 +36,7 @@ from app.modules.payments.models import (
 )
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 from tests.test_admin_stats_overview import (
     OVERVIEW_DELTAS,
     OVERVIEW_VALUES,
@@ -124,7 +124,7 @@ async def _paid_purchase_with_commission(
         paid_cents=10000,
         commission_cents=1500,
         currency=settings.currency,
-        platform_share_percent=settings.platform_share_percent,
+        platform_share_percent=await instance_value("platform_share_percent"),
         school_share_percent=0,
         status=PurchaseStatus.COMPLETED.value,
         completed_at=datetime.now(UTC),

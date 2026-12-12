@@ -19,6 +19,7 @@ from app.core.config import (
     Settings,
     settings,
 )
+from app.core.instance_settings import InstanceSettings
 from tests.settings_instance import INSTANCE, MISSING, build_settings
 
 # BE-182: the variables of the options (checked while the option is on --
@@ -84,12 +85,12 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
     variables of an option are checked while it is on (_OPTION_VARS), and
     the option flags and the role are checked by their own form -- so is the
     currency (BE-295), by its closed list, which refuses '' too -- the
-    deadline of a late cancel (BE-245), an int that is >= 0 -- and the time
-    zone (BE-246), by the names core/timezones.py stores, which refuse ''
-    too -- and the platform's share (BE-302), an int 0..100. Before BE-246
-    the set held no time zone: the instance had none. Before BE-302 it held
-    no share: the platform's cut was a constant of the code (15), which
-    BE-302 removed with its range check."""
+    time zone (BE-246), by the names core/timezones.py stores, which refuse
+    '' too. Before BE-246 the set held no time zone: the instance had none.
+    From BE-302 to BE-360 it held the platform's share, and from BE-245 to
+    BE-360 the deadline of a late cancel: BE-360 moved both, and the support
+    language, to the instance's settings (test_the_instance_settings_are_no
+    _field)."""
     no_default = {
         name for name, f in Settings.model_fields.items() if f.is_required()
     }
@@ -98,9 +99,7 @@ def test_the_required_values_are_exactly_the_fields_without_a_default() -> None:
         *_OPTION_VAR_NAMES,
         "server_role",
         "currency",
-        "cancellation_deadline_hours",
         "timezone",
-        "platform_share_percent",
         *_FLAGS,
     }
 
@@ -212,6 +211,17 @@ def test_a_removed_key_is_no_field(removed: str) -> None:
     assert {"server_role", "domain_frontend", "domain_api"} <= set(
         Settings.model_fields
     )
+
+
+def test_the_instance_settings_are_no_field() -> None:
+    """BE-360: every value of the instance's settings left this class whole
+    -- the three params of the passport (platform_share_percent,
+    cancellation_deadline_hours, support_language) and the code's knobs --
+    with no fallback here. Pair: the store has them, 27 columns besides its
+    id and its time of change."""
+    stored = set(InstanceSettings.__table__.columns.keys()) - {"id", "updated_at"}
+    assert len(stored) == 27
+    assert stored.isdisjoint(Settings.model_fields)
 
 
 @pytest.mark.parametrize("value", ["", "primer-switched-off"])

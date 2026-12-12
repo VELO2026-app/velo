@@ -279,6 +279,36 @@ export interface AdminSchoolListItem {
   created_at: string
 }
 
+export interface AdminSettings {
+  platform_share_percent: number
+  cancellation_deadline_hours: number
+  min_withdrawal_cents: number
+  withdrawal_fee_cents: number
+  practice_min_duration_minutes: number
+  practice_max_duration_minutes: number
+  practice_max_participants_limit: number
+  practice_series_max_occurrences: number
+  practice_duration_long_min_minutes: number
+  practice_time_night_start_hour: number
+  practice_time_morning_start_hour: number
+  practice_time_day_start_hour: number
+  practice_time_evening_start_hour: number
+  practice_autofinalize_buffer_minutes: number
+  checkin_window_hours: number
+  feedback_window_hours: number
+  prompt_feedback_delay_seconds: number
+  prompt_feedback_expiry_seconds: number
+  session_ttl_days: number
+  master_invite_ttl_seconds: number
+  mcp_tokens_max_active_per_user: number
+  mcp_read_calls_per_minute: number
+  mcp_action_calls_per_hour: number
+  mcp_diary_writes_per_hour: number
+  transcription_daily_limit: number
+  promo_allowed_discounts: number[]
+  support_language: string
+}
+
 /** GET /api/v1/admin/stats/overview?period=week|month. */
 export interface AdminStatsOverviewResponse {
   new_users: number
@@ -357,6 +387,18 @@ export interface AnnouncementRequest {
   title: string
   body: string
   audience?: 'all' | 'masters'
+}
+
+/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. */
+export interface AppSettings {
+  checkin_window_hours: number
+  feedback_window_hours: number
+  promo_allowed_discounts: number[]
+  practice_min_duration_minutes: number
+  practice_max_duration_minutes: number
+  practice_max_participants_limit: number
+  practice_series_max_occurrences: number
+  practice_duration_long_min_minutes: number
 }
 
 /** POST /admin/masters/{user_id}/method-change-request/approve -- body. R5 stage 4 (operator decision 3=B): promote is OPTIONAL and defaults to empty, so a bare `{}` body (every caller before this stage, and every approval where the admin didn't pick "add to catalog") behaves exactly as before -- no catalog write. Each entry becomes a new custom direction in the taxonomy catalog (deduped against existing rows). */
@@ -797,7 +839,7 @@ export interface CreateStyleRequest {
   display_order?: number
 }
 
-/** POST /api/v1/masters/me/withdraw -- request body. amount_cents is the total withdrawal amount (fee deducted from it). Minimum enforced in service against settings.min_withdrawal_cents. */
+/** POST /api/v1/masters/me/withdraw -- request body. amount_cents is the total withdrawal amount (fee deducted from it). Minimum enforced in service against the instance's settings' min_withdrawal_cents (BE-360). */
 export interface CreateWithdrawalRequest {
   amount_cents: number
 }
@@ -1154,7 +1196,7 @@ export interface MasterMonthAccrual {
   accrued_cents: number | null
 }
 
-/** Self-only master profile representation (GET/PATCH /masters/me/*). NOT public -- carries financial fields (frozen_cents, available_cents, payout) and is only ever returned from get_current_master-gated endpoints. MasterPublicResponse below is the actual public schema and MUST stay financial-field-free (see its own docstring). F7: payout field added -- extracted from data.get("payout"). None when master has not configured payout details yet. CR-01: min_withdrawal_cents and withdrawal_fee_cents added from settings so frontend does not hardcode financial constants. */
+/** Self-only master profile representation (GET/PATCH /masters/me/*). NOT public -- carries financial fields (frozen_cents, available_cents, payout) and is only ever returned from get_current_master-gated endpoints. MasterPublicResponse below is the actual public schema and MUST stay financial-field-free (see its own docstring). F7: payout field added -- extracted from data.get("payout"). None when master has not configured payout details yet. CR-01: min_withdrawal_cents and withdrawal_fee_cents added from the instance's settings (BE-360) so frontend does not hardcode them. */
 export interface MasterProfileResponse {
   user_id: string
   status: string
@@ -2408,6 +2450,36 @@ export interface SetSchoolShareRequest {
 /** PUT /masters/me/students/{student_user_id}/tag. tag: null clears the tag (deletes the master_student row if it would otherwise be empty -- i.e. not blocked either). */
 export interface SetStudentTagRequest {
   tag: string | null
+}
+
+export interface SettingsChange {
+  platform_share_percent?: number
+  cancellation_deadline_hours?: number
+  min_withdrawal_cents?: number
+  withdrawal_fee_cents?: number
+  practice_min_duration_minutes?: number
+  practice_max_duration_minutes?: number
+  practice_max_participants_limit?: number
+  practice_series_max_occurrences?: number
+  practice_duration_long_min_minutes?: number
+  practice_time_night_start_hour?: number
+  practice_time_morning_start_hour?: number
+  practice_time_day_start_hour?: number
+  practice_time_evening_start_hour?: number
+  practice_autofinalize_buffer_minutes?: number
+  checkin_window_hours?: number
+  feedback_window_hours?: number
+  prompt_feedback_delay_seconds?: number
+  prompt_feedback_expiry_seconds?: number
+  session_ttl_days?: number
+  master_invite_ttl_seconds?: number
+  mcp_tokens_max_active_per_user?: number
+  mcp_read_calls_per_minute?: number
+  mcp_action_calls_per_hour?: number
+  mcp_diary_writes_per_hour?: number
+  transcription_daily_limit?: number
+  promo_allowed_discounts?: number[]
+  support_language?: string
 }
 
 export interface StatusIn {

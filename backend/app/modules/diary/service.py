@@ -43,8 +43,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
-from app.core.config import settings
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.instance_settings import read_instance_settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import (
     DiaryEntry,
@@ -127,9 +127,10 @@ async def upsert_feedback(
         raise BadRequestError("Feedback is only available after practice completion")
 
     now = datetime.now(UTC)
+    # The window of THIS moment (the instance's settings, BE-360).
     window_close = practice.scheduled_at + timedelta(
         minutes=practice.duration_minutes,
-        hours=settings.feedback_window_hours,
+        hours=(await read_instance_settings(session)).feedback_window_hours,
     )
 
     if now > window_close:

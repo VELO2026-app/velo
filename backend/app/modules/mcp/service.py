@@ -28,7 +28,8 @@
 # token ids; refusals carry a reason word, never the presented string or its
 # prefix.
 #
-# LIMIT ON LIVE TOKENS (settings.mcp_tokens_max_active_per_user). Counting
+# LIMIT ON LIVE TOKENS (the instance's settings' mcp_tokens_max_active_per_user,
+# BE-360, read under the lock below; tokens over a lowered limit stay). Counting
 # and inserting is check-then-act, so two creates racing at limit-1 would
 # both pass. create_mcp_token serialises a student's creates on the student's
 # users row: lock_user_row (FOR NO KEY UPDATE; strength, refresh and the
@@ -78,6 +79,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import ConflictError, NotFoundError, UnauthorizedError
+from app.core.instance_settings import read_instance_settings
 from app.modules.mcp.models import McpScope, McpToken
 from app.modules.mcp.schemas import McpTokenCreate
 from app.modules.users.models import User
@@ -176,7 +178,7 @@ async def create_mcp_token(
 
     Raises:
         ConflictError 409 (mcp_token_limit_reached): the student already
-            holds settings.mcp_tokens_max_active_per_user live tokens --
+            holds mcp_tokens_max_active_per_user live tokens --
             checked first.
         ConflictError 409 (mcp_token_name_taken): a live token of the
             student already has this name, ignoring case.
@@ -189,7 +191,8 @@ async def create_mcp_token(
         .select_from(McpToken)
         .where(McpToken.user_id == user.id, McpToken.revoked_at.is_(None))
     )
-    if live >= settings.mcp_tokens_max_active_per_user:
+    limit = (await read_instance_settings(session)).mcp_tokens_max_active_per_user
+    if live >= limit:
         raise ConflictError(
             "Too many active tokens",
             code="mcp_token_limit_reached",

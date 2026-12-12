@@ -26,7 +26,8 @@ class CreateWithdrawalRequest(BaseModel):
     """POST /api/v1/masters/me/withdraw -- request body.
 
     amount_cents is the total withdrawal amount (fee deducted from it).
-    Minimum enforced in service against settings.min_withdrawal_cents.
+    Minimum enforced in service against the instance's settings'
+    min_withdrawal_cents (BE-360).
     """
 
     amount_cents: int = Field(ge=1)

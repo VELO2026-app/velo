@@ -88,7 +88,8 @@ class CompanyLedgerType(enum.StrEnum):
     """Types of company ledger entries.
 
     COMMISSION:     the platform's share of completed practices
-                    (PLATFORM_SHARE_PERCENT, snapshotted in the purchase).
+                    (the instance's settings' platform_share_percent,
+                    snapshotted in the purchase).
     MARKETING:      company-funded promo spending.
     REFUND:         money returned to users from company funds.
     WITHDRAWAL_FEE: fixed fee charged on master withdrawals.
@@ -404,8 +405,8 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
     # -- The shares at the purchase (BE-302) --
     # Taken when the purchase is made and never changed after: a share set
     # later, or the school handed to another curator, does not reach a
-    # purchase already made. platform_share_percent is the passport's
-    # PLATFORM_SHARE_PERCENT of that moment. school_share_percent and
+    # purchase already made. platform_share_percent is the instance's
+    # settings' of that moment (BE-360). school_share_percent and
     # school_curator_user_id are the practice's school's share and its
     # curator of that moment -- the PERSON who receives the share, not the
     # school; both 0 / NULL for a practice outside any school.

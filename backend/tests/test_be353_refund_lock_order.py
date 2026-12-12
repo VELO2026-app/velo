@@ -34,7 +34,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.modules.admin.masters.service as admin_masters_module
 import app.modules.payments.purchase as purchase_module
 import app.modules.payments.refund as refund_module
-from app.core.config import settings
 from app.core.database import get_engine, get_session_factory
 from app.modules.admin.masters.schemas import AdminMasterProfileUpdate
 from app.modules.bookings.models import Booking, BookingStatus
@@ -56,7 +55,7 @@ from app.modules.practices.models import Practice
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
 from app.modules.schools.service import block_school_member
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import InstanceValues, auth_headers, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
 BAND_MIN, BAND_MAX = 80140, 80179
@@ -81,9 +80,9 @@ async def _clean(session: AsyncSession) -> None:
 @pytest.fixture(autouse=True)
 async def _cleanup(
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    instance_values: InstanceValues,
 ) -> AsyncGenerator[None, None]:
-    monkeypatch.setattr(settings, "platform_share_percent", PLATFORM)
+    await instance_values(platform_share_percent=PLATFORM)
     await _clean(db_session)
     yield
     await _clean(db_session)

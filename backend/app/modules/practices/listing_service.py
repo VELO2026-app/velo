@@ -15,7 +15,7 @@ from uuid import UUID
 from sqlalchemy import and_, extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+from app.core.instance_settings import InstanceSettings, read_instance_settings
 from app.modules.practices.audience_service import viewer_audience_clause
 from app.modules.practices.enrichment_service import (
     attendance_counts_for_practices,
@@ -241,7 +241,9 @@ def _local_hour(column_tz, column_ts):
     return extract("hour", func.timezone(column_tz, column_ts))
 
 
-def _time_of_day_filter(time_of_day: str, viewer_tz: str):
+def _time_of_day_filter(
+    time_of_day: str, viewer_tz: str, instance: InstanceSettings,
+):
     """Build a half-open local-hour range condition for a time_of_day bucket.
 
     F5: the local hour is computed in the VIEWER'S timezone (passed in), not
@@ -250,16 +252,16 @@ def _time_of_day_filter(time_of_day: str, viewer_tz: str):
     by the same wall-clock the card shows -- otherwise the filter and the
     displayed time disagree.
 
-    Buckets (config-driven boundaries):
+    Buckets (boundaries: the instance's settings of this request, BE-360):
       night   [night_start,   morning_start)
       morning [morning_start, day_start)
       day     [day_start,     evening_start)
       evening [evening_start, 24)
     """
-    night = settings.practice_time_night_start_hour
-    morning = settings.practice_time_morning_start_hour
-    day = settings.practice_time_day_start_hour
-    evening = settings.practice_time_evening_start_hour
+    night = instance.practice_time_night_start_hour
+    morning = instance.practice_time_morning_start_hour
+    day = instance.practice_time_day_start_hour
+    evening = instance.practice_time_evening_start_hour
 
     ranges = {
         "night": (night, morning),
@@ -402,9 +404,16 @@ async def list_public_practices(
             Practice.data["taxonomy"]["style"].as_string().in_(style)
         )
 
+    # The catalog's bounds of THIS request (the instance's settings, BE-360).
+    instance = (
+        await read_instance_settings(session)
+        if duration_bucket is not None or time_of_day is not None
+        else None
+    )
+
     # duration_bucket: short = < N minutes, long = >= N minutes.
     if duration_bucket is not None:
-        threshold = settings.practice_duration_long_min_minutes
+        threshold = instance.practice_duration_long_min_minutes
         if duration_bucket == "short":
             filters.append(Practice.duration_minutes < threshold)
         else:  # "long"
@@ -416,7 +425,9 @@ async def list_public_practices(
     # the same neutral default the frontend format helpers use (never the
     # practice's own timezone, which would reintroduce the mismatch).
     if time_of_day is not None:
-        filters.append(_time_of_day_filter(time_of_day, user.timezone or "UTC"))
+        filters.append(
+            _time_of_day_filter(time_of_day, user.timezone or "UTC", instance),
+        )
 
     if date_from is not None:
         filters.append(Practice.scheduled_at >= date_from)

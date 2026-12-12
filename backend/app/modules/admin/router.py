@@ -16,6 +16,7 @@
 #   - schools/ -- read-only oversight of the schools (P4, GT-9)
 #   - finance/  -- prices and rates, each from a day on (BE-246)
 #   - service_kinds/ -- the catalog of service kinds (BE-318)
+#   - settings/ -- the instance's settings, changed on the fly (BE-360)
 #   - finance/events_router.py -- the terms of an event for a company (BE-323)
 #   - finance/accruals_router.py -- accruals to masters (BE-249)
 #   - finance/report_router.py -- the month report (BE-250)
@@ -55,6 +56,9 @@ from app.modules.admin.reports.router import router as reports_router
 from app.modules.admin.service_kinds.router import (  # BE-318
     router as service_kinds_router,
 )
+from app.modules.admin.settings.router import (  # BE-360
+    router as settings_router,
+)
 from app.modules.admin.stats.router import router as stats_router
 from app.modules.admin.stats.overview_router import (              # E7
     router as stats_overview_router,
@@ -92,6 +96,7 @@ router.include_router(finance_events_router)  # BE-323
 router.include_router(finance_accruals_router)  # BE-249
 router.include_router(finance_report_router)  # BE-250
 router.include_router(service_kinds_router)  # BE-318
+router.include_router(settings_router)  # BE-360
 
 
 # ---------------------------------------------------------------------------

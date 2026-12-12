@@ -40,7 +40,7 @@ from app.modules.payments.models import Purchase, PurchaseStatus
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.support.models import TOPICS, SupportThread, SupportTicket
 from app.modules.users.models import User, UserRole
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 
 BAND_MIN, BAND_MAX = 71540, 71579
 
@@ -390,7 +390,7 @@ async def _booked(
                 discount_cents=0,
                 paid_cents=paid,
                 currency=settings.currency,
-                platform_share_percent=settings.platform_share_percent,
+                platform_share_percent=await instance_value("platform_share_percent"),
                 school_share_percent=0,
                 status=status,
             )

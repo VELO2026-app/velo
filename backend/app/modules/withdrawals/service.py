@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
+from app.core.instance_settings import read_instance_settings
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.service import lock_ledger_owners, record_master_ledger
 from app.modules.users.models import User
@@ -73,20 +74,19 @@ async def create_withdrawal(
             "Update them via PATCH /masters/me/payout first."
         )
 
-    # 2. Validate minimum amount.
-    if amount_cents < settings.min_withdrawal_cents:
+    # 2. Validate minimum amount -- the instance's settings of THIS request
+    # (BE-360): a request already made is not checked again.
+    instance = await read_instance_settings(session)
+    if amount_cents < instance.min_withdrawal_cents:
         raise BadRequestError(
             f"Minimum withdrawal amount is "
-            f"{settings.min_withdrawal_cents} cents"
+            f"{instance.min_withdrawal_cents} cents"
         )
 
-    # 3. Validate fee does not exceed amount.
-    fee_cents = settings.withdrawal_fee_cents
-    if fee_cents >= amount_cents:
-        raise BadRequestError(
-            "Withdrawal amount must exceed the platform fee "
-            f"({fee_cents} cents)"
-        )
+    # The fee is below the amount without a check of its own: the one row
+    # read above holds fee < minimum (ck_instance_settings_pair_withdrawal,
+    # BE-360), and the amount is at least that minimum.
+    fee_cents = instance.withdrawal_fee_cents
 
     # 4. Lock MasterProfile and check available balance (P-07).
     # BE-357: the master is the owner of the ledger this writes, and the

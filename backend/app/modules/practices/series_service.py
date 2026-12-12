@@ -23,6 +23,7 @@ from app.core.events.reminders import (
     schedule_master_practice_reminder,
 )
 from app.core.exceptions import BadRequestError
+from app.core.instance_settings import read_instance_settings
 from app.modules.practices.models import (
     AudienceKind,
     Practice,
@@ -214,7 +215,20 @@ async def generate_series_occurrences(
         )
         return 0
 
-    cap = settings.practice_series_max_occurrences
+    # The cap of THIS birth (BE-360): an explicit count above it is refused,
+    # as at creation; never / until_date are cut to it.
+    from app.modules.practices.service import check_practice_bounds
+
+    instance = await read_instance_settings(session)
+    check_practice_bounds(
+        instance,
+        duration_minutes=None,
+        max_participants=None,
+        recurrence_count=(
+            spec.get("count") if spec.get("end") == "after_count" else None
+        ),
+    )
+    cap = instance.practice_series_max_occurrences
     starts = _series_occurrence_starts(root, spec, cap)
 
     # W-1: an until_date earlier than the first recurring occurrence produces no

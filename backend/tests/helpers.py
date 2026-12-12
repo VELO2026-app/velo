@@ -30,6 +30,8 @@ import hmac
 import itertools
 import json
 import time
+from collections.abc import Awaitable, Callable
+from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -54,6 +56,7 @@ from app.core.config import settings
 from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
 from app.core.events.relay import build_envelope
+from app.core.instance_settings import read_instance_settings
 from app.modules.auth.models import MiniAppSignatureSeen
 from app.modules.bookings.models import Booking
 from app.modules.diary.models import Checkin, DiaryEvent, Feedback, Reflection
@@ -663,3 +666,19 @@ async def fresh_execute(stmt, params=None):
     factory = get_session_factory()
     async with factory() as s:
         return await s.execute(stmt, params)
+
+
+# ===========================================================================
+# BE-360 -- the instance's settings in tests
+# ===========================================================================
+
+# The type of conftest's `instance_values` fixture: `await
+# instance_values(name=value, ...)` puts values for one test.
+InstanceValues = Callable[..., Awaitable[None]]
+
+
+async def instance_value(name: str) -> Any:
+    """One value of the instance's settings as the store holds it now --
+    read in a session of its own, so it is what the next request reads."""
+    async with get_session_factory()() as session:
+        return getattr(await read_instance_settings(session), name)

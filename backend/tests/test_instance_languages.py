@@ -40,13 +40,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, settings
 from app.core.events.models import OutboxEvent
 from app.core.events.service import EVENT_USER_UPSERTED
+from app.core.i18n import SUPPORTED_LANGUAGES
 from app.core.redis import get_redis
 from app.modules.support import translation
 from app.modules.support.models import SupportThread
 from app.modules.support.service import _rating_out
 from app.modules.users.models import User
 from tests.comms_login_stub import FakeCommsLogin, install_fake_comms_login
-from tests.helpers import BOT_TOKEN, auth_headers, build_init_data, full_cleanup_range
+from tests.helpers import (
+    BOT_TOKEN,
+    auth_headers,
+    build_init_data,
+    full_cleanup_range,
+    instance_value,
+)
 from tests.settings_instance import INSTANCE, build_settings
 
 
@@ -111,7 +118,6 @@ def test_a_subset_of_the_product_languages_starts(
         monkeypatch,
         languages=value,
         default_language=expected[0],
-        support_language=expected[-1],
     )
     assert s.languages == expected
     assert s.default_language == expected[0]
@@ -125,7 +131,7 @@ def test_the_list_is_read_from_the_environment_as_the_machine_passes_it(
     the start on the plain form)."""
     monkeypatch.setenv("LANGUAGES", "ru,uk")
     values = {k: v for k, v in INSTANCE.items() if k != "languages"}
-    s = Settings(**{**values, "default_language": "uk", "support_language": "ru"})
+    s = Settings(**{**values, "default_language": "uk"})
     assert s.languages == ("ru", "uk")
 
 
@@ -165,22 +171,28 @@ def test_a_default_outside_the_list_is_refused(
         build_settings(monkeypatch, languages=languages, default_language=default)
 
 
-def test_a_support_language_the_instance_has_off_is_refused(
+async def test_the_support_language_is_not_the_passports(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """uk is a product language, but this instance has it off: support would
-    translate every reply into a language nobody here can choose."""
-    with pytest.raises(ValidationError, match="SUPPORT_LANGUAGE='uk'"):
-        build_settings(monkeypatch, languages="en,ru", support_language="uk")
-    # The pair: the same language with the instance turning it on starts.
-    s = build_settings(monkeypatch, languages="en,uk", support_language="uk")
-    assert s.support_language == "uk"
+    """This test refused a support language the instance has off (uk with
+    en,ru) at the start -- right while it was the passport's SUPPORT_LANGUAGE
+    and had to be one of the instance's languages (BE-196). Owner ruling 37
+    (BE-360) made it the instance's settings, one of the PRODUCT's languages
+    (test_support_translation.py: every backend language is a support
+    language, on an instance with en alone). What holds now: the passport
+    has no such param -- an instance starts without it -- and the store
+    holds one, a product language."""
+    assert "support_language" not in Settings.model_fields
+    s = build_settings(monkeypatch, languages="en,ru")
+    assert s.languages == ("en", "ru")
+    assert await instance_value("support_language") in SUPPORTED_LANGUAGES
 
 
-def test_the_support_language_has_no_default() -> None:
-    """A param of the passport (protocol 5.2): no default, so an instance
-    without it is refused by name (tests/test_config.py, the absent case)."""
-    assert Settings.model_fields["support_language"].is_required()
+def test_the_languages_have_no_default() -> None:
+    """Params of the passport (protocol 5.2): no default, so an instance
+    without them is refused by name (tests/test_config.py, the absent case).
+    The support language was one of them until BE-360:
+    test_the_support_language_is_not_the_passports."""
     assert Settings.model_fields["languages"].is_required()
     assert Settings.model_fields["default_language"].is_required()
 
@@ -418,13 +430,13 @@ async def test_the_browser_entry_writes_the_instance_language(
 )
 def test_the_reply_target_is_the_language_on_the_instance(
     narrow: None,
-    monkeypatch: pytest.MonkeyPatch,
     support: str,
     stored: str,
     expected: str | None,
 ) -> None:
-    monkeypatch.setattr(settings, "support_language", support)
-    assert translation.reply_language(User(language=stored)) == expected
+    """The support language is the caller's read of the instance's
+    settings since BE-360 -- an argument, not settings.support_language."""
+    assert translation.reply_language(User(language=stored), support) == expected
 
 
 @pytest.mark.parametrize(("stored", "expected"), [("uk", "ru"), ("en", "en")])

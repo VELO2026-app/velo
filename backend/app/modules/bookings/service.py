@@ -70,6 +70,7 @@ from app.core.exceptions import (
     ConflictError,
     NotFoundError,
 )
+from app.core.instance_settings import read_instance_settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.outcome_models import SessionOutcome
 from app.modules.bookings.outcome_service import record_session_outcome
@@ -563,8 +564,11 @@ async def cancel_booking(
             session, booking, practice, SessionOutcome.NOT_BILLABLE,
         )
     else:
+        # The deadline of THIS moment (the instance's settings, BE-360): a
+        # booking made under another value is judged by the one standing.
+        instance = await read_instance_settings(session)
         deadline = practice.scheduled_at - timedelta(
-            hours=settings.cancellation_deadline_hours,
+            hours=instance.cancellation_deadline_hours,
         )
         now = datetime.now(timezone.utc)
 
@@ -1464,10 +1468,12 @@ async def list_upcoming_bookings(
     nearest-selection sees the truly-soonest practice -- fixing the >20-bookings
     mis-select, where the nearest widget only saw the newest-BOOKED page.
 
-    "Not ended" is bounded portably: a practice cannot exceed
-    ``practice_max_duration_minutes``, so any practice scheduled at or after
-    ``now - max_duration`` may still be live. The client applies the exact
-    per-row ``scheduled_at + duration_minutes`` ceiling (nearestBookings.ts).
+    "Not ended" is each practice's own end: ``scheduled_at +
+    duration_minutes > now`` -- the filter the client applies too
+    (nearestBookings.ts: ``now < start + duration_minutes``). Not a bound by
+    the longest duration allowed: that one is the instance's setting, an
+    admin may lower it on the fly (BE-360), and a practice made under the
+    old bound would then drop out of the widget while it is still on.
 
     Returns the same (Booking, Practice, has_feedback, has_checkin,
     zoom_registrant_ready, zoom_registrant_link_unavailable,
@@ -1477,7 +1483,6 @@ async def list_upcoming_bookings(
     from app.modules.diary.models import Checkin, CheckType, Feedback
 
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(minutes=settings.practice_max_duration_minutes)
 
     stmt = (
         select(Booking, Practice)
@@ -1485,7 +1490,9 @@ async def list_upcoming_bookings(
         .where(
             Booking.user_id == user.id,
             Booking.status == BookingStatus.CONFIRMED.value,
-            Practice.scheduled_at >= cutoff,
+            Practice.scheduled_at
+            + func.make_interval(0, 0, 0, 0, 0, Practice.duration_minutes)
+            > now,
         )
         .order_by(Practice.scheduled_at.asc())
         .limit(limit)

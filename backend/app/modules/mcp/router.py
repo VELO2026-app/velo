@@ -94,7 +94,7 @@ async def create_mcp_token_endpoint(
     """Mint a personal token. The response is the only place it ever appears.
 
     409 mcp_token_limit_reached: the student already holds the maximum of
-    live tokens (settings.mcp_tokens_max_active_per_user).
+    live tokens (the instance's settings' mcp_tokens_max_active_per_user).
     409 mcp_token_name_taken: a live token of the student already has this
     name, ignoring case (BE-139).
     """

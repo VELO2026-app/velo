@@ -59,7 +59,7 @@ from app.modules.mcp.schemas import McpTokenCreate
 from app.modules.users import service as users_service
 from app.modules.users.models import User
 from tests.comms_tokens import FakeConnections, install_fake_connections
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
 _TID_MIN = 89033
@@ -403,7 +403,7 @@ async def test_a_live_name_cannot_be_repeated_but_a_revoked_one_can(
 
 
 async def test_the_limit_counts_live_tokens_only(client: AsyncClient) -> None:
-    limit = settings.mcp_tokens_max_active_per_user
+    limit = await instance_value("mcp_tokens_max_active_per_user")
     assert limit == 10
     _, headers = await _user(client, 89039)
     minted = [await _mint(client, headers, name=f"t{i}") for i in range(limit)]
@@ -433,7 +433,7 @@ async def test_two_creates_at_the_limit_minus_one_mint_exactly_one(
     """The check-then-insert race. The holder is paused inside its window
     (after its insert, before its audit row) holding the users row; the
     rival must wait on that row and, once let through, count ten."""
-    limit = settings.mcp_tokens_max_active_per_user
+    limit = await instance_value("mcp_tokens_max_active_per_user")
     user_id, headers = await _user(client, 89040)
     for i in range(limit - 1):
         await _mint(client, headers, name=f"t{i}")
