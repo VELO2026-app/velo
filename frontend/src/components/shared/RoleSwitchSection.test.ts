@@ -9,8 +9,24 @@ import RoleSwitchSection from '@/components/shared/RoleSwitchSection.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { masterApprovedSeenKey } from '@/utils/constants'
+import { phoneWindow } from '@/platform/testing'
 import { switchRole } from '@/api/users'
 import type { UserResponse, UserRole } from '@/api/types'
+
+// Telegram or a browser: happy-dom's window is a computer's (FE-411).
+const env = vi.hoisted(() => ({ name: 'standalone' as 'standalone' | 'telegram' }))
+vi.mock('@/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/platform')>()
+  return {
+    ...actual,
+    platform: {
+      ...actual.platform,
+      get name() {
+        return env.name
+      },
+    },
+  }
+})
 
 vi.mock('@/api/users', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/users')>()),
@@ -88,6 +104,7 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => {
+  env.name = 'standalone'
   toastError.mockReset()
   vi.mocked(switchRole).mockReset()
   localStorage.clear()
@@ -118,6 +135,26 @@ describe('RoleSwitchSection', () => {
     await mount('master', ['user', 'master', 'admin'])
 
     expect(rows().map((row) => row.textContent?.trim())).toEqual(['Режим администратора'])
+  })
+
+  // The computer rule must not reach a phone: the master keeps the user mode.
+  it.each([
+    ['on a phone', phoneWindow],
+    [
+      'in Telegram, whatever the window',
+      () => {
+        env.name = 'telegram'
+      },
+    ],
+  ])('offers a master the user mode %s', async (_where, arrange) => {
+    arrange()
+
+    await mount('master', ['user', 'master', 'admin'])
+
+    expect(rows().map((row) => row.textContent?.trim())).toEqual([
+      'Режим пользователя',
+      'Режим администратора',
+    ])
   })
 
   it('shows nothing when there is no other role', async () => {
@@ -162,7 +199,7 @@ describe('RoleSwitchSection', () => {
   })
 
   it('tells a failed switch and stays', async () => {
-    await mount('master', ['master', 'user'])
+    await mount('master', ['master', 'admin'])
     vi.mocked(switchRole).mockRejectedValue(new Error('down'))
 
     rows()[0]?.click()

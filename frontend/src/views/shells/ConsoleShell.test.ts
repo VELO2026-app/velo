@@ -306,7 +306,10 @@ describe('ConsoleShell: the payouts counter', () => {
 })
 
 describe('ConsoleShell: the way to the user mode', () => {
+  // A computer of a normal build has none (below): the menu's entry is left to a
+  // build without the master workplace.
   it('switches the UI to the user mode from the menu, then opens the user home', async () => {
+    vi.stubGlobal('__MASTER_WEB__', false)
     await mount('console-dashboard')
 
     byTestId('console-user-mode')?.click()
@@ -317,7 +320,7 @@ describe('ConsoleShell: the way to the user mode', () => {
   })
 
   it('switches the UI to the user mode from the stub, then opens the user home', async () => {
-    env.large = false
+    env.name = 'telegram'
     await mount('console-dashboard')
 
     expect(byTestId('console-stub-sign-out')).toBeNull()
@@ -329,7 +332,7 @@ describe('ConsoleShell: the way to the user mode', () => {
   })
 })
 
-describe('ConsoleShell: a computer with the master workplace built (FE-411)', () => {
+describe('ConsoleShell: a computer, with the master workplace (FE-411)', () => {
   async function mountBuilt(allowed: string[]): Promise<void> {
     vi.stubGlobal('__MASTER_WEB__', true)
     await mount('console-dashboard', async () => {

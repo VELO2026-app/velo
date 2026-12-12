@@ -28,9 +28,9 @@
                          way in from a browser (i18n:auth.loginCta). The
                          sign-in ends on a fresh page load (useAuth.ts), so
                          the stage below is decided with the user already
-                         known. On a computer in a VITE_MASTER_WEB build
-                         (FE-427) it is WebStubView again, in two columns:
-                         the sign-in and the clients' way to the bot.
+                         known. On a computer (FE-427) it is WebStubView
+                         again, in two columns: the sign-in and the clients'
+                         way to the bot.
     4. Authenticated -> a small entry state machine (stage). FE-39: the INITIAL
        stage is decided once initAuth() resolves, not hardcoded:
          onboarding_completed === true  -> 'app'   (returning user: the splash
@@ -246,7 +246,7 @@ const screen = computed<GateScreen>(() => {
     if (inTelegram) return 'telegram-stub'
     return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : signInScreen
   }
-  // FE-411: with the computer workplace built, the app at a computer is for the master and the admin roles.
+  // FE-411: the app at a computer is for the master and the admin roles.
   if (mastersOnly.value) return 'web-stub'
   return stage.value
 })
@@ -255,7 +255,7 @@ const screen = computed<GateScreen>(() => {
 // window instead of the phone column, once the app itself is on screen. So
 // does the web stub (FE-293): two columns on a laptop, as does the sign-in with
 // the way to the bot beside it (FE-427). And so does the master's computer
-// workplace while it is open (FE-411, a build switch).
+// workplace while it is open (FE-411).
 const route = useRoute()
 const wideFrame = computed(
   () =>

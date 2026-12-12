@@ -46,6 +46,7 @@ import {
 import { ROOT_ROUTE } from '@/router/routes/public'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
 import type { UserResponse } from '@/api/types'
+import { phoneWindow } from '@/platform/testing'
 
 // roleFreshnessGuard calls refreshRoleIfStale() (useRoleFreshness.ts), which
 // calls the REAL authStore.fetchMe() -> a real network call happy-dom cannot
@@ -853,7 +854,11 @@ describe('router/guards', () => {
       expect(await open('/user/calendar')).toBe(landed)
     })
 
-    it('stays open in a build without the switch', async () => {
+    it.each([
+      ['in a build without the switch', () => vi.stubGlobal('__MASTER_WEB__', false)],
+      ['on a phone', phoneWindow],
+    ])('stays open %s', async (_where, arrange) => {
+      arrange()
       setAuthUser({ role: 'master' })
 
       expect(await open('/user/calendar')).toBe('/user/calendar')

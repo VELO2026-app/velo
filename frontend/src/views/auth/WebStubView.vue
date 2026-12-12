@@ -31,9 +31,9 @@
   1024 px two columns, the text and the button on the left, the QR code on
   the right.
 
-  FE-427 (owner 11.12, `signIn`): on a computer in a VITE_MASTER_WEB build the
-  signed-out visitor may be a master or an admin coming to sign in, or a client
-  who needs Telegram. Both on one card in two equal columns: TelegramLoginView
+  FE-427 (owner 11.12, `signIn`): on a computer the signed-out visitor may be a
+  master or an admin coming to sign in, or a client who needs Telegram. Both on
+  one card in two equal columns: TelegramLoginView
   as it is on the left (its e-mail forms and notices included), the way to the
   bot on the right under i18n:auth.web.clients -- the QR code, the button, the
   name. A window narrowed below 744 px afterwards keeps the sign-in alone,

@@ -8,7 +8,7 @@
 // (views/auth/WebStubView.vue) instead of the app in a phone column; an account
 // that has one of the two roles but is in the user role switches from the stub
 // (views/auth/WebStubAccount.vue). Not affected: a phone, Telegram, a build
-// without VITE_MASTER_WEB.
+// with VITE_MASTER_WEB=false.
 //
 // A computer is a browser with a mouse or with a window large enough
 // (utils/masterWeb.ts, isComputer): narrowing the window does not open the app.
@@ -45,7 +45,7 @@ const OPEN_TO_ALL: ReadonlySet<unknown> = new Set([
  * Whether the signed-in visitor gets the web stub on the current screen.
  * Call it in a component's setup.
  *
- * @returns a ref that stays false in a build without VITE_MASTER_WEB
+ * @returns a ref that stays false in a build with VITE_MASTER_WEB=false
  */
 export function useMastersOnlyStub(): Readonly<Ref<boolean>> {
   if (!__MASTER_WEB__) return ref(false)

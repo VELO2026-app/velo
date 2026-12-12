@@ -20,13 +20,14 @@
 //     (owner 1.12): an account made by e-mail has no other way in from a
 //     browser. Read from /config.json like every option: no request of its own.
 //
-//   - The sign-in screen on a computer in a build with the master's computer
-//     workplace (FE-411, VITE_MASTER_WEB): the browser is a way in there. A
-//     client may be the one at that computer, so the way to the bot stands
-//     beside the sign-in (FE-427, showsSignInColumns: WebStubView).
+//   - The sign-in screen on a computer (FE-411): the browser is a way in to
+//     the master's workplace there. A client may be the one at that computer,
+//     so the way to the bot stands beside the sign-in (FE-427,
+//     showsSignInColumns: WebStubView).
 //
-// In that build the stub also meets a SIGNED-IN visitor who is not a master
-// (composables/useMastersOnlyStub.ts).
+// At a computer the stub also meets a SIGNED-IN visitor who is not a master
+// (composables/useMastersOnlyStub.ts). Both are in every build but one with
+// VITE_MASTER_WEB=false (FE-425).
 //
 // This module is in the startup bundle (App.vue decides with it): what only
 // the stub itself needs lives with the stub (webStubParts.ts).
@@ -51,7 +52,7 @@ function isConsoleAddress(address: string): boolean {
  *   for the root and the sign-in return
  * @param notice - why the last attempt did not get in (loginNotice), or null
  * @returns false for the console's sign-in, with a notice to show, while
- *   login_email is on, and on a computer in a VITE_MASTER_WEB build
+ *   login_email is on, and on a computer (unless VITE_MASTER_WEB=false)
  */
 export function showsWebStub(destination: string | null, notice: LoginNotice | null): boolean {
   if (isOptionEnabled('login_email')) return false
@@ -62,7 +63,7 @@ export function showsWebStub(destination: string | null, notice: LoginNotice | n
 
 /**
  * Whether the sign-in screen has the clients' way to the bot beside it
- * (FE-427): on a computer, in a VITE_MASTER_WEB build, on an instance that
+ * (FE-427): on a computer (unless VITE_MASTER_WEB=false), on an instance that
  * names its bot. Read once by App.vue: the sign-in must not be mounted anew
  * under a person who resized the window.
  */

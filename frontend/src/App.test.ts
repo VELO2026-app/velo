@@ -38,6 +38,7 @@ import { loginDestination, loginNotice } from '@/composables/useAuth'
 import { applyInstanceConfig } from '@/platform/instance'
 import { firstScreenFailed, unreachableNavigations } from '@/router/chunkRecovery'
 import type { UserResponse } from '@/api/types'
+import { phoneWindow } from '@/platform/testing'
 
 // FE-157 s2: the boot must not warm the other locales (App.vue used to load
 // every catalog two seconds after mount). The real module, with the two
@@ -315,10 +316,16 @@ describe('App entry gate (FE-39)', () => {
   // web stub on `/` and on user addresses; the console's sign-in (a
   // destination under /admin) keeps the login screen; Telegram keeps its own
   // stub (the Mini App path, initData).
+  // A phone: at a computer a guest gets the sign-in instead (FE-411, webStub.test.ts).
   describe('FE-293: the web stub (login_email off)', () => {
     beforeEach(() => {
+      phoneWindow()
       applyInstanceConfig({ options: { login_email: 'false' } })
       useAuthStore().token = null
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
     })
 
     it('a browser on a user address: the web stub over the whole window, not the login screen', async () => {
@@ -424,7 +431,7 @@ describe('App entry gate (FE-39)', () => {
   // FE-283: a Telegram the instance does not know (the door's 409, login_email
   // on) is a question for the person, in the Mini App and in the browser --
   // neither the stub of a failed Telegram sign-in nor the login screen.
-  describe('FE-411: the computer app is for the master and the admin roles (VITE_MASTER_WEB)', () => {
+  describe('FE-411: the computer app is for the master and the admin roles', () => {
     beforeEach(() => {
       applyInstanceConfig({ options: { login_email: 'false' } })
     })

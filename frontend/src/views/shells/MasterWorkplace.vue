@@ -1,14 +1,14 @@
 <!--
   VELO Frontend -- MasterWorkplace (FE-411)
 
-  The /master record of a build with VITE_MASTER_WEB (router/routes/master.ts).
-  In a browser window large enough (the web console's rule,
-  utils/console/access.ts) it is the computer workplace: the menu
-  (MasterWebSidebar) beside MasterShell with its tab bar off, the frame
-  full width. Inside Telegram or in a small window it is MasterShell as every
-  other build mounts it. The screens, their queries and stores are the
-  phone's; only the shell differs, and crossing the window rule keeps the
-  screen that is open.
+  The /master record (router/routes/master.ts; a build with
+  VITE_MASTER_WEB=false mounts MasterShell instead). In a browser window large
+  enough (the web console's rule, utils/console/access.ts) it is the computer
+  workplace: the menu (MasterWebSidebar) beside MasterShell with its tab bar
+  off, the frame full width. Inside Telegram or in a small window it is
+  MasterShell alone. The screens, their queries and stores are the phone's;
+  only the shell differs, and crossing the window rule keeps the screen that
+  is open.
 
   The live meeting is a focus screen: no menu to leave it by accident.
 -->

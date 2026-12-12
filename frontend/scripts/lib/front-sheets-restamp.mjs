@@ -75,14 +75,14 @@ export const VISUAL_STATES = {
 /**
  * The screens Visual shoots, from the text of frontend/e2e/visual/screens.ts: `<route>` for a row
  * of the default state, `<route>:<state>` for a `state` row (a state row does not shoot the
- * default look of its route). A row with an `instance` is a variant of a screen (no sheet shows
- * it), left out.
+ * default look of its route). A row with an `instance` or `computer` is a variant of a screen
+ * (no sheet shows it), left out.
  * @returns {Set<string>}
  */
 export function visualScreens(source) {
   const names = new Set()
   for (const m of String(source || '').matchAll(/\{\s*name:\s*'([^']+)'([^}]*)\}/g)) {
-    if (/\binstance\s*:/.test(m[2])) continue
+    if (/\b(?:instance|computer)\s*:/.test(m[2])) continue
     const state = /\bstate\s*:\s*'([^']+)'/.exec(m[2])?.[1]
     names.add(state ? `${m[1]}:${state}` : m[1])
   }

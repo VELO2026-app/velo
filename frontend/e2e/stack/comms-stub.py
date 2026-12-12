@@ -43,6 +43,11 @@
 #   - identity sync: real comms 404s an unsynced recipient; the stub accepts
 #     any uuid (COMMS_REDIS_URL stays empty, the outbox relay is off).
 #   - telegram delivery: nothing is ever sent anywhere.
+#   - the Telegram sign-in's proof: comms verifies Telegram's id_token. With
+#     --fake-login (e2e/stack/up.sh, a stack on 127.0.0.1) the two login
+#     routes believe whatever the return says; without it they answer 404, as
+#     a comms with the option `login` off. NEVER on a stand the internet
+#     reaches: anyone could sign in as anyone.
 #   - inbox EVENTS: the relay is off, so no real event ever lands here; the
 #     inbox is servable state only -- POST /__seed fills it by hand for FE-11
 #     feed work (dev eyes only; the product seed still never fakes unread).
@@ -56,6 +61,7 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -598,6 +604,61 @@ def patch_prefs(user_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
+# -- sign-in: only with --fake-login (header, NOT MODELED) ----------------------
+# velo's browser sign-in (backend/app/modules/auth/comms_telegram.py): start
+# hands out the page to send the browser to, complete says who came back. The
+# page is a name that resolves nowhere: the e2e answers it itself and sends the
+# browser back with code `<telegram id>:<first name>` (e2e/sweep/master-web.spec.ts).
+
+_fake_login = False
+_login_states: set[str] = set()
+
+
+class LoginStartIn(BaseModel):
+    provider: str
+    redirect_uri: str
+    bot_access: bool = False
+
+
+class LoginCompleteIn(BaseModel):
+    state: str
+    code: str
+
+
+def _login_on() -> None:
+    if not _fake_login:
+        raise HTTPException(status_code=404, detail="stub: the login module is off")
+
+
+@app.post("/api/v1/login/start")
+def login_start(body: LoginStartIn) -> dict[str, str]:
+    _login_on()
+    state = uuid.uuid4().hex
+    _login_states.add(state)
+    query = urlencode({"redirect_uri": body.redirect_uri, "state": state})
+    return {"authorize_url": f"https://telegram.invalid/auth?{query}", "state": state}
+
+
+@app.post("/api/v1/login/complete")
+def login_complete(body: LoginCompleteIn) -> dict[str, Any]:
+    _login_on()
+    if body.state not in _login_states:
+        raise HTTPException(status_code=404, detail="stub: unknown login state")
+    _login_states.remove(body.state)
+    telegram_id, _, first_name = body.code.partition(":")
+    # Every key is always there, empty is null (comms INTEGRATION §16).
+    return {
+        "telegram": {
+            "id": int(telegram_id),
+            "first_name": first_name or None,
+            "last_name": None,
+            "username": None,
+            "photo_url": None,
+            "bot_access_granted": True,
+        }
+    }
+
+
 # -- debug ---------------------------------------------------------------------
 
 
@@ -625,7 +686,17 @@ def main() -> None:
         default=None,
         help="service token (default: env COMMS_SERVICE_TOKEN or velo-dev-comms-stub)",
     )
+    parser.add_argument(
+        "--fake-login",
+        action="store_true",
+        help="answer the Telegram sign-in without verifying anything (127.0.0.1 only)",
+    )
     args = parser.parse_args()
+    if args.fake_login:
+        if args.host not in ("127.0.0.1", "localhost"):
+            parser.error("--fake-login only on 127.0.0.1")
+        global _fake_login
+        _fake_login = True
     if args.token:
         os.environ["COMMS_SERVICE_TOKEN"] = args.token
     token = os.environ.get("COMMS_SERVICE_TOKEN", DEFAULT_TOKEN)

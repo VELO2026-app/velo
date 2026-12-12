@@ -9,7 +9,9 @@
 #   2. seed the `e2e` profile (frontend/e2e/stack/seed/e2e.json,
 #      via the seed_e2e.py wrapper -- backend/** stays untouched)
 #   3. make the sweep's admin (607031) an admin -- the profile has no admin role
-#   4. start the comms stub (:8899) and uvicorn (:8000) in the background
+#   4. start the comms stub (:8899) and uvicorn (:8000) in the background; the
+#      stub plays the Telegram sign-in without verifying it (--fake-login:
+#      the sweep of the master's computer workplace comes in through it)
 #   5. wait for /ready
 # Idempotent: the seed and the role flip are no-ops on a second run.
 #
@@ -49,7 +51,7 @@ for port in 8000 8899; do
   fi
 done
 
-nohup "$PYTHON" "$ROOT/frontend/e2e/stack/comms-stub.py" --port 8899 \
+nohup "$PYTHON" "$ROOT/frontend/e2e/stack/comms-stub.py" --port 8899 --fake-login \
   >"$LOG_DIR/comms-stub.log" 2>&1 &
 nohup "$PYTHON" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 \
   >"$LOG_DIR/uvicorn.log" 2>&1 &

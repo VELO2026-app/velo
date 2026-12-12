@@ -32,6 +32,8 @@
 //   sweep-console -- every /console screen in a desktop browser window of
 //           three sizes (e2e/support/console-sizes.ts), judged by the layout
 //           detector with the web window's rules (FE-275, docs/agents/e2e.md).
+//   sweep-master -- the master's computer workplace the same way, and the way
+//           in from a computer through the Telegram sign-in (FE-425).
 //   sweep-webkit -- the same on WebKit (Telegram on iOS); nightly, or on demand.
 //   smoke-webkit -- the zoom lock (FE-343), the lost-chunk recovery (FE-362)
 //           and the diary's keyboard specs on WebKit with an iPhone profile;
@@ -52,8 +54,11 @@ const DIST = process.env.VISUAL_DIST ?? 'dist'
 const PREVIEW_URL = `http://127.0.0.1:${PORT}`
 const BASE_URL = process.env.E2E_BASE_URL ?? PREVIEW_URL
 const CI = !!process.env.CI
-// The console's sweeps: their own project, not the phone projects' business.
+// The sweeps of the computer screens, the web console and the master's
+// workplace: their own projects, not the phone projects' business.
 const CONSOLE_SPEC = 'sweep/console*.spec.ts'
+const MASTER_WEB_SPEC = 'sweep/master-web.spec.ts'
+const COMPUTER_SPECS = [CONSOLE_SPEC, MASTER_WEB_SPEC]
 
 export default defineConfig({
   testDir: 'e2e',
@@ -117,7 +122,7 @@ export default defineConfig({
     {
       name: 'sweep',
       testMatch: 'sweep/*.spec.ts',
-      testIgnore: CONSOLE_SPEC,
+      testIgnore: COMPUTER_SPECS,
       dependencies: ['sweep-setup'],
     },
     {
@@ -125,6 +130,13 @@ export default defineConfig({
       // show its device stub.
       name: 'sweep-console',
       testMatch: CONSOLE_SPEC,
+      dependencies: ['sweep-setup'],
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // FE-425: the master's computer workplace and the way into it.
+      name: 'sweep-master',
+      testMatch: MASTER_WEB_SPEC,
       dependencies: ['sweep-setup'],
       use: { ...devices['Desktop Chrome'] },
     },
@@ -161,7 +173,7 @@ export default defineConfig({
     {
       name: 'sweep-webkit',
       testMatch: 'sweep/*.spec.ts',
-      testIgnore: CONSOLE_SPEC,
+      testIgnore: COMPUTER_SPECS,
       dependencies: ['sweep-setup'],
       use: { ...devices['iPhone 15'] },
     },

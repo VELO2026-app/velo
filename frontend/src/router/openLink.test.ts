@@ -28,6 +28,7 @@ import {
 } from '@/composables/useAuth'
 import { RETURN_PATH, safeLoginDestination } from '@/platform/browser-login'
 import { applyInstanceConfig } from '@/platform/instance'
+import { phoneWindow } from '@/platform/testing'
 import { useAuthStore } from '@/stores/auth'
 import type { UserResponse } from '@/api/types'
 
@@ -288,5 +289,95 @@ describe('auth that never came', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+// FE-425 (owner 12.12): at a computer a master and an admin have no user zone,
+// but a link opens its screen all the same. happy-dom is a computer.
+describe('at a computer: the link opens its screen, not the dashboard', () => {
+  /** Follow /open/<value> through the app's table and its access guard. */
+  async function follow(role: Role, value: string) {
+    signIn(role)
+    const r = appRouter()
+    installAccessGuard(r)
+    await r.push(`/open/${value}`)
+    return r
+  }
+
+  const linkOf = (kind: string): string =>
+    START_PARAM_KINDS.find((row) => row.kind === kind)?.value ?? kind
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  // Until FE-425 every row here ended on the dashboard of the role.
+  it.each([
+    ['master', 'zoom', 'practice-live'],
+    ['master', 'open_feedback', 'user-feedback'],
+    ['master', 'confirm_waitlist', 'waitlist-confirm'],
+    ['admin', 'open_practice', 'practice-detail'],
+    ['admin', 'zoom', 'practice-live'],
+    ['admin', 'open_feedback', 'user-feedback'],
+    ['admin', 'confirm_waitlist', 'waitlist-confirm'],
+    ['admin', 'open_wallet', 'user-topup'],
+    ['admin', 'open_school', 'user-school'],
+    ['admin', 'open_support', 'user-support'],
+    ['admin', 'open_thread', 'user-chat'],
+    ['admin', 'open_support_rating', 'user-chat'],
+  ] as const)('%s, %s: the screen %s, alone', async (role, kind, screen) => {
+    const r = await follow(role, linkOf(kind))
+
+    expect(r.currentRoute.value.name).toBe(screen)
+    expect(r.currentRoute.value.meta.alone).toBe(true)
+  })
+
+  // A kind added later must not end on the dashboard either.
+  it('every link opens for them what it opens on a phone', async () => {
+    const differ: string[] = []
+    for (const role of ['master', 'admin'] as const) {
+      for (const { kind, value } of START_PARAM_KINDS) {
+        // FE-428: an admin's notification settings are a console screen.
+        if (role === 'admin' && kind === 'notification_settings') continue
+        const computer = (await follow(role, value)).currentRoute.value.name
+        phoneWindow()
+        const phone = (await follow(role, value)).currentRoute.value.name
+        vi.unstubAllGlobals()
+        // A known value with no screen opens the role's start screen on both.
+        if (computer !== phone && phone !== 'user-dashboard') {
+          differ.push(`${role} ${value}: ${String(computer)} instead of ${String(phone)}`)
+        }
+      }
+    }
+    expect(differ).toEqual([])
+  })
+
+  it.each(['user-booking-confirmed', 'user-checkin', 'user-reflection'])(
+    'the next step of those screens, %s, opens too',
+    async (name) => {
+      const r = await follow('admin', linkOf('open_practice'))
+
+      await r.push({ name, params: { practiceId: 'p1' } })
+
+      expect(r.currentRoute.value.name).toBe(name)
+    },
+  )
+
+  it('any other user screen still leads home', async () => {
+    const r = await follow('admin', linkOf('open_practice'))
+
+    await r.push({ name: 'user-calendar' })
+
+    expect(r.currentRoute.value.path).toBe('/admin/dashboard')
+  })
+
+  it.each([
+    ['an ordinary user at a computer', 'user', () => {}],
+    ['a master on a phone', 'master', phoneWindow],
+  ] as const)('%s opens the screen as before, not alone', async (_who, role, arrange) => {
+    arrange()
+
+    const r = await follow(role, linkOf('confirm_waitlist'))
+
+    expect(r.currentRoute.value.name).toBe('waitlist-confirm')
+    expect(r.currentRoute.value.meta.alone).toBeUndefined()
   })
 })

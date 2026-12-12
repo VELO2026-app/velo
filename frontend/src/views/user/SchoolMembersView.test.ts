@@ -30,6 +30,7 @@ import type {
   SchoolPageResponse,
   PaginatedSchoolMembersResponse,
 } from '@/api/types'
+import { phoneWindow } from '@/platform/testing'
 
 vi.mock('@/api/schools')
 vi.mock('@/api/chats')
@@ -183,6 +184,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   // A test that fails on fake timers must not leave them to the next one.
   vi.useRealTimers()
   app?.unmount()
@@ -478,10 +480,10 @@ describe('SchoolMembersView', () => {
     row?.click()
     await flush()
     expect(push).not.toHaveBeenCalled()
-    vi.unstubAllGlobals()
   })
 
   it('master roster rows push the public master profile WITH the school marker (owner 2026-09-30: the curator actions live in its menu)', async () => {
+    phoneWindow()
     vi.mocked(cgApi.getSchoolMembers).mockResolvedValue(page(membersOf('master', ['m9'])))
     mountWith()
     await flush()
@@ -782,6 +784,7 @@ describe('SchoolMembersView -- a master of the school (BE-76)', () => {
   })
 
   it('a tap on a master opens his public page WITHOUT the curator marker', async () => {
+    phoneWindow()
     vi.mocked(cgApi.getSchoolRoster).mockResolvedValue({
       items: [rosterRow('m9', 'master', 'Борис')],
       total: 1,

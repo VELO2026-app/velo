@@ -91,6 +91,9 @@ declare module 'vue-router' {
      * off the record is not there for the user -- optionGuard sends the
      * navigation to the 404 screen. Read per record from `to.matched`. */
     option?: OptionName
+    /** Set on a navigation to a user screen that opened alone at a computer
+     * (router/alone.ts): no tab bar. */
+    alone?: boolean
   }
 }
 
@@ -576,21 +579,21 @@ export function zoneHomeGuard(to: Pick<RouteLocationNormalized, 'name' | 'path'>
 
 /**
  * FE-411: at a computer a master or an admin has no user zone (owner 11.12):
- * any `/user` address leads to the home of the role. Anyone else stays and gets
+ * a `/user` address leads to the home of the role. Anyone else stays and gets
  * the web stub over it (composables/useMastersOnlyStub.ts).
  *
- * @remarks FE-428: one screen is not lost with the zone. An admin's address of
+ * @remarks The role decides in router/alone.ts, loaded then: since FE-425
+ * (owner 12.12) the screens a link leads to open all the same, on their own.
+ * FE-428: one screen is not lost with the zone either. An admin's address of
  * their own notification settings -- where the "unsubscribe" link of a mailing
  * letter lands (router/deepLinks.ts, `notification_settings`) -- leads to the
- * console's screen of the same settings. A phone and Telegram keep the user
- * screen: the console does not open there.
+ * console's screen of the same settings (decided there too). A phone and
+ * Telegram keep the user screen: the console does not open there.
  */
-export function userZoneGuard(to: Pick<RouteLocationNormalized, 'name' | 'path'>): AccessResult {
+export function userZoneGuard(to: RouteLocationNormalized): AccessResult | Promise<AccessResult> {
   if (!userZoneClosed()) return true
   if (to.path !== '/user' && !to.path.startsWith('/user/')) return true
-  const role = useAuthStore().role
-  if (role === 'admin' && to.name === 'user-notifications') return { path: '/admin/notifications' }
-  return role === 'master' || role === 'admin' ? zoneDashboard(role) : true
+  return import('@/router/alone').then((m) => m.default(to))
 }
 
 /** The check behind each RouteRequirement. */
@@ -678,7 +681,7 @@ export function installAccessGuard(router: Router): void {
     const freshness = roleFreshnessGuard(to)
     if (freshness !== true) return freshness
 
-    const userZone = userZoneGuard(to)
+    const userZone = await userZoneGuard(to)
     if (userZone !== true) return userZone
 
     const home = zoneHomeGuard(to)

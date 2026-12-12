@@ -15,7 +15,15 @@ import { GOODO_INSTANCE_CONFIG, serveInstanceConfig } from '../support/instance'
 import { settle, trackApi } from '../support/settle'
 import { test, expect } from '../support/test'
 import { harOf, META_FILE, type HarMeta } from './har'
-import { SCREENS, pathKeyOf, rowOf, shotOf, viewportOf, VIEWPORT } from './screens'
+import {
+  SCREENS,
+  pathKeyOf,
+  rowOf,
+  shotOf,
+  viewportOf,
+  VIEWPORT,
+  type VisualScreen,
+} from './screens'
 import { STATES } from './states'
 import { readFileSync } from 'node:fs'
 
@@ -26,6 +34,17 @@ test.use({ viewport: VIEWPORT })
 mkdirSync(OUT, { recursive: true })
 
 for (const screen of SCREENS) {
+  if (!screen.computer) shoot(screen)
+  // FE-425: the config's default device is a phone; a computer shot has a mouse
+  // and no mobile emulation.
+  else
+    test.describe(() => {
+      test.use({ hasTouch: false, isMobile: false })
+      shoot(screen)
+    })
+}
+
+function shoot(screen: VisualScreen): void {
   test(`[${screen.role}] ${shotOf(screen)}`, async ({ page, crashes }) => {
     for (const allowance of rowOf(screen).allow?.(screen.role) ?? []) crashes.allow(allowance)
     const path = meta.paths[pathKeyOf(screen)]

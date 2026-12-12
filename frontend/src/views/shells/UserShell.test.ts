@@ -245,6 +245,21 @@ describe('UserShell', () => {
       expect(host?.querySelector('.v-tabbar')).toBeNull()
     })
 
+    // FE-425: the access guard marks a screen a link opened alone at a computer.
+    it('a screen opened alone has no dock', async () => {
+      await mount('user-unlisted')
+      await flush()
+      expect(host?.querySelector('.v-tabbar')).not.toBeNull()
+
+      router.beforeEach((to) => {
+        to.meta.alone = true
+      })
+      await router.push({ name: 'user-calendar' })
+      await flush()
+
+      expect(host?.querySelector('.v-tabbar')).toBeNull()
+    })
+
     it('the live keyboard signal ALSO hides it on an otherwise-plain route', async () => {
       await mount('user-dashboard')
       await flush()

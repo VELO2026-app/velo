@@ -13,7 +13,7 @@
 import { defineAsyncComponent } from 'vue'
 import { isOpenValue } from '@/router/deepLinks'
 
-/** FE-411: what a signed-in visitor can do from the stub; null without VITE_MASTER_WEB. */
+/** FE-411: what a signed-in visitor can do from the stub; null with VITE_MASTER_WEB=false. */
 export const WEB_STUB_ACCOUNT = __MASTER_WEB__
   ? defineAsyncComponent(() => import('./WebStubAccount.vue'))
   : null

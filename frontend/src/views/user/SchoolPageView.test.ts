@@ -30,6 +30,7 @@ import SchoolPageView from '@/views/user/SchoolPageView.vue'
 import * as cgApi from '@/api/schools'
 import { ApiResponseError } from '@/api/client'
 import type { SchoolPageResponse, PracticeResponse } from '@/api/types'
+import { phoneWindow } from '@/platform/testing'
 
 vi.mock('@/api/schools')
 
@@ -37,7 +38,11 @@ const push = vi.fn()
 const replace = vi.fn()
 // Reactive: FE-78.4's race test flips `id` mid-test and the view's
 // computed(watch) chain must react exactly as vue-router's real route would.
-const routeState = reactive({ name: 'user-school', params: { id: 'g1' } })
+const routeState = reactive({
+  name: 'user-school',
+  params: { id: 'g1' },
+  meta: {} as { alone?: boolean },
+})
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
   useRouter: () => ({ push, replace }),
@@ -196,6 +201,7 @@ function mockHappyLoad(
 beforeEach(() => {
   routeState.name = 'user-school'
   routeState.params.id = 'g1'
+  routeState.meta.alone = false
   Object.values(cgApi).forEach((fn) => vi.mocked(fn).mockReset())
   // §1.6 (owner 2026-09-22): the curator mounts SchoolInviteField under the
   // hero; give it an honest resolved link (the endpoint is get-or-mint).
@@ -211,6 +217,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   app?.unmount()
   host?.remove()
   app = null
@@ -333,7 +340,22 @@ describe('SchoolPageView -- relation matrix', () => {
     card?.click()
     await flush()
     expect(push).not.toHaveBeenCalled()
-    vi.unstubAllGlobals()
+  })
+
+  // FE-425: an admin's school link at a computer opens this user page alone.
+  it('opened alone: no way to the calendar, the practices still open', async () => {
+    routeState.meta.alone = true
+    mockHappyLoad('student')
+    mount()
+    await flush()
+
+    expect(rowWith('Предстоящие практики')).toBeFalsy()
+    const card = Array.from(document.querySelectorAll<HTMLElement>('.practice-list-card')).find(
+      (el) => el.textContent?.includes('Практика p1'),
+    )
+    card?.click()
+    await flush()
+    expect(push).toHaveBeenCalledWith({ name: 'practice-detail', params: { id: 'p1' } })
   })
 
   it('«Предстоящие практики» opens the school-scoped calendar (owner 2026-10-01)', async () => {
@@ -845,6 +867,7 @@ describe('SchoolPageView -- §1.6 page body', () => {
   })
 
   it('the curator page carries the edit row, the nav rows and the create CTA (master zone, FE-93)', async () => {
+    phoneWindow()
     routeState.name = 'master-school'
     mockHappyLoad('curator')
     mount()

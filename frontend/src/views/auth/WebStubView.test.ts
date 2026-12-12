@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { applyInstanceConfig } from '@/platform/instance'
 import WebStubView from '@/views/auth/WebStubView.vue'
 import WebStubQr from '@/views/auth/WebStubQr.vue'
@@ -40,7 +41,19 @@ function stubMatchMedia(): void {
 
 async function mountStub(url = BOT, destination: string | null = null): Promise<VueWrapper> {
   applyInstanceConfig({ telegramBotUrl: url })
-  wrapper = mount(WebStubView, { attachTo: document.body, props: { destination } })
+  // The account block under the stub (WebStubAccount, nothing for a guest)
+  // reads the session and the router.
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: { render: () => null } }],
+  })
+  wrapper = mount(WebStubView, {
+    attachTo: document.body,
+    props: { destination },
+    global: { plugins: [pinia, router] },
+  })
   await vi.dynamicImportSettled()
   await flushPromises()
   return wrapper
