@@ -4,8 +4,8 @@
 #
 # ENDPOINT:
 #   GET /api/v1/admin/stats/overview?period=week|month
-#       -- period-scoped platform overview (growth counts, revenue,
-#          engagement rates, pending-reports badge) in a single call.
+#       -- period-scoped platform overview (growth counts, engagement
+#          rates, pending-reports badge) in a single call.
 #
 # Sibling of the existing /admin/stats counters (left untouched). Both are
 # exact static paths, so include order does not matter.

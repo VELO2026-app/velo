@@ -16,7 +16,6 @@
 #     - auth: no auth (401), non-admin (403), invalid period (422)
 #     - new_users / new_masters counts (period, by created_at)
 #     - practices_count (period) + excludes draft/deleted/cancelled
-#     - revenue_cents + commission_cents (period)
 #     - engagement rates present, integer, 0..100; deltas int|null
 #     - pending_reports (period-independent)
 #     - month period accepted
@@ -32,16 +31,9 @@ from httpx import AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import Checkin, CheckType, Feedback
 from app.modules.masters.models import MasterProfile
-from app.modules.payments.models import (
-    CompanyLedger,
-    CompanyLedgerType,
-    Purchase,
-    PurchaseStatus,
-)
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.reports.models import Report, ReportStatus
 from app.modules.users.models import User, UserRole
@@ -51,6 +43,30 @@ OVERVIEW_URL = "/api/v1/admin/stats/overview"
 
 _TID_MIN = 94000
 _TID_MAX = 94999
+
+# The overview's response, all of it (BE-355): the counts and rates are
+# always a number; a delta is null when the previous period gives nothing to
+# compare with (period_delta_pct, rate_delta_pp).
+OVERVIEW_VALUES = (
+    "new_users", "new_masters", "practices_count",
+    "checkin_rate_pct", "feedback_rate_pct", "return_rate_pct",
+    "pending_reports",
+)
+OVERVIEW_DELTAS = (
+    "new_users_delta_pct", "new_masters_delta_pct", "practices_delta_pct",
+    "checkin_rate_delta", "feedback_rate_delta", "return_rate_delta",
+)
+
+
+def assert_overview_shape(body: dict) -> None:
+    """Exactly the overview's keys -- none missing, none extra -- each of its
+    type."""
+    assert set(body) == {*OVERVIEW_VALUES, *OVERVIEW_DELTAS}
+    assert len(OVERVIEW_VALUES) + len(OVERVIEW_DELTAS) == 13
+    for key in OVERVIEW_VALUES:
+        assert type(body[key]) is int, key
+    for key in OVERVIEW_DELTAS:
+        assert body[key] is None or type(body[key]) is int, key
 
 
 # ===================================================================
@@ -230,65 +246,6 @@ async def _add_feedback(
     await db_session.commit()
 
 
-async def _complete_purchase(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    practice: Practice,
-    telegram_id: int,
-    *,
-    paid_cents: int = 10000,
-    commission_cents: int = 1500,
-) -> Purchase:
-    """Create a buyer + a completed Purchase (completed now) on the practice."""
-    auth = await login_user(
-        client, telegram_id=telegram_id, first_name="Buyer",
-    )
-    user_id = auth["user"]["id"]
-    booking = Booking(
-        practice_id=practice.id,
-        user_id=UUID(user_id),
-        status=BookingStatus.ATTENDED.value,
-    )
-    db_session.add(booking)
-    await db_session.flush()
-
-    purchase = Purchase(
-        user_id=UUID(user_id),
-        practice_id=practice.id,
-        booking_id=booking.id,
-        amount_cents=paid_cents,
-        discount_cents=0,
-        paid_cents=paid_cents,
-        commission_cents=commission_cents,
-        currency=settings.currency,
-        platform_share_percent=settings.platform_share_percent,
-        school_share_percent=0,
-        status=PurchaseStatus.COMPLETED.value,
-        completed_at=datetime.now(UTC),
-    )
-    db_session.add(purchase)
-    await db_session.commit()
-    return purchase
-
-
-async def _add_commission(
-    db_session: AsyncSession,
-    purchase: Purchase,
-    *,
-    amount_cents: int = 1500,
-) -> None:
-    """Book a COMMISSION company-ledger entry (created now) for the purchase."""
-    db_session.add(
-        CompanyLedger(
-            amount_cents=amount_cents,
-            type=CompanyLedgerType.COMMISSION.value,
-            reason="commission:test",
-            reference_id=purchase.id,
-        )
-    )
-    await db_session.commit()
-
-
 async def _add_report(
     db_session: AsyncSession,
     reporter_id: str,
@@ -409,37 +366,6 @@ async def test_practices_count_excludes_hidden(
     resp = await client.get(OVERVIEW_URL, headers=auth_headers(token))
     assert resp.status_code == 200
     assert resp.json()["practices_count"] - base["practices_count"] == 2
-
-
-# ===================================================================
-# Revenue
-# ===================================================================
-
-
-async def test_revenue_and_commission(
-    client: AsyncClient, db_session: AsyncSession,
-) -> None:
-    """revenue_cents and commission_cents reflect period purchases/commission."""
-    token = await _make_admin(client, db_session)
-    master_id = await _make_master(client, db_session, 94802)
-    now = datetime.now(UTC)
-    practice = await _create_practice(db_session, master_id, scheduled_at=now)
-
-    base = (
-        await client.get(OVERVIEW_URL, headers=auth_headers(token))
-    ).json()
-
-    purchase = await _complete_purchase(
-        client, db_session, practice, 94020,
-        paid_cents=10000, commission_cents=1500,
-    )
-    await _add_commission(db_session, purchase, amount_cents=1500)
-
-    resp = await client.get(OVERVIEW_URL, headers=auth_headers(token))
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["revenue_cents"] - base["revenue_cents"] == 10000
-    assert body["commission_cents"] - base["commission_cents"] == 1500
 
 
 # ===================================================================
@@ -634,17 +560,18 @@ async def test_pending_reports_counts(
 async def test_month_period(
     client: AsyncClient, db_session: AsyncSession,
 ) -> None:
-    """Month period is accepted and returns the full payload."""
+    """Month period is accepted and returns the full payload -- exactly it.
+
+    This used to check a subset of keys with `in`, revenue_cents and
+    commission_cents among them: right while the overview carried the old
+    "Выручка" figures and nothing pinned the rest of the set. BE-355 took
+    the three revenue keys out of the response (the month report, BE-250,
+    replaced them), so the check is now the whole key set by equality --
+    the three are absent and every other key is present -- with each
+    value's type (assert_overview_shape)."""
     token = await _make_admin(client, db_session)
     resp = await client.get(
         f"{OVERVIEW_URL}?period=month", headers=auth_headers(token),
     )
     assert resp.status_code == 200
-    body = resp.json()
-    for key in (
-        "new_users", "new_masters", "practices_count",
-        "revenue_cents", "commission_cents",
-        "checkin_rate_pct", "feedback_rate_pct", "return_rate_pct",
-        "pending_reports",
-    ):
-        assert key in body
+    assert_overview_shape(resp.json())

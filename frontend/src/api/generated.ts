@@ -248,22 +248,6 @@ export interface AdminReplyIn {
   body: string
 }
 
-/** One master's earnings + payouts within the period. */
-export interface AdminRevenuePerMaster {
-  master_id: string
-  name: string
-  earned_cents: number
-  payout_cents: number
-}
-
-/** GET /api/v1/admin/revenue. */
-export interface AdminRevenueResponse {
-  revenue_cents: number
-  commission_cents: number
-  payout_cents: number
-  per_master: AdminRevenuePerMaster[]
-}
-
 /** One booking of a practice's roster -- cancelled ones too since BE-245: a late cancel is a paid session, an early one is not, and the admin sees both with the outcome that says which. */
 export interface AdminRosterEntry {
   booking_id: string
@@ -303,9 +287,6 @@ export interface AdminStatsOverviewResponse {
   new_masters_delta_pct: number | null
   practices_count: number
   practices_delta_pct: number | null
-  revenue_cents: number
-  revenue_delta_pct: number | null
-  commission_cents: number
   checkin_rate_pct: number
   checkin_rate_delta: number | null
   feedback_rate_pct: number

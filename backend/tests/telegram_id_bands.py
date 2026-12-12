@@ -163,13 +163,6 @@ KNOWN_OVERLAPS: tuple[KnownOverlap, ...] = (
         "copied rather than chosen",
     ),
     KnownOverlap(
-        ("test_admin_revenue.py", "test_master_stats.py"),
-        "live",
-        (93001,),
-        "one shared number: 93001 is a buyer in the first file and the "
-        "default master in the second",
-    ),
-    KnownOverlap(
         ("test_comms_outbox.py", "test_insights.py"),
         "nominal",
         (),

@@ -15,7 +15,7 @@
 # the 15th in UTC.
 #
 # NOT EVERY PERIOD OF THE APP READS IT. core/periods.py and the dashboards
-# built on it (the admin's stats and revenue, the master's) keep the UTC
+# built on it (the admin's stats, the master's) keep the UTC
 # calendar they had before BE-246 -- out of BE-246's fence, written down in
 # its report. The instance's money is counted here.
 # =============================================================================
