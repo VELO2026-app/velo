@@ -152,9 +152,11 @@ async def correct_session_outcome_endpoint(
     session: AsyncSession = Depends(get_db_session),
 ) -> CorrectOutcomeResponse:
     """Correct the outcome of a booking's session (BE-245): a reason, an
-    audit row per correction, the snapshots kept. 404 -- no such booking;
-    409 -- it has no outcome yet (a correction corrects, it does not decide
-    in the system's place)."""
+    audit row per correction that changes it, the snapshots kept; its money
+    follows the outcome (BE-336, bookings/outcome_service.py). 404 -- no
+    such booking; 409 -- it has no outcome yet (a correction corrects, it
+    does not decide in the system's place); 409 outcome_money_refunded,
+    409 refund_exceeds_available (BE-336)."""
     row = await correct_session_outcome(
         session, booking_id, SessionOutcome(body.outcome), body.reason, admin,
     )

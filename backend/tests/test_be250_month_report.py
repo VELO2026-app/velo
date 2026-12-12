@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_engine, get_session_factory
+from app.core.exceptions import ConflictError
 from app.modules.admin.finance.invoices import half_of, list_invoices
 from app.modules.admin.finance.report import month_report
 from app.modules.bookings.models import Booking, BookingStatus
@@ -40,6 +41,7 @@ from app.modules.finance.models import FinancePrice, InvoiceMark, PriceKind
 from app.modules.finance.prices import set_price
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import MasterLedger, Purchase, PurchaseStatus
+from app.modules.payments.service import record_master_ledger
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.practices.service_kind_models import PracticeServiceKind
 from app.modules.schools.models import School
@@ -567,12 +569,20 @@ async def test_the_kinds_by_the_snapshot_in_the_catalogs_order(
     assert _segment(body, "b2b")["events"] == 0
 
 
-async def test_an_outcome_corrected_keeps_its_money_as_it_stands(
+async def test_an_outcome_corrected_to_not_billable_takes_its_money_out_of_b2c(
     client: AsyncClient, world: dict,
 ) -> None:
-    """attended -> not_billable, the purchase still completed: the money is
-    here, the session is not (until BE-336 refunds it). not_billable ->
-    attended, the purchase refunded: the session is here, no money."""
+    """attended -> not_billable, the purchase completed with money: the
+    purchase is refunded -- no session, no money in B2C. not_billable ->
+    attended, the purchase refunded with money: refused, 409
+    outcome_money_refunded -- the report sees neither.
+
+    Until BE-336 the correction moved no money: the first kept its 900 in
+    B2C as a completed purchase with no session, the second became a
+    session with no money, and this test held both as they stood. BE-336
+    (owner 10.12) makes the money follow the outcome: a correction to not
+    billable refunds the purchase as an early cancel does, and a refunded
+    purchase's outcome cannot be made billable again."""
     m1 = world["m1"]
     practice = await _practice(m1, SEP_5)
     kept = await _booking(practice, m1, A, kind=CONSULTATION, paid=900)
@@ -581,12 +591,26 @@ async def test_an_outcome_corrected_keeps_its_money_as_it_stands(
         status=PurchaseStatus.REFUNDED,
     )
     async with get_session_factory()() as s:
+        # The helper writes the purchase without its rows: the master is
+        # given the available balance the completion would have left him,
+        # which the refund takes back.
+        await record_master_ledger(
+            user_id=m1["id"], amount_cents=900, reason="test:completed",
+            is_frozen=False, session=s,
+        )
         admin = await s.get(User, world["admin"]["id"])
         await correct_session_outcome(s, kept, X, "no session", admin)
-        await correct_session_outcome(s, refunded, A, "was there", admin)
+        with pytest.raises(ConflictError) as refused:
+            await correct_session_outcome(s, refunded, A, "was there", admin)
+        assert refused.value.code == "outcome_money_refunded"
         await s.commit()
-    row = _kinds(await _report(client, world))[CONSULTATION]
-    assert (row["sessions"], row["revenue_cents"]) == (1, 900)
+    async with get_session_factory()() as s:
+        status = await s.scalar(
+            select(Purchase.status).where(Purchase.booking_id == kept)
+        )
+        assert status == PurchaseStatus.REFUNDED.value
+    b2c = _segment(await _report(client, world), "b2c")
+    assert (b2c["sessions"], b2c["revenue_cents"]) == (0, 0)
 
 
 async def test_the_companys_session_is_b2b_without_money_and_one_past_its_limit_b2c(

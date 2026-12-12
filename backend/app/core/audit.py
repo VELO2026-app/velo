@@ -25,7 +25,8 @@
 # MANDATORY EVENTS (actual names used in code):
 #   purchase_created            -- user books a paid practice
 #   purchase_completed          -- practice finalized or late cancel
-#   purchase_refunded           -- user cancel > 24h or master cancel
+#   purchase_refunded           -- user cancel > 24h, master cancel, or an
+#                                  outcome corrected to not_billable (BE-336)
 #   master_verified             -- admin verifies master application
 #   master_rejected             -- admin rejects master application
 #   practice_cancelled_by_master -- master cancels own practice
