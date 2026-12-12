@@ -339,6 +339,52 @@ describe('MasterShell', () => {
   })
 })
 
+// FE-429: at the computer workplace the menu is the way in and out of its sections, so the
+// header of a section has no "back" (masterWorkplace.css hides it under `data-menu-section`);
+// a sub-screen keeps it. A phone (no `web`) never gets the mark.
+describe('MasterShell menu-section mark (FE-429)', () => {
+  async function mountAt(path: string, web: boolean): Promise<void> {
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/master/groups', name: 'master-groups', component: { render: () => null } },
+        {
+          path: '/master/groups/new',
+          name: 'master-group-create',
+          component: { render: () => null },
+        },
+      ],
+    })
+    await router.push(path)
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp(MasterShell, { web }).use(createTestI18n()).use(createPinia()).use(router)
+    app.mount(host)
+    await flush()
+  }
+
+  const marked = (): boolean =>
+    host?.querySelector('.mobile-layout')?.hasAttribute('data-menu-section') === true
+
+  it('a section the menu opens is marked at the workplace', async () => {
+    await mountAt('/master/groups', true)
+
+    expect(marked()).toBe(true)
+  })
+
+  it('a sub-screen of a section is not marked at the workplace', async () => {
+    await mountAt('/master/groups/new', true)
+
+    expect(marked()).toBe(false)
+  })
+
+  it('on a phone (no workplace) the same section is not marked', async () => {
+    await mountAt('/master/groups', false)
+
+    expect(marked()).toBe(false)
+  })
+})
+
 // =============================================================================
 // NOT COVERED, deliberately
 // =============================================================================

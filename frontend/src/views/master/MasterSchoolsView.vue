@@ -27,8 +27,17 @@
       @back="router.push({ name: 'master-dashboard' })"
     >
       <template #action>
+        <!-- At a computer (FE-429): the console's button with its label, not a round "+". -->
+        <VButton
+          v-if="canCreate && web"
+          size="sm"
+          @click="router.push({ name: 'master-school-create' })"
+        >
+          <IconPlusFilled :size="16" />
+          {{ t('masterScreens.masterSchools.createCta') }}
+        </VButton>
         <button
-          v-if="canCreate"
+          v-else-if="canCreate"
           type="button"
           class="mcg__add-btn"
           :aria-label="t('masterScreens.masterSchools.createCta')"
@@ -119,6 +128,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import { masterSchoolsQuery } from '@/composables/queries/schools'
+import { masterWebFrame } from '@/utils/masterWeb'
 import { screenQueryState } from '@/composables/queries/screenState'
 import SchoolRow from '@/components/shared/SchoolRow.vue'
 import { IconPlusFilled } from '@/components/icons'
@@ -127,6 +137,10 @@ import VHeader from '@/components/layout/VHeader.vue'
 import { VLoader } from '@/components/ui'
 
 const router = useRouter()
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); set by
+// MasterWorkplace, so it follows the window. The ref itself: a lazy screen adds no new symbol
+// to the startup chunk's exports (the startup JS is at its ceiling).
+const web = masterWebFrame
 
 // Tab screen: the list lives in the screen-data cache (Colada) -- a return
 // through the dock renders the schools at once and refreshes them in the

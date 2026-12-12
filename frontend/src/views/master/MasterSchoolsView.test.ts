@@ -16,6 +16,7 @@ import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import MasterSchoolsView from '@/views/master/MasterSchoolsView.vue'
+import { masterWebFrame } from '@/utils/masterWeb'
 import * as cgApi from '@/api/schools'
 import type { SchoolMineResponse } from '@/api/types'
 
@@ -222,5 +223,48 @@ describe('MasterSchoolsView', () => {
     await flush()
 
     expect(text()).toContain('Я куратор')
+  })
+})
+
+// FE-429: at the computer workplace «New school» is a button with its label (the console's way),
+// not a round «+» -- and only for a master who may create one. A phone keeps the «+».
+describe('MasterSchoolsView create control', () => {
+  afterEach(() => {
+    masterWebFrame.value = false
+  })
+
+  const labelled = (): HTMLElement | undefined => buttonWith('Новая школа')
+
+  it('at the workplace: a labelled button that opens the create form, no «+»', async () => {
+    vi.mocked(cgApi.getMySchools).mockResolvedValue({ items: [] } satisfies SchoolMineResponse)
+    masterWebFrame.value = true
+    mount()
+    await flush()
+
+    expect(host?.querySelector('.mcg__add-btn')).toBeNull()
+    labelled()?.click()
+    await flush()
+    expect(push).toHaveBeenCalledWith({ name: 'master-school-create' })
+  })
+
+  it('at the workplace without the right to create: no button at all', async () => {
+    vi.mocked(cgApi.getMySchools).mockResolvedValue({
+      items: [row('g1', 'curator')],
+    } satisfies SchoolMineResponse)
+    vi.mocked(cgApi.getSchools).mockResolvedValue({ items: [], can_create_schools: false })
+    masterWebFrame.value = true
+    mount()
+    await flush()
+
+    expect(labelled()).toBeUndefined()
+  })
+
+  it('on a phone: the round «+», not the labelled button', async () => {
+    vi.mocked(cgApi.getMySchools).mockResolvedValue({ items: [] } satisfies SchoolMineResponse)
+    mount()
+    await flush()
+
+    expect(host?.querySelector('.mcg__add-btn')).not.toBeNull()
+    expect(host?.querySelector('.v-header .v-btn')).toBeNull()
   })
 })
