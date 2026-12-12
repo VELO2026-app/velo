@@ -36,3 +36,33 @@
 5. Если упёрлись в потолок — остановиться и спросить владельца. Потолок не двигать.
 
 Сборка падает с `startup layout (FE-169)`: раскладка старта ушла от задуманной (`checkStartupLayout` в `frontend/src/platform/startup-chunk.ts`). Найти модуль: `node frontend/scripts/bundle-report.mjs --modules --find '<regex>'`. Если изменение намеренное (компонент переименован, старт перестроен), обновить `STARTUP_CANARIES` в `frontend/vite.config.ts` или `startupChunkName`.
+
+## Что лежит в стартовом бандле (FE-431)
+
+До FE-431 запас до потолка стартового JS был 0–70 Б (core 68, gold 13, goodo 0). Разбор по сборке: sourcemap чанка `app`, gzip считается по префиксам модулей (оценка, ±3 %).
+
+| Вкладчик (gzip, кБ) | До | Что с ним |
+| --- | --- | --- |
+| Каталоги ru в ядре (`locales/ru/*.json`, не размечено в sourcemap) | ~30 | `user.json` (12 кБ) стал зоной `user`: -11 кБ из стартового JS |
+| `@vue/runtime-core` | 19,4 | нужен |
+| `vue-router` | 9,1 | нужен |
+| `@intlify/*` и `vue-i18n` | 14,4 | нужен |
+| `@vue/reactivity`, `runtime-dom`, `pinia`, `@pinia/colada` | 18,1 | нужны |
+| Иконки таббара (School, Diary, Required, Profile, Home, Analytics, Calendar) | ~9 | нужны на первом экране; пути с точностью 3 знака, округление меняет пиксели |
+| Таблицы маршрутов `routes/{user,master,console}.ts` | ~4,7 | нужны для сопоставления глубокой ссылки |
+
+Правило зоны `user` (как у `master` и `admin`, `locales/index.ts`):
+
+- Тексты экранов ученика лежат в `ru|en|uk/user.json` и приходят до разрешения маршрута, не в основном бандле.
+- Маршрут, который монтирует экран `views/user/` вне записи `/user`, объявляет `meta.catalogs: ['user']`. Записи `/master` и экран `/admin/notifications` объявляют его уже сейчас.
+- Файл вне `views/user/`, `views/master/`, `components/masterWeb/` и `ConsoleNotificationsView.vue` не читает ключи `user.*`: `scripts/key-audit.mjs` (проверка зон) краснеет, тест `router/catalogs.test.ts` держит записи маршрутов.
+- Каталог зоны не входит в precache: в нём только стартовое замыкание.
+
+Мерить у потолка в docker linux/amd64: на Mac gzip на 0,1–0,9 кБ меньше, чем в CI. Сборку (`pnpm -C frontend build`, для скина пакет в `public/skin` и `vite build`) скопировать и запустить `docker run --rm --platform linux/amd64 -v <frontend>/scripts:/f/scripts:ro -v <frontend>/bundle-budget.json:/f/bundle-budget.json:ro -v <dist>:/d:ro node:24-slim node /f/scripts/bundle-report.mjs --budget --dist /d`.
+
+Рычаги, которые FE-431 не взял (оба не меняют вид, оба ломают прод молча, тесты их не видят):
+
+- `fullInstall: false` в `VueI18nPlugin`: -1,6 кБ, пропадают `<i18n-t>` и `v-t`.
+- `vue({ features: { optionsAPI: false } })`: -1,5 кБ, пропадает Options API (сегодня им пользуется только dev-журнал `platform/render-debug.ts`).
+
+Делить precache по ролям не нужно: он уже содержит только стартовое замыкание, а чанки мастера и админа в него не входят.

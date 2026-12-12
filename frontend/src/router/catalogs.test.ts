@@ -44,6 +44,9 @@ describe('the route table declares the zone catalogs its screens need', () => {
   it.each([
     ['master', /\/views\/master\/|\/views\/shells\/MasterShell\.vue/],
     ['admin', /\/views\/console\/|\/views\/shells\/ConsoleShell\.vue/],
+    // FE-431: the user catalog is a zone too; the master screens read it as
+    // well (shared notification and analytics text), the student ones live in it.
+    ['user', /\/views\/user\/|\/views\/master\/|\/views\/shells\/MasterShell\.vue/],
   ] as const)('%s screens and shell', (zone, screens) => {
     const zoneRecords = lazy.filter(([record]) => screens.test(loaderSource(record)))
     expect(zoneRecords.length).toBeGreaterThan(5)
@@ -63,16 +66,19 @@ describe('the route table declares the zone catalogs its screens need', () => {
 describe('routeCatalogs', () => {
   it('collects the catalogs of every matched record, once each', () => {
     const resolved = router.resolve('/master/practices')
-    expect(routeCatalogs(resolved)).toEqual(['master'])
-    expect(routeCatalogs(router.resolve('/schools/join/t1'))).toEqual(['master'])
+    expect(routeCatalogs(resolved)).toEqual(['master', 'user'])
+    expect(routeCatalogs(router.resolve('/schools/join/t1'))).toEqual(['master', 'user'])
     expect(routeCatalogs(router.resolve('/admin/reports'))).toEqual(['admin'])
-    expect(routeCatalogs(router.resolve('/user/dashboard'))).toEqual([])
+    // FE-428: the admin's own notification settings read the user catalog.
+    expect(routeCatalogs(router.resolve('/admin/notifications'))).toEqual(['admin', 'user'])
+    expect(routeCatalogs(router.resolve('/user/dashboard'))).toEqual(['user'])
   })
 })
 
 describe('navigation waits for the zone catalog', () => {
   const MASTER_KEY = 'masterScreens.masterOnboarding.welcome.text'
   const ADMIN_KEY = 'console.brand'
+  const USER_KEY = 'user.screens.security.title'
 
   /** A memory router over FRESH i18n modules: test-setup.ts preloads every
    * zone catalog into the shared singleton. */
@@ -83,7 +89,7 @@ describe('navigation waits for the zone catalog', () => {
     const testRouter = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/user', component: Stub },
+        { path: '/user', component: Stub, meta: { catalogs: ['user'] } },
         {
           path: '/master',
           component: () => Promise.resolve(Stub),
@@ -107,6 +113,19 @@ describe('navigation waits for the zone catalog', () => {
 
     await testRouter.push('/master/dashboard')
     expect(atConfirm).toEqual([false, true])
+    expect(te(ADMIN_KEY)).toBe(false)
+  })
+
+  it('the user catalog is outside the core: a student route brings it, nothing else does', async () => {
+    const { testRouter, te } = await setup()
+    // FE-431: user.json left the main bundle; no navigation, no text.
+    expect(te(USER_KEY)).toBe(false)
+
+    const atConfirm: boolean[] = []
+    testRouter.afterEach(() => atConfirm.push(te(USER_KEY)))
+    await testRouter.push('/user')
+    expect(atConfirm).toEqual([true])
+    expect(te(MASTER_KEY)).toBe(false)
     expect(te(ADMIN_KEY)).toBe(false)
   })
 
