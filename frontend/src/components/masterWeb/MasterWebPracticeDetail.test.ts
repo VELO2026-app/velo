@@ -397,7 +397,7 @@ describe('the practice data', () => {
     const titles = Array.from(host?.querySelectorAll('.console-card__title') ?? []).map((el) =>
       norm(el.textContent),
     )
-    expect(titles).toEqual(['Участники', 'О практике', 'Описание', 'Что подготовить'])
+    expect(titles).toEqual(['Участники', 'Подробности', 'Описание', 'Что подготовить'])
   })
 
   it('draws the link card only with a link, and the button asks the view to copy it', () => {
@@ -543,5 +543,35 @@ describe('a long audience warning', () => {
       isPast: true,
     })
     expect(host?.querySelector('[data-testid="master-web-practice-audience"]')).toBeNull()
+  })
+})
+
+// The Goodo skin renames "practice" to "session" through its text overlay, and the overlay (the
+// goodo-brand package) holds no line for the card's own keys: a word of the base catalog reaches
+// Goodo as it stands. So the words the card adds say nothing of a practice.
+describe('the card words that carry no skin-specific word', () => {
+  type Tree = { [key: string]: string | Tree }
+  const catalogs = import.meta.glob<{ masterScreens: { masterPracticeDetail: { web: Tree } } }>(
+    '../../locales/*/master.json',
+    { eager: true, import: 'default' },
+  )
+
+  function lines(tree: Tree, path = ''): Array<[string, string]> {
+    return Object.entries(tree).flatMap(([key, value]) =>
+      typeof value === 'string' ? [[path + key, value]] : lines(value, `${path}${key}.`),
+    )
+  }
+
+  it('hold no "practice" in any language', () => {
+    const found = Object.entries(catalogs).flatMap(([file, catalog]) =>
+      lines(catalog.masterScreens.masterPracticeDetail.web).map(
+        ([key, text]) => [file.split('/').at(-2) ?? file, key, text] as const,
+      ),
+    )
+
+    // Not a vacuous pass: the three languages are all read and the block has its lines.
+    expect([...new Set(found.map(([locale]) => locale))].sort()).toEqual(['en', 'ru', 'uk'])
+    expect(found.length).toBeGreaterThan(30)
+    expect(found.filter(([, , text]) => /практик|практиц|practic/i.test(text))).toEqual([])
   })
 })
