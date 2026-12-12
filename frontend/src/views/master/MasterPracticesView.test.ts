@@ -1309,6 +1309,21 @@ describe('MasterPracticesView', () => {
       expect(dottedPills()).toEqual([0, 1, 5])
     })
 
+    it('a day without practices: «Создать» is the primary button at the workplace, the pale one on a phone (FE-429)', async () => {
+      mount()
+      await flush()
+      await pickDay(2)
+      expect(buttonWith('Создать')?.classList.contains('v-btn--secondary')).toBe(true)
+
+      masterWebFrame.value = true
+      try {
+        await flush()
+        expect(buttonWith('Создать')?.classList.contains('v-btn--primary')).toBe(true)
+      } finally {
+        masterWebFrame.value = false
+      }
+    })
+
     it('a day without practices says so and offers «Создать»', async () => {
       mount()
       await flush()
@@ -1891,6 +1906,17 @@ describe('MasterPracticesView create control', () => {
     button?.click()
     await flush()
     expect(push).toHaveBeenCalledWith({ name: 'master-practice-new' })
+  })
+
+  it('at the workplace: the empty list offers the primary «Создать», a phone the pale one', async () => {
+    vi.mocked(mastersApi.getMyPractices).mockResolvedValue(page([]))
+    mount()
+    await flush()
+    expect(buttonWith('Создать')?.classList.contains('v-btn--secondary')).toBe(true)
+
+    masterWebFrame.value = true
+    await flush()
+    expect(buttonWith('Создать')?.classList.contains('v-btn--primary')).toBe(true)
   })
 
   it('on a phone: the round «+», no labelled button', async () => {

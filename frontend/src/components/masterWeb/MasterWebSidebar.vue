@@ -51,6 +51,7 @@ import {
 } from '@/components/icons'
 import { useMasterProfile } from '@/composables/queries/master'
 import { useMasterSchoolsEntry } from '@/composables/useMasterSchoolsEntry'
+import { useMasterUnreadDot } from '@/components/masterWeb/useMasterUnreadDot'
 import { useStaffMenu } from '@/composables/useStaffMenu'
 import { isOptionEnabled } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
@@ -62,6 +63,10 @@ const { profile } = useMasterProfile(() => auth.role === 'master')
 const hasSchools = useMasterSchoolsEntry()
 // Fixed for the life of the page (the instance config precedes the app).
 const payments = isOptionEnabled('payments')
+
+// Something unread, as a dot on «Notifications» (the dashboard's bell is gone at a computer).
+const INBOX = '/master/notifications'
+const unread = useMasterUnreadDot(INBOX)
 
 /** Whether the current screen belongs to the section at `path`. */
 function within(path: string): boolean {
@@ -83,7 +88,10 @@ const menu = computed<SideMenuGroup[]>(() => {
     section('messages', 'messages', t('masterScreens.masterMessages.title'), IconMessages),
     section('analytics', 'analytics', t('tabs.analytics'), IconAnalytics),
     ...(hasSchools.value ? [section('schools', 'schools', t('tabs.schools'), IconSchool)] : []),
-    section('inbox', 'notifications', t('masterScreens.masterInbox.title'), IconBell),
+    {
+      ...section('inbox', 'notifications', t('masterScreens.masterInbox.title'), IconBell),
+      dot: unread.value ? t('masterScreens.masterWeb.unread') : undefined,
+    },
   ]
   const money = [
     section('finance', 'finance', t('masterScreens.masterFinance.title'), IconFinance),

@@ -5,7 +5,8 @@
       "navLabel": "Master sections",
       "money": "Money",
       "console": "Instance admin",
-      "profile": "Profile and settings"
+      "profile": "Profile and settings",
+      "unread": "Unread notifications"
     },
     "masterMessages": {
       "empty": {

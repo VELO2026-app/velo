@@ -174,7 +174,7 @@ import { t } from '@/locales'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VAvatar, VCard, VMenuRow, VModal } from '@/components/ui'
-import { masterWebWide } from '@/utils/masterWeb'
+import { masterWebFrame } from '@/utils/masterWeb'
 import RoleSwitchSection from '@/components/shared/RoleSwitchSection.vue'
 import {
   IconPen,
@@ -193,8 +193,10 @@ import { getChatUnreadSummary } from '@/api/chats'
 import { isOptionEnabled } from '@/platform/instance'
 
 const router = useRouter()
-// The computer workplace (its menu does the bell, the log out and the back; FE-429); follows the window.
-const web = computed(masterWebWide)
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); set by
+// MasterWorkplace, so it follows the window. The ref itself: a lazy screen adds no new symbol
+// to the startup chunk's exports (the startup JS is at its ceiling).
+const web = masterWebFrame
 const authStore = useAuthStore()
 // The display name. GET /masters/me answers only a role=master account.
 const { profile: masterProfile } = useMasterProfile(() => authStore.role === 'master')

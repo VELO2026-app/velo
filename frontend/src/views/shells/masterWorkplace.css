@@ -157,9 +157,18 @@ html.velo-master-web .master-web__main :is(.master-dashboard__top-row, .master-p
   margin-top: calc(var(--space-5) - var(--velo-fog-headerless-top));
 }
 
+/* The profile's row is a flex row like the dashboard's (MasterDashboardView), so its
+   title is centred in the same band and stands where a header's title does. */
+html.velo-master-web .master-web__main .master-profile__top-row {
+  display: flex;
+  align-items: center;
+}
+
 html.velo-master-web .master-web__main .v-header__title,
 html.velo-master-web .master-web__main :is(.master-dashboard__title, .master-profile__title) {
   font-size: var(--velo-fs-28);
+  /* The header title's own (VHeader.vue): a written-in-page title takes the same band. */
+  line-height: 1.3;
   font-weight: inherit;
   color: var(--velo-text-primary);
   -webkit-text-stroke: var(--velo-text-stroke-strong);
@@ -211,18 +220,6 @@ html.velo-master-web
   max-width: 480px;
 }
 
-/* An empty state's action: the kit's secondary button is a pale glass pill that
-   reads as switched off on gold. It is the one thing to do on that screen, so it
-   is drawn as the primary button (same fill and label as VButton `primary`). */
-html.velo-master-web .master-web__main .v-empty__action .v-btn--secondary:not(:disabled) {
-  background: var(--velo-primary);
-  color: var(--velo-white);
-}
-
-html.velo-master-web .master-web__main .v-empty__action .v-btn--secondary:hover:not(:disabled) {
-  background: var(--velo-primary-dark);
-}
-
 /* -- Surfaces: the console's card (ConsoleCard.vue, FE-429) --
    Radius 22 and the glass shadow, on the tokens the console already uses. The
    shadow is a computer's: a phone keeps its flat cards (ruling PROMPT №437), and
@@ -248,9 +245,7 @@ html.velo-master-web
     .support__card,
     .support__hero,
     .use-template,
-    .edit-profile__avatar-block,
-    .week-strip__day,
-    .week-strip__month-chip
+    .edit-profile__avatar-block
   ) {
   border-radius: var(--velo-radius-22);
   box-shadow: var(--velo-shadow-glass);

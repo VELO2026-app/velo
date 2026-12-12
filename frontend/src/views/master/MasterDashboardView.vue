@@ -372,15 +372,17 @@ import { formatCardDateTime, formatDuration, formatParticipants } from '@/utils/
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/practiceCardMeta'
 import { practiceHasEnded } from '@/utils/practiceStatus'
-import { masterWebWide } from '@/utils/masterWeb'
+import { masterWebFrame } from '@/utils/masterWeb'
 import { getMasterStats } from '@/api/masters'
 import { listNotifications } from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import type { PracticeResponse, MasterStatsResponse } from '@/api/types'
 
 const router = useRouter()
-// The computer workplace (its menu does the bell, the log out and the back; FE-429); follows the window.
-const web = computed(masterWebWide)
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); set by
+// MasterWorkplace, so it follows the window. The ref itself: a lazy screen adds no new symbol
+// to the startup chunk's exports (the startup JS is at its ceiling).
+const web = masterWebFrame
 const masterStore = useMasterStore()
 // Skipped when the guard already loaded it this session.
 const {

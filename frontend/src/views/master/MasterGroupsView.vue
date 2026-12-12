@@ -208,13 +208,15 @@ import { getGroups, searchGroupMemberships } from '@/api/groups'
 import { extractApiError } from '@/composables/useApiError'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
-import { masterWebWide } from '@/utils/masterWeb'
+import { masterWebFrame } from '@/utils/masterWeb'
 import { groupDisplayName } from '@/utils/groupNames'
 import type { GroupListItem, GroupSearchMemberItem } from '@/api/groups'
 
 const router = useRouter()
-// The computer workplace (its menu does the bell, the log out and the back; FE-429); follows the window.
-const web = computed(masterWebWide)
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); set by
+// MasterWorkplace, so it follows the window. The ref itself: a lazy screen adds no new symbol
+// to the startup chunk's exports (the startup JS is at its ceiling).
+const web = masterWebFrame
 const { onFieldFocus } = useKeyboardFieldScroll()
 
 const groups = ref<GroupListItem[]>([])
