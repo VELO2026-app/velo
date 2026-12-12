@@ -4,8 +4,9 @@
   The Support module of the web console. Tabs: open tickets, the ones this
   admin holds, closed ones, and the statistics. A tickets tab is the list, the
   conversation and the person's panel side by side (TicketsPanel); the
-  statistics tab is the month's figures (SupportStatsPanel). A demo build
-  counts the ticket tabs under the filters, `Name · 3` (FE-271).
+  statistics tab is the month's figures (SupportStatsPanel). The ticket tabs
+  carry their totals under the filters, `Name · 3` (the API's `counts`,
+  FE-391).
 
   The tab rides the URL (`?tab=open|mine|closed|stats`, open by default).
   The bot's deep link (and the old /admin/support/:id) opens a ticket here
@@ -44,7 +45,7 @@ import ConsolePage from '@/components/console/ConsolePage.vue'
 import SupportStatsPanel from '@/components/console/requests/SupportStatsPanel.vue'
 import TicketsPanel from '@/components/console/requests/TicketsPanel.vue'
 import { TICKET_FILTER_PARAMS } from '@/components/console/requests/ticketFilters'
-import { useSupportTabLabel } from '@/components/console/demo/useSupportExtras'
+import { useSupportTabLabel } from '@/components/console/requests/useSupportTabLabel'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlTab } from '@/composables/console/useUrlTab'
 

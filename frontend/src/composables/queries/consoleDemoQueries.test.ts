@@ -13,16 +13,10 @@ import { createApp, defineComponent, h, type App } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQuery } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
-import {
-  adminSupportUserContextQuery,
-  consolePracticeMastersQuery,
-  consoleSchoolChoicesQuery,
-} from '@/composables/queries/admin'
+import { consolePracticeMastersQuery, consoleSchoolChoicesQuery } from '@/composables/queries/admin'
 import * as listSearchApi from '@/api/adminListSearch'
-import * as supportExtrasApi from '@/api/supportExtras'
 
 vi.mock('@/api/adminListSearch')
-vi.mock('@/api/supportExtras')
 
 const apps: App[] = []
 
@@ -49,18 +43,12 @@ async function visit(pinia: Pinia, read: () => void): Promise<void> {
 
 afterEach(() => {
   apps.splice(0).forEach((app) => app.unmount())
-  vi.mocked(supportExtrasApi.getSupportUserContext).mockReset()
   vi.mocked(listSearchApi.getPracticeMasterChoices).mockReset()
   vi.mocked(listSearchApi.getSchoolChoices).mockReset()
 })
 
 describe('the demo queries of the console', () => {
   it.each([
-    [
-      'the person behind a ticket',
-      () => useQuery(() => adminSupportUserContextQuery('u1')),
-      () => vi.mocked(supportExtrasApi.getSupportUserContext),
-    ],
     [
       'the masters of the practices filter',
       () => useQuery(() => consolePracticeMastersQuery()),

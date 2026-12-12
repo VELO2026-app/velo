@@ -7,6 +7,7 @@
 #   GET /api/v1/admin/practices/{practice_id}            -- detail + roster
 #   PATCH /api/v1/admin/practices/{practice_id}/service-kind -- its service
 #                                                    kind (BE-318)
+#   PATCH /api/v1/admin/practices/{practice_id}/price -- its price (BE-346)
 #
 # ROUTE ORDER: static /practices before dynamic /practices/{id}.
 # AUTH: get_current_admin. SESSION: get_db_reader for a GET, get_db_session
@@ -26,13 +27,16 @@ from app.modules.admin.practices.schemas import (
     CorrectOutcomeRequest,
     CorrectOutcomeResponse,
     PaginatedAdminPracticesResponse,
+    PracticePriceResponse,
     PracticeServiceKindResponse,
+    SetPracticePriceRequest,
     SetPracticeServiceKindRequest,
 )
 from app.modules.admin.practices.service import (
     get_admin_practice_detail,
     get_admin_zoom_attendance,
     list_admin_practices,
+    set_practice_price,
     set_practice_service_kind,
 )
 from app.modules.auth.dependencies import get_current_admin
@@ -114,6 +118,32 @@ async def set_practice_service_kind_endpoint(
     )
 
 
+@router.patch(
+    "/practices/{practice_id}/price",
+    response_model=PracticePriceResponse,
+)
+async def set_practice_price_endpoint(
+    practice_id: UUID,
+    body: SetPracticePriceRequest,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> PracticePriceResponse:
+    """Set the price of one practice (BE-346) by the one price rule, with
+    an audit row and a notification to its master (none when the admin is
+    that master). 404 -- no such practice or a deleted one; 400 -- an
+    active booking, or a paid practice at 0; 409 payments_unavailable --
+    free -> paid with payments off; 422 -- a body not of the form, a free
+    practice with a price. The stored pair sent again changes nothing."""
+    practice = await set_practice_price(
+        practice_id, body.is_free, body.price_cents, admin, session,
+    )
+    return PracticePriceResponse(
+        practice_id=practice.id,
+        is_free=practice.is_free,
+        price_cents=practice.price_cents,
+    )
+
+
 @router.patch("/bookings/{booking_id}/outcome", response_model=CorrectOutcomeResponse)
 async def correct_session_outcome_endpoint(
     booking_id: UUID,
@@ -122,9 +152,11 @@ async def correct_session_outcome_endpoint(
     session: AsyncSession = Depends(get_db_session),
 ) -> CorrectOutcomeResponse:
     """Correct the outcome of a booking's session (BE-245): a reason, an
-    audit row per correction, the snapshots kept. 404 -- no such booking;
-    409 -- it has no outcome yet (a correction corrects, it does not decide
-    in the system's place)."""
+    audit row per correction that changes it, the snapshots kept; its money
+    follows the outcome (BE-336, bookings/outcome_service.py). 404 -- no
+    such booking; 409 -- it has no outcome yet (a correction corrects, it
+    does not decide in the system's place); 409 outcome_money_refunded,
+    409 refund_exceeds_available (BE-336)."""
     row = await correct_session_outcome(
         session, booking_id, SessionOutcome(body.outcome), body.reason, admin,
     )

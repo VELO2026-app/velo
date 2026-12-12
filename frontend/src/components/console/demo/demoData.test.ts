@@ -3,12 +3,7 @@
 // =============================================================================
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  LOOKUP_TTL_MS,
-  lookupById,
-  readEveryByCursor,
-  readEveryRow,
-} from '@/components/console/demo/demoData'
+import { LOOKUP_TTL_MS, lookupById, readEveryRow } from '@/components/console/demo/demoData'
 
 describe('readEveryRow', () => {
   it('stops on an empty page even when the total says there is more', async () => {
@@ -27,27 +22,6 @@ describe('readEveryRow', () => {
 
     const endless = vi.fn(async () => ({ items: [1], total: Infinity }))
     await readEveryRow(endless)
-    expect(endless).toHaveBeenCalledTimes(30)
-  })
-})
-
-describe('readEveryByCursor', () => {
-  it('follows the cursor until there is none', async () => {
-    const read = vi.fn(async (cursor: string | undefined) => ({
-      rows: [cursor ?? 'first'],
-      next: cursor ? null : 'second',
-    }))
-    expect(await readEveryByCursor(read)).toEqual(['first', 'second'])
-    expect(read).toHaveBeenCalledTimes(2)
-  })
-
-  it('stops on an empty page, and after thirty pages of a cursor that never ends', async () => {
-    const empty = vi.fn(async () => ({ rows: [], next: 'again' }))
-    await readEveryByCursor(empty)
-    expect(empty).toHaveBeenCalledTimes(1)
-
-    const endless = vi.fn(async () => ({ rows: [1], next: 'again' }))
-    await readEveryByCursor(endless)
     expect(endless).toHaveBeenCalledTimes(30)
   })
 })

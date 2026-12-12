@@ -10,7 +10,7 @@
 #      stored profile (none, another currency, no channel, limits), one
 #      invoice per press -- repeated, after the invoice moved on, at once
 #      by two requests; the person's language;
-#   2. the token: checked by velpay's own procedure (velpay v0.4.0,
+#   2. the token: checked by velpay's own procedure (velpay v0.8.0,
 #      backend/app/invoices.py `verify`, repeated below from its body);
 #   3. GET /api/v1/payments/topup/options from the stored profile;
 #   4. GET /api/v1/payments/topup/{invoice_id}: one's own, another's, none;
@@ -53,20 +53,211 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 # ---------------------------------------------------------------------------
-# velpay's check of a token -- v0.4.0, backend/app/invoices.py `verify`
+# velpay's check of a token -- v0.8.0, backend/app/invoices.py `verify`
 # ---------------------------------------------------------------------------
-# Repeated from the body of the function, check for check: one dot, both
-# parts base64url without "=", a 32-byte HMAC-SHA256 of the payload STRING
-# by the invoice key (as UTF-8 bytes); then UTF-8 JSON, one object, no key
-# twice, exactly the seven fields, each of its type and rule.
+# Repeated from the body of the function, step for step, with what it calls:
+# `signature` (invoices.py), `loads` (strict_json.py), `is_money`
+# (iso4217.py), THREE_YEARS_S and BIGINT_MAX (models.py). The steps: a
+# string with one dot, both parts base64url without "=", a 32-byte
+# HMAC-SHA256 of the payload STRING by the invoice key (as UTF-8 bytes);
+# then UTF-8 JSON read strictly -- no key twice, no NaN or Infinity, no
+# nesting past the parser's recursion -- one object, exactly the seven
+# fields, each of its type and rule, the currency a money code of ISO 4217.
+# velpay returns an `Invoice` of the seven fields; this copy returns the
+# document they are read from, the same seven.
+#
+# Until BE-354 (velpay v0.4.0) the copy said "check for check" and was not:
+# it had no `isinstance(token, str)`, no refusal of NaN and Infinity, no
+# `is_money`, and three years of 1095 days where velpay has 1096 -- all
+# already in velpay v0.4.0. velo's own tokens never reach the difference
+# (a currency of {eur, uah}, whole numbers, exp a day after iat); the copy
+# claimed more than it did. Each of these steps is held by a twin:
+# test_velpays_check_refuses_a_signed_token_not_of_its_form (the string,
+# money, the bound of three years and its pair) and
+# test_velpays_strict_reading_refuses_what_json_loads_takes (the constants).
 
 _PART = re.compile(r"[A-Za-z0-9_-]+")
 _KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _CURRENCY = re.compile(r"[A-Z]{3}")
-_LANG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*")
-_FIELDS = {"v", "key", "amount", "currency", "lang", "iat", "exp"}
-_THREE_YEARS_S = 3 * 365 * 24 * 3600
-_IAT_SKEW_S = 60
+LANG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*")
+LANG_MAX = 35
+FIELDS = ("v", "key", "amount", "currency", "lang", "iat", "exp")
+SIGNATURE_BYTES = 32
+IAT_SKEW_S = 60
+THREE_YEARS_S = 94_694_400
+BIGINT_MAX = 2**63 - 1
+# velpay v0.8.0, backend/app/iso4217.py: the codes of MINOR_UNITS -- List One
+# of ISO 4217, PUBLISHED 2026-09-17 -- the codes alone; `is_money` is
+# membership in them.
+ISO4217_MONEY = frozenset(
+    [
+        "AED",
+        "AFN",
+        "ALL",
+        "AMD",
+        "AOA",
+        "ARS",
+        "AUD",
+        "AWG",
+        "AZN",
+        "BAM",
+        "BBD",
+        "BDT",
+        "BHD",
+        "BIF",
+        "BMD",
+        "BND",
+        "BOB",
+        "BOV",
+        "BRL",
+        "BSD",
+        "BTN",
+        "BWP",
+        "BYN",
+        "BZD",
+        "CAD",
+        "CDF",
+        "CHE",
+        "CHF",
+        "CHW",
+        "CLF",
+        "CLP",
+        "CNY",
+        "COP",
+        "COU",
+        "CRC",
+        "CUP",
+        "CVE",
+        "CZK",
+        "DJF",
+        "DKK",
+        "DOP",
+        "DZD",
+        "EGP",
+        "ERN",
+        "ETB",
+        "EUR",
+        "FJD",
+        "FKP",
+        "GBP",
+        "GEL",
+        "GHS",
+        "GIP",
+        "GMD",
+        "GNF",
+        "GTQ",
+        "GYD",
+        "HKD",
+        "HNL",
+        "HTG",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "IQD",
+        "IRR",
+        "ISK",
+        "JMD",
+        "JOD",
+        "JPY",
+        "KES",
+        "KGS",
+        "KHR",
+        "KMF",
+        "KPW",
+        "KRW",
+        "KWD",
+        "KYD",
+        "KZT",
+        "LAK",
+        "LBP",
+        "LKR",
+        "LRD",
+        "LSL",
+        "LYD",
+        "MAD",
+        "MDL",
+        "MGA",
+        "MKD",
+        "MMK",
+        "MNT",
+        "MOP",
+        "MRU",
+        "MUR",
+        "MVR",
+        "MWK",
+        "MXN",
+        "MXV",
+        "MYR",
+        "MZN",
+        "NAD",
+        "NGN",
+        "NIO",
+        "NOK",
+        "NPR",
+        "NZD",
+        "OMR",
+        "PAB",
+        "PEN",
+        "PGK",
+        "PHP",
+        "PKR",
+        "PLN",
+        "PYG",
+        "QAR",
+        "RON",
+        "RSD",
+        "RUB",
+        "RWF",
+        "SAR",
+        "SBD",
+        "SCR",
+        "SDG",
+        "SEK",
+        "SGD",
+        "SHP",
+        "SLE",
+        "SOS",
+        "SRD",
+        "SSP",
+        "STN",
+        "SVC",
+        "SYP",
+        "SZL",
+        "THB",
+        "TJS",
+        "TMT",
+        "TND",
+        "TOP",
+        "TRY",
+        "TTD",
+        "TWD",
+        "TZS",
+        "UAH",
+        "UGX",
+        "USD",
+        "USN",
+        "UYI",
+        "UYU",
+        "UYW",
+        "UZS",
+        "VED",
+        "VES",
+        "VND",
+        "VUV",
+        "WST",
+        "XAD",
+        "XAF",
+        "XCD",
+        "XCG",
+        "XOF",
+        "XPF",
+        "YER",
+        "ZAR",
+        "ZMW",
+        "ZWG",
+    ]
+)
 
 
 class RefusedError(Exception):
@@ -82,15 +273,6 @@ def _decode(part: str) -> bytes:
         raise RefusedError("bad_signature") from None
 
 
-def _no_twice(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    found: dict[str, object] = {}
-    for key, value in pairs:
-        if key in found:
-            raise RefusedError("bad_invoice")
-        found[key] = value
-    return found
-
-
 def _whole(value: object, low: int, high: int) -> int:
     if type(value) is not int or not low <= value <= high:
         raise RefusedError("bad_invoice")
@@ -103,30 +285,58 @@ def _text(value: object, form: re.Pattern[str], longest: int) -> str:
     return value
 
 
-def velpay_verify(token: str, secret: bytes, now: int) -> dict[str, Any]:
-    if token.count(".") != 1:
+def _no_twice(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    found: dict[str, object] = {}
+    for key, value in pairs:
+        if key in found:
+            raise ValueError(f"the key {key!r} twice")
+        found[key] = value
+    return found
+
+
+def _no_constant(name: str) -> object:
+    raise ValueError(f"the constant {name} is not JSON")
+
+
+def strict_loads(raw: str | bytes) -> object:
+    """velpay's strict_json.loads."""
+    try:
+        document: object = json.loads(
+            raw, object_pairs_hook=_no_twice, parse_constant=_no_constant
+        )
+    except RecursionError:
+        raise ValueError("nested too deep") from None
+    return document
+
+
+def signature(payload: str, secret: bytes) -> bytes:
+    return hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()
+
+
+def velpay_verify(token: object, secret: bytes, now: int) -> dict[str, Any]:
+    if not isinstance(token, str) or token.count(".") != 1:
         raise RefusedError("bad_signature")
-    payload, signature = token.split(".")
-    given = _decode(signature)
+    payload, signed = token.split(".")
+    given = _decode(signed)
     _decode(payload)
-    expected = hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest()
-    if len(given) != 32 or not hmac.compare_digest(given, expected):
+    expected = signature(payload, secret)
+    if len(given) != SIGNATURE_BYTES or not hmac.compare_digest(given, expected):
         raise RefusedError("bad_signature")
     try:
-        document = json.loads(
-            _decode(payload).decode("utf-8"), object_pairs_hook=_no_twice
-        )
+        document: object = strict_loads(_decode(payload).decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise RefusedError("bad_invoice") from None
-    if not isinstance(document, dict) or set(document) != _FIELDS:
+    if not isinstance(document, dict) or set(document) != set(FIELDS):
         raise RefusedError("bad_invoice")
     _whole(document["v"], 1, 1)
     _text(document["key"], _KEY, 64)
-    _whole(document["amount"], 1, 2**63 - 1)
-    _text(document["currency"], _CURRENCY, 3)
-    _text(document["lang"], _LANG, 35)
-    iat = _whole(document["iat"], 0, now + _IAT_SKEW_S)
-    _whole(document["exp"], iat + 1, iat + _THREE_YEARS_S)
+    _whole(document["amount"], 1, BIGINT_MAX)
+    currency = _text(document["currency"], _CURRENCY, 3)
+    if currency not in ISO4217_MONEY:
+        raise RefusedError("bad_invoice")
+    _text(document["lang"], LANG, LANG_MAX)
+    iat = _whole(document["iat"], 0, now + IAT_SKEW_S)
+    _whole(document["exp"], iat + 1, iat + THREE_YEARS_S)
     return document
 
 
@@ -286,6 +496,137 @@ async def test_a_token_changed_by_one_byte_is_refused_by_velpays_check(
         )
     with pytest.raises(RefusedError, match="bad_signature"):
         velpay_verify(token_of(url), b"another key", 2**40)
+
+
+_TWIN_KEY = b"the invoice key of the twins"
+_TWIN_NOW = 1_000_000
+_TWIN_DOCUMENT = {
+    "v": 1,
+    "key": "t-twin",
+    "amount": 500,
+    "currency": "EUR",
+    "lang": "en",
+    "iat": _TWIN_NOW,
+    "exp": _TWIN_NOW + 86400,
+}
+_TWIN_TEXT = json.dumps(_TWIN_DOCUMENT, separators=(",", ":"))
+# velpay v0.8.0, models.py THREE_YEARS_S: 1096 days -- written out, not the
+# copy's constant, so a copy that drifts from it is caught.
+_VELPAY_THREE_YEARS = 1096 * 24 * 3600
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _signed(text: str) -> str:
+    """`text` as a token signed by the twins' key -- HMAC written out here,
+    not the copy's `signature`, so a wrong copy cannot sign for itself."""
+    payload = _b64(text.encode("utf-8"))
+    mac = hmac.new(_TWIN_KEY, payload.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload}.{_b64(mac)}"
+
+
+def _exp_after(seconds: int) -> str:
+    return json.dumps({**_TWIN_DOCUMENT, "exp": _TWIN_NOW + seconds})
+
+
+def _without_currency() -> str:
+    return json.dumps({k: v for k, v in _TWIN_DOCUMENT.items() if k != "currency"})
+
+
+@pytest.mark.parametrize(
+    ("token", "code"),
+    [
+        # repeated: a key twice -- json.loads alone keeps the last
+        (lambda: _signed(_TWIN_TEXT[:-1] + ',"amount":1}'), "bad_invoice"),
+        # constants that are not JSON, where a number stands
+        (
+            lambda: _signed(_TWIN_TEXT.replace('"amount":500', '"amount":NaN')),
+            "bad_invoice",
+        ),
+        (
+            lambda: _signed(_TWIN_TEXT.replace('"amount":500', '"amount":Infinity')),
+            "bad_invoice",
+        ),
+        (
+            lambda: _signed(_TWIN_TEXT.replace('"amount":500', '"amount":-Infinity')),
+            "bad_invoice",
+        ),
+        # nesting past the parser's recursion: a refusal, not RecursionError
+        (lambda: _signed("[" * 100_000 + "]" * 100_000), "bad_invoice"),
+        # a currency of the form, not money of ISO 4217
+        (lambda: _signed(_TWIN_TEXT.replace('"EUR"', '"XTS"')), "bad_invoice"),
+        (lambda: _signed(_TWIN_TEXT.replace('"EUR"', '"XXX"')), "bad_invoice"),
+        # empty: the object, the payload part, the token; not a string at all
+        (lambda: _signed("{}"), "bad_invoice"),
+        (lambda: "." + _signed(_TWIN_TEXT).split(".")[1], "bad_signature"),
+        (lambda: "", "bad_signature"),
+        (lambda: None, "bad_signature"),
+        # short: a field missing
+        (lambda: _signed(_without_currency()), "bad_invoice"),
+        # exp a second past three years of 1096 days after iat
+        (lambda: _signed(_exp_after(_VELPAY_THREE_YEARS + 1)), "bad_invoice"),
+    ],
+    ids=[
+        "key-twice",
+        "nan",
+        "infinity",
+        "minus-infinity",
+        "nested-too-deep",
+        "currency-xts",
+        "currency-xxx",
+        "empty-object",
+        "empty-payload",
+        "empty-token",
+        "not-a-string",
+        "field-missing",
+        "exp-past-three-years",
+    ],
+)
+def test_velpays_check_refuses_a_signed_token_not_of_its_form(
+    token: Any, code: str
+) -> None:
+    """The steps of velpay v0.8.0's `verify` the copy did not have before
+    BE-354 (a string, a key twice, nesting, money of ISO 4217) and the empty
+    and short forms of a token -- each refused by the copy with velpay's
+    code, so none of them is a pass-through. The pair first: the document
+    they are made of, signed by the same key, is taken.
+
+    A constant (NaN, Infinity) in the invoice is refused here too, but not
+    by the strict reading alone: every one of the seven fields has its type,
+    a whole number or a string, so a float in any of them is bad_invoice a
+    step later. At `verify`'s output the refusal of constants cannot be told
+    from that step; the next test holds it where it can be."""
+    assert velpay_verify(_signed(_TWIN_TEXT), _TWIN_KEY, _TWIN_NOW) == _TWIN_DOCUMENT
+    longest = json.loads(_exp_after(_VELPAY_THREE_YEARS))
+    assert velpay_verify(
+        _signed(_exp_after(_VELPAY_THREE_YEARS)), _TWIN_KEY, _TWIN_NOW
+    ) == (longest)
+    with pytest.raises(RefusedError, match=f"^{code}$"):
+        velpay_verify(token(), _TWIN_KEY, _TWIN_NOW)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"a":1,"a":1}',
+        '{"a":NaN}',
+        '{"a":Infinity}',
+        '{"a":-Infinity}',
+        '{"a":[1,{"b":NaN}]}',
+        "[" * 100_000 + "]" * 100_000,
+    ],
+    ids=["key-twice", "nan", "infinity", "minus-infinity", "nan-nested", "too-deep"],
+)
+def test_velpays_strict_reading_refuses_what_json_loads_takes(text: str) -> None:
+    """velpay v0.8.0's strict_json.loads (the copy's `strict_loads`): a key
+    twice, a constant at any depth, nesting past the recursion -- a
+    ValueError each, where json.loads keeps the last key, takes the constant
+    or raises RecursionError. The pair first: the twins' invoice is read."""
+    assert strict_loads(_TWIN_TEXT) == _TWIN_DOCUMENT
+    with pytest.raises(ValueError):
+        strict_loads(text)
 
 
 @pytest.mark.parametrize(

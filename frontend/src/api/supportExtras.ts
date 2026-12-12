@@ -4,31 +4,14 @@
 //
 // PROPOSED CONTRACT, NOT AN EXISTING API (the support routes answer untyped
 // dicts, api/support.ts types them by hand):
-//   BE-259  the one-ticket read tells about the person who wrote
 //   BE-260  `GET /support/stats` tells how fast the appeals were answered
-// The other parts of both tasks exist already and live in api/support.ts.
+// The rest of BE-259 and BE-260 exists and lives in api/support.ts: the "held
+// by me" filter, the tickets per day, and since FE-391 the tab totals
+// (`counts`) and the person's panel (`opener_context`).
 //
 // Until the API ships only a demo build answers (VITE_FINANCE_DEMO=true at
 // build time) from a lazy module that a normal build does not contain.
 // =============================================================================
-
-import type { UserRole } from '@/api/types'
-
-/** The person who wrote, for the side panel of a ticket. */
-export interface SupportUserContext {
-  /** null -- the account is not found. */
-  role: UserRole | null
-  /** Practices they attended. */
-  practices_count: number
-  /** Their next booked practice; null -- none. */
-  next_practice_at: string | null
-  /** What they paid in total, minor units. */
-  paid_cents: number
-  /** ISO 4217 code of the amount. */
-  currency: string
-  /** Their appeals, spam not counted. */
-  tickets_count: number
-}
 
 /** How fast the appeals of a period were answered. */
 export interface SupportResponseFigures {
@@ -41,16 +24,6 @@ export interface SupportResponseFigures {
 /** A normal build has no source of these figures. */
 function noSource(): never {
   throw new Error('support extras: this build has no data source')
-}
-
-/** What the console shows about the person who wrote a ticket. */
-export async function getSupportUserContext(userId: string): Promise<SupportUserContext> {
-  // The literal guards each import: a normal build drops the demo chunk.
-  if (__FINANCE_DEMO__) {
-    const { demoUserContext } = await import('@/components/console/requests/supportDemo')
-    return demoUserContext(userId)
-  }
-  return noSource()
 }
 
 /**

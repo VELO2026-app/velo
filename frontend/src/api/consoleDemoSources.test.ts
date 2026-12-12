@@ -45,7 +45,6 @@ describe('a normal build', () => {
     ['searchReports', () => moderation.searchReports(undefined, '', 1, 0)],
     ['getNamedReport', () => moderation.getNamedReport('r1')],
     ['getMethodChangesWithEvidence', () => moderation.getMethodChangesWithEvidence(1, 0)],
-    ['getSupportUserContext', () => extras.getSupportUserContext('u1')],
     ['getSupportResponseFigures', () => extras.getSupportResponseFigures('a', 'b')],
     ['getMasterSessions', () => masters.getMasterSessions([MASTER])],
     ['getMasterRates', () => masters.getMasterRates([MASTER])],

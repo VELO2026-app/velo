@@ -429,6 +429,18 @@ types:
     # moved practice; a newer state revokes this one if it is undelivered.
     recipient_schedule: bypass
 
+  # -- BE-346: an admin changed the price of the MASTER's practice. Same
+  #    addressee and same reason for no category as the curator's acts on
+  #    it (school.master_practice_*): somebody else acted on what carries
+  #    the master's name, and the master is the one party who must know.
+  #    Never sent when the admin is the practice's own master. BE-171: a
+  #    newer price revokes this one if it is undelivered, and so does the
+  #    practice's cancellation. --
+
+  practice.price_set_by_admin:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
   # ===========================================================================
   # CURATOR GROUPS -- school notifications (BE-25). Four of the five carry NO
   # category, and the fifth is why the `schools` category exists.

@@ -120,8 +120,10 @@
 # =============================================================================
 
 import copy
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import structlog
@@ -1065,6 +1067,62 @@ def _refuse_paid_without_payments() -> None:
             "Paid practices are not available on this instance",
             code=PAYMENTS_UNAVAILABLE,
         )
+
+
+async def resolve_price_change(
+    practice: Practice,
+    update: Mapping[str, Any],
+    session: AsyncSession,
+) -> int | None:
+    """THE price rule of an existing practice (BE-346): the one body both
+    writers of a practice's price call -- the master's and curator's edit
+    (update_practice) and the admin's (admin/practices/service.py
+    set_practice_price). A rule kept in one writer alone is a door the
+    other leaves open.
+
+    `update` holds the pricing fields the request NAMES (`is_free`,
+    `price_cents`; any other key is ignored): a field absent keeps the
+    stored value. The caller holds the practice FOR UPDATE -- the
+    active-booking count below is honest only under that lock, a booking
+    takes the same row before it buys (bookings/service.py create_booking,
+    waitlist/service.py confirm_waitlist).
+
+    In this order:
+      1. CQ-05: a change of is_free or price_cents with an active
+         (pending/confirmed) booking -> 400. Participants paid the
+         original price; changing it mid-flight creates a mismatch between
+         Purchase.paid_cents and Practice.price_cents. The comparison is
+         of the values AS SENT, before step 2 resolves them.
+      2. The pricing invariant (_enforce_pricing): free -> 0, paid -> > 0
+         or 400.
+      3. BE-182: free -> paid with the option `payments` off -> 409
+         payments_unavailable.
+
+    Returns the price to store when the request names either field, None
+    when it names neither (nothing to store).
+    """
+    named = "is_free" in update or "price_cents" in update
+    pricing_changed = (
+        "is_free" in update
+        and update["is_free"] != practice.is_free
+    ) or (
+        "price_cents" in update
+        and update["price_cents"] != practice.price_cents
+    )
+    if pricing_changed and await _has_active_bookings(
+        practice.id, session,
+    ):
+        raise BadRequestError(
+            "Cannot change price with active bookings"
+        )
+
+    final_is_free = update.get("is_free", practice.is_free)
+    final_price = update.get("price_cents", practice.price_cents)
+    if named:
+        final_price = _enforce_pricing(final_is_free, final_price)
+    if not final_is_free and practice.is_free:
+        _refuse_paid_without_payments()
+    return final_price if named else None
 
 
 def _build_taxonomy(
@@ -2612,22 +2670,13 @@ async def update_practice(
                 f"{practice.status} to {new_status}"
             )
 
-    # CQ-05: prevent price/is_free changes when active bookings exist.
-    # Participants paid the original price; changing it mid-flight
-    # creates a mismatch between Purchase.paid_cents and Practice.price_cents.
-    pricing_changed = (
-        "is_free" in update_data
-        and update_data["is_free"] != practice.is_free
-    ) or (
-        "price_cents" in update_data
-        and update_data["price_cents"] != practice.price_cents
-    )
-    if pricing_changed and await _has_active_bookings(
-        practice.id, session,
-    ):
-        raise BadRequestError(
-            "Cannot change price with active bookings"
-        )
+    # The price rule (BE-346): CQ-05, the pricing invariant, BE-182 --
+    # one body with the admin's route (resolve_price_change). It runs
+    # before the capacity floor below: a request wrong in both its price
+    # and its capacity is refused by the price.
+    resolved_price = await resolve_price_change(practice, update_data, session)
+    if resolved_price is not None:
+        update_data["price_cents"] = resolved_price
 
     # Forbid lowering capacity below the people already holding a slot.
     # max_participants has a ge=1 bound in the schema but no floor at the
@@ -2649,19 +2698,6 @@ async def update_practice(
                     f"Cannot set max_participants to {new_cap}: "
                     f"{active} participant(s) already booked"
                 )
-
-    # Enforce pricing invariant after applying updates.
-    # Resolve final is_free and price_cents from mix of
-    # existing values and incoming updates.
-    final_is_free = update_data.get("is_free", practice.is_free)
-    final_price = update_data.get(
-        "price_cents", practice.price_cents,
-    )
-    if "is_free" in update_data or "price_cents" in update_data:
-        final_price = _enforce_pricing(final_is_free, final_price)
-        update_data["price_cents"] = final_price
-    if not final_is_free and practice.is_free:
-        _refuse_paid_without_payments()
 
     # Capture the pre-update scheduled_at so we can detect a reschedule and
     # record old -> new in the diary feed projection below. Read BEFORE the

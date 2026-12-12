@@ -35,9 +35,32 @@
 # he is still the company's.
 #
 # correct_session_outcome -- an admin's correction: a reason, an audit row
-# (from, to, reason) per correction; the snapshots stay. A booking without an
-# outcome yet (Zoom has not decided) is a 409: a correction corrects, it does
-# not decide in the system's place.
+# (from, to, reason) per correction that changes the outcome; the snapshots
+# stay. A booking without an outcome yet (Zoom has not decided) is a 409: a
+# correction corrects, it does not decide in the system's place.
+#
+# THE MONEY FOLLOWS THE OUTCOME AIMED AT (BE-336, owner 10.12), whatever the
+# outcome was -- a purchase "with money" is one that moved some
+# (payments/refund.py purchase_credit > 0; not a purchase the company pays,
+# BE-317, nor a free practice):
+#   - not_billable, the purchase COMPLETED with money: it is refunded, as an
+#     early cancel refunds (refund.py refund_completed_purchase); refused
+#     with 409 refund_exceeds_available, nothing written, when the master's
+#     or the curator's available balance is below his part. The same
+#     not_billable again, on a row corrected before BE-336 without its
+#     refund, refunds it: after every correction to not_billable a purchase
+#     with money is REFUNDED;
+#   - billable (attended, late_cancel, no_show), the purchase REFUNDED with
+#     money: refused, 409 outcome_money_refunded -- the money went back to
+#     the person; taking it again without his action, or a billable session
+#     without money, the owner rejected;
+#   - else, the money stays as it is.
+# A purchase PENDING never meets an outcome: every writer of an outcome
+# writes it with the purchase's completion or refund, in one transaction.
+#
+# LOCKS: the outcome's row, the purchase, then the refund's (the buyer's
+# row, the ledgers' owners -- refund.py D) -- a second correction of the
+# booking waits on the outcome's row and finds what the first left.
 #
 # No back-fill: outcomes begin with the rollout (owner, BE-245) -- a late
 # cancel of a free practice in the past cannot be told from an early one.
@@ -57,7 +80,8 @@ from app.modules.bookings.outcome_models import (
     SessionOutcome,
     SessionOutcomeRow,
 )
-from app.modules.payments.models import Purchase
+from app.modules.payments.models import Purchase, PurchaseStatus
+from app.modules.payments.refund import purchase_credit, refund_completed_purchase
 from app.modules.practices.models import Practice
 from app.modules.users.models import User
 
@@ -110,7 +134,9 @@ async def correct_session_outcome(
     reason: str,
     admin: User,
 ) -> SessionOutcomeRow:
-    """An admin's correction of an existing outcome (module header)."""
+    """An admin's correction of an existing outcome, its money following
+    the outcome aimed at (module header). The same outcome again writes no
+    row and no audit -- it can still refund (module header)."""
     if await session.get(Booking, booking_id) is None:
         raise NotFoundError("Booking not found")
     row = (
@@ -125,8 +151,30 @@ async def correct_session_outcome(
             "This booking has no outcome yet -- a correction corrects one",
             code="outcome_not_decided",
         )
+    target = SessionOutcome(outcome).value
+    purchase = (
+        await session.execute(
+            select(Purchase)
+            .where(Purchase.booking_id == booking_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    with_money = purchase is not None and await purchase_credit(purchase, session) > 0
+    if target == SessionOutcome.NOT_BILLABLE.value:
+        if with_money and purchase.status == PurchaseStatus.COMPLETED.value:
+            await refund_completed_purchase(
+                purchase=purchase, admin=admin, session=session,
+            )
+    elif with_money and purchase.status == PurchaseStatus.REFUNDED.value:
+        raise ConflictError(
+            "The money of this booking went back to the person: it cannot "
+            "be made billable",
+            code="outcome_money_refunded",
+        )
+    if row.outcome == target:
+        return row
     before = row.outcome
-    row.outcome = SessionOutcome(outcome).value
+    row.outcome = target
     row.decided_by = DecidedBy.ADMIN.value
     row.reason = reason
     await session.flush()

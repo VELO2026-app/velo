@@ -2,8 +2,10 @@
 // VELO Frontend -- ConsoleSupportView screen tests (FE-262, slice 2)
 // =============================================================================
 //
-// What the screen decides: which tickets each tab lists, which ticket is open
-// next to the list, who may reply (the taker alone), the take / release /
+// What the screen decides: which tickets each tab lists and how many (the
+// API's totals), which ticket is open next to the list and what the person's
+// panel says (the API's `opener_context`), who may reply (the taker alone),
+// the take / release /
 // hand-over / status / reopen actions with their conflict handling, the
 // translation polling, the history, the month statistics, and the one-pane
 // layout on a narrow window. Real Pinia + Pinia Colada and a real memory
@@ -25,7 +27,14 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsoleSupportView from '@/views/console/ConsoleSupportView.vue'
 import { TICKET_POLL_MS } from '@/components/console/requests/useTicketSession'
 import * as supportApi from '@/api/support'
-import type { AdminSupportTicket, SupportMessage, SupportPerson, SupportStats } from '@/api/support'
+import type {
+  AdminSupportTicket,
+  SupportMessage,
+  SupportOpenerContext,
+  SupportPerson,
+  SupportStats,
+  SupportTabCounts,
+} from '@/api/support'
 import { ApiResponseError } from '@/api/client'
 
 vi.mock('@/api/support', async (importOriginal) => {
@@ -35,6 +44,7 @@ vi.mock('@/api/support', async (importOriginal) => {
     spamWithinRetention: real.spamWithinRetention,
     listAdminTickets: vi.fn(),
     getAdminTicket: vi.fn(),
+    getSupportTabCounts: vi.fn(),
     getAdminSupportMessages: vi.fn(),
     sendAdminSupportReply: vi.fn(),
     claimSupportThread: vi.fn(),
@@ -52,7 +62,11 @@ vi.mock('@/api/admin', () => ({
   getUsersList: (...args: unknown[]) => getUsersList(...args),
 }))
 
-const env = vi.hoisted(() => ({ single: false }))
+const env = vi.hoisted(() => ({ single: false, payments: true }))
+vi.mock('@/utils/console/options', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/console/options')>()),
+  consoleHasPayments: () => env.payments,
+}))
 vi.mock('@/composables/useMediaQuery', () => ({ useMediaQuery: () => ref(env.single) }))
 
 const toastError = vi.fn()
@@ -142,9 +156,37 @@ function message(threadId: string, overrides: Partial<SupportMessage> = {}): Sup
   }
 }
 
+/** What the API says about the person behind a ticket (BE-391). */
+function context(overrides: Partial<SupportOpenerContext> = {}): SupportOpenerContext {
+  return {
+    role: 'user',
+    practices_count: 7,
+    next_practice_at: '2026-12-20T10:00:00Z',
+    paid_cents: 123400,
+    currency: 'eur',
+    tickets_count: 3,
+    ...overrides,
+  }
+}
+
 const server = {
   tickets: {} as Record<string, AdminSupportTicket>,
   feeds: {} as Record<string, SupportMessage[]>,
+  contexts: {} as Record<string, SupportOpenerContext | null>,
+}
+
+const CLOSED = ['resolved', 'rejected', 'duplicate', 'spam']
+
+/** The tabs' totals as the server counts them: under the category filter, not the tab's own status. */
+function totals(categories?: readonly string[]): SupportTabCounts {
+  const all = Object.values(server.tickets).filter(
+    (t) => !categories || categories.includes(t.category),
+  )
+  return {
+    open: all.filter((t) => t.status === 'open').length,
+    mine: all.filter((t) => t.status === 'open' && t.claimed_by?.user_id === 'admin_me').length,
+    closed: all.filter((t) => CLOSED.includes(t.status)).length,
+  }
 }
 
 function resetServer(): void {
@@ -160,17 +202,27 @@ function resetServer(): void {
       message('h_0003', { id: 'old_1', body: 'An older talk before tickets', sender: 'u_elena' }),
     ],
   }
+  server.contexts = { t_free_0001: context(), t_mine_0002: context({ role: 'master' }) }
 }
 
 function fakeServer(): void {
+  // `claimedByMe`: the server keeps the tickets the caller (admin_me) holds.
   vi.mocked(supportApi.listAdminTickets).mockImplementation(async (query = {}) => ({
-    tickets: Object.values(server.tickets).filter((t) => t.status === (query.status ?? 'open')),
+    tickets: Object.values(server.tickets).filter(
+      (t) =>
+        t.status === (query.status ?? 'open') &&
+        (!query.claimedByMe || t.claimed_by?.user_id === 'admin_me'),
+    ),
     next_cursor: null,
+    counts: totals(query.categories),
   }))
+  vi.mocked(supportApi.getSupportTabCounts).mockImplementation(async (query = {}) =>
+    totals(query.categories),
+  )
   vi.mocked(supportApi.getAdminTicket).mockImplementation(async (id) => {
     const found = server.tickets[id]
     if (!found) throw new ApiResponseError(404, 'not found')
-    return { ...found }
+    return { ...found, opener_context: server.contexts[id] ?? null }
   })
   // Newest first, one page of `limit` from the cursor (the offset as text),
   // like GET /support/threads/{id}/messages.
@@ -308,6 +360,7 @@ const TOPIC_PAYMENT = 'Проблема с оплатой / транзакцие
 
 beforeEach(() => {
   env.single = false
+  env.payments = true
   resetServer()
   fakeServer()
   toastError.mockReset()
@@ -336,11 +389,35 @@ describe('ConsoleSupportView: the tabs', () => {
     expect(byId('ticket-detail')?.textContent).toContain(TOPIC_TECH)
   })
 
-  it('lists on the mine tab only the open tickets this admin holds', async () => {
+  it('asks the server for the open tickets this admin holds on the mine tab', async () => {
     await mount('/admin/support?tab=mine')
 
+    expect(supportApi.listAdminTickets).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'open', claimedByMe: true }),
+    )
     expect(rowTitles()).toEqual([TOPIC_PAYMENT])
     expect(feedText()).toContain('The payment failed twice')
+  })
+
+  it('lists on the mine tab exactly what the server answers, not what it picks from the open pages', async () => {
+    // A server that does not narrow the list: nothing on the screen narrows it again.
+    vi.mocked(supportApi.listAdminTickets).mockResolvedValue({
+      tickets: [T_FREE, T_MINE],
+      next_cursor: null,
+      counts: totals(),
+    })
+    await mount('/admin/support?tab=mine')
+
+    expect(rowTitles()).toEqual([TOPIC_TECH, TOPIC_PAYMENT])
+  })
+
+  it('says on the mine tab that this admin holds nothing, with no word of loaded pages', async () => {
+    server.tickets.t_mine_0002 = { ...T_MINE, claimed_by: OLGA }
+    await mount('/admin/support?tab=mine')
+
+    expect(rows()).toHaveLength(0)
+    expect(host?.textContent).toContain('Ваших обращений нет')
+    expect(host?.textContent).not.toContain('Среди загруженных')
   })
 
   it('lists resolved tickets on the closed tab and another closing status through the chips', async () => {
@@ -1251,7 +1328,11 @@ describe('ConsoleSupportView: filters', () => {
   })
 
   it('says nothing matches the filters, and closes the choices on Escape', async () => {
-    vi.mocked(supportApi.listAdminTickets).mockResolvedValue({ tickets: [], next_cursor: null })
+    vi.mocked(supportApi.listAdminTickets).mockResolvedValue({
+      tickets: [],
+      next_cursor: null,
+      counts: { open: 0, mine: 0, closed: 0 },
+    })
     await mount('/admin/support?cat=payments')
     expect(host?.textContent).toContain('По выбранным фильтрам ничего не найдено')
 
@@ -1368,5 +1449,215 @@ describe('ConsoleSupportView: background refetch', () => {
 
     expect(byId('ticket-detail')?.textContent).toContain('Обращение не найдено')
     expect(byId('ticket-detail')?.querySelector('.v-loader')).toBeNull()
+  })
+})
+
+// -----------------------------------------------------------------------------
+// The tabs' totals (the API's `counts`, FE-391)
+// -----------------------------------------------------------------------------
+
+describe('ConsoleSupportView: the totals on the tabs', () => {
+  /** The label of one of the ticket tabs. */
+  function tabLabel(name: string): string {
+    const found = Array.from(host?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []).find((t) =>
+      t.textContent?.includes(name),
+    )
+    return found?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+  }
+
+  it('says how many tickets each tab holds, the closed ones over all their statuses', async () => {
+    await mount()
+
+    expect(tabLabel('Открытые')).toBe('Открытые · 3')
+    expect(tabLabel('Мои')).toBe('Мои · 1')
+    expect(tabLabel('Закрытые')).toBe('Закрытые · 2')
+    expect(tabLabel('Статистика')).toBe('Статистика')
+  })
+
+  it('takes the numbers from the server whatever the page holds, with no plus past a page', async () => {
+    vi.mocked(supportApi.getSupportTabCounts).mockResolvedValue({
+      open: 135,
+      mine: 12,
+      closed: 4021,
+    })
+    await mount()
+
+    expect(tabLabel('Открытые')).toBe('Открытые · 135')
+    expect(tabLabel('Мои')).toBe('Мои · 12')
+    expect(tabLabel('Закрытые')).toBe('Закрытые · 4021')
+    // Three tickets are on the page; the numbers did not come from counting them.
+    expect(rows()).toHaveLength(3)
+  })
+
+  it('counts under the filters of the list and under no status or holder', async () => {
+    await mount('/admin/support?cat=payments')
+
+    expect(supportApi.getSupportTabCounts).toHaveBeenLastCalledWith({ categories: ['payments'] })
+    expect(tabLabel('Открытые')).toBe('Открытые · 1')
+    expect(tabLabel('Мои')).toBe('Мои · 1')
+    expect(tabLabel('Закрытые')).toBe('Закрытые · 0')
+  })
+
+  it('keeps the totals on every tab, the statistics too, and does not ask again for a tab change', async () => {
+    vi.mocked(supportApi.getSupportStats).mockResolvedValue({
+      period: { created_from: '', created_to: '' },
+      categories: [],
+      total: 0,
+      spam: 0,
+      resolvers: [],
+    })
+    await mount('/admin/support?tab=stats')
+    expect(tabLabel('Открытые')).toBe('Открытые · 3')
+    const asked = vi.mocked(supportApi.getSupportTabCounts).mock.calls.length
+
+    await click(
+      must(
+        Array.from(host?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []).find((t) =>
+          t.textContent?.includes('Закрытые'),
+        ),
+      ),
+    )
+
+    expect(tabLabel('Закрытые')).toBe('Закрытые · 2')
+    expect(vi.mocked(supportApi.getSupportTabCounts).mock.calls.length).toBe(asked)
+  })
+
+  it('counts again after the admin takes a ticket', async () => {
+    await mount()
+    expect(tabLabel('Мои')).toBe('Мои · 1')
+
+    await click(button('Взять себе'))
+
+    expect(tabLabel('Мои')).toBe('Мои · 2')
+    expect(tabLabel('Открытые')).toBe('Открытые · 3')
+  })
+
+  it('counts again after a ticket is closed', async () => {
+    await mount()
+
+    await click(button('Закрыть'))
+    await click(document.body.querySelector('[data-testid="close-resolved"]') as HTMLElement)
+
+    expect(tabLabel('Открытые')).toBe('Открытые · 2')
+    expect(tabLabel('Закрытые')).toBe('Закрытые · 3')
+  })
+
+  it('leaves the labels alone when the totals cannot be read, and the tabs still list', async () => {
+    vi.mocked(supportApi.getSupportTabCounts).mockRejectedValue(new ApiResponseError(500, 'boom'))
+    await mount()
+
+    expect(tabLabel('Открытые')).toBe('Открытые')
+    expect(tabLabel('Закрытые')).toBe('Закрытые')
+    expect(rows()).toHaveLength(3)
+  })
+})
+
+// -----------------------------------------------------------------------------
+// The person's panel (the API's `opener_context`, FE-391)
+// -----------------------------------------------------------------------------
+
+describe('ConsoleSupportView: what the panel says about the person', () => {
+  const fact = (key: string): string => byId(`context-${key}`)?.textContent?.trim() ?? ''
+
+  it('shows the role, the practices, the next one, the payments and the appeals from the ticket read', async () => {
+    await mount()
+
+    expect(supportApi.getAdminTicket).toHaveBeenCalledWith('t_free_0001')
+    expect(fact('role')).toBe('Пользователь')
+    expect(fact('practices')).toBe('7')
+    expect(fact('next')).toMatch(/20 декабря/)
+    expect(fact('paid')).toMatch(/1\s?234,00\s?€/)
+    expect(fact('tickets')).toBe('3')
+  })
+
+  it('shows the money of an instance in hryvnia, the code the API writes in lowercase', async () => {
+    server.contexts.t_free_0001 = context({ currency: 'uah', paid_cents: 250000 })
+    await mount()
+
+    expect(fact('paid')).toMatch(/2\s?500,00\s?₴/)
+  })
+
+  it('shows zero payments as an amount, not as "free"', async () => {
+    server.contexts.t_free_0001 = context({ paid_cents: 0 })
+    await mount()
+
+    expect(fact('paid')).toMatch(/0,00\s?€/)
+  })
+
+  it('says there are no bookings when the person has none ahead', async () => {
+    server.contexts.t_free_0001 = context({ next_practice_at: null, practices_count: 0 })
+    await mount()
+
+    expect(fact('next')).toBe('Нет записей')
+    expect(fact('practices')).toBe('0')
+  })
+
+  it.each([
+    ['master', 'Мастер'],
+    ['admin', 'Админ'],
+  ] as const)('names the role %s', async (role, label) => {
+    server.contexts.t_free_0001 = context({ role })
+    await mount()
+
+    expect(fact('role')).toContain(label)
+  })
+
+  it('leaves the payments out where the instance has none', async () => {
+    env.payments = false
+    await mount()
+
+    expect(byId('context-tickets')).not.toBeNull()
+    expect(byId('context-paid')).toBeNull()
+  })
+
+  it('is about the ticket that is open: another ticket is another person', async () => {
+    await mount()
+    expect(fact('role')).toBe('Пользователь')
+
+    await rowClick(TOPIC_PAYMENT)
+
+    expect(supportApi.getAdminTicket).toHaveBeenCalledWith('t_mine_0002')
+    expect(fact('role')).toBe('Мастер')
+  })
+
+  it('shows no figures for a person whose account is gone', async () => {
+    server.contexts.t_free_0001 = null
+    await mount()
+
+    expect(byId('ticket-user-context')).not.toBeNull()
+    expect(byId('context-role')).toBeNull()
+    expect(byId('context-failed')).toBeNull()
+  })
+
+  it('has no panel for a ticket without a person', async () => {
+    server.tickets.t_free_0001 = { ...T_FREE, opener: null }
+    await mount()
+
+    expect(byId('ticket-aside')?.textContent).toContain('Исполнитель')
+    expect(byId('ticket-user-context')).toBeNull()
+  })
+
+  it('offers to read the person again after a failure', async () => {
+    // The card paints from the list's row, so the one read here is the panel's.
+    vi.mocked(supportApi.getAdminTicket).mockRejectedValueOnce(new ApiResponseError(500, 'boom'))
+    await mount()
+    expect(byId('context-failed')).not.toBeNull()
+    expect(byId('ticket-detail')?.textContent).toContain(TOPIC_TECH)
+
+    await click(must(byId('context-failed')?.querySelector('button') as HTMLElement))
+
+    expect(fact('role')).toBe('Пользователь')
+  })
+
+  it('reads the person again after the ticket is marked spam: the appeals leave the count', async () => {
+    // Held by the URL: a closed ticket leaves the open list, which would move the card on.
+    await mount('/admin/support?ticket=t_free_0001')
+    expect(fact('tickets')).toBe('3')
+    server.contexts.t_free_0001 = context({ tickets_count: 2 })
+
+    await click(button('Закрыть'))
+    await click(document.body.querySelector('[data-testid="close-spam"]') as HTMLElement)
+
+    expect(fact('tickets')).toBe('2')
   })
 })

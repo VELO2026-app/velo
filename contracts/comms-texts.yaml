@@ -192,6 +192,10 @@ types:
     words: core
     variables: [cancelled_count, practice_title, scheduled_at, school_name]
     from_comms: {email: [open_link, button_text]}
+  practice.price_set_by_admin:
+    words: core
+    variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   school.transfer_offered:
     words: core
     variables: [actor_name, school_name]

@@ -30,7 +30,7 @@
 //   - the prices and rates (api/financePrices.ts) and the schools and
 //     companies with their people (api/adminCompanies.ts; the parts without
 //     an endpoint in demo builds only);
-//   - the list search, the moderation names and the support extras
+//   - the list search, the moderation names and the support answer times
 //     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
 //     builds only likewise);
 //   - what the console shows about a master beyond the API
@@ -155,16 +155,19 @@ import {
   type UserFilters,
 } from '@/api/adminListSearch'
 import { getMethodChangesWithEvidence, getNamedReport, searchReports } from '@/api/adminModeration'
-import { getSupportResponseFigures, getSupportUserContext } from '@/api/supportExtras'
+import { getSupportResponseFigures } from '@/api/supportExtras'
 import {
   getAdminSupportMessages,
   getAdminTicket,
   getSupportStats,
+  getSupportTabCounts,
   listAdminTickets,
   type AdminSupportTicket,
   type AdminSupportTicketList,
   type AdminTicketQuery,
+  type SupportCountsQuery,
   type SupportMessage,
+  type SupportOpenerContext,
 } from '@/api/support'
 import { getFullTaxonomy } from '@/api/taxonomy'
 import { getAdminServiceKinds } from '@/api/serviceKinds'
@@ -527,19 +530,22 @@ export const ADMIN_INVALIDATES = {
   changeEmployees: [adminKeys.schools(), adminKeys.companyCandidates()],
   /**
    * A support ticket closed with a status or reopened: every ticket list
-   * (its status) and the support stats (they count statuses, spam and who
-   * resolved). Not the ticket itself: the screen writes the answer into it.
+   * and the tab totals (their status), the support stats (they count
+   * statuses, spam and who resolved) and the side panels (the person's
+   * appeals are counted without spam). Not the ticket itself: the screen
+   * writes the answer into it.
    */
   changeTicketStatus: [
     adminKeys.supportTicketsAll(),
     adminKeys.supportStatsAll(),
+    adminKeys.supportOpenerContextAll(),
     adminKeys.openTickets(),
   ],
   /**
-   * A support ticket taken, handed over or released: every ticket list (its
-   * taker). Not the stats (a taker is not counted) nor the ticket itself
-   * (the screen writes the answer into it, or reads it again after the
-   * take, whose answer carries no ticket).
+   * A support ticket taken, handed over or released: every ticket list and
+   * the tab totals (its taker). Not the stats (a taker is not counted) nor
+   * the ticket itself (the screen writes the answer into it, or reads it
+   * again after the take, whose answer carries no ticket).
    */
   changeTicketTaker: [adminKeys.supportTicketsAll()],
   /**
@@ -1927,28 +1933,27 @@ export const adminSupportStatsQuery = defineQueryOptions(
 )
 
 /**
- * Query options for how many tickets a support tab lists under the filters
- * (the console's tab counts, demo builds only). One list per status; each is
- * counted on one full page, as the dashboard counts the open tickets.
+ * Query options for the totals of the support tabs (open, mine, closed) under
+ * the list's category, rating and period filters: the `counts` of
+ * `GET /support/tickets`, exact whatever the page.
  */
-export const adminTicketsCountQuery = defineQueryOptions((lists: AdminTicketQuery[]) => ({
-  key: adminKeys.ticketsCount(lists),
-  query: async (): Promise<OpenTicketsCount> => {
-    const pages = await Promise.all(
-      lists.map((list) => listAdminTickets({ ...list, limit: ADMIN_OPEN_TICKETS_LIMIT })),
-    )
-    return {
-      count: pages.reduce((sum, page) => sum + page.tickets.length, 0),
-      more: pages.some((page) => page.next_cursor !== null),
-    }
-  },
+export const adminSupportTabCountsQuery = defineQueryOptions((filters: SupportCountsQuery) => ({
+  key: adminKeys.supportTabCounts(filters),
+  query: () => getSupportTabCounts(filters),
   staleTime: 0,
 }))
 
-/** Query options for what the side panel shows about the person who wrote (demo builds only). */
-export const adminSupportUserContextQuery = defineQueryOptions((userId: string) => ({
-  key: adminKeys.supportUserContext(userId),
-  query: () => getSupportUserContext(userId),
+/**
+ * Query options for the side panel of one ticket: what the person who wrote
+ * is, did and paid -- the `opener_context` of `GET /support/tickets/{id}`.
+ * null -- the person's account is gone. Read on its own, not from the ticket's
+ * entry: that one is written from the list's rows and the answers of the
+ * ticket's writes, which carry no `opener_context`.
+ */
+export const adminSupportOpenerContextQuery = defineQueryOptions((ticketId: string) => ({
+  key: adminKeys.supportOpenerContext(ticketId),
+  query: async (): Promise<SupportOpenerContext | null> =>
+    (await getAdminTicket(ticketId)).opener_context,
   staleTime: 0,
 }))
 
