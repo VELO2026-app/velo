@@ -13,6 +13,12 @@
 # (BE-250), a psychologist's cabinet his own (BE-306). Its form is fixed by
 # the BE-249 gate: a change of it is the dispatcher's word.
 #
+# A MASTER'S MONTH -- the tiles of his card and of his cabinet -- is
+# master_month_accrual, read by both routers (BE-306): the month against
+# the month before, in the form of finance/accruals_schemas.py. A month is
+# `YYYY-MM` of 2000..2100: MONTH_PATTERN, checked by the caller's query,
+# then month_days.
+#
 # A PERIOD is days of the instance's time zone, both included
 # (core/instance_time.py instance_day_bounds) -- a session at 23:30 UTC of a
 # month's last day is the next day in Kyiv, and of the next month.
@@ -57,17 +63,24 @@ from uuid import UUID
 from sqlalchemy import false, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.instance_time import instance_day, instance_day_bounds
 from app.modules.bookings.outcome_models import (
     BILLABLE_OUTCOMES,
     SessionOutcome,
     SessionOutcomeRow,
 )
+from app.modules.finance.accruals_schemas import MasterMonthAccrual
 from app.modules.finance.events import company_event_clause, event_rates
 from app.modules.finance.prices import master_rates_on
 from app.modules.practices.models import Practice, PracticeStatus
 
 _BILLABLE = sorted(outcome.value for outcome in BILLABLE_OUTCOMES)
+
+# A month of a query: `YYYY-MM`, 2000-01..2100-12 -- local midnights beyond
+# those years would leave the range of datetime (core/instance_time.py
+# instance_day_bounds). Every route that takes a month checks it by this.
+MONTH_PATTERN = r"^(20\d{2}|2100)-(0[1-9]|1[0-2])$"
 
 
 @dataclass(frozen=True)
@@ -158,10 +171,40 @@ class MasterAccrual:
 
 def month_days(month: str) -> tuple[date, date]:
     """The first and the last day of `month` (`YYYY-MM`, checked by the
-    caller)."""
+    caller against MONTH_PATTERN)."""
     first = date.fromisoformat(f"{month}-01")
     following = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
     return first, following - timedelta(days=1)
+
+
+async def master_month_accrual(
+    session: AsyncSession, master_id: UUID, month: str,
+) -> MasterMonthAccrual:
+    """One master's `month` (MONTH_PATTERN, checked by the caller) against
+    the month before -- the tiles of his card and of his cabinet (module
+    header, A MASTER'S MONTH). The caller knows the master: a master with
+    nothing in the month is his empty month, not an error."""
+    start, end = month_days(month)
+    before_start, _ = month_days((start - timedelta(days=1)).strftime("%Y-%m"))
+    now = await master_accruals(session, start, end, master_id=master_id)
+    before = await master_accruals(
+        session, before_start, start - timedelta(days=1), master_id=master_id,
+    )
+    accrual = now[0] if now else MasterAccrual(master_id, (), ())
+    previous = before[0].payable_sessions if before else 0
+    return MasterMonthAccrual(
+        master_id=master_id,
+        month=month,
+        currency=settings.currency,
+        sessions=accrual.payable_sessions,
+        sessions_change=accrual.payable_sessions - previous,
+        attended=accrual.attended,
+        late_cancel_and_no_show=accrual.late_cancel + accrual.no_show,
+        events=len(accrual.events),
+        rate_state=accrual.rate_state,
+        rate_cents=accrual.rate_cents,
+        accrued_cents=accrual.accrued_cents,
+    )
 
 
 async def master_accruals(

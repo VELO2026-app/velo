@@ -2,9 +2,9 @@
 # VELO Backend -- Admin finance: accruals to masters schemas (BE-249)
 # =============================================================================
 #
-# The screens "Начисления мастерам" and the tiles of a master's card, after
-# the frontend's proposal (Linear: "Goodo · финансы: предложенный контракт
-# API", section 5), as the BE-249 gate settled it:
+# The screen "Начисления мастерам", after the frontend's proposal (Linear:
+# "Goodo · финансы: предложенный контракт API", section 5), as the BE-249
+# gate settled it:
 #   - no field of payouts (paid, payout status, remaining, last paid): no
 #     source of a payout exists -- GooDo has no withdrawal, and withdrawals
 #     are the wallet's, not the accruals';
@@ -12,6 +12,8 @@
 #     in payable_sessions, in accrued_cents;
 #   - rate_state is the five states of finance/accruals.py; accrued_cents
 #     is null when a rate is missing, and the totals count those masters.
+# The tiles of a master's card are not here: they are the master's cabinet's
+# too, finance/accruals_schemas.py MasterMonthAccrual (BE-306).
 # Money: minor units, one currency per answer (the instance's).
 # =============================================================================
 
@@ -60,18 +62,3 @@ class Accruals(BaseModel):
     items: list[AccrualRow]
     totals: AccrualTotals
 
-
-class MasterMonthAccrual(BaseModel):
-    """The tiles of a master's card for a month."""
-
-    master_id: UUID
-    month: str
-    currency: str
-    # Paid sessions of the month.
-    sessions: int
-    # Paid sessions against the month before, in sessions ("+9").
-    sessions_change: int
-    events: int
-    rate_state: str
-    rate_cents: int | None
-    accrued_cents: int | None

@@ -9,9 +9,10 @@
 # PaginatedTransactionsResponse: GET /masters/me/transactions -- paginated feed.
 # DefaultPracticePriceResponse:  GET /masters/me/default-practice-price (BE-344).
 #
-# Only title-tagged ledger rows (sale / commission / refund) surface here;
-# internal plumbing (frozen<->available reversals, withdrawal holds) is NULL
-# and excluded. See record_master_ledger(title=...) and the E2 tagging map.
+# Only title-tagged ledger rows surface here -- the movements listed in
+# masters/finance_service.py, THE TAGGED MOVEMENTS; internal plumbing
+# (frozen<->available transfers, withdrawal holds) has no title and is
+# excluded.
 # =============================================================================
 
 from datetime import datetime
@@ -24,8 +25,8 @@ class IncomeResponse(BaseModel):
     """GET /api/v1/masters/me/income?period=week|month|quarter.
 
     income_cents       -- gross booked turnover for the current calendar period:
-                          signed sum of title-tagged sale (+) / commission (-) /
-                          refund (-) movements, frozen sales included. Matches
+                          signed sum of the tagged movements (finance_service.py,
+                          THE TAGGED MOVEMENTS), frozen ones included. Matches
                           the transaction feed, not realized/available earnings.
     prev_income_cents  -- same sum for the previous calendar period.
     delta_pct          -- signed percent change vs the previous period, or null
@@ -40,9 +41,12 @@ class IncomeResponse(BaseModel):
 class MasterTransactionItem(BaseModel):
     """One master-facing transaction (a title-tagged master_ledger row).
 
-    amount_cents is signed: positive = credit (sale), negative = debit
-    (commission, refund). counterparty_name is the paying student for a
-    sale/refund and null for platform-side rows (commission). practice_title
+    amount_cents is signed: positive = credit, negative = debit -- each
+    title's sign and counterparty in finance_service.py, THE TAGGED
+    MOVEMENTS. counterparty_name is the client for a payment and its refund,
+    the curator and the master to each other for a school share and its
+    refund, null for the platform's rows (a commission and its refund).
+    practice_title
     (M5) is the name of the practice the movement belongs to, joined from the
     ledger row's practice_id — null when the row has no practice or it was
     deleted; the client falls back to `title` then.

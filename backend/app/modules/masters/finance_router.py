@@ -58,7 +58,8 @@ async def get_my_income_endpoint(
 ) -> IncomeResponse:
     """Income for the current calendar period + delta against the previous one.
 
-    Net of title-tagged movements (sale - commission - refund). The period is
+    The signed sum of the tagged movements (finance_service.py, THE TAGGED
+    MOVEMENTS). The period is
     a calendar week (Mon..Sun), month or quarter -- bounds come from
     core.periods, same as the dashboard grid; delta_pct is null on the first
     period.

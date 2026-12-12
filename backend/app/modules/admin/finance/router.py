@@ -69,6 +69,7 @@ from app.modules.admin.finance.service import (
     set_master_rate,
 )
 from app.modules.auth.dependencies import get_current_admin
+from app.modules.finance.accruals import MONTH_PATTERN
 from app.modules.finance.models import PriceKind
 from app.modules.users.models import User
 
@@ -155,13 +156,10 @@ async def post_company_price(
 
 # -- Invoices to companies (BE-248) -------------------------------------------
 
-# The years a month may name: local midnights beyond them would leave the
-# range of datetime (core/instance_time.py instance_day_bounds).
-_MONTH = r"^(20\d{2}|2100)-(0[1-9]|1[0-2])$"
-
-
 def _half(
-    month: str = Query(pattern=_MONTH, description="YYYY-MM, 2000-01..2100-12"),
+    month: str = Query(
+        pattern=MONTH_PATTERN, description="YYYY-MM, 2000-01..2100-12",
+    ),
     # A string of one digit, not an int: lax int parsing would take "1.0".
     half: str = Query(
         pattern=r"^[12]$", description="1: days 1-15; 2: day 16 to the end",

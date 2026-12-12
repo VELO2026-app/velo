@@ -758,6 +758,10 @@ async def test_the_accruals_are_the_admins(
 async def test_the_card_of_a_month_against_the_month_before(
     client: AsyncClient, world: dict,
 ) -> None:
+    """The whole answer of the card. BE-306 added attended and
+    late_cancel_and_no_show to the tiles (the parts of the paid sessions,
+    the list row's formulas): the answer is BE-249's with those two more,
+    so the expectation names them instead of dropping the equality."""
     m1 = world["m1"]
     await _rate(world, m1, date(2024, 1, 1), 50000)
     company = await _school(world["m2"], closed=True)
@@ -772,6 +776,8 @@ async def test_the_card_of_a_month_against_the_month_before(
         "currency": settings.currency,
         "sessions": 5,
         "sessions_change": 3,
+        "attended": 3,
+        "late_cancel_and_no_show": 2,
         "events": 1,
         "rate_state": "single",
         "rate_cents": 50000,

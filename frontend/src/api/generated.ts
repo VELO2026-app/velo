@@ -1018,7 +1018,7 @@ export interface GroupSearchMemberItem {
   group_name: string
 }
 
-/** GET /api/v1/masters/me/income?period=week|month|quarter. income_cents -- gross booked turnover for the current calendar period: signed sum of title-tagged sale (+) / commission (-) / refund (-) movements, frozen sales included. Matches the transaction feed, not realized/available earnings. prev_income_cents -- same sum for the previous calendar period. delta_pct -- signed percent change vs the previous period, or null when the previous period had no net-positive turnover. */
+/** GET /api/v1/masters/me/income?period=week|month|quarter. income_cents -- gross booked turnover for the current calendar period: signed sum of the tagged movements (finance_service.py, THE TAGGED MOVEMENTS), frozen ones included. Matches the transaction feed, not realized/available earnings. prev_income_cents -- same sum for the previous calendar period. delta_pct -- signed percent change vs the previous period, or null when the previous period had no net-positive turnover. */
 export interface IncomeResponse {
   income_cents: number
   prev_income_cents: number
@@ -1139,13 +1139,15 @@ export interface MasterLanguagesUpdate {
   languages?: string[]
 }
 
-/** The tiles of a master's card for a month. */
+/** The tiles of a master's month. */
 export interface MasterMonthAccrual {
   master_id: string
   month: string
   currency: string
   sessions: number
   sessions_change: number
+  attended: number
+  late_cancel_and_no_show: number
   events: number
   rate_state: string
   rate_cents: number | null
@@ -1212,7 +1214,7 @@ export interface MasterStatsResponse {
   income_delta_pct: number | null
 }
 
-/** One master-facing transaction (a title-tagged master_ledger row). amount_cents is signed: positive = credit (sale), negative = debit (commission, refund). counterparty_name is the paying student for a sale/refund and null for platform-side rows (commission). practice_title (M5) is the name of the practice the movement belongs to, joined from the ledger row's practice_id — null when the row has no practice or it was deleted; the client falls back to `title` then. */
+/** One master-facing transaction (a title-tagged master_ledger row). amount_cents is signed: positive = credit, negative = debit -- each title's sign and counterparty in finance_service.py, THE TAGGED MOVEMENTS. counterparty_name is the client for a payment and its refund, the curator and the master to each other for a school share and its refund, null for the platform's rows (a commission and its refund). practice_title (M5) is the name of the practice the movement belongs to, joined from the ledger row's practice_id — null when the row has no practice or it was deleted; the client falls back to `title` then. */
 export interface MasterTransactionItem {
   title: string
   practice_title: string | null

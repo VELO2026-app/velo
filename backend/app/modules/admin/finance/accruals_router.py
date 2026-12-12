@@ -8,8 +8,9 @@
 #                                                             card tiles
 #
 # The counting is finance/accruals.py master_accruals, over the month's
-# days of the instance. month `YYYY-MM` of 2000..2100, else 422 (the
-# pattern of the invoices, admin/finance/router.py). A month without
+# days of the instance; a master's tiles are its master_month_accrual, the
+# one the master's own cabinet reads (BE-306). month `YYYY-MM` of
+# 2000..2100, else 422 (finance/accruals.py MONTH_PATTERN). A month without
 # accruals is 200 with zeros. A master is known by his master profile:
 # without one, 404 master_not_found; a known one without accruals in the
 # month is 200, rate_state empty.
@@ -28,7 +29,6 @@
 # The prefix /api/v1/admin and the "admin" tag come from admin/router.py.
 # =============================================================================
 
-from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -42,15 +42,16 @@ from app.modules.admin.finance.accruals_schemas import (
     AccrualRow,
     Accruals,
     AccrualTotals,
-    MasterMonthAccrual,
 )
-from app.modules.admin.finance.router import _MONTH
 from app.modules.auth.dependencies import get_current_admin
 from app.modules.finance.accruals import (
+    MONTH_PATTERN,
     MasterAccrual,
     master_accruals,
+    master_month_accrual,
     month_days,
 )
+from app.modules.finance.accruals_schemas import MasterMonthAccrual
 from app.modules.masters.models import MasterProfile
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User
@@ -59,7 +60,9 @@ router = APIRouter(prefix="/finance/accruals")
 
 
 def _month(
-    month: str = Query(pattern=_MONTH, description="YYYY-MM, 2000-01..2100-12"),
+    month: str = Query(
+        pattern=MONTH_PATTERN, description="YYYY-MM, 2000-01..2100-12",
+    ),
 ) -> str:
     return month
 
@@ -157,24 +160,6 @@ async def master_accrual_endpoint(
     session: AsyncSession = Depends(get_db_reader),
 ) -> MasterMonthAccrual:
     """One master's month for the tiles of his card, against the month
-    before."""
+    before -- the same tiles his cabinet shows him."""
     await _require_known_master(session, master_id)
-    start, end = month_days(month)
-    before_start, _ = month_days((start - timedelta(days=1)).strftime("%Y-%m"))
-    now = await master_accruals(session, start, end, master_id=master_id)
-    before = await master_accruals(
-        session, before_start, start - timedelta(days=1), master_id=master_id,
-    )
-    accrual = now[0] if now else MasterAccrual(master_id, (), ())
-    previous = before[0].payable_sessions if before else 0
-    return MasterMonthAccrual(
-        master_id=master_id,
-        month=month,
-        currency=settings.currency,
-        sessions=accrual.payable_sessions,
-        sessions_change=accrual.payable_sessions - previous,
-        events=len(accrual.events),
-        rate_state=accrual.rate_state,
-        rate_cents=accrual.rate_cents,
-        accrued_cents=accrual.accrued_cents,
-    )
+    return await master_month_accrual(session, master_id, month)

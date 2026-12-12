@@ -6,7 +6,7 @@
 #   GET /api/v1/admin/finance/report?month=YYYY-MM
 #
 # The count is admin/finance/report.py's. A month of another form, or out of
-# 2000-01..2100-12 (the invoices' rule, admin/finance/router.py _MONTH), is
+# 2000-01..2100-12 (finance/accruals.py MONTH_PATTERN), is
 # 422; a month without anything is 200 with zeros.
 #
 # AUTH: get_current_admin -- every admin sees the money (owner ruling 09.12).
@@ -21,8 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db_reader
 from app.modules.admin.finance.report import month_report
 from app.modules.admin.finance.report_schemas import MonthReport
-from app.modules.admin.finance.router import _MONTH
 from app.modules.auth.dependencies import get_current_admin
+from app.modules.finance.accruals import MONTH_PATTERN
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/finance/report")
@@ -30,7 +30,9 @@ router = APIRouter(prefix="/finance/report")
 
 @router.get("", response_model=MonthReport)
 async def get_month_report(
-    month: str = Query(pattern=_MONTH, description="YYYY-MM, 2000-01..2100-12"),
+    month: str = Query(
+        pattern=MONTH_PATTERN, description="YYYY-MM, 2000-01..2100-12",
+    ),
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
 ) -> MonthReport:

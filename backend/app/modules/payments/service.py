@@ -140,13 +140,15 @@ async def record_master_ledger(
         notes: Optional human-readable notes.
         title: Human-readable label for the master's transaction feed (E2).
             Pass it ONLY for movements that should appear as a master-facing
-            transaction (sale, commission, school share, refund). Leave None
-            for internal plumbing (frozen<->available reversals, withdrawal
+            transaction; every title written today, with its sign, owner and
+            counterparty, is listed in masters/finance_service.py, THE TAGGED
+            MOVEMENTS -- a new one adds its line there. Leave None for
+            internal plumbing (frozen<->available transfers, withdrawal
             holds) so they stay out of the feed and the income sum.
-        counterparty_id: The other party to the movement (the paying student
-            for a sale/refund; the curator and the master to each other for
-            a school share and its refund); None for platform-side rows
-            (commission).
+        counterparty_id: The other party to the movement (the client for a
+            payment and its refund; the curator and the master to each other
+            for a school share and its refund); None for the platform's rows
+            (a commission and its refund).
 
     Returns:
         The created MasterLedger entry.

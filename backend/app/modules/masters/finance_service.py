@@ -6,14 +6,37 @@
 # screens. No migration logic here -- columns are added by the E2 migration and
 # tagged at write time by record_master_ledger(title=..., counterparty_id=...).
 #
+# THE TAGGED MOVEMENTS -- every record_master_ledger(title=...) of app/, as
+# the code writes them now (BE-306, listed from the calls; a writer of a new
+# title adds its line here):
+#   title               of        sign  when                       counterparty
+#   Оплата за практику  master    +     a purchase, frozen          the client
+#   Доля школы          master    -     a purchase, frozen          the curator
+#   Доля школы          curator   +     a purchase, frozen          the master
+#   Комиссия            master    -     a purchase completes, out   none
+#                                       of available
+#   Возврат             master    -     a refund: frozen before     the client
+#                                       the purchase completes,
+#                                       out of available after
+#   Возврат             curator   -     the same                    the master
+#   Возврат комиссии    master    +     a refund after the          none
+#                                       purchase completed
+# Writers: payments/purchase.py create_purchase_for_booking,
+# book_school_share, book_platform_share (from finalize_purchases and
+# early_finalize_booking); payments/refund.py refund_booking,
+# refund_completed_purchase. A curator is a master: his rows are his feed and
+# his income like anyone's. Rows without a title -- frozen<->available
+# transfers, withdrawal holds and their returns -- are plumbing, out of the
+# feed and of the income.
+#
 # INCOME (GET /masters/me/income?period):
 #   income_cents = SUM(amount_cents) of title-tagged DONE rows in the current
 #   calendar period (week = Mon..next Mon, month = 1st..next 1st, UTC). This is
 #   the master's GROSS BOOKED TURNOVER for the period -- the signed sum of the
-#   same title-tagged movements the transaction feed shows: sale (+),
-#   commission (-), refund (-). It is deliberately NOT realized earnings:
-#   - sale credits are counted even while still frozen (practice not yet
-#     finalized), so the figure matches the feed the master sees;
+#   same tagged movements the transaction feed shows (THE TAGGED MOVEMENTS,
+#   each with its sign). It is deliberately NOT realized earnings:
+#   - frozen movements are counted (a purchase not yet completed), so the
+#     figure matches the feed the master sees;
 #   - a refund is booked in the period it happens, so a sale in one period and
 #     its refund in the next leave the earlier period's turnover unreduced.
 #   For realized/available earnings use the ledger balances, not this endpoint.
@@ -56,9 +79,9 @@ async def _sum_titled_income(
 ) -> int:
     """SUM(amount_cents) of title-tagged DONE rows in [start, end).
 
-    Signed sum of the title-tagged movements (sale +, commission -, refund -):
-    gross booked turnover, not realized earnings. Sale credits are included
-    even while frozen, so this matches the master's transaction feed.
+    Signed sum of the tagged movements (module header, THE TAGGED
+    MOVEMENTS): gross booked turnover, not realized earnings. Frozen
+    movements are included, so this matches the master's transaction feed.
     """
     stmt = (
         select(func.coalesce(func.sum(MasterLedger.amount_cents), 0))
@@ -80,9 +103,10 @@ async def get_master_income(
 ) -> dict:
     """Gross booked turnover for the current calendar period + delta vs prev.
 
-    income_cents is the signed sum of title-tagged sale/commission/refund
-    movements in the period (frozen sales included), matching the transaction
-    feed -- not realized earnings. Returns a dict ready for IncomeResponse.
+    income_cents is the signed sum of the tagged movements of the period
+    (module header, THE TAGGED MOVEMENTS; frozen ones included), matching the
+    transaction feed -- not realized earnings. Returns a dict ready for
+    IncomeResponse.
     """
     now = datetime.now(UTC)
     cur_start, cur_end, prev_start = calendar_period_bounds(period, now)
