@@ -1827,7 +1827,7 @@ describe('MasterDashboardView at the computer workplace', () => {
       const row = webRows()[0]
       expect(
         norm(
-          row?.querySelector('.master-web-dashboard__practice .master-web-dashboard__sub')
+          row?.querySelector('.master-web-dashboard__practice .master-web-dashboard__meta')
             ?.textContent,
         ).trim(),
       ).toBe('Пн, Ср, Пт · Осталось 5 из 8 занятий')

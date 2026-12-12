@@ -127,7 +127,15 @@
             </span>
             <span class="master-web-dashboard__stack">
               <span class="master-web-dashboard__name">{{ row.practice.title }}</span>
-              <span v-if="row.meta" class="master-web-dashboard__sub">{{ row.meta }}</span>
+              <span v-if="row.meta" class="master-web-dashboard__sub master-web-dashboard__meta">{{
+                row.meta
+              }}</span>
+              <!-- The seats column folds away on a tablet (ConsoleTable, below 1200 px); the seats stay
+                   readable under the name. -->
+              <span class="master-web-dashboard__sub master-web-dashboard__seats">
+                {{ t('masterScreens.masterDashboard.web.columns.booked') }}
+                {{ row.practice.current_participants }} / {{ row.practice.max_participants ?? '∞' }}
+              </span>
               <VBadge
                 v-if="zoomFailed(row.practice)"
                 variant="error"
@@ -340,9 +348,14 @@ const cardTitle = computed((): string | undefined => {
 })
 
 const columns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'when', label: t('masterScreens.masterDashboard.web.columns.when'), width: 150 },
+  { key: 'when', label: t('masterScreens.masterDashboard.web.columns.when'), width: 130 },
   { key: 'title', label: t('masterScreens.masterDashboard.web.columns.title') },
-  { key: 'booked', label: t('masterScreens.masterDashboard.web.columns.booked'), width: 130 },
+  {
+    key: 'booked',
+    label: t('masterScreens.masterDashboard.web.columns.booked'),
+    width: 130,
+    secondary: true,
+  },
   {
     key: 'checkins',
     label: t('masterScreens.masterDashboard.web.columns.checkins'),
@@ -352,7 +365,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
   {
     key: 'actions',
     label: t('masterScreens.masterDashboard.web.columns.actions'),
-    width: 230,
+    width: 220,
     align: 'end',
   },
 ])
@@ -437,6 +450,18 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 .master-web-dashboard__sub {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
+}
+
+/* Where the "Booked" column is: the seats are in it, not under the name. The breakpoint is the
+   table's (ConsoleTable.vue): the menu folds to icons and a secondary column is hidden. */
+.master-web-dashboard__seats {
+  display: none;
+}
+
+@media (max-width: 1199px) {
+  .master-web-dashboard__seats {
+    display: block;
+  }
 }
 
 .master-web-dashboard__practice {

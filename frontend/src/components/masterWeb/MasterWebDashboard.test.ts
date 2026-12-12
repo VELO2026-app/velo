@@ -323,8 +323,29 @@ describe('the nearest practices', () => {
     mount({ nearest: { kind: 'list', rows: [ROW_FIRST] } })
 
     expect(
-      rows()[0]?.querySelector('.master-web-dashboard__practice .master-web-dashboard__sub'),
+      rows()[0]?.querySelector('.master-web-dashboard__practice .master-web-dashboard__meta'),
     ).toBeNull()
+  })
+
+  it('keeps the seats readable under the name, for the tablet where their column is folded', () => {
+    mount()
+
+    const seats = rows().map((row) =>
+      norm(
+        row.querySelector('.master-web-dashboard__practice .master-web-dashboard__seats')
+          ?.textContent,
+      ),
+    )
+    expect(seats).toEqual(['Записано 3 / 15', 'Записано 2 / 2'])
+  })
+
+  it('folds the seats column on a tablet, as the console tables do', () => {
+    mount()
+
+    const header = Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).find(
+      (cell) => norm(cell.textContent) === 'Записано',
+    )
+    expect(header?.classList.contains('console-table__cell--secondary')).toBe(true)
   })
 
   const HEADINGS: Array<[string, MasterDashboardNearest, string | undefined]> = [
