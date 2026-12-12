@@ -10,8 +10,8 @@
     },
     "goodo-brand": {
       "repo": "VELO2026-app/goodo-brand",
-      "tag": "v0.11.2",
-      "sha": "63fa142081a6f3b41164d6bcb18987a6fb97d858",
+      "tag": "v0.11.3",
+      "sha": "4fd0f06317a1660631f3e4b99c2f57029addf5db",
       "dir": "skin",
       "texts": "texts"
     }
