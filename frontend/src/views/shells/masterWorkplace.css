@@ -102,7 +102,8 @@ html.velo-master-web
     .school-members,
     .promo,
     .analytics,
-    .master-profile
+    .master-profile,
+    .practice-detail
   ) {
   max-width: none;
 }
@@ -350,6 +351,65 @@ html.velo-master-web
   > .v-show-more {
   grid-column: 1 / -1;
   justify-self: center;
+}
+
+/* -- Forms: a card of the console to a block (FE-433) --
+   A practice form (create, edit) keeps its reading width at the column's left edge,
+   under the title (above). Each block of it is a white card with the block's title
+   inside, as the console writes a settings card (ConsoleCard.vue): the fields on it
+   keep the card's rim (--velo-border-input-on-card) and the small label, and the
+   plates that group the options lose their own card, the block is the card. The
+   create form's blocks are its sections; the edit form is one block (its fieldset). */
+
+html.velo-master-web .master-web__main :is(.create-practice__section, .edit-practice__fieldset) {
+  box-sizing: border-box;
+  padding: var(--space-5);
+  border-radius: var(--velo-radius-22);
+  background: var(--velo-bg-card-solid);
+  box-shadow: var(--velo-shadow-glass);
+  --velo-border-input-rest: var(--velo-border-input-on-card);
+}
+
+html.velo-master-web
+  .master-web__main
+  :is(.create-practice__section, .edit-practice__fieldset)
+  .v-card {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html.velo-master-web
+  .master-web__main
+  :is(.create-practice__section, .edit-practice__fieldset)
+  :is(
+    .v-input__label,
+    .v-select__label,
+    .v-textarea__label,
+    .practice-schedule-picker__label,
+    .edit-practice__field-label
+  ) {
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-secondary);
+}
+
+/* One size of text in every kind of field (the kit's input is 16 px, its select and textarea
+   18 px): the console's size, the one a pointer's form reads at. */
+html.velo-master-web
+  .master-web__main
+  :is(.create-practice__section, .edit-practice__fieldset)
+  :is(.v-input__field, .v-select__field, .v-textarea__field, .practice-schedule-picker__trigger) {
+  font-size: var(--velo-fs-16);
+}
+
+/* "Use a template" is a plate of its own on the phone; on the card it is one more field. */
+html.velo-master-web .master-web__main .create-practice__section .use-template {
+  padding: var(--space-1);
+  border: var(--velo-border-width) solid var(--velo-border-input-rest);
+  border-radius: var(--velo-radius-badge);
+  background: transparent;
+  box-shadow: none;
 }
 
 /* A bottom sheet is a thumb's reach gesture: on a computer it is a window in

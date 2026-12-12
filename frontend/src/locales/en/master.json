@@ -721,6 +721,45 @@
       "rosterStats": {
         "attended": "Present",
         "noShow": "No-show"
+      },
+      "web": {
+        "state": {
+          "draft": "Draft",
+          "upcoming": "Upcoming",
+          "live": "Live",
+          "past": "Finished",
+          "cancelled": "Cancelled"
+        },
+        "stats": {
+          "free": "Free"
+        },
+        "participants": {
+          "title": "Participants",
+          "empty": "No one has booked yet",
+          "columns": {
+            "name": "Participant",
+            "checkin": "Check-in",
+            "status": "Status"
+          }
+        },
+        "booking": {
+          "confirmed": "Booked",
+          "attended": "Attended",
+          "no_show": "No-show",
+          "pending": "Pending",
+          "cancelled": "Cancelled"
+        },
+        "about": {
+          "title": "Details",
+          "when": "When",
+          "duration": "Duration",
+          "direction": "Direction",
+          "difficulty": "Difficulty",
+          "recurrence": "Repeats"
+        },
+        "link": {
+          "title": "Public link"
+        }
       }
     },
     "masterPractices": {

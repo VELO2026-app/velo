@@ -721,6 +721,45 @@
       "rosterStats": {
         "attended": "Були присутні",
         "noShow": "Не прийшли"
+      },
+      "web": {
+        "state": {
+          "draft": "Чернетка",
+          "upcoming": "Попереду",
+          "live": "Триває",
+          "past": "Завершена",
+          "cancelled": "Скасована"
+        },
+        "stats": {
+          "free": "Вільно"
+        },
+        "participants": {
+          "title": "Учасники",
+          "empty": "Поки ніхто не записався",
+          "columns": {
+            "name": "Учасник",
+            "checkin": "Check-in",
+            "status": "Статус"
+          }
+        },
+        "booking": {
+          "confirmed": "Записаний",
+          "attended": "Був",
+          "no_show": "Не прийшов",
+          "pending": "Очікує",
+          "cancelled": "Скасовано"
+        },
+        "about": {
+          "title": "Деталі",
+          "when": "Коли",
+          "duration": "Тривалість",
+          "direction": "Напрямок",
+          "difficulty": "Складність",
+          "recurrence": "Повторення"
+        },
+        "link": {
+          "title": "Публічне посилання"
+        }
       }
     },
     "masterPractices": {

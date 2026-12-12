@@ -76,6 +76,7 @@ import MasterPracticeDetailView from '@/views/master/MasterPracticeDetailView.vu
 import * as practicesApi from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
 import { applyInstanceConfig } from '@/platform/instance'
+import { masterWebFrame } from '@/utils/masterWeb'
 import type {
   PracticeResponse,
   AttendanceResponse,
@@ -1725,5 +1726,407 @@ describe('MasterPracticeDetailView -- audience_unavailable (FE-24 / GT P5)', () 
     await flush()
 
     expect(text()).not.toContain('Школа недоступна')
+  })
+})
+
+// FE-433: at the computer workplace the screen keeps its header and its data and hands the blocks to
+// MasterWebPracticeDetail (a lazy chunk). These tests drive the view through the real DOM of that
+// component, as the tests above drive the phone's blocks.
+describe('MasterPracticeDetailView at the computer workplace (FE-433)', () => {
+  async function mountWeb(): Promise<void> {
+    masterWebFrame.value = true
+    onTestFinished(() => {
+      masterWebFrame.value = false
+    })
+    mount()
+    await flush()
+    // The web practice is its own chunk: a lazy import, then the render.
+    await vi.dynamicImportSettled()
+    await flush()
+  }
+
+  function webButton(label: string): HTMLButtonElement | undefined {
+    return Array.from(
+      host?.querySelectorAll<HTMLButtonElement>('[data-testid="master-web-practice"] button') ?? [],
+    ).find((b) => norm(b.textContent).trim() === label)
+  }
+
+  function rowTexts(): string[][] {
+    return Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? []).map(
+      (row) =>
+        Array.from(row.querySelectorAll('[role="cell"]')).map((cell) =>
+          // The "who" cell holds an avatar with initials: the name is its own line.
+          norm(cell.querySelector('.person-cell__name')?.textContent ?? cell.textContent).trim(),
+        ),
+    )
+  }
+
+  function figures(): string[][] {
+    return Array.from(host?.querySelectorAll('.console-stat') ?? []).map((stat) => [
+      norm(stat.querySelector('.console-stat__label')?.textContent).trim(),
+      norm(stat.querySelector('.console-stat__value')?.textContent).trim(),
+    ])
+  }
+
+  describe('an upcoming practice', () => {
+    it("names the screen by the practice and draws the console's blocks, not the phone's", async () => {
+      await mountWeb()
+
+      expect(norm(host?.querySelector('.v-header__title')?.textContent).trim()).toBe(
+        'Утренняя практика',
+      )
+      expect(host?.querySelector('[data-testid="master-web-practice"]')).not.toBeNull()
+      expect(host?.querySelector('.hero-card')).toBeNull()
+      expect(host?.querySelector('.pd-prow')).toBeNull()
+      expect(host?.querySelector('.v-stat')).toBeNull()
+      // The «…» menu is the phone's: the workplace has the buttons.
+      expect(byAria('Меню')).toBeNull()
+    })
+
+    it('lists the booked participants with their status and counts the free seats', async () => {
+      await mountWeb()
+
+      expect(rowTexts()).toEqual([
+        ['Участник 1', 'Записан'],
+        ['Участник 2', 'Записан'],
+        ['Участник 3', 'Записан'],
+      ])
+      // Three of ten seats are taken.
+      expect(figures()).toEqual([
+        ['Записалось', '3'],
+        ['Свободно', '7'],
+      ])
+      expect(
+        norm(host?.querySelector('[data-testid="master-web-practice-state"]')?.textContent).trim(),
+      ).toBe('Предстоит')
+    })
+
+    it('shows the practice data on the right and only the text blocks the practice has', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({
+          description: 'Про дыхание',
+          contraindications: null,
+          what_to_prepare: 'Коврик',
+        }),
+      )
+      await mountWeb()
+
+      expect(
+        norm(host?.querySelector('[data-testid="master-web-practice-when"]')?.textContent),
+      ).toContain('22 июля')
+      expect(text()).toContain('Про дыхание')
+      expect(text()).toContain('Коврик')
+      expect(text()).not.toContain('Противопоказания')
+    })
+
+    it('«Edit» opens the edit screen of THIS practice', async () => {
+      await mountWeb()
+      webButton('Редактировать')?.click()
+
+      expect(push).toHaveBeenCalledWith({ name: 'master-practice-edit', params: { id: 'p1' } })
+    })
+
+    it('cancels a scheduled practice through the same dialog as the phone: «cancel», never «delete»', async () => {
+      await mountWeb()
+      webButton('Отменить практику')?.click()
+      await flush()
+
+      expect(dialogText()).toContain('Отменить практику?')
+      expect(dialogText()).not.toContain('Удалить черновик практики?')
+
+      dialogButton('Отменить')?.click()
+      await flush()
+
+      expect(practicesApi.cancelPractice).toHaveBeenCalledExactlyOnceWith('p1', 'this')
+      expect(practicesApi.deletePractice).not.toHaveBeenCalled()
+    })
+
+    it('deletes a draft, and only through its own confirmation', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'draft' }))
+      await mountWeb()
+      expect(
+        norm(host?.querySelector('[data-testid="master-web-practice-state"]')?.textContent).trim(),
+      ).toBe('Черновик')
+
+      webButton('Удалить')?.click()
+      await flush()
+      expect(dialogText()).toContain('Удалить черновик практики?')
+      expect(practicesApi.deletePractice).not.toHaveBeenCalled()
+
+      dialogButton('Удалить')?.click()
+      await flush()
+
+      expect(practicesApi.deletePractice).toHaveBeenCalledExactlyOnceWith('p1')
+      expect(practicesApi.cancelPractice).not.toHaveBeenCalled()
+    })
+
+    it('copies OUR public link, and offers none when the API gave none', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        withPublicLink(practice(), 'https://velo.example/z/Ab12'),
+      )
+      await mountWeb()
+      webButton('Копировать')?.click()
+      await flush()
+
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('https://velo.example/z/Ab12')
+      expect(toastSuccess).toHaveBeenCalled()
+
+      app?.unmount()
+      host?.remove()
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(withPublicLink(practice(), null))
+      await mountWeb()
+      expect(webButton('Копировать')).toBeUndefined()
+    })
+
+    it('«Zoom» enters the live screen of the master own practice; a failed meeting is the retry', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ zoom_meeting_status: 'active' }),
+      )
+      await mountWeb()
+      webButton('Zoom')?.click()
+
+      expect(push).toHaveBeenCalledWith({
+        name: 'master-practice-live',
+        params: { practiceId: 'p1' },
+      })
+
+      app?.unmount()
+      host?.remove()
+      vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
+        practice({ zoom_meeting_status: 'active' }),
+      )
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ zoom_meeting_status: 'create_failed' }),
+      )
+      await mountWeb()
+      expect(webButton('Zoom')).toBeUndefined()
+      expect(text()).toContain('Не удалось создать встречу Zoom')
+
+      webButton('Повторить')?.click()
+      await flush()
+      expect(practicesApi.retryZoomMeeting).toHaveBeenCalledExactlyOnceWith('p1')
+    })
+
+    it("offers no «Zoom» on somebody else's practice", async () => {
+      authState.user = { id: 'master_2' }
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ zoom_meeting_status: 'active' }),
+      )
+      await mountWeb()
+
+      expect(webButton('Zoom')).toBeUndefined()
+    })
+
+    it('switched-off Zoom option (FE-163): neither «Zoom» nor the retry of a failed meeting', async () => {
+      applyInstanceConfig({ options: { zoom: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ zoom_meeting_status: 'create_failed' }),
+      )
+      await mountWeb()
+
+      expect(webButton('Zoom')).toBeUndefined()
+      expect(webButton('Повторить')).toBeUndefined()
+      expect(text()).not.toContain('Не удалось создать встречу Zoom')
+    })
+
+    it('says so when the school stopped matching, with no control in the warning', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ audience_unavailable: true }),
+      )
+      await mountWeb()
+
+      const warn = host?.querySelector('[data-testid="master-web-practice-audience"]')
+      expect(warn?.textContent).toContain('Школа недоступна')
+      expect(warn?.querySelectorAll('button')).toHaveLength(0)
+    })
+
+    it('a failed attendance read keeps the screen, shows dashes and retries on its own button', async () => {
+      vi.mocked(practicesApi.getAttendance)
+        .mockRejectedValueOnce(new ApiResponseError(500, 'Не отвечает', 'server_error'))
+        .mockResolvedValue(attendance({ total: 7 }))
+      await mountWeb()
+
+      expect(text()).toContain('Не удалось загрузить посещаемость')
+      expect(text()).not.toContain('Ошибка загрузки')
+      expect(figures()[0]).toEqual(['Записалось', '—'])
+      expect(rowTexts()).toEqual([])
+
+      webButton('Повторить')?.click()
+      await flush()
+
+      expect(practicesApi.getAttendance).toHaveBeenCalledTimes(2)
+      expect(text()).not.toContain('Не удалось загрузить посещаемость')
+      expect(figures()[0]).toEqual(['Записалось', '7'])
+    })
+
+    it('says that nobody has booked yet instead of drawing an empty table', async () => {
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(attendance({ total: 0, items: [] }))
+      await mountWeb()
+
+      expect(text()).toContain('Пока никто не записался')
+      expect(figures()).toEqual([
+        ['Записалось', '0'],
+        ['Свободно', '10'],
+      ])
+    })
+  })
+
+  describe('a finished practice', () => {
+    beforeEach(() => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'completed' }))
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
+        attendance({
+          total: 3,
+          attended: 2,
+          no_show: 1,
+          pending: 0,
+          items: [
+            rosterItem(1, { status: 'attended', checkin: { mood: 9, comment: null } }),
+            rosterItem(2, { status: 'attended' }),
+            rosterItem(3, { status: 'no_show' }),
+          ],
+        }),
+      )
+    })
+
+    it('tells who came and who did not, with the check-in mood of those who left one', async () => {
+      await mountWeb()
+
+      expect(rowTexts().map((row) => [row[0], row[2]])).toEqual([
+        ['Участник 1', 'Был'],
+        ['Участник 2', 'Был'],
+        ['Участник 3', 'Не пришёл'],
+      ])
+      // A mood face for the one who checked in, a dash for the rest.
+      const moods = Array.from(
+        host?.querySelectorAll('[data-testid="console-table-row"]') ?? [],
+      ).map((row) => row.querySelectorAll('[role="cell"]')[1]?.querySelector('svg, img') !== null)
+      expect(moods).toEqual([true, false, false])
+      expect(figures()).toEqual([
+        ['Записалось', '3'],
+        ['Присутствовало', '2'],
+        ['Не пришли', '1'],
+      ])
+      expect(
+        norm(host?.querySelector('[data-testid="master-web-practice-state"]')?.textContent).trim(),
+      ).toBe('Завершена')
+    })
+
+    it('offers the check-ins and the attendance list, and no edit, cancel or Zoom', async () => {
+      await mountWeb()
+
+      webButton('Check-ins')?.click()
+      expect(push).toHaveBeenLastCalledWith({ name: 'master-attendance', params: { id: 'p1' } })
+      webButton('Посещаемость')?.click()
+      expect(push).toHaveBeenLastCalledWith({
+        name: 'master-attendance-roster',
+        params: { id: 'p1' },
+      })
+      expect(webButton('Редактировать')).toBeUndefined()
+      expect(webButton('Отменить практику')).toBeUndefined()
+      expect(webButton('Zoom')).toBeUndefined()
+    })
+
+    it("lists the participants' reviews and the rating shares, 10 first and the rest on request", async () => {
+      insightsFixture = insights({ fire: 1, good: 1 })
+      const many = Array.from({ length: 12 }, (_, i) =>
+        review(i + 1, { comment: i === 0 ? 'Спасибо!' : null }),
+      )
+      vi.mocked(practicesApi.getPracticeReviews).mockResolvedValue(reviewsPage(many, 12))
+      await mountWeb()
+
+      const reviewsCard = host?.querySelector('[data-testid="master-web-practice-reviews"]')
+      expect(
+        reviewsCard?.querySelectorAll('[data-testid="master-web-practice-review"]'),
+      ).toHaveLength(10)
+      expect(norm(reviewsCard?.textContent)).toContain('«Спасибо!»')
+      expect(badgeTexts()).toHaveLength(5)
+
+      webButton('посмотреть еще')?.click()
+      await flush()
+
+      expect(
+        reviewsCard?.querySelectorAll('[data-testid="master-web-practice-review"]'),
+      ).toHaveLength(12)
+    })
+
+    it('offers no "more" button while ten reviews or fewer are all there is', async () => {
+      vi.mocked(practicesApi.getPracticeReviews).mockResolvedValue(
+        reviewsPage(Array.from({ length: 10 }, (_, i) => review(i + 1))),
+      )
+      await mountWeb()
+
+      expect(host?.querySelectorAll('[data-testid="master-web-practice-review"]')).toHaveLength(10)
+      expect(webButton('посмотреть еще')).toBeUndefined()
+      expect(webButton('Показать ещё')).toBeUndefined()
+    })
+
+    it('opening the page reads the next one at once, and «Show more» goes on while there is more', async () => {
+      const page = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => review(from + i))
+      vi.mocked(practicesApi.getPracticeReviews)
+        .mockResolvedValueOnce(reviewsPage(page(1, 20), 45))
+        .mockResolvedValueOnce(reviewsPage(page(21, 20), 45))
+        .mockResolvedValueOnce(reviewsPage(page(41, 5), 45))
+      await mountWeb()
+      const shown = () =>
+        host?.querySelectorAll('[data-testid="master-web-practice-review"]').length
+
+      webButton('посмотреть еще')?.click()
+      await flush()
+      // Opening the preview asks for the page after the first (the phone's rule).
+      expect(practicesApi.getPracticeReviews).toHaveBeenLastCalledWith('p1', 20, 20)
+      expect(shown()).toBe(40)
+
+      webButton('Показать ещё')?.click()
+      await flush()
+
+      expect(practicesApi.getPracticeReviews).toHaveBeenLastCalledWith('p1', 20, 40)
+      expect(shown()).toBe(45)
+      expect(webButton('Показать ещё')).toBeUndefined()
+    })
+
+    it('says "no reviews yet", and a failed read is a retry, not "no reviews"', async () => {
+      await mountWeb()
+      expect(text()).toContain('Отзывов пока нет')
+
+      app?.unmount()
+      host?.remove()
+      vi.mocked(practicesApi.getPracticeReviews)
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue(reviewsPage([review(1)]))
+      await mountWeb()
+      expect(text()).not.toContain('Отзывов пока нет')
+      expect(
+        host?.querySelector('[data-testid="master-web-practice-reviews-failed"]'),
+      ).not.toBeNull()
+
+      webButton('Повторить')?.click()
+      await flush()
+
+      expect(host?.querySelectorAll('[data-testid="master-web-practice-review"]')).toHaveLength(1)
+    })
+
+    it('a cancelled practice reads "Cancelled" and offers the same read-only actions', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'cancelled' }))
+      await mountWeb()
+
+      expect(
+        norm(host?.querySelector('[data-testid="master-web-practice-state"]')?.textContent).trim(),
+      ).toBe('Отменена')
+      expect(webButton('Check-ins')).toBeDefined()
+      expect(webButton('Отменить практику')).toBeUndefined()
+    })
+  })
+
+  it("leaves the phone's screen as it was while the workplace is off", async () => {
+    mount()
+    await flush()
+
+    expect(host?.querySelector('[data-testid="master-web-practice"]')).toBeNull()
+    expect(host?.querySelector('.hero-card')).not.toBeNull()
+    expect(byAria('Меню')).not.toBeNull()
+    expect(norm(host?.querySelector('.v-header__title')?.textContent).trim()).toBe('Практика')
   })
 })
