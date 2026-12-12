@@ -27,12 +27,22 @@
 
 <template>
   <div class="master-profile">
+    <!-- At a computer (FE-429) the screen has a page title like every other one; the
+         name below it is then no longer the page's h1. The route is headerless
+         (no VHeader teleports here), so the title is written in the page, as the
+         dashboard writes its own. -->
+    <div v-if="web" class="master-profile__top-row">
+      <h1 class="master-profile__title velo-type-heading">
+        {{ t('masterScreens.masterWeb.profile') }}
+      </h1>
+    </div>
+
     <!-- Header: avatar + name + email -->
     <VCard class="master-profile__header" padding="none">
       <div class="master-profile__avatar">
         <VAvatar :name="displayName" :url="avatarUrl" size="xl" />
       </div>
-      <h1 class="master-profile__name">{{ displayName }}</h1>
+      <component :is="web ? 'h2' : 'h1'" class="master-profile__name">{{ displayName }}</component>
       <p v-if="userEmail" class="master-profile__email">{{ userEmail }}</p>
     </VCard>
 
@@ -125,8 +135,8 @@
       <!-- Role switch (TEST-ONLY tester tool; renders nothing for normal masters) -->
       <RoleSwitchSection />
 
-      <!-- Logout -->
-      <div class="master-profile__menu-section">
+      <!-- Logout. At a computer the menu beside the screen has it (FE-429). -->
+      <div v-if="!web" class="master-profile__menu-section">
         <div class="master-profile__menu-list">
           <VMenuRow
             :label="t('masterScreens.masterProfile.logoutCta')"
@@ -164,6 +174,7 @@ import { t } from '@/locales'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VAvatar, VCard, VMenuRow, VModal } from '@/components/ui'
+import { masterWebFrame } from '@/utils/masterWeb'
 import RoleSwitchSection from '@/components/shared/RoleSwitchSection.vue'
 import {
   IconPen,
@@ -182,6 +193,10 @@ import { getChatUnreadSummary } from '@/api/chats'
 import { isOptionEnabled } from '@/platform/instance'
 
 const router = useRouter()
+// The computer workplace (its menu does the bell, the log out and the back; FE-429); set by
+// MasterWorkplace, so it follows the window. The ref itself: a lazy screen adds no new symbol
+// to the startup chunk's exports (the startup JS is at its ceiling).
+const web = masterWebFrame
 const authStore = useAuthStore()
 // The display name. GET /masters/me answers only a role=master account.
 const { profile: masterProfile } = useMasterProfile(() => authStore.role === 'master')
@@ -298,6 +313,10 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   margin-bottom: var(--space-3);
+}
+
+.master-profile__title {
+  margin: 0;
 }
 
 .master-profile__name {

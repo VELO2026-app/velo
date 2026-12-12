@@ -105,6 +105,7 @@ import * as practicesApi from '@/api/practices'
 import * as notificationsApi from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+import { masterWebFrame } from '@/utils/masterWeb'
 import type {
   PracticeResponse,
   MasterProfileResponse,
@@ -1739,4 +1740,28 @@ describe('MasterDashboardView', () => {
   //   is a separate presentational view; this file asserts only the GATE that
   //   decides whether it appears and the `done` contract that dismisses it.
   // ===========================================================================
+})
+
+// FE-429: at the computer workplace the menu beside the screen has «Notifications», so the bell
+// would be a second door to the same place. A phone keeps it (the tests above).
+describe('MasterDashboardView at the computer workplace', () => {
+  afterEach(() => {
+    masterWebFrame.value = false
+  })
+
+  it('has its title and no bell', async () => {
+    masterWebFrame.value = true
+    mount()
+    await flush()
+
+    expect(host?.querySelector('.master-dashboard__title')).not.toBeNull()
+    expect(host?.querySelector('.master-dashboard__bell')).toBeNull()
+  })
+
+  it('on a phone the same screen has the bell', async () => {
+    mount()
+    await flush()
+
+    expect(host?.querySelector('.master-dashboard__bell')).not.toBeNull()
+  })
 })

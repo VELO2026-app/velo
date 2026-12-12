@@ -227,7 +227,7 @@ frontend/
 /admin/metrics/check-in     → AdminCheckinRateView
 /admin/metrics/feedback     → AdminFeedbackRateView
 /admin/metrics/return       → AdminReturnRateView
-/admin/revenue              → AdminRevenueView
+[REMOVED 2026-11-25 `d4bbd34`] /admin/revenue → AdminRevenueView (в консоли `/console/revenue` ведёт на «Финансы»)
 /admin/participants         → AdminParticipantsView
 /admin/practices[/:id]      → AdminPracticesView / AdminPracticeDetailView
 /admin/withdrawals[/:id]    → AdminWithdrawalsView / AdminWithdrawalDetailView
@@ -1075,7 +1075,7 @@ if (role === 'master' || role === 'admin') && to === /user/dashboard:
 - **E7 период-статы (новые эндпоинты).** `GET /masters/me/stats?period=week|month`
   (`MasterStatsResponse`: practices/participants/income + `*_delta_pct`) и
   `GET /admin/stats/overview?period=week|month` (`AdminStatsOverviewResponse`: рост,
-  выручка, ставки вовлечённости + дельты, `pending_reports`). Admin-overview одним
+  выручка [удалена 2026-12-12 `d123246`], ставки вовлечённости + дельты, `pending_reports`). Admin-overview одним
   вызовом заменяет фан-аут дашборда (`/admin/stats` + `/admin/revenue` + три
   `/admin/metrics`) и делает тоггл Неделя/Месяц реальным. Вайринг — за фронт-девом.
 - **Авто-финализация по длительности закрыта бэкендом** — `finalizePractice` / ручная

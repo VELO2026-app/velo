@@ -14,8 +14,10 @@
 //   - UserInboxView after load / mark-read / mark-all (applyUnread with the
 //     server-confirmed badge from those responses).
 // A failed refresh keeps the previous value silently: the dot is a courtesy,
-// never a reason to break a screen. The MASTER inbox / bell does not use
-// this entry: the master dashboard fetches its own badge on mount.
+// never a reason to break a screen. The master's phone bell does not use
+// this entry (the master dashboard fetches its own badge on mount); the
+// computer workplace's menu reads it (components/masterWeb/useMasterUnreadDot.ts,
+// FE-429): a dot on «Notifications», shown everywhere but on the inbox itself.
 // =============================================================================
 
 import { computed } from 'vue'

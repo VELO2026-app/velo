@@ -2613,7 +2613,7 @@ TD-DIARY-CANCEL-COMMENT (причина отмены в snapshot), TD-ASK-MASTER
   за период; `delta_pct` только при `prev_income > 0`.
 - [x] **E5** — students CRM `GET /api/v1/masters/me/students` (+`/{id}`).
 - [x] **E9** — admin-оверсайт: `GET /admin/metrics/check-in|feedback|return`,
-  `GET /admin/revenue`, `GET /admin/practices` (+`/{id}` + roster) + seed-выводы
+  `GET /admin/revenue` [удалён 2026-12-12 `d123246`], `GET /admin/practices` (+`/{id}` + roster) + seed-выводы
   (4d) для населения payout. Тот же ledger-слой, что E2.
 - [x] **#3** — cross-practice лента отзывов мастера `GET /api/v1/masters/me/reviews?attention=`
   (новое поле `practice_title`; рефайнит E1).
