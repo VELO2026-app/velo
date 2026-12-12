@@ -104,8 +104,9 @@
 #   Second cycle of the same pair, not through practices: block_student's
 #   master_student upsert holds KEY SHARE on the student's users row, and a
 #   cancellation refunding that student locks the row for the balance --
-#   payments/service.py::record_user_ledger takes it FOR NO KEY UPDATE, which
-#   does not conflict with KEY SHARE (BE-64 follow-up, O2).
+#   payments/service.py::lock_buyers (before the master's profile, BE-353)
+#   and record_user_ledger take it FOR NO KEY UPDATE, which does not
+#   conflict with KEY SHARE (BE-64 follow-up, O2).
 #
 #   What comes after the practice rows stays as recorded elsewhere:
 #   practice -> school (schools/service.py, header) and

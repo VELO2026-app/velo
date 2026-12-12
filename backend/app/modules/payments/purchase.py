@@ -64,7 +64,11 @@
 # caller holds: two of them where A curates B's school and B curates A's
 # would otherwise take the two profiles in opposite orders. A transaction
 # of several refunds takes the owners of all of them before the first
-# (refund.py lock_refund_owners). The writers that take a master profile
+# (refund.py lock_refund_owners). The buyer's users row comes before the
+# owners: the purchase takes it FOR UPDATE (P-07); the refunds and the late
+# cancel take their buyers' FOR NO KEY UPDATE, sorted (payments/service.py
+# lock_buyers) -- owners first, a refund closed a cycle with a purchase by
+# the same buyer (BE-353). The writers that take a master profile
 # BEFORE a practice (schools/service.py LOCK ORDER: FOR SHARE by a curator
 # creating for a master or publishing his draft, by an offer of
 # mastership) hold a draft, a new practice or no practice at all; these

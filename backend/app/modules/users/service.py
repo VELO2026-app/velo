@@ -67,7 +67,9 @@
 #   make_master takes users and then writes the profile; revoke_master was
 #   the one taking master_profiles first, and it is turned. The KEY SHARE
 #   of a child insert does not conflict with FOR NO KEY UPDATE, so it does
-#   not count as a position in this order.
+#   not count as a position in this order. Across two people the money
+#   keeps it too: a refund takes the buyer's users row before the master's
+#   profile, as the purchase does (payments/service.py lock_buyers, BE-353).
 #
 # LOCK ORDER (BE-202): ADMIN ROSTER -> users -> master_profiles. THE ONE
 # PLACE IT IS WRITTEN; every path that can take the admin capability away
@@ -101,13 +103,15 @@
 #
 #   WHY NOT ROW LOCKS ON THE HOLDERS. Locking every holder's users row
 #   (FOR NO KEY UPDATE, by id, before the target) would put OTHER people's
-#   users rows ahead of the target's master_profiles row. refund_booking
-#   (payments/refund.py) takes the master's profile FOR UPDATE and then the
-#   student's users row (record_user_ledger): a revoke of master M holding
-#   admin S's row and waiting for M's profile, against a refund of S's
-#   booking on M's practice holding that profile and waiting for S's row,
-#   is a 40P01. FOR SHARE on the other holders deadlocks two drops against
-#   each other instead. The advisory lock shares no row with anybody.
+#   users rows ahead of the target's master_profiles row: a revoke of
+#   master M holding admin S's row and waiting for M's profile closes a
+#   40P01 with any writer holding M's profile and then wanting S's row FOR
+#   NO KEY UPDATE or stronger. The refunds take the buyer's row before the
+#   profile for that reason (payments/service.py lock_buyers, BE-353), but
+#   every such writer would have to, and a test of the drop path does not
+#   find the next one. FOR SHARE on the other holders deadlocks two drops
+#   against each other instead. The advisory lock shares no row with
+#   anybody.
 #
 #   GAINING the capability takes no lock: a concurrent gain can only raise
 #   the count the drop reads.
@@ -117,10 +121,14 @@
 #   close no cycle today. Every writer that takes a person's users row and
 #   then that person's profile (make_master, revoke_master, set_role, seed)
 #   is a drop path behind the roster lock, which --reset-master takes first;
-#   the writers that take the profile first (verify / reject / apply / the
-#   profile edits, the ledgers, refund_booking) never take that person's
-#   users row after it. The order is kept for the next writer, not because
-#   a test can turn it red.
+#   the writers that take the profile and then write the users row take the
+#   row first as well (verify and the self-approval, BE-324; the admin's
+#   profile edit with a name, BE-353 -- its tests measure it: profile
+#   first, it was a 40P01 with a purchase or a refund by that master); the
+#   writers that take the profile first (reject / apply / the method edits
+#   / the profile edit without a name, the ledgers, refund_booking) never
+#   take that person's users row after it. The order is kept for the next
+#   writer, not because a test can turn it red.
 # =============================================================================
 
 from uuid import UUID

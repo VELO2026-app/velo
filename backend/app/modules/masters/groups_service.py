@@ -18,7 +18,7 @@
 # LOCK ORDER (the module's one record of it; every writer here follows it):
 #
 #   master_student (the (master, student) row) -> Practice (by id)
-#     -> Booking -> master_profiles
+#     -> Booking -> users (the student's row) -> master_profiles
 #
 #   master_student is taken FIRST and by an upsert (_take_master_student),
 #   never by read-then-insert: two writers of the same pair meet on the
@@ -34,7 +34,11 @@
 #   Practice -> Booking -> master_profiles is BE-99's order, the one
 #   cancel_booking (T-13) and the master's practice cancel already use;
 #   block_student explains, at its booking step, why bookings-first was a
-#   deadlock.
+#   deadlock. The student's users row (FOR NO KEY UPDATE) comes before the
+#   profiles, as a purchase takes its buyer before them: the refunds write
+#   the student's row, and the profiles first closed a cycle with a
+#   purchase by the student of another practice of this master (BE-353,
+#   payments/service.py lock_buyers; taken by lock_refund_owners).
 # =============================================================================
 
 import enum
@@ -1303,9 +1307,9 @@ async def block_student(
     # KNOWN CEILING in cancel_registrant_for_booking (zoom/service.py).
     from app.modules.zoom.service import cancel_registrant_for_booking
 
-    # BE-302: the ledgers' owners of every refund below -- this master and
-    # the curators of the purchases -- in one order, before the first
-    # (payments/purchase.py LOCKS).
+    # BE-302, BE-353: the student's users row, then the ledgers' owners of
+    # every refund below -- this master and the curators of the purchases
+    # -- in one order, before the first (payments/purchase.py LOCKS).
     await lock_refund_owners(
         bookings=[b for b, _p in future_rows],
         practices=[p for _b, p in future_rows],

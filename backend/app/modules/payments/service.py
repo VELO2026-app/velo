@@ -331,6 +331,43 @@ async def lock_ledger_owners(
         )
 
 
+async def lock_buyers(
+    *, user_ids: set[UUID], session: AsyncSession,
+) -> None:
+    """Take the buyers' users rows a refund's transaction is about to
+    write, FOR NO KEY UPDATE, in the order of user_id, BEFORE the ledgers'
+    owners (lock_ledger_owners) -- the order a purchase takes them
+    (purchase.py LOCKS: the buyer FOR UPDATE, then the owners) (BE-353).
+
+    WHY. A refund writes its buyer's row after the owners' profiles: the
+    wallet (record_user_ledger, FOR NO KEY UPDATE), and the KEY SHARE every
+    INSERT referencing the buyer takes through its FK -- the master's
+    "Возврат" row (master_ledger.counterparty_id), the diary rows its caller
+    projects after it. A purchase by the same person of another practice of
+    the same master holds the buyer's row FOR UPDATE and waits for the
+    master's profile; a refund holding the profile and waiting for the
+    buyer's row closed the cycle (40P01). Taken here, before the owners,
+    the refund waits for the purchase or the purchase for the refund.
+
+    WHY FOR NO KEY UPDATE. The strongest lock the refund's own writes take
+    on the row (the wallet's balance, not a key column, §0 §8) -- taken
+    early, it is the one the writes would take anyway, and it still lets
+    the KEY SHARE of an FK check through (record_user_ledger, P-07).
+
+    WHY SEVERAL, SORTED. A transaction of several refunds (the master
+    cancels the practice, a block) writes several buyers; two such
+    transactions with buyers in common took them in the order of their
+    loops. One statement per row, so the order is the order of the
+    statements (as lock_ledger_owners). An empty set takes nothing.
+    """
+    for user_id in sorted(user_ids):
+        await session.execute(
+            select(User.id)
+            .where(User.id == user_id)
+            .with_for_update(key_share=True)
+        )
+
+
 # -- Internal helpers --------------------------------------------------------
 
 

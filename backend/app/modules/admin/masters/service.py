@@ -931,6 +931,20 @@ async def edit_master_profile(
     method_change_request or availability block). No User.role / status change.
     Caller does flush + refresh.
     """
+    sent = body.model_dump(exclude_unset=True)
+
+    # BE-353: a name writes the person's users row, so the row is taken
+    # BEFORE the profile -- LOCK ORDER users -> master_profiles
+    # (users/service.py), as verify_master and make_master take it. Taken
+    # after it (the UPDATE at the next flush), the edit held the profile
+    # and waited for the row while a purchase or a refund by this master --
+    # a curator buying or cancelling a place in his own school -- held the
+    # row and waited for his profile among the ledgers' owners: 40P01.
+    # Without a name the row is not written and not taken.
+    user = None
+    if "first_name" in sent or "last_name" in sent:
+        user = await lock_user_row(session, user_id)
+
     stmt = (
         select(MasterProfile)
         .where(MasterProfile.user_id == user_id)
@@ -940,8 +954,6 @@ async def edit_master_profile(
     if profile is None:
         raise NotFoundError("Master not found")
 
-    sent = body.model_dump(exclude_unset=True)
-
     # -- data.profile.* (JSONB) -- P-03: deepcopy + set_jsonb --
     new_data = copy.deepcopy(profile.data)
     prof = new_data.setdefault("profile", {})
@@ -950,11 +962,9 @@ async def edit_master_profile(
             prof[key] = sent[key]
     profile.set_jsonb("data", new_data)
 
-    # -- User.* (account name, C1=C) -- load + write only when a name was sent --
-    if "first_name" in sent or "last_name" in sent:
-        user = await session.get(User, user_id)
-        if user is None:
-            raise NotFoundError("User not found")
+    # -- User.* (account name, C1=C) -- written only when a name was sent; the
+    # row is the one taken above (a profile has its users row: FK) --
+    if user is not None:
         if "first_name" in sent:
             user.first_name = sent["first_name"]
         if "last_name" in sent:

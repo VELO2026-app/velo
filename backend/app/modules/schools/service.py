@@ -1531,13 +1531,18 @@ async def _close_school_practices_to(
         (B2); those writers wait here and proceed.
 
     LOCK ORDER. All practices in ONE statement, ORDER BY id (PRACTICE ROW
-    ORDER, practices/service.py), then bookings, then queue entries, then
-    -- inside refund_booking -- the purchase, the student's users row (FOR
-    NO KEY UPDATE, record_user_ledger) and the MASTER'S PROFILE FOR UPDATE
-    (record_master_ledger), then (the caller) the school. The profile after
-    the practice is the one place this module takes master_profiles later
-    than the header's "member -> master profile -> practice" line; the
-    header says why it closes no cycle, and the race test measures it.
+    ORDER, practices/service.py), then bookings, then queue entries, then,
+    before the first refund (payments/refund.py lock_refund_owners), the
+    student's users row FOR NO KEY UPDATE and the MASTERS' PROFILES FOR
+    UPDATE with the curators' (payments/purchase.py LOCKS), then -- inside
+    each refund_booking -- the purchase, then (the caller) the school. The
+    student's row before the profiles, as a purchase takes its buyer: the
+    refunds write that row, and the profiles first closed a cycle with a
+    purchase by the student of a practice of the same master outside the
+    school (BE-353). The profile after the practice is the one place this
+    module takes master_profiles later than the header's "member -> master
+    profile -> practice" line; the header says why it closes no cycle, and
+    the race test measures it.
 
     Peek-then-lock, as block_student: ids read unlocked, the rows
     re-selected under the lock with the same filters -- a booking cancelled
@@ -1630,10 +1635,11 @@ async def _close_school_practices_to(
     from app.modules.payments.refund import lock_refund_owners, refund_booking
     from app.modules.zoom.service import cancel_registrant_for_booking
 
-    # BE-302: the ledgers' owners of every refund below -- the masters of
-    # the school's practices and the curators of the purchases -- in one
-    # order, before the first (payments/purchase.py LOCKS). Until BE-302
-    # each refund took its master's profile in the order of this loop.
+    # BE-302, BE-353: the student's users row, then the ledgers' owners of
+    # every refund below -- the masters of the school's practices and the
+    # curators of the purchases -- in one order, before the first
+    # (payments/purchase.py LOCKS). Until BE-302 each refund took its
+    # master's profile in the order of this loop.
     await lock_refund_owners(
         bookings=[b for b, _p in booking_rows],
         practices=[p for _b, p in booking_rows],
