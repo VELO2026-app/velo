@@ -6,7 +6,8 @@ Create Date: 2026-10-24
 
 BE-166 + BE-134: support messages are translated through the comms llm
 channel, the result written next to the message as a comms variant (comms
-deploy/INTEGRATION.md sections 11-12). Models: SupportTranslationJob
+deploy/contract: events.schema.json `llm`, openapi.json the variants of a
+message). Models: SupportTranslationJob
 (app/modules/support/models.py) and CommsFeedCursor
 (app/core/events/models.py); writers: app/modules/support/translation.py
 and app/core/comms_listener.py.

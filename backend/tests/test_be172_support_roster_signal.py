@@ -54,6 +54,7 @@ from app.modules.support.models import TOPICS, SupportThread, SupportTicket
 from app.modules.users.models import User
 from scripts import seed, set_role
 from scripts.check_comms_texts import load_contract
+from tests import comms_shapes as shapes
 from tests.helpers import (
     auth_headers,
     fresh_execute,
@@ -200,10 +201,21 @@ class TestRoster:
         assert set(section) == _COMMS_SECTION_FIELDS
         assert section == {**_SECTION_ADD, "operator_id": str(user.id)}
 
-    async def test_admin_drop_is_group_then_section_without_snapshot(
+    async def test_admin_drop_is_snapshot_then_group_then_section(
         self, client: AsyncClient, db_session: AsyncSession,
     ) -> None:
+        """The drop as the add: the snapshot first, then the group and the
+        section. The test was "..._without_snapshot", and rightly: up to
+        BE-324 a drop sent the membership alone -- the snapshot was only the
+        ordering belt of an add. comms 4.6 takes the person's roles in the
+        snapshot, so a drop is a change of roles and is sent as one: the
+        snapshot carries the roles left (here ["user"]), then the group and
+        the section leave."""
         user = await _user(client, db_session, BAND_MIN + 1)
+        await sync_membership_delta(
+            db_session, user, group_key=GROUP_ADMINS, had=False, has=True,
+        )
+        await db_session.commit()
         await _forget_events(db_session, user.id)
 
         await sync_membership_delta(
@@ -213,9 +225,12 @@ class TestRoster:
 
         events = await _events(user.id)
         assert [e.event_type for e in events] == [
+            EVENT_USER_UPSERTED,
             EVENT_GROUP_CHANGED,
             EVENT_SECTION_MEMBERSHIP_CHANGED,
         ]
+        assert sent_data(events[0])["roles"] == ["user"]
+        events = events[1:]
         assert events[0].payload["member"] is False
         assert sent_data(events[1]) == {
             **_SECTION_ADD, "member": False, "operator_id": str(user.id),
@@ -424,10 +439,13 @@ def _ticket_comms(thread_id: UUID, message: dict) -> AsyncMock:
     thread, the message."""
 
     async def _route(method: str, path: str, **kw: object) -> dict:
+        # BE-324: the answers in their contract form (comms_shapes).
         if path == "/api/v1/sections":
-            return {"id": str(uuid4()), "key": "support"}
+            return shapes.section()
         if path == "/api/v1/threads":
-            return {"id": str(thread_id), "kind": "ticket"}
+            return shapes.thread_created(
+                id=str(thread_id), kind="ticket", operator_kind="section"
+            )
         return message
 
     return AsyncMock(side_effect=_route)

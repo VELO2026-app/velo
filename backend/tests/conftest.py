@@ -27,6 +27,12 @@
 #   and fails the test that wrote a broken one, at its teardown. Every run
 #   ends with the list of declared types no test emitted -- the guard's
 #   blind spots.
+#
+# BE-324: comms_contract_guard checks every event the suite writes into the
+#   outbox, every fake of comms a test puts in place (its requests and its
+#   answers) and every push the listener takes, against comms'
+#   deploy/contract files at the tag of primer.lock (tests/comms_contract.py),
+#   and fails the test that broke the form, at its teardown.
 # =============================================================================
 
 import os
@@ -44,6 +50,15 @@ from app.core.redis import close_redis, get_redis, init_redis
 from app.main import app
 from tests import pg_isolation
 from tests.ci_environment import STORAGE_MODE, storage_gate, storage_reachable
+from tests.comms_contract import (
+    CONTRACT_DIR,
+    CONTRACT_MODE,
+    OFF_CONTRACT_MARK,
+    Contract,
+    contract_environment,
+)
+from tests.comms_contract import GUARD as CONTRACT_GUARD
+from tests.comms_contract import verdict as contract_verdict
 from tests.notification_guard import GUARD
 from tests.pg_isolation import (
     PgIsolationError,
@@ -191,7 +206,23 @@ def pytest_configure(config: pytest.Config) -> None:
         "reachable it skips, or ends the run where VELO_TESTS_STORAGE=required "
         "(CI) -- BE-194 part 10.",
     )
+    config.addinivalue_line(
+        "markers",
+        f"{OFF_CONTRACT_MARK}(reason): the test's fake of comms answers, or it "
+        "hands velo an event or a push, in a form comms never sends -- to test "
+        "velo against it; the comms contract guard (BE-324) records and does "
+        "not fail it, and fails the test when it records nothing.",
+    )
     GUARD.install()
+    gate, where = contract_environment()
+    if gate == "exit":
+        pytest.exit(f"{CONTRACT_MODE}=required and {where}", returncode=3)
+    if gate == "run":
+        CONTRACT_GUARD.install(Contract(where))
+    config.stash[_CONTRACT_GATE] = (gate, where)
+
+
+_CONTRACT_GATE = pytest.StashKey[tuple[str, str]]()
 
 
 @cache
@@ -242,9 +273,38 @@ def notification_guard(request: pytest.FixtureRequest):
         )
 
 
-def pytest_terminal_summary(terminalreporter) -> None:
+@pytest.fixture(autouse=True)
+def comms_contract_guard(request: pytest.FixtureRequest):
+    """Fail the test that sent comms, or faked comms, out of its contract.
+
+    The findings are recorded while the test runs, its fixtures included,
+    and judged here, at teardown (tests/comms_contract.py says why). A test
+    marked comms_off_contract(reason) fails only when nothing was found.
+    """
+    marker = request.node.get_closest_marker(OFF_CONTRACT_MARK)
+    if marker is not None and not (marker.args and str(marker.args[0]).strip()):
+        pytest.fail(f"@pytest.mark.{OFF_CONTRACT_MARK} needs its reason", pytrace=False)
+    # A module imported since the last test (a lazy import) is covered too.
+    CONTRACT_GUARD.cover_modules()
+    yield
+    found, CONTRACT_GUARD.findings = CONTRACT_GUARD.findings, []
+    if CONTRACT_GUARD.contract is None:
+        return
+    failure = contract_verdict(found, marked=marker is not None)
+    if failure is not None:
+        pytest.fail(failure, pytrace=False)
+
+
+def pytest_terminal_summary(terminalreporter, config: pytest.Config) -> None:
     """The guard's blind spots: types of the texts contract this run never
-    emitted (BE-269: the contract, not the sheets, is what it holds)."""
+    emitted (BE-269: the contract, not the sheets, is what it holds). And
+    whether the comms contract was checked at all (BE-324)."""
+    gate, where = config.stash.get(_CONTRACT_GATE, ("skip", "not configured"))
+    terminalreporter.section("comms contract (BE-324)")
+    terminalreporter.write_line(
+        f"checked against {where}" if gate == "run"
+        else f"NOT CHECKED: {where} ({CONTRACT_DIR} names comms' deploy/contract)"
+    )
     missing = GUARD.never_emitted()
     terminalreporter.section("notification guard (BE-174, BE-269)")
     terminalreporter.write_line(

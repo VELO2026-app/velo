@@ -87,9 +87,11 @@ BAND_MIN, BAND_MAX = 89520, 89599
 # Synthetic ids for rows emitted directly (no band user behind them):
 # lets the cleanup fixture target OUR rows and only ours (same pattern
 # as test_comms_outbox.py).
-SYNTH_USER = "aaaaaaaa-89520000-4000-8000-000000000001"
-SYNTH_BOOKING = "aaaaaaaa-89520000-4000-8000-000000000002"
-SYNTH_PRACTICE = "aaaaaaaa-89520000-4000-8000-000000000003"
+# BE-324: uuids in form (8-4-4-4-12), as comms' events.schema.json wants a
+# target_value; the second group had eight digits.
+SYNTH_USER = "aaaaaaaa-8952-4000-8000-000000000001"
+SYNTH_BOOKING = "aaaaaaaa-8952-4000-8000-000000000002"
+SYNTH_PRACTICE = "aaaaaaaa-8952-4000-8000-000000000003"
 _SYNTH_IDS = {SYNTH_USER, SYNTH_BOOKING, SYNTH_PRACTICE}
 # A cancel with no target (the master's) is ours only by its correlation.
 _SYNTH_CORRELATIONS = {
@@ -368,6 +370,9 @@ _PROXY_SEAM = "app.modules.comms_proxy.router.comms_request"
 # inverted them. There is nothing left to invert.
 _PERIOD_PREFS = {
     "categories": {"bookings": True, "reminders": False},
+    # BE-324: the form comms answers (openapi.json PreferencesForm) has the
+    # person's channels too; nothing here reads them.
+    "channels": {},
     "schedule": [
         {"day": "mon", "from": "09:00", "to": "22:00"},
         {"day": "fri", "from": "09:00", "to": "22:00"},
@@ -582,7 +587,7 @@ class TestNotificationsProxy:
         # if it ever fires, the status assertion below fails on a real
         # answer instead of on whatever a MagicMock body turns into.
         seam = AsyncMock(return_value={
-            "categories": {}, "schedule": None, "timezone": None,
+            "categories": {}, "channels": {}, "schedule": None, "timezone": None,
         })
         with patch(_PROXY_SEAM, seam):
             response = await client.put(
@@ -608,7 +613,7 @@ class TestNotificationsProxy:
         """
         login = await login_user(client, telegram_id=TID_PREFS)
         seam = AsyncMock(return_value={
-            "categories": {}, "schedule": None, "timezone": None,
+            "categories": {}, "channels": {}, "schedule": None, "timezone": None,
         })
         with patch(_PROXY_SEAM, seam):
             response = await client.put(
@@ -650,7 +655,7 @@ class TestNotificationsProxy:
             periods = seam.await_args.kwargs["json"]["schedule"]
 
             echo = AsyncMock(return_value={
-                "categories": {}, "schedule": periods, "timezone": None,
+                "categories": {}, "channels": {}, "schedule": periods, "timezone": None,
             })
             with patch(_PROXY_SEAM, echo):
                 read = await client.get(
@@ -691,7 +696,8 @@ class TestNotificationsProxy:
             [{"day": "mon", "from": "00:00", "to": "24:00"}],
         ):
             seam = AsyncMock(return_value={
-                "categories": {}, "schedule": schedule, "timezone": None,
+                "categories": {}, "channels": {}, "schedule": schedule,
+                "timezone": None,
             })
             with patch(_PROXY_SEAM, seam):
                 response = await client.get(
@@ -704,7 +710,7 @@ class TestNotificationsProxy:
     async def test_prefs_put_null_schedule_clears(self, client) -> None:
         login = await login_user(client, telegram_id=TID_PREFS)
         seam = AsyncMock(return_value={
-            "categories": {}, "schedule": None, "timezone": None,
+            "categories": {}, "channels": {}, "schedule": None, "timezone": None,
         })
         with patch(_PROXY_SEAM, seam):
             response = await client.put(
@@ -762,7 +768,7 @@ class TestNotificationsProxy:
         # if it ever fires, the status assertion below fails on a real
         # answer instead of on whatever a MagicMock body turns into.
         seam = AsyncMock(return_value={
-            "categories": {}, "schedule": None, "timezone": None,
+            "categories": {}, "channels": {}, "schedule": None, "timezone": None,
         })
         with patch(_PROXY_SEAM, seam):
             response = await client.put(
@@ -832,7 +838,13 @@ class TestNotificationsProxy:
             # Upstream fault.
             (500, 502),
             # Statuses the 3b contract does not model -> upstream fault.
-            (418, 502),
+            pytest.param(
+                418, 502,
+                marks=pytest.mark.comms_off_contract(
+                    "comms never answers 418 nor a refusal without a class: "
+                    "the test holds velo's reading of what is out of contract"
+                ),
+            ),
             # Client-meaningful 3b statuses -> forwarded verbatim.
             (404, 404),
             (422, 422),

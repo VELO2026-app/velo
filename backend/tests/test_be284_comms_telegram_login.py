@@ -217,20 +217,29 @@ async def test_comms_unreachable_is_502_and_slow_is_504(
     assert (await _complete(client, state, _TID_MIN + 3)).status_code == 504
 
 
+# BE-324: every bend but id_zero is an answer comms never gives (the form of
+# openapi.json, POST /api/v1/login/complete): the contract guard records it
+# and, by the mark, does not fail the test. id_zero is in comms' form -- a
+# zero id is velo's to refuse.
+_OFF = pytest.mark.comms_off_contract(
+    "an answer of complete comms never gives: the test holds velo's 502"
+)
+
+
 @pytest.mark.parametrize(
     "bend",
     [
-        "no_telegram",
-        "no_id",
-        "no_first_name",
-        "no_granted",
-        "id_bool",
+        pytest.param("no_telegram", marks=_OFF),
+        pytest.param("no_id", marks=_OFF),
+        pytest.param("no_first_name", marks=_OFF),
+        pytest.param("no_granted", marks=_OFF),
+        pytest.param("id_bool", marks=_OFF),
         "id_zero",
-        "id_string",
-        "granted_string",
-        "name_number",
-        "not_json",
-        "empty_body",
+        pytest.param("id_string", marks=_OFF),
+        pytest.param("granted_string", marks=_OFF),
+        pytest.param("name_number", marks=_OFF),
+        pytest.param("not_json", marks=_OFF),
+        pytest.param("empty_body", marks=_OFF),
     ],
 )
 async def test_an_answer_without_the_proved_user_is_502_never_500(
@@ -293,7 +302,16 @@ async def test_comms_answer_with_every_field_reaches_the_account(
 
 
 @pytest.mark.parametrize(
-    "bend", ["down", "validation", "unavailable", "no_state", "no_url"]
+    "bend",
+    [
+        "down",
+        "validation",
+        "unavailable",
+        # BE-324: a start answer without its state or its URL is none comms
+        # gives (openapi.json): the test holds velo's 502 on it.
+        pytest.param("no_state", marks=_OFF),
+        pytest.param("no_url", marks=_OFF),
+    ],
 )
 async def test_comms_not_beginning_the_sign_in_is_502_and_keeps_nothing(
     client: AsyncClient, telegram: FakeCommsLogin, bend: str
@@ -388,14 +406,14 @@ async def test_a_5xx_is_a_refusal_only_where_the_caller_names_it(
     with pytest.raises(comms.CommsLoginRefusalError) as refused:
         await comms.comms_login_request(
             "/api/v1/login/complete",
-            {"state": "s", "code": "c"},
+            {"state": "s" * 43, "code": "c"},
             refusals=comms_telegram.REFUSAL_STATUS,
         )
     assert refused.value.error_class == "provider_unavailable"
     # The sign-in by code names no 5xx: the same answer is comms' trouble.
     with pytest.raises(comms.HTTPException) as down:
         await comms.comms_login_request(
-            "/api/v1/login/complete", {"state": "s", "code": "c"}
+            "/api/v1/login/complete", {"state": "s" * 43, "code": "c"}
         )
     assert down.value.status_code == 502
     # A class the table names, with another status: not a refusal.
@@ -403,7 +421,7 @@ async def test_a_5xx_is_a_refusal_only_where_the_caller_names_it(
     with pytest.raises(comms.HTTPException) as wrong:
         await comms.comms_login_request(
             "/api/v1/login/complete",
-            {"state": "s", "code": "c"},
+            {"state": "s" * 43, "code": "c"},
             refusals=comms_telegram.REFUSAL_STATUS,
         )
     assert wrong.value.status_code == 502

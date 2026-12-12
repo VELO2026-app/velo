@@ -313,11 +313,16 @@ async def test_a_dry_run_writes_nothing() -> None:
 async def test_reset_waits_for_a_verification_and_leaves_the_masters_it_joined(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """verify_master holds the pending profile FOR UPDATE; reset comes in and
-    waits on that profile. Once the verification commits, reset reads the
+    """verify_master holds the person's row and the pending profile; reset
+    comes in and waits. Once the verification commits, reset reads the
     profile as verified and sends group:masters left. Invariant: the masters
     events of the person are [join, leave] and the profile is gone -- the
-    projection says what the rows say."""
+    projection says what the rows say.
+
+    BE-324: verify_master held the profile alone and reset waited on it; the
+    verification now writes the person's row (the comms roles), so it takes
+    the row first (LOCK ORDER users -> master_profiles) and reset waits on
+    the row. Before that order the two deadlocked -- this test caught it."""
     admin = await _keep_another_admin()
     uid = await _make_user(BAND_MIN + 10, role=UserRole.USER.value)
     await _add_profile(uid, "pending")

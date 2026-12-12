@@ -6,7 +6,8 @@
 # users write in theirs. Every message goes into the comms thread at once,
 # as written, in both directions -- nobody waits for a model, and the
 # author's text is never replaced. A translation is a VARIANT that comms
-# keeps next to the message (comms deploy/INTEGRATION.md section 12); comms
+# keeps next to the message (comms deploy/contract/openapi.json, the
+# variants of a message); comms
 # neither translates nor decides who needs it. This module decides, asks
 # the model through the llm channel, and writes the variant:
 #

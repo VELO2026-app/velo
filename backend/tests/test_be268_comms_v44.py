@@ -4,7 +4,8 @@
 #
 # What the other files do not hold already: the start refuses the sign-in by
 # e-mail without the mail channel (comms refuses its own start the same way,
-# INTEGRATION.md 16a), and the two new options reach the backend as flags.
+# comms' primer.yaml, LOGIN_EMAIL_ENABLED), and the two new options reach
+# the backend as flags.
 # The profile, the contract and the texts slot are held by
 # test_comms_protocol_3.py, test_comms_texts_contract.py and
 # test_primer_env.py.

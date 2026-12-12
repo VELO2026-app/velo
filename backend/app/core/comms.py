@@ -88,7 +88,8 @@ _CLASS_STATUS: dict[str, int] = {
     "recipient_deleted": 409,
     "internal": 500,
     # BE-134: the changes feed's answer to a cursor older than comms'
-    # retention (comms deploy/INTEGRATION.md section 9). Only that one
+    # retention (comms deploy/contract/openapi.json, GET
+    # /api/v1/notifications/changes). Only that one
     # route issues it, and only the push listener reads it
     # (core/comms_listener.py): it starts the feed again without a cursor.
     "cursor_expired": 410,

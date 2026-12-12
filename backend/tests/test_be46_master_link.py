@@ -235,6 +235,7 @@ def _thread_payload() -> dict:
         "priority": None,
         "last_message_at": None,
         "created_at": "2026-10-31T09:00:00+00:00",
+        "revision": 1,  # BE-324: comms 4.6 answers it (openapi.json)
         "created": True,
     }
 

@@ -162,6 +162,10 @@ def comms_calls(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
     return seen
 
 
+@pytest.mark.comms_off_contract(
+    "comms has no route /api/v1/ping and no such answer: the test holds the "
+    "request id every call carries, on a stand-in route"
+)
 async def test_a_call_in_a_request_carries_the_requests_id(
     comms_calls: list[httpx.Request],
 ) -> None:
@@ -175,6 +179,10 @@ async def test_a_call_in_a_request_carries_the_requests_id(
     assert call.headers.get_list("x-request-id") == ["req-in-flight-7"]
 
 
+@pytest.mark.comms_off_contract(
+    "comms has no route /api/v1/ping and no such answer: the test holds the "
+    "request id every call carries, on a stand-in route"
+)
 async def test_a_call_outside_a_request_gets_an_id_for_the_call(
     comms_calls: list[httpx.Request],
 ) -> None:

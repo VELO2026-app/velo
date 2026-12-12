@@ -64,7 +64,7 @@ EVENT_GROUP_CHANGED = "group_changed"
 # the given types whose ENVELOPE correlation equals the given one
 # (comms 3.0.0, engine/reminders.cancel_reminders; never by the letter).
 EVENT_REMINDER_CANCEL = "reminder_cancel"
-# BE-172: who serves a section (comms deploy/INTEGRATION.md section 7,
+# BE-172: who serves a section (comms deploy/contract/events.schema.json,
 # `section_membership_changed`; closed field set v / section_key /
 # section_label / operator_id / member). A sync event like
 # group_changed: idempotent both ways, no idempotency_key.

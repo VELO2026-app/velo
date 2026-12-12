@@ -26,7 +26,8 @@
 #     read back would only make this file depend on velo-storage too;
 #   - comms: app.core.llm.comms_request, as tests/test_support_translation.py
 #     does -- so read_llm_job and decide run for real over the summary comms
-#     would give (deploy/INTEGRATION.md section 8);
+#     would give (deploy/contract/openapi.json, GET
+#     /api/v1/notifications/by-key);
 #   - the outbox: REAL. The job's row is written and committed by the
 #     service's own transaction and read back here; its rows are removed by
 #     key prefix (the band's cleanup does not reach a row with no person).
@@ -72,6 +73,7 @@ from app.modules.ai.transcription import (
     decode_audio,
     is_no_speech,
 )
+from tests import comms_shapes as shapes
 from tests.helpers import auth_headers, full_cleanup_range, login_user, sent_data
 
 TRANSCRIBE_URL = "/api/v1/ai/transcribe"
@@ -236,23 +238,22 @@ def _completion(content: Any, finish: str = "stop") -> str:
     )
 
 
+# BE-324: the summaries in their contract form (openapi.json Summary, built by
+# tests/comms_shapes.py). They held the status and the answer's state alone;
+# the key is filled in by FakeComms with the key read.
 def _sent(body: str) -> dict:
-    """A job that answered (section 8 summary)."""
-    return {
-        "intake": [],
-        "job": {"status": "sent", "answer": {"state": "kept", "body": body}},
-    }
+    """A job that answered."""
+    return shapes.summary(
+        "", job=shapes.job("sent", answer=shapes.answer("kept", body))
+    )
 
 
 def _ended(status: str) -> dict:
-    return {"intake": [], "job": {"status": status, "answer": {"state": "none"}}}
+    return shapes.summary("", job=shapes.job(status, answer=shapes.answer("none")))
 
 
-_PENDING = {"intake": [], "job": {"status": "pending", "answer": {"state": "none"}}}
-_REJECTED = {
-    "intake": [{"outcome": "rejected_at_intake", "reason": "x"}],
-    "job": None,
-}
+_PENDING = shapes.summary("", job=shapes.job("pending", answer=shapes.answer("none")))
+_REJECTED = shapes.summary("", intake=[shapes.intake("rejected_at_intake", "x")])
 
 
 class FakeComms:
@@ -283,7 +284,7 @@ class FakeComms:
         step = self.script[min(len(self.reads) - 1, len(self.script) - 1)]
         if isinstance(step, Exception):
             raise step
-        return step
+        return {**step, "idempotency_key": key} if isinstance(step, dict) else step
 
 
 @pytest.fixture

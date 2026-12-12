@@ -51,6 +51,15 @@
 # comms-profile/ is NOT mounted: the test stage carries it at /comms-profile,
 # so a test image without it is red here.
 #
+# comms' CONTRACT FILES ARE (BE-324): comms at the tag and commit of
+# primer.lock -- the one place of the version, read and checked against each
+# other as comms-texts.yml does --, its deploy/contract mounted read-only at
+# /comms-contract and named by COMMS_CONTRACT_DIR, with
+# VELO_TESTS_COMMS_CONTRACT=required: the suite holds every event velo
+# writes, and every fake of comms its tests use, to those files
+# (backend/tests/comms_contract.py), and without them it stops. comms itself
+# is not run.
+#
 # THE IMAGE ITSELF (BE-189). Before the suite, this job also builds the stage
 # `runtime` and checks what it must and must not hold, checks that a build
 # without PRIMER_RELEASE or with an empty PRIMER_COMMIT is refused, and that a
@@ -152,6 +161,23 @@ jobs:
             --build-arg PRIMER_RELEASE="$RELEASE" \
             --build-arg PRIMER_COMMIT="$GITHUB_SHA" \
             -t "$IMAGE" .
+
+      # BE-324: comms' deploy/contract at the version of primer.lock (header).
+      # The lock is read by the test image, which carries PyYAML.
+      - name: comms deploy/contract at the version of primer.lock
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          read -r tag commit < <(docker run --rm \
+            -v "$GITHUB_WORKSPACE/primer.lock:/primer.lock:ro" \
+            "$IMAGE" python -c 'import yaml; d = yaml.safe_load(open("/primer.lock"))["dependencies"]["comms"]; print(d["tag"], d["commit"])')
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/aivis-one/comms.git "$RUNNER_TEMP/comms"
+          got=$(git -C "$RUNNER_TEMP/comms" rev-parse HEAD)
+          if [ "$got" != "$commit" ]; then
+            echo "comms $tag is $got, primer.lock says $commit" >&2
+            exit 1
+          fi
+          cp -r "$RUNNER_TEMP/comms/deploy/contract" "$RUNNER_TEMP/comms-contract"
+          ls -l "$RUNNER_TEMP/comms-contract"
 
       - name: Check the runtime image and the test image
         if: steps.scope.outputs.run == 'true'
@@ -362,8 +388,8 @@ jobs:
         # Every required key of Settings from backend/ci.env, the one settings
         # environment of CI (tests/test_primer_env.py); here only what this
         # place has of its own: the addresses of its services (the storage's
-        # included), the storage secret it minted, the bot's link. PRIMER_*
-        # come from the image's ENV.
+        # included), the storage secret it minted, the bot's link, comms'
+        # contract files (BE-324). PRIMER_* come from the image's ENV.
         run: |
           docker run --rm --network "$NET" \
             --env-file backend/ci.env \
@@ -373,6 +399,9 @@ jobs:
             -e STORAGE_ENDPOINT=http://velo-storage:9000 \
             -e STORAGE_SECRET_KEY \
             -e VELO_TESTS_STORAGE=required \
+            -v "$RUNNER_TEMP/comms-contract:/comms-contract:ro" \
+            -e COMMS_CONTRACT_DIR=/comms-contract \
+            -e VELO_TESTS_COMMS_CONTRACT=required \
             "$IMAGE" python -m pytest tests/ -v --tb=short
 
       - name: Logs of the services (on failure)

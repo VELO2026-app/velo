@@ -45,6 +45,7 @@ from app.modules.support.models import (
     SupportTranslationJob,
 )
 from app.modules.users.models import User, UserRole
+from tests import comms_shapes as shapes
 from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
@@ -112,13 +113,14 @@ class _Comms:
         if path.endswith("/assign"):
             if self.on_assign is not None:
                 await self.on_assign()
-            return {"id": thread, "assignee": kw["json"]["assignee"]}
+            # BE-324: the answers in their contract form (comms_shapes).
+            return shapes.thread(id=thread, assignee=kw["json"]["assignee"])
         if path.endswith("/release"):
-            return {"id": thread, "assignee": None}
+            return shapes.thread(id=thread)
         if path.endswith("/status"):
             if self.on_status is not None:
                 await self.on_status()
-            return {"id": thread, "status": kw["json"]["status"]}
+            return shapes.thread(id=thread, status=kw["json"]["status"])
         if path.endswith("/messages") and method == "POST":
             return {
                 "id": str(uuid4()),

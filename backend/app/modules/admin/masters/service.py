@@ -179,6 +179,13 @@ async def verify_master(
     BE-59: announces every school-master offer waiting for this
     verification (schools announce_pending_master_offers).
     """
+    # BE-324: the verification writes the person's users row (the comms
+    # roles, core/events/sync.py sync_membership_delta), so the row is taken
+    # BEFORE the profile -- LOCK ORDER users -> master_profiles
+    # (users/service.py). Taken after it, a verification and a path that
+    # holds the row and waits for the profile (dev --reset-master, revoke)
+    # deadlock.
+    await lock_user_row(session, user_id)
     profile = await _load_pending_profile(user_id, session)
 
     # -- Update JSONB (P-03: deepcopy + set_jsonb) --

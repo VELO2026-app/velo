@@ -921,7 +921,8 @@ class Settings(BaseSettings):
             raise ValueError(f"empty: {', '.join(empty)}")
 
         # BE-268: the sign-in by e-mail is comms' code by mail -- without the
-        # mail channel comms refuses its own start (INTEGRATION.md 16a); velo
+        # mail channel comms refuses its own start (comms' primer.yaml,
+        # LOGIN_EMAIL_ENABLED: the module needs the option `email`); velo
         # refuses too, naming both, rather than start with a door that
         # cannot send a code.
         if self.option_login_email and not self.option_email:

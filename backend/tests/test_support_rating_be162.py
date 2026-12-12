@@ -40,6 +40,7 @@ from app.core.exceptions import ConflictError
 from app.modules.support import service, translation
 from app.modules.support.models import TOPICS, SupportThread, SupportTicket
 from app.modules.users.models import User, UserRole
+from tests import comms_shapes as shapes
 from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
@@ -89,7 +90,8 @@ class _Comms:
     async def __call__(self, method: str, path: str, **kw: Any) -> Any:
         self.calls.append((method, path, kw.get("json")))
         if path.endswith("/status"):
-            return {"status": kw["json"]["status"]}
+            # BE-324: the answer in its contract form (comms_shapes).
+            return shapes.thread(id=path.split("/")[4], status=kw["json"]["status"])
         if path.endswith("/messages") and method == "POST":
             return {
                 "id": str(uuid4()),

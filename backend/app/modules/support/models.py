@@ -315,7 +315,8 @@ class SupportThreadPurge(Base):
 # translation is stored here (comms, 3.8.0: two copies of a conversation
 # drift apart). The texts live in comms -- the message in the thread, the
 # translation as the message's VARIANT next to it (comms
-# deploy/INTEGRATION.md section 12). A row is one attempt of one llm job
+# deploy/contract/openapi.json, the variants of a message). A row is one
+# attempt of one llm job
 # that translates one message into one language, and it exists for what
 # only the product can do: write comms' variant request once comms has
 # taken the job (request_written_at -- the push listener's sweep retries

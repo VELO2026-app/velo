@@ -76,6 +76,15 @@ _REAL_CLIENT = httpx.AsyncClient
 # ---------------------------------------------------------------------------
 
 
+
+def _refused(status: int, error: dict, headers: dict | None = None) -> httpx.Response:
+    """A refusal in comms' one form, {"error": {class, message, ...}}
+    (openapi.json Refusal). BE-324: the fake answered without `message`,
+    which comms always gives; velo reads the class."""
+    return httpx.Response(
+        status, json={"error": {"message": "refused", **error}}, headers=headers
+    )
+
 class FakeComms:
     """comms' sign-in by code, as the form v4.4 describes it (module header)."""
 
@@ -97,15 +106,16 @@ class FakeComms:
             return self._start(body)
         if request.url.path == "/api/v1/login/email/complete":
             return self._complete(body)
-        return httpx.Response(404, json={"error": {"class": "not_found"}})
+        return _refused(404, {"class": "not_found"})
 
     def _start(self, body: dict) -> httpx.Response:
         self.starts.append(body)
         if self.refuse_start_with is not None:
             status, error, headers = self.refuse_start_with
-            return httpx.Response(status, json={"error": error}, headers=headers)
+            return _refused(status, error, headers)
         n = len(self.attempts) + 1
-        attempt = f"comms-attempt-{n}"
+        # BE-324: comms' form of an attempt, 43 of [A-Za-z0-9_-] (openapi.json).
+        attempt = f"attempt-{n}".ljust(43, "_")
         self.attempts[attempt] = {
             "address": body["address"],
             "purpose": body["purpose"],
@@ -122,22 +132,16 @@ class FakeComms:
     def _complete(self, body: dict) -> httpx.Response:
         attempt = self.attempts.get(body["attempt"])
         if attempt is None:
-            return httpx.Response(404, json={"error": {"class": "login_unknown"}})
+            return _refused(404, {"class": "login_unknown"})
         if attempt["done"]:
-            return httpx.Response(409, json={"error": {"class": "login_replayed"}})
+            return _refused(409, {"class": "login_replayed"})
         if body["code"] != attempt["code"]:
             attempt["tries"] += 1
             left = 5 - attempt["tries"]
             if left <= 0:
                 attempt["done"] = True
-                return httpx.Response(
-                    410,
-                    json={"error": {"class": "code_exhausted"}},
-                )
-            return httpx.Response(
-                422,
-                json={"error": {"class": "code_wrong", "attempts_left": left}},
-            )
+                return _refused(410, {"class": "code_exhausted"})
+            return _refused(422, {"class": "code_wrong", "attempts_left": left})
         attempt["done"] = True
         subject = self.subject_override or attempt["address"].lower()
         return httpx.Response(

@@ -10,7 +10,8 @@
 # the llm jobs (a job exists for comms only once the test SHIPS it from the
 # outbox -- comms takes jobs asynchronously), the variant requests and the
 # variants, and decides the feed's variant_state by comms
-# deploy/INTEGRATION.md section 12's table. It refuses what comms refuses:
+# deploy/contract/openapi.json, FeedItem.variant_state. It refuses what
+# comms refuses:
 # a request naming a job it does not have (422), a variant from a job
 # without an answer (422), a second variant in a language (409).
 # =============================================================================
@@ -43,6 +44,7 @@ from app.modules.support.models import (
 from app.modules.support.router import router as support_router
 from app.modules.support.service import MESSAGE_RECEIVED_TYPE
 from app.modules.users.models import User, UserRole
+from tests import comms_shapes as shapes
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 from tests.settings_instance import build_settings
 
@@ -72,6 +74,9 @@ class FakeComms:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.requests: list[tuple[str, str, str]] = []  # (mid, locale, job)
         self.variants: dict[tuple[str, str], dict[str, Any]] = {}
+        # BE-324: the job each variant was written from, for the feed's
+        # FeedVariant (job_key is one of its fields).
+        self.variant_jobs: dict[tuple[str, str], str] = {}
         self.calls: list[tuple[str, str, Any, dict, str | None]] = []
         self.changes: list[str] = []
         self.keys: dict[str, Any] = {}
@@ -134,18 +139,23 @@ class FakeComms:
             job = self.jobs.get(params["key"])
             if job is None:
                 raise HTTPException(404)
+            # BE-324: the summary in its contract form (comms_shapes): it
+            # held the status and the answer alone. A job with no answer
+            # yet is an answer in state `none`, as comms gives it for an
+            # llm job.
             if job.get("intake_rejected"):
-                return {
-                    "idempotency_key": params["key"],
-                    "intake": [{"reason": "x"}],
-                    "job": None,
-                }
+                return shapes.summary(
+                    params["key"],
+                    intake=[shapes.intake("rejected_at_intake", "x")],
+                )
             answer = (
-                {"state": "kept", "body": job["answer"]}
+                shapes.answer("kept", job["answer"])
                 if job.get("answer") is not None
-                else None
+                else shapes.answer("none")
             )
-            return {"job": {"status": job["status"], "answer": answer}}
+            return shapes.summary(
+                params["key"], job=shapes.job(job["status"], answer=answer)
+            )
         if path == "/api/v1/notifications/changes":
             cursor = int(params.get("cursor") or 0)
             items = self.changes[cursor : cursor + params.get("limit", 100)]
@@ -185,11 +195,13 @@ class FakeComms:
                     v = self.variants.get((m["id"], locale))
                     item["variant_state"] = state
                     item["variant"] = (
-                        {
-                            "locale": locale,
-                            "source_locale": v["source_locale"],
-                            "body": v["body"],
-                        }
+                        # BE-324: FeedVariant's form (comms_shapes).
+                        shapes.feed_variant(
+                            locale=locale,
+                            source_locale=v["source_locale"],
+                            body=v["body"],
+                            job_key=self.variant_jobs[(m["id"], locale)],
+                        )
                         if state == "ready"
                         else None
                     )
@@ -202,7 +214,7 @@ class FakeComms:
                 # comms keeps no job for a request it refused at intake.
                 raise HTTPException(422, "job_key names no job of the llm kind")
             self.requests.append((mid, body["locale"], body["job_key"]))
-            return {"message_id": mid, **body}
+            return shapes.variant_request(message_id=mid, **body)
         if parts[-1] == "variants":
             mid = parts[5]
             job = self.jobs.get(body["job_key"])
@@ -215,7 +227,8 @@ class FakeComms:
                 "body": body.get("body"),
                 "declined": body.get("declined", False),
             }
-            return {"message_id": mid, **body}
+            self.variant_jobs[(mid, body["locale"])] = body["job_key"]
+            return shapes.variant(message_id=mid, **body)
         raise AssertionError(f"unexpected comms call {method} {path}")
 
 
@@ -966,6 +979,10 @@ async def test_a_key_not_ours_is_never_read(fake: FakeComms) -> None:
     assert comms_listener.handler_for(f"{translation.JOB_PREFIX}x") is not None
 
 
+@pytest.mark.comms_off_contract(
+    "a push of another format (v 2) is none comms writes: the test holds that the "
+    "listener stops on it"
+)
 async def test_entries_are_read_then_acknowledged_and_an_unknown_format_stops(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

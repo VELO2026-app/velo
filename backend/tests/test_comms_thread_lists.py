@@ -84,7 +84,7 @@ def _row(*, operator_kind: str, client: str | None = None, title: str) -> dict:
         "operator_kind": operator_kind,
         "operator_value": str(uuid4()),
         "assignee": None,
-        "kind": "dm" if operator_kind == "user" else "support",
+        "kind": "dm" if operator_kind == "user" else "ticket",  # BE-324: comms kinds
         "status": "open",
         "subject_type": None,
         "subject_id": None,
@@ -92,6 +92,7 @@ def _row(*, operator_kind: str, client: str | None = None, title: str) -> dict:
         "priority": None,
         "last_message_at": None,
         "created_at": "2026-09-28T10:00:00+00:00",
+        "revision": 1,  # BE-324: comms 4.6 answers it (openapi.json)
     }
 
 
@@ -153,6 +154,10 @@ class TestMasterList:
         assert stranger not in resp.text
         assert "refund!" not in resp.text
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no thread list of another shape: the test holds that velo "
+        "refuses each with a 502"
+    )
     async def test_every_unknown_shape_is_a_502_with_nothing_of_it_inside(
         self, client: AsyncClient, db_session: AsyncSession, monkeypatch,
     ) -> None:
@@ -182,6 +187,10 @@ class TestMasterList:
         assert resp.status_code == 200
         assert resp.json() == {"threads": [], "next_cursor": None}
 
+    @pytest.mark.comms_off_contract(
+        "comms answers no thread without operator_kind or title: the test holds "
+        "that velo drops such a row"
+    )
     async def test_a_row_missing_its_form_is_dropped_and_its_title_stays_in(
         self, client: AsyncClient, db_session: AsyncSession, monkeypatch,
     ) -> None:
@@ -244,6 +253,10 @@ class TestMasterList:
 # ===========================================================================
 
 
+@pytest.mark.comms_off_contract(
+    "comms answers no thread list of another shape: the test holds what velo logs "
+    "of one"
+)
 async def test_the_refusal_logs_keys_and_type_and_no_row_content(
     client: AsyncClient, db_session: AsyncSession, monkeypatch,
 ) -> None:

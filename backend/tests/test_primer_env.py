@@ -558,7 +558,9 @@ def test_the_texts_slot_gives_comms_its_templates() -> None:
     } in mounts
     assert len(mounts) == 3
     # BE-290: v4.5 -- the frame of a letter and `validate --languages`.
-    assert primer["dependencies"]["comms"]["version"] == ">=4.5,<5"
+    # BE-324: v4.6 -- the roles in the snapshot (users.comms_roles) and the
+    # contract files the suite is checked against; 4.5 has neither.
+    assert primer["dependencies"]["comms"]["version"] == ">=4.6,<5"
 
 
 # -- BE-218: the skin's slot ----------------------------------------------------
