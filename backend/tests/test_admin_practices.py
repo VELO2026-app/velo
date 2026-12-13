@@ -280,7 +280,16 @@ async def test_practice_detail_upcoming(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """Upcoming detail: booked/capacity + roster of registered participants."""
+    """Upcoming detail: booked/capacity + roster of registered participants.
+
+    The exact key set of a roster entry is widened, not dropped: BE-318 by
+    the outcome's service kind, BE-339 by the five facts the session card
+    shows without computing (billable, segment, company_name, cancelled_at,
+    telegram_username) -- the set was right for its day, a new field
+    makes it one wider. With no outcome yet and no cancel the four
+    outcome- and cancel-borne ones are null; the Telegram is the sign-in's
+    username; the detail gains its three (outcome_counts null -- nothing
+    decided)."""
     token = await _make_admin(client, db_session)
     master_id = await _make_master(client, db_session)
     practice = await _create_practice(
@@ -313,9 +322,20 @@ async def test_practice_detail_upcoming(
         "booking_id", "user_id", "name", "avatar_url", "status",
         "outcome", "outcome_decided_by", "outcome_reason",
         "outcome_service_kind",
+        "billable", "segment", "company_name", "cancelled_at",
+        "telegram_username",
     } == set(data["roster"][0].keys())
     assert data["roster"][0]["outcome_service_kind"] is None
     assert data["service_kind"] is None
+    entry = data["roster"][0]
+    assert (
+        entry["billable"], entry["segment"], entry["company_name"],
+        entry["cancelled_at"],
+    ) == (None, None, None, None)
+    assert entry["telegram_username"] == "testuser"
+    assert data["outcome_counts"] is None
+    assert data["company_event"] is False
+    assert isinstance(data["late_cancel_threshold_hours"], int)
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,7 @@
 # AdminPracticeListItem:           one row in GET /admin/practices.
 # PaginatedAdminPracticesResponse: paginated list.
 # AdminRosterEntry:                one participant in the detail roster.
+# AdminOutcomeCounts:              the roster's outcomes counted (BE-339).
 # AdminPracticeDetailResponse:     GET /admin/practices/{id} (detail + roster).
 # SetPracticeServiceKindRequest /
 # PracticeServiceKindResponse:     PATCH /admin/practices/{id}/service-kind
@@ -78,6 +79,27 @@ class AdminRosterEntry(BaseModel):
     # the console's typed fixtures of this entry predate it and are the
     # frontend line's to extend.
     outcome_service_kind: str | None = None
+    # BE-339 -- what the session card shows without computing anything; no
+    # defaults: each is in every answer, so required in generated.ts.
+    # billable: the outcome is one of BILLABLE_OUTCOMES (attended,
+    # late_cancel, no_show); null while there is no outcome, and for every
+    # booking of a company event (owner ruling 41: the company pays the
+    # event as a whole, the mark of one booking means nothing for money).
+    billable: bool | None
+    # segment: the outcome's snapshot, b2b / b2c; null while no outcome.
+    segment: Literal["b2b", "b2c"] | None
+    # company_name: the company of the snapshot (a b2b outcome's school),
+    # its name now -- a deleted school's from its latest invoice mark that
+    # holds one (admin/finance/invoices.py company_names); null for b2c, no
+    # outcome, or a deleted company no mark names.
+    company_name: str | None
+    # cancelled_at: when the booking was cancelled; null if it was not.
+    cancelled_at: datetime | None
+    # telegram_username: users.credentials.telegram_username, trimmed,
+    # without "@" (the screen adds it); null when the key is missing, null,
+    # blank or not a string. The same field, the same form, as the curator's
+    # Telegram of the admin's schools (BE-331).
+    telegram_username: str | None
 
 
 class CorrectOutcomeRequest(BaseModel):
@@ -101,6 +123,19 @@ class CorrectOutcomeResponse(BaseModel):
     reason: str | None
 
 
+class AdminOutcomeCounts(BaseModel):
+    """The outcomes of a practice's roster counted (BE-339), cancelled
+    bookings' too. billable -- the bookings whose billable is true; null
+    for a company event, where every booking's billable is null (owner
+    ruling 41)."""
+
+    attended: int
+    late_cancel: int
+    no_show: int
+    not_billable: int
+    billable: int | None
+
+
 class AdminPracticeDetailResponse(BaseModel):
     """GET /api/v1/admin/practices/{id} -- detail + attendance + roster."""
 
@@ -120,6 +155,15 @@ class AdminPracticeDetailResponse(BaseModel):
     timezone: str  # IANA tz of the practice; FE renders local wall-clock time
     attended: int
     roster: list[AdminRosterEntry]
+    # BE-339. outcome_counts: null while no booking has an outcome.
+    outcome_counts: AdminOutcomeCounts | None
+    # company_event: the practice is an event for a company NOW
+    # (finance/events.py company_of_event -- the predicate of the company's
+    # invoice and the accruals): billed per event, its school closed.
+    company_event: bool
+    # late_cancel_threshold_hours: the instance's settings now
+    # (cancellation_deadline_hours) -- the rule the next cancel is judged by.
+    late_cancel_threshold_hours: int
 
 
 class SetPracticeServiceKindRequest(BaseModel):

@@ -77,6 +77,11 @@ function entry(overrides: Partial<AdminRosterEntry>): AdminRosterEntry {
     outcome: null,
     outcome_decided_by: null,
     outcome_reason: null,
+    billable: null,
+    segment: null,
+    company_name: null,
+    cancelled_at: null,
+    telegram_username: null,
     ...overrides,
   }
 }
@@ -105,6 +110,9 @@ function detail(overrides: Partial<AdminPracticeDetailResponse> = {}): AdminPrac
     timezone: 'Europe/Moscow',
     attended: 1,
     roster: ROSTER,
+    outcome_counts: null,
+    company_event: false,
+    late_cancel_threshold_hours: 24,
     ...overrides,
   }
 }

@@ -11,9 +11,12 @@
 #   bookings per practice (one grouped query for the page). Newest first.
 #
 # DETAIL (GET /admin/practices/{id}):
-#   Practice + master + booked/attended counts + full non-cancelled roster
-#   (each entry carries its booking status; the frontend buckets attended /
-#   no_show for past practices). 404 when missing or soft-deleted.
+#   Practice + master + booked/attended counts + the roster of every
+#   booking, the cancelled ones too (BE-245), each with its booking status
+#   and its outcome. 404 when missing or soft-deleted. BE-339: all a session
+#   card shows without computing -- per booking billable, segment, company,
+#   cancel time, Telegram; per practice the outcomes counted, whether it is
+#   a company event now, and the late-cancel threshold of the settings.
 #
 # SERVICE KIND (PATCH /admin/practices/{id}/service-kind, BE-318):
 #   the one write of this module -- the admin sets the kind of one practice,
@@ -36,6 +39,7 @@
 # SESSION RULES: no commit (P-01), ORM-only; read-only but for the above.
 # =============================================================================
 
+from collections import Counter
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -52,7 +56,10 @@ from app.core.events.reminders import (
     revoke_practice_state,
 )
 from app.core.exceptions import NotFoundError
+from app.core.instance_settings import read_instance_settings
+from app.modules.admin.finance.invoices import company_names
 from app.modules.admin.practices.schemas import (
+    AdminOutcomeCounts,
     AdminPracticeDetailResponse,
     AdminPracticeListItem,
     AdminRosterEntry,
@@ -62,7 +69,12 @@ from app.modules.admin.practices.schemas import (
     PaginatedAdminPracticesResponse,
 )
 from app.modules.bookings.models import Booking, BookingStatus
-from app.modules.bookings.outcome_models import SessionOutcomeRow
+from app.modules.bookings.outcome_models import (
+    BILLABLE_OUTCOMES,
+    SessionOutcome,
+    SessionOutcomeRow,
+)
+from app.modules.finance.events import company_of_event
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.practices.service import resolve_price_change
@@ -78,6 +90,37 @@ _HIDDEN_STATUSES = (
     PracticeStatus.DRAFT.value,
     PracticeStatus.DELETED.value,
 )
+
+
+def _telegram_username(value: object) -> str | None:
+    """users.credentials.telegram_username as the roster shows it: trimmed,
+    without "@"; None for a missing key, null, a blank or a non-string --
+    the form of the curator's Telegram of BE-331 (admin/schools/service.py
+    _telegram_username, gate answer V4: one fact, one form)."""
+    if not isinstance(value, str):
+        return None
+    return value.strip().lstrip("@").strip() or None
+
+
+def _outcome_counts(
+    roster: list[AdminRosterEntry], company_event: bool,
+) -> AdminOutcomeCounts | None:
+    """The roster's outcomes counted (BE-339): None while none is decided;
+    billable None for a company event (owner ruling 41), else the bookings
+    whose billable is true."""
+    decided = [entry for entry in roster if entry.outcome is not None]
+    if not decided:
+        return None
+    count = Counter(entry.outcome for entry in decided)
+    return AdminOutcomeCounts(
+        attended=count[SessionOutcome.ATTENDED],
+        late_cancel=count[SessionOutcome.LATE_CANCEL],
+        no_show=count[SessionOutcome.NO_SHOW],
+        not_billable=count[SessionOutcome.NOT_BILLABLE],
+        billable=(
+            None if company_event else sum(1 for e in decided if e.billable)
+        ),
+    )
 
 
 def _temporal_status(scheduled_at: datetime, now: datetime) -> str:
@@ -170,7 +213,18 @@ async def get_admin_practice_detail(
     practice_id: UUID,
     session: AsyncSession,
 ) -> AdminPracticeDetailResponse:
-    """Practice detail + attendance counts + non-cancelled roster.
+    """Practice detail + attendance counts + the roster of every booking.
+
+    The roster holds the cancelled bookings too (BE-245). BE-339:
+      - billable is the outcome's (BILLABLE_OUTCOMES), null with no outcome
+        and for every booking of a company event (owner ruling 41);
+      - segment and company are the outcome's snapshot; the company's name
+        is read now by the one rule of it (invoices.py company_names);
+      - outcome_counts are counted from the same rows -- null while none
+        has an outcome; their billable is null for a company event;
+      - company_event is read now (finance/events.py company_of_event), as
+        the company's invoice and the accruals read it;
+      - the late-cancel threshold is the instance's settings now.
 
     Raises:
         NotFoundError: when the practice does not exist or is soft-deleted.
@@ -220,6 +274,10 @@ async def get_admin_practice_detail(
                 SessionOutcomeRow.decided_by,
                 SessionOutcomeRow.reason,
                 SessionOutcomeRow.service_kind,
+                SessionOutcomeRow.segment,
+                SessionOutcomeRow.school_id,
+                Booking.cancelled_at,
+                User.credentials["telegram_username"],
             )
             .join(User, Booking.user_id == User.id)
             .outerjoin(
@@ -229,6 +287,11 @@ async def get_admin_practice_detail(
             .order_by(Booking.created_at)
         )
     ).all()
+
+    company_event = await company_of_event(session, practice) is not None
+    companies = {row.school_id for row in roster_rows if row.school_id is not None}
+    # No half here: a deleted company's name comes from its latest mark.
+    names = await company_names(session, companies, {}) if companies else {}
 
     roster = [
         AdminRosterEntry(
@@ -241,12 +304,23 @@ async def get_admin_practice_detail(
             outcome_decided_by=decided_by,
             outcome_reason=reason,
             outcome_service_kind=outcome_service_kind,
+            billable=(
+                None
+                if outcome is None or company_event
+                else outcome in BILLABLE_OUTCOMES
+            ),
+            segment=segment,
+            company_name=names[school_id] if school_id is not None else None,
+            cancelled_at=cancelled_at,
+            telegram_username=_telegram_username(telegram_username),
         )
         for (
             booking_id, user_id, booking_status, first_name, last_name,
             avatar_url, outcome, decided_by, reason, outcome_service_kind,
+            segment, school_id, cancelled_at, telegram_username,
         ) in roster_rows
     ]
+    instance = await read_instance_settings(session)
     return AdminPracticeDetailResponse(
         id=practice.id,
         title=practice.title,
@@ -262,6 +336,9 @@ async def get_admin_practice_detail(
         timezone=practice.timezone,
         attended=attended,
         roster=roster,
+        outcome_counts=_outcome_counts(roster, company_event),
+        company_event=company_event,
+        late_cancel_threshold_hours=instance.cancellation_deadline_hours,
     )
 
 

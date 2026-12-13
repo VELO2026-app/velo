@@ -311,11 +311,17 @@ async def _marks(
     return {mark.company_id: mark for mark in marks}
 
 
-async def _names(
+async def company_names(
     session: AsyncSession, companies: set[UUID], marks: dict[UUID, InvoiceMark],
 ) -> dict[UUID, str | None]:
     """Each company's name: the school's; a deleted school's from the mark
-    of this half, else from its latest mark that holds a name; else None."""
+    of this half, else from its latest mark that holds a name; else None.
+
+    The one rule of a company's name (module header, THE COMPANY'S NAME),
+    read by the invoices with the marks of their half and by the roster of
+    the admin's practice detail (admin/practices/service.py, BE-339) with
+    none -- a roster has no half, so a deleted school's name comes from its
+    latest mark that holds one."""
     if not companies:
         return {}
     names: dict[UUID, str | None] = dict(
@@ -400,7 +406,7 @@ async def list_invoices(session: AsyncSession, half: Half) -> CompanyInvoices:
         by_company.setdefault(event.company_id, ([], []))[1].append(
             event.price_cents
         )
-    names = await _names(session, set(by_company), marks)
+    names = await company_names(session, set(by_company), marks)
     rows = [
         _row(
             company, names[company], session_prices, event_prices,
@@ -446,7 +452,7 @@ async def _company(
 ) -> tuple[CompanyInvoiceRow, B2BPeriod]:
     period = await b2b_period(session, half.start, half.end, company_id)
     marks = await _marks(session, half, company_id)
-    names = await _names(session, {company_id}, marks)
+    names = await company_names(session, {company_id}, marks)
     row = _row(
         company_id,
         names[company_id],

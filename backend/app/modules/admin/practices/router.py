@@ -69,7 +69,9 @@ async def practice_detail_endpoint(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
 ) -> AdminPracticeDetailResponse:
-    """Practice detail, attendance counts, and the non-cancelled roster.
+    """Practice detail, attendance counts, and the roster of every booking,
+    the cancelled ones too (BE-245), with what the session card shows
+    (BE-339; service get_admin_practice_detail).
 
     404 if the practice does not exist or is soft-deleted.
     """

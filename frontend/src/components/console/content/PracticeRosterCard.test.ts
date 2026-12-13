@@ -41,6 +41,11 @@ function entry(overrides: Partial<AdminRosterEntry>): AdminRosterEntry {
     outcome: 'attended',
     outcome_decided_by: 'system',
     outcome_reason: null,
+    billable: true,
+    segment: 'b2c',
+    company_name: null,
+    cancelled_at: null,
+    telegram_username: null,
     ...overrides,
   }
 }

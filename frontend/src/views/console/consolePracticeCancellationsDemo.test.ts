@@ -70,6 +70,9 @@ const detail = (over: Partial<AdminPracticeDetailResponse> = {}): AdminPracticeD
   timezone: 'UTC',
   attended: 0,
   roster: [],
+  outcome_counts: null,
+  company_event: false,
+  late_cancel_threshold_hours: 24,
   ...over,
 })
 

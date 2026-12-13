@@ -174,6 +174,15 @@ export interface AdminMethodChangeItem {
   submitted_at: string
 }
 
+/** The outcomes of a practice's roster counted (BE-339), cancelled bookings' too. billable -- the bookings whose billable is true; null for a company event, where every booking's billable is null (owner ruling 41). */
+export interface AdminOutcomeCounts {
+  attended: number
+  late_cancel: number
+  no_show: number
+  not_billable: number
+  billable: number | null
+}
+
 /** Paginated list of promos for the admin all-promos view (T5). */
 export interface AdminPaginatedPromosResponse {
   items: AdminPromoResponse[]
@@ -210,6 +219,9 @@ export interface AdminPracticeDetailResponse {
   timezone: string
   attended: number
   roster: AdminRosterEntry[]
+  outcome_counts: AdminOutcomeCounts | null
+  company_event: boolean
+  late_cancel_threshold_hours: number
 }
 
 /** One practice in the global admin list. */
@@ -262,6 +274,11 @@ export interface AdminRosterEntry {
   outcome_decided_by: string | null
   outcome_reason: string | null
   outcome_service_kind?: string | null
+  billable: boolean | null
+  segment: 'b2b' | 'b2c' | null
+  company_name: string | null
+  cancelled_at: string | null
+  telegram_username: string | null
 }
 
 /** The school's owner, as the admin list and card show them. Three fields, and not the member-facing avatar_url: the admin list is a table, and an avatar would cost a column nobody reads at this density. The admin who needs more opens the master's own page. telegram_username is how the admin reaches the curator of a company (BE-331) -- the person a company is run by. There is no job title, by the owner's decision (13.12): no position is kept for a curator, his Telegram is shown instead. The username as Telegram gave it at the last sign-in (users.credentials), without "@"; null when there is none -- no username in Telegram, or an account that signs in by mail only. */

@@ -75,6 +75,9 @@ const detail = (over: Partial<AdminPracticeDetailResponse> = {}): AdminPracticeD
   timezone: 'UTC',
   attended: 1,
   roster: [],
+  outcome_counts: null,
+  company_event: false,
+  late_cancel_threshold_hours: 24,
   ...over,
 })
 
@@ -119,6 +122,20 @@ const DECIDED: AdminRosterEntry = {
   outcome: 'no_show',
   outcome_decided_by: 'system',
   outcome_reason: null,
+  billable: true,
+  segment: 'b2c',
+  company_name: null,
+  cancelled_at: null,
+  telegram_username: null,
+}
+
+/** The outcomes of a roster of DECIDED alone, as the API counts them (BE-339). */
+const DECIDED_COUNTS: NonNullable<AdminPracticeDetailResponse['outcome_counts']> = {
+  attended: 0,
+  late_cancel: 0,
+  no_show: 1,
+  not_billable: 0,
+  billable: 1,
 }
 
 let app: App | null = null
@@ -422,7 +439,9 @@ describe('a demo build', () => {
   describe('a role that only views the practices', () => {
     it('corrects no outcome, and the title says so', async () => {
       mockRoleLevels({ practices: 'view' })
-      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ roster: [DECIDED] }))
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ roster: [DECIDED], outcome_counts: DECIDED_COUNTS }),
+      )
 
       await mount()
       await roleLevelsReceived()
@@ -481,7 +500,11 @@ describe('a demo build', () => {
     it('says nothing on the participants while no outcome is decided', async () => {
       mockRoleLevels({ practices: 'view' })
       vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
-        detail({ roster: [{ ...DECIDED, outcome: null, outcome_decided_by: null }] }),
+        detail({
+          roster: [
+            { ...DECIDED, outcome: null, outcome_decided_by: null, billable: null, segment: null },
+          ],
+        }),
       )
       await mount()
       await roleLevelsReceived()
@@ -491,7 +514,9 @@ describe('a demo build', () => {
     })
 
     it('a role that manages them has the buttons and no mark', async () => {
-      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ roster: [DECIDED] }))
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ roster: [DECIDED], outcome_counts: DECIDED_COUNTS }),
+      )
       await mount()
       await roleLevelsReceived()
 
@@ -500,7 +525,9 @@ describe('a demo build', () => {
     })
 
     it('closes an open correction when the right to correct goes', async () => {
-      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(detail({ roster: [DECIDED] }))
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ roster: [DECIDED], outcome_counts: DECIDED_COUNTS }),
+      )
       await mount()
       await vi.waitFor(() => expect(editButtons()).toHaveLength(1))
       editButtons()[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
