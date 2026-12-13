@@ -11,6 +11,8 @@
 #   422 current_password_wrong;
 #   404 no_email / no_telegram;
 #   409 last_sign_in_method   -- the last way in stays (account.py);
+#   409 company_requires_email -- a company's student keeps the address
+#       (BE-316, account.py); change it, or leave the company first;
 #   409 telegram_set / telegram_taken;
 #   409 email_taken           -- after the code;
 #   400 login_expired / login_foreign / telegram_failed, 502 / 504 -- the

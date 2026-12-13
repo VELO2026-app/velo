@@ -555,10 +555,17 @@ class PaginatedSchoolMastersResponse(BaseModel):
 
 
 SchoolInviteReasonLiteral = Literal[
-    "already_member", "own_school", "blocked_by_curator", "blocked_in_school"
+    "already_member",
+    "own_school",
+    "blocked_by_curator",
+    "blocked_in_school",
+    "email_required",
 ]
 # BE-79: blocked_in_school -- the curator blocked this person in THIS school.
 # Not blocked_by_curator, which is the curator's block as a MASTER.
+# BE-316: email_required -- the school is closed (a company), the person is
+# new to it and has no confirmed address on the account; join answers the
+# same as 409 email_required.
 # GT-27: "master_required" left this list. It described a link refusing an
 # unverified account, and there is no master link any more; the same code is
 # still raised, but on the appointment path, where it is an error rather

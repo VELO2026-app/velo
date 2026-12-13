@@ -1070,7 +1070,8 @@ async def join_school_endpoint(
     taken on trust from the earlier call.
 
     404 invite_not_found | 409 own_school | 403 blocked_by_curator |
-    403 master_required.
+    403 blocked_in_school | 409 email_required (BE-316: a closed school
+    admits a new person only with a confirmed address).
     """
     result = await join_school_by_token(
         body.token, user.id, session, actor=user,

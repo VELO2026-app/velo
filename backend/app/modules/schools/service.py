@@ -104,6 +104,27 @@
 # school's practice takes the member row (KEY SHARE) before its buyer's
 # row, and the offer's member lock would meet it the other way round.
 #
+# THE JOIN BY LINK INTO A CLOSED SCHOOL TAKES THE JOINER'S USERS ROW FOR
+# SHARE (BE-316, join_school_by_token, _company_email_or_409). A company
+# admits a new person only with a confirmed address, and
+# auth/account.py remove_email refuses to drop the address of a closed
+# school's student. Each decides on the other's row -- the join on
+# users.email, the removal on school_members -- so without a lock both
+# take, a join and a removal landing together each read the other as
+# not-yet-there: a student of a company with no address. The removal holds
+# the row FOR NO KEY UPDATE (lock_user_row); FOR SHARE conflicts with it,
+# so whichever comes second waits for the first to commit and then reads
+# what it committed -- the removal finds the new member row, the join finds
+# no address (both start orders measured, tests/test_be316_company_email.py).
+# Its place: after the membership read and BEFORE the INSERT of the member
+# row, which is a new key and waits for nobody (below). Two joins of one
+# person into two companies at once do not wait for each other: FOR SHARE
+# is compatible with itself. Only that path takes it -- an open school or
+# an existing member takes nothing more than before. Rejected: KEY SHARE,
+# which is compatible with FOR NO KEY UPDATE, so the join would not wait
+# for a removal at all; FOR NO KEY UPDATE in the join, which conflicts with
+# itself and would make one person's joins queue behind each other.
+#
 # THE SCHOOL ROW COMES AFTER THE CHILD ROWS A FUNCTION LOCKS OR DELETES, AND
 # EACH FUNCTION TAKES IT ONCE, AT THE STRENGTH IT ENDS UP NEEDING. Inserting
 # a child row or a journal event locks the school too -- the FK check takes
@@ -2663,6 +2684,38 @@ async def _membership_row(
     ).scalar_one_or_none()
 
 
+async def _has_email(user_id: UUID, session: AsyncSession) -> bool:
+    """Whether the account has an address. A stored address is always a
+    confirmed one (ck_users_email_verified_pair)."""
+    email = (
+        await session.execute(select(User.email).where(User.id == user_id))
+    ).scalar_one_or_none()
+    return email is not None
+
+
+async def _company_email_or_409(user_id: UUID, session: AsyncSession) -> None:
+    """The join's fifth step (BE-316): a closed school -- a company -- admits
+    a new person only with a confirmed address on the account, any address.
+
+    The address is read from the users row taken FOR SHARE, not from the
+    User the auth dependency loaded: that copy was read before this
+    statement, and a removal committed since would pass unseen. The lock
+    and its place are in the module header (LOCK ORDER).
+    """
+    email = (
+        await session.execute(
+            select(User.email)
+            .where(User.id == user_id)
+            .with_for_update(read=True)
+        )
+    ).scalar_one_or_none()
+    if email is None:
+        raise ConflictError(
+            "Confirm an email address on your account to join this company.",
+            code="email_required",
+        )
+
+
 async def get_or_create_school_invite(
     curator_user_id: UUID,
     school_id: UUID,
@@ -2851,7 +2904,10 @@ async def preview_school_invite(
 
     The refusal order mirrors join's exactly (see join_school_by_token
     for why it is that order); the only difference is that this function
-    returns the reason and that one raises it.
+    returns the reason and that one raises it. That includes the fifth
+    step (BE-316): email_required, for a new person and a closed school
+    only, so the screen can lead them through confirming an address before
+    they tap the button. The address is read without a lock -- a hint.
     """
     _invite, school = await _resolve_invite_or_404(token, session)
     masters_count, students_count = await get_school_counts(school.id, session)
@@ -2876,6 +2932,10 @@ async def preview_school_invite(
         # reason=None, because opening it would still promote them; that
         # link is gone, so being a member is now the whole answer.
         reason = "already_member"
+    elif school.is_closed and not await _has_email(user_id, session):
+        # BE-316: a company admits a new person only with a confirmed
+        # address. Last, as in join: a member is answered as a member.
+        reason = "email_required"
 
     return {
         "school": {
@@ -2921,7 +2981,19 @@ async def join_school_by_token(
       3. blocked (403)    -- a block is about THIS school: first the
          curator's block as a master (blocked_by_curator, MasterStudent),
          then the block in this school (blocked_in_school, BE-79)
-      4. membership       -- last: it decides what to write, not whether to
+      4. membership       -- it decides what to write, not whether to: a
+         member gets already_member, whatever else is true of them
+      5. the address (409 email_required, BE-316) -- only when 4 found no
+         row and the school is closed (a company): a new person needs a
+         confirmed address on the account, any address. LAST because it
+         decides whether to let a NEW person in, never whether to keep
+         an old one: a member without an address -- one who joined while
+         the school was open, a demoted master, an unblocked student --
+         stays already_member; and because a curator's or a blocked
+         person's answer must not depend on their address. The address is
+         read under a FOR SHARE lock on the users row, which serialises
+         this step with an address being removed (LOCK ORDER, module
+         header).
 
     THERE USED TO BE A CAPABILITY STEP between 3 and 4, refusing a master
     link to an unverified account with master_required, and the ordering
@@ -2978,6 +3050,8 @@ async def join_school_by_token(
     member = await _membership_row(school.id, user_id, session)
 
     if member is None:
+        if school.is_closed:
+            await _company_email_or_409(user_id, session)
         row = SchoolMember(
             school_id=school.id,
             user_id=user_id,

@@ -2143,7 +2143,7 @@ export interface SchoolFeedbackTotals {
 export interface SchoolInvitePreviewResponse {
   school: SchoolInvitePreviewSchool
   can_join: boolean
-  reason: 'already_member' | 'own_school' | 'blocked_by_curator' | 'blocked_in_school' | null
+  reason: 'already_member' | 'own_school' | 'blocked_by_curator' | 'blocked_in_school' | 'email_required' | null
   relation: 'master' | 'student' | null
 }
 
