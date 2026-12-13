@@ -13,6 +13,10 @@
 # consultations it pays per employee and period; opening the school clears
 # it.
 #
+# THE READS (BE-331): the list, searched and filtered -- by kind (a company
+# is a closed school) and by is_active -- and one school by id, in the shape
+# of the list's row, built by the same _items.
+#
 # ON THE DUPLICATED PREDICATE. _verified_profile_exists in
 # app/modules/schools/service.py answers exactly the question
 # _profile_verified below answers, and this module deliberately does NOT
@@ -39,6 +43,7 @@ from app.core.exceptions import ConflictError, NotFoundError, VeloError
 from app.core.instance_settings import read_instance_settings
 from app.modules.admin.schools.schemas import (
     AdminSchoolCuratorRef,
+    AdminSchoolKind,
     AdminSchoolListItem,
     PaginatedAdminSchoolsResponse,
     PaginatedSessionLimitEmployees,
@@ -151,6 +156,62 @@ def _base_query() -> Select:
     )
 
 
+def _telegram_username(credentials: dict | None) -> str | None:
+    """The curator's Telegram username as users.credentials holds it (auth/
+    service.py upsert_user_on_login writes what Telegram gave): trimmed,
+    without "@"; null when absent, blank or not a string -- read as
+    support/service.py reads it."""
+    username = (credentials or {}).get("telegram_username")
+    if not isinstance(username, str):
+        return None
+    username = username.strip().lstrip("@").strip()
+    return username or None
+
+
+def _curator_full_name() -> ColumnElement[str]:
+    """ "first last" of the curator, as the school's roster searches its
+    people (schools/service.py, the member and roster lists). A curator
+    with no name is shown as display_name's placeholder, and is not found
+    by that word: the placeholder is not in the row."""
+    return func.concat(
+        func.coalesce(User.first_name, ""),
+        " ",
+        func.coalesce(User.last_name, ""),
+    )
+
+
+def _filters(
+    *,
+    search: str | None,
+    kind: AdminSchoolKind | None,
+    is_active: bool | None,
+) -> list[ColumnElement[bool]]:
+    """The WHERE of the list (BE-331), for the page and its total alike.
+
+    search -- trimmed; empty or blank is no search. Case-insensitive, a
+    part of the school's name OR of the curator's name; %, _ and the escape
+    character are matched as themselves (autoescape), not as wildcards.
+    kind -- a company is a closed school (BE-247). is_active -- the same
+    _profile_verified of the curator that _items reports is_active with,
+    written once in this file (header).
+    """
+    clauses: list[ColumnElement[bool]] = []
+    needle = (search or "").strip()
+    if needle:
+        clauses.append(
+            or_(
+                School.name.icontains(needle, autoescape=True),
+                _curator_full_name().icontains(needle, autoescape=True),
+            )
+        )
+    if kind is not None:
+        clauses.append(School.is_closed.is_(kind == AdminSchoolKind.COMPANY))
+    if is_active is not None:
+        verified = _profile_verified(School.curator_user_id)
+        clauses.append(verified if is_active else ~verified)
+    return clauses
+
+
 async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
     """The list items of (School, curator) rows, with their counters."""
     school_ids = [school.id for school, _curator in rows]
@@ -176,6 +237,7 @@ async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
                 display_name=display_name(
                     curator.first_name, curator.last_name
                 ),
+                telegram_username=_telegram_username(curator.credentials),
             ),
             masters_count=counts.get(school.id, (0, 0))[0],
             students_count=counts.get(school.id, (0, 0))[1],
@@ -192,21 +254,31 @@ async def list_schools_for_admin(
     *,
     limit: int = 20,
     offset: int = 0,
+    search: str | None = None,
+    kind: AdminSchoolKind | None = None,
+    is_active: bool | None = None,
 ) -> PaginatedAdminSchoolsResponse:
     """Every school, active or frozen, with its counters.
 
-    No status filter and no hidden exclusion: a frozen school is reported
-    with is_active=false rather than dropped, because the admin looking at
-    this list is the person who has to explain why it went quiet.
+    No hidden exclusion: a frozen school is reported with is_active=false
+    rather than dropped, because the admin looking at this list is the
+    person who has to explain why it went quiet. The filters (BE-331) are
+    the admin's own choice -- search, kind, is_active (_filters) -- and
+    total counts the schools that pass them, not every school.
     """
+    clauses = _filters(search=search, kind=kind, is_active=is_active)
     total = (
         await session.execute(
-            select(func.count()).select_from(School)
+            select(func.count(School.id))
+            .join(User, User.id == School.curator_user_id)
+            .where(*clauses)
         )
     ).scalar_one()
 
     rows = (
-        await session.execute(_base_query().limit(limit).offset(offset))
+        await session.execute(
+            _base_query().where(*clauses).limit(limit).offset(offset)
+        )
     ).all()
     items = await _items(rows, session)
     return PaginatedAdminSchoolsResponse(
@@ -215,6 +287,21 @@ async def list_schools_for_admin(
         limit=limit,
         offset=offset,
     )
+
+
+async def get_school_for_admin(
+    school_id: UUID, session: AsyncSession,
+) -> AdminSchoolListItem:
+    """One school or company by id, active or frozen (BE-331): the list's
+    row, built by the same _items, so the two cannot disagree about the
+    same school. 404 school_not_found."""
+    row = (
+        await session.execute(_base_query().where(School.id == school_id))
+    ).one_or_none()
+    if row is None:
+        raise NotFoundError("School not found", code="school_not_found")
+    (item,) = await _items([row], session)
+    return item
 
 
 async def set_school_closed(

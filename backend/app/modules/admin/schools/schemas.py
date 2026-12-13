@@ -9,6 +9,7 @@
 # than shown "in the shadow".
 # =============================================================================
 
+import enum
 from datetime import date, datetime
 from uuid import UUID
 
@@ -18,15 +19,33 @@ from app.modules.schools.models import SessionLimitPeriod
 
 
 class AdminSchoolCuratorRef(BaseModel):
-    """The school's owner, as the admin list shows them.
+    """The school's owner, as the admin list and card show them.
 
-    Two fields, not the member-facing three: the admin list is a table, and
-    avatar_url would cost a column nobody reads at this density. The admin
-    who needs more opens the master's own page.
+    Three fields, and not the member-facing avatar_url: the admin list is a
+    table, and an avatar would cost a column nobody reads at this density.
+    The admin who needs more opens the master's own page.
+
+    telegram_username is how the admin reaches the curator of a company
+    (BE-331) -- the person a company is run by. There is no job title, by
+    the owner's decision (13.12): no position is kept for a curator, his
+    Telegram is shown instead. The username as Telegram gave it at the
+    last sign-in (users.credentials), without "@"; null when there is none
+    -- no username in Telegram, or an account that signs in by mail only.
     """
 
     user_id: UUID
     display_name: str
+    telegram_username: str | None
+
+
+class AdminSchoolKind(enum.StrEnum):
+    """The kind filter of GET /admin/schools (BE-331). A company is a
+    closed school (BE-247, School.is_closed): the screen asks for a school
+    or a company, and that a company is a closed school stays the backend's
+    rule."""
+
+    SCHOOL = "school"
+    COMPANY = "company"
 
 
 class AdminSchoolListItem(BaseModel):

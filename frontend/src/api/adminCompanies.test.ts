@@ -28,7 +28,7 @@ function school(id: string, over: Partial<AdminSchoolListItem> = {}): AdminSchoo
   return {
     id,
     name: `School ${id}`,
-    curator: { user_id: `u-${id}`, display_name: `Curator ${id}` },
+    curator: { user_id: `u-${id}`, display_name: `Curator ${id}`, telegram_username: null },
     masters_count: 2,
     students_count: 30,
     is_active: true,
@@ -80,7 +80,10 @@ beforeEach(() => {
 
 describe('the table of schools and companies', () => {
   const all = [
-    school('c1', { is_closed: true, curator: { user_id: 'u1', display_name: 'Anna Hr' } }),
+    school('c1', {
+      is_closed: true,
+      curator: { user_id: 'u1', display_name: 'Anna Hr', telegram_username: null },
+    }),
     school('c2', { is_closed: true, is_active: false }),
     school('s3'),
     school('s4', { name: 'Yoga House' }),

@@ -9,6 +9,9 @@
 
 // -- Enums --------------------------------------------------------------------
 
+/** The kind filter of GET /admin/schools (BE-331). A company is a closed school (BE-247, School.is_closed): the screen asks for a school or a company, and that a company is a closed school stays the backend's rule. */
+export type AdminSchoolKind = 'school' | 'company'
+
 /** Who can see/book a practice (Master GROUPS P5, PROMPT №594). PUBLIC: everyone (default -- matches every practice's behavior before this column existed, see the migration's backfill). STUDENTS: anyone with >= 1 non-cancelled booking on this master's practices (the same "derived «Ученики»" rule groups_service.py already uses). GROUPS: members of at least one of the practice's target CUSTOM groups (practice_audience_group). SCHOOLS: the curator and every member of the school the practice BELONGS TO (Practice.school_id, BE-74) -- AND only while the master still belongs to that school. That second half has no counterpart in the three kinds above and is the point of this one: a school's audience is lent to a teacher, not given. A master who leaves or is removed stops broadcasting to a room that is no longer theirs, without anyone editing the practice. Requires an owning school: a practice without one cannot carry this kind. A blocked student is EXCLUDED from all four -- see practices/audience_service.py, the single shared predicate every enforcement point reuses. */
 export type AudienceKind = 'public' | 'students' | 'groups' | 'schools'
 
@@ -261,10 +264,11 @@ export interface AdminRosterEntry {
   outcome_service_kind?: string | null
 }
 
-/** The school's owner, as the admin list shows them. Two fields, not the member-facing three: the admin list is a table, and avatar_url would cost a column nobody reads at this density. The admin who needs more opens the master's own page. */
+/** The school's owner, as the admin list and card show them. Three fields, and not the member-facing avatar_url: the admin list is a table, and an avatar would cost a column nobody reads at this density. The admin who needs more opens the master's own page. telegram_username is how the admin reaches the curator of a company (BE-331) -- the person a company is run by. There is no job title, by the owner's decision (13.12): no position is kept for a curator, his Telegram is shown instead. The username as Telegram gave it at the last sign-in (users.credentials), without "@"; null when there is none -- no username in Telegram, or an account that signs in by mail only. */
 export interface AdminSchoolCuratorRef {
   user_id: string
   display_name: string
+  telegram_username: string | null
 }
 
 /** One school in the admin list. is_active IS A FIELD, NOT A FILTER, and this is the only place in the system where a frozen school is visible at all. For its own members an inactive school is indistinguishable from a deleted one (404, I-6) -- which is right for them and useless for an admin, who is the person being asked "why has my school gone quiet". Both kinds live in one listing precisely so that question has an answer on screen. masters_count counts VISIBLE masters only (kind='master' whose profile is verified right now, I-4); students_count counts every kind='student' row. Same rule the school page reports, so the two cannot disagree about the same school. */

@@ -290,7 +290,12 @@ async def test_the_list_carries_the_curator_and_both_counters(
     client: AsyncClient, db_session: AsyncSession,
 ) -> None:
     """Counters follow the same visibility rule the school's own page uses --
-    asserted by comparing the two answers, not by restating the rule."""
+    asserted by comparing the two answers, not by restating the rule.
+
+    The curator is compared whole. Until BE-331 the whole was two fields;
+    BE-331 added the curator's Telegram username (decision 41: no job
+    title, the Telegram instead) -- "testuser", what login_user signs in
+    with -- so the dict carries three."""
     curator = await _make_verified_master(
         client, db_session, _TID_CURATOR, first_name="Анна", last_name="Петрова",
     )
@@ -314,7 +319,9 @@ async def test_the_list_carries_the_curator_and_both_counters(
     assert row is not None
     assert row["name"] == "Школа дыхания"
     assert row["curator"] == {
-        "user_id": curator["user"]["id"], "display_name": "Анна Петрова",
+        "user_id": curator["user"]["id"],
+        "display_name": "Анна Петрова",
+        "telegram_username": "testuser",
     }
     assert row["masters_count"] == 1
     assert row["students_count"] == 2

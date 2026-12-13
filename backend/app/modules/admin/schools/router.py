@@ -3,7 +3,9 @@
 # =============================================================================
 #
 # ENDPOINTS:
-#   GET   /api/v1/admin/schools        -- every school, active or frozen
+#   GET   /api/v1/admin/schools        -- every school, active or frozen;
+#         searched and filtered by kind and is_active (BE-331)
+#   GET   /api/v1/admin/schools/{id}   -- one school or company (BE-331)
 #   PATCH /api/v1/admin/schools/{id}   -- close or open it (BE-247)
 #   PUT   /api/v1/admin/schools/{id}/share -- its share of payments (BE-302)
 #   PUT   /api/v1/admin/schools/{id}/session-limit -- the consultations a
@@ -36,6 +38,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db_reader, get_db_session
 from app.core.instance_time import instance_today
 from app.modules.admin.schools.schemas import (
+    AdminSchoolKind,
+    AdminSchoolListItem,
     PaginatedAdminSchoolsResponse,
     SchoolSessionLimitResponse,
     SchoolShareResponse,
@@ -46,6 +50,7 @@ from app.modules.admin.schools.schemas import (
     SetSchoolShareRequest,
 )
 from app.modules.admin.schools.service import (
+    get_school_for_admin,
     get_school_session_limit,
     list_schools_for_admin,
     set_school_closed,
@@ -66,16 +71,40 @@ async def list_schools_endpoint(
     session: AsyncSession = Depends(get_db_reader),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    search: str | None = Query(default=None, max_length=100),
+    kind: AdminSchoolKind | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
 ) -> PaginatedAdminSchoolsResponse:
     """Every school on the platform, including the frozen ones.
 
-    is_active carries the difference instead of a filter: for its own
-    members a frozen school is a 404 (I-6), and this listing is the only
-    place it can be seen at all.
+    For its own members a frozen school is a 404 (I-6), and this listing is
+    the only place it can be seen at all; is_active is a field of every row
+    and, when the admin asks for it, a filter (BE-331).
+
+    search -- a part of the school's name or of the curator's name, any
+    case; %, _ are matched as themselves; trimmed, and empty or blank is no
+    search; at most 100 characters. kind -- school or company (a closed
+    school). total counts what the filters let through.
     """
     return await list_schools_for_admin(
-        session, limit=limit, offset=offset,
+        session,
+        limit=limit,
+        offset=offset,
+        search=search,
+        kind=kind,
+        is_active=is_active,
     )
+
+
+@router.get("/{school_id}", response_model=AdminSchoolListItem)
+async def get_school_endpoint(
+    school_id: UUID,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+) -> AdminSchoolListItem:
+    """One school or company, active or frozen, in the shape of its row in
+    the list (BE-331). 404 school_not_found."""
+    return await get_school_for_admin(school_id, session)
 
 
 @router.patch("/{school_id}", response_model=SetSchoolClosedResponse)
