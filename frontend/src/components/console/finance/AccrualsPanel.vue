@@ -7,12 +7,14 @@
   (BE-323), the rate of a session and the sum, and the totals under them.
 
   An event is paid at its own agreed rate and counted apart from the sessions.
-  The API gives the events of a master as a count: no line of its own per
-  event. A sum is missing while a session or an event has no rate; the totals
-  leave such a master out and say how many such there are.
+  Each one is also a line of its own in a second table (BE-342): the master,
+  the day, the event with its company and the rate agreed for it, which leads
+  to the practice where that rate is set. The table is there only when a month
+  has an event. A sum is missing while a session or an event has no rate; the
+  totals leave such a master out and say how many such there are.
 
   Every count and sum arrives ready from the data layer (api/financeReports.ts);
-  the panel only writes them. The Excel button saves the table of the month on
+  the panel only writes them. The Excel button saves both tables of the month on
   screen (financeSheets.ts).
 
   Background refetch keeps the figures on screen; a failed one is told once.
@@ -36,7 +38,7 @@
     <template v-else-if="accruals">
       <FinanceTiles :tiles="tiles" testid="accruals-tile" />
 
-      <ConsoleCard flush>
+      <ConsoleCard flush data-testid="accruals-masters">
         <ConsoleTable
           class="finance-accruals__table"
           :columns="columns"
@@ -55,6 +57,36 @@
         </ConsoleTable>
       </ConsoleCard>
 
+      <ConsoleCard
+        v-if="eventRows.length > 0"
+        flush
+        :title="t('console.finance.accruals.events.title')"
+        data-testid="accruals-events"
+      >
+        <ConsoleTable
+          class="finance-accruals__table finance-accruals__lines"
+          :columns="eventColumns"
+          :rows="eventRows"
+          :label="t('console.finance.accruals.events.title')"
+        >
+          <template #cell-master="{ row }">
+            <span class="finance-accruals__text">{{ row.master }}</span>
+          </template>
+          <template #cell-event="{ row }">
+            <span class="finance-accruals__event">
+              <RouterLink
+                v-if="eventsLink"
+                class="finance-accruals__link"
+                :to="{ name: 'console-practices-detail', params: { id: row.practiceId } }"
+                >{{ row.title }}</RouterLink
+              >
+              <span v-else>{{ row.title }}</span>
+              <span class="finance-accruals__sub">{{ row.company }}</span>
+            </span>
+          </template>
+        </ConsoleTable>
+      </ConsoleCard>
+
       <p class="finance-accruals__info">{{ t('console.finance.accruals.info') }}</p>
     </template>
   </div>
@@ -63,13 +95,15 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import { VButton, VEmptyState } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import FinanceBar from '@/components/console/finance/FinanceBar.vue'
-import { accrualRate } from '@/components/console/finance/financeRows'
+import { formatDayMonth } from '@/components/console/finance/financeFormat'
+import { accrualEvents, accrualRate } from '@/components/console/finance/financeRows'
 import { accrualsSheet } from '@/components/console/finance/financeSheets'
 import FinanceTiles, { type FinanceTile } from '@/components/console/finance/FinanceTiles.vue'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
@@ -79,6 +113,7 @@ import { useUrlMonth } from '@/composables/console/useUrlMonth'
 import { adminFigures, adminFinanceAccrualsQuery } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
+import { consoleFinanceReports } from '@/utils/console/options'
 import { formatCount } from '@/utils/format'
 
 /** One table row: a master, or the totals under them. */
@@ -96,7 +131,20 @@ interface AccrualTableRow extends Record<string, unknown> {
   accrued: string
 }
 
+/** One company event as the second table writes it. */
+interface EventTableRow extends Record<string, unknown> {
+  id: string
+  practiceId: string
+  master: string
+  date: string
+  title: string
+  company: string
+  rate: string
+}
+
 const toast = useToast()
+// The demo's events are invented: there is no practice to open.
+const eventsLink = consoleFinanceReports() === null
 const { month } = useUrlMonth()
 
 const {
@@ -191,6 +239,31 @@ const footer = computed<AccrualTableRow | undefined>(() => {
   }
 })
 
+const eventRows = computed<EventTableRow[]>(() => {
+  const a = accruals.value
+  if (!a) return []
+  return accrualEvents(a).map((event) => ({
+    id: event.id,
+    practiceId: event.practice_id,
+    master: event.master,
+    // A bare day of the instance: read and written in UTC, no zone moves it.
+    date: formatDayMonth(event.session_date, 'UTC'),
+    title: event.practice_title,
+    company: event.company_name,
+    rate: event.rate_cents === null ? t('console.finance.unit.missing') : money(event.rate_cents),
+  }))
+})
+
+const eventColumns = computed<ConsoleTableColumn[]>(() => {
+  const label = (key: string): string => t(`console.finance.accruals.events.${key}`)
+  return [
+    { key: 'master', label: t('console.finance.accruals.columns.master') },
+    { key: 'date', label: label('date'), width: 48 },
+    { key: 'event', label: label('event') },
+    { key: 'rate', label: label('rate'), width: 96, align: 'end' },
+  ]
+})
+
 // On a tablet the two columns of session outcomes go; "payable" stays.
 const columns = computed<ConsoleTableColumn[]>(() => {
   const label = (key: string): string => t(`console.finance.accruals.columns.${key}`)
@@ -241,6 +314,32 @@ const columns = computed<ConsoleTableColumn[]>(() => {
 
 .finance-accruals__sum {
   font-weight: var(--velo-fw-medium);
+}
+
+/* An event's title wraps on a tablet: the lines keep off the row's rules. */
+.finance-accruals__lines :deep(.console-table__row) {
+  padding-block: var(--space-2);
+}
+
+.finance-accruals__text,
+.finance-accruals__event {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.finance-accruals__event {
+  display: flex;
+  flex-direction: column;
+}
+
+.finance-accruals__sub {
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-secondary);
+}
+
+.finance-accruals__link {
+  color: var(--velo-text-primary);
+  text-decoration: underline;
 }
 
 .finance-accruals__info {

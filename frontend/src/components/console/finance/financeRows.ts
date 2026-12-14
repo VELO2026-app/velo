@@ -16,6 +16,7 @@ import {
 import { isAccrualRateState } from '@/api/financeReports'
 import type {
   AccrualRow,
+  Accruals,
   CompanyInvoiceDetail,
   CompanyInvoiceRow,
   MonthReport,
@@ -176,6 +177,28 @@ export function invoiceFormula(invoice: CompanyInvoiceDetail): string {
 /** An invoice of events alone has no session to filter or list. */
 export function invoiceHasSessions(invoice: CompanyInvoiceDetail): boolean {
   return invoice.sessions > 0 || invoice.events === 0
+}
+
+/** A company event as the accruals list it: the API's line and whose it is. */
+export type AccrualEvent = AccrualRow['event_lines'][number] & {
+  /** Unique over the list: the master and the practice. */
+  id: string
+  /** The name of the master the rate is owed to. */
+  master: string
+}
+
+/**
+ * The company events of a month, one per line of a master's row (BE-342):
+ * the masters in their table's order, each one's events as they arrived.
+ */
+export function accrualEvents(accruals: Accruals): AccrualEvent[] {
+  return accruals.items.flatMap((item) =>
+    item.event_lines.map((event) => ({
+      ...event,
+      id: `${item.master_id}:${event.practice_id}`,
+      master: item.name,
+    })),
+  )
 }
 
 /**
