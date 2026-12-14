@@ -23,7 +23,6 @@ import type {
   BookingWithPracticeResponse,
   BookingStatus,
   BookingResponse,
-  BookingDetailResponse,
   BookingRecordingResponse,
   PurchaseResponse,
   PreviewPurchaseResponse,
@@ -116,20 +115,6 @@ export function getMyStats(): Promise<UserStatsResponse> {
 }
 
 /**
- * Fetch a single booking with full practice details (screen 18).
- *
- * Backend returns the complete PracticeResponse (contraindications,
- * master_methods, status). T-35: no Zoom URL of
- * any kind is on that response -- a link comes from
- * `GET /practices/{id}/zoom/resolve`.
- *
- * @throws ApiResponseError -- 404 for anybody but the owner.
- */
-export function getBooking(bookingId: string): Promise<BookingDetailResponse> {
-  return api.get<BookingDetailResponse>(path`/api/v1/bookings/${bookingId}`)
-}
-
-/**
  * Cancel a booking by ID.
  *
  * Backend applies refund policy based on cancellation deadline:
@@ -161,6 +146,8 @@ export function joinBooking(bookingId: string): Promise<BookingResponse> {
  * button on PracticeLiveView -- is deleted: to the person the button did
  * nothing but leave the screen, which the back control already does. The
  * wrapper and the endpoint stay; the backend is not touched.
+ *
+ * @internal
  */
 export function leaveBooking(bookingId: string): Promise<BookingResponse> {
   return api.post<BookingResponse>(path`/api/v1/bookings/${bookingId}/leave`)

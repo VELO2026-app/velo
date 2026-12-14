@@ -22,9 +22,6 @@
 // zone is found with ===, on every engine. Every curated `iana` must be such a
 // canonical name: a curated row in an old spelling ("Europe/Kiev") would never
 // match the saved value, which the backend stores as "Europe/Kyiv".
-//
-// The master create/edit forms keep their own compact TIMEZONE_OPTIONS (one per
-// offset) -- see utils/practiceOptions.ts. This bigger list is for the city search.
 // =============================================================================
 
 // ?raw + JSON.parse: VueI18nPlugin precompiles every plain locales/**/*.json

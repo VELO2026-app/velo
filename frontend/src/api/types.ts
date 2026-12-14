@@ -341,17 +341,6 @@ export interface ApiError {
 // import, and for the deliberate subsets the narrowing is the point.
 
 export type { PracticeType, PracticeStatus } from './generated'
-// Statuses a CLIENT may PATCH a practice into. 'live' and 'completed' were
-// removed (lifecycle automation): going live and completion are now driven by
-// the backend lifecycle worker off the clock (live at scheduled_at, completed at
-// scheduled_at + duration_minutes), never by the client -- the backend rejects
-// them at the schema layer (422). 'cancelled' is absent for the same reason it
-// always was: that path is POST /practices/{id}/cancel (it handles refunds).
-// NB: PracticeStatus (re-exported above) still carries live/completed -- those
-// are real statuses the backend REPORTS, they just cannot be REQUESTED.
-// Intentionally NARROWER than PracticeStatus, not a generated.ts candidate.
-/** Statuses a client may PATCH a practice into -- deliberately narrower than the reported PracticeStatus. */
-export type PracticeStatusTransition = 'scheduled' | 'deleted'
 
 // -- Calendar facets (match backend data.taxonomy values) --
 // Direction and style are plain strings: they are values of the server catalog
@@ -368,15 +357,6 @@ export type DurationBucket = 'short' | 'long'
 /** Calendar time-of-day query literal (night, morning, day, evening). */
 export type TimeOfDay = 'night' | 'morning' | 'day' | 'evening'
 export type { BookingStatus } from './generated'
-// No generated.ts counterpart for these three -- Purchase/Master/Attendance
-// each expose their status as a bare backend `string`, narrowed here for
-// call-site type safety only.
-/** Purchase status narrowed from a bare backend string for call-site type safety. */
-export type PurchaseStatus = 'pending' | 'completed' | 'refunded' | 'failed'
-/** Master verification status narrowed from a bare backend string. */
-export type MasterStatus = 'pending' | 'verified' | 'rejected'
-/** Attendance's booking status narrowed from a bare backend string. */
-export type AttendanceBookingStatus = 'pending' | 'confirmed' | 'attended' | 'no_show'
 export type { WithdrawalStatus } from './generated'
 // WaitlistStatus is re-exported from generated.ts -- that file is the
 // SOURCE OF TRUTH for its values, not this comment, so its members are
@@ -461,26 +441,3 @@ export interface PracticeFilters {
 export type ReportStatusFilter = 'pending' | 'resolved' | 'dismissed'
 /** Admin report-list target-type filter literals. */
 export type ReportTargetTypeFilter = 'user' | 'master' | 'practice'
-
-// -- Convenience re-export for generic paginated response -------------------
-
-/** Generic shape of a limit/offset-paginated list response. */
-export interface PaginatedResponse<T> {
-  items: T[]
-  total: number
-  limit: number
-  offset: number
-}
-
-// -- Promo request (unified for master and admin UI) ------------------------
-
-/** Promo create request shared by the master and admin promo UIs. */
-export interface CreatePromoRequest {
-  code: string
-  discount_percent: number
-  max_uses?: number | null
-  practice_id?: string | null
-  valid_from?: string | null
-  valid_until?: string | null
-  first_purchase_only?: boolean
-}

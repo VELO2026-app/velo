@@ -35,7 +35,6 @@
     - navigate back to master-practices
 
   Fixes:
-    W-2: TIMEZONE_OPTIONS imported from @/utils/practiceOptions
     W-3: anyLoading computed = saving || transitioning || cancelling || deleting
          || refreshing (the server copy still loading behind a cached placeholder).
          All action buttons and Save use :disabled="anyLoading" -- prevents

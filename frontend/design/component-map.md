@@ -78,7 +78,7 @@
 
 ## Icons — 97 exported names (`@/components/icons`)
 
-85 exported icons live in `frontend/src/components/icons` (86 files: `IconDateLeaf.vue` is not exported), 12 more come from the kit (`@velo/ui`, re-exported by the same barrel). Count on 2026-12-03 (FE-317).
+85 exported icons live in `frontend/src/components/icons` (one file each), 12 more come from the kit (`@velo/ui`, re-exported by the same barrel). Count on 2026-12-03 (FE-317).
 
 - all are drawn in `currentColor` and take `size` (24 by default);
 - exceptions, drawn in fixed colours instead of `currentColor`: the five mood-scale faces `IconMoodScaleBad/Low/Neutral/Good/Fire` (default size 40; fills from `--velo-mood-fill-*`, gradients only in `Good` and `Low`), `VeloLogo` (an image from the skin);

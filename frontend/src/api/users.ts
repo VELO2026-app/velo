@@ -80,6 +80,11 @@ export function updateMe(body: UserUpdate): Promise<UserResponse> {
  * back through the welcome flow with their old data intact. It also revokes
  * every live MCP token of the user (BE-138). The caller should
  * log the user out afterwards. Returns 204 (no body).
+ *
+ * No screen calls it: it does not erase the account, so the delete button of
+ * EditProfileView stays a stub until the backend has a real erase.
+ *
+ * @internal
  */
 export function deleteMe(): Promise<void> {
   return api.delete('/api/v1/users/me')

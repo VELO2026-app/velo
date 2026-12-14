@@ -34,9 +34,6 @@ export type TopupOptions = TopupOptionsResponse
 /** POST /api/v1/payments/topup -- an invoice, the same for the same Idempotency-Key in whatever state it is now; `url` is velpay's page, `#`, the signed invoice. */
 export type TopupInvoice = TopupInvoiceResponse
 
-/** The state of a top-up invoice at the backend. */
-export type TopupInvoiceState = TopupInvoice['status']
-
 /** The status read of one invoice (`GET /api/v1/payments/topup/{invoice_id}`) -- where an invoice stands, and the code of its last failed attempt (velpay contract, section 6). */
 export type TopupInvoiceStatus = TopupInvoiceStatusResponse
 

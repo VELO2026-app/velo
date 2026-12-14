@@ -1,0 +1,108 @@
+// knip (FE-441): unused files, dependencies and exports of the frontend and the
+// packages. A report, not a gate: `pnpm scan:code` writes it (scripts/code-scan.mjs),
+// no CI check reads it. Every exception here carries its reason.
+//
+// The `!` suffix marks what production code is made of. The second pass of the
+// report (`knip --production`) reads only those, to find code that the tests
+// keep alive on their own.
+//
+// Needing no exception: dynamic imports of routes are plain `() => import()`,
+// which knip follows; locales are JSON, outside the project globs; skin and brand
+// packages are supplied at deploy time (frontend/public/skin is not committed);
+// demo modules are imported like any other code.
+//
+// A symbol kept on purpose though nothing imports it is marked `@internal` in
+// its doc comment, next to the reason ("tags" below).
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+
+  // An `export` on a symbol its own file uses is not dead code.
+  "ignoreExportsUsedInFile": true,
+
+  // `@internal` is the one such tag the comment standard allows
+  // (docs/frontend-comments.md, section 2.1): tagged symbols are not reported.
+  "tags": ["-internal"],
+
+  "workspaces": {
+    ".": {
+      // The Vite plugin is off in every workspace, see "frontend".
+      "vite": false,
+      "entry": ["scripts/*.mjs!"],
+      // Only scripts/: docs/figma/** runs inside Figma, loadtest/** is run by k6.
+      "project": ["scripts/**/*.mjs!"],
+      "ignoreDependencies": [
+        // Run by scripts/code-scan.mjs through its bin, not imported.
+        "jscpd",
+        // Run by frontend/.husky/pre-commit, outside this workspace.
+        "lint-staged",
+        // The "lint-staged" block of package.json runs it as `pnpm -C <member> exec eslint`.
+        "eslint",
+      ],
+      // Workflow steps call `pnpm build` and `pnpm exec vite` inside frontend/.
+      "ignoreBinaries": ["build", "vite"],
+    },
+
+    "frontend": {
+      // The plugin follows every import.meta.glob, and source-wide guard tests
+      // (styles/token-law, scoped-global, ui-package-boundary) glob all of src/:
+      // with it on, no file under src/ is ever unused. The app code globs only
+      // locale JSON, so nothing is lost. A module the app comes to load by glob
+      // has to be listed in "entry".
+      "vite": false,
+      "entry": [
+        "src/main.ts!",
+        "vite.config.ts",
+        // Imported by vite.config.ts, which the production pass does not read
+        // (a tool config to knip): without these they look used by tests alone.
+        "src/platform/{features,passport-html,skin,skin-virtual,startup-chunk}.ts!",
+        "src/pwa/{manifest,manifest-locales,precache-shell}.ts!",
+        // Command-line tools: run by hand, from package.json or from workflows.
+        "scripts/*.mjs",
+        // Passed to Playwright as `--reporter=` by e2e-a11y.yml.
+        "e2e/a11y/report.ts",
+        // Run by e2e/visual/run.sh.
+        "e2e/visual/compare.ts",
+      ],
+      "project": [
+        "src/**/*.{ts,vue}!",
+        "!src/**/*.test.ts!",
+        // Test helpers: not production code.
+        "!src/**/*.fixture.ts!",
+        "!src/**/*.testing.ts!",
+        "!src/**/testing.ts!",
+        "!src/test-setup*.ts!",
+        "e2e/**/*.ts",
+        "scripts/**/*.{mjs,mts}",
+        "eslint-rules/**/*.mjs",
+        "*.ts",
+      ],
+      "ignore": [
+        // Generated from the backend's OpenAPI: a type nobody imports is expected.
+        "src/api/generated.ts",
+        // Type declarations of the .mjs file beside them; TypeScript pairs them by name.
+        "scripts/**/*.d.mts",
+      ],
+      "ignoreIssues": {
+        // Ported as is from the approved prototype (tz-curator.md, section 5.3):
+        // the same hash has to yield the same SVG, helpers stay as ported.
+        "src/utils/schoolBranding/**": ["exports"],
+      },
+    },
+
+    "packages/velo-ui": {
+      "vite": false,
+      // package.json "exports" points into dist/, which a fresh checkout has not built.
+      "entry": ["src/index.ts!", "vite.config.ts"],
+      "project": ["src/**/*.{ts,vue}!", "!src/**/*.test.ts!", "!src/test-setup.ts!"],
+      // The kit has one consumer, the app in this repository: an export of
+      // src/index.ts that the app never imports is a finding.
+      "includeEntryExports": true,
+      "ignoreIssues": {
+        // The default export is what Vite reads.
+        "vite.config.ts": ["exports"],
+      },
+      // customSyntax of the stylelint config it extends from frontend/.
+      "ignoreDependencies": ["postcss-html"],
+    },
+  },
+}
