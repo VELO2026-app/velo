@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- DatePickerSheet Unit Tests (FE-70: the `max` bound)
+// VELO Frontend -- DatePickerSheet Unit Tests
 // =============================================================================
 //
 // The sheet grew an optional upper bound `max` (mirroring `min`) for the
@@ -17,8 +17,9 @@
 //   6. a swipe beside a wheel does not drag the sheet away; on the calendar,
 //      which has no wheel, it still does.
 //
-// FE-461, what the sheet may hold:
-//   7. a day the month does not have becomes its last one;
+// FE-461, what the sheet shows and saves:
+//   7. a day the month does not have becomes its last one, after a month arrow
+//      as after the wheels;
 //   8. a date outside min / max becomes the bound, and the arrows and wheels
 //      do not reach a month past it.
 //
@@ -26,11 +27,14 @@
 // scrollTo: a scroll is a hand-set scrollTop plus its event, and a swipe is
 // hand-built touch events.
 //
+// The FE-461 block also fakes today's date: the bounds, the year wheel and the
+// view with nothing chosen read it.
+//
 // Dependency-free SFC mount via createApp + happy-dom (matches
 // DiaryComposer.test.ts / MethodTaxonomyPicker.test.ts -- no @vue/test-utils
 // in this repo's convention). The sheet teleports to body, so queries go to
 // document.body. The viewed month is pinned through modelValue (initFromModel
-// derives the view from it), never through the wall clock.
+// derives the view from it), not through the wall clock.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -271,6 +275,22 @@ describe('DatePickerSheet: a saved date is real and inside the bounds (FE-461)',
     saveBtn().click()
 
     expect(emitted).toEqual(['2027-02-28'])
+  })
+
+  it.each([
+    { kind: 'common', from: '2027-01-31', saved: '2027-02-28' },
+    { kind: 'leap', from: '2028-01-31', saved: '2028-02-29' },
+  ])('› into February of a $kind year takes its last day', async ({ from, saved }) => {
+    mount({ modelValue: from })
+    await flush()
+
+    nextMonthBtn().click()
+    await flush()
+
+    expect(selectedDays()).toEqual([saved.slice(8)])
+    saveBtn().click()
+
+    expect(emitted).toEqual([saved])
   })
 
   it('the calendar shows the day a shorter month left selected', async () => {

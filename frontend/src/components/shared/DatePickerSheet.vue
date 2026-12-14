@@ -13,10 +13,11 @@
   disables later ones -- FE-70 passes max=today because an external activity
   cannot have happened in the future. Emits update:modelValue + close on save.
 
-  The sheet holds only a real date inside those bounds (FE-461): a day the month
-  does not have becomes its last one, a date past a bound becomes the bound --
-  on open, on a month arrow, on the way back from the wheels and on save. The
-  arrows and the wheels do not reach a month outside the bounds.
+  What the calendar shows and what save emits is a real date inside those bounds
+  (FE-461): a chosen day the month does not have becomes its last one, a date past
+  a bound becomes the bound -- on open, on a month arrow, on the way back from the
+  wheels and on save. The arrows and the wheels do not reach a month outside the
+  bounds.
 
   Save and the way back to the calendar take what the wheels show at the press,
   a scroll that has not settled included. A swipe inside the wheel mode never
@@ -264,10 +265,6 @@ function shiftMonth(delta: number): void {
   const shifted = shiftMonthParts(viewYear.value, viewMonth.value + 1, delta)
   viewYear.value = shifted.year
   viewMonth.value = shifted.month - 1
-  // Keep the selected day only if it still belongs to the new month view.
-  if (selDay.value !== null && selDay.value > daysInMonth(viewYear.value, viewMonth.value + 1)) {
-    selDay.value = null
-  }
   pullIntoRange()
 }
 
