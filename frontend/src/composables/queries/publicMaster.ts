@@ -23,6 +23,12 @@ import { keys } from '@/composables/queries/keys'
 /** At most this many upcoming practices on a master's public page (owner 2026-09-30). */
 export const MASTER_UPCOMING_LIMIT = 5
 
+/**
+ * The page the cards are picked from: the screen drops the sessions taken by
+ * somebody else (FE-453) and the public feed has no school parameter.
+ */
+const MASTER_UPCOMING_PAGE = 100
+
 /** Query options for a master's public profile (`GET /masters/{id}`). */
 export const publicMasterQuery = defineQueryOptions((masterId: string) => ({
   key: keys.masters.public(masterId),
@@ -31,16 +37,14 @@ export const publicMasterQuery = defineQueryOptions((masterId: string) => ({
 }))
 
 /**
- * Query options for a master's next scheduled practices, nearest first, at
- * most MASTER_UPCOMING_LIMIT.
+ * Query options for a master's scheduled practices, nearest first: the page
+ * the screen picks its MASTER_UPCOMING_LIMIT cards from.
  *
  * @remarks
  * Owner 2026-10-03: in the curator's school context (`schoolId` set) only the
  * master's practices in THAT school are listed. The public feed has no
- * school parameter, so a larger page is fetched and filtered by the
- * practices' own `school_id` (null on personal practices, a foreign school's
- * id otherwise). The cap is enforced here too: the spec is "up to 5 cards",
- * whatever the server's limit does.
+ * school parameter, so the page is filtered by the practices' own
+ * `school_id` (null on personal practices, a foreign school's id otherwise).
  */
 export const masterUpcomingQuery = defineQueryOptions(
   ({ masterId, schoolId }: { masterId: string; schoolId: string }) => ({
@@ -48,11 +52,10 @@ export const masterUpcomingQuery = defineQueryOptions(
     query: async (): Promise<PracticeResponse[]> => {
       const res = await getPractices(
         { master_id: masterId, status: 'scheduled', sort_by: 'scheduled_at', sort_order: 'asc' },
-        schoolId ? 50 : MASTER_UPCOMING_LIMIT,
+        MASTER_UPCOMING_PAGE,
         0,
       )
-      const items = schoolId ? res.items.filter((p) => p.school_id === schoolId) : res.items
-      return items.slice(0, MASTER_UPCOMING_LIMIT)
+      return schoolId ? res.items.filter((p) => p.school_id === schoolId) : res.items
     },
   }),
 )

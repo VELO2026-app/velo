@@ -23,6 +23,7 @@ import i18n, { getLocale } from '@/locales'
 // import into message ASTs; this seed is DATA (ru typography tables), so its
 // leaves must stay plain strings.
 import datesSeedRaw from '@/locales/ru/dates.json?raw'
+import type { PracticeResponse } from '@/api/types'
 
 const { t } = i18n.global
 
@@ -370,6 +371,26 @@ export function formatParticipants(current: number, max: number | null): string 
 export function isFull(current: number, max: number | null): boolean {
   if (max === null) return false
   return current >= max
+}
+
+/**
+ * Whether a one-person session is held by somebody else (FE-453): the lists of
+ * sessions to book leave it out until the booking is cancelled. A group
+ * practice stays listed when full -- its detail offers the waitlist.
+ *
+ * @param practice - A feed row.
+ * @param viewerId - The signed-in user; a host keeps seeing their own session.
+ */
+export function isTakenByAnother(
+  practice: PracticeResponse,
+  viewerId: string | undefined,
+): boolean {
+  return (
+    practice.max_participants === 1 &&
+    isFull(practice.current_participants, practice.max_participants) &&
+    !practice.is_booked &&
+    practice.master_id !== viewerId
+  )
 }
 
 /**
