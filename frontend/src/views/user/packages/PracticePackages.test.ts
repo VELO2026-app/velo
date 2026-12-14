@@ -5,7 +5,8 @@
 // Which packages a practice page lists (its master, its price, something
 // left), where the purchase is offered, that neither exists without the
 // payments option or on a free or own practice, and that a failed read is not
-// "no packages".
+// "no packages". FE-459: no offer where the company pays, by
+// `company_school_id` of preview-purchase.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,15 +15,22 @@ import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import PracticePackages from '@/views/user/packages/PracticePackages.vue'
 import { coladaOptions } from '@/composables/queries/setup'
+import { ApiResponseError } from '@/api/client'
 import { createTestI18n } from '@/locales/testing'
 import { applyInstanceConfig } from '@/platform/instance'
 import type { PackageResponse, PracticeResponse } from '@/api/types'
 
 const harness = vi.hoisted(() => ({
   getMyPackages: vi.fn<() => Promise<unknown>>(),
+  buyPackage: vi.fn<() => Promise<unknown>>(),
+  previewPurchase: vi.fn<(practiceId: string) => Promise<unknown>>(),
 }))
 
-vi.mock('@/api/packages', () => ({ getMyPackages: harness.getMyPackages, buyPackage: vi.fn() }))
+vi.mock('@/api/packages', () => ({
+  getMyPackages: harness.getMyPackages,
+  buyPackage: harness.buyPackage,
+}))
+vi.mock('@/api/bookings', () => ({ previewPurchase: harness.previewPurchase }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 'me' } }) }))
 vi.mock('@/stores/balance', () => ({
@@ -77,7 +85,18 @@ const rows = (): string[] =>
   Array.from(document.querySelectorAll('[data-testid="practice-package"]')).map((row) =>
     (row.textContent ?? '').replace(/\s+/g, ' ').trim(),
   )
-const offer = (): Element | null => document.querySelector('[data-testid="practice-buy-package"]')
+const offer = (): HTMLElement | null =>
+  document.querySelector('[data-testid="practice-buy-package"]')
+/** `POST /practices/{id}/preview-purchase`: only who pays is read here. */
+const quote = (company: string | null = null) => ({
+  company_school_id: company,
+  package_id: null,
+})
+/** Come back to the tab: the queries of the page ask again. */
+async function returnToPage(): Promise<void> {
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flush()
+}
 const failure = (): HTMLElement | null =>
   document.querySelector('[data-testid="practice-packages-failed"]')
 const flush = async (): Promise<void> => {
@@ -87,6 +106,9 @@ const flush = async (): Promise<void> => {
 beforeEach(() => {
   harness.getMyPackages.mockReset()
   harness.getMyPackages.mockResolvedValue([])
+  harness.buyPackage.mockReset()
+  harness.previewPurchase.mockReset()
+  harness.previewPurchase.mockResolvedValue(quote())
 })
 
 afterEach(() => {
@@ -114,6 +136,7 @@ describe('PracticePackages', () => {
     await mount(practice({ scheduled_at: '2020-01-01T00:00:00Z' }))
     expect(rows()).toHaveLength(1)
     expect(offer()).toBeNull()
+    expect(harness.previewPurchase).not.toHaveBeenCalled()
   })
 
   it('a failed read is an error with Retry, not an empty block', async () => {
@@ -149,6 +172,88 @@ describe('PracticePackages', () => {
     await mount(practice(overrides))
     expect(offer()).toBeNull()
     expect(harness.getMyPackages).not.toHaveBeenCalled()
+    expect(harness.previewPurchase).not.toHaveBeenCalled()
+  })
+})
+
+describe('PracticePackages: who pays (FE-459)', () => {
+  it('the company pays: no offer and no empty block', async () => {
+    harness.previewPurchase.mockResolvedValue(quote('school-1'))
+    await mount(practice())
+    expect(harness.previewPurchase).toHaveBeenCalledWith('p1')
+    expect(offer()).toBeNull()
+    expect(document.querySelector('.practice-packages')).toBeNull()
+  })
+
+  it('the company pays: what is left of a bought package stays', async () => {
+    harness.previewPurchase.mockResolvedValue(quote('school-1'))
+    harness.getMyPackages.mockResolvedValue([pack()])
+    await mount(practice())
+    expect(rows()).toHaveLength(1)
+    expect(offer()).toBeNull()
+  })
+
+  it('no company in the answer (its limit used up too): the offer stands', async () => {
+    harness.previewPurchase.mockResolvedValue(quote(null))
+    await mount(practice())
+    expect(harness.previewPurchase).toHaveBeenCalledWith('p1')
+    expect(offer()).not.toBeNull()
+  })
+
+  it('no offer until the answer is in', async () => {
+    let answer: (value: unknown) => void = () => {}
+    harness.previewPurchase.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    harness.getMyPackages.mockResolvedValue([pack()])
+    await mount(practice())
+    expect(rows()).toHaveLength(1)
+    expect(offer()).toBeNull()
+
+    answer(quote())
+    await flush()
+    expect(offer()).not.toBeNull()
+  })
+
+  it('an answer that never came leaves the offer, also while it is asked again', async () => {
+    harness.previewPurchase.mockRejectedValueOnce(new Error('offline'))
+    let answer: (value: unknown) => void = () => {}
+    harness.previewPurchase.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    await mount(practice())
+    expect(offer()).not.toBeNull()
+
+    await returnToPage()
+    expect(harness.previewPurchase).toHaveBeenCalledTimes(2)
+    expect(offer()).not.toBeNull()
+
+    answer(quote('school-1'))
+    await flush()
+    expect(offer()).toBeNull()
+  })
+
+  it('a failed re-read keeps the answer held', async () => {
+    harness.previewPurchase.mockResolvedValueOnce(quote('school-1'))
+    harness.previewPurchase.mockRejectedValue(new Error('offline'))
+    await mount(practice())
+
+    await returnToPage()
+    expect(harness.previewPurchase).toHaveBeenCalledTimes(2)
+    expect(offer()).toBeNull()
+  })
+
+  it('the company started paying meanwhile: the window refuses, the offer leaves', async () => {
+    await mount(practice())
+    harness.previewPurchase.mockResolvedValue(quote('school-1'))
+    harness.buyPackage.mockRejectedValue(new ApiResponseError(409, 'raw', 'company_pays'))
+
+    offer()?.click()
+    await flush()
+    document.querySelector<HTMLElement>('[data-testid="package-buy"]')?.click()
+    await flush()
+
+    expect(offer()).toBeNull()
+    // The window outlives the offer: the refusal is read in it.
+    expect(document.querySelector('[data-testid="package-problem"]')?.textContent).toContain(
+      'Эти сессии оплачивает ваша компания',
+    )
   })
 })
 
@@ -160,5 +265,6 @@ describe('PracticePackages without the payments option', () => {
     await mount(practice())
     expect(offer()).toBeNull()
     expect(harness.getMyPackages).not.toHaveBeenCalled()
+    expect(harness.previewPurchase).not.toHaveBeenCalled()
   })
 })

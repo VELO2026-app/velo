@@ -165,6 +165,8 @@ vi.mock('@/api/taxonomy', async () => {
 vi.mock('@/api/bookings', () => ({
   getBookingRecording: (...args: Parameters<typeof getBookingRecording>) =>
     getBookingRecording(...args),
+  // Who pays, asked by the packages block (FE-459).
+  previewPurchase: vi.fn(() => Promise.resolve({ company_school_id: null, package_id: null })),
 }))
 
 // FE-437: the packages block under the actions; its own tests are beside it.

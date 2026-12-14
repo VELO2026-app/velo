@@ -311,6 +311,9 @@ async function onBuy(): Promise<void> {
     if (e instanceof ApiResponseError && e.status < 500) {
       if (ANSWERED_STATUSES.has(e.status)) setPending(null)
       problem.value = refusalText(e)
+      // The page asked who pays before the company started to (FE-459): ask
+      // again, so the offer is gone behind this window.
+      if (e.code === 'company_pays') void invalidateAfter(queryCache, 'buyPackage')
     } else {
       problem.value = t('user.screens.packages.buy.unknown')
       // The purchase may have landed: the packages are worth re-reading.
