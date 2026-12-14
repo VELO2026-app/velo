@@ -27,7 +27,6 @@ import type { AdminPracticeDetailResponse } from '@/api/types'
 // their first transform.
 import '@/components/console/content/CancelledBookings.vue'
 import '@/components/console/content/PracticeReviewsPanel.vue'
-import '@/components/console/content/PracticeB2bMark.vue'
 
 vi.mock('@/api/admin')
 // The service kinds of the catalog (FE-396): this instance has none.
