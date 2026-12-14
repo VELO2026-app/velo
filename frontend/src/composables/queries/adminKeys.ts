@@ -214,12 +214,15 @@ export const adminKeys = {
   financeAccrualsAll: () => ['admin', 'financeAccruals'] as const,
   /** The masters' accruals of one month (FE-355). */
   financeAccruals: (month: string) => ['admin', 'financeAccruals', month] as const,
+  /** Prefix of every page of the held payment facts. */
+  heldFactsAll: () => ['admin', 'heldFacts'] as const,
   /**
    * One page (1-based) of the payment facts the app holds back, under one
-   * reason filter (`''` -- every reason; api/velpayHeldFacts.ts, FE-392).
+   * reason filter (`''` -- every reason) and with or without only those left
+   * to refund (api/velpayHeldFacts.ts, FE-439).
    */
-  heldFactsPage: (reason: string, page: number) =>
-    ['admin', 'heldFacts', { reason, page }] as const,
+  heldFactsPage: (reason: string, leftToRefund: boolean, page: number) =>
+    ['admin', 'heldFacts', { reason, leftToRefund, page }] as const,
   /** `GET /admin/withdrawals` -- every payout request, every page loaded so far. */
   withdrawals: () => ['admin', 'withdrawals'] as const,
   /**

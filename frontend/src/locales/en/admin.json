@@ -1434,13 +1434,34 @@
         "heldAt": "Held {time}",
         "noPerson": "Not identified",
         "noOrder": "The fact has no payment number",
-        "noMark": "There is no \"refund made\" mark yet: the payment stays in the list.",
+        "refundFilter": "Refund",
+        "refund": {
+          "all": "All",
+          "left": "Left to refund"
+        },
+        "emptyLeft": {
+          "title": "Nothing left to refund",
+          "text": "There are no payments whose money is still to be given back.",
+          "filtered": "Nothing left to refund with this reason."
+        },
+        "mark": {
+          "badge": "Refunded",
+          "done": "Refund made. Marked {time} by {name}",
+          "hint": "The mark moves no money.",
+          "set": "Mark \"refund made\"",
+          "takeBack": "Remove the mark",
+          "marked": "Marked \"refund made\"",
+          "unmarked": "The mark is removed",
+          "failed": "Could not save the mark",
+          "notFound": "This payment is gone. The list is updating.",
+          "notRefundable": "This payment takes no mark. The list is updating."
+        },
         "rawFact": "The whole fact, as it came",
         "fields": {
           "person": "Person",
           "key": "Invoice key",
           "invoice": "Invoice",
-          "amount": "Invoice amount",
+          "amount": "Amount in the payment (before the agent's fee)",
           "order": "Payment number (order at the agent)",
           "factAt": "Fact time",
           "factType": "Fact type",
@@ -1492,6 +1513,11 @@
           "check_agent": "Check at the payment agent that the money was not taken twice.",
           "report": "This is a defect of the payment service or the app. Pass the fact to the payment service support.",
           "service_defect": "This is a defect of the payment service. Pass the fact to the payment service support."
+        },
+        "refundStep": {
+          "return": "The money has to be given back to the person at the payment agent.",
+          "if_twice": "If the money was taken twice, the second payment has to be given back to the person.",
+          "then_mark": "After the refund, set the \"refund made\" mark."
         }
       },
       "demo": {

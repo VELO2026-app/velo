@@ -24,8 +24,18 @@ import {
   invalidateKeys,
   type MutationName,
 } from '@/composables/queries/invalidation'
-import { ADMIN_INVALIDATES, writePrice, type AdminMutationName } from '@/composables/queries/admin'
-import type { FinancePricesResponse, PricedResponse } from '@/api/types'
+import {
+  ADMIN_INVALIDATES,
+  writeHeldFact,
+  writePrice,
+  type AdminMutationName,
+} from '@/composables/queries/admin'
+import type {
+  AdminHeldFact,
+  AdminHeldFactsPage,
+  FinancePricesResponse,
+  PricedResponse,
+} from '@/api/types'
 
 let app: App | null = null
 let queryCache: QueryCache
@@ -95,6 +105,7 @@ const SAMPLE = {
   adminFinanceInvoices: adminKeys.financeInvoices('2026-11', 1) as EntryKey,
   adminFinanceInvoice: adminKeys.financeInvoice('c1', '2026-11', 1) as EntryKey,
   adminFinanceAccruals: adminKeys.financeAccruals('2026-11') as EntryKey,
+  adminHeldFacts: adminKeys.heldFactsPage('', false, 1) as EntryKey,
   adminFinanceEventTerms: adminKeys.financeEventTerms('p1') as EntryKey,
   adminCompanyInvoices: adminKeys.financeCompanyInvoices('c1') as EntryKey,
 }
@@ -263,6 +274,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   replySupport: [],
   retryTranslation: [],
   setInvoiceIssued: ['adminFinanceInvoices', 'adminFinanceInvoice', 'adminCompanyInvoices'],
+  setHeldRefunded: ['adminHeldFacts'],
   setPrice: [
     'adminFinancePrices',
     'adminMasterRate',
@@ -351,5 +363,33 @@ describe('writePrice', () => {
 
     expect(queryCache.getQueryData(adminKeys.financeMasterRate('m1'))).toEqual(priced)
     expect(prices()).toEqual(held)
+  })
+})
+
+describe('writeHeldFact', () => {
+  const fact = (id: string, refunded: string | null) =>
+    ({ id, refunded_at: refunded }) as AdminHeldFact
+  const page = (...items: AdminHeldFact[]): AdminHeldFactsPage => ({
+    items,
+    total: items.length,
+    limit: 20,
+    offset: 0,
+  })
+  const held = (key: EntryKey) => queryCache.getQueryData<AdminHeldFactsPage>(key)
+
+  it('writes the answer into every page that holds the fact, and no other', () => {
+    const all = adminKeys.heldFactsPage('', false, 1)
+    const left = adminKeys.heldFactsPage('overpaid', true, 1)
+    const other = adminKeys.heldFactsPage('', false, 2)
+    queryCache.setQueryData(all, page(fact('a', null), fact('b', null)))
+    queryCache.setQueryData(left, page(fact('a', null)))
+    queryCache.setQueryData(other, page(fact('c', null)))
+    const untouched = held(other)
+
+    writeHeldFact(queryCache, fact('a', '2026-12-14T10:00:00Z'))
+
+    expect(held(all)?.items.map((f) => f.refunded_at)).toEqual(['2026-12-14T10:00:00Z', null])
+    expect(held(left)?.items.map((f) => f.refunded_at)).toEqual(['2026-12-14T10:00:00Z'])
+    expect(held(other)).toBe(untouched)
   })
 })
