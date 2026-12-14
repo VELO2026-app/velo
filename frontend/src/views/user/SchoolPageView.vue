@@ -325,10 +325,13 @@ import { VBottomSheet, VButton, VConfirmDialog, VEmptyState, VMenuRow } from '@/
 import VHeader from '@/components/layout/VHeader.vue'
 import { VInput, VLoader, VTextarea } from '@/components/ui'
 import { userZoneClosed } from '@/utils/masterWeb'
+import { useAuthStore } from '@/stores/auth'
+import { isTakenByAnother } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const auth = useAuthStore()
 
 const schoolId = computed(() => optionalRouteParam(route, 'id') ?? '')
 
@@ -357,14 +360,15 @@ function goBack(): void {
 // into the error state.
 
 // Owner 2026-09-19: at most FIVE upcoming school practices render, and the
-// feed is the page's last element. The page asks the API for exactly five
-// (the first five of all pages equal the first five of page one); the slice
-// below is a defensive cap.
+// feed is the page's last element. The page asks for one page of 100 and picks
+// the five from it: the user zone drops the sessions somebody else has taken
+// (FE-453).
 const FEED_LIMIT = 5
+const FEED_PAGE = 100
 
 const queryCache = useQueryCache()
 const pageQuery = useQuery(() => schoolPageQuery(schoolId.value))
-const feedQuery = useQuery(() => schoolFeedQuery({ schoolId: schoolId.value, limit: FEED_LIMIT }))
+const feedQuery = useQuery(() => schoolFeedQuery({ schoolId: schoolId.value, limit: FEED_PAGE }))
 
 // Schools left from this screen. Their cache entries go once the screen is
 // gone: dropping them earlier would repaint this page (loader or 404) under
@@ -459,7 +463,12 @@ function openPracticesCalendar(): void {
   })
 }
 
-const upcomingPractices = computed(() => (feedQuery.data.value ?? []).slice(0, FEED_LIMIT))
+// The master zone manages the schedule, it does not book from it: every row stays.
+const upcomingPractices = computed(() =>
+  (feedQuery.data.value ?? [])
+    .filter((p) => inMasterZone.value || !isTakenByAnother(p, auth.user?.id))
+    .slice(0, FEED_LIMIT),
+)
 
 // §6 MVP (owner 2026-10-02): the school's analytics screen. FE-93: it mounts
 // in the master zone only -- the user zone has no route for it anymore.

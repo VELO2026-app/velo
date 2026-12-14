@@ -303,7 +303,8 @@ describe('useCalendarWeek -- second review (FE-178)', () => {
     mount()
     await nextTick()
     const cache = useQueryCache(pinia)
-    const entry = cache.getEntries({ key: ['practices', 'list'] })[0]!
+    const [entry] = cache.getEntries({ key: ['practices', 'list'] })
+    if (!entry) throw new Error('the week has no cache entry')
     cache.cancel(entry)
     answer()
     await flush()
@@ -395,5 +396,57 @@ describe('useCalendarWeek -- derived views', () => {
     useCalendarStore().selectDay('2026-06-19')
 
     expect(week.selectedDayPractices(Date.now())).toEqual([])
+  })
+})
+
+describe('useCalendarWeek -- one-person sessions (FE-453)', () => {
+  const session = (id: string, day: string, extra: Partial<PracticeResponse> = {}) =>
+    practice(id, `${day}T15:00:00Z`, {
+      max_participants: 1,
+      current_participants: 1,
+      is_booked: false,
+      master_id: 'master',
+      ...extra,
+    })
+
+  beforeEach(() => {
+    useAuthStore().user = { id: 'me', timezone: 'UTC' } as UserResponse
+  })
+
+  it('leaves out the one somebody else holds, keeping the free, booked, hosted and group ones', async () => {
+    vi.mocked(practicesApi.getPractices).mockResolvedValue(
+      page([
+        session('taken', '2026-06-16'),
+        session('free', '2026-06-15', { current_participants: 0 }),
+        session('booked-by-me', '2026-06-15', { is_booked: true }),
+        session('hosted-by-me', '2026-06-15', { master_id: 'me' }),
+        session('full-group', '2026-06-15', { max_participants: 5, current_participants: 5 }),
+      ]),
+    )
+
+    mount()
+    await flush()
+
+    expect(week.weekPractices.value.map((p) => p.id)).toEqual([
+      'free',
+      'booked-by-me',
+      'hosted-by-me',
+      'full-group',
+    ])
+    expect([...week.daysWithPractices(Date.now())]).toEqual(['2026-06-15'])
+  })
+
+  it('opens a school calendar on the nearest session still to be had', async () => {
+    vi.mocked(schoolsApi.getSchoolPractices).mockResolvedValue(
+      page([
+        session('taken', '2026-06-24'),
+        session('free', '2026-07-03', { current_participants: 0 }),
+      ]),
+    )
+
+    mount(() => useCalendarStore().setSchoolScope('school'))
+    await flush()
+
+    expect(useCalendarStore().selectedDate).toBe('2026-07-03')
   })
 })

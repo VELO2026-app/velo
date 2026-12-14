@@ -342,7 +342,13 @@
 import { t } from '@/locales'
 import { ref, computed } from 'vue'
 import { useQuery } from '@pinia/colada'
-import { masterUpcomingQuery, publicMasterQuery } from '@/composables/queries/publicMaster'
+import {
+  MASTER_UPCOMING_LIMIT,
+  masterUpcomingQuery,
+  publicMasterQuery,
+} from '@/composables/queries/publicMaster'
+import { useAuthStore } from '@/stores/auth'
+import { isTakenByAnother } from '@/utils/format'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
 import { useRoute, useRouter } from 'vue-router'
@@ -378,6 +384,7 @@ import type { MasterPublicResponse, PracticeResponse } from '@/api/types'
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const auth = useAuthStore()
 
 const masterId = computed(() => optionalRouteParam(route, 'id') ?? '')
 // The roster's master rows navigate here with ?schoolId= -- the curator's
@@ -422,8 +429,15 @@ const error = computed<string | null>(() => {
       : t('user.screens.masterPublic.tryLater'),
   )
 })
-/** Upcoming practices; a failure is non-fatal -- the profile renders without them. */
-const upcoming = computed<PracticeResponse[]>(() => upcomingQuery.data.value ?? [])
+/**
+ * The upcoming cards, without the sessions somebody else has taken (FE-453).
+ * A failure is non-fatal -- the profile renders without them.
+ */
+const upcoming = computed<PracticeResponse[]>(() =>
+  (upcomingQuery.data.value ?? [])
+    .filter((p) => !isTakenByAnother(p, auth.user?.id))
+    .slice(0, MASTER_UPCOMING_LIMIT),
+)
 /** No answer yet and one on its way: neither the cards nor the "nothing planned" note. */
 const upcomingLoading = computed(
   () =>
