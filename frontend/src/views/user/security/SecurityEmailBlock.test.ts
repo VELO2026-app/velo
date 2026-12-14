@@ -451,7 +451,7 @@ describe('SecurityEmailBlock -- remove the address', () => {
     await flushPromises()
 
     expect(alertLine(w).text()).toBe(
-      'Эту почту нельзя удалить: она нужна компании, в которой вы состоите. Вы можете заменить её на другую. Чтобы удалить, сначала нажмите «Покинуть школу» на странице компании.',
+      'Эту почту нельзя удалить: пока вы участник, она обязательна. Можно заменить её на другую. Чтобы удалить, откройте в разделе «Школы» ту, где вы состоите, и нажмите вверху «Покинуть школу».',
     )
     // Nothing about the account changed: no reload, the address and both
     // buttons stay, so changing it is one tap away.

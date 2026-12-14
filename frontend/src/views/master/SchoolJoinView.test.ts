@@ -608,6 +608,37 @@ describe('SchoolJoinView -- the email step of a company', () => {
     expect(confirmEmail).not.toHaveBeenCalled()
   })
 
+  it('a second submit while the code is checked sends nothing more', async () => {
+    await mountStep()
+    await reachCode()
+    confirmEmail.mockReturnValueOnce(new Promise<void>(() => {}))
+
+    await type('input[name="one-time-code"]', '123456')
+    await submit('join-email-code')
+    await submit('join-email-code')
+
+    expect(confirmEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refused "send again" makes the person wait before the next one', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      await mountStep()
+      await reachCode()
+      vi.advanceTimersByTime(61_000)
+      await flushPromises()
+      vi.mocked(usersApi.startEmail).mockRejectedValueOnce(refusal(429, 'too_many_requests'))
+
+      buttonWith('Отправить код ещё раз')?.click()
+      await flushPromises()
+
+      expect(alertText()).toBe('Слишком много попыток. Попробуйте позже.')
+      expect(buttonWith('Отправить код ещё раз через')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each([
     ['login_expired', 'Код устарел. Отправьте код ещё раз.'],
     ['code_exhausted', 'Попытки закончились. Отправьте код ещё раз.'],
@@ -642,8 +673,10 @@ describe('SchoolJoinView -- the email step of a company', () => {
 
   it.each([
     [422, 'address_invalid', 'Это не похоже на адрес почты.'],
-    [429, 'too_many_requests', 'Слишком много запросов кода.'],
+    [429, 'too_many_requests', 'Слишком много попыток. Попробуйте позже.'],
     [404, 'not_found', 'Эта возможность сейчас выключена.'],
+    // The account is gone under a live session: not a switched-off door.
+    [404, 'user_not_found', 'Сервис временно недоступен. Попробуйте через минуту.'],
   ])('a start refused %i %s is worded and stays on the address', async (status, code, phrase) => {
     await mountStep()
     vi.mocked(usersApi.startEmail).mockRejectedValueOnce(refusal(status, code))
@@ -740,11 +773,12 @@ describe('SchoolJoinView -- the email step of a company', () => {
     expect(document.body.querySelector('.onboarding-stub')).toBeTruthy()
   })
 
-  it('with login_email off the doors are shut: the plain refusal, no form', async () => {
+  it('with login_email off the doors are shut: what is missing and whom to ask, no form', async () => {
     applyInstanceConfig({ options: { login_email: 'false', schools: 'true' } })
     await mountStep()
 
-    expect(text()).toContain('Вступление недоступно')
+    expect(text()).toContain('Нужна подтверждённая почта')
+    expect(text()).toContain('Добавить почту здесь нельзя. Напишите в поддержку.')
     expect(input('input[type="email"]')).toBeNull()
     expect(buttonWith('Вступить')).toBeFalsy()
     expect(buttonWith('На главную')).toBeTruthy()

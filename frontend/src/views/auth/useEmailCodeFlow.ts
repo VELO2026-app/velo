@@ -2,7 +2,7 @@
 // VELO Frontend -- the code step of the email sign-up and of the password reset (FE-289)
 // =============================================================================
 //
-// The two flows have the same code step: a letter with a code went to an
+// The email flows have the same code step: a letter with a code went to an
 // address, the person types it, and the screen can send another one. What was
 // written twice (EmailRegisterForm, EmailResetForm) is here once:
 //
@@ -14,10 +14,12 @@
 //     useResendCooldown.
 //
 // What stays in the forms is what differs: the fields before the code, the
-// request that starts the flow (`begin`), and how the flow ends.
+// request that starts the flow (`begin`), and how the flow ends. A flow on
+// other doors of the backend also brings its own reading of their refusals
+// (useCodeFlow: the signed-in account's doors in SchoolJoinEmailStep).
 // =============================================================================
 
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, shallowRef, type ShallowRef } from 'vue'
 import { useResendCooldown } from '@/composables/useResendCooldown'
 import {
   emailCodeFlowNoticeFor,
@@ -27,7 +29,7 @@ import {
 } from './emailAuth'
 
 /** Notices worded under a field, not in the form's alert line. */
-const FIELD_NOTICES: ReadonlySet<EmailCodeFlowNotice> = new Set([
+const FIELD_NOTICES: ReadonlySet<string> = new Set([
   'address_invalid',
   'password_too_short',
   'password_too_long',
@@ -43,6 +45,23 @@ export interface StartedFlow {
   sentTo: string
 }
 
+/** How a flow's refusals are read into notices, and the notices into phrases. */
+export interface CodeFlowWords<N extends string> {
+  noticeFor: (error: unknown, request: EmailFlowRequest) => N
+  phrase: (notice: N, error: unknown) => string
+}
+
+/** The sign-up's and the password reset's (emailAuth.ts). */
+const SIGN_UP_WORDS: CodeFlowWords<EmailCodeFlowNotice> = {
+  noticeFor: emailCodeFlowNoticeFor,
+  phrase: emailNoticePhrase,
+}
+
+/** The code step of the sign-up and of the password reset: useCodeFlow in their words. */
+export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
+  return useCodeFlow(begin, SIGN_UP_WORDS)
+}
+
 /**
  * The code step's state and actions.
  *
@@ -52,10 +71,15 @@ export interface StartedFlow {
  * @param begin - The request that starts a flow and sends the letter; it
  *   throws the API error when refused. Called for the first code and for every
  *   new one (a new code is a new flow: the old one is over).
+ * @param words - How the refusals of these doors are read and worded.
  */
-export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
+export function useCodeFlow<N extends string>(
+  begin: () => Promise<StartedFlow>,
+  words: CodeFlowWords<N>,
+) {
   const pending = ref(false)
-  const notice = ref<EmailCodeFlowNotice | null>(null)
+  // Annotated: the generic form of shallowRef() reads as `any` to the linter.
+  const notice: ShallowRef<N | null> = shallowRef(null)
   // The refusal behind the notice: the wait of a 429 and the tries left after
   // a wrong code are worded from it.
   const refusal = ref<unknown>(null)
@@ -74,24 +98,24 @@ export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
 
   /** The server's verdict on the password, worded for its field; '' for none. */
   const serverPasswordError = computed((): string =>
-    notice.value?.startsWith('password_') ? emailNoticePhrase(notice.value, refusal.value) : '',
+    notice.value?.startsWith('password_') ? words.phrase(notice.value, refusal.value) : '',
   )
 
   /** The refusal of the code, worded for its field; '' for none. */
   const codeError = computed((): string =>
-    notice.value === 'code_wrong' ? emailNoticePhrase(notice.value, refusal.value) : '',
+    notice.value === 'code_wrong' ? words.phrase(notice.value, refusal.value) : '',
   )
 
   /** The form-level line: every notice not worded under a field. */
   const formNotice = computed((): string | null =>
     notice.value && !FIELD_NOTICES.has(notice.value)
-      ? emailNoticePhrase(notice.value, refusal.value)
+      ? words.phrase(notice.value, refusal.value)
       : null,
   )
 
   /** Word a refusal of `request`: the start sends a letter, the form's own completion does not. */
   function refuse(error: unknown, request: EmailFlowRequest): void {
-    notice.value = emailCodeFlowNoticeFor(error, request)
+    notice.value = words.noticeFor(error, request)
     refusal.value = error
   }
 
@@ -136,8 +160,10 @@ export function useEmailCodeFlow(begin: () => Promise<StartedFlow>) {
   /** "Send the code again": a new code, then the field is focused. */
   async function resend(): Promise<void> {
     if (!(await sendCode())) {
-      // The limit is spent: asking again at once ends the same way.
-      if (notice.value === 'code_limit') startResendWait()
+      // The limit is spent: asking again at once ends the same way. Of a
+      // start's 429, the sign-up says code_limit, the account's doors
+      // rate_limited.
+      if (notice.value === 'code_limit' || notice.value === 'rate_limited') startResendWait()
       return
     }
     resent.value = true

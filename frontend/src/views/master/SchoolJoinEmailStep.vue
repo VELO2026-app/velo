@@ -11,13 +11,12 @@
 
   Done = `confirmed`: the account has the address, the screen joins.
 
-  - The two doors, the fields and the actions under the code are the email
-    sign-up's (views/auth: useEmailCodeFlow, EmailCodeField,
-    EmailCodeActions); the account the server answers with goes into the auth
-    store (confirmEmail), as on the sign-in and security screen.
-  - The refusals read as the sign-up's, except the two the signed-in person's
-    doors word differently (user.screens.security.notice.*): an address that
-    belongs to another account, and a door that is switched off.
+  - The code step, the fields and the actions under the code are the email
+    sign-up's (views/auth: useCodeFlow, EmailCodeField, EmailCodeActions); the
+    account the server answers with goes into the auth store (confirmEmail),
+    as on the sign-in and security screen.
+  - The doors are the signed-in account's, so their refusals are read and
+    worded as the security screen's (securityNotice.ts).
   - No autofocus on the first field: the invitation is read first, and the
     keyboard would cover it.
 -->
@@ -44,13 +43,13 @@
         autocomplete="email"
         :maxlength="ADDRESS_MAX_CHARS"
         :label="t('auth.email.address')"
-        :error="notice === 'address_invalid' ? emailNoticePhrase(notice) : ''"
+        :error="notice === 'address_invalid' ? securityNoticePhrase(notice) : ''"
         :disabled="pending"
       />
       <VButton type="submit" block :loading="pending" :disabled="address.trim() === ''">
         {{ t('auth.email.getCode') }}
       </VButton>
-      <EmailFormNote v-if="alert" role="alert">{{ alert }}</EmailFormNote>
+      <EmailFormNote v-if="formNotice" role="alert">{{ formNotice }}</EmailFormNote>
     </form>
 
     <form
@@ -74,7 +73,7 @@
       <VButton type="submit" block :loading="pending" :disabled="!codeReady">
         {{ t('user.screens.schoolJoin.email.confirm') }}
       </VButton>
-      <EmailFormNote v-if="alert" role="alert">{{ alert }}</EmailFormNote>
+      <EmailFormNote v-if="formNotice" role="alert">{{ formNotice }}</EmailFormNote>
       <EmailFormNote v-else-if="resent" role="status">
         {{ t('auth.email.codeResent') }}
       </EmailFormNote>
@@ -98,8 +97,9 @@ import { startEmail } from '@/api/users'
 import EmailCodeField from '@/views/auth/EmailCodeField.vue'
 import EmailCodeActions from '@/views/auth/EmailCodeActions.vue'
 import EmailFormNote from '@/views/auth/EmailFormNote.vue'
-import { useEmailCodeFlow, type StartedFlow } from '@/views/auth/useEmailCodeFlow'
-import { ADDRESS_MAX_CHARS, CODE_DIGITS, emailNoticePhrase } from '@/views/auth/emailAuth'
+import { useCodeFlow, type StartedFlow } from '@/views/auth/useEmailCodeFlow'
+import { ADDRESS_MAX_CHARS, CODE_DIGITS } from '@/views/auth/emailAuth'
+import { securityNoticeFor, securityNoticePhrase } from '@/views/user/security/securityNotice'
 
 const emit = defineEmits<{
   /** The code proved the mailbox: the address is the account's. */
@@ -128,15 +128,7 @@ const {
   focusCode,
   sendCode,
   resend,
-} = useEmailCodeFlow(begin)
-
-/** The form's alert line, with the signed-in doors' own words. */
-const alert = computed((): string | null => {
-  if (notice.value === 'email_taken' || notice.value === 'closed') {
-    return t(`user.screens.security.notice.${notice.value}`)
-  }
-  return formNotice.value
-})
+} = useCodeFlow(begin, { noticeFor: securityNoticeFor, phrase: securityNoticePhrase })
 
 // A code that ran out of time or tries is over with its flow: confirm waits
 // for "send the code again".
@@ -178,16 +170,16 @@ async function onComplete(): Promise<void> {
   pending.value = true
   try {
     await authStore.confirmEmail({ attempt: attempt.value, code: code.value })
+    // The screen takes the step off and joins.
+    emit('confirmed')
   } catch (error) {
     refuse(error, 'complete')
+  } finally {
     pending.value = false
-    // Another account got the address: the flow is over, and the address is
-    // what to change. The notice stays; the field is enabled again by now.
-    if (notice.value === 'email_taken') await backToAddress()
-    return
   }
-  // The button holds: the screen takes the step off and joins.
-  emit('confirmed')
+  // Another account got the address: the flow is over, and the address is
+  // what to change. The notice stays; the field is enabled again by now.
+  if (notice.value === 'email_taken') await backToAddress()
 }
 </script>
 

@@ -29,7 +29,9 @@ State machine (each renders honestly, none fakes data):
                         stays and SchoolJoinEmailStep stands where the join
                         button was; the confirmed address joins at once. With
                         the instance option login_email off the email doors
-                        are shut, and this is the plain refusal
+                        are shut: the refusal says a confirmed address is
+                        needed, cannot be added here, and sends to support
+                        (i18n:user.screens.schoolJoin.emailClosed.text)
   can_join=true      -> school card + join (i18n:masterScreens.schoolJoin.joinCta)
                         / decline (i18n:masterScreens.schoolJoin.decline)
   joined (new user)  -> post-join onboarding overlay (FE-83): an account whose
@@ -205,7 +207,7 @@ interface RefusalView {
 
 /** A company asks a new person for a confirmed address before the join
  *  (BE-316). The step needs the email doors: without login_email it cannot be
- *  taken, and the preview reads as a plain refusal below. */
+ *  taken, and the preview reads as a refusal below. */
 const emailStep = computed(
   () => preview.value?.reason === 'email_required' && isOptionEnabled('login_email'),
 )
@@ -254,9 +256,16 @@ const blocked = computed<RefusalView | null>(() => {
         open: false,
         icon: 'lock',
       }
-    // BE-316: reaches here only with login_email off -- no way to confirm an
-    // address on this instance, so the general refusal below.
+    // BE-316: reaches here only with login_email off -- this instance cannot
+    // confirm an address, so the person is told what is missing and whom to
+    // ask.
     case 'email_required':
+      return {
+        title: t('user.screens.schoolJoin.emailClosed.title'),
+        description: t('user.screens.schoolJoin.emailClosed.text'),
+        open: false,
+        icon: 'lock',
+      }
     case null:
       break
   }

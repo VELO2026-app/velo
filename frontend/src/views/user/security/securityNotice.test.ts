@@ -102,10 +102,10 @@ describe('securityNoticePhrase', () => {
     expect(securityNoticePhrase('last_sign_in_method')).toBe(
       'Это единственный способ входа, его нельзя удалить.',
     )
-    // The way out is named by the button that does it, so an instance that
-    // rewords the button rewords this line with it.
+    // The way out is named by the dock tab and the button that do it, so an
+    // instance that rewords them rewords this line with them.
     expect(securityNoticePhrase('company_requires_email')).toBe(
-      'Эту почту нельзя удалить: она нужна компании, в которой вы состоите. Вы можете заменить её на другую. Чтобы удалить, сначала нажмите «Покинуть школу» на странице компании.',
+      'Эту почту нельзя удалить: пока вы участник, она обязательна. Можно заменить её на другую. Чтобы удалить, откройте в разделе «Школы» ту, где вы состоите, и нажмите вверху «Покинуть школу».',
     )
     expect(securityNoticePhrase('session_not_found')).toBe(
       'Этого входа уже нет: возможно, вы уже вышли на нём.',
