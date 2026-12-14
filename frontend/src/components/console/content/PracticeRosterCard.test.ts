@@ -3,11 +3,12 @@
 // =============================================================================
 //
 // The card over a roster as the practice answer sends it: what a row says
-// (booking status, outcome, who corrected it and why), when the outcome column
-// and the correction button exist, and the correction window. Where the card
-// sits and what follows a correction (the practice is read again) is the
-// screen's (ConsolePracticeDetailView.test.ts); a role that only views the
-// practices is consolePracticeCardDemo.test.ts.
+// (client, outcome, who corrected it and why, when it was cancelled), which
+// columns and controls exist, the filter by the billable mark, and the
+// correction window with its refund warning and refusals. Where the card sits
+// and what follows a correction (the practice is read again) is the screen's
+// (ConsolePracticeDetailView.test.ts); a role that only views the practices is
+// consolePracticeCardDemo.test.ts.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -24,6 +25,14 @@ import { ApiResponseError } from '@/api/client'
 import type { AdminRosterEntry, CorrectOutcomeResponse } from '@/api/types'
 
 vi.mock('@/api/admin')
+
+// The window width classes (composables/useConsoleWidth.ts): happy-dom is
+// 1024 px wide, so the test sets them. Default: the wide layout.
+const width = vi.hoisted(() => ({ narrow: false }))
+vi.mock('@/composables/useConsoleWidth', async () => {
+  const { ref } = await import('vue')
+  return { useConsoleWidth: () => ({ narrow: ref(width.narrow), medium: ref(false) }) }
+})
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -58,6 +67,9 @@ const ROSTER: AdminRosterEntry[] = [
     name: 'Павел Волков',
     status: 'cancelled',
     outcome: 'late_cancel',
+    segment: 'b2b',
+    company_name: 'Северный ветер',
+    cancelled_at: '2026-03-02T04:00:00Z',
   }),
   entry({
     booking_id: 'b_free',
@@ -65,6 +77,8 @@ const ROSTER: AdminRosterEntry[] = [
     name: 'Роман Акулов',
     status: 'cancelled',
     outcome: 'not_billable',
+    billable: false,
+    cancelled_at: '2026-02-28T07:00:00Z',
   }),
   entry({
     booking_id: 'b_no',
@@ -81,8 +95,13 @@ const ROSTER: AdminRosterEntry[] = [
     status: 'confirmed',
     outcome: null,
     outcome_decided_by: null,
+    billable: null,
+    segment: null,
   }),
 ]
+
+/** The start of the practice the rosters here belong to, 10:00 in Moscow. */
+const STARTS_AT = '2026-03-02T07:00:00Z'
 
 const ANSWER: CorrectOutcomeResponse = {
   booking_id: 'b_late',
@@ -98,14 +117,17 @@ let host: HTMLElement | null = null
 // test sees the card use the function and not the code it was given.
 const kindName = (value: string): string => `kind:${value}`
 
-async function mount(roster: AdminRosterEntry[] = ROSTER): Promise<void> {
+async function mount(
+  roster: AdminRosterEntry[] = ROSTER,
+  { companyEvent = false } = {},
+): Promise<void> {
   host = document.createElement('div')
   document.body.appendChild(host)
   const pinia = createPinia()
   setActivePinia(pinia)
   wrapper = vtuMount(PracticeRosterCard, {
     attachTo: host,
-    props: { roster, kindName },
+    props: { roster, kindName, startsAt: STARTS_AT, timezone: 'Europe/Moscow', companyEvent },
     global: { plugins: [createTestI18n(), pinia, [PiniaColada, coladaOptions]] },
   })
   await flush()
@@ -126,10 +148,22 @@ function tableRows(): string[][] {
       const copy = cell.cloneNode(true) as HTMLElement
       copy.querySelectorAll('.v-avatar').forEach((avatar) => avatar.remove())
       // The lines of a stacked cell have no space between them in the markup.
-      const lines = copy.querySelectorAll('.roster__stack > *')
+      const lines = copy.querySelectorAll('.roster__stack > *, .roster__who > *')
       return lines.length ? Array.from(lines).map(words).join(' | ') : words(copy)
     }),
   )
+}
+/** The participants on screen, top to bottom. */
+function names(): string[] {
+  return Array.from(host?.querySelectorAll('.roster__name') ?? []).map(words)
+}
+async function narrowBy(label: string): Promise<void> {
+  const tab = Array.from(host?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []).find(
+    (el) => words(el) === label,
+  )
+  if (!tab) throw new Error(`no filter ${label}`)
+  tab.click()
+  await flush()
 }
 function headers(): string[] {
   return Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).map(words)
@@ -186,6 +220,7 @@ function asking(): boolean {
 }
 
 beforeEach(() => {
+  width.narrow = false
   vi.mocked(adminApi.correctBookingOutcome).mockReset().mockResolvedValue(ANSWER)
   toastError.mockReset()
   toastSuccess.mockReset()
@@ -200,17 +235,54 @@ afterEach(() => {
 })
 
 describe('PracticeRosterCard', () => {
-  it('shows each booking with its status and the outcome of its session, cancelled bookings too', async () => {
+  it('shows each booking with its client, outcome and cancellation, cancelled bookings too', async () => {
     await mount()
 
-    expect(headers()).toEqual(['Участник', 'Статус', 'Итог сессии', ''])
-    expect(tableRows().map((cells) => cells.slice(0, 3))).toEqual([
-      ['Ксения Морозова', 'Был', 'Проведена'],
-      ['Павел Волков', 'Отменена', 'Поздняя отмена'],
-      ['Роман Акулов', 'Отменена', 'Не оплачивается'],
-      ['Никита Белов', 'Не пришёл', 'Неявка'],
-      ['Юлия Титова', 'Записан', '—'],
+    expect(headers()).toEqual(['Участник', 'Клиент', 'Итог сессии', 'Отмена', ''])
+    expect(tableRows().map((cells) => cells.slice(0, 4))).toEqual([
+      ['Ксения Морозова', 'Частный | B2C', 'Проведена', '—'],
+      [
+        'Павел Волков',
+        'Северный ветер | B2B',
+        'Поздняя отмена',
+        'за 3 ч до начала | 2 марта, 07:00',
+      ],
+      [
+        'Роман Акулов',
+        'Частный | B2C',
+        'Не оплачивается',
+        'за 2 дн. до начала | 28 февраля, 10:00',
+      ],
+      ['Никита Белов', 'Частный | B2C', 'Неявка', '—'],
+      // Not decided yet: its status stands where the outcome will.
+      ['Юлия Титова', '—', 'Записан | Итога ещё нет', '—'],
     ])
+  })
+
+  it('names a company the answer no longer names as a company', async () => {
+    await mount([entry({ segment: 'b2b', company_name: null })])
+
+    expect(tableRows()[0]?.[1]).toBe('Компания | B2B')
+  })
+
+  it('shows the Telegram name under the person, on a practice with outcomes and without', async () => {
+    await mount([entry({ telegram_username: 'ksenia_m' })])
+    expect(tableRows()[0]?.[0]).toBe('Участник | @ksenia_m')
+    wrapper?.unmount()
+    host?.remove()
+
+    await mount([entry({ outcome: null, telegram_username: 'ksenia_m' })])
+    expect(tableRows()[0]?.[0]).toBe('Участник | @ksenia_m')
+  })
+
+  it('folds the cancellation under the outcome where the menu is folded', async () => {
+    width.narrow = true
+    await mount()
+
+    expect(headers()).toEqual(['Участник', 'Клиент', 'Итог сессии', ''])
+    expect(tableRows()[1]?.[2]).toBe('Поздняя отмена | Отмена за 3 ч до начала · 2 марта, 07:00')
+    // Nothing was cancelled there: no line.
+    expect(tableRows()[0]?.[2]).toBe('Проведена')
   })
 
   it('tells an outcome an administrator corrected, with the reason; the system’s own says nothing', async () => {
@@ -253,10 +325,7 @@ describe('PracticeRosterCard', () => {
       entry({ booking_id: 'b_new', user_id: 'u_same' }),
     ])
 
-    expect(tableRows().map((cells) => cells.slice(1, 3))).toEqual([
-      ['Отменена', 'Не оплачивается'],
-      ['Был', 'Проведена'],
-    ])
+    expect(tableRows().map((cells) => cells[2])).toEqual(['Не оплачивается', 'Проведена'])
   })
 
   it('has no outcome column and no button while no outcome is decided', async () => {
@@ -297,9 +366,9 @@ describe('PracticeRosterCard', () => {
       entry({ booking_id: 'b_bare', name: 'Павел Волков' }),
     ])
 
-    expect(tableRows()).toEqual([
-      ['Ксения Морозова', 'Был', 'Проведена | Вид услуги на момент итога: kind:webinar', ''],
-      ['Павел Волков', 'Был', 'Проведена', ''],
+    expect(tableRows().map((cells) => cells[2])).toEqual([
+      'Проведена | Вид услуги на момент итога: kind:webinar',
+      'Проведена',
     ])
     expect(words(host?.querySelector('[data-testid="roster-snapshot-note"]'))).toContain(
       'записан на момент итога сессии',
@@ -320,7 +389,103 @@ describe('PracticeRosterCard', () => {
     expect(headers()).toEqual(['Участник', 'Статус'])
   })
 
+  describe('the filter by the billable mark', () => {
+    const everyone = [
+      'Ксения Морозова',
+      'Павел Волков',
+      'Роман Акулов',
+      'Никита Белов',
+      'Юлия Титова',
+    ]
+
+    it('narrows to the charged or the uncharged sessions; an undecided one is in neither', async () => {
+      await mount()
+      expect(names()).toEqual(everyone)
+
+      await narrowBy('Оплачиваемые')
+      expect(names()).toEqual(['Ксения Морозова', 'Павел Волков', 'Никита Белов'])
+
+      await narrowBy('Не оплачиваются')
+      expect(names()).toEqual(['Роман Акулов'])
+
+      await narrowBy('Все')
+      expect(names()).toEqual(everyone)
+    })
+
+    it('says that nobody has the mark, not that nobody booked', async () => {
+      await mount([entry({})])
+      await narrowBy('Не оплачиваются')
+
+      expect(host?.textContent).toContain('С таким признаком никого нет')
+      expect(host?.textContent).not.toContain('Пока никто не записался')
+    })
+
+    it('is not offered before any outcome', async () => {
+      await mount([entry({ outcome: null, billable: null, segment: null })])
+
+      expect(host?.querySelector('[role="tablist"]')).toBeNull()
+    })
+
+    it('is not offered on an event for a company, and narrows nothing there', async () => {
+      await mount()
+      await narrowBy('Не оплачиваются')
+
+      // The server says the practice is an event now: its bookings carry no mark.
+      await wrapper?.setProps({ companyEvent: true })
+      await flush()
+
+      expect(host?.querySelector('[role="tablist"]')).toBeNull()
+      expect(names()).toEqual(everyone)
+    })
+  })
+
   describe('correcting an outcome', () => {
+    const warning = () => dialog().querySelector('[data-testid="outcome-refund-warning"]')
+
+    it('warns that "not billable" returns a private person’s money, before it is saved', async () => {
+      await mount()
+      await openRow('Павел Волков')
+      // A company paid: nothing of the person's moves.
+      await pick('not_billable')
+      expect(warning()).toBeNull()
+      await press('Отмена', dialog())
+      await press('Сбросить', dialog())
+
+      await openRow('Ксения Морозова')
+      expect(warning()).toBeNull()
+      await pick('no_show')
+      expect(warning()).toBeNull()
+      await pick('not_billable')
+      expect(words(warning())).toContain('деньги вернутся на его баланс')
+    })
+
+    it('does not warn over a session that is not billable already', async () => {
+      await mount()
+      await openRow('Роман Акулов')
+
+      expect(dialog().querySelector('select')?.value).toBe('not_billable')
+      expect(warning()).toBeNull()
+    })
+
+    it.each([
+      ['outcome_money_refunded', 'Деньги по этой записи уже вернулись участнику'],
+      ['refund_exceeds_available', 'не хватает доступного баланса. Итог не изменён'],
+      ['something_new', 'Не удалось исправить итог'],
+    ])('tells the refusal %s in words and keeps the window', async (code, said) => {
+      vi.mocked(adminApi.correctBookingOutcome).mockRejectedValue(
+        new ApiResponseError(409, 'English detail of the backend', code),
+      )
+      await mount()
+      await openRow('Павел Волков')
+      await pick('attended')
+      await type('Пришёл')
+      await save()
+
+      expect(toastError).toHaveBeenCalledTimes(1)
+      expect(toastError.mock.calls[0]?.[0]).toContain(said)
+      expect(isDialogOpen()).toBe(true)
+    })
+
     it('asks for another outcome and for a reason before anything is sent', async () => {
       await mount()
       await openRow('Павел Волков')
@@ -372,7 +537,7 @@ describe('PracticeRosterCard', () => {
       await type('Пришёл')
       await save()
 
-      expect(toastError).toHaveBeenCalledWith('Не удалось исправить итог')
+      expect(toastError).toHaveBeenCalledWith('Система ещё не поставила итог этой записи')
       expect(toastSuccess).not.toHaveBeenCalled()
       expect(isDialogOpen()).toBe(true)
       expect(reasonField().value).toBe('Пришёл')

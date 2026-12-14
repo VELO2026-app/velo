@@ -2,8 +2,10 @@
   VELO Frontend -- OutcomeCorrectionModal (FE-358)
 
   An administrator's correction of one booking's outcome: the new outcome and
-  the reason for it, both required. Owns its fields; the roster card owns the
-  request and the pending state. While the request runs the window stays open
+  the reason for it, both required. A private person's session corrected to
+  "not billable" sends their money back (BE-336), and the window says so before
+  it is saved. Owns its fields; the roster card owns the request and the
+  pending state. While the request runs the window stays open
   and cannot be left: it closes on the answer (the card), or stays with the
   fields as typed when the request failed.
 -->
@@ -27,6 +29,14 @@
         :error="outcomeError"
         @update:model-value="pick"
       />
+      <p
+        v-if="returnsMoney"
+        class="correction__warning"
+        role="alert"
+        data-testid="outcome-refund-warning"
+      >
+        {{ t('console.practices.detail.outcomes.modal.refundWarning') }}
+      </p>
       <VTextarea
         :model-value="reason"
         :label="t('console.practices.detail.outcomes.modal.reason')"
@@ -103,6 +113,16 @@ watch(
   { immediate: true },
 )
 
+// BE-336: a session corrected to "not billable" gives the person their money
+// back, and it cannot be made billable again. A company's booking moved none of
+// theirs. The roster does not say whether this one was paid, hence "if".
+const returnsMoney = computed(
+  () =>
+    props.entry?.segment === 'b2c' &&
+    props.entry.outcome !== 'not_billable' &&
+    outcome.value === 'not_billable',
+)
+
 const options = computed(() =>
   SESSION_OUTCOMES.map((value) => ({
     value,
@@ -166,6 +186,16 @@ const guard = useDiscardGuard({
   text-align: center;
   color: var(--velo-text-secondary);
   overflow-wrap: anywhere;
+}
+
+.correction__warning {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--velo-radius-10);
+  background: var(--velo-warning-bg);
+  font-size: var(--velo-fs-14);
+  line-height: 1.45;
+  color: var(--velo-text-primary);
 }
 
 .correction__actions {

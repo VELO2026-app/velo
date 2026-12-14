@@ -3,8 +3,10 @@
 
   One practice in the web console (route console-practices-detail): the
   figures of its booking (booked, attended, no-show, or booked and free for a
-  practice still ahead), a tab with the participants and their booking status,
-  a tab with the Zoom attendance, and the practice's own data on the right.
+  practice still ahead), a tab with the participants, a tab with the Zoom
+  attendance, and the practice's own data and the payment rule on the right.
+  Once the server counts outcomes (BE-339), their tiles take the place of the
+  booking figures of a finished practice and join them on one still ahead.
 
   Data: `GET /admin/practices/{id}` (practice + the roster: every booking,
   cancelled ones too, each with the outcome of its session once the system has
@@ -15,19 +17,21 @@
   screen shows what the answers carry.
 
   The participants tab is PracticeRosterCard (FE-358): the status of each
-  booking, the outcome where there is one, and an administrator's correction of
-  it (`PATCH /admin/bookings/{id}/outcome`). Whether a session is charged for,
-  the company or private client of a booking and the counts of the outcomes are
-  not in the answer, so the screen has none of them.
+  booking, or, where the outcomes are decided, the client, the outcome and the
+  cancellation, a filter by whether the session is charged for, and an
+  administrator's correction of an outcome
+  (`PATCH /admin/bookings/{id}/outcome`). The counts, the billable mark, the
+  company and the late-cancel threshold come from the answer as they are.
 
   A demo build lists the cancelled bookings too (FE-271, BE-257,
   api/practiceCancellations.ts): under the Zoom attendance, which has none. The
   roster has its cancelled bookings already.
 
-  A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): the
-  B2B mark of a company's session and, for a role that may see money, the price
-  among the practice's data, and a "reviews" tab on a finished practice. A role that
-  only views the practices cannot correct an outcome, and the title says so.
+  A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): for a
+  role that may see money the price among the practice's data, and a "reviews"
+  tab on a finished practice. The B2B mark it proposes for a practice is not
+  shown here: the client is a booking's (BE-339), and the roster has it. A role
+  that only views the practices cannot correct an outcome, and the title says so.
 
   An event for a company (FE-388, BE-323): for a practice of a kind billed per
   event an admin who may see money gets the card of its terms under "About" --
@@ -97,7 +101,7 @@
       :class="{ 'practice-detail--outcomes': outcomesOpen }"
     >
       <div class="practice-detail__main">
-        <div class="practice-detail__stats">
+        <div v-if="showBookingStats" class="practice-detail__stats">
           <ConsoleStat
             :label="t('console.practices.detail.stats.booked')"
             :value="practice.booked"
@@ -121,10 +125,23 @@
           />
         </div>
 
+        <div v-if="outcomeTiles.length" class="practice-detail__stats" data-testid="outcome-counts">
+          <ConsoleStat
+            v-for="tile in outcomeTiles"
+            :key="tile.id"
+            :label="tile.label"
+            :value="tile.value"
+            :tone="tile.tone"
+          />
+        </div>
+
         <PracticeRosterCard
           v-if="tab === 'participants'"
           :roster="practice.roster"
           :kind-name="kindName"
+          :starts-at="practice.scheduled_at"
+          :timezone="practice.timezone"
+          :company-event="practice.company_event"
         />
 
         <component
@@ -252,7 +269,7 @@
 
       <aside class="practice-detail__side">
         <ConsoleCard :title="t('console.practices.detail.about.title')">
-          <!-- The client and the price below are invented. -->
+          <!-- The price below is invented. -->
           <template v-if="inventedFacts" #header-right>
             <ConsoleBadge tone="warning" data-testid="about-demo-badge">{{
               t('console.finance.demo.badge')
@@ -277,16 +294,10 @@
               <dt>{{ t('console.practices.detail.about.direction') }}</dt>
               <dd>{{ directionName(practice.direction) }}</dd>
             </div>
-            <template v-if="extras">
-              <div v-if="extras.facts.data?.segment === 'b2b'" class="practice-detail__fact">
-                <dt>{{ t('console.practices.detail.about.client') }}</dt>
-                <dd data-testid="about-client"><component :is="extras.b2bMark" /></dd>
-              </div>
-              <div v-if="extras.facts.price !== null" class="practice-detail__fact">
-                <dt>{{ t('console.practices.detail.about.price') }}</dt>
-                <dd data-testid="about-price">{{ extras.facts.price }}</dd>
-              </div>
-            </template>
+            <div v-if="extras && extras.facts.price !== null" class="practice-detail__fact">
+              <dt>{{ t('console.practices.detail.about.price') }}</dt>
+              <dd data-testid="about-price">{{ extras.facts.price }}</dd>
+            </div>
             <div
               v-if="practice.service_kind || canSetKind"
               class="practice-detail__fact"
@@ -315,6 +326,11 @@
           </dl>
         </ConsoleCard>
 
+        <PracticePaymentRuleCard
+          :threshold-hours="practice.late_cancel_threshold_hours"
+          :company-event="practice.company_event"
+        />
+
         <PracticeEventTermsCard v-if="mayBeEvent" :practice-id="practiceId" />
       </aside>
     </div>
@@ -340,6 +356,7 @@ import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
 import { usePracticeCancellations } from '@/components/console/content/usePracticeCancellations'
 import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
 import PracticeRosterCard from '@/components/console/content/PracticeRosterCard.vue'
+import PracticePaymentRuleCard from '@/components/console/content/PracticePaymentRuleCard.vue'
 import PracticeEventTermsCard from '@/components/console/content/PracticeEventTermsCard.vue'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { ApiResponseError } from '@/api/client'
@@ -358,11 +375,23 @@ import { useToast } from '@/composables/useToast'
 import { formatWhen } from '@/utils/console/date'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 import { labelOrRaw } from '@/utils/console/labelOrRaw'
-import { rosterHasOutcomes } from '@/utils/console/sessionOutcome'
+import {
+  SESSION_OUTCOMES,
+  rosterHasOutcomes,
+  type SessionOutcome,
+} from '@/utils/console/sessionOutcome'
 import type { ConsoleTone } from '@/utils/console/tone'
 import { formatCount } from '@/utils/format'
 import { useDirectionName } from '@/components/console/content/useDirectionName'
 import { ZOOM_MEETING_TONES, isZoomMeetingStatus } from '@/utils/zoomMeetingStatus'
+
+/** The colour of each outcome's count on its tile. */
+const TILE_TONES = {
+  attended: 'good',
+  late_cancel: 'warn',
+  no_show: 'bad',
+  not_billable: 'muted',
+} as const satisfies Record<SessionOutcome, string>
 
 /** The practices list, with or without its query: where a way back may lead. */
 const LIST_PATH = new RegExp(`^${CONSOLE_BASE}/practices(\\?|$)`)
@@ -435,14 +464,44 @@ const cancellations = usePracticeCancellations(
   practiceId,
   () => practice.value !== null && cancellationsOpen.value,
 )
-// The price, client and reviews; null in a build with no source of them.
+// The price and reviews; null in a build with no source of them.
 const extras = usePracticeExtras(practiceId, () => isPast.value)
 // The "about" card says "demo data" only while an invented fact is on it.
-const inventedFacts = computed(
-  () => !!extras && (extras.facts.price !== null || extras.facts.data?.segment === 'b2b'),
-)
+const inventedFacts = computed(() => !!extras && extras.facts.price !== null)
 const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')
 const { manages, maySeeMoney } = useConsoleAccess()
+
+// The outcomes counted by the server: null while none is decided.
+const counts = computed(() => practice.value?.outcome_counts ?? null)
+/** One tile of a counted outcome, or of the billable bookings. */
+interface OutcomeTile {
+  id: SessionOutcome | 'billable'
+  label: string
+  value: number
+  tone: 'neutral' | 'good' | 'warn' | 'bad' | 'muted'
+}
+const outcomeTiles = computed<OutcomeTile[]>(() => {
+  const known = counts.value
+  if (!known) return []
+  const tiles: OutcomeTile[] = SESSION_OUTCOMES.map((id) => ({
+    id,
+    label: t(`console.practices.detail.outcomes.value.${id}`),
+    value: known[id],
+    tone: TILE_TONES[id],
+  }))
+  // An event for a company is billed whole: the server counts no billable bookings.
+  if (known.billable !== null)
+    tiles.push({
+      id: 'billable',
+      label: t('console.practices.detail.outcomes.stats.billable'),
+      value: known.billable,
+      tone: 'neutral',
+    })
+  return tiles
+})
+// A finished practice with outcomes shows them instead of the booking figures;
+// one still ahead keeps its booked and free seats.
+const showBookingStats = computed(() => !isPast.value || counts.value === null)
 
 const roster = computed(() => practice.value?.roster ?? [])
 const noShowCount = computed(() => roster.value.filter((r) => r.status === 'no_show').length)

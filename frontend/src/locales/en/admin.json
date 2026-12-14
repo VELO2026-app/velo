@@ -580,7 +580,6 @@
           "master": "Master",
           "direction": "Direction",
           "seats": "Seats",
-          "client": "Client",
           "price": "Price",
           "serviceKind": "Service type"
         },
@@ -642,7 +641,47 @@
             "reason": "Reason",
             "placeholder": "Why the outcome changes",
             "reasonRequired": "Give a reason",
-            "sameOutcome": "Pick another outcome"
+            "sameOutcome": "Pick another outcome",
+            "refundWarning": "If the participant paid for this session, the money goes back to their balance (a package session goes back to the package). After a refund the outcome cannot be made billable again."
+          },
+          "columns": {
+            "client": "Client",
+            "cancel": "Cancelled"
+          },
+          "client": {
+            "b2b": "Company",
+            "b2c": "Private"
+          },
+          "undecided": "No outcome yet",
+          "stats": {
+            "billable": "Billable"
+          },
+          "filter": {
+            "label": "Which participants to show",
+            "all": "All",
+            "billable": "Billable",
+            "free": "Not billable",
+            "empty": "Nobody has this mark"
+          },
+          "notice": {
+            "minutes": "{m} min before the start",
+            "hours": "{h} h before the start",
+            "hoursMinutes": "{h} h {m} min before the start",
+            "days": "{n} d before the start",
+            "after": "after the start",
+            "folded": "Cancelled {notice}"
+          },
+          "rule": {
+            "title": "Payment rule",
+            "billable": "A session is billable when its outcome is Attended, Late cancellation or No-show.",
+            "companyEvent": "This is a company event: it is paid as a whole, so its participants carry no payment mark.",
+            "threshold": "A cancellation {hours} h before the start or later is late. This is the current setting.",
+            "decided": "The system decides the outcome, an administrator can correct it."
+          },
+          "refused": {
+            "moneyRefunded": "The money of this booking already went back to the participant. It cannot be made billable",
+            "exceedsAvailable": "Nothing to refund from: the master or the school curator has too little available balance. The outcome is unchanged",
+            "notDecided": "The system has not decided the outcome of this booking yet"
           }
         },
         "reviews": {
