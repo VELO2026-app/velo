@@ -145,6 +145,33 @@ it('after', () => 1)
     expect(reads(source)).toEqual([true, false, true, false])
   })
 
+  /** What is said of an old case that passes on both, when line 1 changed. */
+  const onLine1 = (source) => {
+    const [first] = testCases(FILE, source)
+    const head = suite(passed('t', first.lines[0]))
+    return judge({ source, head, base: head, original: head, hunks: [{ start: 1, count: 1 }] })
+  }
+
+  it.each([
+    ['the rows of an `it.each`', "const ROWS = [1]\nit.each(ROWS)('r', f)"],
+    ['what the rows are built of', "const A = 1\nconst ROWS = [A]\nit.each(ROWS)('r', f)"],
+    [
+      'the rows of a `describe.each`',
+      "const R = [1]\ndescribe.each(R)('d', () => {\n  it('a', f)\n})",
+    ],
+    ['rows written above the case', "describe.each([1])('d', () => {\n  it('a', f)\n})"],
+    ['the rows of a loop', "const R = [1]\nfor (const row of R) {\n  it('a', f)\n}"],
+  ])('takes a case for changed with %s', (_, source) => {
+    expect(onLine1(source)).toEqual([['t', 'passes-on-base']])
+  })
+
+  it.each([
+    ['a mock its body reads', "const mocks = {}\nit('a', () => mocks)"],
+    ['a hook', "beforeEach(() => set(1))\nit('a', f)"],
+  ])('does not take a case for changed with %s', (_, source) => {
+    expect(onLine1(source)).toEqual([])
+  })
+
   it('does not count a type as something read', () => {
     const [typed] = testCases(FILE, "it('typed', () => ({ a: 1 }) as fresh)")
 
@@ -251,6 +278,10 @@ describe('why a test failed on the base', () => {
     ['AssertionError: expected error to be instance of Refusal', 'error'],
     ['AssertionError: expected a thrown error to be Error: bad input', 'error'],
     ['AssertionError: expected TypeError: x is not a function to be an instance of Y', 'error'],
+    ['AssertionError: expected error to match asymmetric matcher', 'error'],
+    ['AssertionError: expected Error: the server answered with something… to be null', 'error'],
+    ['AssertionError: expected Error: no currency to be null', 'assertion'],
+    ['AssertionError: expected { id: 1, …(2) } to deeply equal { id: 2, …(2) }', 'assertion'],
     [throws("not throw an error but 'Error: Cannot find module x' was thrown"), 'missing'],
     ['Error: Failed to resolve import "./x" from "y". Does the file exist?', 'missing'],
     ['TypeError: __vite_ssr_import_1__.nope is not a function', 'missing'],
@@ -275,6 +306,39 @@ describe('why a test failed on the base', () => {
       "Error: expected [Function] to throw error including 'a' but got 'x is not a function'",
       'error',
     ],
+    // What vitest 4 prints when it cuts the thrown thing.
+    [
+      `Error: promise rejected "Error: [vitest] No "old" export is define… { codeFrame: '…' }" instead of resolving`,
+      'error',
+    ],
+    [
+      'Error: promise rejected "Error: the server answered with something…" instead of resolving',
+      'error',
+    ],
+    ['Error: promise rejected "{ status: 500, …(1) }" instead of resolving', 'error'],
+    [
+      `Error: promise rejected "AssertionError: expected 'the server answ… { …(4) }" instead of resolving`,
+      'assertion',
+    ],
+    [
+      `Error: expected Error: [vitest] No "old" export is define… { codeFrame: '…' } to match object { status: 404 }`,
+      'error',
+    ],
+    [
+      'Error: expected Error: the server answered with something… to not be an instance of Error',
+      'error',
+    ],
+    [
+      'Error: expected Error: no to deeply equal Error: the server answered with something…',
+      'assertion',
+    ],
+    [
+      `Error: expected [Function] to not throw an error but 'Error: [vitest] No "old" export is d…' was thrown`,
+      'error',
+    ],
+    ['Error: expected error to match asymmetric matcher', 'error'],
+    // Thrown by the code inside `expect.poll`, under vitest's own frame.
+    ['Error: expected a number', 'error'],
   ])('from vitest itself: %s -> %s', (message, kind) => {
     expect(classifyFailure(`${message}${VITEST}`)).toBe(kind)
   })

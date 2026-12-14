@@ -77,10 +77,16 @@ const bound = (name) =>
     ? [name.text]
     : name.elements.flatMap((e) => (ts.isBindingElement(e) ? bound(e.name) : []))
 
-/** name -> what its declaration reads, for every declaration outside the cases. */
-function declarations(file) {
+/**
+ * name -> what its declaration reads, for every declaration outside the cases.
+ * `places`, when given, gets the declarations themselves.
+ */
+function declarations(file, places = new Map()) {
   const found = new Map()
-  const add = (name, node) => found.set(name, references(node, found.get(name)))
+  const add = (name, node) => {
+    found.set(name, references(node, found.get(name)))
+    places.set(name, [...(places.get(name) ?? []), node])
+  }
   const visit = (node) => {
     if (isCase(node)) return
     if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name)
@@ -119,17 +125,24 @@ function runsForAll(statement, top) {
 /**
  * The test cases of a file: their line ranges and the names they read -- in
  * their own body, in the hooks and the `describe` bodies around them, and in the
- * declarations all of these name.
+ * declarations all of these name. `table` is the lines outside a case that make
+ * it: the rows of `it.each`, `describe.each` or a loop, and the declarations
+ * those are built of.
  */
 export function testCases(path, source) {
   const file = parse(path, source)
   const line = (position) => file.getLineAndCharacterOfPosition(position).line + 1
-  const helpers = declarations(file)
+  const lines = (node) => [line(node.getStart()), line(node.getEnd())]
+  const places = new Map()
+  const helpers = declarations(file, places)
   const cases = []
-  const walk = (node, around) => {
+  const walk = (node, around, heads) => {
     if (isCase(node)) {
       const names = through(references(node, new Set(around)), helpers)
-      cases.push({ lines: [line(node.getStart()), line(node.getEnd())], names })
+      const rows = [...heads, node.expression]
+      const built = through(new Set(rows.flatMap((row) => [...references(row)])), helpers)
+      const table = [...rows, ...[...built].flatMap((name) => places.get(name) ?? [])].map(lines)
+      cases.push({ lines: lines(node), names, table })
       return
     }
     const children = []
@@ -140,9 +153,11 @@ export function testCases(path, source) {
       if (holdsCases(child)) continue
       if (!block || runsForAll(child, ts.isSourceFile(node))) references(child, shared)
     }
-    for (const child of children) if (holdsCases(child)) walk(child, shared)
+    // What heads a suite or a loop: `describe.each(ROWS)`, `of ROWS`.
+    const above = block ? heads : [...heads, ...children.filter((c) => !holdsCases(c))]
+    for (const child of children) if (holdsCases(child)) walk(child, shared, above)
   }
-  walk(file, new Set())
+  walk(file, new Set(), [])
   return cases
 }
 
@@ -337,19 +352,36 @@ function isAssertion(message) {
   if (/^(\w*AssertionError\b|Error: Snapshot .* mismatched)/.test(head)) return true
   // The first frame is vitest's own: the code under test did not throw this.
   return (
-    /^Error: (expected |promise (rejected|resolved) )/.test(head) &&
+    // `expect.poll` gives that frame to a thrown "expected a number" too.
+    /^Error: (expected .* to |promise (rejected|resolved) )/s.test(head) &&
     /node_modules\/(@vitest\/expect|vitest)\//.test(frame)
   )
 }
 
 // Assertions about something thrown: there the failure may still be a broken call.
 const ABOUT_A_THROW =
-  /to (not )?throw|promise rejected|^\w*Error: expected (TypeError|ReferenceError|error to be instance|a thrown error)/
+  /to (not )?throw|promise rejected|^\w*Error: expected (TypeError|ReferenceError|\w*Error: |error to (be instance|match asymmetric)|a thrown error)/
 // What the engine says in a TypeError or a ReferenceError, for where the class is not shown.
 const ENGINE =
   /is not a function|is not a constructor|is not defined|is not iterable|Cannot (read|set) propert|Cannot access .* before initialization|Cannot destructure/
 
-/** Whether the thrown thing an assertion is about is, or may be, a TypeError or ReferenceError. */
+// Where a message shows the thrown thing itself.
+const SHOWN = [
+  /promise rejected "(.*)" instead of resolving/s,
+  /an error but (.*) was thrown/s,
+  // As the subject: `expected Error: a long messa… { status: … } to be null`.
+  /^\w*Error: expected (\w*Error: .*?…(?:\(\d+\))?'?(?: \{.*?\}| \})?) (?:not )?to /s,
+]
+
+// Vitest cuts a long value and marks the cut with "…". What is left no longer
+// tells a missing export or method from the bug.
+const isCut = (head) =>
+  SHOWN.some((pattern) => {
+    const thrown = pattern.exec(head)?.[1] ?? ''
+    return thrown.includes('…') && !/^['"]?AssertionError\b/.test(thrown)
+  })
+
+/** Whether the thrown thing an assertion is about is, or may be, a broken call. */
 function brokenCall(head) {
   if (
     /(an error but|promise rejected|^\w*Error: expected) ['"]?(TypeError|ReferenceError)\b/.test(
@@ -360,8 +392,11 @@ function brokenCall(head) {
   // `toThrow(x)` shows the message without its class, and cuts a long one.
   const got = /to throw error .* but got ['"](.*)['"]$/s.exec(head)?.[1]
   if (got !== undefined) return got.endsWith('…') || ENGINE.test(got)
+  if (isCut(head)) return true
   // These do not show what was thrown at all.
-  return /expected error to be instance of|expected a thrown error to be/.test(head)
+  return /expected error to (be instance of|match asymmetric)|expected a thrown error to be/.test(
+    head,
+  )
 }
 
 /** 'assertion' is a proof; 'missing' and 'error' are not. */
@@ -421,7 +456,7 @@ function fold(findings) {
 
 /**
  * The verdict on the tests of one file. A case is checked when it is new or the
- * diff touches its lines. An untouched case is listed only when it, too, fails
+ * diff touches its lines or those of its table. An untouched case is listed only when it, too, fails
  * without the fix (a changed fixture can do that). `names`, when not empty,
  * leaves out the cases whose name has none of them.
  *
@@ -448,7 +483,9 @@ export function judgeFile({
     if (result.status !== 'passed' && result.status !== 'failed') return []
     if (names.length && !names.some((part) => name.includes(part))) return []
     const range = ranges.find((r) => r.lines[0] <= result.line && result.line <= r.lines[1])
-    const changed = !before.has(name) || (range !== undefined && touches(hunks, range.lines))
+    const changed =
+      !before.has(name) ||
+      (range !== undefined && [range.lines, ...range.table].some((at) => touches(hunks, at)))
     const at = (verdict, detail) => ({
       ...finding(result.line, name, verdict, detail),
       declaration: range?.lines[0],

@@ -10,8 +10,10 @@
 // merge-base and runs them twice in a temporary worktree: on the merge-base
 // code with the new tests and test helpers, then on the head. A new or changed
 // test is OK when it fails on an assertion in the first run and passes in the
-// second. A test is one `it`: for `it.each` one failing row is enough. The
-// caller's working tree is not touched; the worktree is removed.
+// second. A test is one `it`: for `it.each` one failing row is enough. It is
+// changed when the diff touches its lines, its rows (`.each`, a loop) or what
+// those rows are built of. The caller's working tree is not touched; the
+// worktree is removed.
 //
 // A fix often adds control cases that pass without it on purpose. They are
 // listed as CONTROL and fail nothing: each file with new or changed tests needs
@@ -25,8 +27,12 @@
 // 3 the check itself could not run.
 //
 // Not seen: a new field of a value the base already returns, a new element on a
-// screen, or a new name read off `import * as x` reads as a failed assertion.
+// screen, or a new name read off `import * as x` reads as a failed assertion. So
+// does a snapshot of something thrown (`toThrowErrorMatching(Inline)Snapshot`),
+// and an `expect.poll` whose code throws "expected ... to ...".
 // Read the printed message of every OK test, above all the ones marked "read".
+// A changed hook, mock or fixture alone does not make a test changed: it is
+// listed only if it fails the test on the base (ALSO CATCHES IT).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
