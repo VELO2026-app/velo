@@ -976,7 +976,7 @@ describe('SchoolPageView -- §1.6 page body', () => {
 })
 
 describe('SchoolPageView -- practices feed request', () => {
-  it('asks for the practices once, with limit 5 (no page walking)', async () => {
+  it('asks for the practices once, one page of 100 (no page walking)', async () => {
     mockHappyLoad('student')
     vi.mocked(cgApi.getSchoolPractices).mockResolvedValue({
       items: Array.from({ length: 5 }, (_, i) => practiceFixture(`p${i + 1}`)),
@@ -988,8 +988,30 @@ describe('SchoolPageView -- practices feed request', () => {
     await flush()
 
     expect(cgApi.getSchoolPractices).toHaveBeenCalledTimes(1)
-    expect(cgApi.getSchoolPractices).toHaveBeenCalledWith('g1', 5, 0)
+    expect(cgApi.getSchoolPractices).toHaveBeenCalledWith('g1', 100, 0)
     expect(text()).toContain('Практика p5')
+  })
+
+  it.each([
+    ['user-school', false],
+    ['master-school', true],
+  ])('a one-person session taken by another: %s shows it -- %s (FE-453)', async (name, shown) => {
+    routeState.name = name
+    mockHappyLoad('student')
+    vi.mocked(cgApi.getSchoolPractices).mockResolvedValue({
+      items: [
+        { ...practiceFixture('taken'), max_participants: 1, current_participants: 1 },
+        practiceFixture('free'),
+      ],
+      total: 2,
+      limit: 100,
+      offset: 0,
+    })
+    mount()
+    await flush()
+
+    expect(text()).toContain('Практика free')
+    expect(text().includes('Практика taken')).toBe(shown)
   })
 
   it('renders the header without waiting for the practices', async () => {
@@ -1007,7 +1029,7 @@ describe('SchoolPageView -- practices feed request', () => {
     mount()
     await flush()
 
-    expect(cgApi.getSchoolPractices).toHaveBeenCalledWith('g1', 5, 0)
+    expect(cgApi.getSchoolPractices).toHaveBeenCalledWith('g1', 100, 0)
   })
 
   it('a failed practices request keeps the header and marks only the feed as failed', async () => {

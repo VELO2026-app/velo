@@ -60,16 +60,26 @@
     </div>
   </div>
 
+  <!-- Unavailable (FE-447): closed to this viewer, or gone -- the server
+       answers both with one 404 (BE-374), so the text names neither for sure
+       (i18n:user.screens.practiceUnavailable.text). Not an error state. -->
+  <VEmptyState
+    v-else-if="store.selectedGone"
+    icon="group"
+    :title="t('user.screens.practiceUnavailable.title')"
+    :description="t('user.screens.practiceUnavailable.text')"
+  >
+    <VButton size="sm" variant="secondary" @click="goBack">{{ t('ui.back') }}</VButton>
+  </VEmptyState>
+
   <!-- Error -->
   <VEmptyState
     v-else-if="store.selectedError"
     icon="warning"
-    :title="store.selectedGone ? t('user.screens.practiceDetail.notFound') : t('common.loadError')"
+    :title="t('common.loadError')"
     :description="store.selectedError"
   >
-    <VButton v-if="!store.selectedGone" size="sm" @click="retryLoad">{{
-      t('common.retry')
-    }}</VButton>
+    <VButton size="sm" @click="retryLoad">{{ t('common.retry') }}</VButton>
     <VButton size="sm" variant="secondary" @click="goBack">{{ t('ui.back') }}</VButton>
   </VEmptyState>
 
