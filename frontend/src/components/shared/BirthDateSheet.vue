@@ -21,7 +21,8 @@
   are dropped from the wheels (a birth date cannot be in the future). The
   selected day clamps to the month's length when the month/year moves
   (Jan 31 -> Feb 28/29), so the save button (i18n:ui.save) can never
-  compose an invalid date.
+  compose an invalid date. It takes what the wheels show at the press, a
+  scroll that has not settled included.
 
   v-model is an ISO 'YYYY-MM-DD' string ('' = nothing chosen). Emits
   update:modelValue + close on save; the scrim/Escape emit close only, so
@@ -30,10 +31,11 @@
 
 <template>
   <VBottomSheet :open="open" :save-label="t('ui.save')" @save="save" @close="$emit('close')">
-    <div class="bds">
+    <div class="bds" data-velo-own-drag>
       <div class="bds__col bds__col--month">
         <span class="bds__label">{{ t('auth.onboarding.birth.month') }}</span>
         <VWheel
+          ref="monthWheel"
           :model-value="String(month)"
           :options="monthOptions"
           @update:model-value="month = Number($event)"
@@ -42,6 +44,7 @@
       <div class="bds__col bds__col--day">
         <span class="bds__label">{{ t('auth.onboarding.birth.day') }}</span>
         <VWheel
+          ref="dayWheel"
           :model-value="String(day)"
           :options="dayOptions"
           @update:model-value="day = Number($event)"
@@ -50,6 +53,7 @@
       <div class="bds__col bds__col--year">
         <span class="bds__label">{{ t('auth.onboarding.birth.year') }}</span>
         <VWheel
+          ref="yearWheel"
           :model-value="String(year)"
           :options="yearOptions"
           @update:model-value="year = Number($event)"
@@ -95,6 +99,10 @@ const DEFAULT_DAY = 1
 const month = ref(DEFAULT_MONTH)
 const day = ref(DEFAULT_DAY)
 const year = ref(DEFAULT_YEAR)
+
+const monthWheel = ref<InstanceType<typeof VWheel> | null>(null)
+const dayWheel = ref<InstanceType<typeof VWheel> | null>(null)
+const yearWheel = ref<InstanceType<typeof VWheel> | null>(null)
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -180,6 +188,14 @@ watch([year, month], () => {
 })
 
 function save(): void {
+  // A wheel reports its value once the scroll settles: take what is still on its way (FE-449).
+  monthWheel.value?.flush()
+  dayWheel.value?.flush()
+  yearWheel.value?.flush()
+  // What has just arrived is not clamped yet: the watcher above and the option lists' own
+  // recentring run later. The lists themselves are current, and each ends at the last allowed row.
+  month.value = Math.min(month.value, monthOptions.value.length - 1)
+  day.value = Math.min(day.value, dayOptions.value.length)
   emit('update:modelValue', `${year.value}-${pad2(month.value + 1)}-${pad2(day.value)}`)
   emit('close')
 }
@@ -206,6 +222,17 @@ function save(): void {
 
 .bds__col--day {
   min-width: 58px;
+}
+
+/* A wheel is as wide as its text, and two digits left the day wheel about 30px: a finger beside it
+   scrolled nothing. It takes the whole column. A swipe that misses a wheel still does not drag the
+   sheet: data-velo-own-drag on .bds (FE-449). */
+.bds__col--day :deep(.v-wheel) {
+  align-self: stretch;
+}
+
+.bds__col--day :deep(.v-wheel__item) {
+  width: 100%;
 }
 
 .bds__col--year {

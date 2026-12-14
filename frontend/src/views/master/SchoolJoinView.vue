@@ -36,8 +36,8 @@ State machine (each renders honestly, none fakes data):
                         / decline (i18n:masterScreens.schoolJoin.decline)
   joined (new user)  -> post-join onboarding overlay (FE-83): an account whose
                         onboarding flag is still false meets the carousel
-                        AFTER the join; finishing or skipping it opens the
-                        joined school (FE-84)
+                        AFTER the join; finishing it opens the joined
+                        school (FE-84)
 
 GT-27: there used to be an upgrade nuance here — a STUDENT opening a MASTER
 link got can_join=true with relation="student", because joining would promote
@@ -50,7 +50,7 @@ router.replace — no server state, the link keeps working.
 
 FE-81: for an account's FIRST session this screen is the app's entry — the
 App.vue gate defers the new-user Welcome/onboarding for a school__ deep link,
-so the order is invitation -> join -> onboarding (skippable) -> school.
+so the order is invitation -> join -> onboarding -> school.
 -->
 
 <template>
@@ -189,8 +189,8 @@ const { contentSafeTopCss } = useSafeArea()
 /**
  * FE-83: the school the account just joined while its onboarding flag is
  * still false. Non-null shows the carousel overlay instead of navigating;
- * FE-84 consumes it when the carousel emits done (finish OR skip -- the flag
- * is already persisted by then). Kept local on purpose: the overlay, the
+ * FE-84 consumes it when the carousel emits done (the flag is already
+ * persisted by then). Kept local on purpose: the overlay, the
  * target and the navigation live in this one component instance.
  */
 const joinedSchoolId = ref<string | null>(null)
@@ -368,9 +368,8 @@ function openSchool(): void {
   if (id) void router.replace(schoolRoute(id))
 }
 
-/** FE-84: the done (i18n:auth.onboarding.done) and skip (i18n:common.skip)
- *  buttons both emit done (the carousel persists the
- *  flag either way) -- the main screen of the school just joined opens. */
+/** FE-84: the done button (i18n:auth.onboarding.done) emits done (the carousel
+ *  has persisted the flag) -- the main screen of the school just joined opens. */
 function finishOnboarding(): void {
   const id = joinedSchoolId.value
   joinedSchoolId.value = null

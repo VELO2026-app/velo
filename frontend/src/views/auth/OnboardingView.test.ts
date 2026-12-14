@@ -40,8 +40,9 @@
 //
 // FE-101 specifics proven here: the dots count ALL five steps on every
 // screen (the reloaded progress indicator), the back arrow works on the two
-// form steps and keeps the collected answers in memory, and the finish
-// PATCH carries birth_date / goals / goals_custom exactly when they were
+// form steps and keeps the collected answers in memory, the date step does
+// not let go without a date (FE-449: no Skip either), and the finish PATCH
+// carries birth_date always and goals / goals_custom exactly when they were
 // chosen -- absent otherwise.
 // =============================================================================
 
@@ -133,8 +134,13 @@ function primaryButton(): HTMLButtonElement {
   return b
 }
 
+/** Any button that would leave the flow early (FE-449: there is none). */
 function skipButton(): HTMLButtonElement | null {
-  return host?.querySelector<HTMLButtonElement>('.onboarding__skip') ?? null
+  return (
+    Array.from(host?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent?.trim() === 'Пропустить',
+    ) ?? null
+  )
 }
 
 function backButton(): HTMLButtonElement | null {
@@ -154,9 +160,11 @@ async function gotoDateStep(): Promise<void> {
   for (let i = 0; i < 3; i++) await pressOnDots(host, 'ArrowRight')
 }
 
-/** Advances to the last (finish) step: the date step, then one Next (i18n:auth.onboarding.next) click. */
+/** Advances to the last (finish) step: the date step, a date, then one Next
+ *  (i18n:auth.onboarding.next) click. */
 async function gotoFinalStep(): Promise<void> {
   await gotoDateStep()
+  await pickDefaultBirthDate()
   primaryButton().click()
   await flush()
 }
@@ -224,7 +232,7 @@ afterEach(() => {
 
 describe('OnboardingView', () => {
   describe('the intro carousel (steps 0-2)', () => {
-    it('starts on slide 0: no Next button (FE-300), the dots as a slider, dot 0 active of FIVE, Skip visible', async () => {
+    it('starts on slide 0: no Next button (FE-300), the dots as a slider, dot 0 active of FIVE, no Skip', async () => {
       mount()
       await flush()
 
@@ -236,7 +244,7 @@ describe('OnboardingView', () => {
       expect(activeDotIndex()).toBe(0)
       // FE-101: the reloaded indicator counts every step of the flow.
       expect(dots()).toHaveLength(5)
-      expect(skipButton()).not.toBeNull()
+      expect(skipButton()).toBeNull()
       expect(backButton()).toBeNull() // the intro slides have no back arrow
     })
 
@@ -282,7 +290,7 @@ describe('OnboardingView', () => {
       expect(activeDotIndex()).toBe(0)
     })
 
-    it('from slide 2 a swipe (or the next dot) reaches the date step -- the button appears, Skip stays, the back arrow appears', async () => {
+    it('from slide 2 a swipe (or the next dot) reaches the date step -- the button and the back arrow appear', async () => {
       mount()
       await flush()
       await pressOnDots(host, 'ArrowRight')
@@ -293,7 +301,7 @@ describe('OnboardingView', () => {
 
       expect(text()).toContain('Дата рождения')
       expect(primaryButton().textContent?.trim()).toBe('Далее')
-      expect(skipButton()).not.toBeNull() // the date step is skippable
+      expect(skipButton()).toBeNull()
       expect(backButton()).not.toBeNull()
       // The form steps are not a carousel: the dots are decoration again.
       expect(host?.querySelector('[role="slider"]')).toBeNull()
@@ -346,6 +354,7 @@ describe('OnboardingView', () => {
 
       await gotoDateStep()
       expect(text()).toContain('Дата рождения') // sanity: really on step 3
+      await pickDefaultBirthDate()
 
       primaryButton().click()
       primaryButton().click() // no await between -- lands inside the race window
@@ -373,41 +382,23 @@ describe('OnboardingView -- FE-101 form steps', () => {
       expect(text()).toContain('1 января 2000 г.')
     })
 
-    it('«Далее» without a date advances without sending birth_date anywhere later', async () => {
-      mockDetectedTimezone('Europe/London')
-      const onDone = vi.fn()
-      mount(onDone)
+    it('«Далее» waits for a date: without one the step stays, with one it goes on', async () => {
+      mount()
       await flush()
+      await gotoDateStep()
 
-      // No date picked on step 3 -- walk straight through to the finish.
-      await gotoFinalStep()
-      await toggleGoal('Лучше спать')
+      expect(primaryButton().disabled).toBe(true)
       primaryButton().click()
       await flush()
+      expect(activeDotIndex()).toBe(3)
+      expect(skipButton()).toBeNull()
 
-      expect(usersApi.updateMe).toHaveBeenCalledWith({
-        timezone: 'Europe/London',
-        onboarding_completed: true,
-        goals: ['better_sleep'],
-      })
-      expect(onDone).toHaveBeenCalledTimes(1)
-    })
-
-    it('«Пропустить» from the date step finishes with the timezone-only payload', async () => {
-      mockDetectedTimezone('Europe/London')
-      const onDone = vi.fn()
-      mount(onDone)
+      await pickDefaultBirthDate()
+      expect(primaryButton().disabled).toBe(false)
+      primaryButton().click()
       await flush()
-
-      await gotoDateStep()
-      skipButton()?.click()
-      await flush()
-
-      expect(usersApi.updateMe).toHaveBeenCalledWith({
-        timezone: 'Europe/London',
-        onboarding_completed: true,
-      })
-      expect(onDone).toHaveBeenCalledTimes(1)
+      expect(activeDotIndex()).toBe(4)
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
     })
 
     it('the back arrow from the goals step keeps the chosen date in memory', async () => {
@@ -512,6 +503,7 @@ describe('OnboardingView -- FE-101 form steps', () => {
       expect(usersApi.updateMe).toHaveBeenCalledWith({
         timezone: 'Europe/London',
         onboarding_completed: true,
+        birth_date: '2000-01-01',
       })
     })
   })
@@ -519,7 +511,7 @@ describe('OnboardingView -- FE-101 form steps', () => {
 
 describe('OnboardingView', () => {
   describe('the device timezone payload', () => {
-    it('«Готово» persists the OS-detected zone + onboarding_completed, then emits done', async () => {
+    it('«Готово» persists the OS-detected zone, the flag and the date, then emits done', async () => {
       mockDetectedTimezone('Europe/London')
       const onDone = vi.fn()
       mount(onDone)
@@ -532,6 +524,7 @@ describe('OnboardingView', () => {
       expect(usersApi.updateMe).toHaveBeenCalledWith({
         timezone: 'Europe/London',
         onboarding_completed: true,
+        birth_date: '2000-01-01',
       })
       expect(onDone).toHaveBeenCalledTimes(1)
     })
@@ -551,24 +544,7 @@ describe('OnboardingView', () => {
       expect(usersApi.updateMe).toHaveBeenCalledWith({
         timezone: 'UTC',
         onboarding_completed: true,
-      })
-      expect(onDone).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  describe('«Пропустить» finishes onboarding outright', () => {
-    it('persists the device timezone + flag from slide 0 and emits done once', async () => {
-      mockDetectedTimezone('Europe/London')
-      const onDone = vi.fn()
-      mount(onDone)
-      await flush()
-
-      skipButton()?.click()
-      await flush()
-
-      expect(usersApi.updateMe).toHaveBeenCalledWith({
-        timezone: 'Europe/London',
-        onboarding_completed: true,
+        birth_date: '2000-01-01',
       })
       expect(onDone).toHaveBeenCalledTimes(1)
     })
@@ -585,13 +561,16 @@ describe('OnboardingView', () => {
       mount(onDone)
       await flush()
 
-      skipButton()?.click()
+      await gotoFinalStep()
+      primaryButton().click()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalled())
       await flush()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось сохранить. Попробуйте ещё раз.')
       expect(onDone).not.toHaveBeenCalled()
-      // Stays on the screen so the user can retry (Skip / Done, i18n:auth.onboarding.done).
-      expect(text()).toContain('Найдите свою практику')
+      // Stays on the screen so the user can retry (Done, i18n:auth.onboarding.done).
+      expect(text()).toContain('К чему бы вы хотели прийти?')
+      expect(primaryButton().disabled).toBe(false)
     })
 
     it('does not finish twice on a same-tick double tap of «Готово» (the `submitting` guard)', async () => {

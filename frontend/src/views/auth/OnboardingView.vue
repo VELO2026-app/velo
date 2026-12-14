@@ -30,16 +30,17 @@
       date step, and the dots reach as far as that step. The form steps keep Next
       (i18n:auth.onboarding.next), which on the last step turns into Done
       (i18n:auth.onboarding.done).
-    - Skip (i18n:common.skip) finishes onboarding outright (same persistence
-      as Done); visible on every step but the last, exactly as before FE-101.
+    - The birth date is required (FE-449, PM-44): Next on the date step stays
+      disabled until one is chosen, and nothing finishes the flow before the
+      last step (there is no Skip).
     - The round back arrow (steps 3-4, per the operator mockup) steps back
       one screen; the collected answers stay in memory -- nothing persists
       until the finish.
     - Done on the last step persists { timezone, onboarding_completed:
-      true, birth_date?, goals?, goals_custom? } via authStore.updateProfile,
+      true, birth_date, goals?, goals_custom? } via authStore.updateProfile,
       then emits `done`. The FE-101 answers ride the SAME single PATCH --
-      there is no per-step save, so a user who skips never leaves half an
-      answer behind. Empty answers are simply not sent (the backend's
+      there is no per-step save, so an abandoned flow never leaves half an
+      answer behind. Unchosen goals are simply not sent (the backend's
       "not sent leaves untouched" semantics).
 
   Single outward event: `done`. App.vue switches to the dashboard on it.
@@ -54,20 +55,11 @@
 
 <template>
   <div class="onboarding">
-    <!-- Top row: back arrow on the FE-101 form steps (left), Skip
-         (i18n:common.skip) on
-         every step but the last (right). The intro slides keep the row at
-         skip-height via the left spacer; the form steps' back pill (in its
-         44px band) sizes it. No step hides BOTH controls anymore (the last step keeps
-         its back arrow), so the old collapse-to-zero on the final step is
-         gone with the jump it existed to prevent. -->
+    <!-- Top row: the back arrow on the FE-101 form steps. The intro slides keep
+         the row empty at its reserved height, the back pill (in its 44px band)
+         sizes it on the form steps. -->
     <div class="onboarding__top">
       <VBackButton v-if="step >= FIRST_FORM_STEP" class="onboarding__back" @click="goBack" />
-      <span v-else class="onboarding__top-spacer" aria-hidden="true" />
-
-      <button v-if="!isFinalStep" type="button" class="onboarding__skip" @click="onSkip">
-        {{ t('common.skip') }}
-      </button>
     </div>
 
     <!-- ================= INTRO STEPS (0-2) ================= -->
@@ -117,11 +109,12 @@
         @select="onDotsSelect"
       />
 
+      <!-- No date, no way on (FE-449, PM-44): the goals step is only reached through the date step. -->
       <button
         v-if="!onIntro"
         type="button"
         class="onboarding__button"
-        :disabled="submitting"
+        :disabled="submitting || !birthDate"
         @click="onPrimaryAction"
       >
         {{ isFinalStep ? t('auth.onboarding.done') : t('auth.onboarding.next') }}
@@ -149,7 +142,7 @@ import { detectDeviceTimezone } from '@/utils/deviceTimezone'
 import type { UserUpdate } from '@/api/types'
 
 const emit = defineEmits<{
-  /** Onboarding finished (completed or skipped); flag is already persisted. */
+  /** Onboarding finished; the flag is already persisted. */
   done: []
 }>()
 
@@ -280,11 +273,6 @@ async function onDotsSelect(index: number): Promise<void> {
 
 const swipe = useHorizontalSwipe({ onSwipe })
 
-/** t('common.skip') -- finish onboarding outright with the device timezone. */
-function onSkip(): void {
-  void finish()
-}
-
 async function onPrimaryAction(): Promise<void> {
   if (isFinalStep.value) {
     // Ignore clicks that raced the transition onto the final step.
@@ -312,17 +300,15 @@ async function onPrimaryAction(): Promise<void> {
 }
 
 // -- Finish: persist device timezone + FE-101 answers + the onboarding flag,
-//    then emit done. Empty answers are not sent at all -- the backend treats
+//    then emit done. Unchosen goals are not sent at all -- the backend treats
 //    an absent key as "leave untouched", and a first-run profile has nothing
-//    older to protect, so this is purely "send what was actually chosen". --
+//    older to protect. The birth date is always chosen by now. --
 
 function finishPayload(): UserUpdate {
   const payload: UserUpdate = {
     timezone: deviceTimezone,
     onboarding_completed: true,
-  }
-  if (birthDate.value) {
-    payload.birth_date = birthDate.value
+    birth_date: birthDate.value,
   }
   if (selectedGoals.value.length > 0) {
     payload.goals = selectedGoals.value
@@ -365,32 +351,9 @@ async function finish(): Promise<void> {
 .onboarding__top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  /* Reserve the skip row's height so the body below does not reflow between
-     the intro steps (the FE-101 steps carry the taller back button). */
+  /* Keeps the body below from reflowing between the intro steps (the FE-101
+     steps carry the taller back button). */
   min-height: 24px;
-}
-
-.onboarding__top-spacer {
-  width: 44px;
-}
-
-.onboarding__skip {
-  /* The button keeps its size: the 44px tap target is an invisible layer. */
-  position: relative;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
-  color: var(--velo-text-primary);
-  padding: var(--space-1) var(--space-2);
-}
-
-.onboarding__skip::after {
-  content: '';
-  position: absolute;
-  inset: min(0px, calc((100% - var(--velo-size-44)) / 2)) 0;
 }
 
 .onboarding__body {

@@ -317,6 +317,38 @@ function languagesSaveBtn(): HTMLButtonElement | undefined {
   return buttonByText('Сохранить языки')
 }
 
+// The birth date row (FE-449) and its wheel sheet, teleported to document.body.
+function birthField(): HTMLButtonElement {
+  const el = host?.querySelector<HTMLButtonElement>('.birth-date-field__trigger')
+  if (!el) throw new Error('the birth date field did not render')
+  return el
+}
+function birthSheet(): HTMLElement {
+  const el = document.body.querySelector<HTMLElement>(
+    '.v-sheet__overlay:not(.v-sheet-leave-active)',
+  )
+  if (!el) throw new Error('the birth date sheet is not open')
+  return el
+}
+function sheetSaveBtn(): HTMLButtonElement {
+  const el = birthSheet().querySelector<HTMLButtonElement>('.v-sheet__save')
+  if (!el) throw new Error('the sheet has no save button')
+  return el
+}
+/** Land the year wheel on `year`, as a finger would: scroll, then let the snap settle. */
+function spinYearTo(year: string): void {
+  const wheel = birthSheet().querySelectorAll<HTMLElement>('.v-wheel')[2]
+  if (!wheel) throw new Error('the year wheel did not render')
+  const items = Array.from(wheel.querySelectorAll('.v-wheel__item'))
+  const index = items.findIndex((item) => item.textContent?.trim() === year)
+  if (index < 0) throw new Error(`no year ${year} on the wheel`)
+  vi.useFakeTimers()
+  wheel.scrollTop = index * 38
+  wheel.dispatchEvent(new Event('scroll'))
+  vi.advanceTimersByTime(140)
+  vi.useRealTimers()
+}
+
 // -----------------------------------------------------------------------------
 
 beforeEach(() => {
@@ -346,7 +378,9 @@ afterEach(() => {
   host = null
 
   // SC-13 -- load-bearing here, not defensive copy-paste. See banner.
-  document.body.querySelectorAll('.v-modal__overlay').forEach((el) => el.remove())
+  document.body
+    .querySelectorAll('.v-modal__overlay, .v-sheet__overlay')
+    .forEach((el) => el.remove())
 
   vi.clearAllMocks()
 })
@@ -375,6 +409,55 @@ describe('EditProfileView', () => {
       // = !hasBalance), not gated behind a consent checkbox.
       expect(consentCheckbox()).toBeUndefined()
       expect(confirmTextInput()).toBeDefined()
+    })
+  })
+
+  // ===========================================================================
+  describe('birth date: set and change (FE-449)', () => {
+    it('shows the stored date in words and leaves an untouched one out of the save', async () => {
+      useAuthStore().user = user({ birth_date: '1995-03-07' })
+      mount()
+      await flush()
+
+      expect(norm(birthField().textContent).trim()).toBe('7 марта 1995 г.')
+      // The field is the only control of the row: a date cannot be cleared (PM-44).
+      expect(host?.querySelectorAll('.birth-date-field button')).toHaveLength(1)
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
+    })
+
+    it('sets a date: the one saved in the sheet is sent with the form', async () => {
+      mount()
+      await flush()
+      expect(birthField().textContent?.trim()).toBe('Выбрать дату')
+
+      birthField().click()
+      await flush()
+      sheetSaveBtn().click()
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ birth_date: '2000-01-01' })
+    })
+
+    it('changes a stored date', async () => {
+      useAuthStore().user = user({ birth_date: '1995-03-07' })
+      mount()
+      await flush()
+
+      birthField().click()
+      await flush()
+      spinYearTo('1990')
+      await flush()
+      sheetSaveBtn().click()
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ birth_date: '1990-03-07' })
     })
   })
 
