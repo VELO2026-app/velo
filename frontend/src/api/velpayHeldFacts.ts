@@ -39,20 +39,23 @@ import { buildQuery } from '@/api/utils'
 const BASE = '/api/v1/admin/velpay/held-facts'
 
 /**
- * Every reason a fact is held for, in the admin's priority order: money to give
- * back first, defects of the service last. A reason the backend adds fails
- * typecheck in the screen's tables (components/console/finance/heldFactReason.ts).
+ * Every reason, in the admin's priority order: money to give back first,
+ * defects of the service last. Keyed by the backend's enum, so that a reason
+ * added or removed there fails typecheck here.
  */
-export const HELD_FACT_REASONS = [
-  'overpaid',
-  'key_already_paid',
-  'unknown_key',
-  'amount_mismatch',
-  'currency_mismatch',
-  'currency_not_instance',
-  'bad_field',
-  'bad_profile',
-] as const satisfies readonly HeldReason[]
+const REASON_ORDER: Record<HeldReason, true> = {
+  overpaid: true,
+  key_already_paid: true,
+  unknown_key: true,
+  amount_mismatch: true,
+  currency_mismatch: true,
+  currency_not_instance: true,
+  bad_field: true,
+  bad_profile: true,
+}
+
+/** Every reason a fact is held for, in the order of the screen's filter. */
+export const HELD_FACT_REASONS = Object.keys(REASON_ORDER) as readonly HeldReason[]
 
 /** Which facts of the list to read. */
 export interface HeldFactsFilter {

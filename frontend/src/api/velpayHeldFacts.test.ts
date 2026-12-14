@@ -80,6 +80,8 @@ describe('a normal build asks the API', () => {
 describe('the demo held facts', () => {
   beforeEach(() => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
+    // The demo keeps its marks in the module: each test gets its own.
+    vi.resetModules()
   })
 
   async function every(): Promise<AdminHeldFact[]> {
@@ -192,9 +194,10 @@ describe('the demo held facts', () => {
   it('leaves to refund only facts that take the mark and have none', async () => {
     const page = await getHeldFacts(LEFT, 100, 0)
 
-    const expected = (await every()).filter((f) => f.refundable && f.refunded_at === null)
-    expect(page.items.map((f) => f.id)).toEqual(expected.map((f) => f.id))
-    expect(page.total).toBe(expected.length)
+    // Of the 26 invented facts 3 are defects (8, 16, 23) and 3 are marked (12, 17, 21).
+    expect(page.total).toBe(20)
+    const numbers = page.items.map((f) => Number(f.id.replace('demo-velpay:held-', '')))
+    expect(numbers.filter((n) => [8, 12, 16, 17, 21, 23].includes(n))).toEqual([])
   })
 
   it('sets the mark and takes it back, and the list of what is left follows', async () => {

@@ -1290,7 +1290,7 @@
           "person": "Person",
           "key": "Invoice key",
           "invoice": "Invoice",
-          "amount": "Invoice amount",
+          "amount": "Amount in the payment (before the agent's fee)",
           "order": "Payment number (order at the agent)",
           "factAt": "Fact time",
           "factType": "Fact type",

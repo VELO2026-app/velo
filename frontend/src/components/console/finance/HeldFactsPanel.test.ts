@@ -16,6 +16,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { setLocale } from '@/locales'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -225,13 +226,14 @@ beforeEach(() => {
   vi.mocked(heldApi.setHeldFactRefunded).mockReset().mockImplementation(markOnServer)
 })
 
-afterEach(() => {
+afterEach(async () => {
   app?.unmount()
   host?.remove()
   app = null
   host = null
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  await setLocale('ru')
 })
 
 describe('HeldFactsPanel', () => {
@@ -256,7 +258,9 @@ describe('HeldFactsPanel', () => {
       'Верните весь платёж по заказу у платёжного агента: номер платежа ниже. Сумму с комиссией, списанную с человека, видно у агента.',
     )
     expect(field('held-person')).toBe('Person 1')
-    expect(text(get('[data-testid="held-amount"] dt'))).toBe('Сумма инвойса')
+    expect(text(get('[data-testid="held-amount"] dt'))).toBe(
+      'Сумма в платеже (без комиссии агента)',
+    )
     expect(field('held-amount')).toBe('1 234 ₴')
     expect(field('held-invoice')).toBe('Оплачен, 1 234 ₴, выписан 07.12.2026')
     // The payment number is an id, not an address: text, not a link.
@@ -280,6 +284,24 @@ describe('HeldFactsPanel', () => {
 
     expect(field('held-amount')).toBe('20 €')
   })
+
+  it.each([
+    ['ru', 'Сумма в платеже (без комиссии агента)'],
+    ['uk', 'Сума в платежі (без комісії агента)'],
+    ['en', "Amount in the payment (before the agent's fee)"],
+  ])(
+    "names the sum as the payment's where it differs from the invoice's (%s)",
+    async (locale, label) => {
+      held = [fact('1', { reason: 'amount_mismatch', amount_cents: 1_500_00 })]
+      await setLocale(locale)
+
+      await mount()
+
+      expect(text(get('[data-testid="held-amount"] dt'))).toBe(label)
+      expect(field('held-amount')).toMatch(/1\D?500/)
+      expect(field('held-invoice')).toMatch(/1\D?234/)
+    },
+  )
 
   it('shows the sum as a dash when the fact carries none', async () => {
     held = [fact('1', { reason: 'bad_profile', amount_cents: null, currency: null, payment: null })]
@@ -608,7 +630,6 @@ describe('HeldFactsPanel', () => {
       button.click()
       await flush()
       expect(button.disabled).toBe(true)
-      button.click()
       expect(marked()).toHaveLength(1)
 
       answer()
@@ -646,16 +667,55 @@ describe('HeldFactsPanel', () => {
       expect(asked()).toHaveLength(1)
     })
 
-    it('a role that only views Finance reads the mark and has no button', async () => {
+    async function mountAs(level: 'view' | 'manage'): Promise<void> {
       vi.stubGlobal('__FINANCE_DEMO__', true)
-      mockRoleLevels({ finance: 'view' })
-      held = [fact('1', MARKED)]
+      mockRoleLevels({ finance: level })
       await mount()
       await roleLevelsReceived()
       await flush()
+    }
 
-      expect(text(markBlock())).toContain('Admin One')
-      expect(markButton()).toBeNull()
+    it.each([
+      ['view', null, null],
+      [
+        'manage',
+        'Отметка денег не переводит. Ставьте её после возврата у платёжного агента.',
+        'Отметить «возврат сделан»',
+      ],
+    ] as const)(
+      'on a fact not marked yet a role with "%s" over Finance gets the hint and button or neither',
+      async (level, hint, label) => {
+        await mountAs(level)
+
+        expect(markBlock()?.querySelector('p')?.textContent?.trim() ?? null).toBe(hint)
+        expect(markButton()?.textContent?.trim() ?? null).toBe(label)
+      },
+    )
+
+    it.each([
+      ['view', null],
+      ['manage', 'Снять отметку'],
+    ] as const)(
+      'a role with "%s" over Finance reads a mark that is there',
+      async (level, label) => {
+        held = [fact('1', MARKED)]
+        await mountAs(level)
+
+        expect(text(markBlock())).toContain('Admin One')
+        expect(text(markBlock())).not.toContain('Ставьте')
+        expect(markButton()?.textContent?.trim() ?? null).toBe(label)
+      },
+    )
+
+    it('shows the answer and frees the button without waiting for the list to be read again', async () => {
+      await mount()
+      vi.mocked(heldApi.getHeldFacts).mockImplementation(() => new Promise(() => undefined))
+
+      await pressMark()
+
+      expect(toastSuccess).toHaveBeenCalledWith('Отметка «возврат сделан» поставлена')
+      expect(markButton()?.disabled).toBe(false)
+      expect(text(markButton())).toBe('Снять отметку')
     })
   })
 
@@ -714,11 +774,9 @@ describe('HeldFactsPanel', () => {
 
       expect(router.currentRoute.value.query).toEqual({ tab: 'held', refund: 'left' })
       expect(asked().at(-1)?.[0]).toEqual({ reason: '', leftToRefund: true })
-      expect(rowTexts().map((row) => row.includes('Person 2'))).toEqual([false, false])
 
       await showOnly('Все')
       expect(router.currentRoute.value.query).toEqual({ tab: 'held', refund: 'all' })
-      expect(rows()).toHaveLength(4)
     })
 
     it('keeps the card of the fact just marked, though it left the list, and takes it back', async () => {

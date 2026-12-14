@@ -10,7 +10,7 @@
   THE MARK "refund made" records that the admin gave the money back; it moves no
   money. The open fact offers it where the server says the fact takes one
   (`refundable`), shows who marked it and when, and lets it be taken back. A role
-  that only views Finance reads the mark and gets no button.
+  that only views Finance reads a mark that is there and is offered nothing.
 
   The reason filter, "what is left to refund", the page and the open fact ride
   the URL (`?reason=`, `?refund=left`, `?page=`, `?fact=<id>`). Without a fact, a
@@ -210,11 +210,7 @@
           </div>
         </dl>
 
-        <div
-          v-if="selected.refundable || selected.refunded_at"
-          class="held-mark"
-          data-testid="held-mark"
-        >
+        <div v-if="selected.refunded_at || offersMark" class="held-mark" data-testid="held-mark">
           <p v-if="selected.refunded_at" class="held-mark__done" data-testid="held-mark-done">
             {{
               t('console.finance.held.mark.done', {
@@ -225,7 +221,7 @@
           </p>
           <p v-else class="held-detail__note">{{ t('console.finance.held.mark.hint') }}</p>
           <VButton
-            v-if="canManage && selected.refundable"
+            v-if="offersMark"
             :variant="selected.refunded_at ? 'outline' : 'primary'"
             size="sm"
             :loading="saving.has(selected.id)"
@@ -309,9 +305,7 @@ const router = useRouter()
 const toast = useToast()
 const zone = useViewerTimezone()
 const queryCache = useQueryCache()
-// A role that only views Finance reads the mark: no button.
 const { manages } = useConsoleAccess()
-const canManage = computed(() => manages('finance'))
 
 // The URL is the state; a value it does not know is "everything". A new filter
 // drops the page and the open fact: neither belongs to the new list.
@@ -385,19 +379,19 @@ const layout = useSplitLayout(
 
 // The fact a wide window opened by itself, and the list it was opened on: a
 // refetch of that list (a return from the agent's site) never swaps it.
-const list = computed(() => `${reason.value} ${refund.value} ${page.value}`)
-const opened = shallowRef<{ list: string; id: string } | null>(null)
+const listKey = computed(() => `${reason.value} ${refund.value} ${page.value}`)
+const opened = shallowRef<{ listKey: string; id: string } | null>(null)
 
 /** The id the card is about: the URL's, else (a wide window) the one held or the first. */
 const wantedId = computed<string | null>(() => {
   if (factInUrl.urlId.value !== null) return factInUrl.urlId.value
   if (layout.single.value) return null
-  return opened.value?.list === list.value ? opened.value.id : (items.value[0]?.id ?? null)
+  return opened.value?.listKey === listKey.value ? opened.value.id : (items.value[0]?.id ?? null)
 })
 watch(
-  [wantedId, list],
-  ([id, of]) => {
-    if (id !== null && factInUrl.urlId.value === null) opened.value = { list: of, id }
+  [wantedId, listKey],
+  ([id, key]) => {
+    if (id !== null && factInUrl.urlId.value === null) opened.value = { listKey: key, id }
   },
   { immediate: true },
 )
@@ -409,6 +403,9 @@ const selected = computed<AdminHeldFact | null>(() =>
 const gone = computed(
   () => wantedId.value !== null && selected.value === null && listQuery.data.value !== undefined,
 )
+
+/** The open fact takes the mark and this role may set it; the others only read one. */
+const offersMark = computed(() => selected.value?.refundable === true && manages('finance'))
 
 function open(item: AdminHeldFact): void {
   factInUrl.select(item.id)
@@ -427,6 +424,8 @@ const { mutateAsync } = useAdminMutation(
       writeHeldFact(queryCache, fact)
       answered.value = fact
     },
+    // `write` shows the outcome: the list catches up without holding the button.
+    waitForRefetch: false,
   },
 )
 /** The facts whose mark is on its way. */
