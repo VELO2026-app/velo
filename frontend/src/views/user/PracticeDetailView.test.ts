@@ -361,18 +361,22 @@ describe('PracticeDetailView', () => {
       expect(host?.querySelector('.detail__loader')).not.toBeNull()
     })
 
-    it('error: surfaces the REAL store message, not a hardcoded fallback', async () => {
-      // :description="store.selectedError" (PracticeDetailView.vue:37).
+    it('a 404 card: explains who it may be for instead of an error (FE-447)', async () => {
       practicesState.selectedLoading = false
       practicesState.selected = null
-      practicesState.selectedError = 'Практика удалена мастером'
+      practicesState.selectedError = 'Practice not found'
       practicesState.selectedGone = true
       mount()
       await flush()
 
-      expect(text()).toContain('Практика не найдена')
-      expect(text()).toContain('Практика удалена мастером')
+      expect(text()).toContain('Страница недоступна')
+      expect(text()).toContain('только ученикам мастера')
+      // Neither the server's wording nor the error marker of the crash detector.
+      expect(text()).not.toContain('Practice not found')
+      expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
       expect(button('Повторить')).toBeUndefined()
+      button('Назад')?.click()
+      expect(back).toHaveBeenCalled()
     })
 
     it('network failure: a load error with Retry, not "not found" (FE-242)', async () => {
@@ -384,7 +388,9 @@ describe('PracticeDetailView', () => {
       await flush()
 
       expect(text()).toContain('Ошибка загрузки')
-      expect(text()).not.toContain('Практика не найдена')
+      // The store's own message, not a hardcoded fallback.
+      expect(text()).toContain('Не удалось загрузить практику')
+      expect(text()).not.toContain('Страница недоступна')
       fetchPractice.mockClear()
       button('Повторить')?.click()
       expect(fetchPractice).toHaveBeenCalledWith('p1')

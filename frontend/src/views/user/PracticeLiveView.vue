@@ -24,6 +24,10 @@
                      the practice
                      (owner decision 12: no guest entry from the app)
         pending / failed / unavailable / cancelled -- honest states
+      A viewer the practice is closed to (its card answers 404 while the
+      answer is guest / pending / failed) gets the explanation
+      (i18n:user.screens.practiceUnavailable.text) in place of all of the
+      above (FE-447).
       + Check-in -- the student action, user zone only; hidden once done or
         once the practice has started (FE-49, product decision 2026-11-02 --
         the same decision removed the leave control: it only ever left the
@@ -52,13 +56,14 @@
 
     <!-- Themed direction placeholder until the meeting takes over the page. -->
     <PracticePlaceholder
+      v-if="!closedToViewer"
       class="live__video"
       :direction="practice?.direction"
       :title="practice?.title"
     />
 
     <!-- Info card -->
-    <VCard class="live__info">
+    <VCard v-if="!closedToViewer" class="live__info">
       <h2 class="live__title">
         {{ practice?.title ?? t('user.screens.practiceLive.titleFallback') }}
       </h2>
@@ -92,6 +97,15 @@
       <VEmptyState v-else-if="resolveFailed" icon="warning" :title="t('common.loadError')">
         <VButton size="sm" :loading="resolving" @click="loadEntry">{{ t('common.retry') }}</VButton>
       </VEmptyState>
+
+      <!-- FE-447: the zoom__ link of a closed practice lands here. Explain at
+           once, not after a tap on the way to a card that answers 404. -->
+      <VEmptyState
+        v-else-if="closedToViewer"
+        icon="group"
+        :title="t('user.screens.practiceUnavailable.title')"
+        :description="t('user.screens.practiceUnavailable.text')"
+      />
 
       <!-- F4: the server has no Meeting SDK keys (or runs the Zoom stub).
            Said out loud instead of a button that cannot work. -->
@@ -321,10 +335,27 @@ const sdkNotConfigured = ref(false)
  * person. */
 const canJoin = computed(() => zoomEntry.value?.kind === 'personal')
 
+/**
+ * The practice is closed to this viewer: its card answers 404 (BE-374), while
+ * zoom/resolve, which checks no audience, still answers for a stranger --
+ * 'guest', or 'pending' / 'failed' while there is no meeting yet. An answer
+ * that carries an entry ('personal', 'host') is never taken away.
+ */
+const closedToViewer = computed((): boolean => {
+  const kind = zoomEntry.value?.kind
+  return (
+    practicesStore.selectedGone && (kind === 'guest' || kind === 'pending' || kind === 'failed')
+  )
+})
+
 /** Check-in belongs to a student in the user zone; never to the practice's
- * own master. */
+ * own master, nor to a viewer the practice is closed to. */
 const studentActions = computed(
-  () => !isMasterZone && !resolveFailed.value && zoomEntry.value?.kind !== 'host',
+  () =>
+    !isMasterZone &&
+    !resolveFailed.value &&
+    !closedToViewer.value &&
+    zoomEntry.value?.kind !== 'host',
 )
 
 /** The camera hint: where an entry button is on screen and the host app is
