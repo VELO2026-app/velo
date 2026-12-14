@@ -127,7 +127,7 @@ export default defineConfig({
     },
     {
       // FE-275: the web console in a desktop window; the phone projects only
-      // show its device stub.
+      // show the admin on a phone there.
       name: 'sweep-console',
       testMatch: CONSOLE_SPEC,
       dependencies: ['sweep-setup'],
