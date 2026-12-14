@@ -20,7 +20,9 @@
   - Remove: only while Telegram stays (the backend refuses the last way in,
     409 last_sign_in_method, so the button is not offered without Telegram;
     i18n:user.screens.security.email.lastWay says why). The password goes with
-    the address; the dialog says so.
+    the address; the dialog says so. A company's student keeps the address too
+    (409 company_requires_email, BE-316): the account does not say beforehand,
+    so the button stays and the refusal explains the way out.
   - The block reads the address from the auth store, never from its own copy.
     A change takes the account the server answers with into the store (the
     store's confirmEmail and removeEmail), no second read; only a refusal that

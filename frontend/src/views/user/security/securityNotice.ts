@@ -37,6 +37,9 @@ import {
  *                          reloads the account and says so;
  *   last_sign_in_method    -- the way in that stays is the only one (the
  *                          screen does not offer it; a race can still ask);
+ *   company_requires_email -- a company's student keeps the address (BE-316,
+ *                          409): the account does not say so beforehand, so
+ *                          the button is offered and the refusal explains;
  *   session_not_found      -- the session to close is already gone (BE-275,
  *                          404): not an account state, the sessions block
  *                          reloads its own list;
@@ -60,6 +63,7 @@ export type SecurityNotice =
   | 'no_telegram'
   | 'telegram_set'
   | 'last_sign_in_method'
+  | 'company_requires_email'
   | 'session_not_found'
   | 'invalid'
 
@@ -80,6 +84,7 @@ const NAMED_CODES: ReadonlySet<SecurityNotice> = new Set<SecurityNotice>([
   'no_telegram',
   'telegram_set',
   'last_sign_in_method',
+  'company_requires_email',
   'session_not_found',
 ])
 
@@ -142,6 +147,14 @@ export function securityNoticePhrase(notice: SecurityNotice, error: unknown = nu
     case 'last_sign_in_method':
     case 'session_not_found':
       return t(`user.screens.security.notice.${notice}`)
+    case 'company_requires_email':
+      // The way out is named by the dock tab and the button that do it, read
+      // here so an instance that rewords them (Goodo: groups) rewords this
+      // line with them; the line itself needs no noun for the company.
+      return t(`user.screens.security.notice.${notice}`, {
+        tab: t('tabs.schools'),
+        leave: t('user.screens.schoolPage.leaveCta'),
+      })
     case 'deactivated':
     case 'rate_limited':
     case 'unavailable':

@@ -37,6 +37,7 @@ describe('securityNoticeFor', () => {
     [409, 'no_password', 'no_password'],
     [409, 'email_required', 'email_required'],
     [409, 'last_sign_in_method', 'last_sign_in_method'],
+    [409, 'company_requires_email', 'company_requires_email'],
     [404, 'session_not_found', 'session_not_found'],
   ])('%i %s is worded %s', (status, code, notice) => {
     expect(securityNoticeFor(refusal(status, code))).toBe(notice)
@@ -82,6 +83,9 @@ describe('isStaleState', () => {
       'code_wrong',
       'current_password_wrong',
       'email_taken',
+      // The account is as the screen showed it: it just does not say that a
+      // company keeps the address.
+      'company_requires_email',
       'rate_limited',
     ] as const) {
       expect(isStaleState(notice)).toBe(false)
@@ -97,6 +101,11 @@ describe('securityNoticePhrase', () => {
     expect(securityNoticePhrase('current_password_wrong')).toBe('Текущий пароль неверный.')
     expect(securityNoticePhrase('last_sign_in_method')).toBe(
       'Это единственный способ входа, его нельзя удалить.',
+    )
+    // The way out is named by the dock tab and the button that do it, so an
+    // instance that rewords them rewords this line with them.
+    expect(securityNoticePhrase('company_requires_email')).toBe(
+      'Эту почту нельзя удалить: пока вы участник, она обязательна. Можно заменить её на другую. Чтобы удалить, откройте в разделе «Школы» ту, где вы состоите, и нажмите вверху «Покинуть школу».',
     )
     expect(securityNoticePhrase('session_not_found')).toBe(
       'Этого входа уже нет: возможно, вы уже вышли на нём.',
