@@ -1,36 +1,47 @@
 // =============================================================================
-// VELO Frontend -- the payment facts velo keeps back: the data layer (FE-392)
+// VELO Frontend -- the payment facts velo keeps back: the data layer (FE-392, FE-439)
 // =============================================================================
 //
-// PROPOSED CONTRACT, NOT AN EXISTING API. The table of held facts exists
-// (backend/app/modules/velpay/models.py, `velpay_held_facts`, BE-311), the
-// endpoint over it does not: the types below are the frontend's proposal and
-// are not part of generated.ts. When the backend ships it, the generated types
-// replace these and the function here becomes an HTTP request; the screen does
-// not change.
+// The admin's list of the facts of the payment service that the app did not
+// apply, and the mark "refund made" (BE-330, velpay/held.py):
 //
-//   GET /admin/velpay/held-facts?reason=&limit=&offset=
-//     -> { items: HeldFact[], total, limit, offset }, newest first; `reason`
-//        names one HeldFactReason, none -- every reason.
+//   GET /admin/velpay/held-facts?reason=&refunded=&refundable=&limit=&offset=
+//     -> AdminHeldFactsPage, newest first
+//   PUT /admin/velpay/held-facts/{id}   { refunded }
+//     -> AdminHeldFact; 404 `held_fact_not_found`, 409
+//        `held_fact_not_refundable`
 //
-// The server reads the fact and joins what the screen shows, so the screen
-// never opens a third party's JSON to find an amount: the invoice by `key`,
-// the person by the invoice's user, the fact's own amount, time and payment
-// number. The fact whole stays in `fact`, for a defect the fields above do not
-// explain.
+// Both routes exist on an instance with the payments option only (404 without).
 //
-// The fact is a third party's, so the server cleans what it hands over:
-// `currency` is three capital letters (`[A-Z]{3}`) or null, never any other
-// string. The screen does not trust it, though: an amount or a time it cannot
-// write shows as a dash.
+// The server reads the fact and joins what the screen shows, so the screen never
+// opens a third party's JSON to find an amount. Whether a fact takes the mark is
+// the server's `refundable`, never worked out here. The mark records that the
+// admin gave the money back at the agent; it moves no money.
 //
-// Until then only a demo build answers (VITE_FINANCE_DEMO=true at build time):
-// invented facts from a lazy module that a normal build does not contain.
+// The fact is a third party's: the screen does not trust its currency or time,
+// and shows a dash for one it cannot write.
+//
+// A demo build (VITE_FINANCE_DEMO=true at build time) answers from invented
+// facts instead, in a lazy module that a normal build does not contain; a mark
+// set there lives as long as the page.
 // =============================================================================
 
+import { api } from '@/api/client'
+import { path, raw } from '@/api/path'
+import type {
+  AdminHeldFact,
+  AdminHeldFactsPage,
+  HeldReason,
+  SetHeldFactRefundedRequest,
+} from '@/api/types'
+import { buildQuery } from '@/api/utils'
+
+const BASE = '/api/v1/admin/velpay/held-facts'
+
 /**
- * Why a fact was held (`HeldReason` of the backend; the order is the admin's
- * priority: money to give back first, defects of the service last).
+ * Every reason a fact is held for, in the admin's priority order: money to give
+ * back first, defects of the service last. A reason the backend adds fails
+ * typecheck in the screen's tables (components/console/finance/heldFactReason.ts).
  */
 export const HELD_FACT_REASONS = [
   'overpaid',
@@ -41,103 +52,56 @@ export const HELD_FACT_REASONS = [
   'currency_not_instance',
   'bad_field',
   'bad_profile',
-] as const
+] as const satisfies readonly HeldReason[]
 
-/** One reason a fact is held. */
-export type HeldFactReason = (typeof HELD_FACT_REASONS)[number]
-
-/** Where the feed has taken an invoice (`InvoiceStatus` of the backend). */
-export type HeldInvoiceStatus = 'issued' | 'paid' | 'expired' | 'refused'
-
-/** The invoice a held fact names by its `key`. */
-export interface HeldFactInvoice {
-  id: string
-  status: HeldInvoiceStatus
-  /** The invoice's amount, minor units of `currency`. */
-  amount_cents: number
-  /** ISO 4217 code of the amount. */
-  currency: string
-  /** When the invoice was issued, ISO 8601. */
-  issued_at: string
-}
-
-/** The person whose wallet the invoice tops up. */
-export interface HeldFactPerson {
-  id: string
-  /** The name, ready to show. */
-  name: string
-}
-
-/** One fact the app did not apply and keeps for a person to sort out. */
-export interface HeldFact {
-  /** The row's id: what the URL names. */
-  id: string
-  reason: HeldFactReason
-  /** When the app put the fact aside, ISO 8601. */
-  held_at: string
-  /** The fact's own id, when it has a good one. */
-  fact_id: string | null
-  /** The fact's `type` as it came ("invoice.overpaid"), when it has one. */
-  fact_type: string | null
-  /** When the fact happened (`fact.at`), ISO 8601, when it says. */
-  fact_at: string | null
-  /** The invoice's `key`, when the fact has one. */
-  key: string | null
-  /**
-   * The invoice's amount as the fact states it (`fact.data.amount`), minor
-   * units; null -- none. It is not the sum taken from the person: the agent
-   * takes a fee on top, and only the agent shows that sum.
-   */
-  amount_cents: number | null
-  /**
-   * The currency the fact carries (`fact.data.currency`): three capital
-   * letters (`[A-Z]{3}`), else null.
-   */
-  currency: string | null
-  /**
-   * The payment's number (`fact.data.payment`), which at the agent is also the
-   * order's number: what a refund is made against; null -- none. It is an id,
-   * not an address; the screen links it only when it is an `https` one.
-   */
-  payment: string | null
-  /** The invoice the key finds; null -- the app has none (or the fact has no key). */
-  invoice: HeldFactInvoice | null
-  /** The person of that invoice; null -- no invoice, so no person. */
-  person: HeldFactPerson | null
-  /** The fact whole, as it came. */
-  fact: unknown
-}
-
-/** One page of held facts. */
-export interface HeldFactsPage {
-  items: HeldFact[]
-  /** Facts of this reason filter in all. */
-  total: number
-  limit: number
-  offset: number
-}
-
-/** A normal build has no source of held facts. */
-function noSource(): never {
-  throw new Error('velpay held facts: this build has no data source')
+/** Which facts of the list to read. */
+export interface HeldFactsFilter {
+  /** Only facts held for this reason; empty -- every reason. */
+  reason: HeldReason | ''
+  /** Only the money still to give back: facts that take the mark and have none. */
+  leftToRefund: boolean
 }
 
 /**
  * One page of the held facts, newest first.
  *
- * @param reason - only facts held for this reason; empty -- every reason
- * @param limit - facts per page
+ * @param filter - the reason and whether to show only what is left to refund
+ * @param limit - facts per page, 1..100
  * @param offset - facts to skip
  */
 export async function getHeldFacts(
-  reason: HeldFactReason | '',
+  filter: HeldFactsFilter,
   limit: number,
   offset: number,
-): Promise<HeldFactsPage> {
+): Promise<AdminHeldFactsPage> {
   // The literal guards the import: a normal build drops the demo chunk.
   if (__FINANCE_DEMO__) {
     const { demoHeldFacts } = await import('@/components/console/finance/financeHeldDemo')
-    return demoHeldFacts(reason, limit, offset)
+    return demoHeldFacts(filter, limit, offset)
   }
-  return noSource()
+  const query = buildQuery({
+    reason: filter.reason || undefined,
+    // `refunded=false` alone also lists facts that carried no money.
+    refundable: filter.leftToRefund ? true : undefined,
+    refunded: filter.leftToRefund ? false : undefined,
+    limit,
+    offset,
+  })
+  return api.get<AdminHeldFactsPage>(path`${raw(BASE)}${raw(query)}`)
+}
+
+/**
+ * Set the mark "refund made" on a held fact, or take it back.
+ *
+ * @returns the fact as it now stands, with who marked it and when
+ * @throws ApiResponseError 404 `held_fact_not_found`; 409
+ *   `held_fact_not_refundable` for a fact that carried no money
+ */
+export async function setHeldFactRefunded(id: string, refunded: boolean): Promise<AdminHeldFact> {
+  if (__FINANCE_DEMO__) {
+    const { demoSetHeldRefunded } = await import('@/components/console/finance/financeHeldDemo')
+    return demoSetHeldRefunded(id, refunded)
+  }
+  const body: SetHeldFactRefundedRequest = { refunded }
+  return api.put<AdminHeldFact>(path`${raw(BASE)}/${id}`, body)
 }

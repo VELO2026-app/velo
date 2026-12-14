@@ -1263,7 +1263,28 @@
         "heldAt": "Held {time}",
         "noPerson": "Not identified",
         "noOrder": "The fact has no payment number",
-        "noMark": "There is no \"refund made\" mark yet: the payment stays in the list.",
+        "refundFilter": "Refund",
+        "refund": {
+          "all": "All",
+          "left": "Left to refund"
+        },
+        "emptyLeft": {
+          "title": "Nothing left to refund",
+          "text": "There are no payments whose money is still to be given back.",
+          "filtered": "Nothing left to refund with this reason."
+        },
+        "mark": {
+          "badge": "Refunded",
+          "done": "Refund made. Marked {time} by {name}",
+          "hint": "The mark moves no money. Set it after you have made the refund at the payment agent.",
+          "set": "Mark \"refund made\"",
+          "takeBack": "Remove the mark",
+          "marked": "Marked \"refund made\"",
+          "unmarked": "The mark is removed",
+          "failed": "Could not save the mark",
+          "notFound": "This payment is gone. The list is updating.",
+          "notRefundable": "This payment takes no mark. The list is updating."
+        },
         "rawFact": "The whole fact, as it came",
         "fields": {
           "person": "Person",

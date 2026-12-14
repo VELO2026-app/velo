@@ -1,5 +1,5 @@
 <!--
-  VELO Frontend -- HeldFactsPanel (FE-392)
+  VELO Frontend -- HeldFactsPanel (FE-392, FE-439)
 
   The payment facts the app did not apply and keeps for a person: a list on the
   left, the open fact (what it means, what to do, who and what invoice, the
@@ -7,22 +7,27 @@
   a paid invoice: the money is not credited and the admin gives the whole
   payment back by hand at the agent, with its number in front of them.
 
-  The reason filter (a select), the page and the open fact ride the URL (`?reason=`,
-  `?page=`, `?fact=<id>`); without a fact, a wide window opens the first of the
-  page and a narrow one shows the list until one is picked. A fact the URL names
-  but the page does not hold (it moved to another page, or left the list) is
-  not replaced by the first one: the card says it is gone, so a refund is never
-  read off another person's fact. The fact is read from the page's answer: the
-  API joins the invoice and the person to it.
+  THE MARK "refund made" records that the admin gave the money back; it moves no
+  money. The open fact offers it where the server says the fact takes one
+  (`refundable`), shows who marked it and when, and lets it be taken back. A role
+  that only views Finance reads the mark and gets no button.
+
+  The reason filter, "what is left to refund", the page and the open fact ride
+  the URL (`?reason=`, `?refund=left`, `?page=`, `?fact=<id>`). Without a fact, a
+  wide window opens the first of the page and a narrow one shows the list until
+  one is picked. THE MARK MUST LAND ON THE FACT THAT WAS READ: the fact opened by
+  itself is held while the list's filters and page stay, the fact being marked is
+  named in the URL, and a fact the URL names but the page does not hold (it moved
+  to another page, or left the list) is not replaced by another one -- a wide
+  window says it is gone, a narrow one falls back to the list. One exception:
+  under "left to refund" the fact just marked leaves the list and its card stays,
+  from the server's answer, so the mark can be read and taken back.
 
   The fact is a third party's: a currency or a time that cannot be written shows
   as a dash, the row and the tab stay.
 
-  The panel only shows. There is no "refund made" mark yet: the data has no
-  place for it, so a fact stays in the list, and the open fact says so.
-
-  Data: api/velpayHeldFacts.ts (a proposed contract; today only a demo build
-  answers). Background refetch keeps the list on screen; a failed one is told once.
+  Data: api/velpayHeldFacts.ts (BE-330). Background refetch keeps the list on
+  screen; a failed one is told once.
 -->
 
 <template>
@@ -41,6 +46,13 @@
           :aria-label="t('console.finance.held.filter')"
           @update:model-value="setReason"
         />
+        <VSegment
+          compact
+          :model-value="refund"
+          :options="refundChoices"
+          :aria-label="t('console.finance.held.refundFilter')"
+          @update:model-value="setRefund"
+        />
         <ConsoleCard class="held-list" data-testid="held-list">
           <ConsoleLoading v-if="loading" />
 
@@ -56,11 +68,11 @@
           <VEmptyState
             v-else-if="items.length === 0"
             icon="success"
-            :title="t('console.finance.held.empty.title')"
+            :title="t(`console.finance.held.${emptyKey}.title`)"
             :description="
               reason === 'all'
-                ? t('console.finance.held.empty.text')
-                : t('console.finance.held.empty.filtered')
+                ? t(`console.finance.held.${emptyKey}.text`)
+                : t(`console.finance.held.${emptyKey}.filtered`)
             "
           />
 
@@ -82,7 +94,16 @@
                     <span class="held-row__time">{{ formatStamp(item.held_at, zone) }}</span>
                   </span>
                   <span class="held-row__title">{{ personName(item) }}</span>
-                  <span class="held-row__amount">{{ factMoney(item) }}</span>
+                  <span class="held-row__bottom">
+                    <span class="held-row__amount">{{ factMoney(item) }}</span>
+                    <ConsoleBadge
+                      v-if="item.refunded_at"
+                      tone="success"
+                      data-testid="held-row-mark"
+                    >
+                      {{ t('console.finance.held.mark.badge') }}
+                    </ConsoleBadge>
+                  </span>
                 </button>
               </li>
             </ul>
@@ -189,9 +210,35 @@
           </div>
         </dl>
 
-        <p v-if="selected.reason === 'overpaid'" class="held-detail__note">
-          {{ t('console.finance.held.noMark') }}
-        </p>
+        <div
+          v-if="selected.refundable || selected.refunded_at"
+          class="held-mark"
+          data-testid="held-mark"
+        >
+          <p v-if="selected.refunded_at" class="held-mark__done" data-testid="held-mark-done">
+            {{
+              t('console.finance.held.mark.done', {
+                time: fullStamp(selected.refunded_at),
+                name: selected.refunded_by?.name ?? NO_VALUE,
+              })
+            }}
+          </p>
+          <p v-else class="held-detail__note">{{ t('console.finance.held.mark.hint') }}</p>
+          <VButton
+            v-if="canManage && selected.refundable"
+            :variant="selected.refunded_at ? 'outline' : 'primary'"
+            size="sm"
+            :loading="saving.has(selected.id)"
+            data-testid="held-mark-button"
+            @click="mark(selected, !selected.refunded_at)"
+          >
+            {{
+              selected.refunded_at
+                ? t('console.finance.held.mark.takeBack')
+                : t('console.finance.held.mark.set')
+            }}
+          </VButton>
+        </div>
 
         <details class="held-raw">
           <summary>{{ t('console.finance.held.rawFact') }}</summary>
@@ -217,9 +264,11 @@
 
 <script setup lang="ts">
 import { t, getLocale } from '@/locales'
-import { computed } from 'vue'
-import { useQuery } from '@pinia/colada'
-import { VButton, VEmptyState, VSelect } from '@/components/ui'
+import { computed, reactive, shallowRef, watch } from 'vue'
+import { useQuery, useQueryCache } from '@pinia/colada'
+import { useRoute, useRouter } from 'vue-router'
+import { VButton, VEmptyState, VSegment, VSelect } from '@/components/ui'
+import type { SegmentOption } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
@@ -233,28 +282,44 @@ import {
 import { formatDay, formatStamp } from '@/components/console/finance/financeFormat'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { useSplitLayout } from '@/components/console/requests/useSplitLayout'
-import { HELD_FACT_REASONS, type HeldFact } from '@/api/velpayHeldFacts'
+import { ApiResponseError } from '@/api/client'
+import type { AdminHeldFact } from '@/api/types'
+import { HELD_FACT_REASONS, setHeldFactRefunded } from '@/api/velpayHeldFacts'
+import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useClampedPage } from '@/composables/console/useUrlPage'
 import { lastPageOf } from '@/composables/console/useRouteListState'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { useUrlSelection } from '@/composables/console/useUrlSelection'
 import {
   ADMIN_HELD_FACTS_PAGE_SIZE,
+  ADMIN_INVALIDATES,
   adminHeldFactsPageQuery,
   onFailedRequest,
+  useAdminMutation,
+  writeHeldFact,
 } from '@/composables/queries/admin'
+import { invalidateKeys } from '@/composables/queries/invalidation'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
+const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const zone = useViewerTimezone()
+const queryCache = useQueryCache()
+// A role that only views Finance reads the mark: no button.
+const { manages } = useConsoleAccess()
+const canManage = computed(() => manages('finance'))
 
-// The URL is the state; a reason it does not know is "every reason". A new
-// reason drops the page and the open fact: neither belongs to the new list.
+// The URL is the state; a value it does not know is "everything". A new filter
+// drops the page and the open fact: neither belongs to the new list.
 const REASON_VALUES = ['all', ...HELD_FACT_REASONS] as const
 const { value: reason, set: setReason } = useUrlChoice('reason', REASON_VALUES, ['page', 'fact'])
+const REFUND_VALUES = ['all', 'left'] as const
+const { value: refund, set: setRefund } = useUrlChoice('refund', REFUND_VALUES, ['page', 'fact'])
+const leftToRefund = computed(() => refund.value === 'left')
 const { page, setPage, clampTo } = useClampedPage()
 
 const reasonChoices = computed(() =>
@@ -267,9 +332,15 @@ const reasonChoices = computed(() =>
   })),
 )
 
+const refundChoices = computed<SegmentOption[]>(() =>
+  REFUND_VALUES.map((value) => ({ value, label: t(`console.finance.held.refund.${value}`) })),
+)
+const emptyKey = computed(() => (leftToRefund.value ? 'emptyLeft' : 'empty'))
+
 const listQuery = useQuery(() =>
   adminHeldFactsPageQuery({
     reason: reason.value === 'all' ? '' : reason.value,
+    leftToRefund: leftToRefund.value,
     page: page.value,
   }),
 )
@@ -292,32 +363,54 @@ function retry(): void {
   void listQuery.refetch()
 }
 
-const items = computed<HeldFact[]>(() => listQuery.data.value?.items ?? [])
+const items = computed<AdminHeldFact[]>(() => listQuery.data.value?.items ?? [])
 const total = computed(() => listQuery.data.value?.total ?? 0)
 
 const factInUrl = useUrlSelection('fact')
-// The fact in the URL, when this page of the list has it.
-const picked = computed<HeldFact | null>(
-  () => items.value.find((item) => item.id === factInUrl.urlId.value) ?? null,
-)
-const layout = useSplitLayout(() => picked.value !== null)
+/** The server's answer to the last mark set or taken back on this screen. */
+const answered = shallowRef<AdminHeldFact | null>(null)
 
 /**
- * The open fact: the one picked, else the first of the page (a narrow window
- * waits for a pick). A fact the URL names is never swapped for another one.
+ * A fact the screen can show: one of the page, or -- under "left to refund",
+ * which a marked fact leaves -- the one just marked.
  */
-const selected = computed<HeldFact | null>(
-  () =>
-    picked.value ??
-    (layout.single.value || factInUrl.urlId.value !== null ? null : (items.value[0] ?? null)),
-)
-/** The URL names a fact the loaded page does not hold: it moved to another page or left the list. */
-const gone = computed(
-  () =>
-    factInUrl.urlId.value !== null && picked.value === null && listQuery.data.value !== undefined,
+function factById(id: string): AdminHeldFact | null {
+  const kept = leftToRefund.value && answered.value?.id === id ? answered.value : null
+  return items.value.find((item) => item.id === id) ?? kept
+}
+
+const layout = useSplitLayout(
+  () => factInUrl.urlId.value !== null && factById(factInUrl.urlId.value) !== null,
 )
 
-function open(item: HeldFact): void {
+// The fact a wide window opened by itself, and the list it was opened on: a
+// refetch of that list (a return from the agent's site) never swaps it.
+const list = computed(() => `${reason.value} ${refund.value} ${page.value}`)
+const opened = shallowRef<{ list: string; id: string } | null>(null)
+
+/** The id the card is about: the URL's, else (a wide window) the one held or the first. */
+const wantedId = computed<string | null>(() => {
+  if (factInUrl.urlId.value !== null) return factInUrl.urlId.value
+  if (layout.single.value) return null
+  return opened.value?.list === list.value ? opened.value.id : (items.value[0]?.id ?? null)
+})
+watch(
+  [wantedId, list],
+  ([id, of]) => {
+    if (id !== null && factInUrl.urlId.value === null) opened.value = { list: of, id }
+  },
+  { immediate: true },
+)
+
+const selected = computed<AdminHeldFact | null>(() =>
+  wantedId.value === null ? null : factById(wantedId.value),
+)
+/** The wanted fact is not on the loaded page: it moved to another page or left the list. */
+const gone = computed(
+  () => wantedId.value !== null && selected.value === null && listQuery.data.value !== undefined,
+)
+
+function open(item: AdminHeldFact): void {
   factInUrl.select(item.id)
 }
 
@@ -325,10 +418,57 @@ const action = computed(() => (selected.value ? HELD_REASON_ACTIONS[selected.val
 const orderHref = computed(() => orderLink(selected.value?.payment ?? null))
 const rawFact = computed(() => JSON.stringify(selected.value?.fact ?? null, null, 2))
 
+const { mutateAsync } = useAdminMutation(
+  'setHeldRefunded',
+  ({ id, refunded }: { id: string; refunded: boolean }) => setHeldFactRefunded(id, refunded),
+  {
+    // Before the list catches up: the card shows the server's answer.
+    write: (fact) => {
+      writeHeldFact(queryCache, fact)
+      answered.value = fact
+    },
+  },
+)
+/** The facts whose mark is on its way. */
+const saving = reactive(new Set<string>())
+
+/** Why the server refused because the list on screen is old, or null. */
+function outdatedReason(e: unknown): string | null {
+  if (!(e instanceof ApiResponseError)) return null
+  if (e.code === 'held_fact_not_found') return t('console.finance.held.mark.notFound')
+  if (e.code === 'held_fact_not_refundable') return t('console.finance.held.mark.notRefundable')
+  return null
+}
+
+async function mark(fact: AdminHeldFact, refunded: boolean): Promise<void> {
+  if (saving.has(fact.id)) return
+  saving.add(fact.id)
+  try {
+    // Named in the URL from here on: the list may shrink and go to another page,
+    // and the card must stay on this person. Before the request, so the step to
+    // that page keeps the name.
+    await router.replace({ query: { ...route.query, fact: fact.id } })
+    await mutateAsync({ id: fact.id, refunded })
+    toast.success(
+      refunded ? t('console.finance.held.mark.marked') : t('console.finance.held.mark.unmarked'),
+    )
+  } catch (e) {
+    const outdated = outdatedReason(e)
+    if (outdated !== null) {
+      toast.error(outdated)
+      void invalidateKeys(queryCache, ADMIN_INVALIDATES.setHeldRefunded)
+      return
+    }
+    toast.error(extractApiError(e, t('console.finance.held.mark.failed')))
+  } finally {
+    saving.delete(fact.id)
+  }
+}
+
 /** What shows where a value is missing or cannot be written. */
 const NO_VALUE = '—'
 
-function personName(fact: HeldFact): string {
+function personName(fact: AdminHeldFact): string {
   return fact.person?.name ?? t('console.finance.held.noPerson')
 }
 
@@ -337,7 +477,7 @@ function personName(fact: HeldFact): string {
  * none or where the currency is not one `Intl` can write (a third party's fact
  * may name any string, and `Intl` throws on it).
  */
-function factMoney(fact: HeldFact): string {
+function factMoney(fact: AdminHeldFact): string {
   if (fact.amount_cents === null || fact.currency === null) return NO_VALUE
   try {
     return formatReportMoney(fact.amount_cents, fact.currency)
@@ -429,9 +569,34 @@ function fullStamp(iso: string): string {
   overflow-wrap: anywhere;
 }
 
+.held-row__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .held-row__amount {
   font-size: var(--velo-fs-14);
   color: var(--velo-text-primary);
+}
+
+.held-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--velo-radius-10);
+  background: var(--velo-bg-subtle);
+}
+
+.held-mark__done {
+  margin: 0;
+  font-size: var(--velo-fs-16);
+  font-weight: var(--velo-fw-medium);
+  color: var(--velo-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .held-back {

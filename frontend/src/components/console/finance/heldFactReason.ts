@@ -10,14 +10,14 @@
 // was not credited. Nothing here touches an amount.
 // =============================================================================
 
-import type { HeldFactReason } from '@/api/velpayHeldFacts'
+import type { HeldReason } from '@/api/types'
 import type { ConsoleTone } from '@/utils/console/tone'
 
 /** What the admin does about a held fact: i18n:console.finance.held.actions.<kind>. */
 export type HeldAction = 'refund' | 'check_agent' | 'report' | 'service_defect'
 
 /** The colour of a reason's badge: a refund owed shouts, the others ask to be looked at. */
-export const HELD_REASON_TONES: Record<HeldFactReason, ConsoleTone> = {
+export const HELD_REASON_TONES: Record<HeldReason, ConsoleTone> = {
   overpaid: 'error',
   key_already_paid: 'warning',
   unknown_key: 'warning',
@@ -29,7 +29,7 @@ export const HELD_REASON_TONES: Record<HeldFactReason, ConsoleTone> = {
 }
 
 /** The step the admin takes for a reason; null -- the card names none. */
-export const HELD_REASON_ACTIONS: Record<HeldFactReason, HeldAction | null> = {
+export const HELD_REASON_ACTIONS: Record<HeldReason, HeldAction | null> = {
   overpaid: 'refund',
   key_already_paid: 'check_agent',
   unknown_key: 'report',
