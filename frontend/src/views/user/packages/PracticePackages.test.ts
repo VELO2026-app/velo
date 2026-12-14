@@ -3,8 +3,9 @@
 // =============================================================================
 //
 // Which packages a practice page lists (its master, its price, something
-// left), where the purchase is offered, and that neither exists without the
-// payments option or on a free or own practice.
+// left), where the purchase is offered, that neither exists without the
+// payments option or on a free or own practice, and that a failed read is not
+// "no packages".
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -77,6 +78,11 @@ const rows = (): string[] =>
     (row.textContent ?? '').replace(/\s+/g, ' ').trim(),
   )
 const offer = (): Element | null => document.querySelector('[data-testid="practice-buy-package"]')
+const failure = (): HTMLElement | null =>
+  document.querySelector('[data-testid="practice-packages-failed"]')
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 8; i++) await nextTick()
+}
 
 beforeEach(() => {
   harness.getMyPackages.mockReset()
@@ -108,6 +114,32 @@ describe('PracticePackages', () => {
     await mount(practice({ scheduled_at: '2020-01-01T00:00:00Z' }))
     expect(rows()).toHaveLength(1)
     expect(offer()).toBeNull()
+  })
+
+  it('a failed read is an error with Retry, not an empty block', async () => {
+    harness.getMyPackages.mockRejectedValueOnce(new Error('offline'))
+    harness.getMyPackages.mockResolvedValue([pack()])
+    await mount(practice())
+    expect(failure()?.textContent).toContain('Не удалось загрузить пакеты')
+    expect(rows()).toEqual([])
+
+    failure()?.querySelector('button')?.click()
+    await flush()
+    expect(rows()).toHaveLength(1)
+    expect(failure()).toBeNull()
+  })
+
+  it('a failed refresh on return keeps the packages and says so', async () => {
+    harness.getMyPackages.mockResolvedValueOnce([pack()])
+    await mount(practice())
+    harness.getMyPackages.mockRejectedValue(new Error('offline'))
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flush()
+
+    expect(harness.getMyPackages).toHaveBeenCalledTimes(2)
+    expect(rows()).toHaveLength(1)
+    expect(failure()?.textContent).toContain('Не удалось обновить пакеты')
   })
 
   it.each([

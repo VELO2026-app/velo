@@ -3,9 +3,9 @@
 // =============================================================================
 //
 // MONEY: one press buys one package. What is pinned: the double press, the
-// Idempotency-Key of a repeat after an unknown outcome (the same) and after a
-// refusal (a new one), the locked number while the answer is unknown, and the
-// words of the refusals the server answers with.
+// Idempotency-Key of a repeat after an unknown outcome (the same, also after
+// leaving the page) and after a refusal (a new one), the locked number while
+// the answer is unknown, and the words of the refusals the server answers with.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +13,7 @@ import { createApp, h, nextTick, type App } from 'vue'
 import { createPinia } from 'pinia'
 import PackagePurchaseModal from '@/views/user/packages/PackagePurchaseModal.vue'
 import { ApiNetworkError, ApiResponseError } from '@/api/client'
+import { notifySessionEnd } from '@/platform/session'
 import { createTestI18n } from '@/locales/testing'
 import type { PracticeResponse } from '@/api/types'
 
@@ -22,9 +23,11 @@ const harness = vi.hoisted(() => ({
   routerPush: vi.fn(),
   onBought: vi.fn(),
   onClose: vi.fn(),
+  userId: 'me',
 }))
 
 vi.mock('@/api/packages', () => ({ buyPackage: harness.buyPackage }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: harness.userId } }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: harness.routerPush }) }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }),
@@ -87,7 +90,23 @@ function refusal(status: number, code: string, extra: Record<string, unknown> = 
 
 const keyOf = (call: number): string => harness.buyPackage.mock.calls[call]?.[2] ?? ''
 
+/** Leave the page and come back: a new component over the same tab. */
+async function revisit(): Promise<void> {
+  app?.unmount()
+  app = null
+  document.body.innerHTML = ''
+  await mount()
+}
+
+/** A new error on every call: one object thrown twice could carry state over. */
+const refuse = (status: number, code: string, extra: Record<string, unknown> = {}): void => {
+  harness.buyPackage.mockImplementation(() => Promise.reject(refusal(status, code, extra)))
+}
+
+const problem = (): string => byId('package-problem')?.textContent ?? ''
+
 beforeEach(() => {
+  harness.userId = 'me'
   harness.buyPackage.mockReset()
   harness.routerPush.mockClear()
   harness.onBought.mockClear()
@@ -135,8 +154,94 @@ describe('PackagePurchaseModal', () => {
     expect(harness.onBought).toHaveBeenCalledTimes(1)
   })
 
+  it('a server failure is no answer: the same key, the number locked', async () => {
+    refuse(503, 'internal_error')
+    await mount()
+    await click('package-buy')
+    expect(problem()).toContain('Нет ответа от сервера')
+    expect(field().disabled).toBe(true)
+    await click('package-buy')
+    expect(keyOf(1)).toBe(keyOf(0))
+  })
+
+  it('an unanswered purchase survives leaving the page', async () => {
+    harness.buyPackage.mockRejectedValueOnce(new ApiNetworkError())
+    harness.buyPackage.mockResolvedValueOnce({})
+    await mount()
+    await click('package-more')
+    await click('package-buy')
+    await revisit()
+
+    expect(problem()).toContain('Нет ответа от сервера')
+    expect(field().value).toBe('3')
+    expect(field().disabled).toBe(true)
+    await click('package-buy')
+    expect(harness.buyPackage.mock.calls[1]?.slice(0, 2)).toEqual(['p1', 3])
+    expect(keyOf(1)).toBe(keyOf(0))
+
+    // Answered: the next visit starts clean.
+    await revisit()
+    expect(byId('package-problem')).toBeNull()
+    expect(field().disabled).toBe(false)
+  })
+
+  it('a purchase still in flight when the page is left keeps its key', async () => {
+    harness.buyPackage.mockReturnValue(new Promise(() => {}))
+    await mount()
+    await click('package-buy')
+    await revisit()
+    await click('package-buy')
+    expect(keyOf(1)).toBe(keyOf(0))
+  })
+
+  it('a refused retry of an unanswered purchase ends the attempt', async () => {
+    harness.buyPackage.mockRejectedValueOnce(new ApiNetworkError())
+    await mount()
+    await click('package-buy')
+    refuse(400, 'insufficient_balance')
+    await click('package-buy')
+    expect(field().disabled).toBe(false)
+    await revisit()
+    expect(byId('package-problem')).toBeNull()
+  })
+
+  it('a refusal that says nothing about the sent attempt keeps it', async () => {
+    harness.buyPackage.mockRejectedValueOnce(new ApiNetworkError())
+    await mount()
+    await click('package-buy')
+    // Rate limited before the route looked the key up.
+    refuse(429, 'too_many_requests')
+    await click('package-buy')
+    expect(field().disabled).toBe(true)
+    await click('package-buy')
+    expect(keyOf(2)).toBe(keyOf(0))
+  })
+
+  it('another account neither sees nor keeps it', async () => {
+    harness.buyPackage.mockRejectedValue(new ApiNetworkError())
+    await mount()
+    await click('package-buy')
+
+    harness.userId = 'other'
+    await revisit()
+    expect(byId('package-problem')).toBeNull()
+
+    harness.userId = 'me'
+    await revisit()
+    expect(byId('package-problem')).toBeNull()
+  })
+
+  it('sign-out forgets it', async () => {
+    harness.buyPackage.mockRejectedValue(new ApiNetworkError())
+    await mount()
+    await click('package-buy')
+    notifySessionEnd('logout')
+    await revisit()
+    expect(byId('package-problem')).toBeNull()
+  })
+
   it('a refusal for lack of money offers the top-up; the next press is a new attempt', async () => {
-    harness.buyPackage.mockRejectedValue(refusal(400, 'insufficient_balance'))
+    refuse(400, 'insufficient_balance')
     await mount()
     await click('package-buy')
     expect(byId('package-problem')?.textContent).toContain('не хватает денег')
@@ -148,9 +253,7 @@ describe('PackagePurchaseModal', () => {
   })
 
   it('over the limit: the field takes the greatest number and says it', async () => {
-    harness.buyPackage.mockRejectedValue(
-      refusal(400, 'package_sessions_over_limit', { max_sessions: 3 }),
-    )
+    refuse(400, 'package_sessions_over_limit', { max_sessions: 3 })
     await mount()
     await click('package-more')
     await click('package-more')
@@ -161,7 +264,7 @@ describe('PackagePurchaseModal', () => {
   })
 
   it('a conflicting key is dropped, so the next press is not refused again', async () => {
-    harness.buyPackage.mockRejectedValue(refusal(409, 'idempotency_conflict'))
+    refuse(409, 'idempotency_conflict')
     await mount()
     await click('package-buy')
     await click('package-buy')

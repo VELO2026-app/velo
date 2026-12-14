@@ -110,4 +110,16 @@ describe('MyPackagesSection', () => {
     await flush()
     expect(cards()).toHaveLength(1)
   })
+
+  it('a failed refresh on return keeps the list and says so', async () => {
+    harness.getMyPackages.mockResolvedValueOnce([pack()])
+    await mount()
+    harness.getMyPackages.mockRejectedValue(new Error('offline'))
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flush()
+
+    expect(cards()).toHaveLength(1)
+    expect(section()?.textContent).toContain('Не удалось обновить пакеты')
+  })
 })

@@ -9,8 +9,8 @@
 //   POST /api/v1/packages                           buy (Idempotency-Key)
 //   GET  /api/v1/packages/mine                      the client's packages
 //
-// The admin's calls are in ./adminPackages.ts: the two zones load apart, and
-// one module for both would be a chunk of its own for each of them.
+// The admin's calls live apart from these: the two zones load apart, and one
+// module for both would be a chunk of its own for each of them.
 //
 // Every route answers 404 while the instance's `payments` option is off, so no
 // screen calls them then. The counts of a package are the server's own

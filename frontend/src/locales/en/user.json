@@ -963,6 +963,8 @@
         "leadLine": "A spot opened up. Confirm your attendance by"
       },
       "packages": {
+        "loadFailed": "Could not load the packages",
+        "refreshFailed": "Could not refresh the packages, they may have changed",
         "practice": {
           "mine": "Your package: {left} of {bought} left",
           "booked": "booked among them: {booked}",
@@ -990,16 +992,18 @@
           "package_sessions_over_limit": "A package holds at most {n} session | A package holds at most {n} sessions",
           "company_pays": "Your company pays for these sessions, so you do not need a package.",
           "master_not_verified": "This master is not taking sessions at the moment.",
-          "practice_not_available": "You cannot buy a package from this practice: it has started or is cancelled.",
-          "practice_free": "This practice is free, so you do not need a package.",
-          "own_practice": "You cannot buy a package of your own practice.",
-          "not_found": "This practice is no longer available to you.",
+          "practice_not_available": "You cannot buy a package from this session: it has started or is cancelled.",
+          "practice_free": "This session is free, so you do not need a package.",
+          "own_practice": "You cannot buy a package of your own sessions.",
+          "not_found": "This session is no longer available to you.",
           "idempotency_conflict": "This purchase was already started with other details. Check the packages in your profile and try again."
         },
         "booking": {
           "pays": "Your session package pays. Nothing is charged from your balance.",
           "company": "Your company pays for this session.",
           "cta": "Book with the package",
+          "balance": "{price} will be charged from your balance.",
+          "paidFromBalance": "You are booked. Paid from your balance, not from the package.",
           "unchecked": "Could not check what pays for this booking."
         },
         "profile": {
@@ -1008,8 +1012,7 @@
           "left": "{left} of {bought} left",
           "booked": "booked among them: {booked}",
           "price": "{price} per session",
-          "refunded": "The rest was returned",
-          "failed": "Could not load the packages"
+          "refunded": "The rest was returned"
         }
       }
     }

@@ -324,7 +324,7 @@
       </VButton>
 
       <!-- FE-437: what a package of this master covers, and buying one. -->
-      <PracticePackages :key="practice.id" ref="packagesBlock" :practice="practice" />
+      <PracticePackages :key="practice.id" :practice="practice" />
     </div>
 
     <!-- Booking popup -->
@@ -864,8 +864,6 @@ function onReflect(): void {
 // the booking (composables/queries/invalidation.ts), and resolves once the
 // bookings list above holds the cancelled status.
 const cancelBooking = useCancelBooking()
-/** FE-437: a cancelled booking gives its session back to the package. */
-const packagesBlock = ref<InstanceType<typeof PracticePackages> | null>(null)
 
 async function onCancelBooking(): Promise<void> {
   if (!myBooking.value || cancelling.value) return
@@ -885,7 +883,6 @@ async function onCancelBooking(): Promise<void> {
   }
   toast.success(t('user.screens.practiceDetail.cancelledToast'))
   justPurchased.value = false
-  void packagesBlock.value?.refresh()
 }
 
 // =========================================================================

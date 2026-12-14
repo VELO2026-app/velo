@@ -9,17 +9,26 @@
 
   The section is drawn only when there is something to say: nothing for a
   person who never bought a package. A failed read is an error with Retry,
-  never an empty list that looks like "no packages" (FE-242). Instances without
-  the payments option have no section and ask nothing.
+  never an empty list that looks like "no packages" (FE-242), and a failed
+  refresh over a held list says it may be out of date. Instances without the
+  payments option have no section and ask nothing.
 -->
 
 <template>
-  <section v-if="failed || items.length > 0" class="my-packages" data-testid="my-packages">
+  <section
+    v-if="failed || refreshFailed || items.length > 0"
+    class="my-packages"
+    data-testid="my-packages"
+  >
     <h2 class="my-packages__title">{{ t('user.screens.packages.profile.title') }}</h2>
 
-    <VCard v-if="failed" class="my-packages__failed" padding="none">
-      <span>{{ t('user.screens.packages.profile.failed') }}</span>
-      <VButton size="sm" @click="query.refetch()">{{ t('common.retry') }}</VButton>
+    <VCard v-if="failed || refreshFailed" class="my-packages__failed" padding="none">
+      <span>
+        {{
+          failed ? t('user.screens.packages.loadFailed') : t('user.screens.packages.refreshFailed')
+        }}
+      </span>
+      <VButton size="sm" @click="retry">{{ t('common.retry') }}</VButton>
     </VCard>
 
     <button
@@ -64,11 +73,9 @@
 <script setup lang="ts">
 import { computed, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
-import { useQuery } from '@pinia/colada'
 import { VBadge, VButton, VCard } from '@/components/ui'
 import PackageMasterName from '@/views/user/packages/PackageMasterName.vue'
-import { myPackagesQuery } from '@/composables/queries/packages'
-import { screenQueryState } from '@/composables/queries/screenState'
+import { useMyPackages } from '@/composables/queries/packages'
 import { t } from '@/locales'
 import { isOptionEnabled } from '@/platform/instance'
 import { formatMoney } from '@/utils/format'
@@ -76,15 +83,14 @@ import { formatMoney } from '@/utils/format'
 const router = useRouter()
 const paymentsOn = isOptionEnabled('payments')
 
-const query = useQuery(() => myPackagesQuery(paymentsOn))
-const { failed } = screenQueryState(query)
-const items = computed(() => (query.data.value ?? []).filter((p) => p.sessions_left > 0))
+const { packages, failed, refreshFailed, retry } = useMyPackages(() => paymentsOn)
+const items = computed(() => packages.value.filter((p) => p.sessions_left > 0))
 
 // The profile is a tab root kept alive: a return asks again (the first
 // activation is the mount itself), as the stats beside it do.
 let activations = 0
 onActivated(() => {
-  if (activations++ > 0 && paymentsOn) void query.refetch()
+  if (activations++ > 0 && paymentsOn) void retry()
 })
 
 function openMaster(id: string): void {

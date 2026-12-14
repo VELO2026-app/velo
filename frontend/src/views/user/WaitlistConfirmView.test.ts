@@ -11,11 +11,13 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia } from 'pinia'
 import WaitlistConfirmView from '@/views/user/WaitlistConfirmView.vue'
 import * as waitlistApi from '@/api/waitlist'
+import * as bookingsApi from '@/api/bookings'
+import { applyInstanceConfig } from '@/platform/instance'
 import { ApiResponseError } from '@/api/client'
 import type {
   PaginatedWaitlistResponse,
@@ -24,6 +26,7 @@ import type {
 } from '@/api/types'
 
 vi.mock('@/api/waitlist')
+vi.mock('@/api/bookings')
 
 const confirmVars = vi.hoisted((): Array<{ waitlistId: string }> => [])
 
@@ -84,6 +87,23 @@ function entry(
   } as WaitlistWithPracticeResponse
 }
 
+/** `POST /practices/{id}/preview-purchase` for a 15 € practice paid from the balance. */
+function quote(overrides: Record<string, unknown> = {}) {
+  return {
+    practice_id: 'p1',
+    amount_cents: 1500,
+    discount_cents: 0,
+    paid_cents: 1500,
+    currency: 'EUR',
+    package_id: null,
+    company_school_id: null,
+    ...overrides,
+  }
+}
+
+const payer = (): string =>
+  host?.querySelector('[data-testid="waitlist-payer"]')?.textContent?.trim() ?? ''
+
 function page(items: WaitlistWithPracticeResponse[]): PaginatedWaitlistResponse {
   return { items, total: items.length, limit: 100, offset: 0 }
 }
@@ -127,6 +147,7 @@ beforeEach(() => {
       waitlist_entry: entry({ status: 'converted' }),
       booking_id: 'b1',
     } as never)
+  vi.mocked(bookingsApi.previewPurchase).mockReset().mockResolvedValue(quote())
 })
 
 afterEach(() => {
@@ -266,4 +287,44 @@ it.each([
   expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
   current.value.meta = {}
   window.history.replaceState(null, '')
+})
+
+describe('WaitlistConfirmView · who pays (FE-437)', () => {
+  it.each([
+    ['a package', { package_id: 'pkg1' }, 'Оплатит пакет сессий'],
+    ['the company', { paid_cents: 0, company_school_id: 's1' }, 'оплачивает ваша компания'],
+    ['the balance', {}, 'С баланса спишется 15'],
+  ])('%s pays: said before the press', async (_name, answer, phrase) => {
+    vi.mocked(bookingsApi.previewPurchase).mockResolvedValue(quote(answer))
+    mount()
+    await flush()
+    expect(bookingsApi.previewPurchase).toHaveBeenCalledWith('p1')
+    expect(payer()).toContain(phrase)
+  })
+
+  it('no quote: it says it does not know, and the spot can still be confirmed', async () => {
+    vi.mocked(bookingsApi.previewPurchase).mockRejectedValue(new Error('offline'))
+    mount()
+    await flush()
+    expect(payer()).toContain('Не удалось проверить')
+    expect(buttonWith('Подтвердить место')).toBeDefined()
+  })
+
+  it('a free practice is not quoted', async () => {
+    const free = entry()
+    free.practice.is_free = true
+    vi.mocked(waitlistApi.getMyWaitlist).mockResolvedValue(page([free]))
+    mount()
+    await flush()
+    expect(bookingsApi.previewPurchase).not.toHaveBeenCalled()
+    expect(payer()).toBe('')
+  })
+
+  it('the payments option off: nothing is quoted', async () => {
+    applyInstanceConfig({ options: { payments: 'false' } })
+    onTestFinished(() => applyInstanceConfig(null))
+    mount()
+    await flush()
+    expect(bookingsApi.previewPurchase).not.toHaveBeenCalled()
+  })
 })

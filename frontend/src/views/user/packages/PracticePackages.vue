@@ -9,10 +9,31 @@
   a scheduled or live practice that has not started, never one's own. Company
   payers and the rest of the refusals are the server's to tell, in the window.
   Instances without the payments option have neither (the routes answer 404).
+
+  A failed read is an error with Retry, never an empty block that reads as "no
+  packages" and invites a second purchase (FE-242); a failed refresh over a
+  held answer says the block may be out of date.
 -->
 
 <template>
-  <div v-if="offered && (mine.length > 0 || buyable)" class="practice-packages">
+  <div
+    v-if="offered && (failed || refreshFailed || mine.length > 0 || buyable)"
+    class="practice-packages"
+  >
+    <VCard
+      v-if="failed || refreshFailed"
+      class="practice-packages__failed"
+      padding="none"
+      data-testid="practice-packages-failed"
+    >
+      <span>
+        {{
+          failed ? t('user.screens.packages.loadFailed') : t('user.screens.packages.refreshFailed')
+        }}
+      </span>
+      <VButton size="sm" variant="secondary" @click="retry">{{ t('common.retry') }}</VButton>
+    </VCard>
+
     <VCard
       v-for="item in mine"
       :key="item.id"
@@ -48,18 +69,16 @@
       :practice="practice"
       :open="open"
       @close="open = false"
-      @bought="onBought"
-      @unsure="query.refetch()"
+      @bought="open = false"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useQuery } from '@pinia/colada'
 import { VButton, VCard } from '@/components/ui'
 import type { PracticeResponse } from '@/api/types'
-import { myPackagesQuery } from '@/composables/queries/packages'
+import { useMyPackages } from '@/composables/queries/packages'
 import { useNow } from '@/composables/useNow'
 import { t } from '@/locales'
 import { isOptionEnabled } from '@/platform/instance'
@@ -82,10 +101,10 @@ const offered = computed(
     props.practice.master_id !== authStore.user?.id,
 )
 
-const query = useQuery(() => myPackagesQuery(offered.value))
+const { packages, failed, refreshFailed, retry } = useMyPackages(() => offered.value)
 
 const mine = computed(() =>
-  (query.data.value ?? []).filter(
+  packages.value.filter(
     (p) =>
       p.status === 'active' &&
       p.sessions_left > 0 &&
@@ -100,18 +119,6 @@ const buyable = computed(
     (props.practice.status === 'scheduled' || props.practice.status === 'live') &&
     new Date(props.practice.scheduled_at).getTime() > now.value,
 )
-
-function onBought(): void {
-  open.value = false
-  void query.refetch()
-}
-
-/** Re-read the packages after something else spent or returned a session. */
-async function refresh(): Promise<void> {
-  if (offered.value) await query.refetch()
-}
-
-defineExpose({ refresh })
 </script>
 
 <style scoped>
@@ -128,6 +135,17 @@ defineExpose({ refresh })
   padding: var(--space-3) var(--space-4);
   font-family: var(--font-body);
   font-size: var(--velo-fs-16);
+  color: var(--velo-text-primary);
+}
+
+.practice-packages__failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-14);
   color: var(--velo-text-primary);
 }
 

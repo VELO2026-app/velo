@@ -16,7 +16,7 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { createApp, h, nextTick, ref, type App } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import BookingPopup from '@/components/shared/BookingPopup.vue'
 import { applyInstanceConfig } from '@/platform/instance'
@@ -28,6 +28,8 @@ const harness = vi.hoisted(() => ({
   routerPush: vi.fn(),
   hasEnough: true,
   balanceCents: 0,
+  toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
   purchasePractice: vi.fn<(practiceId: string, promoCode?: string) => Promise<unknown>>(() =>
     Promise.resolve({}),
   ),
@@ -80,7 +82,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }),
+  useToast: () => ({ error: vi.fn(), success: harness.toastSuccess, info: harness.toastInfo }),
 }))
 
 vi.mock('@/stores/balance', () => ({
@@ -251,6 +253,8 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     onTestFinished(() => applyInstanceConfig(null))
     mountPopup(practice({ is_free: false, price_cents: 5000 }))
     await flush()
+    // The preview route is closed with the option off: nothing is quoted.
+    expect(harness.previewPurchase).not.toHaveBeenCalled()
     const text = document.body.textContent ?? ''
     expect(text).toContain('Оплатить')
     expect(text).not.toContain('Пополнить баланс')
@@ -307,6 +311,8 @@ describe('BookingPopup · who pays (FE-437)', () => {
     // The balance is empty: only a package or the company can carry the booking.
     harness.hasEnough = false
     harness.previewPurchase.mockReset()
+    harness.toastSuccess.mockClear()
+    harness.toastInfo.mockClear()
   })
 
   afterEach(() => {
@@ -361,6 +367,54 @@ describe('BookingPopup · who pays (FE-437)', () => {
     await flush()
     expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
     expect(harness.routerPush).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['from the package', { package_id: 'pkg1' }, false],
+    ['from the balance: the package got used up in between', { package_id: null }, true],
+  ])('a promised package, paid %s', async (_name, answer, fromBalance) => {
+    harness.previewPurchase.mockResolvedValue(quote({ package_id: 'pkg1' }))
+    harness.purchasePractice.mockResolvedValueOnce({ company_school_id: null, ...answer })
+    mountPopup(practice(paid))
+    await flush()
+    press('Записаться из пакета')
+    await flush()
+
+    const told = fromBalance ? harness.toastInfo : harness.toastSuccess
+    const silent = fromBalance ? harness.toastSuccess : harness.toastInfo
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(silent).not.toHaveBeenCalled()
+  })
+
+  it('a quote that answers after the popup was reopened is dropped', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    harness.previewPurchase.mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    )
+    const open = ref(true)
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({
+      render: () => h(BookingPopup, { practice: practice(paid), open: open.value }),
+    })
+      .use(createTestI18n())
+      .use(pinia as Pinia)
+    app.mount(host)
+    await flush()
+    open.value = false
+    await flush()
+    open.value = true
+    await flush()
+    expect(answers).toHaveLength(2)
+
+    answers[1]?.(quote({ package_id: 'pkg1' }))
+    await flush()
+    answers[0]?.(quote({ amount_cents: 0, paid_cents: 0, company_school_id: 's1' }))
+    await flush()
+
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Оплатит пакет сессий')
+    expect(text).not.toContain('оплачивает ваша компания')
   })
 
   it('nothing to quote for a free practice', async () => {

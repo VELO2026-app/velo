@@ -11,12 +11,11 @@
   sessions is learned the same way (`package_sessions_over_limit`,
   `extra.max_sessions`); the field then holds it.
 
-  ONE PACKAGE PER PRESS. Every attempt carries an Idempotency-Key named by the
-  practice and the number of sessions. A press whose answer never came (no
-  connection, a server failure) keeps its key, so pressing again buys nothing
-  twice -- and the number is locked until the server answers, because another
-  number would be another purchase. The component stays mounted while the
-  window is closed, so closing it does not lose the key.
+  ONE PACKAGE PER PRESS. Every attempt carries an Idempotency-Key, written down
+  before it is sent (./pendingPurchase.ts). Until the server answers the
+  attempt, the number is locked and a press repeats it with the same key: after
+  a lost answer (no connection, a server failure), after closing the window and
+  after leaving the page.
 -->
 
 <template>
@@ -125,18 +124,34 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { VButton, VInput, VModal } from '@/components/ui'
-import { createAttemptKeys } from '@/api/attemptKeys'
+import { useQueryCache } from '@pinia/colada'
 import { ApiResponseError } from '@/api/client'
+import { newIdempotencyKey } from '@/api/chats'
 import { buyPackage } from '@/api/packages'
 import type { PracticeResponse } from '@/api/types'
+import { invalidateAfter } from '@/composables/queries/invalidation'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { t } from '@/locales'
+import { useAuthStore } from '@/stores/auth'
 import { useBalanceStore } from '@/stores/balance'
 import { formatMoney } from '@/utils/format'
+import {
+  readPending,
+  writePending,
+  type PendingPurchase,
+} from '@/views/user/packages/pendingPurchase'
 
 /** The number the field opens with: the smallest thing that reads as a package. */
 const DEFAULT_SESSIONS = 2
+
+/**
+ * The statuses with which the purchase route itself answers "nothing bought"
+ * (BE-307 looks the key up before any of its checks), so the attempt is over.
+ * Anything else -- a 401, a 429, a 5xx, no connection -- says nothing about an
+ * attempt already sent: it stays, with its key.
+ */
+const ANSWERED_STATUSES: ReadonlySet<number> = new Set([400, 404, 409, 422])
 
 const props = defineProps<{
   /** The paid practice the package is bought from. */
@@ -148,21 +163,22 @@ const emit = defineEmits<{
   close: []
   /** A package was bought: the balance and the packages changed. */
   bought: []
-  /** No answer: the purchase may have landed, so the packages are worth re-reading. */
-  unsure: []
 }>()
 
 const router = useRouter()
 const toast = useToast()
+const queryCache = useQueryCache()
+const authStore = useAuthStore()
 const balanceStore = useBalanceStore()
-const attempts = createAttemptKeys()
 
 const draft = ref(String(DEFAULT_SESSIONS))
 /** The greatest number of sessions, once a refusal told it. */
 const max = ref<number | null>(null)
 const buying = ref(false)
+/** The attempt the server has not answered yet, if any. */
+const pending = ref<PendingPurchase | null>(null)
 /** An attempt has no answer yet: its number stays as it was. */
-const locked = ref(false)
+const locked = computed(() => pending.value !== null && !buying.value)
 const problem = ref<string | null>(null)
 const shortOfMoney = ref(false)
 
@@ -202,13 +218,31 @@ function onBlur(): void {
   else if (max.value !== null && n > max.value) setSessions(max.value)
 }
 
+/** Keep the attempt here and in the tab; null when it is answered. */
+function setPending(next: PendingPurchase | null): void {
+  pending.value = next
+  const userId = authStore.user?.id
+  if (userId) writePending(userId, props.practice.id, next)
+}
+
+/** An attempt left by an earlier visit of the page: shown as still unanswered.
+ *  The one this window holds wins -- it is what the next press repeats. */
+function restorePending(): void {
+  const userId = authStore.user?.id
+  pending.value ??= userId ? readPending(userId, props.practice.id) : null
+  if (pending.value === null) return clearProblem()
+  draft.value = String(pending.value.sessions)
+  shortOfMoney.value = false
+  problem.value = t('user.screens.packages.buy.unknown')
+}
+
 watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return
     // A stale balance would contradict the refusal the server is about to give.
     void balanceStore.refresh()
-    if (!locked.value) clearProblem()
+    if (!buying.value) restorePending()
   },
   { immediate: true },
 )
@@ -241,8 +275,6 @@ function refusalText(e: ApiResponseError): string {
       )
     }
     case 'idempotency_conflict':
-      // The key names another purchase: the next press needs a new one.
-      attempts.settle()
       return t('user.screens.packages.refusal.idempotency_conflict')
     case 'company_pays':
       return t('user.screens.packages.refusal.company_pays')
@@ -265,23 +297,24 @@ async function onBuy(): Promise<void> {
   if (buying.value || count === null) return
   buying.value = true
   clearProblem()
+  const held = pending.value
+  const attempt = held?.sessions === count ? held : { sessions: count, key: newIdempotencyKey() }
+  setPending(attempt)
   try {
-    const key = attempts.keyFor(props.practice.id, String(count))
-    await buyPackage(props.practice.id, count, key)
-    attempts.settle()
-    locked.value = false
+    await buyPackage(props.practice.id, count, attempt.key)
+    setPending(null)
     draft.value = String(DEFAULT_SESSIONS)
     toast.success(t('user.screens.packages.buy.success'))
+    void invalidateAfter(queryCache, 'buyPackage')
     emit('bought')
   } catch (e) {
-    attempts.settle(e)
     if (e instanceof ApiResponseError && e.status < 500) {
-      locked.value = false
+      if (ANSWERED_STATUSES.has(e.status)) setPending(null)
       problem.value = refusalText(e)
     } else {
-      locked.value = true
       problem.value = t('user.screens.packages.buy.unknown')
-      emit('unsure')
+      // The purchase may have landed: the packages are worth re-reading.
+      void invalidateAfter(queryCache, 'buyPackage')
     }
   } finally {
     void balanceStore.refresh()

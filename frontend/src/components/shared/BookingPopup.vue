@@ -14,7 +14,9 @@
   pays it (BE-307): a package of sessions (`package_id`), the person's company
   (`company_school_id`) or their balance. Nothing is deducted in the first two,
   so neither the balance warning nor the top-up redirect applies. A quote that
-  never came says so and leaves the decision to the purchase itself.
+  never came says so and leaves the decision to the purchase itself. A quote is
+  not a promise: if the package was promised and the purchase spent the balance
+  instead (the package got used up in between), the toast says so.
 
   F5 review fixes:
     C-2: Double tap guard (if purchasing return early)
@@ -215,7 +217,9 @@ const insufficientBalance = computed(
 // tz-whitelabel §4: an instance with the payments option off (FE-151) has no topup
 // screen -- the insufficient-balance path degrades to the plain pay CTA and
 // the honest backend rejection instead of a redirect into the missing route.
-const topupAvailable = isOptionEnabled('payments')
+const paymentsOn = isOptionEnabled('payments')
+/** The top-up screen exists with the payments option. */
+const topupAvailable = paymentsOn
 
 const purchaseButtonText = computed(() => {
   if (insufficientBalance.value && topupAvailable) return t('booking.cta.topup')
@@ -230,7 +234,7 @@ async function readQuote(): Promise<void> {
   preview.value = null
   unchecked.value = false
   quoting.value = false
-  if (!topupAvailable || props.practice.is_free) return
+  if (!paymentsOn || props.practice.is_free) return
   quoting.value = true
   try {
     const answer = await previewPurchase(props.practice.id)
@@ -305,18 +309,21 @@ async function onPurchase(): Promise<void> {
   }
 
   purchasing.value = true
+  const promisedPackage = packagePays.value
   try {
     const appliedPromo = promoApplied.value ? promoCode.value : undefined
     // FE-151: with the payments option off the purchase router is closed
     // (BE-182); the bookings router runs the same booking service and stays
     // open -- a free practice is still bookable.
-    await purchaseBooking.mutateAsync({
+    const purchase = await purchaseBooking.mutateAsync({
       practiceId: props.practice.id,
       ...(appliedPromo !== undefined ? { promoCode: appliedPromo } : {}),
       viaPurchase: topupAvailable,
     })
 
-    toast.success(t('booking.toast.booked'))
+    if (promisedPackage && purchase && !purchase.package_id && !purchase.company_school_id) {
+      toast.info(t('user.screens.packages.booking.paidFromBalance'))
+    } else toast.success(t('booking.toast.booked'))
     resetState()
     emit('purchased')
   } catch (e) {
