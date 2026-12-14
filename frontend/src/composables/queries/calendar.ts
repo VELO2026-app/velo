@@ -30,6 +30,8 @@ import {
   type CalendarWeekParams,
 } from '@/stores/calendar'
 import { seedPractices } from '@/stores/practices'
+import { useAuthStore } from '@/stores/auth'
+import { isTakenByAnother } from '@/utils/format'
 import type { PracticeFilters, PracticeResponse } from '@/api/types'
 
 // School feed pagination (owner 2026-10-01): the endpoint caps a page at 100;
@@ -154,6 +156,11 @@ function samePlaceholder(
 export function useCalendarWeek() {
   const store = useCalendarStore()
   const viewerTz = useViewerTimezone()
+  const auth = useAuthStore()
+
+  /** The feed without the sessions somebody else has taken (FE-453): the list, the dots and the school snap read this. */
+  const listed = (feed: PracticeResponse[]): PracticeResponse[] =>
+    feed.filter((p) => !isTakenByAnother(p, auth.user?.id))
 
   const query = useQuery<PracticeResponse[]>(() => {
     const { school, ...feed } = store.weekParams
@@ -170,7 +177,7 @@ export function useCalendarWeek() {
     () => [store.schoolScope, query.data.value] as const,
     ([school, feed]) => {
       if (school && feed && !query.isPlaceholderData.value) {
-        store.snapToSchoolFeed(feed, viewerTz.value ?? 'UTC')
+        store.snapToSchoolFeed(listed(feed), viewerTz.value ?? 'UTC')
       }
     },
     { immediate: true },
@@ -191,8 +198,8 @@ export function useCalendarWeek() {
     )
   }
   const loaded = computed<PracticeResponse[] | undefined>(() => {
-    const data = query.data.value
-    if (data === undefined) return undefined
+    if (query.data.value === undefined) return undefined
+    const data = listed(query.data.value)
     if (!store.weekParams.school) return data
     // School scope: this window's slice of the whole upcoming feed.
     const fromMs = new Date(store.weekParams.from).getTime()

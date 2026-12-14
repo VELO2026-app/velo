@@ -705,6 +705,22 @@ describe('MasterPublicView', () => {
       expect(practiceCards()).toHaveLength(1)
     })
 
+    it('leaves out a one-person session taken by another and fills the five cards from further on (FE-453)', async () => {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(
+        page([
+          practice('taken', { max_participants: 1, current_participants: 1 }),
+          ...Array.from({ length: 6 }, (_, i) => practice(`p${i + 1}`)),
+        ]),
+      )
+      mount()
+      await flush()
+
+      expect(upcomingSection()?.textContent).not.toContain('Практика taken')
+      expect(upcomingSection()?.textContent).toContain('Практика p5')
+      expect(practiceCards()).toHaveLength(5)
+    })
+
     it('an empty practices list renders the same titled section with the note (owner 2026-09-30)', async () => {
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
       vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
@@ -738,7 +754,7 @@ describe('MasterPublicView', () => {
 
       expect(practicesApi.getPractices).toHaveBeenCalledWith(
         expect.objectContaining({ master_id: 'm_specific', status: 'scheduled' }),
-        5,
+        100,
         0,
       )
     })
@@ -817,7 +833,7 @@ describe('MasterPublicView', () => {
       })
     })
 
-    it('school context: «Ближайшие практики» lists only the practices of the master in THAT school -- a bigger page is fetched and filtered client-side (owner 2026-10-03)', async () => {
+    it('school context: «Ближайшие практики» lists only the practices of the master in THAT school -- the page is filtered client-side (owner 2026-10-03)', async () => {
       routeQuery.schoolId = 'g1'
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
       vi.mocked(practicesApi.getPractices).mockResolvedValue(
@@ -835,7 +851,7 @@ describe('MasterPublicView', () => {
       // filtering a 5-item page would silently under-fill the section.
       expect(practicesApi.getPractices).toHaveBeenCalledWith(
         expect.objectContaining({ master_id: 'm1', status: 'scheduled' }),
-        50,
+        100,
         0,
       )
       const titles = practiceCards()
@@ -846,7 +862,7 @@ describe('MasterPublicView', () => {
       expect(titles).not.toContain('Практика p-foreign')
     })
 
-    it('no ?schoolId: the «Ближайшие практики» feed stays whole -- every practice of the master renders on the small page (owner 2026-10-03)', async () => {
+    it('no ?schoolId: the «Ближайшие практики» feed stays whole -- every practice of the master renders (owner 2026-10-03)', async () => {
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
       vi.mocked(practicesApi.getPractices).mockResolvedValue(
         page([
@@ -859,7 +875,7 @@ describe('MasterPublicView', () => {
 
       expect(practicesApi.getPractices).toHaveBeenCalledWith(
         expect.objectContaining({ master_id: 'm1', status: 'scheduled' }),
-        5,
+        100,
         0,
       )
       const titles = practiceCards()
@@ -1133,7 +1149,7 @@ describe('MasterPublicView', () => {
 
       expect(practicesApi.getPractices).toHaveBeenLastCalledWith(
         expect.objectContaining({ master_id: 'm2', status: 'scheduled' }),
-        5,
+        100,
         0,
       )
     })
