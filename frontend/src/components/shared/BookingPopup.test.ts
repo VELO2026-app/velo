@@ -32,12 +32,27 @@ const harness = vi.hoisted(() => ({
     Promise.resolve({}),
   ),
   createBooking: vi.fn<(practiceId: string) => Promise<unknown>>(() => Promise.resolve({})),
+  previewPurchase: vi.fn<(practiceId: string, promoCode?: string) => Promise<unknown>>(),
 }))
+
+/** `POST /practices/{id}/preview-purchase` for a 50 € practice paid from the balance. */
+function quote(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    practice_id: 'p1',
+    amount_cents: 5000,
+    discount_cents: 0,
+    paid_cents: 5000,
+    currency: 'EUR',
+    package_id: null,
+    company_school_id: null,
+    ...overrides,
+  }
+}
 
 vi.mock('@/api/bookings', () => ({
   purchasePractice: harness.purchasePractice,
   createBooking: harness.createBooking,
-  previewPurchase: vi.fn(),
+  previewPurchase: harness.previewPurchase,
 }))
 
 // The purchase mutation (dependency, FE-166 step 1): what it refreshes is
@@ -193,6 +208,8 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     viewerZone = 'Europe/Berlin'
     harness.routerPush.mockClear()
     harness.hasEnough = true
+    harness.previewPurchase.mockReset()
+    harness.previewPurchase.mockImplementation(() => Promise.resolve(quote()))
   })
 
   afterEach(() => {
@@ -275,5 +292,80 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     await flush()
     expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
     expect(harness.createBooking).not.toHaveBeenCalled()
+  })
+})
+
+describe('BookingPopup · who pays (FE-437)', () => {
+  const paid = { is_free: false, price_cents: 5000 }
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    viewerZone = 'Europe/Berlin'
+    harness.routerPush.mockClear()
+    harness.purchasePractice.mockClear()
+    // The balance is empty: only a package or the company can carry the booking.
+    harness.hasEnough = false
+    harness.previewPurchase.mockReset()
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+  })
+
+  function press(label: string): void {
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => (b.textContent ?? '').trim() === label,
+    )
+    expect(button, label).toBeDefined()
+    button?.click()
+  }
+
+  it('a package pays: it says so and books, with no top-up on the way', async () => {
+    harness.previewPurchase.mockResolvedValue(quote({ package_id: 'pkg1' }))
+    mountPopup(practice(paid))
+    await flush()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Оплатит пакет сессий')
+    expect(text).not.toContain('Недостаточно средств')
+    press('Записаться из пакета')
+    await flush()
+    expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
+    expect(harness.routerPush).not.toHaveBeenCalled()
+  })
+
+  it('the company pays: a plain sign-up, with no top-up on the way', async () => {
+    harness.previewPurchase.mockResolvedValue(
+      quote({ amount_cents: 0, paid_cents: 0, company_school_id: 's1' }),
+    )
+    mountPopup(practice(paid))
+    await flush()
+    expect(document.body.textContent).toContain('оплачивает ваша компания')
+    press('Записаться')
+    await flush()
+    expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
+    expect(harness.routerPush).not.toHaveBeenCalled()
+  })
+
+  it('no quote: it says it does not know and leaves the decision to the purchase', async () => {
+    harness.previewPurchase.mockRejectedValue(new Error('offline'))
+    mountPopup(practice(paid))
+    await flush()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Не удалось проверить, чем оплатится запись')
+    expect(text).not.toContain('Недостаточно средств')
+    press('Оплатить')
+    await flush()
+    expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
+    expect(harness.routerPush).not.toHaveBeenCalled()
+  })
+
+  it('nothing to quote for a free practice', async () => {
+    mountPopup(practice())
+    await flush()
+    expect(harness.previewPurchase).not.toHaveBeenCalled()
   })
 })

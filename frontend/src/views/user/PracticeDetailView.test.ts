@@ -160,6 +160,12 @@ vi.mock('@/api/bookings', () => ({
     getBookingRecording(...args),
 }))
 
+// FE-437: the packages block under the actions; its own tests are beside it.
+vi.mock('@/api/packages', () => ({
+  getMyPackages: vi.fn(() => Promise.resolve([])),
+  buyPackage: vi.fn(),
+}))
+
 const openLink = vi.fn()
 vi.mock('@/platform', () => ({
   get platform() {

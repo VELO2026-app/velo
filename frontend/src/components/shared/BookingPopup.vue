@@ -10,6 +10,12 @@
     4. Pay button (i18n:booking.cta.pay) -> purchase API (booking + ledger)
     5. Error handling: insufficient balance, full, already booked
 
+  FE-437: with payments on, a paid practice asks preview-purchase on open who
+  pays it (BE-307): a package of sessions (`package_id`), the person's company
+  (`company_school_id`) or their balance. Nothing is deducted in the first two,
+  so neither the balance warning nor the top-up redirect applies. A quote that
+  never came says so and leaves the decision to the purchase itself.
+
   F5 review fixes:
     C-2: Double tap guard (if purchasing return early)
     C-3: Refresh balance on popup open (watch props.open)
@@ -71,6 +77,9 @@
       <span class="popup__discount-value"> −{{ formattedDiscount }} </span>
     </div>
 
+    <!-- Who pays when it is not the balance (FE-437) -->
+    <p v-if="payerNote" class="popup__payer" data-testid="booking-payer">{{ payerNote }}</p>
+
     <!-- Total -->
     <div class="popup__total">
       <span class="popup__total-label">{{ t('booking.labels.total') }}</span>
@@ -88,8 +97,8 @@
         variant="primary"
         size="lg"
         block
-        :loading="purchasing"
-        :disabled="purchasing || previewing"
+        :loading="purchasing || quoting"
+        :disabled="purchasing || previewing || quoting"
         @click="onPurchase"
       >
         {{ purchaseButtonText }}
@@ -146,16 +155,12 @@ const promoCode = ref('')
 const previewing = ref(false)
 const purchasing = ref(false)
 const preview = ref<PreviewPurchaseResponse | null>(null)
-
-// -- C-3: Refresh balance when popup opens (prevents stale cache) --
-watch(
-  () => props.open,
-  (isOpen) => {
-    if (isOpen) {
-      void balanceStore.refresh()
-    }
-  },
-)
+/** The quote of who pays (FE-437) is in flight. */
+const quoting = ref(false)
+/** The quote never came: the popup does not know who pays. */
+const unchecked = ref(false)
+/** Bumps on every read and reset; a superseded answer is dropped. */
+let quoteEpoch = 0
 
 // -- Computed --
 // [FE-52] The date renders in the VIEWER's own profile timezone (the F5
@@ -184,8 +189,27 @@ const totalCurrency = computed(() => preview.value?.currency ?? props.practice.c
 
 const formattedTotal = computed(() => formatMoney(totalCents.value, totalCurrency.value))
 
+const packagePays = computed(() => Boolean(preview.value?.package_id))
+
+const companyPays = computed(() => Boolean(preview.value?.company_school_id))
+
+const payerNote = computed(() => {
+  if (packagePays.value) return t('user.screens.packages.booking.pays')
+  if (companyPays.value) return t('user.screens.packages.booking.company')
+  if (unchecked.value) return t('user.screens.packages.booking.unchecked')
+  return ''
+})
+
+/** The balance is short of what it would be charged. Not said while the payer
+ *  is unknown, nor when a package or the company pays. */
 const insufficientBalance = computed(
-  () => !props.practice.is_free && !balanceStore.hasEnough(totalCents.value),
+  () =>
+    !props.practice.is_free &&
+    !quoting.value &&
+    !unchecked.value &&
+    !packagePays.value &&
+    !companyPays.value &&
+    !balanceStore.hasEnough(totalCents.value),
 )
 
 // tz-whitelabel §4: an instance with the payments option off (FE-151) has no topup
@@ -195,9 +219,40 @@ const topupAvailable = isOptionEnabled('payments')
 
 const purchaseButtonText = computed(() => {
   if (insufficientBalance.value && topupAvailable) return t('booking.cta.topup')
-  if (props.practice.is_free) return t('booking.cta.signup')
+  if (packagePays.value) return t('user.screens.packages.booking.cta')
+  if (props.practice.is_free || companyPays.value) return t('booking.cta.signup')
   return t('booking.cta.pay')
 })
+
+// -- The quote: who pays this booking (FE-437) --
+async function readQuote(): Promise<void> {
+  const epoch = ++quoteEpoch
+  preview.value = null
+  unchecked.value = false
+  quoting.value = false
+  if (!topupAvailable || props.practice.is_free) return
+  quoting.value = true
+  try {
+    const answer = await previewPurchase(props.practice.id)
+    if (epoch === quoteEpoch) preview.value = answer
+  } catch {
+    if (epoch === quoteEpoch) unchecked.value = true
+  } finally {
+    if (epoch === quoteEpoch) quoting.value = false
+  }
+}
+
+// -- C-3: Refresh balance when popup opens (prevents stale cache) --
+// Below the declarations it reads: an already open popup runs it at once.
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (!isOpen) return
+    void balanceStore.refresh()
+    void readQuote()
+  },
+  { immediate: true },
+)
 
 // -- Actions --
 
@@ -208,6 +263,9 @@ function onClose(): void {
 }
 
 function resetState(): void {
+  quoteEpoch++
+  quoting.value = false
+  unchecked.value = false
   promoCode.value = ''
   preview.value = null
   previewing.value = false
@@ -283,6 +341,8 @@ async function onPurchase(): Promise<void> {
         // the errors catalog first; an unmapped code falls back to this
         // phrase (booking.toast.purchaseFailed), never to e.detail.
         toast.error(extractApiError(e, t('booking.toast.purchaseFailed')))
+        // The payer may have changed under the popup (a package used up).
+        void readQuote()
       }
     } else {
       toast.error(t('booking.toast.bookingError'))
@@ -389,6 +449,17 @@ async function onPurchase(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-16);
   color: var(--velo-success);
+}
+
+/* Who pays (FE-437) */
+.popup__payer {
+  margin: 0 0 var(--velo-gap-15);
+  padding: var(--space-3);
+  background: var(--velo-glass-teal-30);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-primary);
 }
 
 /* Total */

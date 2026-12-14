@@ -8,6 +8,8 @@
       (i18n:user.screens.userProfile.practicesStat) and attended hours
       (i18n:user.screens.userProfile.hoursStat),
       both from GET /api/v1/bookings/me/stats
+    - Packages of sessions with sessions left (FE-437, payments on):
+      views/user/packages/MyPackagesSection
     - Menu sections: account, settings, help, logout
 
   Stats source: /bookings/me/stats returns practices_attended + hours_attended,
@@ -61,6 +63,9 @@
         :label="t('user.screens.userProfile.hoursStat')"
       />
     </div>
+
+    <!-- FE-437: the packages with sessions left (nothing for someone without). -->
+    <MyPackagesSection />
 
     <!-- Menu sections -->
     <div class="profile__menus">
@@ -197,6 +202,7 @@ import { isOptionEnabled } from '@/platform/instance'
 import { useUiStore } from '@/stores/ui'
 import { VAvatar, VStatCard, VCard, VMenuRow, VEmptyState, VButton } from '@/components/ui'
 import RoleSwitchSection from '@/components/shared/RoleSwitchSection.vue'
+import MyPackagesSection from '@/views/user/packages/MyPackagesSection.vue'
 import {
   IconPen,
   IconBookings,

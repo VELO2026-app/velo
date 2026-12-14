@@ -1,0 +1,132 @@
+// =============================================================================
+// VELO Frontend -- PracticePackages tests (FE-437)
+// =============================================================================
+//
+// Which packages a practice page lists (its master, its price, something
+// left), where the purchase is offered, and that neither exists without the
+// payments option or on a free or own practice.
+// =============================================================================
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, h, nextTick, type App } from 'vue'
+import { createPinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
+import PracticePackages from '@/views/user/packages/PracticePackages.vue'
+import { coladaOptions } from '@/composables/queries/setup'
+import { createTestI18n } from '@/locales/testing'
+import { applyInstanceConfig } from '@/platform/instance'
+import type { PackageResponse, PracticeResponse } from '@/api/types'
+
+const harness = vi.hoisted(() => ({
+  getMyPackages: vi.fn<() => Promise<unknown>>(),
+}))
+
+vi.mock('@/api/packages', () => ({ getMyPackages: harness.getMyPackages, buyPackage: vi.fn() }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 'me' } }) }))
+vi.mock('@/stores/balance', () => ({
+  useBalanceStore: () => ({ refresh: vi.fn(), formattedBalance: '0,00 €' }),
+}))
+
+function practice(overrides: Partial<PracticeResponse> = {}): PracticeResponse {
+  return {
+    id: 'p1',
+    master_id: 'm1',
+    master_name: 'Мастер',
+    status: 'scheduled',
+    scheduled_at: new Date(Date.now() + 86_400_000).toISOString(),
+    is_free: false,
+    price_cents: 1500,
+    currency: 'EUR',
+    ...overrides,
+  } as PracticeResponse
+}
+
+function pack(overrides: Partial<PackageResponse> = {}): PackageResponse {
+  return {
+    id: 'k1',
+    user_id: 'me',
+    master_id: 'm1',
+    practice_id: 'p1',
+    price_cents: 1500,
+    currency: 'EUR',
+    sessions_bought: 5,
+    sessions_available: 2,
+    sessions_booked: 1,
+    sessions_left: 3,
+    status: 'active',
+    created_at: '2026-12-01T10:00:00Z',
+    refunded_at: null,
+    ...overrides,
+  }
+}
+
+let app: App | null = null
+
+async function mount(p: PracticeResponse): Promise<void> {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  app = createApp({ render: () => h(PracticePackages, { practice: p }) })
+  app.use(createTestI18n()).use(createPinia()).use(PiniaColada, coladaOptions)
+  app.mount(host)
+  for (let i = 0; i < 8; i++) await nextTick()
+}
+
+const rows = (): string[] =>
+  Array.from(document.querySelectorAll('[data-testid="practice-package"]')).map((row) =>
+    (row.textContent ?? '').replace(/\s+/g, ' ').trim(),
+  )
+const offer = (): Element | null => document.querySelector('[data-testid="practice-buy-package"]')
+
+beforeEach(() => {
+  harness.getMyPackages.mockReset()
+  harness.getMyPackages.mockResolvedValue([])
+})
+
+afterEach(() => {
+  app?.unmount()
+  app = null
+  document.body.innerHTML = ''
+})
+
+describe('PracticePackages', () => {
+  it('lists only packages that could pay this practice', async () => {
+    harness.getMyPackages.mockResolvedValue([
+      pack(),
+      pack({ id: 'other-master', master_id: 'm2' }),
+      pack({ id: 'other-price', price_cents: 2000 }),
+      pack({ id: 'used', sessions_left: 0 }),
+      pack({ id: 'returned', status: 'refunded' }),
+    ])
+    await mount(practice())
+    expect(rows()).toEqual(['Ваш пакет: осталось 3 из 5из них записано: 1'])
+    expect(offer()).not.toBeNull()
+  })
+
+  it('offers nothing to buy once the practice has started, and keeps the remainder', async () => {
+    harness.getMyPackages.mockResolvedValue([pack()])
+    await mount(practice({ scheduled_at: '2020-01-01T00:00:00Z' }))
+    expect(rows()).toHaveLength(1)
+    expect(offer()).toBeNull()
+  })
+
+  it.each([
+    ['a free practice', { is_free: true, price_cents: 0 }],
+    ['the viewer’s own practice', { master_id: 'me' }],
+  ])('%s: no block and nothing asked', async (_name, overrides) => {
+    await mount(practice(overrides))
+    expect(offer()).toBeNull()
+    expect(harness.getMyPackages).not.toHaveBeenCalled()
+  })
+})
+
+describe('PracticePackages without the payments option', () => {
+  beforeEach(() => applyInstanceConfig({ options: { payments: 'false' } }))
+  afterEach(() => applyInstanceConfig(null))
+
+  it('draws nothing and asks nothing', async () => {
+    await mount(practice())
+    expect(offer()).toBeNull()
+    expect(harness.getMyPackages).not.toHaveBeenCalled()
+  })
+})
