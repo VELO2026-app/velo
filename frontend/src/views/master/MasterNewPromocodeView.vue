@@ -39,6 +39,7 @@
           v-model="discountValue"
           :label="t('masterScreens.masterNewPromocode.fields.discount')"
           :options="DISCOUNT_OPTIONS"
+          :error="discountError"
         />
       </div>
       <!-- The valid-until field (i18n:masterScreens.masterNewPromocode.fields.validUntil):
@@ -135,8 +136,19 @@ const { onFieldFocus } = useKeyboardFieldScroll()
 
 // The discounts the server accepts are the instance's setting (FE-436). The
 // form opens with 100 while it is allowed, else with the largest one.
-const { value: discountValue, allowed: discounts } = useAllowedDiscount((allowed) =>
-  allowed.includes(100) ? 100 : Math.max(...allowed),
+// A picked one that the server takes away is not swapped for another: the field
+// empties, says why and waits for a new pick.
+const {
+  value: discountValue,
+  allowed: discounts,
+  withdrawn: withdrawnDiscount,
+} = useAllowedDiscount((allowed) => (allowed.includes(100) ? 100 : Math.max(...allowed)))
+const discountError = computed(() =>
+  withdrawnDiscount.value === null
+    ? ''
+    : t('masterScreens.masterNewPromocode.validation.discountWithdrawn', {
+        n: withdrawnDiscount.value,
+      }),
 )
 const DISCOUNT_OPTIONS = computed(() =>
   discounts.value.map((n) => ({ value: String(n), label: `${n}%` })),
@@ -192,6 +204,11 @@ async function onCreate(): Promise<void> {
       codeError.value = t('masterScreens.masterNewPromocode.validation.enterCode')
     })
     toast.error(t('masterScreens.masterNewPromocode.validation.enterCode'))
+    return
+  }
+  if (discountError.value) {
+    await showFieldError(() => {})
+    toast.error(discountError.value)
     return
   }
   if (!form.until) {

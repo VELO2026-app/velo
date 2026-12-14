@@ -530,6 +530,43 @@ describe('MasterNewPromocodeView', () => {
       expect(offered()).toEqual(['5', '25', '50', '75', '100'])
     })
 
+    const choose = (percent: string): void => {
+      const select = host?.querySelector('select')
+      if (!select) throw new Error('no discount select')
+      select.value = percent
+      select.dispatchEvent(new Event('change'))
+    }
+    const discountError = (): string =>
+      host?.querySelector('.v-select .v-field-error--open')?.textContent?.trim() ?? ''
+
+    it('empties a picked discount the server takes away and waits for a new pick', async () => {
+      let answer: (settings: typeof APP_SETTINGS_START) => void = () => {}
+      vi.mocked(getAppSettings).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      mount()
+      await flush()
+      choose('5')
+      typeCode('SUMMER')
+      await flush()
+      await pickDay(25)
+
+      answer({ ...APP_SETTINGS_START, promo_allowed_discounts: [10, 20, 30] })
+      await vi.waitFor(() => expect(offered()).toEqual(['10', '20', '30']))
+      await flush()
+
+      expect(picked()).toBe('')
+      expect(discountError()).toBe('Скидку 5% больше нельзя выбрать. Выберите другую.')
+      button('Создать промокод')?.click()
+      await flush()
+      expect(promosApi.createPromo).not.toHaveBeenCalled()
+
+      choose('20')
+      await flush()
+      expect(discountError()).toBe('')
+      button('Создать промокод')?.click()
+      await flush()
+      expect(sentBody().discount_percent).toBe(20)
+    })
+
     it("offers the server's list and sends a picked one of it", async () => {
       allow([15, 30])
       mount()
@@ -537,10 +574,7 @@ describe('MasterNewPromocodeView', () => {
       // 100 is not allowed: the largest one opens the form.
       expect(picked()).toBe('30')
 
-      const select = host?.querySelector('select')
-      if (!select) throw new Error('no discount select')
-      select.value = '15'
-      select.dispatchEvent(new Event('change'))
+      choose('15')
       typeCode('SUMMER')
       await flush()
       await pickDay(25)

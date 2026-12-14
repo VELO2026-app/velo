@@ -34,6 +34,7 @@
           v-model="discountValue"
           :label="t('console.finance.promos.createModal.discount')"
           :options="DISCOUNT_OPTIONS"
+          :error="discountError"
         />
         <VInput
           v-model="maxUses"
@@ -121,8 +122,15 @@ const {
   value: discountValue,
   allowed: discounts,
   changed: discountChanged,
+  withdrawn: withdrawnDiscount,
   reset: resetDiscount,
 } = useAllowedDiscount((allowed) => allowed[1] ?? allowed[0] ?? 100)
+// A picked one that the server takes away is not swapped for another.
+const discountError = computed(() =>
+  withdrawnDiscount.value === null
+    ? ''
+    : t('console.finance.promos.createModal.errors.discount', { n: withdrawnDiscount.value }),
+)
 const DISCOUNT_OPTIONS = computed(() =>
   discounts.value.map((n) => ({
     value: String(n),
@@ -259,7 +267,8 @@ async function onSubmit(): Promise<void> {
   const problem = untilProblem()
   untilError.value =
     problem === null ? '' : t(`console.finance.promos.createModal.errors.${problem}`)
-  if (codeError.value || maxUsesError.value || fromError.value || untilError.value) return
+  if (codeError.value || discountError.value || maxUsesError.value) return
+  if (fromError.value || untilError.value) return
 
   const body: CreateCompanyPromoRequest = {
     code: code.value.trim(),

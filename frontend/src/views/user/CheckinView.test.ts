@@ -120,7 +120,12 @@ import { APP_SETTINGS_START } from '@/utils/appSettings'
 import type { BookingWithPracticeResponse, PracticeResponse, UserResponse } from '@/api/types'
 
 // FE-436: the instance's settings never answer here -- the start values hold.
-vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
+// FE-436: the settings request fails unless a test answers it, so the start
+// values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => Promise.reject(new Error('no settings')),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
 // -- seams: the api wrappers the three real stores import (velo-idiom §4).
 // importActual + spread keeps every other export real; only the network
 // boundary is faked.
@@ -355,6 +360,7 @@ beforeEach(() => {
   skipCheckinMock.mockReset().mockResolvedValue({ id: 'b1' } as never)
   push.mockReset()
   toastError.mockReset()
+  settingsAnswer.get = () => Promise.reject(new Error('no settings'))
   toastInfo.mockReset()
 })
 
@@ -971,12 +977,48 @@ describe('CheckinView', () => {
         await flush()
 
         submitBtn()?.click()
-        await flush()
+        // A refusal that names the window asks for it first (FE-436).
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith(phrase))
 
-        expect(toastError).toHaveBeenCalledWith(phrase)
         expect(toastError).not.toHaveBeenCalledWith('Запрошенный ресурс не найден')
         expect(toastError).not.toHaveBeenCalledWith('Некорректный запрос')
         expect(successTitle()).toBe('')
+      })
+
+      // FE-436: the window is the instance's setting. The refusal asks for it,
+      // whatever screen sent the check-in.
+      const refuseTooEarly = async (): Promise<void> => {
+        upsertCheckinMock.mockRejectedValue(
+          new ApiResponseError(400, 'English detail', 'checkin_window_not_open'),
+        )
+        mount()
+        await flush()
+        submitBtn()?.click()
+        await flush()
+      }
+
+      it('names the window the server answers at the refusal', async () => {
+        settingsAnswer.get = () =>
+          Promise.resolve({ ...APP_SETTINGS_START, checkin_window_hours: 6 })
+
+        await refuseTooEarly()
+
+        await vi.waitFor(() =>
+          expect(toastError).toHaveBeenCalledWith(
+            'Check-in на практику откроется за 6 ч до старта',
+          ),
+        )
+      })
+
+      it('does not wait for a settings request that hangs', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        settingsAnswer.get = () => new Promise(() => {})
+
+        await refuseTooEarly()
+        expect(toastError).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(3_000)
+
+        expect(toastError).toHaveBeenCalledWith('Check-in на практику откроется за 24 ч до старта')
       })
     })
 

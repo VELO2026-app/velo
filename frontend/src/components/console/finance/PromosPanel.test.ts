@@ -609,6 +609,34 @@ describe('PromosPanel', () => {
       )
     })
 
+    it('empties a picked discount the server takes away and waits for a new pick', async () => {
+      let answer: (settings: unknown) => void = () => {}
+      settingsAnswer.get = () => new Promise((resolve) => (answer = resolve))
+      await mount()
+      await openForm()
+      fill('Код', 'WELCOME')
+      fill('Скидка', '5')
+      await flush()
+
+      answer({ ...APP_SETTINGS_START, promo_allowed_discounts: [10, 30, 90] })
+      const refused = (): string => words(dialog().querySelector('.v-select .v-field-error--open'))
+      await vi.waitFor(() =>
+        expect(refused()).toBe('Скидку 5% больше нельзя выбрать. Выберите другую.'),
+      )
+      expect(dialog().querySelector('select')?.value).toBe('')
+      submit()
+      await flush()
+      expect(adminApi.createCompanyPromo).not.toHaveBeenCalled()
+
+      fill('Скидка', '10')
+      await flush()
+      submit()
+      await flush()
+      expect(adminApi.createCompanyPromo).toHaveBeenCalledWith(
+        expect.objectContaining({ discount_percent: 10 }),
+      )
+    })
+
     it('a bare form sends only the code, the default discount and the flag off', async () => {
       await mount()
       await openForm()

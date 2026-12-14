@@ -209,6 +209,47 @@ describe('InstanceValues', () => {
     expect(input('feedback_window_hours').value).toBe('10')
   })
 
+  it("does not send a field put back to what it was, so another admin's edit stays", async () => {
+    mount()
+    await loaded()
+    // Put back before the other admin's change arrives.
+    await type('checkin_window_hours', '12')
+    await type('checkin_window_hours', '24')
+    // Put back after it.
+    await type('feedback_window_hours', '10')
+
+    stored = { ...stored, checkin_window_hours: 6, feedback_window_hours: 48 }
+    vi.setSystemTime(Date.now() + 10_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(input('checkin_window_hours').value).toBe('6'))
+
+    await type('feedback_window_hours', '72')
+    expect(saveButton('diary').disabled).toBe(true)
+
+    await type('prompt_feedback_delay_seconds', '7200')
+    await save('diary')
+
+    expect(changeAdminSettings).toHaveBeenCalledWith({ prompt_feedback_delay_seconds: 7200 })
+    expect(input('feedback_window_hours').value).toBe('48')
+  })
+
+  it("shows today's value in a field put back and left", async () => {
+    mount()
+    await loaded()
+    await type('feedback_window_hours', '10')
+    stored = { ...stored, feedback_window_hours: 48, checkin_window_hours: 6 }
+    vi.setSystemTime(Date.now() + 10_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(input('checkin_window_hours').value).toBe('6'))
+
+    await type('feedback_window_hours', '72')
+    expect(input('feedback_window_hours').value).toBe('72')
+    input('feedback_window_hours').dispatchEvent(new Event('blur'))
+    await nextTick()
+
+    expect(input('feedback_window_hours').value).toBe('48')
+  })
+
   it('offers a retry when the values did not load', async () => {
     vi.mocked(getAdminSettings).mockRejectedValueOnce(new Error('offline'))
     mount()

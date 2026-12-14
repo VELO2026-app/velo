@@ -598,7 +598,8 @@
       },
       "validation": {
         "enterCode": "Enter the promo code",
-        "enterEndDate": "Specify the expiry date"
+        "enterEndDate": "Specify the expiry date",
+        "discountWithdrawn": "The {n}% discount is no longer offered. Pick another one."
       },
       "toast": {
         "created": "The promo code has been created",

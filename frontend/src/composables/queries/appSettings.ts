@@ -2,14 +2,16 @@
 // VELO Frontend -- the instance's settings on Pinia Colada (FE-436)
 // =============================================================================
 //
-// One entry for every screen that shows or checks a value of the settings. A
-// mount after the answer went stale and a return to the app ask again; the
-// admin's own change invalidates it (queries/admin.ts). The answer is kept in
-// utils/appSettings, which plain helpers read.
+// One entry for every screen that shows or checks a value of the settings. The
+// answer is kept in utils/appSettings, which plain helpers read.
+//
+// staleTime 0: an admin changes a value while the app stays open, so every
+// mount and every return to the app asks again; the last answer holds
+// meanwhile. The admin's own change invalidates it (queries/admin.ts).
 // =============================================================================
 
 import { computed, ref, type ComputedRef, type WritableComputedRef } from 'vue'
-import { defineQueryOptions, useQuery } from '@pinia/colada'
+import { defineQueryOptions, useQuery, type QueryCache } from '@pinia/colada'
 import { getAppSettings } from '@/api/settings'
 import type { AppSettings } from '@/api/types'
 import { keys } from '@/composables/queries/keys'
@@ -23,7 +25,21 @@ export const appSettingsQuery = defineQueryOptions({
     applyAppSettings(answer)
     return answer
   },
+  staleTime: 0,
 })
+
+/** How long a phrase waits for the settings before it takes the last answer. */
+const REFRESH_WAIT_MS = 3_000
+
+/**
+ * Ask for the settings now, outside any screen that reads them: before a
+ * phrase that names one of them is built. A failed or slow request keeps the
+ * last answer.
+ */
+export async function refreshAppSettings(queryCache: QueryCache): Promise<void> {
+  const answered = queryCache.fetch(queryCache.ensure(appSettingsQuery)).catch(() => {})
+  await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))])
+}
 
 /**
  * The settings for a screen: the server's starting values until the first
@@ -35,12 +51,20 @@ export function useAppSettings(): ComputedRef<Readonly<AppSettings>> {
   return computed(() => appSettings())
 }
 
-/** The discount of a promo form, kept among the ones the instance allows. */
+/** The discount of a promo form, over the ones the instance allows. */
 export interface AllowedDiscount {
-  /** The select's value: the person's pick while it is allowed, else the preferred one. */
+  /**
+   * The select's value: the preferred discount until the person picks one,
+   * then the pick; '' once the instance no longer allows the pick.
+   */
   value: WritableComputedRef<string>
   /** The discounts the instance allows now, whole percent. */
   allowed: ComputedRef<readonly number[]>
+  /**
+   * The picked discount the instance has taken away, else null: the form says
+   * so and sends nothing until the person picks again.
+   */
+  withdrawn: ComputedRef<number | null>
   /** The person picked another one than the form opens with. */
   changed: ComputedRef<boolean>
   /** Forget the pick (a form opened anew). */
@@ -60,11 +84,13 @@ export function useAllowedDiscount(
   const allowed = computed(() => settings.value.promo_allowed_discounts)
   const picked = ref<string | null>(null)
   const start = computed(() => String(preferred(allowed.value)))
+  const withdrawn = computed(() => {
+    if (picked.value === null) return null
+    const percent = Number(picked.value)
+    return allowed.value.includes(percent) ? null : percent
+  })
   const value = computed({
-    get: () =>
-      picked.value !== null && allowed.value.includes(Number(picked.value))
-        ? picked.value
-        : start.value,
+    get: () => (withdrawn.value === null ? (picked.value ?? start.value) : ''),
     set: (next: string) => {
       picked.value = next
     },
@@ -72,6 +98,7 @@ export function useAllowedDiscount(
   return {
     value,
     allowed,
+    withdrawn,
     changed: computed(() => value.value !== start.value),
     reset: () => {
       picked.value = null

@@ -178,6 +178,12 @@ describe('serverErrors', () => {
     )
   })
 
+  it('tells a single named value of another kind as refused, not as a repeat', () => {
+    expect(serverErrors(refusal('validation_error', 'x', { names: ['session_ttl_days'] }))).toEqual(
+      { session_ttl_days: 'Сервер не принял это значение' },
+    )
+  })
+
   it("names the schools that a platform's share does not leave room for", () => {
     const error = refusal('share_over_100', 'x', {
       schools: [

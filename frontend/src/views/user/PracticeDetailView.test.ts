@@ -775,9 +775,31 @@ describe('PracticeDetailView', () => {
       })
 
       it('judges check-in by the window the server answers', async () => {
+        let answer: (settings: unknown) => void = () => {}
+        settingsAnswer.get = () => new Promise((resolve) => (answer = resolve))
+        mount()
+        await flush()
+        // The screen is drawn by the start window first: the absence below is
+        // the server's answer, not an empty screen.
+        expect(button('Check-in перед практикой')).toBeDefined()
+
+        answer({ ...APP_SETTINGS_START, checkin_window_hours: 2 })
+
+        await vi.waitFor(() => expect(button('Check-in перед практикой')).toBeUndefined())
+        expect(text()).toContain('Вы записаны')
+      })
+
+      it('asks again on a return to the app and judges by the new window', async () => {
+        const answered = vi.fn(() => Promise.resolve({ ...APP_SETTINGS_START }))
+        settingsAnswer.get = answered
+        mount()
+        await vi.waitFor(() => expect(answered).toHaveBeenCalled())
+        await flush()
+        expect(button('Check-in перед практикой')).toBeDefined()
+
         settingsAnswer.get = () =>
           Promise.resolve({ ...APP_SETTINGS_START, checkin_window_hours: 2 })
-        mount()
+        document.dispatchEvent(new Event('visibilitychange'))
 
         await vi.waitFor(() => expect(button('Check-in перед практикой')).toBeUndefined())
       })

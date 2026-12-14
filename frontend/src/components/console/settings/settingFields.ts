@@ -146,6 +146,14 @@ function isStored(value: SettingValue, stored: SettingValue): boolean {
   )
 }
 
+/** Whether two texts of a field say the same value ("5,00" and "5" do). */
+export function sameSetting(kind: SettingKind, a: string, b: string): boolean {
+  if (a.trim() === b.trim()) return true
+  const first = parseSetting(kind, a)
+  const second = parseSetting(kind, b)
+  return first !== null && second !== null && isStored(first, second)
+}
+
 /** Whether the field holds something else than the stored value. */
 export function settingChanged(field: SettingField, text: string, values: AdminSettings): boolean {
   if (text.trim() === settingText(field, values)) return false
@@ -255,6 +263,15 @@ function pairErrors(lower: SettingName, higher: SettingName, orEqual: boolean): 
   }
 }
 
+/** A refusal that names one value: what the server checks of it beyond its bounds. */
+function oneNameText(field: SettingField): string {
+  if (field.kind === 'language') return t('console.settings.values.error.language')
+  if (field.name === 'promo_allowed_discounts') {
+    return t('console.settings.values.error.duplicate')
+  }
+  return t('console.settings.values.error.refused')
+}
+
 interface SchoolOver {
   name: string
   share_percent: number
@@ -283,10 +300,7 @@ export function serverErrors(error: ApiResponseError): SettingErrors {
     // The server's message is "a (1) <= b (2) ...": the sign says whether equal is allowed.
     return pairErrors(first.name, second.name, error.detail.includes(' <= '))
   }
-  if (first) {
-    const key = first.kind === 'language' ? 'language' : 'duplicate'
-    return { [first.name]: t(`console.settings.values.error.${key}`) }
-  }
+  if (first) return { [first.name]: oneNameText(first) }
 
   const errors: SettingErrors = {}
   for (const entry of (error.validation ?? []) as Entry[]) {

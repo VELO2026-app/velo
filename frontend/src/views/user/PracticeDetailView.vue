@@ -376,6 +376,7 @@ import { hasEnded } from '@/utils/bookingStatus'
 import { selectActionableBookings } from '@/utils/nearestBookings'
 import { bookingZoomEntryState } from '@/utils/zoomEntryState'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
+import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { platform } from '@/platform'
 import { isOptionEnabled } from '@/platform/instance'
 import { getBookingRecording } from '@/api/bookings'
@@ -384,7 +385,7 @@ import type { BookingStatus, BookingWithPracticeResponse, PracticeDifficulty } f
 const route = useRoute()
 const router = useRouter()
 // The check-in and feedback windows the buttons are judged by.
-useAppSettings()
+const { isInCheckinWindow, isInFeedbackWindow } = usePracticeWindows()
 const store = usePracticesStore()
 const { showSkeleton: detailSkeleton, reveal: detailReveal } = useLoadingHold(
   () => store.selectedLoading,
@@ -478,10 +479,6 @@ const booked = computed(() => {
 // =========================================================================
 // F9.1: Time window helpers
 // =========================================================================
-
-// NEW-1: imported from utils/constants -- single source of truth.
-import { isInCheckinWindow, isInFeedbackWindow } from '@/composables/usePracticeWindows'
-import { useAppSettings } from '@/composables/queries/appSettings'
 
 // Reactive clock -- updated every 60s so window computeds re-evaluate
 // without requiring a page reload (C-1 fix).

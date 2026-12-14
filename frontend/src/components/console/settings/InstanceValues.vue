@@ -4,11 +4,12 @@
   The values of the instance the admin changes on the fly (BE-360), at the top
   of the "instance" tab: they act at once, without a rebuild. One card per
   group (settingFields.ts), saved on its own; a save sends only what changed.
-  A field nobody typed in follows a background refetch; a typed one keeps what
-  was typed. The server's 422 lands at the field it names, both of them for a
-  pair out of order. Without the payments option the money rules are left out:
-  the server closes what reads them. A role that only views the settings reads
-  the values.
+  "Changed" is against the value the field was filled with: a field nobody typed
+  in, or one put back, follows a background refetch and is never sent, so it
+  cannot undo another admin's edit. The server's 422 lands at the field it
+  names, both of them for a pair out of order. Without the payments option the
+  money rules are left out: the server closes what reads them. A role that only
+  views the settings reads the values.
 -->
 
 <template>
@@ -40,7 +41,7 @@
               :error="form[field.name].error"
               :data-testid="`value-${field.name}`"
               flush
-              @update:model-value="(value: string) => type(field.name, value)"
+              @update:model-value="(value: string) => choose(field, value)"
             />
             <VInput
               v-else
@@ -50,6 +51,7 @@
               :error="form[field.name].error"
               :data-testid="`value-${field.name}`"
               @update:model-value="(value: string) => type(field.name, value)"
+              @blur="settle(field)"
             >
               <template v-if="settingSuffix(field)" #suffix>{{ settingSuffix(field) }}</template>
             </VInput>
@@ -103,6 +105,7 @@ import {
   serverErrors,
   settingChanged,
   settingGroups,
+  sameSetting,
   settingLabel,
   settingsChange,
   settingSuffix,
@@ -142,10 +145,10 @@ function keyboard(kind: SettingKind): { kind?: 'numeric' | 'decimal' } {
 /** The groups with a line that is about all their fields. */
 const NOTED_GROUPS: readonly SettingGroupKey[] = ['dayParts', 'assistants']
 
-/** One field: what is typed, whether it was typed, what is wrong. */
+/** One field: what is typed, what the server's value read as when it was filled, what is wrong. */
 interface Field {
   text: string
-  touched: boolean
+  base: string
   error: string
 }
 
@@ -169,30 +172,54 @@ const languages = SUPPORTED_LOCALES.map((code) => ({
 
 const fields = SETTING_GROUPS.flatMap((group) => group.fields)
 const form = reactive(
-  Object.fromEntries(fields.map((f) => [f.name, { text: '', touched: false, error: '' }])),
+  Object.fromEntries(fields.map((f) => [f.name, { text: '', base: '', error: '' }])),
 ) as Record<SettingName, Field>
 
 function take(field: SettingField, current: AdminSettings): void {
-  form[field.name] = { text: settingText(field, current), touched: false, error: '' }
+  const text = settingText(field, current)
+  form[field.name] = { text, base: text, error: '' }
+}
+
+/** Whether the field holds something else than it was filled with: only such one is sent. */
+function typed(field: SettingField): boolean {
+  return !sameSetting(field.kind, form[field.name].text, form[field.name].base)
 }
 
 watch(
   values,
   (current) => {
     if (!current) return
-    for (const field of fields) if (!form[field.name].touched) take(field, current)
+    for (const field of fields) if (!typed(field)) take(field, current)
   },
   { immediate: true },
 )
 
 function type(name: SettingName, value: string): void {
-  form[name] = { text: value, touched: true, error: '' }
+  form[name] = { ...form[name], text: value, error: '' }
+}
+
+/**
+ * A field put back shows today's value once it is left (not mid-typing, where
+ * the text would jump under the cursor). Its error stays.
+ */
+function settle(field: SettingField): void {
+  const current = values.value
+  if (!current || typed(field)) return
+  const { error } = form[field.name]
+  take(field, current)
+  form[field.name].error = error
+}
+
+/** A select has no typing to interrupt: a choice put back settles at once. */
+function choose(field: SettingField, value: string): void {
+  type(field.name, value)
+  settle(field)
 }
 
 function dirty(group: SettingGroup): boolean {
   const current = values.value
   if (!current) return false
-  return group.fields.some((f) => settingChanged(f, form[f.name].text, current))
+  return group.fields.some((f) => typed(f) && settingChanged(f, form[f.name].text, current))
 }
 
 /** The words for a value typed in seconds. */
@@ -225,7 +252,11 @@ async function save(group: SettingGroup): Promise<void> {
   const current = values.value
   if (savingGroup.value !== null || !current) return
   for (const field of group.fields) form[field.name].error = ''
-  const { change, errors } = settingsChange(group.fields, (name) => form[name].text, current)
+  const { change, errors } = settingsChange(
+    group.fields.filter(typed),
+    (name) => form[name].text,
+    current,
+  )
   const wrong = group.fields.filter((f) => errors[f.name])
   if (wrong.length > 0) {
     for (const field of wrong) form[field.name].error = errors[field.name] ?? ''

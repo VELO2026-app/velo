@@ -1407,6 +1407,7 @@
           "refusedDate": "The promo code was not created: the end date has already passed",
           "errors": {
             "code": "The code takes 3 to 50 characters",
+            "discount": "The {n}% discount is no longer offered. Pick another one.",
             "maxUses": "Enter a whole number from 1, or leave it empty",
             "until": "The date cannot be in the past",
             "from": "The date cannot be in the past",

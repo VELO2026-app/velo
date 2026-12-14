@@ -7,10 +7,11 @@
 // and when the request fails, they are the server's starting values (migration
 // be360a1b2c3d): the server refuses what is out of the current ones anyway.
 //
-// composables/queries/appSettings.ts is the only writer. A screen that reads a
-// value calls useAppSettings(); plain helpers read appSettings() and stay
-// reactive. This module is part of the startup chunk (api/errorMessages.ts
-// fills a phrase from it): values only, no request.
+// composables/queries/appSettings.ts is the only writer. A screen reads through
+// useAppSettings() or a composable that calls it (usePracticeWindows); a phrase
+// built outside a screen is preceded by refreshAppSettings() (stores/diary).
+// This module is part of the startup chunk (api/errorMessages.ts fills a phrase
+// from it): values only, no request.
 // =============================================================================
 
 import { shallowRef } from 'vue'
