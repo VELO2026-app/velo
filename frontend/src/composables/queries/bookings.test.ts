@@ -230,8 +230,7 @@ describe('useCancelBooking -- the session ends while the DELETE is in flight', (
     const done = cancel(VARS)
     await flush()
 
-    // Logout / 401: resetAccountScope calls every member's $reset.
-    useQueryScopeStore(app!.config.globalProperties.$pinia).$reset()
+    endSession()
     answer()
     await done
     await flush()
@@ -266,6 +265,12 @@ describe('useCancelBooking -- failure', () => {
 
 const BUY: PurchaseBookingVars = { practiceId: 'p1', promoCode: 'SPRING', viaPurchase: true }
 const SPOT: ConfirmWaitlistVars = { waitlistId: 'w1' }
+
+/** Logout / 401: resetAccountScope calls every member's $reset. */
+function endSession(): void {
+  if (!app) throw new Error('no app')
+  useQueryScopeStore(app.config.globalProperties.$pinia).$reset()
+}
 
 describe('usePurchaseBooking', () => {
   it('buys through the purchase endpoint with the promo code', async () => {
@@ -310,7 +315,8 @@ describe('usePurchaseBooking', () => {
   it('resolves without waiting for the refreshes (the toast and navigation do not wait)', async () => {
     vi.mocked(bookingsApi.getMyBookings).mockReturnValue(new Promise(() => {}))
 
-    await expect(purchase(BUY)).resolves.toBeUndefined()
+    // The purchase itself: the popup reads which money paid it (FE-437).
+    await expect(purchase(BUY)).resolves.toEqual({})
   })
 
   it('rejects with the API error and refreshes nothing', async () => {
@@ -334,7 +340,7 @@ describe('usePurchaseBooking', () => {
     const done = purchase(BUY)
     await flush()
 
-    useQueryScopeStore(app!.config.globalProperties.$pinia).$reset()
+    endSession()
     answer()
     await done
     await flush()
@@ -369,7 +375,7 @@ describe('useConfirmWaitlist', () => {
     const done = confirmSpot(SPOT)
     await flush()
 
-    useQueryScopeStore(app!.config.globalProperties.$pinia).$reset()
+    endSession()
     answer()
     await done
     await flush()

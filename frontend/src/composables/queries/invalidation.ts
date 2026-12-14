@@ -28,18 +28,25 @@ export const INVALIDATES = {
   /**
    * `DELETE /bookings/{id}`: the booking turns cancelled, and its practice
    * frees a seat and loses is_booked / is_paid -- in every list that shows it
-   * (school feeds, the calendar week) and in its detail.
+   * (school feeds, the calendar week) and in its detail. A package of
+   * sessions that paid the booking gets the session back.
    */
-  cancelBooking: [keys.bookings.root(), keys.practices.root()],
+  cancelBooking: [keys.bookings.root(), keys.practices.root(), keys.packages.root()],
   /**
    * `POST /practices/{id}/purchase` or `POST /bookings`: a new booking takes a
    * seat -- every list and the detail of its practice change is_booked /
    * is_paid / seats. Not the school page: a booking makes nobody a member
-   * (SchoolMember comes only from an invite, a join or a transfer).
+   * (SchoolMember comes only from an invite, a join or a transfer). A package
+   * of sessions may have paid it.
    */
-  purchaseBooking: [keys.bookings.root(), keys.practices.root()],
-  /** `POST /waitlist/{id}/confirm`: the waitlist spot becomes a booking, taking a seat. */
-  confirmWaitlist: [keys.bookings.root(), keys.practices.root()],
+  purchaseBooking: [keys.bookings.root(), keys.practices.root(), keys.packages.root()],
+  /**
+   * `POST /waitlist/{id}/confirm`: the waitlist spot becomes a booking, taking
+   * a seat, and may spend a session of a package.
+   */
+  confirmWaitlist: [keys.bookings.root(), keys.practices.root(), keys.packages.root()],
+  /** `POST /packages`: a new package of sessions, bought or found bought. */
+  buyPackage: [keys.packages.root()],
   /** `POST /bookings/{id}/join`: sets `joined_at` on the booking. */
   joinBooking: [keys.bookings.root()],
   /** `POST /bookings/{id}/skip-checkin`: sets `checkin_skipped` on the booking. */

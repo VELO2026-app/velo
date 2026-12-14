@@ -49,6 +49,7 @@ const SAMPLE = {
   groupList: keys.groups.list() as EntryKey,
   groupMembers: keys.groups.members('g1', '') as EntryKey,
   sessions: keys.sessions.list() as EntryKey,
+  packages: keys.packages.mine() as EntryKey,
   // The admin zone (FE-181): no user-zone mutation may reach it.
   adminStats: adminKeys.stats() as EntryKey,
   adminSettings: adminKeys.settings() as EntryKey,
@@ -114,9 +115,10 @@ type Domain = keyof typeof SAMPLE
 
 /** Expected stale domains per row -- the map, written out by hand. */
 const EXPECTED: Record<MutationName, Domain[]> = {
-  cancelBooking: ['bookings', 'practices'],
-  purchaseBooking: ['bookings', 'practices'],
-  confirmWaitlist: ['bookings', 'practices'],
+  cancelBooking: ['bookings', 'practices', 'packages'],
+  purchaseBooking: ['bookings', 'practices', 'packages'],
+  confirmWaitlist: ['bookings', 'practices', 'packages'],
+  buyPackage: ['packages'],
   joinBooking: ['bookings'],
   skipCheckin: ['bookings'],
   submitCheckin: ['bookings'],
