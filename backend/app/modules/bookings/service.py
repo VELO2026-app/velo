@@ -161,12 +161,15 @@ async def recalculate_participants(
     This is the ONLY correct way to update current_participants.
     Analogous to balance recalculation in payments/service.py.
 
-    Called after every booking status change:
+    Called after every booking status change, each time after the caller
+    has locked this practice's row in the same transaction:
       - create_booking (bookings/service.py)
       - cancel_booking (bookings/service.py)
       - auto_finalize_practice (bookings/service.py, via _finalize_practice_core)
       - confirm_waitlist (waitlist/service.py)
       - refund_all_bookings_for_practice (payments/refund.py)
+      - block_student (masters/groups_service.py)
+      - _close_school_practices_to (schools/service.py)
 
     Returns the new participant count.
     """
@@ -182,8 +185,17 @@ async def recalculate_participants(
 
     # Lock practice row and update cached field.
     # Same pattern as balance recalculation (payments/service.py).
+    #
+    # populate_existing (BE-363): the object is refreshed from the locked
+    # row. Every caller already holds the practice in this session, and
+    # SQLAlchemy writes the column only when the new count differs from
+    # the object's value -- an object loaded before another transaction
+    # moved the count, whose new count happens to equal its old value,
+    # would send no UPDATE and leave that other value in the cache. The
+    # session autoflushes before the SELECT, so nothing of the object not
+    # yet written (the status _finalize_practice_core sets) is lost.
     practice = await session.get(
-        Practice, practice_id, with_for_update=True,
+        Practice, practice_id, with_for_update=True, populate_existing=True,
     )
     if practice is not None:
         practice.current_participants = count
@@ -224,10 +236,20 @@ async def create_booking(
     refuses with blocked_in_school.
     """
     await lock_school_member_key_share(user.id, practice_id, session)
+    # populate_existing (BE-363): every check below, and the price the
+    # purchase takes, read the row as it stands under the lock. With a
+    # promo code both routes load the practice into this session before
+    # (bookings/router.py, payments/purchase_router.py, for validate_promo),
+    # and a locking SELECT of an object the session already holds takes
+    # the lock but keeps the attributes as first loaded: a practice
+    # cancelled in between would be booked, and a price changed in
+    # between (the first booking -- CQ-05) paid at the old one. The lock
+    # is the same; the session autoflushes before the SELECT.
     stmt = (
         select(Practice)
         .where(Practice.id == practice_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     result = await session.execute(stmt)
     practice = result.scalar_one_or_none()
