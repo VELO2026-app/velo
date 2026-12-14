@@ -50,6 +50,7 @@ from app.modules.promos.router import router as promos_router
 from app.modules.schools.router import member_router as schools_member_router
 from app.modules.schools.router import router as schools_router
 from app.modules.support import translation
+from app.modules.velpay.held_router import router as velpay_held_router
 from app.modules.withdrawals.router import router as withdrawals_router
 from app.modules.zoom import zoom_client
 from app.modules.zoom.models import ZoomMeeting
@@ -171,6 +172,8 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
         # BE-307: the packages of sessions, bought from the wallet.
         packages_router,
         packages_admin_router,
+        # BE-330: the held velpay facts and the mark "refund made".
+        velpay_held_router,
     ),
     "schools": _routes(schools_router, schools_member_router),
     "llm": _routes(transcription_router)

@@ -48,6 +48,11 @@
 # paid fact whose amount or currency is not the invoice's, or of an invoice
 # already paid; an invoice whose currency is not the instance's; overpaid;
 # a profile.changed whose data is not the form of 4.7.
+#
+# THE FORM OF A FACT is read by the readers below (fact_id, fact_seq,
+# fact_type, fact_amount, fact_currency, fact_payment, fact_at): what the
+# reader acts on and what the admin's list of held facts shows
+# (velpay/held.py, BE-330) are read by the same functions.
 # =============================================================================
 
 import hashlib
@@ -141,6 +146,57 @@ def fact_seq(fact: Any) -> int | None:
     return seq if seq is not None and seq >= 0 else None
 
 
+def fact_type(fact: Any) -> str | None:
+    """The fact's type (5.1), when it is a string that fits the column it is
+    kept in (velpay_facts.type)."""
+    kind = fact.get("type") if isinstance(fact, dict) else None
+    return kind if isinstance(kind, str) and len(kind) <= _TYPE_MAX_LENGTH else None
+
+
+def _data(fact: Any) -> dict[str, Any] | None:
+    data = fact.get("data") if isinstance(fact, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def fact_amount(fact: Any) -> int | None:
+    """`data.amount` (5.1), when it is an integer > 0."""
+    data = _data(fact)
+    amount = _int(data.get("amount")) if data is not None else None
+    return amount if amount is not None and amount > 0 else None
+
+
+def fact_currency(fact: Any) -> str | None:
+    """`data.currency` (5.1), when it is three capital letters -- velpay's
+    border form (2.2). The reader compares a paid fact's currency as it
+    came (_money); this is what is shown of it."""
+    data = _data(fact)
+    currency = data.get("currency") if data is not None else None
+    if isinstance(currency, str) and _CURRENCY.fullmatch(currency):
+        return currency
+    return None
+
+
+def fact_payment(fact: Any) -> str | None:
+    """`data.payment` (5.1) -- the payment's number at the agent, what a
+    refund is made against -- when it is a string, not empty."""
+    data = _data(fact)
+    payment = data.get("payment") if data is not None else None
+    return payment if isinstance(payment, str) and payment else None
+
+
+def fact_at(fact: Any) -> datetime | None:
+    """`at` (5.1), when it is ISO 8601 with its zone: a time without one is
+    no moment."""
+    raw = fact.get("at") if isinstance(fact, dict) else None
+    if not isinstance(raw, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
 def digest(fact: Any) -> str:
     """sha256 of the fact's canonical JSON: the same fact, the same digest,
     however its keys came ordered."""
@@ -198,12 +254,10 @@ def profile_problem(data: Any) -> str | None:
 def _money(fact: dict[str, Any]) -> tuple[int, str] | None:
     """`data.amount` (an integer > 0) and `data.currency` (a string) of a
     paid or overpaid fact (5.1), or None."""
-    data = fact.get("data")
-    if not isinstance(data, dict):
-        return None
-    amount = _int(data.get("amount"))
-    currency = data.get("currency")
-    if amount is None or amount <= 0 or not isinstance(currency, str):
+    data = _data(fact)
+    amount = fact_amount(fact)
+    currency = data.get("currency") if data is not None else None
+    if amount is None or not isinstance(currency, str):
         return None
     return amount, currency
 
@@ -223,15 +277,12 @@ async def _claim(
 ) -> bool:
     """The fact's row in velpay_facts -- the first write of the fact's
     transaction. False: the fact was claimed before."""
-    kind = fact.get("type")
     claimed = await session.execute(
         pg_insert(VelpayFact)
         .values(
             id=fid,
             seq=fact_seq(fact),
-            type=kind
-            if isinstance(kind, str) and len(kind) <= _TYPE_MAX_LENGTH
-            else None,
+            type=fact_type(fact),
             outcome=FactOutcome.IGNORED.value,
         )
         .on_conflict_do_nothing(index_elements=[VelpayFact.id])

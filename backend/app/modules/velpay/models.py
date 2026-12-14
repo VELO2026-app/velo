@@ -16,7 +16,10 @@
 # velpay_held_facts -- a fact velo did not apply and keeps for a person to
 #   sort out (contract 4.3, 5.5): the fact whole, as it came, why, and when.
 #   Unique by the digest of the fact, which a fact with no good id still
-#   has; unique by the fact's id besides, when it has one.
+#   has; unique by the fact's id besides, when it has one. The admin's mark
+#   "refund made" (BE-330, owner's ruling 47) -- refunded_at and
+#   refunded_by_user_id, both or neither -- is written by velpay/held.py
+#   alone; the reader (facts.py) never sets it.
 # velpay_profile -- the last state of velpay's profile (contract 4.7, 5.2
 #   profile.changed): one row, replaced whole.
 #
@@ -208,6 +211,10 @@ class VelpayHeldFact(UUIDMixin, Base):
             f"reason IN ({_sql_list(HeldReason)})",
             name="ck_velpay_held_reason",
         ),
+        CheckConstraint(
+            "(refunded_at IS NULL) = (refunded_by_user_id IS NULL)",
+            name="ck_velpay_held_refund_mark",
+        ),
     )
 
     # sha256 of the fact's canonical JSON (keys sorted, no spaces): one row
@@ -227,6 +234,16 @@ class VelpayHeldFact(UUIDMixin, Base):
     held_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+    # BE-330: the mark "refund made" -- when, and by which admin (no FK, as
+    # finance/models.py InvoiceMark.issued_by_user_id); both or neither.
+    refunded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=None,
+    )
+    refunded_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        default=None,
     )
 
 

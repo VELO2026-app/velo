@@ -27,6 +27,12 @@ export type BookingStatus = 'pending' | 'confirmed' | 'attended' | 'no_show' | '
 /** What the person did outside velo. A CLOSED ENUM AND NOT A CONFIG LIST, unlike DiaryEntryType and PracticePhase next door (config.py:476 -- "Validated via @field_validator -- no Literal in schemas"). The divergence is deliberate and buys something those two do not need. A config list exists so a value can change without touching code. Here that is a false promise: a type the frontend cannot draw is useless, so a new activity always ships with a frontend change anyway. Adding one through env would produce a feed card with no icon and no caption -- not flexibility, a quiet break. Typed as an enum, the closed set crosses into generated.ts as a union, and adding a value without the frontend breaks the build instead of the card. */
 export type ExternalActivityType = 'vocal' | 'nail_standing' | 'meditation' | 'massage' | 'yoga' | 'dance' | 'custom'
 
+/** Why a fact was held instead of applied (velpay_held_facts.reason). */
+export type HeldReason = 'bad_field' | 'unknown_key' | 'key_already_paid' | 'amount_mismatch' | 'currency_mismatch' | 'currency_not_instance' | 'overpaid' | 'bad_profile'
+
+/** Where the feed has taken an invoice. ISSUED: signed, nothing heard yet. PAID: credited -- the one terminal state. EXPIRED, REFUSED: no payment yet; a later invoice.paid still credits (contract 5.3, 6 no_method). */
+export type InvoiceStatus = 'issued' | 'paid' | 'expired' | 'refused'
+
 /** What a token may do through /mcp. What each one allows, phrased for people, is SCOPE_ACTIONS below -- the one description (BE-148); the tools are the truth it is checked against. A StrEnum rather than a Literal so the OpenAPI schema carries a named type for the frontend. The table's ck_mcp_tokens_scopes_known spells the same three values; a fourth scope changes both. */
 export type McpScope = 'read' | 'diary:write' | 'bookings:write'
 
@@ -125,6 +131,49 @@ export interface AdminCompanyEmployee {
   joined_at: string
   status: AdminEmployeeStatus
   excluded_at: string | null
+}
+
+/** One fact velo did not apply and keeps for a person to sort out. */
+export interface AdminHeldFact {
+  id: string
+  reason: HeldReason
+  held_at: string
+  fact_id: string | null
+  fact_type: string | null
+  fact_at: string | null
+  key: string | null
+  amount_cents: number | null
+  currency: string | null
+  payment: string | null
+  invoice: AdminHeldFactInvoice | null
+  person: AdminHeldFactPerson | null
+  fact: unknown
+  refundable: boolean
+  refunded_at: string | null
+  refunded_by: AdminHeldFactPerson | null
+}
+
+/** The invoice a held fact names by its key, as it stands now. */
+export interface AdminHeldFactInvoice {
+  id: string
+  status: InvoiceStatus
+  amount_cents: number
+  currency: string
+  issued_at: string
+}
+
+/** A person by id and the name to show. */
+export interface AdminHeldFactPerson {
+  id: string
+  name: string
+}
+
+/** One page of held facts, newest first. */
+export interface AdminHeldFactsPage {
+  items: AdminHeldFact[]
+  total: number
+  limit: number
+  offset: number
 }
 
 /** Response for verify/reject actions. */
@@ -2499,6 +2548,11 @@ export interface SessionLimitUsageResponse {
 /** POST /api/v1/auth/sessions/close-others -- how many were closed. */
 export interface SessionsClosedResponse {
   closed: number
+}
+
+/** Set the mark "refund made", or take it back. */
+export interface SetHeldFactRefundedRequest {
+  refunded: boolean
 }
 
 /** Mark a company's invoice of a half issued, or take the mark back. */

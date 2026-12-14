@@ -48,6 +48,9 @@ from app.modules.packages.router import (                         # BE-307
     admin_router as packages_admin_router,
     router as packages_router,
 )
+from app.modules.velpay.held_router import (                      # BE-330
+    router as velpay_held_router,
+)
 from app.modules.masters.students_router import (                 # E5
     router as masters_students_router,
 )
@@ -385,6 +388,7 @@ app.include_router(masters_finance_router)        # E2
 app.include_router(masters_accruals_router)       # BE-306
 app.include_router(packages_router)               # BE-307
 app.include_router(packages_admin_router)         # BE-307
+app.include_router(velpay_held_router)            # BE-330
 app.include_router(masters_students_router)       # E5
 app.include_router(masters_groups_router)         # P1
 app.include_router(schools_router)         # Curator GROUPS P1
