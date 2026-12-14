@@ -509,6 +509,7 @@ import type {
   PracticeDetailZoom,
 } from '@/components/masterWeb/MasterWebPracticeDetail.vue'
 import { formatDateShort, formatTime } from '@/utils/format'
+import { practiceShareMessage } from '@/utils/shareMessage'
 import { useToast } from '@/composables/useToast'
 import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
 import { useAuthStore } from '@/stores/auth'
@@ -635,14 +636,15 @@ const recurrenceLabel = computed((): string | null => {
 // interface's own comment asked of the first person to touch this file.
 const publicLink = computed((): string | null => practice.value?.zoom_public_link ?? null)
 const copyingShared = ref(false)
+// FE-454: the clipboard gets a message that says what the link is, not the bare link.
 async function onCopySharedLink(): Promise<void> {
-  if (copyingShared.value || !publicLink.value) return
+  if (copyingShared.value || !practice.value || !publicLink.value) return
   copyingShared.value = true
   try {
     // Clipboard needs no backend -- same pattern as MasterGroupDetailView's
     // group-invite copy.
-    await navigator.clipboard.writeText(publicLink.value)
-    toast.success(t('common.linkCopied'))
+    await navigator.clipboard.writeText(practiceShareMessage(practice.value, publicLink.value))
+    toast.success(t('masterScreens.shareMessage.copied'))
   } catch (e) {
     toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.linkCopyFailed')))
   } finally {

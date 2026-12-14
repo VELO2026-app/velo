@@ -891,6 +891,10 @@
       "title": "My students",
       "needsAttention": "Needs attention"
     },
+    "shareMessage": {
+      "practice": "{title}\n{date}, {time} ({zone})\n{link}",
+      "copied": "Message copied"
+    },
     "masterSummary": {
       "reviewsAppearWhen": "Reviews will appear here once collected",
       "allWell": "All students are doing well",

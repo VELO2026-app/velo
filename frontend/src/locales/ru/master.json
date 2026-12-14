@@ -891,6 +891,10 @@
       "title": "Мои ученики",
       "needsAttention": "Требует внимания"
     },
+    "shareMessage": {
+      "practice": "{title}\n{date}, {time} ({zone})\n{link}",
+      "copied": "Сообщение скопировано"
+    },
     "masterSummary": {
       "reviewsAppearWhen": "Отзывы появятся здесь, когда будут собраны",
       "allWell": "Все ученики в порядке",
