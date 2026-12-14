@@ -704,7 +704,6 @@
       "cancelCta": "Отменить практику",
       "regular": "Регулярная",
       "toast": {
-        "linkCopyFailed": "Не удалось скопировать ссылку",
         "cancelled": "Практика отменена",
         "cancelFailed": "Не удалось отменить практику",
         "draftDeleted": "Черновик удалён",
@@ -890,6 +889,11 @@
       },
       "title": "Мои ученики",
       "needsAttention": "Требует внимания"
+    },
+    "shareMessage": {
+      "practice": "{title}\n{date}, {time} ({zone})\n{link}",
+      "copied": "Сообщение скопировано",
+      "copyFailed": "Не удалось скопировать сообщение"
     },
     "masterSummary": {
       "reviewsAppearWhen": "Отзывы появятся здесь, когда будут собраны",
