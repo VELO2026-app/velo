@@ -43,12 +43,21 @@
 #     and an event's price never pass each other.
 #
 # event_rates is what BE-249 reads for the psychologist's line of an event.
+#
+# ONE RULE IN EVERY REPORT (BE-361): what leaves the per-session count is
+# exactly what is an event -- not_company_event_clause() below, the one
+# WHERE of "not a company event", read by the company's invoice
+# (admin/finance/invoices.py), the accruals (finance/accruals.py), the
+# month report (admin/finance/report.py) and the company's limits
+# (company_limits/service.py). So a billable B2B booking is in the
+# company's invoice (as a session or in its event) and in the accruals, or
+# in neither.
 # =============================================================================
 
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, false, func, not_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,6 +89,17 @@ def company_event_clause():
         Practice.service_kind.in_(event_kind_values())
         & exists().where(School.id == Practice.school_id, School.is_closed.is_(True))
     )
+
+
+def not_company_event_clause():
+    """The WHERE of "not a company event" (module header, ONE RULE IN EVERY
+    REPORT). Correlated on Practice, as company_event_clause.
+
+    company_event_clause() is NULL, not FALSE, for a practice without a
+    kind in a closed school (NULL IN ... AND TRUE), and NOT NULL keeps no
+    row -- such a practice would leave every per-session count. Coalesced
+    to false before NOT: a practice without a kind is no event."""
+    return not_(func.coalesce(company_event_clause(), false()))
 
 
 @dataclass(frozen=True)

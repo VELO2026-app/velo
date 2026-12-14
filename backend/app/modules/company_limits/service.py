@@ -65,12 +65,12 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import Select, false, func, not_, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.instance_time import instance_day, instance_day_bounds
 from app.modules.bookings.outcome_models import BILLABLE_OUTCOMES, SessionOutcomeRow
-from app.modules.finance.events import company_event_clause, company_of_event
+from app.modules.finance.events import company_of_event, not_company_event_clause
 from app.modules.payments.models import Purchase
 from app.modules.practices.audience_service import closed_schools_of_student
 from app.modules.practices.models import Practice
@@ -119,10 +119,8 @@ def _used_query(school_id: UUID, first: date, last: date) -> Select:
             Purchase.company_school_id == school_id,
             Practice.scheduled_at >= lower,
             Practice.scheduled_at < upper,
-            # The clause is NULL for a practice without a kind (NULL IN
-            # ...), and NOT NULL keeps no row: coalesced to false first, as
-            # finance/accruals.py does.
-            not_(func.coalesce(company_event_clause(), false())),
+            # A seat of a company event is the event's, not the limit's.
+            not_company_event_clause(),
             or_(
                 SessionOutcomeRow.id.is_(None),
                 SessionOutcomeRow.outcome.in_(_BILLABLE),

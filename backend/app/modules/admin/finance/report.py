@@ -50,7 +50,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from sqlalchemy import false, func, not_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -74,7 +74,7 @@ from app.modules.bookings.outcome_models import (
     SessionOutcomeRow,
 )
 from app.modules.finance.accruals import master_accruals, month_days
-from app.modules.finance.events import company_event_clause
+from app.modules.finance.events import not_company_event_clause
 from app.modules.payments.models import Purchase, PurchaseStatus
 from app.modules.practices.models import Practice
 from app.modules.practices.service_kind_models import PracticeServiceKind
@@ -167,10 +167,8 @@ async def _b2c(session: AsyncSession, figures: _Month) -> None:
             *in_month,
             SessionOutcomeRow.segment == Segment.B2C.value,
             SessionOutcomeRow.outcome.in_(_BILLABLE),
-            # The predicate of the accruals (BE-249), in its own words: the
-            # clause is NULL for a practice without a kind, coalesced to
-            # false before NOT.
-            not_(func.coalesce(company_event_clause(), false())),
+            # The predicate of the accruals (BE-249): no company event.
+            not_company_event_clause(),
         )
         .group_by(SessionOutcomeRow.service_kind, SessionOutcomeRow.outcome)
     )

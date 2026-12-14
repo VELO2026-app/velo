@@ -694,16 +694,23 @@ async def test_the_costs_are_the_accruals_of_the_month(
     assert body["masters_without_rate"] == totals["masters_without_rate"] == 1
 
 
-async def test_a_company_deleted_after_its_event_is_a_cost_without_revenue(
+async def test_a_company_deleted_after_its_event_bills_its_bookings_as_sessions(
     client: AsyncClient, world: dict,
 ) -> None:
-    """Known state of the BE-250 gate, not mended here: the school is
-    deleted, the practice is public; the invoice leaves its bookings out by
-    their kind and finds no event, while the accruals count them per
-    session. The month has the cost and no revenue of it."""
+    """The school is deleted, the practice is public: no company event any
+    more, so its two B2B bookings are sessions -- of the company of their
+    snapshot at its price, as the accruals pay them per session.
+
+    Until BE-361 this test was "a cost without revenue", the known state of
+    the BE-250 gate: the invoice left the bookings out by their kind alone
+    and found no event, while the accruals counted them per session -- true
+    of the code then. BE-361 made the invoice read the predicate the
+    accruals read (finance/events.py not_company_event_clause), and the
+    month now has the revenue of what it pays."""
     m1, m2 = world["m1"], world["m2"]
     await _rate(world, m1, LONG_AGO, 600)
     company = await _school(m2)
+    await _company_price(world, company, LONG_AGO, 1500)
     webinar = await _practice(m1, SEP_5, school=company, kind=WEBINAR)
     for _ in range(2):
         await _booking(
@@ -716,9 +723,11 @@ async def test_a_company_deleted_after_its_event_is_a_cost_without_revenue(
         await delete_school(m2["id"], company, s)
         await s.commit()
     after = await _report(client, world)
-    assert _segment(after, "b2b")["revenue_cents"] == 0
+    b2b = _segment(after, "b2b")
+    assert (b2b["sessions"], b2b["events"], b2b["revenue_cents"]) == (2, 0, 2 * 1500)
+    assert after["companies_without_price"] == 0
     assert after["master_costs_cents"] == 2 * 600
-    assert after["margin_cents"] == -2 * 600
+    assert after["margin_cents"] == 2 * 1500 - 2 * 600
 
 
 # ---------------------------------------------------------------------------

@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from uuid import UUID
 
-from sqlalchemy import false, func, not_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -71,7 +71,11 @@ from app.modules.bookings.outcome_models import (
     SessionOutcomeRow,
 )
 from app.modules.finance.accruals_schemas import MasterMonthAccrual
-from app.modules.finance.events import company_event_clause, event_rates
+from app.modules.finance.events import (
+    company_event_clause,
+    event_rates,
+    not_company_event_clause,
+)
 from app.modules.finance.prices import master_rates_on
 from app.modules.practices.models import Practice, PracticeStatus
 
@@ -234,9 +238,7 @@ async def master_accruals(
             SessionOutcomeRow.session_at >= lower,
             SessionOutcomeRow.session_at < upper,
             # BE-323: a booking of a company event is paid by the event.
-            # The clause is NULL for a practice without a kind (NULL IN
-            # ...), and NOT NULL keeps no row: coalesced to false first.
-            not_(func.coalesce(company_event_clause(), false())),
+            not_company_event_clause(),
         )
     )
     held = select(Practice.master_id, Practice.id, Practice.scheduled_at).where(

@@ -19,10 +19,14 @@
 # status completed, its day instance_day(scheduled_at) in the half -- is ONE
 # line of its company's invoice at the price agreed for it, whoever and
 # however many came, guests by a link included. Its bookings are no session
-# of any invoice: an outcome of a practice whose kind is billed per event
-# leaves the per-session count whatever its segment (_session_rows), so the event
+# of any invoice: an outcome of a practice that is a company event leaves
+# the per-session count whatever its segment (_session_rows), so the event
 # and its bookings are never billed twice -- and both are decided by the
-# practice's kind NOW, not by the outcome's snapshot of it (BE-323 gate).
+# practice NOW, its kind and its school, not by the outcome's snapshot
+# (BE-323 gate). The two sides read one predicate (BE-361,
+# finance/events.py not_company_event_clause): a booking of a practice of
+# a per-event kind whose school is open or deleted is no event, and so a
+# session of the company of its snapshot -- as the accruals pay it.
 #
 # THE PRICE STATE of an invoice:
 #   empty   -- no billable session and no event: sum 0, no unit price;
@@ -90,7 +94,7 @@ from app.modules.bookings.outcome_models import (
 )
 from app.modules.finance.events import (
     company_event_clause,
-    event_kind_values,
+    not_company_event_clause,
     terms_of,
 )
 from app.modules.finance.locks import lock_company_finance
@@ -226,9 +230,8 @@ async def _session_rows(
             SessionOutcomeRow.outcome.in_(_BILLABLE),
             SessionOutcomeRow.session_at >= start,
             SessionOutcomeRow.session_at < end,
-            # BE-323: a booking of an event is billed by the event.
-            Practice.service_kind.is_(None)
-            | Practice.service_kind.not_in(event_kind_values()),
+            # BE-323: a booking of a company event is billed by the event.
+            not_company_event_clause(),
         )
         .order_by(SessionOutcomeRow.session_at, SessionOutcomeRow.booking_id)
     )
