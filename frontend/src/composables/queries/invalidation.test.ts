@@ -74,6 +74,7 @@ const SAMPLE = {
   adminMasterRate: adminKeys.financeMasterRate('m1') as EntryKey,
   adminMasterInvites: adminKeys.masterInvites(1) as EntryKey,
   adminUsers: adminKeys.users() as EntryKey,
+  adminUserPackages: adminKeys.userPackages('u1') as EntryKey,
   adminMasters: adminKeys.masters() as EntryKey,
   adminMaster: adminKeys.master('m1') as EntryKey,
   adminMethodRequests: adminKeys.methodRequests() as EntryKey,
@@ -193,6 +194,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   deactivatePromo: ['adminPromosPage'],
   inviteMaster: ['adminMasterInvites'],
   revokeInvite: ['adminMasterInvites'],
+  refundPackage: ['adminUserPackages'],
   makeMaster: [
     'adminUsers',
     'adminMasters',

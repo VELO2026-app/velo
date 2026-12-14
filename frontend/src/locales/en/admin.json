@@ -1777,6 +1777,33 @@
       },
       "from": "From",
       "to": "To"
+    },
+    "packages": {
+      "open": "Packages",
+      "title": "Session packages",
+      "empty": "This user has no session packages",
+      "loadFailed": "Could not load the packages",
+      "master": "Master",
+      "price": "{price} per session",
+      "counts": "Bought: {bought} · left: {left} · available: {available} · booked: {booked}",
+      "boughtAt": "Bought on {date}",
+      "active": "Active",
+      "used": "Used up",
+      "refunded": "The rest returned on {date}",
+      "refund": "Return the rest",
+      "confirmTitle": "Return the rest?",
+      "confirm": "{amount} goes back to the user's balance and the package closes. Booked sessions ({booked}) stay with their bookings.",
+      "confirmNoMoney": "The available sessions ({available}) go back to the user's balance and the package closes. Booked sessions ({booked}) stay with their bookings.",
+      "amount": "{count} × {price}",
+      "confirmLabel": "Return",
+      "success": "The rest is back on the balance",
+      "failed": "Could not return the rest",
+      "unknown": "No answer from the server. Check the status of the package in the list.",
+      "refusal": {
+        "package_empty": "There is nothing to return: no sessions are available.",
+        "package_refunded": "The rest of this package was already returned.",
+        "package_not_found": "Package not found."
+      }
     }
   }
 }
