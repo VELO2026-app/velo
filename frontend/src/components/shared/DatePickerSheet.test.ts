@@ -17,6 +17,11 @@
 //   6. a swipe beside a wheel does not drag the sheet away; on the calendar,
 //      which has no wheel, it still does.
 //
+// FE-461, what the sheet may hold:
+//   7. a day the month does not have becomes its last one;
+//   8. a date outside min / max becomes the bound, and the arrows and wheels
+//      do not reach a month past it.
+//
 // happy-dom has no layout and fires no scroll events for a programmatic
 // scrollTo: a scroll is a hand-set scrollTop plus its event, and a swipe is
 // hand-built touch events.
@@ -236,5 +241,138 @@ describe('DatePickerSheet wheels (FE-460: what the finger left on screen)', () =
     swipeDown('.dps__grid')
 
     expect(closed).toHaveBeenCalledTimes(1)
+  })
+})
+
+function prevMonthBtn(): HTMLButtonElement {
+  const btn = document.body.querySelector('button[aria-label="Предыдущий месяц"]')
+  if (!(btn instanceof HTMLButtonElement)) throw new Error('previous-month nav did not render')
+  return btn
+}
+
+function selectedDays(): string[] {
+  return Array.from(document.body.querySelectorAll('.dps__day--sel'), (b) =>
+    (b.textContent ?? '').trim(),
+  )
+}
+
+describe('DatePickerSheet: a saved date is real and inside the bounds (FE-461)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-15T12:00:00'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('save after the wheel moved to a shorter month takes its last day', async () => {
+    mount({ modelValue: '2027-01-31' })
+    await openWheels()
+
+    scrollWheel(0, 1)
+    saveBtn().click()
+
+    expect(emitted).toEqual(['2027-02-28'])
+  })
+
+  it('the calendar shows the day a shorter month left selected', async () => {
+    mount({ modelValue: '2027-01-31' })
+    await openWheels()
+
+    scrollWheel(0, 1)
+    document.body.querySelector<HTMLButtonElement>('.dps__month--open')?.click()
+    await flush()
+
+    expect(monthLabel()).toContain('Февраль')
+    expect(selectedDays()).toEqual(['28'])
+  })
+
+  it.each([
+    { bound: 'min', props: { modelValue: '2026-11-20', min: '2026-12-15' } },
+    { bound: 'max', props: { modelValue: '2027-03-20', max: '2026-12-15' } },
+  ])('opens a value outside $bound on the bound itself', async ({ props }) => {
+    mount(props)
+    await flush()
+
+    expect(selectedDays()).toEqual(['15'])
+    saveBtn().click()
+
+    expect(emitted).toEqual(['2026-12-15'])
+  })
+
+  it('opens a stored day the month does not have on its last one', async () => {
+    mount({ modelValue: '2027-02-31' })
+    await flush()
+
+    saveBtn().click()
+
+    expect(emitted).toEqual(['2027-02-28'])
+  })
+
+  it('with nothing chosen opens inside max and chooses nothing', async () => {
+    mount({ max: '2026-11-30' })
+    await flush()
+
+    expect(monthLabel()).toContain('Ноябрь')
+    expect(selectedDays()).toEqual([])
+    saveBtn().click()
+
+    expect(emitted).toEqual([])
+  })
+
+  // The month wheel drops the months past a bound: the year picked leaves it on the
+  // nearest one, and the chosen day stays.
+  it.each([
+    {
+      bound: 'min',
+      props: { modelValue: '2027-01-20', min: '2026-12-15' },
+      row: 0,
+      saved: '2026-12-20',
+    },
+    {
+      bound: 'max',
+      props: { modelValue: '2025-12-10', max: '2026-07-20' },
+      row: 1,
+      saved: '2026-07-10',
+    },
+  ])('a year picked next to $bound takes the month the wheel shows', async (c) => {
+    mount(c.props)
+    await openWheels()
+
+    scrollWheel(1, c.row)
+    saveBtn().click()
+
+    expect(emitted).toEqual([c.saved])
+  })
+
+  it('offers no year before min', async () => {
+    mount({ modelValue: '2027-03-10', min: '2027-03-01' })
+    await openWheels()
+
+    const years = document.body.querySelectorAll('.v-wheel')[1]?.querySelector('.v-wheel__item')
+    expect(years?.textContent?.trim()).toBe('2027')
+  })
+
+  it('stops the ‹ month-nav at the min month', async () => {
+    mount({ modelValue: '2027-01-20', min: '2026-12-15' })
+    await flush()
+
+    expect(prevMonthBtn().disabled).toBe(false)
+    prevMonthBtn().click()
+    await flush()
+
+    expect(monthLabel()).toContain('Декабрь')
+    expect(prevMonthBtn().disabled).toBe(true)
+  })
+
+  it('‹ into the min month pulls an earlier day up to min', async () => {
+    mount({ modelValue: '2027-01-05', min: '2026-12-15' })
+    await flush()
+
+    prevMonthBtn().click()
+    await flush()
+
+    expect(selectedDays()).toEqual(['15'])
+    saveBtn().click()
+
+    expect(emitted).toEqual(['2026-12-15'])
   })
 })
