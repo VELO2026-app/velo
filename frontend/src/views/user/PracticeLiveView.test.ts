@@ -182,12 +182,18 @@ const ATTENDEE_JOIN = {
 const HOST_JOIN = { ...ATTENDEE_JOIN, role: 1, tk: null, user_email: null, zak: 'zak-xyz' }
 
 // -- practices store (dependency) --
-const practicesState: { selected: PracticeResponse | null } = { selected: null }
+const practicesState: { selected: PracticeResponse | null; selectedGone: boolean } = {
+  selected: null,
+  selectedGone: false,
+}
 const fetchPractice = vi.fn()
 vi.mock('@/stores/practices', () => ({
   usePracticesStore: () => ({
     get selected() {
       return practicesState.selected
+    },
+    get selectedGone() {
+      return practicesState.selectedGone
     },
     fetchPractice,
   }),
@@ -332,6 +338,7 @@ beforeEach(() => {
   setActivePinia(pinia)
 
   practicesState.selected = null
+  practicesState.selectedGone = false
   bookingsState.bookings = []
   fetchPractice.mockReset()
   useMyBookings.mockReset()
@@ -519,6 +526,32 @@ describe('PracticeLiveView', () => {
       expect(push).toHaveBeenCalledWith({ name: 'practice-detail', params: { id: 'p1' } })
       expect(joinZoomSdk).not.toHaveBeenCalled()
       expect(openLink).not.toHaveBeenCalled()
+    })
+
+    it.each(['guest', 'pending', 'failed'] as const)(
+      'closed to this viewer (%s, the card is 404): the explanation replaces the card and every action (FE-447)',
+      async (kind) => {
+        practicesState.selectedGone = true
+        resolveZoomEntry.mockResolvedValue({ kind })
+        mount()
+        await flush()
+
+        expect(emptyState()?.textContent).toContain('Страница недоступна')
+        expect(emptyState()?.textContent).toContain('только ученикам мастера')
+        expect(host?.querySelector('.live__info')).toBeNull()
+        expect(host?.querySelector('.live__video')).toBeNull()
+        expect(host?.querySelectorAll('.live__actions button')).toHaveLength(0)
+      },
+    )
+
+    it('a 404 card never takes away an entry the server gave', async () => {
+      practicesState.selectedGone = true
+      resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+      mount()
+      await flush()
+
+      expect(text()).not.toContain('Страница недоступна')
+      expect(enterBtn()?.disabled).toBe(false)
     })
 
     it('pending: honest wait, button disabled, nothing entered -- a confirmed booking is NEVER downgraded to a guest entry (that is what produced the false NO_SHOW)', async () => {

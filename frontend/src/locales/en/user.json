@@ -438,8 +438,11 @@
           "saveFailed": "Failed to save the setting"
         }
       },
+      "practiceUnavailable": {
+        "title": "This page is not available",
+        "text": "It may be open to the master's students only. Ask the master for an invitation."
+      },
       "practiceDetail": {
-        "notFound": "Practice not found",
         "contraindications": "CONTRAINDICATIONS",
         "fields": {
           "status": "Status",
