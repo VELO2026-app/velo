@@ -43,14 +43,14 @@
          goes straight to 'app' too -- the RouterView then
          renders the invitation screen, and the join view runs the onboarding
          carousel itself after the join (FE-83), landing in the joined school
-         on finish or skip (FE-84).
+         when it finishes (FE-84).
 
   Flow transitions:
     - Initial: after initAuth() resolves (decideInitialStage).
     - WelcomeView @enter:
         onboarding_completed === true  -> stage 'app'      (defensive fallback)
         onboarding_completed === false -> stage 'onboarding' (new user)
-    - OnboardingView @done (completed or skipped; flag already persisted)
+    - OnboardingView @done (completed; flag already persisted)
         -> stage 'app'
 
   The stage lives in component state (not the router), matching how
@@ -278,7 +278,7 @@ const wideFrame = computed(
  * the app around it: the user sees the invite copy
  * (i18n:masterScreens.schoolJoin.invited.title) BEFORE any
  * onboarding, and the join view runs the carousel after the join (FE-83),
- * landing in the joined school on finish or skip (FE-84).
+ * landing in the joined school when it finishes (FE-84).
  */
 function decideInitialStage(): EntryStage {
   if (authStore.user?.onboarding_completed) return 'app'
