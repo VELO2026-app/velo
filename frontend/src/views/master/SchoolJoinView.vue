@@ -24,6 +24,14 @@ State machine (each renders honestly, none fakes data):
   can_join=false     -> per-reason refusal; own_school / already_member add an
                         open button (i18n:masterScreens.schoolJoin.open) into
                         the school page
+  email_required     -> not a refusal but a step (FE-384): a company admits a
+                        new person only with a confirmed address, so the card
+                        stays and SchoolJoinEmailStep stands where the join
+                        button was; the confirmed address joins at once. With
+                        the instance option login_email off the email doors
+                        are shut: the refusal says a confirmed address is
+                        needed, cannot be added here, and sends to support
+                        (i18n:user.screens.schoolJoin.emailClosed.text)
   can_join=true      -> school card + join (i18n:masterScreens.schoolJoin.joinCta)
                         / decline (i18n:masterScreens.schoolJoin.decline)
   joined (new user)  -> post-join onboarding overlay (FE-83): an account whose
@@ -47,7 +55,7 @@ so the order is invitation -> join -> onboarding (skippable) -> school.
 
 <template>
   <div class="cg-join">
-    <div class="cg-join__content velo-kbd-scroll">
+    <div class="cg-join__content velo-kbd-scroll" :class="{ 'cg-join__content--step': emailStep }">
       <!-- Preview in flight -->
       <template v-if="loading">
         <VLoader size="lg" />
@@ -94,7 +102,8 @@ so the order is invitation -> join -> onboarding (skippable) -> school.
 
       <!-- The school card behind the link: the shared invite card (owner
            mockups 2026-10-02 -- logo, name, counters, description, heading;
-           no analytics lines, counts only). -->
+           no analytics lines, counts only). Under it either the join button or,
+           for a company without an address on the account, the email step. -->
       <template v-else-if="preview">
         <SchoolInviteCard
           class="cg-join__card"
@@ -106,8 +115,13 @@ so the order is invitation -> join -> onboarding (skippable) -> school.
           :curator-name="preview.school.curator_name"
           :heading="t('masterScreens.schoolJoin.invited.title')"
         />
+        <SchoolJoinEmailStep
+          v-if="emailStep"
+          class="cg-join__email"
+          @confirmed="onEmailConfirmed"
+        />
         <div class="cg-join__actions">
-          <VButton variant="primary" block :loading="joining" @click="join">{{
+          <VButton v-if="!emailStep" variant="primary" block :loading="joining" @click="join">{{
             t('masterScreens.schoolJoin.joinCta')
           }}</VButton>
           <VButton variant="outline" block :disabled="joining" @click="decline">
@@ -136,7 +150,7 @@ so the order is invitation -> join -> onboarding (skippable) -> school.
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { getSchoolInvitePreview, joinSchool } from '@/api/schools'
@@ -145,6 +159,7 @@ import type { SchoolInvitePreviewResponse } from '@/api/types'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { useSafeArea } from '@/composables/useSafeArea'
+import { isOptionEnabled } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
 import { useQueryCache } from '@pinia/colada'
 import { membershipChanged } from '@/composables/queries/schools'
@@ -152,6 +167,10 @@ import { IconLock } from '@/components/icons'
 import { VButton, VEmptyState, VLoader } from '@/components/ui'
 import SchoolInviteCard from '@/components/shared/SchoolInviteCard.vue'
 import OnboardingView from '@/views/auth/OnboardingView.vue'
+
+// A chunk of its own: only a company's newcomer downloads the email step, and
+// the join route preloads for an open school what it did before (FE-384).
+const SchoolJoinEmailStep = defineAsyncComponent(() => import('./SchoolJoinEmailStep.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -186,6 +205,13 @@ interface RefusalView {
   icon: 'notfound' | 'group' | 'lock'
 }
 
+/** A company asks a new person for a confirmed address before the join
+ *  (BE-316). The step needs the email doors: without login_email it cannot be
+ *  taken, and the preview reads as a refusal below. */
+const emailStep = computed(
+  () => preview.value?.reason === 'email_required' && isOptionEnabled('login_email'),
+)
+
 /** The not-found and can_join=false states share one honest-failure layout. */
 const blocked = computed<RefusalView | null>(() => {
   if (notFound.value) {
@@ -197,7 +223,7 @@ const blocked = computed<RefusalView | null>(() => {
     }
   }
   const p = preview.value
-  if (!p || p.can_join) return null
+  if (!p || p.can_join || emailStep.value) return null
   switch (p.reason) {
     case 'own_school':
       return {
@@ -230,8 +256,16 @@ const blocked = computed<RefusalView | null>(() => {
         open: false,
         icon: 'lock',
       }
-    // BE-316: no address on the account -- the general refusal below until FE-384 adds its confirm-email step.
+    // BE-316: reaches here only with login_email off -- this instance cannot
+    // confirm an address, so the person is told what is missing and whom to
+    // ask.
     case 'email_required':
+      return {
+        title: t('user.screens.schoolJoin.emailClosed.title'),
+        description: t('user.screens.schoolJoin.emailClosed.text'),
+        open: false,
+        icon: 'lock',
+      }
     case null:
       break
   }
@@ -315,6 +349,15 @@ async function join(): Promise<void> {
   }
 }
 
+/** The address is confirmed: what the preview asked for is done, so the card
+ *  is a joinable one and the join goes at once. join() re-validates
+ *  everything; if it fails, the join button stays on screen. */
+function onEmailConfirmed(): void {
+  if (!preview.value) return
+  preview.value = { ...preview.value, can_join: true, reason: null }
+  void join()
+}
+
 /** Refusal creates NO server state — the link keeps working for others. */
 function decline(): void {
   void router.replace({ name: 'root' })
@@ -360,6 +403,30 @@ onMounted(loadPreview)
      the home indicator (--velo-safe-bottom, global.css; FE-240). */
   padding: var(--space-8) var(--velo-rail-pad-x) calc(var(--space-5) + var(--velo-safe-bottom));
   gap: var(--space-4);
+}
+
+/* The email step is taller than a phone screen with the keyboard up: centred by
+   auto margins instead, so what does not fit scrolls rather than being cut off
+   above the top edge. */
+.cg-join__content--step {
+  justify-content: flex-start;
+}
+
+.cg-join__content--step > :first-child {
+  margin-top: auto;
+}
+
+.cg-join__content--step > :last-child {
+  margin-bottom: auto;
+}
+
+.cg-join__content--step > * {
+  flex-shrink: 0;
+}
+
+.cg-join__email {
+  width: 100%;
+  max-width: var(--velo-content-width-narrow);
 }
 
 .cg-join__title {
