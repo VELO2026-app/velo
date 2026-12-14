@@ -44,7 +44,7 @@ function priced(cents: number, from = '2026-06-01'): PricedResponse {
   }
   return {
     currency: 'PLN',
-    today: '2026-12-14',
+    today: '2026-11-20',
     current,
     history: [
       current,
@@ -89,7 +89,10 @@ async function flush(): Promise<void> {
 let refetch: () => Promise<void>
 
 /** `cards: false` -- a build without the company card (a normal build today). */
-async function mount({ cards = true }: { cards?: boolean } = {}): Promise<void> {
+async function mount({
+  cards = true,
+  zone = 'Europe/Kyiv',
+}: { cards?: boolean; zone?: string } = {}): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -105,9 +108,7 @@ async function mount({ cards = true }: { cards?: boolean } = {}): Promise<void> 
   document.body.appendChild(host)
   const pinia = createPinia()
   setActivePinia(pinia)
-  useAuthStore().user = { timezone: 'Europe/Kyiv' } as NonNullable<
-    ReturnType<typeof useAuthStore>['user']
-  >
+  useAuthStore().user = { timezone: zone } as NonNullable<ReturnType<typeof useAuthStore>['user']>
   app = createApp(PricesPanel)
     .use(createTestI18n())
     .use(router)
@@ -184,6 +185,7 @@ afterEach(() => {
   host = null
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   applyInstanceConfig(null)
 })
@@ -421,6 +423,21 @@ describe('PriceEditor', () => {
     await mount()
 
     expect(field('prices-b2c', 'Действует с').value).toBe('2026-11-20')
+  })
+
+  // FE-438: the server counts days in the instance's zone and says its day in the answer.
+  it("opens on the instance's day when the admin's own is already the next one", async () => {
+    // 12:00 UTC on the 20th is 01:00 on the 21st in Auckland: the browser and the profile.
+    vi.stubEnv('TZ', 'Pacific/Auckland')
+    expect(new Date().getDate()).toBe(21)
+    await mount({ zone: 'Pacific/Auckland' })
+
+    await type(field('prices-b2c', 'Цена практики'), '2500')
+    await save()
+    await type(field('prices-rates', 'Ставка по умолчанию'), '950')
+    await save('prices-rates')
+
+    expect(sent().map(([, change]) => change.effective_from)).toEqual(['2026-11-20', '2026-11-20'])
   })
 
   it('sends one change for two presses', async () => {

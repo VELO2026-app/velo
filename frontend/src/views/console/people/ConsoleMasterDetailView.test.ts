@@ -761,9 +761,10 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
   const editor = () => rateCard()?.querySelector('[data-testid="price-editor"]')
 
   beforeEach(() => {
+    // `today` is a day no clock of a run shows: the form must take it from the answer.
     vi.mocked(pricesApi.getMasterRate)
       .mockReset()
-      .mockResolvedValue({ currency: 'PLN', today: '2026-12-14', current: null, history: [] })
+      .mockResolvedValue({ currency: 'PLN', today: '2026-11-19', current: null, history: [] })
     // A demo build asks for the role's levels. Answered here: loading the demo
     // behind them inside a wait for the card would time out on a busy machine.
     mockRoleLevels()
@@ -817,6 +818,10 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
           ?.textContent?.replace(/\s+/g, ' ')
           .trim(),
       ).toContain('Сейчас 1 100 zł'),
+    )
+    expect(pricesApi.setPrice).toHaveBeenCalledWith(
+      { kind: 'master', id: 'm1' },
+      { amount_cents: 110000, effective_from: '2026-11-19' },
     )
   })
 

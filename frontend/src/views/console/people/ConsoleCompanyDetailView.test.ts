@@ -598,7 +598,8 @@ describe('CompanyMoney', () => {
     expect(vi.mocked(pricesApi.setPrice).mock.calls).toEqual([
       [
         { kind: 'company', id: 'c1' },
-        { amount_cents: 160000, effective_from: '2026-11-20' },
+        // The answer's `today`, not the day of the faked clock (FE-438).
+        { amount_cents: 160000, effective_from: '2026-12-14' },
       ],
     ])
   })
