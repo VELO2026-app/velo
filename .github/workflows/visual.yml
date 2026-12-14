@@ -43,7 +43,8 @@ concurrency:
 jobs:
   # visual-scope decides whether the comparison runs: the PR touches a visual
   # path (VISUAL in ci-scope.mjs: styles, tokens, velo-ui, public, components
-  # and views, the lockfile, the brand pins, the comparison itself) -- and
+  # and views, the catalog loading, the route tables, the build config, the
+  # lockfile, the brand pins, the comparison itself) -- and
   # whether it is strict: no `visual-change` label.
   visual-scope:
     name: visual — scope
@@ -169,9 +170,15 @@ jobs:
         # BE-295: the instance's currency has no default; the app runs here
         # without /config.json, so the build carries it.
           VITE_CURRENCY: eur
+        # FE-440: the instance serves the package's text overlay at /texts/ui
+        # (nginx); the preview serves dist, so the overlay goes there, and a
+        # skin's own words are on its screenshots. A package without one (gold)
+        # adds nothing.
         run: |
           node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands/$SKIN/skin"
           pnpm -C frontend exec vite build
+          ui="$RUNNER_TEMP/brands/$SKIN/texts/ui"
+          if [ -d "$ui" ]; then mkdir -p frontend/dist/texts && cp -R "$ui" frontend/dist/texts/ui; fi
 
       - name: Build base
         working-directory: ${{ runner.temp }}/base
@@ -182,6 +189,8 @@ jobs:
         run: |
           node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands-base/$SKIN/skin"
           pnpm -C frontend exec vite build
+          ui="$RUNNER_TEMP/brands-base/$SKIN/texts/ui"
+          if [ -d "$ui" ]; then mkdir -p frontend/dist/texts && cp -R "$ui" frontend/dist/texts/ui; fi
 
       - name: Shoot both builds and compare
         working-directory: frontend

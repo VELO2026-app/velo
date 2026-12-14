@@ -95,6 +95,18 @@ test('the price of a practice is the money zone', () => {
   }
 })
 
+// Session packages (FE-437): no money mask matches these names either.
+test('the session packages are the money zone', () => {
+  for (const path of [
+    'frontend/src/api/packages.ts',
+    'frontend/src/api/adminPackages.ts',
+    'frontend/src/views/user/packages/PackagePurchaseModal.vue',
+    'frontend/src/components/console/people/UserPackagesModal.vue',
+  ]) {
+    assert.equal(lvl(file(path)), 'R3', path)
+  }
+})
+
 // Every file of the "auth" zone, one path each (FE-279, FE-290).
 // Drop a pattern from SENSITIVE and the path named in the message goes red.
 const AUTH_ZONE = [
