@@ -160,8 +160,7 @@ import {
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import { MEDIUM_QUERY } from '@/components/console/requests/useSplitLayout'
-import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -242,7 +241,7 @@ const tabOptions = computed(() =>
 // With "Packages" beside "Make a master" the action column is wider: the other
 // fixed columns give up their spare room so the person's column keeps its own.
 // Below the breakpoint of the icon menu the two buttons stack instead.
-const narrow = useMediaQuery(MEDIUM_QUERY)
+const { narrow } = useConsoleWidth()
 const widths = computed(() =>
   packagesOn
     ? {

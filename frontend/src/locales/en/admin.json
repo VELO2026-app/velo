@@ -1928,11 +1928,11 @@
       "refund": "Return the rest",
       "confirmTitle": "Return the rest?",
       "confirm": "{amount} goes back to the user's balance and the package closes. Booked sessions ({booked}) stay with their bookings.",
-      "confirmNoMoney": "The available sessions ({available}) go back to the user's balance and the package closes. Booked sessions ({booked}) stay with their bookings.",
       "amount": "{count} × {price}",
       "confirmLabel": "Return",
       "success": "The rest is back on the balance",
       "failed": "Could not return the rest",
+      "recheckFailed": "Could not check the package again, nothing was returned.",
       "unknown": "No answer from the server. Check the status of the package in the list.",
       "refusal": {
         "package_empty": "There is nothing to return: no sessions are available.",

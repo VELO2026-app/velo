@@ -7,7 +7,7 @@
 //                                                   the rest back to the wallet
 //
 // The routes answer 404 while the instance's `payments` option is off. The
-// client's calls are in ./packages.ts.
+// client's calls live apart: the two zones load apart.
 // =============================================================================
 
 import { api } from '@/api/client'

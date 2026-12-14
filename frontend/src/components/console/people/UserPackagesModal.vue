@@ -12,12 +12,14 @@
 
   MONEY. The return is irreversible, so it is confirmed first. The API answers
   no amount, and the console adds nothing up: the confirm names "N × the price
-  of one session". Booked sessions are not returned and the text says so. A
-  press whose answer never came says it is unknown and re-reads the list, which
-  shows what happened; the server refuses a second return (package_refunded).
+  of one session". The person books and cancels meanwhile, so the list is read
+  again before the confirm opens, and the confirm speaks of the row as the list
+  says it now. Booked sessions are not returned and the text says so. A press
+  whose answer never came says it is unknown and re-reads the list, which shows
+  what happened; the server refuses a second return (package_refunded).
 
   A role that only views Finance (demo builds) reads the list and returns
-  nothing.
+  nothing, and nobody is offered the return before the levels are here.
 -->
 
 <template>
@@ -69,7 +71,9 @@
           variant="secondary"
           size="sm"
           data-testid="package-refund"
-          @click="target = item"
+          :loading="checkingId === item.id"
+          :disabled="checkingId !== null"
+          @click="askRefund(item.id)"
         >
           {{ t('console.packages.refund') }}
         </VButton>
@@ -78,7 +82,7 @@
   </VModal>
 
   <VConfirmDialog
-    :open="target !== null"
+    :open="shown !== null"
     :title="t('console.packages.confirmTitle')"
     :message="confirmMessage"
     :confirm-label="t('console.packages.confirmLabel')"
@@ -89,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VConfirmDialog, VModal } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
@@ -100,8 +104,13 @@ import { ApiResponseError } from '@/api/client'
 import { refundPackageRemainder } from '@/api/adminPackages'
 import type { PackageResponse } from '@/api/types'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import { adminKeys } from '@/composables/queries/adminKeys'
-import { adminUserPackagesQuery, useAdminMutation } from '@/composables/queries/admin'
+import {
+  ADMIN_INVALIDATES,
+  adminUserPackagesQuery,
+  onFailedRequest,
+  useAdminMutation,
+} from '@/composables/queries/admin'
+import { invalidateKeys } from '@/composables/queries/invalidation'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -128,16 +137,46 @@ const query = useQuery(() =>
 const { loading, failed } = screenQueryState(query)
 const items = computed(() => query.data.value ?? [])
 
-const target = ref<PackageResponse | null>(null)
-const refunding = ref(false)
+/** The package asked about, by id: its figures are read from the list as it is. */
+const targetId = ref<string | null>(null)
+/** The package whose list is being read again, before its confirm opens. */
+const checkingId = ref<string | null>(null)
+/** The row as it was sent: the dialog keeps its words while the return runs. */
+const sent = shallowRef<PackageResponse | null>(null)
+const refunding = computed(() => sent.value !== null)
+
+/** What the confirm is about: the sent row, else the asked one while it can still be returned. */
+const shown = computed(
+  () =>
+    sent.value ??
+    items.value.find((item) => item.id === targetId.value && returnable(item)) ??
+    null,
+)
+
+// A row that stopped being returnable is not asked about again when it turns
+// returnable later.
+watch(shown, (row) => {
+  if (row === null) targetId.value = null
+})
 
 // Another person, or the window gone: a confirm left behind would return
 // somebody else's package.
 watch(
   () => [props.userId, props.open],
   () => {
-    target.value = null
+    targetId.value = null
   },
+)
+
+onFailedRequest(
+  query,
+  (e) => {
+    // The read before a confirm says its own failure.
+    if (checkingId.value === null) {
+      toast.error(extractApiError(e, t('console.packages.loadFailed')))
+    }
+  },
+  () => props.userId,
 )
 
 function priceOf(item: PackageResponse): string {
@@ -154,26 +193,27 @@ function statusOf(item: PackageResponse): { tone: ConsoleTone; text: string } {
     : { tone: 'muted', text: t('console.packages.used') }
 }
 
-/** Unbooked sessions of an active package, for an admin who may move money. */
+/**
+ * Unbooked sessions of an active package, for an admin who may move money.
+ * maySeeMoney() is false while the levels are not here (demo builds), where
+ * manages() alone would still say yes.
+ */
 function returnable(item: PackageResponse): boolean {
-  return item.status === 'active' && item.sessions_available > 0 && manages('finance')
+  return (
+    item.status === 'active' && item.sessions_available > 0 && maySeeMoney() && manages('finance')
+  )
 }
 
 const confirmMessage = computed(() => {
-  const item = target.value
+  const item = shown.value
   if (!item) return ''
-  return maySeeMoney()
-    ? t('console.packages.confirm', {
-        amount: t('console.packages.amount', {
-          count: item.sessions_available,
-          price: priceOf(item),
-        }),
-        booked: item.sessions_booked,
-      })
-    : t('console.packages.confirmNoMoney', {
-        available: item.sessions_available,
-        booked: item.sessions_booked,
-      })
+  return t('console.packages.confirm', {
+    amount: t('console.packages.amount', {
+      count: item.sessions_available,
+      price: priceOf(item),
+    }),
+    booked: item.sessions_booked,
+  })
 })
 
 function onClose(): void {
@@ -183,7 +223,26 @@ function onClose(): void {
 
 function closeConfirm(): void {
   if (refunding.value) return
-  target.value = null
+  targetId.value = null
+}
+
+/** Read the list again, then ask: the confirm names the sessions as they are now. */
+async function askRefund(id: string): Promise<void> {
+  if (checkingId.value !== null) return
+  const userId = props.userId
+  checkingId.value = id
+  const state = await query.refetch()
+  checkingId.value = null
+  // Another person, or the window gone, while the list was on its way.
+  if (userId !== props.userId || !props.open) return
+  if (state.status === 'error') {
+    toast.error(t('console.packages.recheckFailed'))
+    return
+  }
+  const row = items.value.find((item) => item.id === id)
+  if (row && returnable(row)) targetId.value = id
+  else if (row?.status === 'refunded') toast.error(t('console.packages.refusal.package_refunded'))
+  else toast.error(t('console.packages.refusal.package_empty'))
 }
 
 const refund = useAdminMutation('refundPackage', (packageId: string) =>
@@ -207,19 +266,19 @@ function failureText(e: unknown): string {
 }
 
 async function doRefund(): Promise<void> {
-  const item = target.value
+  const item = shown.value
   if (!item || refunding.value) return
-  refunding.value = true
+  sent.value = item
   try {
     await refund.mutateAsync(item.id)
     toast.success(t('console.packages.success'))
   } catch (e) {
     toast.error(failureText(e))
     // What the list says now is out of date either way.
-    void queryCache.invalidateQueries({ key: adminKeys.userPackagesAll() })
+    void invalidateKeys(queryCache, ADMIN_INVALIDATES.refundPackage)
   } finally {
-    refunding.value = false
-    target.value = null
+    sent.value = null
+    targetId.value = null
   }
 }
 </script>
