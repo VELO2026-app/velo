@@ -13,12 +13,16 @@
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
+import { flushPromises } from '@vue/test-utils'
 import SchoolJoinView from '@/views/master/SchoolJoinView.vue'
 import * as cgApi from '@/api/schools'
+import * as usersApi from '@/api/users'
+import { applyInstanceConfig } from '@/platform/instance'
 import { ApiResponseError } from '@/api/client'
 import type { SchoolInvitePreviewResponse } from '@/api/types'
 
 vi.mock('@/api/schools')
+vi.mock('@/api/users')
 
 const push = vi.fn()
 const replace = vi.fn()
@@ -40,8 +44,14 @@ let mockRole: 'user' | 'master' | 'admin' = 'user'
 // FE-83: the join branches on the account's onboarding flag -- the default
 // true keeps the original direct-navigation tests untouched.
 let mockOnboarded = true
+// FE-384: the email step confirms the address through the store's action.
+const confirmEmail = vi.hoisted(() => vi.fn())
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ role: mockRole, user: { onboarding_completed: mockOnboarded } }),
+  useAuthStore: () => ({
+    role: mockRole,
+    user: { onboarding_completed: mockOnboarded },
+    confirmEmail,
+  }),
 }))
 
 // FE-88: a successful join must refresh the dock's schools tab probe
@@ -135,6 +145,8 @@ beforeEach(() => {
   toastSuccess.mockReset()
   toastError.mockReset()
   hubRefresh.mockReset().mockResolvedValue(undefined)
+  vi.mocked(usersApi.startEmail).mockReset()
+  confirmEmail.mockReset()
 })
 
 afterEach(() => {
@@ -142,6 +154,7 @@ afterEach(() => {
   host?.remove()
   app = null
   host = null
+  applyInstanceConfig(null)
   vi.clearAllMocks()
 })
 
@@ -463,5 +476,277 @@ describe('SchoolJoinView -- the join gate', () => {
     expect(replace).toHaveBeenCalledTimes(1)
     expect(replace).toHaveBeenCalledWith({ name: 'user-school', params: { id: 'g1' } })
     expect(document.body.querySelector('.cg-join__onboarding')).toBeNull()
+  })
+})
+
+// FE-384: a company (a closed school) admits a new person only with a
+// confirmed address on the account (BE-316). The preview says
+// reason=email_required, and the screen leads through the two email doors and
+// then joins.
+describe('SchoolJoinView -- the email step of a company', () => {
+  const needsEmail = () => previewResponse({ can_join: false, reason: 'email_required' })
+
+  const joined = { school_id: 'g1', relation: 'student', already_member: false } as const
+
+  function input(selector: string): HTMLInputElement | null {
+    return host?.querySelector<HTMLInputElement>(selector) ?? null
+  }
+
+  async function type(selector: string, value: string): Promise<void> {
+    const el = input(selector)
+    if (!el) throw new Error(`no field ${selector}`)
+    el.value = value
+    el.dispatchEvent(new Event('input'))
+    await flush()
+  }
+
+  async function submit(testId: 'join-email-address' | 'join-email-code'): Promise<void> {
+    host
+      ?.querySelector(`[data-testid="${testId}"]`)
+      ?.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+  }
+
+  function alertText(): string {
+    return host?.querySelector('.email-form-note[role="alert"]')?.textContent?.trim() ?? ''
+  }
+
+  function refusal(status: number, code: string, extra: Record<string, unknown> = {}) {
+    const error = new ApiResponseError(status, 'detail', code)
+    error.extra = extra
+    return error
+  }
+
+  async function reachCode(address = 'anna@example.test'): Promise<void> {
+    vi.mocked(usersApi.startEmail).mockResolvedValueOnce({
+      attempt: 'att_1',
+      expires_at: '2026-12-14T12:10:00Z',
+    })
+    await type('input[type="email"]', ` ${address} `)
+    await submit('join-email-address')
+  }
+
+  /** The step is a chunk of its own: let its import land. */
+  async function stepLoaded(): Promise<void> {
+    await vi.dynamicImportSettled()
+    await flushPromises()
+  }
+
+  async function mountStep(): Promise<void> {
+    vi.mocked(cgApi.getSchoolInvitePreview).mockResolvedValue(needsEmail())
+    mount()
+    await stepLoaded()
+  }
+
+  it('keeps the invitation and puts the step where the join button was', async () => {
+    await mountStep()
+
+    expect(text()).toContain('Вас пригласили в школу!')
+    expect(text()).toContain('Тихая школа')
+    expect(text()).toContain('Подтвердите почту')
+    expect(text()).toContain('Чтобы вступить, нужна подтверждённая почта.')
+    expect(input('input[type="email"]')).not.toBeNull()
+    expect(buttonWith('Получить код')).toBeTruthy()
+    expect(buttonWith('Вступить')).toBeFalsy()
+    expect(buttonWith('Отказаться')).toBeTruthy()
+    // Not a refusal: no plate, no lock, no way "home".
+    expect(document.body.querySelector('.v-empty')).toBeNull()
+  })
+
+  it('an open school has no step', async () => {
+    vi.mocked(cgApi.getSchoolInvitePreview).mockResolvedValue(previewResponse())
+    mount()
+    await flush()
+
+    expect(host?.querySelector('[data-testid="join-email"]')).toBeNull()
+    expect(host?.querySelector('.cg-join__content--step')).toBeNull()
+  })
+
+  it('address, code, then joins at once with the same token', async () => {
+    await mountStep()
+    await reachCode()
+
+    expect(usersApi.startEmail).toHaveBeenCalledWith({ address: 'anna@example.test' })
+    expect(text()).toContain('письмо ушло на anna@example.test')
+    expect(cgApi.joinSchool).not.toHaveBeenCalled()
+
+    confirmEmail.mockResolvedValueOnce({})
+    vi.mocked(cgApi.joinSchool).mockResolvedValue(joined)
+    await type('input[name="one-time-code"]', '123456')
+    await submit('join-email-code')
+
+    expect(confirmEmail).toHaveBeenCalledWith({ attempt: 'att_1', code: '123456' })
+    expect(cgApi.joinSchool).toHaveBeenCalledWith('a'.repeat(43))
+    expect(toastSuccess).toHaveBeenCalledWith('Вы вступили в школу «Тихая школа»')
+    expect(replace).toHaveBeenCalledWith({ name: 'user-school', params: { id: 'g1' } })
+    // The preview was not read again: the join is the gate.
+    expect(cgApi.getSchoolInvitePreview).toHaveBeenCalledTimes(1)
+  })
+
+  it('a wrong code says the tries left and does not join', async () => {
+    await mountStep()
+    await reachCode()
+    confirmEmail.mockRejectedValueOnce(refusal(422, 'code_wrong', { attempts_left: 4 }))
+
+    await type('input[name="one-time-code"]', '000000')
+    await submit('join-email-code')
+
+    expect(text()).toContain('Неверный код. Осталось попыток: 4.')
+    expect(input('input[name="one-time-code"]')).not.toBeNull()
+    expect(cgApi.joinSchool).not.toHaveBeenCalled()
+  })
+
+  // The keyboard's submit does not ask the disabled button.
+  it('a submit of an empty address or a short code sends nothing', async () => {
+    await mountStep()
+    await submit('join-email-address')
+    expect(usersApi.startEmail).not.toHaveBeenCalled()
+
+    await reachCode()
+    await type('input[name="one-time-code"]', '12345')
+    await submit('join-email-code')
+    expect(confirmEmail).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['login_expired', 'Код устарел. Отправьте код ещё раз.'],
+    ['code_exhausted', 'Попытки закончились. Отправьте код ещё раз.'],
+  ])('%s ends the flow: confirm waits for a new code', async (code, phrase) => {
+    await mountStep()
+    await reachCode()
+    confirmEmail.mockRejectedValueOnce(refusal(410, code))
+
+    await type('input[name="one-time-code"]', '123456')
+    await submit('join-email-code')
+
+    expect(alertText()).toBe(phrase)
+    expect((buttonWith('Подтвердить и вступить') as HTMLButtonElement).disabled).toBe(true)
+    expect(cgApi.joinSchool).not.toHaveBeenCalled()
+  })
+
+  it('an address of another account sends the person back to the address, saying so', async () => {
+    await mountStep()
+    await reachCode('taken@example.test')
+    confirmEmail.mockRejectedValueOnce(refusal(409, 'email_taken'))
+
+    await type('input[name="one-time-code"]', '123456')
+    await submit('join-email-code')
+
+    expect(input('input[type="email"]')?.value).toBe('taken@example.test')
+    expect(input('input[type="email"]')?.disabled).toBe(false)
+    expect(alertText()).toBe('Этот адрес уже привязан к другому аккаунту. Укажите другой.')
+    // Not the sign-up's words: the person is signed in already.
+    expect(text()).not.toContain('Войти по почте')
+    expect(cgApi.joinSchool).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [422, 'address_invalid', 'Это не похоже на адрес почты.'],
+    [429, 'too_many_requests', 'Слишком много запросов кода.'],
+    [404, 'not_found', 'Эта возможность сейчас выключена.'],
+  ])('a start refused %i %s is worded and stays on the address', async (status, code, phrase) => {
+    await mountStep()
+    vi.mocked(usersApi.startEmail).mockRejectedValueOnce(refusal(status, code))
+
+    await type('input[type="email"]', 'anna@example.test')
+    await submit('join-email-address')
+
+    expect(text()).toContain(phrase)
+    expect(input('input[type="email"]')).not.toBeNull()
+    expect(input('input[name="one-time-code"]')).toBeNull()
+  })
+
+  it('"change the address" goes back, as typed, without a request', async () => {
+    await mountStep()
+    await reachCode()
+
+    buttonWith('Изменить адрес')?.click()
+    await flushPromises()
+
+    expect(input('input[type="email"]')?.value).toBe('anna@example.test')
+    expect(usersApi.startEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('a join that fails after the code leaves the join button: the address is confirmed', async () => {
+    await mountStep()
+    await reachCode()
+    confirmEmail.mockResolvedValueOnce({})
+    vi.mocked(cgApi.joinSchool).mockRejectedValueOnce(new Error('timeout'))
+
+    await type('input[name="one-time-code"]', '123456')
+    await submit('join-email-code')
+
+    expect(toastError).toHaveBeenCalled()
+    expect(host?.querySelector('[data-testid="join-email"]')).toBeNull()
+    expect(buttonWith('Вступить')).toBeTruthy()
+
+    vi.mocked(cgApi.joinSchool).mockResolvedValueOnce(joined)
+    buttonWith('Вступить')?.click()
+    await flushPromises()
+    expect(replace).toHaveBeenCalledWith({ name: 'user-school', params: { id: 'g1' } })
+  })
+
+  it('leaving while the code is checked does not join behind the back', async () => {
+    await mountStep()
+    await reachCode()
+    let confirm!: () => void
+    confirmEmail.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        confirm = resolve
+      }),
+    )
+    await type('input[name="one-time-code"]', '123456')
+    await submit('join-email-code')
+
+    buttonWith('Отказаться')?.click()
+    expect(replace).toHaveBeenCalledWith({ name: 'root' })
+    // The router is a stub here: unmounting is what its navigation does.
+    app?.unmount()
+    app = null
+    confirm()
+    await flushPromises()
+
+    expect(cgApi.joinSchool).not.toHaveBeenCalled()
+  })
+
+  it('a join refused email_required after a green preview reads the preview and shows the step', async () => {
+    vi.mocked(cgApi.getSchoolInvitePreview)
+      .mockResolvedValueOnce(previewResponse())
+      .mockResolvedValueOnce(needsEmail())
+    vi.mocked(cgApi.joinSchool).mockRejectedValue(refusal(409, 'email_required'))
+    mount()
+    await flush()
+
+    buttonWith('Вступить')?.click()
+    await flushPromises()
+    await stepLoaded()
+
+    expect(text()).toContain('Подтвердите почту')
+    expect(input('input[type="email"]')).not.toBeNull()
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('a first session meets the onboarding after the join, as before', async () => {
+    mockOnboarded = false
+    await mountStep()
+    await reachCode()
+    confirmEmail.mockResolvedValueOnce({})
+    vi.mocked(cgApi.joinSchool).mockResolvedValue(joined)
+
+    await type('input[name="one-time-code"]', '123456')
+    await submit('join-email-code')
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(document.body.querySelector('.onboarding-stub')).toBeTruthy()
+  })
+
+  it('with login_email off the doors are shut: the plain refusal, no form', async () => {
+    applyInstanceConfig({ options: { login_email: 'false', schools: 'true' } })
+    await mountStep()
+
+    expect(text()).toContain('Вступление недоступно')
+    expect(input('input[type="email"]')).toBeNull()
+    expect(buttonWith('Вступить')).toBeFalsy()
+    expect(buttonWith('На главную')).toBeTruthy()
   })
 })

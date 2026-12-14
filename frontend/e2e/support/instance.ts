@@ -7,10 +7,10 @@
 import type { Page } from '@playwright/test'
 
 /**
- * The options of the Goodo instance as goodo-dev carries them (OPTION_* of
- * ~/work/velo-dev/goodo/goodo.env, the owner's call): no payments, no llm;
- * schools, zoom and telegram on; oauth on, as on every instance since BE-325
- * (the AI clients' door, a required option -- the option mcp is gone).
+ * The options of the Goodo instance (the owner's call): no payments, no llm;
+ * schools, zoom and telegram on; sign-in by email on (login_email, checked
+ * live 13.12); oauth on, as on every instance since BE-325 (the AI clients'
+ * door, a required option -- the option mcp is gone).
  */
 export const GOODO_INSTANCE_CONFIG = {
   options: {
@@ -19,6 +19,7 @@ export const GOODO_INSTANCE_CONFIG = {
     zoom: 'true',
     telegram: 'true',
     llm: 'false',
+    login_email: 'true',
     oauth: 'true',
   },
 } as const

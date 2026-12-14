@@ -532,6 +532,13 @@
         "feedbacksLine": "Feedbacks: {n}",
         "conversion": "{pct}% · {reviews} of {visits}"
       },
+      "schoolJoin": {
+        "email": {
+          "title": "Confirm your email",
+          "text": "To join, you need a confirmed email.",
+          "confirm": "Confirm and join"
+        }
+      },
       "schoolMembers": {
         "tabsAria": "Member list tabs",
         "unavailable": "The school is unavailable",
@@ -721,6 +728,7 @@
           "email_required": "Add and confirm your email first.",
           "no_email": "The account has no email any more.",
           "last_sign_in_method": "This is the only way to log in, so it cannot be removed.",
+          "company_requires_email": "This email cannot be removed: a company you belong to needs it. You can change it to another one. To remove it, first tap “{leave}” on the company's page.",
           "no_telegram": "The account has no Telegram linked any more.",
           "telegram_set": "The account already has a Telegram linked.",
           "session_not_found": "That login is already gone: you may have logged out there."
