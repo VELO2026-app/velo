@@ -1,9 +1,11 @@
 <!--
   VELO Frontend -- CompanyEmployees (FE-357)
 
-  The employees of a company, one page at a time: adding one of the people the
-  data layer offers, and taking one out after a confirmation. The page lives in
-  the URL.
+  The employees of a company (BE-315), one page at a time: binding a person by
+  a confirmed email, and excluding one after a confirmation. An excluded one
+  comes back only by the same binding. With a session limit (BE-317) each
+  member shows the sessions left in the current period. The status filter, the
+  search and the page live in the URL, and the server applies them.
 
   Background refetch keeps the table; a failed one is told once. Read-only (a
   role that only views the schools): the table alone.
@@ -11,21 +13,52 @@
 
 <template>
   <div class="company-employees" data-testid="company-employees">
-    <form v-if="!readonly" class="company-employees__add" novalidate @submit.prevent="add">
-      <VSelect
-        v-model="picked"
-        flush
-        outlined
-        class="company-employees__pick"
-        :aria-label="t('console.companies.employees.pick')"
-        :placeholder="t('console.companies.employees.pick')"
-        :options="options"
-        :disabled="adding"
-      />
-      <VButton type="submit" variant="primary" :loading="adding" :disabled="adding || !picked">
-        {{ t('console.companies.employees.add') }}
+    <form v-if="!readonly" class="company-employees__bind" novalidate @submit.prevent="bind">
+      <!-- A wrapper: the kit field passes a class on to its input. -->
+      <div class="company-employees__email">
+        <VInput
+          v-model="email"
+          type="email"
+          hide-label
+          autocomplete="off"
+          :label="t('console.companies.employees.email')"
+          :placeholder="t('console.companies.employees.email')"
+          :error="emailError"
+          :disabled="binding"
+        />
+      </div>
+      <VButton
+        type="submit"
+        variant="primary"
+        :loading="binding"
+        :disabled="binding || !email.trim()"
+      >
+        {{ t('console.companies.employees.bind') }}
       </VButton>
     </form>
+
+    <div class="company-employees__filters">
+      <VSegment
+        :model-value="status || 'all'"
+        :options="statusOptions"
+        compact
+        @update:model-value="setStatus"
+      />
+      <div class="company-employees__search">
+        <VInput
+          v-model="search"
+          kind="search"
+          hide-label
+          :label="t('console.companies.employees.search')"
+          :placeholder="t('console.companies.employees.search')"
+          :maxlength="SEARCH_MAX_LENGTH"
+        />
+      </div>
+    </div>
+
+    <p v-if="usage" class="company-employees__limit" data-testid="company-employees-limit">
+      {{ limitLine }}
+    </p>
 
     <PeopleListCard
       :loading="loading"
@@ -40,22 +73,43 @@
         :label="t('console.companies.card.employees')"
       >
         <template #cell-name="{ row }">
-          <PersonCell :name="row.person.display_name" :sub="row.person.email ?? ''" />
+          <PersonCell :name="row.person.display_name || DASH" :sub="contacts(row.person)" />
         </template>
-        <template #cell-added="{ row }">{{ formatDay(row.person.added_at) }}</template>
+        <template #cell-joined="{ row }">{{ formatDay(row.person.joined_at) }}</template>
+        <template #cell-status="{ row }">
+          <div class="company-employees__stack">
+            <ConsoleBadge :tone="row.person.status === 'member' ? 'success' : 'muted'">
+              {{ t(`console.companies.employees.status.${row.person.status}`) }}
+            </ConsoleBadge>
+            <span v-if="row.person.excluded_at" class="company-employees__sub">
+              {{ formatDay(row.person.excluded_at) }}
+            </span>
+          </div>
+        </template>
+        <template #cell-left="{ row }">
+          <div class="company-employees__stack company-employees__stack--end">
+            <span>{{ useOf(row.person)?.remaining ?? DASH }}</span>
+            <span v-if="useOf(row.person)" class="company-employees__sub">
+              {{ t('console.companies.employees.used', { count: useOf(row.person)?.used ?? 0 }) }}
+            </span>
+          </div>
+        </template>
         <template #cell-action="{ row }">
           <VButton
+            v-if="row.person.status === 'member'"
             variant="ghost"
             size="sm"
             :aria-label="
-              t('console.companies.employees.removeName', { name: row.person.display_name })
+              t('console.companies.employees.excludeName', { name: row.person.display_name })
             "
             @click="target = row.person"
           >
-            {{ t('console.companies.employees.remove') }}
+            {{ t('console.companies.employees.exclude') }}
           </VButton>
         </template>
-        <template #empty>{{ t('console.companies.employees.empty') }}</template>
+        <template #empty>{{
+          status || asked ? t('console.companies.empty') : t('console.companies.employees.empty')
+        }}</template>
       </ConsoleTable>
       <ConsolePager
         :page="page"
@@ -69,12 +123,12 @@
     <VConfirmDialog
       :open="target !== null"
       :message="
-        t('console.companies.employees.removeConfirm', { name: target?.display_name ?? '' })
+        t('console.companies.employees.excludeConfirm', { name: target?.display_name ?? '' })
       "
-      :confirm-label="t('console.companies.employees.remove')"
-      :loading="removing"
+      :confirm-label="t('console.companies.employees.exclude')"
+      :loading="excluding"
       danger
-      @confirm="remove"
+      @confirm="exclude"
       @cancel="target = null"
     />
   </div>
@@ -83,57 +137,122 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
-import { VButton, VConfirmDialog, VSelect } from '@/components/ui'
+import { VButton, VConfirmDialog, VInput, VSegment } from '@/components/ui'
+import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePager from '@/components/console/ConsolePager.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
+import { sessionLimitText, telegramHandle } from '@/components/console/companies/companyText'
 import { formatDay } from '@/components/console/finance/financeFormat'
+import { formatPeriod } from '@/components/console/finance/reportFormat'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
+import { DASH } from '@/components/console/people/peopleTable'
 import {
-  addCompanyEmployee,
-  removeCompanyEmployee,
+  bindCompanyEmployee,
+  excludeCompanyEmployee,
+  SEARCH_MAX_LENGTH,
   type CompanyEmployee,
+  type SessionLimitEmployee,
 } from '@/api/adminCompanies'
 import { ApiResponseError } from '@/api/client'
 import {
   CONSOLE_PAGE_SIZE,
-  consoleCompanyCandidatesQuery,
   consoleCompanyEmployeesQuery,
+  consoleCompanyUsageQuery,
   onFailedRequest,
   useAdminMutation,
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { lastPageOf } from '@/composables/console/useRouteListState'
-import { useUrlPage } from '@/composables/console/useUrlPage'
+import { useClampedPage } from '@/composables/console/useUrlPage'
 import { extractApiError } from '@/composables/useApiError'
+import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
   /** The company. */
   companyId: string
-  /** Show the people without adding or removing any. */
+  /** Show the people without binding or excluding any. */
   readonly?: boolean
 }>()
 
+const STATUSES = ['member', 'excluded'] as const
+/** Refusals of a binding that are about the address typed. */
+const EMAIL_REFUSALS = [
+  'address_invalid',
+  'email_not_registered',
+  'own_school',
+  'already_master',
+  'blocked_as_master',
+]
+
+const route = useRoute()
+const router = useRouter()
 const toast = useToast()
-const { page, setPage } = useUrlPage()
+const { page, setPage, clampTo } = useClampedPage()
+
+/** A change of a filter starts the list from its first page. */
+function setFilter(patch: { status?: string | undefined; search?: string | undefined }): void {
+  void router.replace({ query: { ...route.query, ...patch, page: undefined } })
+}
+
+const status = computed(() => STATUSES.find((s) => s === route.query.status) ?? '')
+function setStatus(value: string): void {
+  setFilter({ status: value === 'all' ? undefined : value })
+}
+const statusOptions = computed(() =>
+  ['all', ...STATUSES].map((value) => ({
+    value,
+    label: t(`console.companies.employees.filter.${value}`),
+  })),
+)
+
+/** What the URL asks to search for; the field is its draft. */
+const asked = computed(() => (typeof route.query.search === 'string' ? route.query.search : ''))
+const search = ref(asked.value)
+useDebouncedSearch(search, (value) => {
+  const next = value.trim()
+  if (next !== asked.value) setFilter({ search: next || undefined })
+})
+// The back button changes the URL under the field.
+watch(asked, (value) => {
+  if (value !== search.value.trim()) search.value = value
+})
 
 const query = useQuery(() =>
-  consoleCompanyEmployeesQuery({ id: props.companyId, page: page.value }),
+  consoleCompanyEmployeesQuery({
+    id: props.companyId,
+    search: asked.value,
+    status: status.value,
+    page: page.value,
+  }),
 )
 const { loading, failed } = screenQueryState(query)
 onFailedRequest(query, (e) =>
   toast.error(extractApiError(e, t('console.companies.employees.loadFailed'))),
 )
-// The last person of the last page taken out: step back to a page that exists.
-watch(
-  () => lastPageOf(query.data.value?.total, CONSOLE_PAGE_SIZE),
-  (last) => {
-    if (last !== undefined && page.value > last) setPage(last)
-  },
-  { immediate: true },
-)
+// The last person of the last page gone from the filter: step back to a page that exists.
+clampTo(() => lastPageOf(query.data.value?.total, CONSOLE_PAGE_SIZE))
+
+const usageQuery = useQuery(() => consoleCompanyUsageQuery(props.companyId))
+const usage = computed(() => usageQuery.data.value ?? null)
+onFailedRequest(usageQuery, (e) => toast.error(extractApiError(e, t('common.loadError'))))
+const limited = computed(() => usage.value !== null && usage.value.session_limit !== null)
+const usedBy = computed(() => new Map((usage.value?.employees ?? []).map((e) => [e.user_id, e])))
+/** A member's use of the limit; none for an excluded one. */
+function useOf(person: CompanyEmployee): SessionLimitEmployee | undefined {
+  return person.status === 'member' ? usedBy.value.get(person.user_id) : undefined
+}
+const limitLine = computed(() => {
+  const u = usage.value
+  if (!u) return ''
+  const words = sessionLimitText(u.session_limit, u.period)
+  return u.period_start && u.period_end
+    ? `${words} · ${formatPeriod(u.period_start, u.period_end)}`
+    : words
+})
 
 const rows = computed(() =>
   (query.data.value?.items ?? []).map((person) => ({ id: person.user_id, person })),
@@ -142,50 +261,81 @@ const total = computed(() => query.data.value?.total ?? 0)
 
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'name', label: t('console.companies.employees.name') },
-  { key: 'added', label: t('console.companies.employees.added'), width: 130, secondary: true },
+  { key: 'joined', label: t('console.companies.employees.joined'), width: 120, secondary: true },
+  { key: 'status', label: t('console.companies.employees.statusColumn'), width: 140 },
+  ...(limited.value
+    ? [
+        {
+          key: 'left',
+          label: t('console.companies.employees.left'),
+          width: 120,
+          align: 'end' as const,
+        },
+      ]
+    : []),
   ...(props.readonly ? [] : [{ key: 'action', label: '', width: 120, align: 'end' as const }]),
 ])
 
-const candidates = useQuery(() => consoleCompanyCandidatesQuery(!props.readonly))
-const options = computed(() =>
-  (candidates.data.value ?? []).map((p) => ({ value: p.user_id, label: p.display_name })),
-)
+function contacts(person: CompanyEmployee): string[] {
+  return [person.email ?? '', telegramHandle(person.telegram_username)].filter(Boolean)
+}
 
-const picked = ref('')
+const email = ref('')
+const emailError = ref('')
+watch(email, () => (emailError.value = ''))
 const target = ref<CompanyEmployee | null>(null)
 
-const addMutation = useAdminMutation('changeEmployees', (userId: string) =>
-  addCompanyEmployee(props.companyId, userId),
+const bindMutation = useAdminMutation('changeEmployees', (address: string) =>
+  bindCompanyEmployee(props.companyId, address),
 )
-const adding = computed(() => addMutation.asyncStatus.value === 'loading')
-const removeMutation = useAdminMutation('changeEmployees', (userId: string) =>
-  removeCompanyEmployee(props.companyId, userId),
+const binding = computed(() => bindMutation.asyncStatus.value === 'loading')
+const excludeMutation = useAdminMutation('changeEmployees', (userId: string) =>
+  excludeCompanyEmployee(props.companyId, userId),
 )
-const removing = computed(() => removeMutation.asyncStatus.value === 'loading')
+const excluding = computed(() => excludeMutation.asyncStatus.value === 'loading')
 
-async function add(): Promise<void> {
-  if (adding.value || !picked.value) return
+/** The words for a refusal of this screen; the catalog's speak to the person, not the admin. */
+function refusal(code: string): string {
+  return t(`console.companies.employees.refusal.${code}`)
+}
+
+async function bind(): Promise<void> {
+  const address = email.value.trim()
+  if (binding.value || !address) return
+  emailError.value = ''
   try {
-    await addMutation.mutateAsync(picked.value)
-    picked.value = ''
-    toast.success(t('console.companies.employees.addedToast'))
+    const { outcome } = await bindMutation.mutateAsync(address)
+    email.value = ''
+    const words = t(`console.companies.employees.outcome.${outcome}`)
+    if (outcome === 'already_member') toast.info(words)
+    else toast.success(words)
   } catch (e) {
-    toast.error(
-      e instanceof ApiResponseError && e.status === 409
-        ? t('console.companies.employees.already')
-        : extractApiError(e, t('console.companies.employees.addFailed')),
-    )
+    if (e instanceof ApiResponseError && EMAIL_REFUSALS.includes(e.code)) {
+      emailError.value = refusal(e.code)
+    } else if (e instanceof ApiResponseError && e.code === 'school_not_closed') {
+      toast.error(refusal(e.code))
+    } else {
+      toast.error(extractApiError(e, t('console.companies.employees.bindFailed')))
+    }
   }
 }
 
-async function remove(): Promise<void> {
-  if (removing.value || !target.value) return
+async function exclude(): Promise<void> {
+  if (excluding.value || !target.value) return
   try {
-    await removeMutation.mutateAsync(target.value.user_id)
+    await excludeMutation.mutateAsync(target.value.user_id)
     target.value = null
-    toast.success(t('console.companies.employees.removedToast'))
+    toast.success(t('console.companies.employees.excludedToast'))
   } catch (e) {
-    toast.error(extractApiError(e, t('console.companies.employees.removeFailed')))
+    const code = e instanceof ApiResponseError ? e.code : ''
+    if (code === 'employee_not_found' || code === 'cannot_block_curator') {
+      target.value = null
+      toast.error(refusal(code))
+      // Somebody else changed the list under the table.
+      void query.refetch()
+      return
+    }
+    toast.error(extractApiError(e, t('console.companies.employees.excludeFailed')))
   }
 }
 </script>
@@ -197,15 +347,55 @@ async function remove(): Promise<void> {
   gap: var(--space-3);
 }
 
-.company-employees__add {
+.company-employees__bind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.company-employees__email {
+  width: 360px;
+  max-width: 100%;
+}
+
+.company-employees__bind :deep(.v-input),
+.company-employees__search :deep(.v-input) {
+  margin-bottom: 0;
+}
+
+.company-employees__filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
 }
 
-.company-employees__pick {
-  width: 280px;
+.company-employees__search {
+  width: 260px;
+  margin-left: auto;
+}
+
+.company-employees__limit {
+  margin: 0;
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-on-bg-muted);
+}
+
+.company-employees__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.company-employees__stack--end {
+  align-items: flex-end;
+}
+
+.company-employees__sub {
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-secondary);
 }
 
 /* The table head is secondary text on the grey strip, under 4.5:1: primary. */

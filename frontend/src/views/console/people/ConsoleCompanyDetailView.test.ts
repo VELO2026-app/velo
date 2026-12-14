@@ -1,15 +1,16 @@
 // =============================================================================
-// VELO Frontend -- ConsoleCompanyDetailView, CompanyEmployees and CompanyMoney
-// tests (FE-357)
+// VELO Frontend -- ConsoleCompanyDetailView, CompanyEmployees, CompanyLimitCard
+// and CompanyMoney tests (FE-357)
 // =============================================================================
 //
 // What the card of a school or company owns: which of the two it shows, money
 // only to an admin who may see it, the change of type and of requisites, the
-// employees with adding and taking out, the invoices that lead to Finance, and
-// what a missing or failed card looks like. The seams mocked are
-// @/api/adminCompanies and @/api/financePrices. The card runs with every part
-// of a demo build unless a test says it is a normal build: there the type and
-// the price are real and the rest is left out (companyCapabilities).
+// employees with binding and excluding, the session limit, the invoices that
+// lead to Finance, and what a missing or failed card looks like. The seams
+// mocked are @/api/adminCompanies and @/api/financePrices; the requests behind
+// them are api/adminCompanies.test.ts. The card runs as a demo build, which has
+// the requisites too, unless a test says it is a normal build
+// (companyCapabilities).
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -24,6 +25,7 @@ import { ApiResponseError } from '@/api/client'
 import * as companiesApi from '@/api/adminCompanies'
 import type { CompanyEmployee, ConsoleSchoolDetail } from '@/api/adminCompanies'
 import * as pricesApi from '@/api/financePrices'
+import type { CompanyInvoiceDetail, SessionLimitPeriod } from '@/api/types'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { useAuthStore } from '@/stores/auth'
 import { loadMyAdminAccess } from '@/composables/queries/admin'
@@ -31,14 +33,14 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/financePrices')
 
-const ALL_PARTS = { demo: true, requisites: true, employees: true, invoices: true }
-const caps = vi.hoisted(() => ({ demo: true, requisites: true, employees: true, invoices: true }))
+const caps = vi.hoisted(() => ({ requisites: true }))
 vi.mock('@/utils/console/companyCapabilities', () => ({ companyCapabilities: () => caps }))
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
+const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
+  useToast: () => ({ error: toastError, success: toastSuccess, info: toastInfo }),
 }))
 
 function company(over: Partial<ConsoleSchoolDetail> = {}): ConsoleSchoolDetail {
@@ -46,30 +48,67 @@ function company(over: Partial<ConsoleSchoolDetail> = {}): ConsoleSchoolDetail {
     id: 'c1',
     name: 'Company one',
     kind: 'company',
-    curator: { user_id: 'u1', display_name: 'Curator One', title: 'HR' },
+    curator: { user_id: 'u1', display_name: 'Curator One', telegram_username: 'curator_one' },
     masters_count: 4,
     students_count: 21,
-    session_price_cents: 1_500_00,
     is_active: true,
     created_at: '2026-05-01T00:00:00Z',
     contact_email: 'hr@example.com',
     contract_number: '14/2026',
     contract_date: '2026-06-01',
-    employees_count: 21,
-    active_employees_count: 15,
     ...over,
   }
 }
 
-const person = (n: number): CompanyEmployee => ({
+const person = (n: number, over: Partial<CompanyEmployee> = {}): CompanyEmployee => ({
   user_id: `e${n}`,
   display_name: `Employee ${n}`,
   email: `e${n}@example.com`,
-  added_at: '2026-11-01T10:00:00Z',
+  telegram_username: null,
+  joined_at: '2026-11-01T10:00:00Z',
+  status: 'member',
+  excluded_at: null,
+  ...over,
+})
+
+const invoice = (over: Partial<CompanyInvoiceDetail>): CompanyInvoiceDetail => ({
+  company_id: 'c1',
+  company_name: 'Company one',
+  sessions: 0,
+  events: 0,
+  price_state: 'empty',
+  unit_price_cents: null,
+  events_amount_cents: null,
+  amount_cents: null,
+  status: 'open',
+  issued_at: null,
+  changed_since_issue: false,
+  month: '2026-11',
+  half: 1,
+  period_start: '2026-11-01',
+  period_end: '2026-11-15',
+  currency: 'PLN',
+  counts: {} as CompanyInvoiceDetail['counts'],
+  lines: [],
+  event_lines: [],
+  ...over,
 })
 
 let card: ConsoleSchoolDetail
 let people: CompanyEmployee[]
+/** The company's limit as the server holds it; null -- none. */
+let limit: { count: number; period: SessionLimitPeriod } | null
+
+/** The limit answer of the server, without its employees. */
+function limitAnswer() {
+  return {
+    school_id: 'c1',
+    session_limit: limit?.count ?? null,
+    period: limit?.period ?? null,
+    period_start: limit ? '2026-11-01' : null,
+    period_end: limit ? '2026-11-30' : null,
+  }
+}
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -171,8 +210,10 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-20T12:00:00Z'))
   card = company()
   people = Array.from({ length: 21 }, (_, i) => person(i + 1))
+  limit = null
   toastError.mockReset()
   toastSuccess.mockReset()
+  toastInfo.mockReset()
   vi.mocked(companiesApi.getConsoleSchool)
     .mockReset()
     .mockImplementation(async () => structuredClone(card))
@@ -184,47 +225,76 @@ beforeEach(() => {
     })
   vi.mocked(companiesApi.getCompanyEmployees)
     .mockReset()
-    .mockImplementation(async (_id, limit, offset) => ({
-      items: people.slice(offset, offset + limit),
+    .mockImplementation(async (_id, { limit: size, offset }) => ({
+      items: people.slice(offset, offset + size),
       total: people.length,
+      limit: size,
+      offset,
     }))
-  vi.mocked(companiesApi.getCompanyCandidates)
-    .mockReset()
-    .mockResolvedValue([{ user_id: 'p1', display_name: 'Person One' }])
-  vi.mocked(companiesApi.addCompanyEmployee)
+  vi.mocked(companiesApi.bindCompanyEmployee)
     .mockReset()
     .mockImplementation(async () => {
       people = [person(99), ...people]
-      return person(99)
+      return { employee: person(99), outcome: 'joined' }
     })
-  vi.mocked(companiesApi.removeCompanyEmployee)
+  vi.mocked(companiesApi.excludeCompanyEmployee)
     .mockReset()
     .mockImplementation(async (_id, userId) => {
       people = people.filter((p) => p.user_id !== userId)
+    })
+  vi.mocked(companiesApi.getCompanySessionLimit)
+    .mockReset()
+    .mockImplementation(async () => ({
+      ...limitAnswer(),
+      employees: { items: [], total: 0, limit: 1, offset: 0 },
+    }))
+  vi.mocked(companiesApi.getCompanyLimitUsage)
+    .mockReset()
+    .mockImplementation(async () => ({
+      ...limitAnswer(),
+      employees: limit
+        ? [{ user_id: 'e1', display_name: 'Employee 1', is_student: true, used: 1, remaining: 2 }]
+        : [],
+    }))
+  vi.mocked(companiesApi.setCompanySessionLimit)
+    .mockReset()
+    .mockImplementation(async (_id, body) => {
+      limit =
+        body.session_limit === null || body.period === null
+          ? null
+          : { count: body.session_limit, period: body.period }
+      return { school_id: 'c1', ...body }
     })
   vi.mocked(companiesApi.getCompanyInvoiceHistory)
     .mockReset()
     .mockResolvedValue({
       currency: 'PLN',
       items: [
-        {
-          month: '2026-11',
-          half: 1,
-          period_start: '2026-11-01',
-          period_end: '2026-11-15',
+        invoice({
           sessions: 12,
+          price_state: 'single',
+          unit_price_cents: 1_500_00,
           amount_cents: 18_000_00,
           status: 'due',
-        },
-        {
+        }),
+        invoice({
           month: '2026-10',
           half: 2,
           period_start: '2026-10-16',
           period_end: '2026-10-31',
-          sessions: 3,
-          amount_cents: null,
+          events: 2,
+          price_state: 'events',
+          events_amount_cents: 900_00,
+          amount_cents: 900_00,
           status: 'issued',
-        },
+        }),
+        invoice({
+          month: '2026-10',
+          period_start: '2026-10-01',
+          period_end: '2026-10-15',
+          sessions: 3,
+          price_state: 'missing',
+        }),
       ],
     })
   vi.mocked(pricesApi.getCompanyPrice)
@@ -236,7 +306,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  Object.assign(caps, ALL_PARTS)
+  caps.requisites = true
   app?.unmount()
   host?.remove()
   document.body.innerHTML = ''
@@ -249,7 +319,7 @@ afterEach(() => {
 })
 
 describe('ConsoleCompanyDetailView', () => {
-  it('writes a company: its marks, requisites, tabs and money', async () => {
+  it('writes a company: its marks, facts, tabs, limit and money', async () => {
     await mount()
 
     expect(text(host?.querySelector('h1'))).toBe('Company one')
@@ -257,36 +327,53 @@ describe('ConsoleCompanyDetailView', () => {
     expect(tabs()).toEqual(['Обзор', 'Сотрудники · 21'])
     expect(facts()).toEqual([
       ['Тип', 'компания · B2B'],
-      ['Куратор', 'Curator One · HR'],
+      ['Куратор', 'Curator One'],
+      ['Telegram', '@curator_one'],
       ['Контактная почта', 'hr@example.com'],
       ['Договор', '14/2026 · 01.06.2026'],
-      ['Сотрудники', '21 · активных 15'],
+      ['Сотрудники', '21'],
       ['Мастеров', '4'],
     ])
+    expect(section('company-limit')).not.toBeNull()
     expect(section('company-money')).not.toBeNull()
   })
 
-  it('writes dashes for requisites that are not written down', async () => {
-    card = company({ contact_email: null, contract_number: null, contract_date: null })
+  it('writes dashes for what is not written down', async () => {
+    card = company({
+      curator: { user_id: 'u1', display_name: '', telegram_username: null },
+      contact_email: null,
+      contract_number: null,
+      contract_date: null,
+    })
     await mount()
 
-    expect(facts().slice(2, 4)).toEqual([
+    expect(facts().slice(1, 5)).toEqual([
+      ['Куратор', '—'],
+      ['Telegram', '—'],
       ['Контактная почта', '—'],
       ['Договор', '—'],
     ])
   })
 
-  it('writes a school without tabs, requisites to edit, or money', async () => {
+  it('writes a school without tabs, requisites to edit, limit or money', async () => {
     card = company({ kind: 'school', is_active: false })
     await mount('/admin/schools/c1?tab=employees')
 
-    expect(badges()).toEqual(['Демо-данные', 'школа', 'Заморожена'])
+    expect(badges()).toEqual(['школа', 'Заморожена'])
     expect(tabs()).toEqual([])
-    expect(facts().map(([label]) => label)).toEqual(['Тип', 'Куратор', 'Мастеров', 'Участников'])
+    expect(facts().map(([label]) => label)).toEqual([
+      'Тип',
+      'Куратор',
+      'Telegram',
+      'Мастеров',
+      'Участников',
+    ])
     expect(section('company-employees')).toBeNull()
+    expect(section('company-limit')).toBeNull()
     expect(section('company-money')).toBeNull()
     expect(text(section('company-requisites'))).not.toContain('Изменить')
     expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
+    expect(companiesApi.getCompanySessionLimit).not.toHaveBeenCalled()
   })
 
   it.each<[string, boolean, unknown]>([
@@ -306,17 +393,26 @@ describe('ConsoleCompanyDetailView', () => {
 
     expect(section('company-money') !== null).toBe(seen)
     expect(vi.mocked(pricesApi.getCompanyPrice).mock.calls.length > 0).toBe(seen)
+    expect(vi.mocked(companiesApi.getCompanyInvoiceHistory).mock.calls.length > 0).toBe(seen)
+    // The session limit is a school's setting, not its money.
+    expect(section('company-limit')).not.toBeNull()
   })
 
-  it('a missing card is a dead end, not a failure to retry', async () => {
-    vi.mocked(companiesApi.getConsoleSchool).mockRejectedValue(
-      new ApiResponseError(404, 'gone', 'not_found'),
-    )
-    await mount()
+  it.each([
+    [404, 'school_not_found'],
+    [422, 'validation_error'],
+  ])(
+    'a card the API refuses with %i is a dead end, not a failure to retry',
+    async (status, code) => {
+      vi.mocked(companiesApi.getConsoleSchool).mockRejectedValue(
+        new ApiResponseError(status, 'gone', code),
+      )
+      await mount()
 
-    expect(text(host)).toContain('Не найдено')
-    expect(text(host)).not.toContain('Повторить')
-  })
+      expect(text(host)).toContain('Не найдено')
+      expect(text(host)).not.toContain('Повторить')
+    },
+  )
 
   it('a failed load offers a retry, and a failed refresh keeps the card', async () => {
     vi.mocked(companiesApi.getConsoleSchool).mockRejectedValueOnce(new Error('down'))
@@ -331,7 +427,7 @@ describe('ConsoleCompanyDetailView', () => {
     await refetch()
 
     expect(toastError).toHaveBeenCalledTimes(1)
-    expect(facts()).toHaveLength(6)
+    expect(facts()).toHaveLength(7)
   })
 
   it('changes the type after a confirmation, and nothing after a cancel', async () => {
@@ -347,7 +443,9 @@ describe('ConsoleCompanyDetailView', () => {
 
     button(host, 'Сделать школой').click()
     await flush()
-    expect(text(dialog())).toContain('Сделать «Company one» школой?')
+    expect(text(dialog())).toContain(
+      'Сделать «Company one» школой? Лимит сессий за счёт компании, если задан, будет снят.',
+    )
     button(dialog(), 'Сделать школой').click()
     await flush()
 
@@ -357,6 +455,7 @@ describe('ConsoleCompanyDetailView', () => {
     expect(toastSuccess).toHaveBeenCalledWith('Тип изменён')
     expect(badges()).toContain('школа')
     expect(section('company-money')).toBeNull()
+    expect(section('company-limit')).toBeNull()
   })
 
   it('shows the new type under the toast even when the card cannot be read again', async () => {
@@ -401,7 +500,6 @@ describe('ConsoleCompanyDetailView', () => {
     const form = document.body.querySelector<HTMLFormElement>('.company-form')
     const inputs = Array.from(form?.querySelectorAll('input') ?? [])
     expect(inputs.map((i) => i.value)).toEqual(['hr@example.com', '14/2026', '2026-06-01'])
-    expect(companiesApi.getCompanyCandidates).not.toHaveBeenCalled()
 
     const [email] = inputs
     if (!email) throw new Error('no email field')
@@ -413,7 +511,7 @@ describe('ConsoleCompanyDetailView', () => {
       ['c1', { contact_email: null, contract_number: '14/2026', contract_date: '2026-06-01' }],
     ])
     expect(toastSuccess).toHaveBeenCalledWith('Реквизиты сохранены')
-    expect(facts()[2]).toEqual(['Контактная почта', '—'])
+    expect(facts()[3]).toEqual(['Контактная почта', '—'])
   })
 
   it('goes back where it was opened from, or to the table for a direct link', async () => {
@@ -433,16 +531,27 @@ describe('ConsoleCompanyDetailView', () => {
   })
 })
 
+const EMPLOYEES = '/admin/schools/c1?tab=employees'
+const employees = () => section('company-employees')
+const emailField = (): HTMLInputElement => {
+  const found = employees()?.querySelector<HTMLInputElement>('.company-employees__email input')
+  if (!found) throw new Error('no email field')
+  return found
+}
+const bindButton = () => button(employees(), 'Привязать по почте')
+const askedPeople = () =>
+  vi.mocked(companiesApi.getCompanyEmployees).mock.calls.map(([, query]) => query)
+const fieldError = () => text(employees()?.querySelector('.v-field-error--open'))
+const columns = () =>
+  Array.from(employees()?.querySelectorAll('[role="columnheader"]') ?? []).map((c) => text(c))
+const cells = (n: number) => {
+  const row = employees()?.querySelectorAll('[data-testid="console-table-row"]').item(n)
+  return Array.from(row?.querySelectorAll('[role="cell"]') ?? []).map((c) => text(c))
+}
+
 describe('CompanyEmployees', () => {
-  const addButton = () => button(section('company-employees'), 'Добавить')
-  const picker = () => section('company-employees')?.querySelector('select')
-
-  async function open(url = '/admin/schools/c1?tab=employees'): Promise<void> {
-    await mount(url)
-  }
-
   it('lists one page, and the page rides the URL', async () => {
-    await open()
+    await mount(EMPLOYEES)
     expect(rowTexts('company-employees')).toHaveLength(20)
 
     await router.replace({ query: { tab: 'employees', page: '2' } })
@@ -450,95 +559,212 @@ describe('CompanyEmployees', () => {
 
     expect(rowTexts('company-employees')).toHaveLength(1)
     expect(rowTexts('company-employees')[0]).toContain('Employee 21')
+    expect(askedPeople().at(-1)).toEqual({ limit: 20, offset: 20 })
   })
 
-  it('adds the picked person', async () => {
-    await open()
-    expect(addButton().disabled).toBe(true)
+  it('writes a member and an excluded one, who can only be bound again', async () => {
+    people = [
+      person(1, { telegram_username: 'emp_one' }),
+      person(2, { status: 'excluded', excluded_at: '2026-11-10T10:00:00Z' }),
+    ]
+    await mount(EMPLOYEES)
 
-    await select(picker(), 'p1')
-    addButton().click()
+    expect(columns()).toEqual(['Сотрудник', 'В компании с', 'Статус', ''])
+    expect(cells(0)[0]).toContain('e1@example.com@emp_one')
+    expect(cells(0).slice(1)).toEqual(['01.11.2026', 'в компании', 'Исключить'])
+    expect(cells(1).slice(1)).toEqual(['01.11.2026', 'исключён10.11.2026', ''])
+    expect(text(employees()?.querySelector('[data-testid="company-employees-limit"]'))).toContain(
+      'Без лимита',
+    )
+  })
+
+  it('writes the sessions left under a limit', async () => {
+    limit = { count: 3, period: 'month' }
+    people = [person(1), person(2, { status: 'excluded', excluded_at: '2026-11-10T10:00:00Z' })]
+    await mount(EMPLOYEES)
+
+    expect(columns()).toEqual(['Сотрудник', 'В компании с', 'Статус', 'Осталось сессий', ''])
+    expect(cells(0)[3]).toBe('2использовано 1')
+    expect(cells(1)[3]).toBe('—')
+    expect(text(employees()?.querySelector('[data-testid="company-employees-limit"]'))).toBe(
+      '3 сессии на сотрудника в месяц · 1–30 ноября',
+    )
+  })
+
+  it('asks the server for a status and a search, from the first page', async () => {
+    await mount(`${EMPLOYEES}&page=2`)
+
+    button(employees(), 'Исключённые').click()
+    await flush()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'employees', status: 'excluded' })
+    expect(askedPeople().at(-1)).toEqual({ status: 'excluded', limit: 20, offset: 0 })
+
+    const search = employees()?.querySelector<HTMLInputElement>('.company-employees__search input')
+    if (!search) throw new Error('no search field')
+    await type(search, ' anna ')
+    await vi.advanceTimersByTimeAsync(300)
     await flush()
 
-    expect(vi.mocked(companiesApi.addCompanyEmployee).mock.calls).toEqual([['c1', 'p1']])
-    expect(toastSuccess).toHaveBeenCalledWith('Сотрудник добавлен')
-    expect(rowTexts('company-employees')[0]).toContain('Employee 99')
-    expect(picker()?.value).toBe('')
+    expect(router.currentRoute.value.query).toEqual({
+      tab: 'employees',
+      status: 'excluded',
+      search: 'anna',
+    })
+    expect(askedPeople().at(-1)).toEqual({
+      search: 'anna',
+      status: 'excluded',
+      limit: 20,
+      offset: 0,
+    })
   })
 
-  it('sends one addition for two presses', async () => {
-    await open()
-    await select(picker(), 'p1')
-    const form = section('company-employees')?.querySelector('form')
+  it.each([
+    ['joined', toastSuccess, 'Сотрудник привязан'],
+    ['already_member', toastInfo, 'Этот человек уже в компании'],
+    ['restored', toastSuccess, 'Сотрудник возвращён в компанию'],
+  ] as const)('binds by email and words the answer "%s"', async (outcome, told, words) => {
+    vi.mocked(companiesApi.bindCompanyEmployee).mockResolvedValue({ employee: person(9), outcome })
+    await mount(EMPLOYEES)
+    expect(bindButton().disabled).toBe(true)
+
+    await type(emailField(), ' a@b.test ')
+    bindButton().form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+
+    expect(vi.mocked(companiesApi.bindCompanyEmployee).mock.calls).toEqual([['c1', 'a@b.test']])
+    expect(told).toHaveBeenCalledWith(words)
+    expect(emailField().value).toBe('')
+  })
+
+  it.each([
+    [422, 'address_invalid', 'Проверьте адрес почты'],
+    [
+      404,
+      'email_not_registered',
+      'С этой подтверждённой почтой никого нет: сначала человек должен зарегистрироваться',
+    ],
+    [409, 'own_school', 'Это куратор компании'],
+    [409, 'already_master', 'Этот человек уже мастер компании'],
+    [
+      409,
+      'blocked_as_master',
+      'Этот человек заблокирован в компании как мастер: снять блокировку может только куратор',
+    ],
+  ])('says next to the address why it was refused: %i %s', async (status, code, words) => {
+    vi.mocked(companiesApi.bindCompanyEmployee).mockRejectedValue(
+      new ApiResponseError(status, 'no', code),
+    )
+    await mount(EMPLOYEES)
+
+    await type(emailField(), 'a@b.test')
+    bindButton().form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+
+    expect(fieldError()).toBe(words)
+    expect(toastError).not.toHaveBeenCalled()
+    expect(emailField().value).toBe('a@b.test')
+
+    await type(emailField(), 'c@d.test')
+    expect(fieldError()).toBe('')
+  })
+
+  it.each([
+    [new ApiResponseError(409, 'open', 'school_not_closed'), 'Это больше не компания'],
+    [new Error('down'), 'Не удалось привязать'],
+  ])('tells another refusal of a binding aside: %s', async (error, words) => {
+    vi.mocked(companiesApi.bindCompanyEmployee).mockRejectedValue(error)
+    await mount(EMPLOYEES)
+
+    await type(emailField(), 'a@b.test')
+    bindButton().form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+
+    expect(toastError).toHaveBeenCalledWith(words)
+    expect(emailField().value).toBe('a@b.test')
+  })
+
+  it('sends one binding for two presses', async () => {
+    await mount(EMPLOYEES)
+    await type(emailField(), 'a@b.test')
+    const form = bindButton().form
 
     for (let n = 0; n < 2; n++) {
       form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     }
     await flush()
 
-    expect(companiesApi.addCompanyEmployee).toHaveBeenCalledTimes(1)
+    expect(companiesApi.bindCompanyEmployee).toHaveBeenCalledTimes(1)
   })
 
-  it.each([
-    [new ApiResponseError(409, 'there', 'already_member'), 'Этот человек уже в компании'],
-    [new Error('down'), 'Не удалось добавить'],
-  ])('words a refused addition: %s', async (error, words) => {
-    vi.mocked(companiesApi.addCompanyEmployee).mockRejectedValue(error)
-    await open()
+  it('excludes after a confirmation that says what it undoes, and steps back', async () => {
+    await mount(`${EMPLOYEES}&page=2`)
 
-    await select(picker(), 'p1')
-    addButton().click()
-    await flush()
-
-    expect(toastError).toHaveBeenCalledWith(words)
-    expect(picker()?.value).toBe('p1')
-  })
-
-  it('takes a person out after a confirmation, and steps back from an emptied page', async () => {
-    await open('/admin/schools/c1?tab=employees&page=2')
-
-    button(section('company-employees'), 'Убрать').click()
+    button(employees(), 'Исключить').click()
     await flush()
     button(dialog(), 'Отмена').click()
     await vi.advanceTimersByTimeAsync(500)
     await flush()
     expect(dialog()).toBeNull()
-    expect(companiesApi.removeCompanyEmployee).not.toHaveBeenCalled()
+    expect(companiesApi.excludeCompanyEmployee).not.toHaveBeenCalled()
 
-    button(section('company-employees'), 'Убрать').click()
+    button(employees(), 'Исключить').click()
     await flush()
-    expect(text(dialog())).toContain('Убрать «Employee 21» из компании?')
-    button(dialog(), 'Убрать').click()
+    expect(text(dialog())).toContain('Исключить «Employee 21» из компании?')
+    expect(text(dialog())).toContain('Будущие записи на сессии компании отменятся')
+    expect(text(dialog())).toContain('оплаченное самим человеком вернётся')
+    button(dialog(), 'Исключить').click()
     await flush()
 
-    expect(vi.mocked(companiesApi.removeCompanyEmployee).mock.calls).toEqual([['c1', 'e21']])
-    expect(toastSuccess).toHaveBeenCalledWith('Сотрудник убран')
+    expect(vi.mocked(companiesApi.excludeCompanyEmployee).mock.calls).toEqual([['c1', 'e21']])
+    expect(toastSuccess).toHaveBeenCalledWith('Сотрудник исключён')
     expect(router.currentRoute.value.query).toEqual({ tab: 'employees' })
     expect(rowTexts('company-employees')).toHaveLength(20)
   })
 
-  it('sends one removal for two presses, and tells a failed one', async () => {
-    let fail = (): void => {}
-    vi.mocked(companiesApi.removeCompanyEmployee).mockImplementation(
-      () => new Promise((_resolve, reject) => (fail = () => reject(new Error('down')))),
+  it.each([
+    [404, 'employee_not_found', 'Такого сотрудника в компании нет'],
+    [409, 'cannot_block_curator', 'Куратора компании нельзя исключить'],
+  ])('reads the list again after %i %s', async (status, code, words) => {
+    vi.mocked(companiesApi.excludeCompanyEmployee).mockRejectedValue(
+      new ApiResponseError(status, 'no', code),
     )
-    await open()
-    button(section('company-employees'), 'Убрать').click()
+    await mount(EMPLOYEES)
+    const before = askedPeople().length
+
+    button(employees(), 'Исключить').click()
+    await flush()
+    button(dialog(), 'Исключить').click()
+    await flush()
+    await vi.advanceTimersByTimeAsync(500)
     await flush()
 
-    const confirm = button(dialog(), 'Убрать')
+    expect(toastError).toHaveBeenCalledWith(words)
+    expect(askedPeople().length).toBe(before + 1)
+    expect(dialog()).toBeNull()
+  })
+
+  it('sends one exclusion for two presses, and tells a failed one', async () => {
+    let fail = (): void => {}
+    vi.mocked(companiesApi.excludeCompanyEmployee).mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = () => reject(new Error('down')))),
+    )
+    await mount(EMPLOYEES)
+    button(employees(), 'Исключить').click()
+    await flush()
+
+    const confirm = button(dialog(), 'Исключить')
     confirm.click()
     confirm.click()
     await flush()
     fail()
     await flush()
 
-    expect(companiesApi.removeCompanyEmployee).toHaveBeenCalledTimes(1)
-    expect(toastError).toHaveBeenCalledWith('Не удалось убрать')
+    expect(companiesApi.excludeCompanyEmployee).toHaveBeenCalledTimes(1)
+    expect(toastError).toHaveBeenCalledWith('Не удалось исключить')
   })
 
   it('keeps the people when a background refetch fails, and tells it once', async () => {
-    await open()
+    await mount(EMPLOYEES)
     vi.mocked(companiesApi.getCompanyEmployees).mockRejectedValue(new Error('down'))
 
     await refetch()
@@ -546,28 +772,141 @@ describe('CompanyEmployees', () => {
 
     expect(companiesApi.getCompanyEmployees).toHaveBeenCalledTimes(3)
     expect(rowTexts('company-employees')).toHaveLength(20)
-    expect(text(section('company-employees'))).not.toContain('Повторить')
+    expect(text(employees())).not.toContain('Повторить')
     expect(toastError).toHaveBeenCalledTimes(1)
   })
 
   it('a failed list offers a retry', async () => {
     vi.mocked(companiesApi.getCompanyEmployees).mockRejectedValueOnce(new Error('down'))
-    await open()
+    await mount(EMPLOYEES)
 
-    button(section('company-employees'), 'Повторить').click()
+    button(employees(), 'Повторить').click()
     await flush()
 
     expect(rowTexts('company-employees')).toHaveLength(20)
   })
 })
 
+const limitCard = () => section('company-limit')
+const limitNow = () => text(limitCard()?.querySelector('[data-testid="company-limit-current"]'))
+const limitField = (): HTMLInputElement => {
+  const found = limitCard()?.querySelector('input')
+  if (!found) throw new Error('no limit field')
+  return found
+}
+const saveLimit = () => {
+  const found = limitCard()?.querySelector<HTMLButtonElement>('button[type="submit"]')
+  if (!found) throw new Error('no save button')
+  return found
+}
+async function submitLimit(): Promise<void> {
+  limitCard()
+    ?.querySelector('form')
+    ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await flush()
+}
+
+describe('CompanyLimitCard', () => {
+  it('sets a limit and writes it at once', async () => {
+    await mount()
+    expect(limitNow()).toBe('Без лимита: компания оплачивает все сессии сотрудников')
+    expect(saveLimit().disabled).toBe(true)
+
+    await type(limitField(), '3')
+    await select(limitCard()?.querySelector('select'), 'year')
+    await submitLimit()
+
+    expect(vi.mocked(companiesApi.setCompanySessionLimit).mock.calls).toEqual([
+      ['c1', { session_limit: 3, period: 'year' }],
+    ])
+    expect(toastSuccess).toHaveBeenCalledWith('Лимит сохранён')
+    expect(limitNow()).toBe('3 сессии на сотрудника в год · 1–30 ноября')
+    expect(saveLimit().disabled).toBe(true)
+  })
+
+  it('takes the limit off with an empty number', async () => {
+    limit = { count: 5, period: 'half_year' }
+    await mount()
+    expect(limitNow()).toContain('5 сессий на сотрудника в полгода')
+    expect(limitField().value).toBe('5')
+
+    await type(limitField(), '')
+    expect(text(saveLimit())).toBe('Убрать лимит')
+    await submitLimit()
+
+    expect(vi.mocked(companiesApi.setCompanySessionLimit).mock.calls).toEqual([
+      ['c1', { session_limit: null, period: null }],
+    ])
+    expect(limitNow()).toContain('Без лимита')
+  })
+
+  it('says that zero leaves the events alone', async () => {
+    limit = { count: 0, period: 'month' }
+    await mount()
+
+    expect(limitNow()).toContain('компания оплачивает только мероприятия')
+  })
+
+  it.each(['1001', '-1', '2.5', 'ten'])('sends nothing for the number %s', async (typed) => {
+    await mount()
+
+    await type(limitField(), typed)
+    await submitLimit()
+
+    expect(companiesApi.setCompanySessionLimit).not.toHaveBeenCalled()
+    expect(text(limitCard()?.querySelector('.v-field-error--open'))).toBe(
+      'Целое число от 0 до 1000',
+    )
+  })
+
+  it('keeps what is typed over a background refetch', async () => {
+    await mount()
+    await type(limitField(), '7')
+
+    limit = { count: 2, period: 'month' }
+    await refetch()
+
+    expect(limitNow()).toContain('2 сессии')
+    expect(limitField().value).toBe('7')
+  })
+
+  it('sends one limit for two presses, and tells a failed one', async () => {
+    let fail = (): void => {}
+    vi.mocked(companiesApi.setCompanySessionLimit).mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = () => reject(new Error('down')))),
+    )
+    await mount()
+    await type(limitField(), '3')
+
+    await submitLimit()
+    await submitLimit()
+    fail()
+    await flush()
+
+    expect(companiesApi.setCompanySessionLimit).toHaveBeenCalledTimes(1)
+    expect(toastError).toHaveBeenCalledWith('Не удалось сохранить лимит')
+    expect(limitField().value).toBe('3')
+  })
+
+  it('fails and is retried on its own', async () => {
+    vi.mocked(companiesApi.getCompanySessionLimit).mockRejectedValueOnce(new Error('down'))
+    await mount()
+
+    button(limitCard(), 'Повторить').click()
+    await flush()
+
+    expect(limitNow()).toContain('Без лимита')
+  })
+})
+
 describe('CompanyMoney', () => {
-  it('lists the invoices in the currency of the data, and leads to Finance', async () => {
+  it('lists what each invoice is made of, and leads to Finance', async () => {
     await mount()
 
     expect(rowTexts('company-invoices')).toEqual([
-      '1–15 ноября1218 000 złК выставлению',
-      '16–31 октября3не заданаВыставлен',
+      '1–15 ноября12 сессий × 1 500 zł18 000 złК выставлению',
+      '16–31 октября2 мероприятия на 900 zł900 złВыставлен',
+      '1–15 октябряНе у всех сессий и мероприятий задана ценане заданаПериод идёт',
     ])
     expect(section('company-invoices')?.querySelector('a')?.getAttribute('href')).toBe(
       '/admin/finance?tab=invoices&company=c1',
@@ -641,7 +980,7 @@ describe('CompanyMoney', () => {
     await flush()
 
     expect(section('company-price')?.querySelector('form')).toBeTruthy()
-    expect(rowTexts('company-invoices')).toHaveLength(2)
+    expect(rowTexts('company-invoices')).toHaveLength(3)
   })
 })
 
@@ -656,64 +995,50 @@ describe.each(['manage', 'view'] as const)('a company card at the schools level 
     await mount(url, () => loadMyAdminAccess())
   }
 
-  it(`offers the changes of the requisites and the price: ${may}`, async () => {
+  it(`offers the changes of the requisites, the limit and the price: ${may}`, async () => {
     await open()
 
     expect(badges().includes('Только просмотр')).toBe(!may)
     expect(text(section('company-requisites')).includes('Изменить')).toBe(may)
     expect(section('company-retype') !== null).toBe(may)
+    expect(section('company-limit')).not.toBeNull()
+    expect(section('company-limit')?.querySelector('form') !== null).toBe(may)
     expect(section('company-price')).not.toBeNull()
     expect(section('company-price')?.querySelector('form') !== null).toBe(may)
   })
 
   it(`offers the changes of the people: ${may}`, async () => {
-    await open('/admin/schools/c1?tab=employees')
+    await open(EMPLOYEES)
 
     expect(rowTexts('company-employees')).toHaveLength(20)
     expect(section('company-employees')?.querySelector('form') !== null).toBe(may)
-    expect(text(section('company-employees')).includes('Убрать')).toBe(may)
-    expect(vi.mocked(companiesApi.getCompanyCandidates).mock.calls.length > 0).toBe(may)
+    expect(text(section('company-employees')).includes('Исключить')).toBe(may)
   })
 })
 
 describe('a company card in a normal build', () => {
   const realOnly = (): void => {
-    Object.assign(caps, { demo: false, requisites: false, employees: false, invoices: false })
+    caps.requisites = false
   }
 
-  it('keeps the real facts and the price, and leaves out what has no endpoint', async () => {
+  it('has everything the API has, and no requisites', async () => {
     realOnly()
-    card = company({
-      contact_email: null,
-      contract_number: null,
-      contract_date: null,
-      employees_count: null,
-      active_employees_count: null,
-    })
+    card = company({ contact_email: null, contract_number: null, contract_date: null })
     await mount()
 
     expect(badges()).toEqual(['компания · B2B', 'Активна'])
-    expect(tabs()).toEqual([])
+    expect(tabs()).toEqual(['Обзор', 'Сотрудники · 21'])
     expect(facts()).toEqual([
       ['Тип', 'компания · B2B'],
-      ['Куратор', 'Curator One · HR'],
+      ['Куратор', 'Curator One'],
+      ['Telegram', '@curator_one'],
+      ['Сотрудники', '21'],
       ['Мастеров', '4'],
-      ['Участников', '21'],
     ])
+    expect(section('company-limit')).not.toBeNull()
     expect(section('company-price')).not.toBeNull()
-    expect(section('company-invoices')).toBeNull()
+    expect(section('company-invoices')).not.toBeNull()
     expect(text(section('company-requisites'))).not.toContain('Изменить')
-    expect(companiesApi.getCompanyInvoiceHistory).not.toHaveBeenCalled()
-    expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
-  })
-
-  it('shows the overview even when the address asks for the employees', async () => {
-    realOnly()
-    await mount('/admin/schools/c1?tab=employees')
-
-    expect(section('company-employees')).toBeNull()
-    expect(section('company-requisites')).not.toBeNull()
-    expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
   })
 
   it('leads to the card of the curator, where the verification is', async () => {
@@ -723,12 +1048,6 @@ describe('a company card in a normal build', () => {
     const link = section('company-requisites')?.querySelector('a')
     expect(text(link)).toBe('Карточка куратора')
     expect(link?.getAttribute('href')).toBe('/admin/masters/u1')
-  })
-
-  it('has no such link in a demo build, whose curators are invented', async () => {
-    await mount()
-
-    expect(section('company-requisites')?.querySelector('a')).toBeNull()
   })
 
   it('tells how many bookings stay outside a school made a company', async () => {

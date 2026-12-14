@@ -97,13 +97,17 @@ export const adminKeys = {
   /** One filtered page of the console's schools and companies table (api/adminCompanies.ts, FE-357). */
   consoleSchools: (tab: string, search: string, page: number) =>
     ['admin', 'schools', 'console', { tab, search, page }] as const,
+  /** The totals behind the tabs of that table. Under the schools prefix. */
+  consoleSchoolCounts: () => ['admin', 'schools', 'console', 'counts'] as const,
   /** The card of one school or company. Under the schools prefix. */
   consoleSchool: (id: string) => ['admin', 'schools', 'detail', id] as const,
-  /** One page of a company's employees. Under the company's prefix. */
-  companyEmployees: (id: string, page: number) =>
-    ['admin', 'schools', 'detail', id, 'employees', { page }] as const,
-  /** The people a company can take. */
-  companyCandidates: () => ['admin', 'companyCandidates'] as const,
+  /** One filtered page of a company's employees. Under the company's prefix. */
+  companyEmployees: (id: string, search: string, status: string, page: number) =>
+    ['admin', 'schools', 'detail', id, 'employees', { search, status, page }] as const,
+  /** A company's session limit. Under the company's prefix. */
+  companyLimit: (id: string) => ['admin', 'schools', 'detail', id, 'limit'] as const,
+  /** Every employee's use of that limit. Under the limit's prefix. */
+  companyUsage: (id: string) => ['admin', 'schools', 'detail', id, 'limit', 'usage'] as const,
   /** Prefix of every price and rate (api/financePrices.ts, FE-356). */
   financePricesAll: () => ['admin', 'financePrices'] as const,
   /** Everything the "prices and rates" screen shows. */

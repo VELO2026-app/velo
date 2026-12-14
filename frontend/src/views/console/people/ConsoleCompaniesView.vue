@@ -3,15 +3,10 @@
 
   The schools module of the web console: schools and companies in one table
   (Figma "People / schools and companies / 1440"), tabs by type and for the
-  frozen ones, a search by name or curator, and, where the build has it, the
-  form of a new company. A row opens the card of the school or company. The
-  price of a session is there for an admin who may see money (a role that has
-  Finance).
-
-  In a normal build the table is real: a company is a closed school (BE-247),
-  its price is the real one (BE-246). The form of a new company has no endpoint
-  yet: a demo build shows it, and the whole table, on invented data and the page
-  says so (utils/console/companyCapabilities.ts).
+  frozen ones, a search by name or curator. A row opens the card of the school
+  or company. The price of a session is there for an admin who may see money (a
+  role that has Finance). A company is a closed school (BE-247); the list, its
+  filters and the search are the server's (BE-331).
 
   The tab, the search and the page live in the URL.
 -->
@@ -23,15 +18,9 @@
     testid="console-companies"
   >
     <template #title-extra>
-      <ConsoleBadge v-if="caps.demo" tone="warning">{{
-        t('console.finance.demo.badge')
-      }}</ConsoleBadge>
       <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
         t('console.viewOnly')
       }}</ConsoleBadge>
-    </template>
-    <template v-if="canManage && caps.requisites" #actions>
-      <VButton variant="primary" @click="creating = true">{{ t('console.companies.add') }}</VButton>
     </template>
     <template #tabs>
       <VSegment
@@ -48,6 +37,7 @@
           hide-label
           :label="t('console.companies.search')"
           :placeholder="t('console.companies.search')"
+          :maxlength="SEARCH_MAX_LENGTH"
         />
       </div>
     </template>
@@ -77,7 +67,7 @@
         <template #cell-curator="{ row }">
           <PersonCell
             :name="row.school.curator.display_name || DASH"
-            :sub="row.school.curator.title ?? ''"
+            :sub="telegramHandle(row.school.curator.telegram_username)"
           />
         </template>
         <template #cell-masters="{ row }">{{ row.school.masters_count }}</template>
@@ -105,13 +95,6 @@
 
     <p v-if="caps.requisites" class="companies-note">{{ t('console.companies.note') }}</p>
     <p v-else class="companies-note">{{ t('console.companies.noteClosed') }}</p>
-
-    <CompanyModal
-      v-if="caps.requisites"
-      :open="creating"
-      @close="creating = false"
-      @saved="onCreated"
-    />
   </ConsolePage>
 </template>
 
@@ -120,8 +103,7 @@ import { t } from '@/locales'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
-import { VButton, VInput, VSegment } from '@/components/ui'
-import CompanyModal from '@/components/console/companies/CompanyModal.vue'
+import { VInput, VSegment } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import ConsolePager from '@/components/console/ConsolePager.vue'
@@ -131,10 +113,12 @@ import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
 import { DASH } from '@/components/console/people/peopleTable'
-import type { ConsoleSchoolRow } from '@/api/adminCompanies'
+import { telegramHandle } from '@/components/console/companies/companyText'
+import { SEARCH_MAX_LENGTH, type ConsoleSchoolRow } from '@/api/adminCompanies'
 import {
   CONSOLE_PAGE_SIZE,
   consoleCompaniesPageQuery,
+  consoleSchoolCountsQuery,
   onFailedRequest,
   type ConsoleSchoolsTab,
 } from '@/composables/queries/admin'
@@ -166,9 +150,8 @@ watch(asked, (value) => {
 })
 
 const caps = companyCapabilities()
-const creating = ref(false)
 const { maySeeMoney, manages } = useConsoleAccess()
-// A role that only views the schools reads the table and adds nothing.
+// A role that only views the schools is told so.
 const canManage = computed(() => manages('schools'))
 
 const query = useQuery(() =>
@@ -181,10 +164,12 @@ onFailedRequest(query, () => toast.error(t('school.loadFailed')))
 const rows = computed(() => (query.data.value?.items ?? []).map((s) => ({ id: s.id, school: s })))
 const total = computed(() => query.data.value?.total ?? 0)
 
+// The numbers on the tabs decorate them: without them a tab shows its name alone.
+const counts = useQuery(() => consoleSchoolCountsQuery())
 const tabOptions = computed(() =>
   TABS.map((value) => ({
     value,
-    label: countedLabel(t(`console.companies.tabs.${value}`), query.data.value?.counts[value] ?? 0),
+    label: countedLabel(t(`console.companies.tabs.${value}`), counts.data.value?.[value] ?? 0),
   })),
 )
 
@@ -219,11 +204,6 @@ function price(school: ConsoleSchoolRow): string {
 
 function open(id: string): void {
   void router.push({ name: 'console-schools-detail', params: { id } })
-}
-
-function onCreated(id: string): void {
-  creating.value = false
-  open(id)
 }
 </script>
 

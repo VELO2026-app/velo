@@ -95,7 +95,6 @@ const SAMPLE = {
   adminFinanceAccruals: adminKeys.financeAccruals('2026-11') as EntryKey,
   adminFinanceEventTerms: adminKeys.financeEventTerms('p1') as EntryKey,
   adminCompanyInvoices: adminKeys.financeCompanyInvoices('c1') as EntryKey,
-  adminCompanyCandidates: adminKeys.companyCandidates() as EntryKey,
 }
 type Domain = keyof typeof SAMPLE
 
@@ -282,7 +281,8 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminFinanceReport',
     ...SUMS,
   ],
-  changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminCompanyCandidates'],
+  changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminPractices', 'adminPractice'],
+  setCompanyLimit: ['adminSchools', 'adminSchoolCard'],
   setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
   createRole: ['adminRoles', 'adminAudit'],
   renameRole: ['adminRoles', 'adminMyAccess', 'adminAudit'],

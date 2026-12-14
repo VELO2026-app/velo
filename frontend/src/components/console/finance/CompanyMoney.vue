@@ -2,9 +2,8 @@
   VELO Frontend -- CompanyMoney (FE-357)
 
   The money side of a company's card: the price of one session with its history
-  (PriceEditor, the real API), and, in a build that has them, the invoices by
-  half-months (CompanyInvoicesCard). Shown only to an admin who may see money;
-  the owner keys it by the company. The price is changed by a role that manages
+  (PriceEditor) and the invoices by half-months (CompanyInvoicesCard). Shown
+  only to an admin who may see money; the owner keys it by the company. The price is changed by a role that manages
   both Finance and the schools; another reads it.
 
   Each card loads on its own. A background refetch keeps what is shown; a
@@ -34,7 +33,7 @@
       </template>
     </ConsoleCard>
 
-    <CompanyInvoicesCard v-if="invoices" :company-id="companyId" />
+    <CompanyInvoicesCard :company-id="companyId" />
   </div>
 </template>
 
@@ -55,8 +54,6 @@ import { useToast } from '@/composables/useToast'
 const props = defineProps<{
   /** The company. */
   companyId: string
-  /** Whether this build has the invoices of a company to show. */
-  invoices: boolean
 }>()
 
 const toast = useToast()
