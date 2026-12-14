@@ -454,6 +454,140 @@
           }
         }
       },
+      "values": {
+        "note": "Меняются здесь и действуют сразу, без пересборки.",
+        "save": "Сохранить",
+        "saved": "Значения сохранены",
+        "saveFailed": "Не получилось сохранить",
+        "group": {
+          "money": "Деньги и отмена",
+          "practices": "Практики",
+          "dayParts": "Части дня",
+          "diary": "Дневник и отзывы",
+          "access": "Вход и подключения",
+          "assistants": "ИИ-ассистенты и голос",
+          "support": "Поддержка"
+        },
+        "groupNote": {
+          "dayParts": "Часы от 0 до 23. По ним каталог фильтрует практики по времени суток.",
+          "assistants": "0 выключает действие."
+        },
+        "unit": {
+          "percent": "%",
+          "hours": "ч",
+          "minutes": "мин",
+          "seconds": "с",
+          "days": "дн"
+        },
+        "field": {
+          "platform_share_percent": {
+            "label": "Комиссия платформы"
+          },
+          "cancellation_deadline_hours": {
+            "label": "Бесплатная отмена не позже чем за",
+            "hint": "0: бесплатно отменить можно до самого начала."
+          },
+          "min_withdrawal_cents": {
+            "label": "Минимальная сумма вывода"
+          },
+          "withdrawal_fee_cents": {
+            "label": "Комиссия за вывод"
+          },
+          "promo_allowed_discounts": {
+            "label": "Скидки промокодов, %",
+            "hint": "Проценты через запятую."
+          },
+          "package_max_sessions": {
+            "label": "Сессий в пакете, не больше"
+          },
+          "practice_min_duration_minutes": {
+            "label": "Практика не короче"
+          },
+          "practice_max_duration_minutes": {
+            "label": "Практика не длиннее"
+          },
+          "practice_max_participants_limit": {
+            "label": "Участников на практике, не больше"
+          },
+          "practice_series_max_occurrences": {
+            "label": "Повторов в серии, не больше"
+          },
+          "practice_duration_long_min_minutes": {
+            "label": "Длинная практика начинается с",
+            "hint": "Граница фильтра по длительности в каталоге."
+          },
+          "practice_autofinalize_buffer_minutes": {
+            "label": "Закрывать практику после конца через",
+            "hint": "Столько ждать, прежде чем практика завершится сама."
+          },
+          "practice_time_night_start_hour": {
+            "label": "Ночь начинается в час"
+          },
+          "practice_time_morning_start_hour": {
+            "label": "Утро начинается в час"
+          },
+          "practice_time_day_start_hour": {
+            "label": "День начинается в час"
+          },
+          "practice_time_evening_start_hour": {
+            "label": "Вечер начинается в час"
+          },
+          "checkin_window_hours": {
+            "label": "Check-in открывается до начала за",
+            "hint": "Закрывается в момент начала практики."
+          },
+          "feedback_window_hours": {
+            "label": "Отзыв принимается после конца в течение"
+          },
+          "prompt_feedback_delay_seconds": {
+            "label": "Просить отзыв после конца через"
+          },
+          "prompt_feedback_expiry_seconds": {
+            "label": "Не присылать просьбу позже чем через"
+          },
+          "session_ttl_days": {
+            "label": "Вход сохраняется"
+          },
+          "master_invite_ttl_seconds": {
+            "label": "Ссылка-приглашение мастера действует"
+          },
+          "mcp_tokens_max_active_per_user": {
+            "label": "Подключений ИИ-ассистентов на человека"
+          },
+          "mcp_read_calls_per_minute": {
+            "label": "Запросов на чтение в минуту"
+          },
+          "mcp_action_calls_per_hour": {
+            "label": "Действий в час"
+          },
+          "mcp_diary_writes_per_hour": {
+            "label": "Записей в дневник в час"
+          },
+          "transcription_daily_limit": {
+            "label": "Расшифровок голоса в день на человека"
+          },
+          "support_language": {
+            "label": "Язык поддержки",
+            "hint": "Поддержка пишет и читает на нём: сообщения клиентов переводятся на него, ответы на их язык."
+          }
+        },
+        "error": {
+          "number": "Введите целое число",
+          "amount": "Введите сумму, например 50 или 2,50",
+          "discounts": "Перечислите проценты через запятую, например 5, 25, 50",
+          "atLeast": "Не меньше {n}",
+          "atMost": "Не больше {n}",
+          "discountCount": "Слишком мало или слишком много значений",
+          "duplicate": "Скидка названа дважды",
+          "language": "Этот язык не поддерживается",
+          "below": "Должно быть меньше, чем «{other}»",
+          "belowOrEqual": "Не может быть больше, чем «{other}»",
+          "above": "Должно быть больше, чем «{other}»",
+          "aboveOrEqual": "Не может быть меньше, чем «{other}»",
+          "shareOver": "Вместе с долей школы получается больше 100 %: {schools}",
+          "refused": "Сервер не принял это значение"
+        }
+      },
       "journal": {
         "table": "Журнал действий",
         "search": "Объект",
@@ -1273,6 +1407,7 @@
           "refusedDate": "Промокод не создан: дата окончания уже прошла",
           "errors": {
             "code": "Код: от 3 до 50 символов",
+            "discount": "Скидку {n}% больше нельзя выбрать. Выберите другую.",
             "maxUses": "Укажите целое число от 1 или оставьте пустым",
             "until": "Дата не может быть в прошлом",
             "from": "Дата не может быть в прошлом",

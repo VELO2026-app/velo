@@ -16,22 +16,18 @@
 // way, since detail is never consulted either way.
 // =============================================================================
 
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { extractApiError } from '@/composables/useApiError'
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/api/errorMessages'
 import { setLocale } from '@/locales'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 
-// A window the real constant (24) does not have, so the number in the phrase
-// can only come from the constant, never from the catalog text. A test sets
-// `hours` to try another window.
-const checkinWindow = vi.hoisted(() => ({ hours: 12 }))
-vi.mock('@/utils/constants', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/constants')>()),
-  get CHECKIN_WINDOW_H() {
-    return checkinWindow.hours
-  },
-}))
+// A window the start value (24) does not have, so the number in the phrase can
+// only come from the settings, never from the catalog text. A test sets another
+// window with setWindow().
+const setWindow = (hours: number): void =>
+  applyAppSettings({ ...APP_SETTINGS_START, checkin_window_hours: hours })
 
 describe('extractApiError', () => {
   it('returns the catalog phrase for an ApiResponseError whose code is mapped, ignoring detail', () => {
@@ -75,13 +71,15 @@ describe('extractApiError', () => {
   describe('a phrase with a placeholder (checkin_window_not_open)', () => {
     const phrase = 'Check-in на практику откроется за 12 ч до старта'
 
+    beforeEach(() => setWindow(12))
+
     // The tests below change the module-wide locale and window; put both back.
     afterEach(async () => {
-      checkinWindow.hours = 12
+      setWindow(12)
       await setLocale('ru')
     })
 
-    it('errorMessage() fills the number from the check-in window constant', () => {
+    it('errorMessage() fills the number from the check-in window of the instance', () => {
       expect(errorMessage('checkin_window_not_open')).toBe(phrase)
     })
 
@@ -96,7 +94,7 @@ describe('extractApiError', () => {
       ['en', 24, 'Check-in opens 24 hours before the practice starts'],
       ['uk', 12, 'Check-in на практику відкриється за 12 год до початку'],
     ])('%s with a window of %i h shows its own phrase', async (locale, hours, expected) => {
-      checkinWindow.hours = hours
+      setWindow(hours)
       await setLocale(locale)
       expect(errorMessage('checkin_window_not_open')).toBe(expected)
     })

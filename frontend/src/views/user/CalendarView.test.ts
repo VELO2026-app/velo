@@ -114,6 +114,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useCalendarStore } from '@/stores/calendar'
 import { ApiResponseError } from '@/api/client'
 import type { PracticeResponse, PaginatedPracticesResponse, UserResponse } from '@/api/types'
+// FE-436: the instance's settings never answer here -- the start values hold.
+vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
 
 vi.mock('@/api/practices')
 // Rejected -- both CalendarFilterModal's ensureTaxonomyCatalog() and this
@@ -145,6 +147,19 @@ vi.mock('vue-router', () => ({
 
 const NOW = new Date('2026-07-20T12:00:00Z') // a Monday
 const VIEWER_TZ = 'Europe/Moscow' // UTC+3 -- distinct from every fixture below
+
+/** `list[index]`, or a loud failure: the tests read the element, never a non-null assertion. */
+function at<T>(list: readonly T[], index: number): T {
+  const item = list[index]
+  if (item === undefined) throw new Error(`no element at index ${index}`)
+  return item
+}
+
+/** The value, or a loud failure naming what is missing. */
+function must<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`${what} is missing`)
+  return value
+}
 
 function user(overrides: Partial<UserResponse> = {}): UserResponse {
   return {
@@ -440,8 +455,8 @@ describe('CalendarView', () => {
       expect(cards).toHaveLength(2)
       const titles = cards.map(cardTitle)
       expect(titles).toEqual(['Утренняя медитация', 'Вечерняя йога'])
-      expect(cardBadge(cards[0]!)).toBe('Бесплатно')
-      expect(cardBadge(cards[1]!)).toBe('Оплачено')
+      expect(cardBadge(at(cards, 0))).toBe('Бесплатно')
+      expect(cardBadge(at(cards, 1))).toBe('Оплачено')
     })
   })
 
@@ -489,8 +504,8 @@ describe('CalendarView', () => {
       const day21 = dayCellByNum(21)
       expect(day20).toBeDefined()
       expect(day21).toBeDefined()
-      expect(dayCellHasDot(day20!)).toBe(false)
-      expect(dayCellHasDot(day21!)).toBe(true)
+      expect(dayCellHasDot(must(day20, 'the 20th'))).toBe(false)
+      expect(dayCellHasDot(must(day21, 'the 21st'))).toBe(true)
     })
   })
 
@@ -723,7 +738,7 @@ describe('CalendarView', () => {
       mount()
       await flush()
 
-      expect(cardBadge(practiceCards()[0]!)).toContain('1 523,50')
+      expect(cardBadge(at(practiceCards(), 0))).toContain('1 523,50')
     })
   })
 
@@ -752,13 +767,13 @@ describe('CalendarView', () => {
       // Arrived from the profile (Vue Router marked the in-app origin): true
       // back -- the profile re-enters WITH its query, curator context intact.
       window.history.replaceState({ back: '/user/masters/m9?schoolId=g1' }, '')
-      backBtn!.click()
+      must(backBtn, 'the back button').click()
       expect(back).toHaveBeenCalledTimes(1)
       expect(push).not.toHaveBeenCalled()
 
       // Deep link (no in-app history): deterministic landing on the profile.
       window.history.replaceState(null, '')
-      backBtn!.click()
+      must(backBtn, 'the back button').click()
       expect(push).toHaveBeenCalledWith({
         name: 'user-master-public',
         params: { id: 'm9' },
@@ -829,7 +844,7 @@ describe('CalendarView', () => {
       expect(text()).toContain('Практики школы')
       expect(text()).not.toContain('Выбрать практики')
       expect(practiceCards()).toHaveLength(1)
-      expect(cardTitle(practiceCards()[0]!)).toBe('Практика sp1')
+      expect(cardTitle(at(practiceCards(), 0))).toBe('Практика sp1')
     })
 
     it('the back control returns to the school page on a deep link', async () => {
@@ -841,13 +856,13 @@ describe('CalendarView', () => {
 
       // Arrived in-app: true back -- the school page re-enters as it was.
       window.history.replaceState({ back: '/user/schools/g7' }, '')
-      backBtn!.click()
+      must(backBtn, 'the back button').click()
       expect(back).toHaveBeenCalledTimes(1)
       expect(push).not.toHaveBeenCalled()
 
       // Deep link (no in-app history): deterministic landing on the school.
       window.history.replaceState(null, '')
-      backBtn!.click()
+      must(backBtn, 'the back button').click()
       expect(push).toHaveBeenCalledWith({
         name: 'user-school',
         params: { id: 'g7' },

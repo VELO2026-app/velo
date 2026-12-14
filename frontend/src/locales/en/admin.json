@@ -454,6 +454,140 @@
           }
         }
       },
+      "values": {
+        "note": "Changed here, in force at once, with no rebuild.",
+        "save": "Save",
+        "saved": "Values saved",
+        "saveFailed": "Could not save",
+        "group": {
+          "money": "Money and cancellation",
+          "practices": "Practices",
+          "dayParts": "Parts of the day",
+          "diary": "Diary and feedback",
+          "access": "Sign-in and connections",
+          "assistants": "AI assistants and voice",
+          "support": "Support"
+        },
+        "groupNote": {
+          "dayParts": "Hours from 0 to 23. The catalog filters practices by time of day with them.",
+          "assistants": "0 switches the action off."
+        },
+        "unit": {
+          "percent": "%",
+          "hours": "h",
+          "minutes": "min",
+          "seconds": "s",
+          "days": "d"
+        },
+        "field": {
+          "platform_share_percent": {
+            "label": "Platform's share"
+          },
+          "cancellation_deadline_hours": {
+            "label": "Free cancellation no later than",
+            "hint": "0: free to cancel right up to the start."
+          },
+          "min_withdrawal_cents": {
+            "label": "Smallest withdrawal"
+          },
+          "withdrawal_fee_cents": {
+            "label": "Withdrawal fee"
+          },
+          "promo_allowed_discounts": {
+            "label": "Promo code discounts, %",
+            "hint": "Percents separated by commas."
+          },
+          "package_max_sessions": {
+            "label": "Sessions in a package, at most"
+          },
+          "practice_min_duration_minutes": {
+            "label": "Shortest practice"
+          },
+          "practice_max_duration_minutes": {
+            "label": "Longest practice"
+          },
+          "practice_max_participants_limit": {
+            "label": "Participants of a practice, at most"
+          },
+          "practice_series_max_occurrences": {
+            "label": "Repeats in a series, at most"
+          },
+          "practice_duration_long_min_minutes": {
+            "label": "A long practice starts at",
+            "hint": "The border of the duration filter in the catalog."
+          },
+          "practice_autofinalize_buffer_minutes": {
+            "label": "Close a practice after its end in",
+            "hint": "How long to wait before a practice completes by itself."
+          },
+          "practice_time_night_start_hour": {
+            "label": "Night starts at hour"
+          },
+          "practice_time_morning_start_hour": {
+            "label": "Morning starts at hour"
+          },
+          "practice_time_day_start_hour": {
+            "label": "Day starts at hour"
+          },
+          "practice_time_evening_start_hour": {
+            "label": "Evening starts at hour"
+          },
+          "checkin_window_hours": {
+            "label": "Check-in opens before the start by",
+            "hint": "It closes when the practice starts."
+          },
+          "feedback_window_hours": {
+            "label": "Feedback is taken after the end for"
+          },
+          "prompt_feedback_delay_seconds": {
+            "label": "Ask for feedback after the end in"
+          },
+          "prompt_feedback_expiry_seconds": {
+            "label": "Never send the request later than"
+          },
+          "session_ttl_days": {
+            "label": "A sign-in lasts"
+          },
+          "master_invite_ttl_seconds": {
+            "label": "A master's invite link lasts"
+          },
+          "mcp_tokens_max_active_per_user": {
+            "label": "AI assistant connections per person"
+          },
+          "mcp_read_calls_per_minute": {
+            "label": "Read requests per minute"
+          },
+          "mcp_action_calls_per_hour": {
+            "label": "Actions per hour"
+          },
+          "mcp_diary_writes_per_hour": {
+            "label": "Diary entries per hour"
+          },
+          "transcription_daily_limit": {
+            "label": "Voice transcriptions per person a day"
+          },
+          "support_language": {
+            "label": "Support language",
+            "hint": "Support writes and reads in it: messages of clients are translated into it, replies into theirs."
+          }
+        },
+        "error": {
+          "number": "Enter a whole number",
+          "amount": "Enter an amount, such as 50 or 2.50",
+          "discounts": "List percents separated by commas, such as 5, 25, 50",
+          "atLeast": "At least {n}",
+          "atMost": "At most {n}",
+          "discountCount": "Too few or too many values",
+          "duplicate": "A discount is named twice",
+          "language": "This language is not supported",
+          "below": "Must be less than “{other}”",
+          "belowOrEqual": "Cannot be greater than “{other}”",
+          "above": "Must be greater than “{other}”",
+          "aboveOrEqual": "Cannot be less than “{other}”",
+          "shareOver": "Together with a school's share it is over 100 %: {schools}",
+          "refused": "The server did not take this value"
+        }
+      },
       "journal": {
         "table": "Action log",
         "search": "Object",
@@ -1273,6 +1407,7 @@
           "refusedDate": "The promo code was not created: the end date has already passed",
           "errors": {
             "code": "The code takes 3 to 50 characters",
+            "discount": "The {n}% discount is no longer offered. Pick another one.",
             "maxUses": "Enter a whole number from 1, or leave it empty",
             "until": "The date cannot be in the past",
             "from": "The date cannot be in the past",

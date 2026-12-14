@@ -243,7 +243,8 @@ import { IconCheck, IconClock } from '@/components/icons'
 import { formatDateShort } from '@/utils/format'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { useRememberedCount } from '@/composables/useRememberedCount'
-import { DIFFICULTY_LABEL, DURATION_BUCKET_LABEL, TIME_OF_DAY_LABEL } from '@/utils/displayHelpers'
+import { useAppSettings } from '@/composables/queries/appSettings'
+import { DIFFICULTY_LABEL, TIME_OF_DAY_LABEL, durationBucketLabel } from '@/utils/displayHelpers'
 // A direction chip is named by directionLabel(): the app's wording, else the
 // server catalog's label, else a neutral phrase. The catalog is loaded by
 // CalendarFilterModal (this view's direct child, mounted alongside).
@@ -254,6 +255,8 @@ import type { CalendarFacetFilters } from '@/stores/calendar'
 const router = useRouter()
 const route = useRoute()
 const store = useCalendarStore()
+// Where a "long" practice starts, for the filter's chip (FE-436).
+const settings = useAppSettings()
 const viewerTz = useViewerTimezone()
 
 // -- Stacked scopes: master mode (owner 2026-09-30) / school mode (owner
@@ -413,7 +416,10 @@ const activeChips = computed<ActiveChip[]>(() => {
       key: `dur:${f.duration_bucket}`,
       kind: 'duration_bucket',
       value: f.duration_bucket,
-      label: DURATION_BUCKET_LABEL[f.duration_bucket],
+      label: durationBucketLabel(
+        f.duration_bucket,
+        settings.value.practice_duration_long_min_minutes,
+      ),
     })
   }
   if (f.time_of_day) {
