@@ -20,6 +20,7 @@
     "docs": "typedoc",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:proof": "node scripts/test-proof.mjs",
     "tokens:sync": "node scripts/sync-figma-variables.mjs",
     "test:coverage": "vitest run --coverage",
     "test:shard": "VITEST_SHARD=1 vitest run --coverage --reporter=blob --reporter=default",
