@@ -442,6 +442,25 @@ describe('SecurityEmailBlock -- remove the address', () => {
     )
   })
 
+  it('a company student is told why the address stays and how to leave (BE-316)', async () => {
+    const w = mountBlock(accountUser({ email: ADDRESS }))
+    vi.mocked(api.request).mockRejectedValueOnce(refusal(409, 'company_requires_email'))
+    await buttonNamed(w, 'Удалить почту').trigger('click')
+    await flushPromises()
+    pressDialog('Удалить почту')
+    await flushPromises()
+
+    expect(alertLine(w).text()).toBe(
+      'Эту почту нельзя удалить: пока вы участник, она обязательна. Можно заменить её на другую. Чтобы удалить, откройте в разделе «Школы» ту, где вы состоите, и нажмите вверху «Покинуть школу».',
+    )
+    // Nothing about the account changed: no reload, the address and both
+    // buttons stay, so changing it is one tap away.
+    expect(api.get).not.toHaveBeenCalled()
+    expect(w.get('[data-testid="security-email-value"]').text()).toBe(ADDRESS)
+    expect(buttonNamed(w, 'Изменить почту').attributes('disabled')).toBeUndefined()
+    expect(buttonNamed(w, 'Удалить почту').attributes('disabled')).toBeUndefined()
+  })
+
   it('a race the screen could not see (Telegram went) is refused, said, and the account reloaded', async () => {
     const w = mountBlock(accountUser({ email: ADDRESS, has_password: true }))
     vi.mocked(api.request).mockRejectedValueOnce(refusal(409, 'last_sign_in_method'))
