@@ -7,7 +7,8 @@
   Sections (matching mockup screen-practice-create):
     BASICS      -- title (required), practice_type (required)
     SCHEDULE    -- date, time (combined -> scheduled_at UTC), duration, timezone
-    PARTICIPANTS -- max_participants (null = unlimited)
+    PARTICIPANTS -- max_participants (null = unlimited); a one-to-one service
+                   kind starts with 1 (FE-457, usePracticeServiceKind)
     PRICE       -- free or paid; a paid one takes a price in the instance's
                    currency, starting from the admin's default (usePracticePrice).
                    Without the option `payments` only "free" is offered.
@@ -586,6 +587,7 @@ const {
   refusal: serviceKindRefusal,
   reload: reloadServiceKinds,
   onPicked: onServiceKindPicked,
+  fillDefaultPlaces,
   clearRefusal: clearServiceKindRefusal,
   takeRefusal: takeServiceKindRefusal,
 } = usePracticeServiceKind(formValues)
@@ -1009,6 +1011,8 @@ function applyTemplate(p: PracticeResponse): void {
     // The service kind is copied as it was: the picker (usePracticeServiceKind)
     // drops one the active kinds no longer hold, in this same flush.
     form.service_kind = values.service_kind
+    // FE-457: a template that holds no number takes the default of its kind.
+    fillDefaultPlaces()
     // Free or paid as the template was: repeating a paid practice must not
     // publish it free. A free template leaves the price field alone, so
     // "paid" still starts from the default. Without the option `payments` the

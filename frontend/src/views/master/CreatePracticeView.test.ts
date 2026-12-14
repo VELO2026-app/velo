@@ -3492,4 +3492,77 @@ describe('CreatePracticeView: service kind', () => {
     await flush()
     expect(field()?.value).toBe('')
   })
+
+  // FE-457: a one-to-one kind (billed per participant) starts with one place.
+  const event = { ...serviceKind('webinar', 'Вебинар', 2), billed_per_event: true }
+  const places = (): HTMLInputElement | null => inputByPlaceholder('Максимум мест')
+
+  it('a one-to-one kind puts 1 into the places; an event kind has no limit', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация'), event]
+    mount()
+    await flush()
+    await fillMinimalForm()
+    expect(places()?.value).toBe('')
+
+    choose(field(), 'consultation')
+    await flush()
+    expect(places()?.value).toBe('1')
+
+    choose(field(), 'webinar')
+    await flush()
+    expect(places()?.value).toBe('')
+    submitForm()
+    await flush()
+
+    expect(sentBodyAt(0).max_participants).toBeNull()
+  })
+
+  it('the master may change the 1, and the changed number is sent', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация')]
+    mount()
+    await flush()
+    await fillMinimalForm()
+    choose(field(), 'consultation')
+    await flush()
+
+    typeInto(places(), '2')
+    await flush()
+    submitForm()
+    await flush()
+
+    expect(sentBodyAt(0).max_participants).toBe(2)
+  })
+
+  it('a template without a number takes 1 for a one-to-one kind; a saved number is copied', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация')]
+    masterState.practices = [
+      practice({
+        id: 'a',
+        title: 'Без числа',
+        service_kind: 'consultation',
+        max_participants: null,
+      }),
+      practice({
+        id: 'b',
+        title: 'Пара',
+        service_kind: 'consultation',
+        max_participants: 2,
+      }),
+    ]
+    mount()
+    await flush()
+    const useTemplate = async (title: string): Promise<void> => {
+      host?.querySelector<HTMLElement>('.use-template__head')?.click()
+      await flush()
+      Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card') ?? [])
+        .find((c) => c.textContent?.includes(title))
+        ?.click()
+      await flush()
+    }
+
+    await useTemplate('Без числа')
+    expect(places()?.value).toBe('1')
+    await useTemplate('Пара')
+    expect(places()?.value).toBe('2')
+  })
 })

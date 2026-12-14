@@ -5,7 +5,8 @@
 // The states of the field (loading, failed, no kinds, kinds on offer), who must
 // pick a kind (create yes, edit never), the stored kind that is switched off,
 // the pick the active kinds do not hold, and the two refusals the backend gives
-// for a kind. The screens' suites pin the wiring into the forms.
+// for a kind, and the default number of places of a new practice (FE-457). The
+// screens' suites pin the wiring into the forms.
 // =============================================================================
 
 import { describe, it, expect, vi } from 'vitest'
@@ -39,12 +40,14 @@ const kind = (value: string, label: string): ServiceKindResponse => ({
 })
 const WEBINAR = kind('webinar', 'Вебинар')
 const TRAINING = kind('training', 'Тренинг')
+const CONSULTATION = kind('consultation', 'Консультация')
+const GROUP_THERAPY = { ...kind('group', 'Групповая терапия'), billed_per_event: true }
 
 function setup(stored?: () => string, pick = '') {
   kinds.value = null
   failed.value = false
   reload.mockClear()
-  const form = reactive({ service_kind: pick })
+  const form = reactive({ service_kind: pick, max_participants_raw: '' })
   const scope = effectScope()
   const field = scope.run(() => usePracticeServiceKind(form, stored))
   if (!field) throw new Error('the scope did not run')
@@ -167,7 +170,7 @@ describe('usePracticeServiceKind', () => {
     expect(field.takeRefusal(badRequest('service_kind_not_active'))).toBe(true)
     expect(field.refusal.value).toBe('Этот вид услуги больше недоступен. Выберите другой.')
 
-    field.onPicked()
+    field.onPicked('')
     expect(field.refusal.value).toBe('')
 
     reload.mockClear()
@@ -175,5 +178,75 @@ describe('usePracticeServiceKind', () => {
     expect(field.takeRefusal(new ApiResponseError(500, 'x', 'service_kind_required'))).toBe(false)
     expect(field.takeRefusal(new Error('boom'))).toBe(false)
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+// FE-457: the places a new practice starts with follow the billing of its kind.
+describe('usePracticeServiceKind: the default places', () => {
+  function onForm(stored?: () => string) {
+    const ctx = setup(stored)
+    kinds.value = [CONSULTATION, WEBINAR, GROUP_THERAPY]
+    const pick = (value: string): void => {
+      const previous = ctx.form.service_kind
+      ctx.form.service_kind = value
+      ctx.field.onPicked(previous)
+    }
+    return { ...ctx, pick }
+  }
+
+  it('create: a kind billed per participant starts with 1, a kind billed as an event with no limit', () => {
+    const { form, pick } = onForm()
+
+    pick('group')
+    expect(form.max_participants_raw).toBe('')
+
+    pick('consultation')
+    expect(form.max_participants_raw).toBe('1')
+
+    pick('group')
+    expect(form.max_participants_raw).toBe('')
+  })
+
+  it('create: a number the master set stays through every pick', () => {
+    const { form, pick } = onForm()
+    form.max_participants_raw = '5'
+
+    pick('consultation')
+    expect(form.max_participants_raw).toBe('5')
+    pick('group')
+    expect(form.max_participants_raw).toBe('5')
+  })
+
+  it('create: a 1 typed before any kind is picked stays on an event', () => {
+    const { form, pick } = onForm()
+    form.max_participants_raw = '1'
+
+    pick('group')
+
+    expect(form.max_participants_raw).toBe('1')
+  })
+
+  it('create: a kind the screen set itself fills an empty field only', () => {
+    const { form, field } = onForm()
+    form.service_kind = 'consultation'
+    form.max_participants_raw = '3'
+    field.fillDefaultPlaces()
+    expect(form.max_participants_raw).toBe('3')
+
+    form.max_participants_raw = ''
+    field.fillDefaultPlaces()
+    expect(form.max_participants_raw).toBe('1')
+  })
+
+  it('edit: neither a pick nor a fill writes the places', () => {
+    const { form, field, pick } = onForm(() => '')
+
+    pick('consultation')
+    field.fillDefaultPlaces()
+    expect(form.max_participants_raw).toBe('')
+
+    form.max_participants_raw = '1'
+    pick('group')
+    expect(form.max_participants_raw).toBe('1')
   })
 })

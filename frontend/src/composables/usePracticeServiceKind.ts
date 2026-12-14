@@ -16,6 +16,12 @@
 // An edit keeps the stored kind on offer even when it has since been switched
 // off, says so, and a save that leaves it alone does not send it. A practice
 // stored without a kind stays editable: the field is optional on edit.
+//
+// FE-457: on create the kind also sets the default number of places. A kind
+// billed per participant (a consultation) is a one-to-one session and starts
+// with 1; a kind billed as a whole event (BE-323: a webinar, group therapy, a
+// training) has no default. The catalog is the instance's own data, so an
+// instance without kinds keeps the empty field. Edit never writes the places.
 // =============================================================================
 
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
@@ -49,8 +55,16 @@ export interface PracticeServiceKindField {
   refusal: Ref<string>
   /** Ask for the kinds again. */
   reload: () => Promise<unknown>
-  /** The master picked a kind. */
-  onPicked: () => void
+  /**
+   * The master picked a kind; `previous` is the one the field held before. On
+   * create it moves the default number of places with the kind.
+   */
+  onPicked: (previous: string) => void
+  /**
+   * Give an empty places field the default of the kind in the form, for a kind
+   * the screen set itself (a template). Does nothing on edit.
+   */
+  fillDefaultPlaces: () => void
   /** Forget the refusal before a new submit. */
   clearRefusal: () => void
   /**
@@ -67,12 +81,14 @@ export interface PracticeServiceKindField {
  *
  * @remarks A pick the active kinds do not hold is cleared once they are known
  * (a restored draft, a kind switched off meanwhile); on edit it falls back to
- * the stored kind instead, so that clearing never reads as removing it.
+ * the stored kind instead, so that clearing never reads as removing it. On
+ * create a number of places other than the default 1 is the master's own and
+ * stays.
  * @param form - The form whose `service_kind` the picker drives.
  * @param stored - The kind the practice record holds ('' for none); omitted on create.
  */
 export function usePracticeServiceKind(
-  form: { service_kind: string },
+  form: { service_kind: string; max_participants_raw: string },
   stored?: () => string,
 ): PracticeServiceKindField {
   const { kinds, failed, reload } = useServiceKinds()
@@ -114,8 +130,23 @@ export function usePracticeServiceKind(
     form.service_kind = kept
   })
 
-  function onPicked(): void {
+  // FE-457: an active kind billed per participant is a one-to-one session.
+  const isOneToOne = (value: string): boolean =>
+    (kinds.value ?? []).some((k) => k.value === value && !k.billed_per_event)
+
+  function fillDefaultPlaces(): void {
+    if (stored !== undefined || form.max_participants_raw !== '') return
+    if (isOneToOne(form.service_kind)) form.max_participants_raw = '1'
+  }
+
+  function onPicked(previous: string): void {
     refusal.value = ''
+    if (stored !== undefined) return
+    if (isOneToOne(form.service_kind)) fillDefaultPlaces()
+    // The 1 of a one-to-one kind leaves with it: an event must not keep it.
+    else if (form.max_participants_raw === '1' && isOneToOne(previous)) {
+      form.max_participants_raw = ''
+    }
   }
 
   function clearRefusal(): void {
@@ -139,6 +170,7 @@ export function usePracticeServiceKind(
     refusal,
     reload,
     onPicked,
+    fillDefaultPlaces,
     clearRefusal,
     takeRefusal,
   }
