@@ -4,7 +4,7 @@
 //
 // The screen reads five things, each a Pinia Colada query over a mocked API
 // seam: the counters (getAdminStats + getReports), the open tickets
-// (listAdminTickets), the pending payouts (getAdminWithdrawals), the
+// (getSupportTabCounts), the pending payouts (getAdminWithdrawals), the
 // overview of the selected window (getAdminStatsOverview) and the upcoming
 // practices (getAdminPractices). It mounts with a real router (memory
 // history: the queues and the rows link to other modules), a real Pinia and
@@ -25,7 +25,6 @@ import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
 import * as supportApi from '@/api/support'
-import type { AdminSupportTicket } from '@/api/support'
 import type {
   AdminPracticeListItem,
   AdminStatsOverviewResponse,
@@ -97,12 +96,8 @@ function practice(overrides: Partial<AdminPracticeListItem> = {}): AdminPractice
   }
 }
 
-function tickets(count: number, more = false): supportApi.AdminSupportTicketList {
-  return {
-    tickets: Array.from({ length: count }, (_, i) => ({ id: `t_${i}` }) as AdminSupportTicket),
-    next_cursor: more ? 'next' : null,
-    counts: { open: count, mine: 0, closed: 0 },
-  }
+function ticketCounts(open: number): supportApi.SupportTabCounts {
+  return { open, mine: 0, closed: 0 }
 }
 
 /** Page of the upcoming scope as the API answers it: newest first. */
@@ -246,7 +241,7 @@ beforeEach(() => {
   vi.mocked(adminApi.getAdminWithdrawals)
     .mockReset()
     .mockResolvedValue({ items: [], total: 4, limit: 1, offset: 0 })
-  vi.mocked(supportApi.listAdminTickets).mockReset().mockResolvedValue(tickets(5))
+  vi.mocked(supportApi.getSupportTabCounts).mockReset().mockResolvedValue(ticketCounts(5))
   vi.mocked(adminApi.getAdminStatsOverview).mockReset().mockResolvedValue(overview())
   vi.mocked(adminApi.getAdminPractices)
     .mockReset()
@@ -290,7 +285,7 @@ describe('ConsoleDashboardView: a role that may not open every module', () => {
     expect(queueCount('complaints')).toBe('3')
     expect(host?.querySelector('[data-testid="attention-tickets"]')).toBeNull()
     expect(host?.querySelector('[data-testid="attention-payouts"]')).toBeNull()
-    expect(supportApi.listAdminTickets).not.toHaveBeenCalled()
+    expect(supportApi.getSupportTabCounts).not.toHaveBeenCalled()
     expect(adminApi.getAdminWithdrawals).not.toHaveBeenCalled()
     // The new masters figure alone: no practices or users.
     expect(tiles()).toHaveLength(1)
@@ -362,16 +357,14 @@ describe('ConsoleDashboardView: needs attention', () => {
       ['payouts', '4', '/admin/finance?tab=withdrawals'],
     ])
     expect(adminApi.getAdminWithdrawals).toHaveBeenCalledWith('pending', 1, 0)
-    expect(supportApi.listAdminTickets).toHaveBeenCalledWith({ status: 'open', limit: 100 })
+    expect(supportApi.getSupportTabCounts).toHaveBeenCalledTimes(1)
   })
 
-  it('a full page of open tickets reads "100+"; a page that is not full reads its count', async () => {
-    vi.mocked(supportApi.listAdminTickets).mockResolvedValue(tickets(100, true))
+  it('open tickets read their exact total, however many there are', async () => {
+    vi.mocked(supportApi.getSupportTabCounts).mockResolvedValue(ticketCounts(135))
     await mount()
 
-    expect(queueCount('tickets')).toBe('100+')
-    // The other queues carry no "more".
-    expect(queueCount('verifications')).toBe('2')
+    expect(queueCount('tickets')).toBe('135')
   })
 
   it('an empty queue reads zero', async () => {
@@ -412,7 +405,7 @@ describe('ConsoleDashboardView: needs attention', () => {
   })
 
   it('a ticket count that failed reads a dash and is told once; its own Retry brings the number, the other queues stay', async () => {
-    vi.mocked(supportApi.listAdminTickets).mockRejectedValueOnce(new Error('down'))
+    vi.mocked(supportApi.getSupportTabCounts).mockRejectedValueOnce(new Error('down'))
     await mount()
 
     expect(queueCount('tickets')).toBe(UNKNOWN)
@@ -605,6 +598,18 @@ describe('ConsoleDashboardView: figures', () => {
   })
 
   describe('background refetch (a return to the app)', () => {
+    it('keeps the ticket count through a failed read of it, then takes the fresh one', async () => {
+      await mount()
+      vi.mocked(supportApi.getSupportTabCounts).mockRejectedValueOnce(new Error('down'))
+
+      await returnToApp()
+
+      expect(queueCount('tickets')).toBe('5')
+      vi.mocked(supportApi.getSupportTabCounts).mockResolvedValue(ticketCounts(7))
+      await returnToApp()
+      expect(queueCount('tickets')).toBe('7')
+    })
+
     it('keeps the figures on screen while it runs, then shows the fresh answer', async () => {
       await mount()
       expect(tiles()[0]).toContain('312')

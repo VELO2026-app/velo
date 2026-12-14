@@ -354,7 +354,7 @@ async function save(correction: CorrectOutcomeRequest): Promise<void> {
 .roster__sub {
   max-width: 100%;
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
   overflow-wrap: anywhere;
 }
 

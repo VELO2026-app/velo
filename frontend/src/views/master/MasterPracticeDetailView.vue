@@ -166,7 +166,7 @@
         <div v-if="zoomPractice && zoomEnabled" class="pd-zoom">
           <template v-if="zoomStateFor(zoomPractice) === 'failed'">
             <VButton
-              variant="danger"
+              variant="primary"
               size="lg"
               block
               :loading="retryingId === zoomPractice.id"

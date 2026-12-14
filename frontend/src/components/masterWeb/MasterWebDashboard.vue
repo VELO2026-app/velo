@@ -130,11 +130,17 @@
               <span v-if="row.meta" class="master-web-dashboard__sub master-web-dashboard__meta">{{
                 row.meta
               }}</span>
-              <!-- The seats column folds away on a tablet (ConsoleTable, below 1200 px); the seats stay
-                   readable under the name. -->
+              <!-- The seats and check-ins columns fold away on a tablet (ConsoleTable, below 1200 px);
+                   their figures stay readable under the name. -->
               <span class="master-web-dashboard__sub master-web-dashboard__seats">
                 {{ t('masterScreens.masterDashboard.web.columns.booked') }}
                 {{ row.practice.current_participants }} / {{ row.practice.max_participants ?? '∞' }}
+              </span>
+              <span
+                v-if="row.checkIns !== null"
+                class="master-web-dashboard__sub master-web-dashboard__seats master-web-dashboard__arrived"
+              >
+                {{ t('masterScreens.masterDashboard.web.columns.checkins') }} {{ row.checkIns }}
               </span>
               <VBadge
                 v-if="zoomFailed(row.practice)"
@@ -170,7 +176,7 @@
             <VButton
               v-if="zoomFailed(row.practice)"
               size="sm"
-              variant="danger"
+              variant="primary"
               :loading="zoom.retryingId === row.practice.id"
               :disabled="zoom.retryingId === row.practice.id"
               @click="emit('retry-zoom', row.practice)"
@@ -449,11 +455,12 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 
 .master-web-dashboard__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
 }
 
-/* Where the "Booked" column is: the seats are in it, not under the name. The breakpoint is the
-   table's (ConsoleTable.vue): the menu folds to icons and a secondary column is hidden. */
+/* Where the "Booked" and check-ins columns are: the figures are in them, not under the name. The
+   breakpoint is the table's (ConsoleTable.vue): the menu folds to icons and a secondary column is
+   hidden. */
 .master-web-dashboard__seats {
   display: none;
 }

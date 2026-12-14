@@ -87,6 +87,7 @@ DEFAULT_TOKEN = "velo-dev-comms-stub"
 # category grid §3) -- the prefs facade emits one boolean per declared key.
 _PROFILE_CATEGORIES = (
     "bookings", "reminders", "finance", "msg_participants", "msg_support",
+    "schools",
 )
 
 

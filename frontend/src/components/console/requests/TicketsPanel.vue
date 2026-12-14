@@ -328,14 +328,10 @@ function openerName(item: AdminSupportTicket): string {
 .ticket-row__sub,
 .ticket-row__claim {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ticket-row__claim {
-  color: var(--velo-text-secondary);
 }
 
 .tickets-pick {

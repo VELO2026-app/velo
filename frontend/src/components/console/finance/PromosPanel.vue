@@ -356,6 +356,6 @@ async function onConfirmDeactivate(): Promise<void> {
 
 .promos__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
 }
 </style>

@@ -836,30 +836,17 @@ export function adminFigures<T>(
   }
 }
 
-/** Tickets read to count the open ones: the API's page cap. */
-export const ADMIN_OPEN_TICKETS_LIMIT = 100
-
-/** How many support tickets are open; `more` -- there are more than were counted. */
-export interface OpenTicketsCount {
-  count: number
-  more: boolean
-}
-
 /**
- * Query options for the count of open support tickets (`GET /support/tickets?status=open`).
+ * Query options for the count of open support tickets: the `counts.open` of
+ * `GET /support/tickets`, exact whatever the page.
  *
  * @remarks
- * The ticket list answers with a page and a cursor, never a total, so the
- * dashboard counts one full page: past it the count reads "100+" (`more`).
  * It counts OPEN tickets; whether a person is still waiting for a first
  * answer is not in the API (BE-259).
  */
 export const adminOpenTicketsQuery = defineQueryOptions(() => ({
   key: adminKeys.openTickets(),
-  query: async (): Promise<OpenTicketsCount> => {
-    const page = await listAdminTickets({ status: 'open', limit: ADMIN_OPEN_TICKETS_LIMIT })
-    return { count: page.tickets.length, more: page.next_cursor !== null }
-  },
+  query: async (): Promise<number> => (await getSupportTabCounts()).open,
   staleTime: 0,
 }))
 
@@ -1869,12 +1856,20 @@ export const adminSupportTicketsQuery = defineInfiniteQueryOptions((query: Admin
  * Query options for one support ticket (`GET /admin/support/tickets/{id}`).
  * The default staleness window: the list hands its row (seeded into the
  * entry), and the screen reads the ticket again itself where it must (a
- * conflict, the take).
+ * conflict, the take). Its read carries `opener_context`, and writes it into the
+ * side panel's entry (adminSupportOpenerContextQuery), so a card opened by a
+ * link reads the ticket once.
  */
-export const adminSupportTicketQuery = defineQueryOptions((ticketId: string) => ({
-  key: adminKeys.supportTicket(ticketId),
-  query: () => getAdminTicket(ticketId),
-}))
+export const adminSupportTicketQuery = defineQueryOptions(
+  ({ ticketId, queryCache }: { ticketId: string; queryCache: QueryCache }) => ({
+    key: adminKeys.supportTicket(ticketId),
+    query: async () => {
+      const ticket = await getAdminTicket(ticketId)
+      queryCache.setQueryData(adminKeys.supportOpenerContext(ticketId), ticket.opener_context)
+      return ticket
+    },
+  }),
+)
 
 /** The API's largest page of a thread feed (`limit` le=100, support/router.py). */
 const SUPPORT_FEED_PAGE_SIZE = 100
@@ -2034,15 +2029,15 @@ export const adminSupportTabCountsQuery = defineQueryOptions((filters: SupportCo
 /**
  * Query options for the side panel of one ticket: what the person who wrote
  * is, did and paid -- the `opener_context` of `GET /support/tickets/{id}`.
- * null -- the person's account is gone. Read on its own, not from the ticket's
- * entry: that one is written from the list's rows and the answers of the
- * ticket's writes, which carry no `opener_context`.
+ * null -- the person's account is gone. An entry of its own, not the ticket's:
+ * that one is written from the list's rows and the answers of the ticket's
+ * writes, which carry no `opener_context`. The default staleness window: the
+ * ticket's own read fills it (adminSupportTicketQuery).
  */
 export const adminSupportOpenerContextQuery = defineQueryOptions((ticketId: string) => ({
   key: adminKeys.supportOpenerContext(ticketId),
   query: async (): Promise<SupportOpenerContext | null> =>
     (await getAdminTicket(ticketId)).opener_context,
-  staleTime: 0,
 }))
 
 /** Query options for the answer times of one window of appeals (demo builds only). */

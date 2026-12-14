@@ -55,7 +55,7 @@
               <span aria-hidden="true">—</span>
               <span class="velo-sr-only">{{ t('console.dashboard.attention.unknown') }}</span>
             </template>
-            <template v-else>{{ formatCount(queue.count) }}{{ queue.more ? '+' : '' }}</template>
+            <template v-else>{{ formatCount(queue.count) }}</template>
           </span>
           <IconArrowRight class="attention__arrow" :size="20" aria-hidden="true" />
         </span>

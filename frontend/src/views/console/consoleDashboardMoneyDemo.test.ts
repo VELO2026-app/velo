@@ -202,11 +202,7 @@ beforeEach(() => {
     limit: 100,
     offset: 0,
   })
-  vi.mocked(supportApi.listAdminTickets).mockResolvedValue({
-    tickets: [],
-    next_cursor: null,
-    counts: { open: 0, mine: 0, closed: 0 },
-  })
+  vi.mocked(supportApi.getSupportTabCounts).mockResolvedValue({ open: 0, mine: 0, closed: 0 })
   readReport = vi
     .spyOn(reportsApi, 'getFinanceMonthReport')
     .mockImplementation(async () => report())

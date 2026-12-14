@@ -244,7 +244,7 @@ async function onDismiss(): Promise<void> {
 .report-detail__sub {
   margin: var(--space-1) 0 0;
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
 }
 
 .report-detail__parties {

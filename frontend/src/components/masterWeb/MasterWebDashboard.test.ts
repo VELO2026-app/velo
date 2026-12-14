@@ -339,6 +339,18 @@ describe('the nearest practices', () => {
     expect(seats).toEqual(['Записано 3 / 15', 'Записано 2 / 2'])
   })
 
+  it('keeps the check-ins readable under the name too, and writes none where there is no count', () => {
+    mount()
+
+    const arrived = rows().map((row) =>
+      row.querySelector('.master-web-dashboard__practice .master-web-dashboard__arrived'),
+    )
+    expect(norm(arrived[0]?.textContent)).toBe(
+      `${t('masterScreens.masterDashboard.web.columns.checkins')} 2/15`,
+    )
+    expect(arrived[1]).toBeNull()
+  })
+
   it('folds the seats column on a tablet, as the console tables do', () => {
     mount()
 

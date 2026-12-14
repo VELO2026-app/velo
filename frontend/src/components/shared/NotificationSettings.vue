@@ -26,6 +26,10 @@
                          MERGED into one because they were always ONE category:
                          comms picks the category by which SIDE of a thread you
                          are on, and a student is always the client side.
+    schools           -- announcements of the schools the person belongs to,
+                         plus joins and appointment outcomes for a curator
+                         (comms-profile/types.yaml). Drawn only where the
+                         instance turns the `schools` option on.
     finance           -- wallet top-ups and withdrawal outcomes
 
   `push` was not deleted, it was REDEFINED. It could never work as a channel
@@ -40,7 +44,7 @@
   being true the switch must show it. Rows stay LIVE while silenced, so one
   category can come back without losing the rest.
 
-  FOUR, NOT FIVE. `msg_support` is a declared comms category but it reaches
+  NOT EVERY CATEGORY. `msg_support` is a declared comms category but it reaches
   whoever OPERATES a thread -- a master -- never a student. It has no row and
   silence-everything does not touch it: a switch whose blast radius exceeds
   what it displays breaks "nothing lies" from the other side.
@@ -71,20 +75,26 @@
     <template v-else>
       <div class="notification-settings__row">
         <div class="notification-settings__text">
-          <span class="notification-settings__label">{{ MASTER_LABEL }}</span>
-          <span class="notification-settings__sub">{{ MASTER_SUB }}</span>
+          <span class="notification-settings__label">{{
+            t('user.screens.notifications.title')
+          }}</span>
+          <span class="notification-settings__sub">{{
+            t('user.screens.notifications.muteHint')
+          }}</span>
         </div>
         <VSwitch
           :model-value="anyEnabled"
           :disabled="!interactive || savingKey !== ''"
-          :aria-label="MASTER_LABEL"
+          :aria-label="t('user.screens.notifications.title')"
           @update:model-value="onMasterToggle"
         />
       </div>
 
       <div class="notification-settings__section">
-        <h2 class="notification-settings__section-title">{{ SECTION_TITLE }}</h2>
-        <div v-for="row in ROWS" :key="row.key" class="notification-settings__row">
+        <h2 class="notification-settings__section-title">
+          {{ t('user.screens.notifications.whatToSend') }}
+        </h2>
+        <div v-for="row in rows" :key="row.key" class="notification-settings__row">
           <div class="notification-settings__text">
             <span class="notification-settings__label">{{ row.label }}</span>
             <span class="notification-settings__sub">{{ row.sub }}</span>
@@ -108,6 +118,7 @@ import { t } from '@/locales'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { VSwitch, VLoader } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
+import { isOptionEnabled } from '@/platform/instance'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import NotificationChannels from '@/components/shared/NotificationChannels.vue'
 import {
@@ -118,16 +129,19 @@ import {
 
 const toast = useToast()
 
+type CategoryKey = 'reminders' | 'bookings' | 'msg_participants' | 'schools' | 'finance'
+
 // The comms categories this screen governs, in display order. This list is
 // ALSO the definition of "everything" for the master switch -- msg_support is
-// deliberately absent (see the header).
-const ROWS = [
+// deliberately absent (see the header). A computed, so the words follow a
+// change of the app's language while the screen is open.
+// PROVISIONAL WORDING -- proposed, NOT ruled by the owner. He answered the
+// behavioural questions on 2026-08-13 and said nothing about the strings,
+// and silence is not approval. Every label below is a one-line edit; keep
+// it that way and do not treat any of them as final.
+const rows = computed<{ key: CategoryKey; label: string; sub: string }[]>(() => [
   {
     key: 'reminders',
-    // PROVISIONAL WORDING -- proposed, NOT ruled by the owner. He answered the
-    // behavioural questions on 2026-08-13 and said nothing about the strings,
-    // and silence is not approval. Every label below is a one-line edit; keep
-    // it that way and do not treat any of them as final.
     label: t('user.screens.notifications.practiceReminders'),
     sub: t('user.screens.notifications.practiceRemindersHint'),
   },
@@ -141,19 +155,22 @@ const ROWS = [
     label: t('user.screens.notifications.messages'),
     sub: t('user.screens.notifications.messagesHint'),
   },
+  ...(isOptionEnabled('schools')
+    ? [
+        {
+          key: 'schools' as const,
+          // The tab's own word: a skin that calls them groups renames both.
+          label: t('tabs.schools'),
+          sub: t('user.screens.notifications.schoolsHint'),
+        },
+      ]
+    : []),
   {
     key: 'finance',
     label: t('user.screens.notifications.wallet'),
     sub: t('user.screens.notifications.walletHint'),
   },
-] as const
-
-type CategoryKey = (typeof ROWS)[number]['key']
-
-// PROVISIONAL WORDING, same standing as the row labels above.
-const MASTER_LABEL = t('user.screens.notifications.title')
-const MASTER_SUB = t('user.screens.notifications.muteHint')
-const SECTION_TITLE = t('user.screens.notifications.whatToSend')
+])
 
 // Server state. Empty until the first successful load; a category the server
 // does not report is one we cannot honestly control, so its row is disabled
@@ -177,7 +194,7 @@ function isControllable(key: string): boolean {
 // The rows we may write: shown AND reported. Writing a category comms does not
 // declare would be a 422, and writing one we do not show would exceed the
 // switch's blast radius.
-const writable = computed(() => ROWS.filter((row) => isControllable(row.key)))
+const writable = computed(() => rows.value.filter((row) => isControllable(row.key)))
 
 // The master switch, derived rather than stored: ON while anything is still
 // enabled, OFF exactly when every shown category is muted.
@@ -189,7 +206,7 @@ async function loadPrefs(): Promise<void> {
   loadStatus.value = 'loading'
   try {
     const prefs = await getNotificationPrefs()
-    for (const row of ROWS) {
+    for (const row of rows.value) {
       const enabled = prefs.categories[row.key]
       if (enabled !== undefined) {
         categories[row.key] = enabled
@@ -230,9 +247,9 @@ async function persist(
   }
 }
 
-function snapshot(rows: readonly { key: CategoryKey }[]): Partial<Record<CategoryKey, boolean>> {
+function snapshot(shown: readonly { key: CategoryKey }[]): Partial<Record<CategoryKey, boolean>> {
   const out: Partial<Record<CategoryKey, boolean>> = {}
-  for (const row of rows) {
+  for (const row of shown) {
     const v = categories[row.key]
     if (v !== undefined) out[row.key] = v
   }
@@ -246,10 +263,10 @@ function onRowToggle(key: CategoryKey, value: boolean): void {
 
 function onMasterToggle(value: boolean): void {
   if (!interactive.value || savingKey.value) return
-  const rows = writable.value
+  const shown = writable.value
   const next: Partial<Record<CategoryKey, boolean>> = {}
-  for (const row of rows) next[row.key] = value
-  void persist(next, snapshot(rows), '__master__')
+  for (const row of shown) next[row.key] = value
+  void persist(next, snapshot(shown), '__master__')
 }
 </script>
 

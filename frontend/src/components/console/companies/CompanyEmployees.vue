@@ -402,7 +402,7 @@ async function exclude(): Promise<void> {
 
 .company-employees__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
 }
 
 /* The table head is secondary text on the grey strip, under 4.5:1: primary. */

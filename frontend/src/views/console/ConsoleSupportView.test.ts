@@ -1441,6 +1441,46 @@ describe('ConsoleSupportView: background refetch', () => {
     expect(byId('ticket-detail')?.textContent).toContain(TOPIC_TECH)
   })
 
+  it("keeps the tabs' totals through a failed read of them, then takes the fresh ones", async () => {
+    await mount()
+    expect(document.body.textContent).toContain('Открытые · 3')
+    vi.mocked(supportApi.getSupportTabCounts).mockRejectedValueOnce(new Error('down'))
+
+    await refetch(adminKeys.supportTabCounts({}))
+
+    expect(document.body.textContent).toContain('Открытые · 3')
+    server.tickets.t_new_0006 = { ...T_FREE, id: 't_new_0006' }
+    await refetch(adminKeys.supportTabCounts({}))
+    expect(document.body.textContent).toContain('Открытые · 4')
+  })
+
+  it("keeps the person's panel while it is read again, and through a failed read", async () => {
+    await mount()
+    const practices = (): string => byId('context-practices')?.textContent?.trim() ?? ''
+    expect(practices()).toBe('7')
+    const held = gate()
+    const real = must(vi.mocked(supportApi.getAdminTicket).getMockImplementation())
+    vi.mocked(supportApi.getAdminTicket).mockImplementationOnce(async (id) => {
+      await held.wait
+      return real(id)
+    })
+
+    server.contexts.t_free_0001 = context({ practices_count: 8 })
+    await refetch(adminKeys.supportOpenerContext('t_free_0001'))
+
+    expect(practices()).toBe('7')
+    expect(byId('ticket-detail')?.querySelector('.v-loader')).toBeNull()
+    held.open()
+    await flush()
+    expect(practices()).toBe('8')
+
+    vi.mocked(supportApi.getAdminTicket).mockRejectedValue(new Error('down'))
+    await refetch(adminKeys.supportOpenerContext('t_free_0001'))
+    await refetch(adminKeys.supportOpenerContext('t_free_0001'))
+    expect(practices()).toBe('8')
+    expect(toastError).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the not-found state when the missing ticket is read again in the background', async () => {
     await mount('/admin/support?ticket=t_missing')
     expect(byId('ticket-detail')?.textContent).toContain('Обращение не найдено')
@@ -1568,6 +1608,16 @@ describe('ConsoleSupportView: what the panel says about the person', () => {
     expect(fact('next')).toMatch(/20 декабря/)
     expect(fact('paid')).toMatch(/1\s?234,00\s?€/)
     expect(fact('tickets')).toBe('3')
+  })
+
+  it('reads the ticket once when the card opens by a link, the panel included', async () => {
+    server.contexts.t_done_0004 = context({ practices_count: 2 })
+
+    await mount('/admin/support?ticket=t_done_0004')
+
+    expect(fact('practices')).toBe('2')
+    const reads = vi.mocked(supportApi.getAdminTicket).mock.calls
+    expect(reads.filter(([id]) => id === 't_done_0004')).toHaveLength(1)
   })
 
   it('shows the money of an instance in hryvnia, the code the API writes in lowercase', async () => {

@@ -51,7 +51,7 @@
     />
 
     <div class="master-notifications__content">
-      <section v-for="group in GROUPS" :key="group.title" class="mn-section">
+      <section v-for="group in groups" :key="group.title" class="mn-section">
         <h2 class="mn-section__title">{{ group.title }}</h2>
         <div v-for="row in group.rows" :key="row.key" class="mn-card">
           <div class="mn-card__text">
@@ -122,7 +122,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VSwitch, VDayPicker, VFieldError } from '@/components/ui'
@@ -156,7 +156,9 @@ interface Group {
   rows: Row[]
 }
 
-const GROUPS: Group[] = [
+// A computed, so the words follow a change of the app's language while the
+// screen is open.
+const groups = computed<Group[]>(() => [
   {
     title: t('masterScreens.masterNotifications.category.practices'),
     rows: [
@@ -213,7 +215,7 @@ const GROUPS: Group[] = [
       },
     ],
   },
-]
+])
 
 // toggle key -> comms category (T1).
 const CATEGORY_BY_KEY: Record<ToggleKey, string> = {

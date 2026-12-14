@@ -114,7 +114,7 @@ export function useTicketSession(ticketId: string, handed: AdminSupportTicket | 
   // row (a decision made a moment ago, the list's refetch still on its way).
   if (handed && handed.id === ticketId && !hasSupportTicket(queryCache, ticketId))
     setSupportTicket(queryCache, handed)
-  const ticketQuery = useQuery(() => adminSupportTicketQuery(ticketId))
+  const ticketQuery = useQuery(() => adminSupportTicketQuery({ ticketId, queryCache }))
   /** A reopen answered 404: the spam bin emptied the ticket. */
   const gone = ref(false)
   const ticketSettledError = computed(() =>
