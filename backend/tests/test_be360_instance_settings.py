@@ -149,6 +149,10 @@ STARTS: dict[str, object] = {
     "transcription_daily_limit": 60,
     "promo_allowed_discounts": [5, 25, 50, 75, 100],
 }
+# The values later migrations added to the row, at their starts -- not the
+# be360a1b2c3d revision's, whose row STARTS is: package_max_sessions
+# (be307a1b2c3d, BE-307).
+LATER_STARTS: dict[str, object] = {"package_max_sessions": 20}
 
 APP_NAMES = {
     "checkin_window_hours",
@@ -381,13 +385,20 @@ async def test_the_store_holds_the_starting_values(
     starting value (the owner's 0 and 24, the code's values before). The
     support language is one of the product's: it starts at the
     environment's DEFAULT_LANGUAGE (test_the_migration_starts_the_support_
-    language_at_the_default). Pair: GET answers every name, no other."""
+    language_at_the_default). Pair: GET answers every name, no other.
+
+    BE-307 added package_max_sessions (its migration be307a1b2c3d, start
+    20): the inventory's 27 values of BE-360 are right as they were, and
+    the row now holds 28 -- the count and the starts name it
+    (LATER_STARTS) instead of leaving it unchecked."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 27
-    assert {k: v for k, v in got.items() if k != "support_language"} == STARTS
+    assert len(NAMES) == 28
+    assert {k: v for k, v in got.items() if k != "support_language"} == (
+        STARTS | LATER_STARTS
+    )
     assert got["support_language"] in SUPPORTED_LANGUAGES
 
 

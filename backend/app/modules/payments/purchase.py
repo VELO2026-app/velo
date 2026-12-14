@@ -6,12 +6,15 @@
 #
 # CREATE PURCHASE (called from create_booking + confirm_waitlist):
 #   1. FOR UPDATE on user (balance check, P-07)
-#   1b. Who pays (BE-317, company_limits/service.py decide_payer): the
-#      company -- the purchase is of 0, no promo -- or the buyer.
-#   2. Calculate discount if promo applied; the balance check.
+#   1b. Who pays -- WHO PAYS below: the company, a package of the buyer
+#      (BE-307), or the buyer's wallet.
+#   2. Calculate discount if promo applied; the balance check (the wallet
+#      only).
 #   3. The shares of this moment (BE-302, SHARES below), and the ledgers'
 #      owners locked in one order (LOCKS below).
 #   4. Double-entry ledger (varies by promo type):
+#      - A package:    company_ledger(-price, package) + master_ledger(+price,
+#                      frozen) -- the wallet untouched (packages/service.py)
 #      - No promo:     user_ledger(-price) + master_ledger(+price, frozen)
 #      - Master promo: user_ledger(-paid)  + master_ledger(+paid, frozen)
 #      - Company promo: user_ledger(-paid) + master_ledger(+price, frozen)
@@ -24,6 +27,17 @@
 #      with the shares, the school's share in cents and who pays.
 #   7. Link booking.purchase_id.
 #   8. Audit: purchase_created.
+#
+# WHO PAYS -- in this order, under the buyer's row FOR UPDATE:
+#   1. the company (BE-317, company_limits/service.py decide_payer): the
+#      purchase is of 0 to the buyer, without the promo;
+#   2. a package of the buyer (BE-307, packages/service.py pick_package):
+#      his, of the practice's master, at the practice's price, active, with
+#      a session available, the oldest -- the purchase is the practice's
+#      whole price, paid out of the package's money, without the promo; its
+#      row is held FOR UPDATE and a session taken from it at once;
+#   3. the buyer's wallet: the practice's price, a promo included.
+# A package pays no session the company pays (ruling 43.5), and no free one.
 #
 # FINALIZE PURCHASES (called from finalize_practice):
 #   1. Lock the ledgers' owners in one order (BE-302, LOCKS below).
@@ -82,6 +96,17 @@
 # they did -- each wrote a row referencing him after his profile -- and
 # they take it before the profile now (BE-357, lock_people).
 #
+# THE PACKAGE'S ROW (BE-307) comes after the buyer's and before the owners:
+# a purchase paid by a package takes it FOR UPDATE after the buyer (WHO
+# PAYS), a refund of such a purchase after lock_people of its buyer
+# (refund.py lock_package_of), an admin's refund of the rest after the
+# buyer FOR UPDATE (packages/service.py refund_remainder). It holds the
+# count: two bookings never take its last session twice. Every writer of a
+# package holds its buyer's row first, so the buyer's row alone already
+# serializes them; the package's row is the lock of the count itself, and
+# no writer takes it in another order -- none takes a buyer or a practice
+# after it.
+#
 # LIST USER PURCHASES (Frontend Backlog):
 #   Read-only paginated list with practice JOIN for display.
 #
@@ -91,6 +116,9 @@
 #   - Free practices: paid_cents=0, ledger entries with amount=0
 #   - A purchase the company pays (BE-317): paid_cents=0 the same way --
 #     the same rows, of 0, the school's pair included; no promo
+#   - A purchase a package pays (BE-307): paid_cents = amount_cents = the
+#     price > 0, no promo, no company (ck_purchases_package_pays_the_price);
+#     its debit is the package's, not the wallet's
 #   - Commission entries created even when commission=0 (double-entry)
 #   - A school's practice: the school's pair even when its share is 0
 #   - paid_cents = amount_cents - discount_cents
@@ -113,6 +141,7 @@ from app.core.exceptions import BadRequestError
 from app.core.instance_settings import read_instance_settings
 from app.modules.bookings.models import Booking
 from app.modules.company_limits.service import decide_payer
+from app.modules.packages.service import pick_package, take_session
 from app.modules.payments.models import (
     CompanyLedgerType,
     LedgerStatus,
@@ -201,9 +230,15 @@ async def create_purchase_for_booking(
     Called from create_booking and confirm_waitlist. Always creates
     ledger entries -- even for free practices (amount_cents=0).
 
-    Who pays is decided here, under the buyer's row (BE-317,
-    company_limits/service.py decide_payer): a purchase the company pays
-    is of 0 to the buyer, without the promo -- the rows below, of 0.
+    Who pays is decided here, under the buyer's row (WHO PAYS in the
+    header): a purchase the company pays is of 0 to the buyer, without the
+    promo -- the rows below, of 0; a purchase a package pays is the
+    practice's price out of the package's money, without the promo, the
+    wallet untouched.
+
+    A PACKAGE (BE-307, packages/service.py):
+        company_ledger: -price_cents (package)
+        master_ledger:  +price_cents (credit, frozen)
 
     Three ledger patterns depending on promo type:
 
@@ -250,11 +285,19 @@ async def create_purchase_for_booking(
     company_school_id = await decide_payer(
         session, user_id=user.id, practice=practice,
     )
+    package = None
     if company_school_id is not None:
         promo = None
         price_cents = 0
     else:
         price_cents = practice.price_cents  # 0 for free practices.
+        # A package of the buyer pays the session (WHO PAYS, BE-307): the
+        # whole price, without the promo -- neither applied nor used up.
+        package = await pick_package(
+            session, user_id=user.id, practice=practice, lock=True,
+        )
+        if package is not None:
+            promo = None
 
     # Calculate amounts based on promo.
     if promo:
@@ -272,8 +315,9 @@ async def create_purchase_for_booking(
         reason_suffix += f",promo:{promo.code}"
 
     # F-03: unique code so frontend can switch on e.code instead of
-    # string-matching the human-readable message.
-    if user_locked.balance_cents < paid_cents:
+    # string-matching the human-readable message. A package pays out of its
+    # own money: the wallet is not asked.
+    if package is None and user_locked.balance_cents < paid_cents:
         raise BadRequestError("Insufficient balance", code="insufficient_balance")
 
     # The shares of this moment (SHARES in the header), and the ledgers'
@@ -289,13 +333,19 @@ async def create_purchase_for_booking(
         owners.add(school_curator_user_id)
     await lock_ledger_owners(user_ids=owners, session=session)
 
-    # Double-entry: user debit (what user actually pays).
-    await record_user_ledger(
-        user_id=user.id,
-        amount_cents=-paid_cents,
-        reason=f"purchase:{reason_suffix}",
-        session=session,
-    )
+    # Double-entry: the payer's debit -- a package's session out of its
+    # money (BE-307), else the user's wallet (what the user actually pays).
+    if package is not None:
+        await take_session(
+            session, package=package, reason_suffix=reason_suffix,
+        )
+    else:
+        await record_user_ledger(
+            user_id=user.id,
+            amount_cents=-paid_cents,
+            reason=f"purchase:{reason_suffix}",
+            session=session,
+        )
 
     # Double-entry: master credit (depends on promo type).
     if promo and promo.type == PromoType.COMPANY.value:
@@ -356,6 +406,7 @@ async def create_purchase_for_booking(
         school_curator_user_id=school_curator_user_id,
         school_share_cents=school_share_cents,
         company_school_id=company_school_id,
+        package_id=package.id if package is not None else None,
         status=PurchaseStatus.PENDING.value,
     )
     session.add(purchase)
@@ -389,6 +440,7 @@ async def create_purchase_for_booking(
             "company_school_id": (
                 str(company_school_id) if company_school_id else None
             ),
+            "package_id": str(package.id) if package is not None else None,
         },
         session=session,
     )
@@ -404,6 +456,7 @@ async def create_purchase_for_booking(
         paid_cents=paid_cents,
         promo_code=promo.code if promo else None,
         company_school_id=str(company_school_id) if company_school_id else None,
+        package_id=str(package.id) if package is not None else None,
     )
 
     return purchase

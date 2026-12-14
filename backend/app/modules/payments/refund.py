@@ -17,6 +17,12 @@
 #      - A school's practice, besides (BE-302): the curator's
 #          master_ledger(-school, frozen) -- his share of the purchase,
 #          written frozen at it (purchase.py WHEN).
+#      - A session a package paid (BE-307): the same master's and
+#          curator's rows, and instead of user_ledger(+paid_cents) the
+#          package's company_ledger(+paid_cents, package) with its session
+#          available again -- or, the package refunded by an admin before,
+#          user_ledger(+paid_cents) as any refund, the package untouched
+#          (packages/service.py give_back_session).
 #      - Purchase -> REFUNDED.
 #
 #   B) User cancels <= 24h before practice (early_finalize_booking):
@@ -50,7 +56,9 @@
 #            + company_ledger(-platform, commission)
 #          master_ledger(-(credit - school), available) "Возврат"
 #          the curator's master_ledger(-school, available) "Возврат"
-#          user_ledger(+paid_cents)
+#          user_ledger(+paid_cents) -- a session a package paid: back into
+#            the package, or to the wallet if the package was refunded by an
+#            admin, as in A (BE-307)
 #          company promo: company_ledger(+discount_cents, marketing reversal)
 #      (credit: what the master was credited at the purchase, KEY PROMO
 #      INSIGHT below; platform: the purchase's commission_cents.) Row by
@@ -66,7 +74,9 @@
 #      - Purchase -> REFUNDED; commission_cents stays, a snapshot.
 #
 #   Every refund, the late cancel (B) included, takes its buyer's users row
-#   before the ledgers' owners (lock_people; BE-353). Every path of several
+#   before the ledgers' owners (lock_people; BE-353); a refund of a session
+#   a package paid takes the package's row between the two (BE-307,
+#   packages/service.py lock_package_of; purchase.py LOCKS). Every path of several
 #   refunds in one transaction -- C, a block by the master
 #   (masters/groups_service.py block_student), a block in a school
 #   (schools/service.py) -- takes the buyers, then the ledgers' owners, of
@@ -122,6 +132,8 @@ from app.modules.payments.models import (
     Purchase,
     PurchaseStatus,
 )
+from app.modules.packages.models import SessionPackage
+from app.modules.packages.service import give_back_session, lock_package_of
 from app.modules.payments.purchase import book_platform_share, ledger_owners
 from app.modules.payments.service import (
     lock_people,
@@ -189,13 +201,30 @@ async def lock_refund_owners(
     (BE-353, lock_people). Every booking's person, not only the pending
     purchases' buyers: the caller's loop writes rows referencing each of
     them, whatever the purchase. Taking a row it already holds changes
-    nothing.
+    nothing. Between the two, the packages that paid any of the pending
+    purchases (BE-307), in the order of their id: refund_booking gives
+    each session back under its package's row, and the order is the
+    purchase's -- buyer, package, owners (purchase.py LOCKS).
     """
     booking_ids = [b.id for b in bookings]
     if not booking_ids:
         return
     await lock_people(
         user_ids={b.user_id for b in bookings}, session=session,
+    )
+    await session.execute(
+        select(SessionPackage.id)
+        .where(
+            SessionPackage.id.in_(
+                select(Purchase.package_id).where(
+                    Purchase.booking_id.in_(booking_ids),
+                    Purchase.status == PurchaseStatus.PENDING.value,
+                    Purchase.package_id.isnot(None),
+                )
+            )
+        )
+        .order_by(SessionPackage.id)
+        .with_for_update()
     )
     curators = (
         await session.execute(
@@ -287,10 +316,12 @@ async def refund_booking(
     trigger = "master_cancel" if cancelled_by_master else "user_cancel"
     reason_suffix = f"practice={practice.id}"
 
-    # purchase.py LOCKS: the buyer's row, then every ledger this writes, in
-    # one order, before its first write -- owners first closed a cycle with
-    # a purchase by the same buyer (BE-353, lock_people).
+    # purchase.py LOCKS: the buyer's row, the package's (BE-307), then every
+    # ledger this writes, in one order, before its first write -- owners
+    # first closed a cycle with a purchase by the same buyer (BE-353,
+    # lock_people).
     await lock_people(user_ids={purchase.user_id}, session=session)
+    await lock_package_of(session, purchase)
     await lock_ledger_owners(
         user_ids=ledger_owners(practice, [purchase]), session=session,
     )
@@ -327,13 +358,21 @@ async def refund_booking(
             counterparty_id=practice.master_id,
         )
 
-    # Step 2: Refund user (what they actually paid).
-    await record_user_ledger(
-        user_id=booking.user_id,
-        amount_cents=purchase.paid_cents,
-        reason=f"refund:{reason_suffix}",
-        session=session,
-    )
+    # Step 2: Refund user (what they actually paid) -- a session a package
+    # paid goes back into the package, or to the wallet if an admin
+    # refunded the package (scenario A in the header, BE-307).
+    to_package = False
+    if purchase.package_id is not None:
+        to_package = await give_back_session(
+            session, purchase=purchase, reason_suffix=reason_suffix,
+        )
+    else:
+        await record_user_ledger(
+            user_id=booking.user_id,
+            amount_cents=purchase.paid_cents,
+            reason=f"refund:{reason_suffix}",
+            session=session,
+        )
 
     # Step 3: Company promo marketing reversal.
     if is_company and purchase.discount_cents > 0:
@@ -363,6 +402,8 @@ async def refund_booking(
             "school_share_reversal_cents": purchase.school_share_cents,
             "marketing_reversal_cents": purchase.discount_cents if is_company else 0,
             "trigger": trigger,
+            "package_id": str(purchase.package_id) if purchase.package_id else None,
+            "to_package": to_package,
         },
         session=session,
     )
@@ -582,6 +623,7 @@ async def refund_completed_purchase(
     reason_suffix = f"practice={practice.id}"
 
     await lock_people(user_ids={purchase.user_id}, session=session)
+    await lock_package_of(session, purchase)
     await lock_ledger_owners(
         user_ids=ledger_owners(practice, [purchase]), session=session,
     )
@@ -658,12 +700,20 @@ async def refund_completed_purchase(
             title="Возврат",
             counterparty_id=practice.master_id,
         )
-    await record_user_ledger(
-        user_id=purchase.user_id,
-        amount_cents=purchase.paid_cents,
-        reason=f"refund:{reason_suffix}",
-        session=session,
-    )
+    # The buyer's money back -- a session a package paid into the package,
+    # or to the wallet if an admin refunded the package (D, BE-307).
+    to_package = False
+    if purchase.package_id is not None:
+        to_package = await give_back_session(
+            session, purchase=purchase, reason_suffix=reason_suffix,
+        )
+    else:
+        await record_user_ledger(
+            user_id=purchase.user_id,
+            amount_cents=purchase.paid_cents,
+            reason=f"refund:{reason_suffix}",
+            session=session,
+        )
     if is_company:
         await record_company_ledger(
             amount_cents=purchase.discount_cents,
@@ -690,6 +740,8 @@ async def refund_completed_purchase(
             "commission_reversal_cents": platform,
             "marketing_reversal_cents": purchase.discount_cents if is_company else 0,
             "trigger": "outcome_corrected",
+            "package_id": str(purchase.package_id) if purchase.package_id else None,
+            "to_package": to_package,
         },
         session=session,
     )

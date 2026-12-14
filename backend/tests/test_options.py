@@ -39,6 +39,8 @@ from app.modules.auth.account_router import router as account_router
 from app.modules.auth.email_router import router as auth_email_router
 from app.modules.auth.pending_router import router as auth_pending_router
 from app.modules.masters.finance_router import router as finance_router
+from app.modules.packages.router import admin_router as packages_admin_router
+from app.modules.packages.router import router as packages_router
 from app.modules.payments.purchase_router import purchases_user_router
 from app.modules.payments.purchase_router import router as purchase_router
 from app.modules.payments.router import router as payments_router
@@ -166,6 +168,9 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
         withdrawals_router,
         promos_router,
         finance_router,
+        # BE-307: the packages of sessions, bought from the wallet.
+        packages_router,
+        packages_admin_router,
     ),
     "schools": _routes(schools_router, schools_member_router),
     "llm": _routes(transcription_router)

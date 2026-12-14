@@ -142,6 +142,9 @@ class PurchaseResponse(BaseModel):
     # BE-317: the company that pays this purchase -- the buyer paid 0;
     # null -- the buyer paid himself.
     company_school_id: UUID | None
+    # BE-307: the package that pays this session -- its price came out of
+    # the package, not the wallet; null -- not a package.
+    package_id: UUID | None
     status: str
     completed_at: datetime | None
     created_at: datetime
@@ -208,7 +211,9 @@ class PreviewPurchaseRequest(BaseModel):
 class PreviewPurchaseResponse(BaseModel):
     """Pricing preview before purchase -- no side effects.
 
-    Shows what the user would pay with/without a promo code.
+    Shows what the user would pay with/without a promo code, or who pays
+    instead of the wallet: the company (paid_cents 0) or a package of the
+    user (the purchase's figures, the price -- out of the package).
     """
 
     practice_id: UUID
@@ -222,3 +227,7 @@ class PreviewPurchaseResponse(BaseModel):
     # BE-317: the company that would pay a booking made now -- paid_cents
     # is then 0 and no promo is applied; null -- the caller would pay.
     company_school_id: UUID | None = None
+    # BE-307: the package that would pay a booking made now -- the figures
+    # are the purchase's (amount = paid = the price, no promo), out of the
+    # package, not the wallet; null -- not a package.
+    package_id: UUID | None

@@ -95,6 +95,12 @@ class CompanyLedgerType(enum.StrEnum):
     WITHDRAWAL_FEE: fixed fee charged on master withdrawals.
     TOPUP:          money a person paid in through velpay, owed to them
                     (-N against the user's +N; velpay/facts.py, BE-311).
+    PACKAGE:        a package of sessions paid in advance (BE-307), the
+                    platform's until each session: +N x price at its
+                    purchase, -price at each session it pays (to the
+                    master), +price for a session given back, -left x price
+                    at an admin's refund of the rest
+                    (packages/service.py header).
     """
 
     COMMISSION = "commission"
@@ -102,6 +108,7 @@ class CompanyLedgerType(enum.StrEnum):
     REFUND = "refund"
     WITHDRAWAL_FEE = "withdrawal_fee"
     TOPUP = "topup"
+    PACKAGE = "package"
 
 
 class PurchaseStatus(enum.StrEnum):
@@ -351,6 +358,21 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
             "discount_cents = 0 AND paid_cents = 0 AND promo_id IS NULL)",
             name="ck_purchases_company_pays_nothing_of_buyer",
         ),
+        # BE-307: a session a package pays is its whole price, of the
+        # package, never the company's, without a promo.
+        CheckConstraint(
+            "package_id IS NULL OR (company_school_id IS NULL AND "
+            "promo_id IS NULL AND discount_cents = 0 AND "
+            "paid_cents = amount_cents AND paid_cents > 0)",
+            name="ck_purchases_package_pays_the_price",
+        ),
+        # BE-307: the sessions of a package (packages/service.py
+        # package_view, the refunds' return).
+        Index(
+            "ix_purchases_package_id",
+            "package_id",
+            postgresql_where=text("package_id IS NOT NULL"),
+        ),
         # BE-317: the company's count of an employee's sessions
         # (company_limits/service.py used_sessions).
         Index(
@@ -449,6 +471,18 @@ class Purchase(UUIDMixin, TimestampMixin, Base):
     # employee paid the practice's price himself then.
     company_school_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), nullable=True, default=None,
+    )
+    # -- Paid by a package (BE-307) --
+    # The package that pays this session (packages/models.py), decided when
+    # the purchase is made, after the company (company_limits/service.py
+    # decide_payer) and before the wallet; NULL -- not a package. The
+    # buyer's wallet is not touched: the price moves from the package's
+    # money, the platform's, to the master (packages/service.py header).
+    # RESTRICT: a package with its sessions is never deleted.
+    package_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("session_packages.id", ondelete="RESTRICT"),
+        nullable=True,
+        default=None,
     )
 
     # -- Status --

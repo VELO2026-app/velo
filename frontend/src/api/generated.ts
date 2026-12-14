@@ -343,6 +343,7 @@ export interface AdminSettings {
   mcp_action_calls_per_hour: number
   mcp_diary_writes_per_hour: number
   transcription_daily_limit: number
+  package_max_sessions: number
   promo_allowed_discounts: number[]
   support_language: string
 }
@@ -1407,6 +1408,29 @@ export interface OfferSchoolTransferRequest {
   to_user_id: string
 }
 
+/** A package of `sessions` sessions from the page of `practice_id`; the greatest number is the instance's settings' package_max_sessions, checked at the purchase (400 package_sessions_over_limit). */
+export interface PackagePurchaseRequest {
+  practice_id: string
+  sessions: number
+}
+
+/** A package of sessions with its counts. */
+export interface PackageResponse {
+  id: string
+  user_id: string
+  master_id: string
+  practice_id: string | null
+  price_cents: number
+  currency: string
+  sessions_bought: number
+  sessions_available: number
+  sessions_booked: number
+  sessions_left: number
+  status: string
+  created_at: string
+  refunded_at: string | null
+}
+
 /** GET /api/v1/admin/schools/{school_id}/employees. */
 export interface PaginatedAdminCompanyEmployees {
   items: AdminCompanyEmployee[]
@@ -1863,7 +1887,7 @@ export interface PreviewPurchaseRequest {
   promo_code?: string | null
 }
 
-/** Pricing preview before purchase -- no side effects. Shows what the user would pay with/without a promo code. */
+/** Pricing preview before purchase -- no side effects. Shows what the user would pay with/without a promo code, or who pays instead of the wallet: the company (paid_cents 0) or a package of the user (the purchase's figures, the price -- out of the package). */
 export interface PreviewPurchaseResponse {
   practice_id: string
   amount_cents: number
@@ -1874,6 +1898,7 @@ export interface PreviewPurchaseResponse {
   promo_type?: string | null
   discount_percent?: number | null
   company_school_id?: string | null
+  package_id: string | null
 }
 
 /** A value and the first day it holds. A past day is accepted: the value holds from it on, and the days before it keep theirs. The same first day again replaces that day's value. Strict: an amount is a JSON integer (no 10.0, no "10", no true), a day is a `YYYY-MM-DD` string that names a real day -- not a moment, not another form. */
@@ -1934,6 +1959,7 @@ export interface PurchaseResponse {
   currency: string
   commission_cents: number
   company_school_id: string | null
+  package_id: string | null
   status: string
   completed_at: string | null
   created_at: string
@@ -2536,6 +2562,7 @@ export interface SettingsChange {
   mcp_action_calls_per_hour?: number
   mcp_diary_writes_per_hour?: number
   transcription_daily_limit?: number
+  package_max_sessions?: number
   promo_allowed_discounts?: number[]
   support_language?: string
 }

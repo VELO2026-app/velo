@@ -129,6 +129,11 @@ class InstanceSettings(Base):
     # them (ruling 38).
     transcription_daily_limit: Mapped[int] = _whole()
 
+    # -- Packages of sessions --
+    # The most sessions one package may buy (BE-307, ruling 35), read at
+    # the purchase of a package.
+    package_max_sessions: Mapped[int] = _whole()
+
 
 async def read_instance_settings(
     session: AsyncSession,

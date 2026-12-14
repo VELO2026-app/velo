@@ -35,6 +35,7 @@ from app.core.options import option_dependency
 from app.modules.auth.dependencies import get_current_user
 from app.modules.bookings.service import create_booking
 from app.modules.company_limits.service import decide_payer
+from app.modules.packages.service import pick_package
 from app.modules.payments.models import Purchase
 from app.modules.payments.purchase import list_user_purchases
 from app.modules.payments.schemas import (
@@ -124,7 +125,8 @@ async def preview_purchase_endpoint(
 
     Read-only endpoint -- no booking, no purchase, no ledger entries.
     Shows what the user would pay with/without a promo code -- 0 and the
-    company when his company would pay the booking (BE-317).
+    company when his company would pay the booking (BE-317); the price and
+    the package when a package of his would pay it (BE-307).
     """
     stmt = select(Practice).where(Practice.id == practice_id)
     result = await session.execute(stmt)
@@ -169,6 +171,22 @@ async def preview_purchase_endpoint(
             paid_cents=0,
             currency=settings.currency,
             company_school_id=company_school_id,
+            package_id=None,
+        )
+
+    # BE-307: a package of the user would pay it -- the purchase's figures,
+    # the promo not applied (purchase.py WHO PAYS); read without its lock.
+    package = await pick_package(
+        session, user_id=user.id, practice=practice, lock=False,
+    )
+    if package is not None:
+        return PreviewPurchaseResponse(
+            practice_id=practice.id,
+            amount_cents=price_cents,
+            discount_cents=0,
+            paid_cents=price_cents,
+            currency=settings.currency,
+            package_id=package.id,
         )
 
     if promo:
@@ -184,6 +202,7 @@ async def preview_purchase_endpoint(
             promo_code=promo.code,
             promo_type=promo.type,
             discount_percent=promo.discount_percent,
+            package_id=None,
         )
 
     return PreviewPurchaseResponse(
@@ -192,6 +211,7 @@ async def preview_purchase_endpoint(
         discount_cents=0,
         paid_cents=price_cents,
         currency=settings.currency,
+        package_id=None,
     )
 
 

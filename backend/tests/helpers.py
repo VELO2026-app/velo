@@ -67,6 +67,7 @@ from app.modules.masters.groups_models import (
     MasterStudent,
 )
 from app.modules.masters.models import MasterProfile
+from app.modules.packages.models import SessionPackage
 from app.modules.payments.models import (
     CompanyLedger,
     MasterLedger,
@@ -383,6 +384,14 @@ async def full_cleanup_range(
     topup_ids_subq = select(TopupInvoice.id).where(
         TopupInvoice.user_id.in_(user_ids_subq)
     )
+    # BE-307: a package's rows name it in company_ledger; bought by or of
+    # a person of the range.
+    package_ids_subq = select(SessionPackage.id).where(
+        or_(
+            SessionPackage.user_id.in_(user_ids_subq),
+            SessionPackage.master_id.in_(user_ids_subq),
+        )
+    )
 
     # String-cast subqueries for JSONB / text-value comparisons.
     user_ids_str_subq = select(cast(User.id, String)).where(tid_clause)
@@ -465,6 +474,7 @@ async def full_cleanup_range(
                 CompanyLedger.reference_id.in_(practice_ids_subq),
                 CompanyLedger.reference_id.in_(withdrawal_ids_subq),
                 CompanyLedger.reference_id.in_(topup_ids_subq),
+                CompanyLedger.reference_id.in_(package_ids_subq),
             )
         )
     )
@@ -496,6 +506,15 @@ async def full_cleanup_range(
     # -----------------------------------------------------------------------
     await session.execute(
         delete(Purchase).where(Purchase.user_id.in_(user_ids_subq))
+    )
+
+    # -----------------------------------------------------------------------
+    # 10a. session_packages  FK -> users.id (RESTRICT, user_id and
+    #      master_id), practices.id (SET NULL). BE-307; after purchases,
+    #      which name a package (RESTRICT), and after company_ledger.
+    # -----------------------------------------------------------------------
+    await session.execute(
+        delete(SessionPackage).where(SessionPackage.id.in_(package_ids_subq))
     )
 
     # -----------------------------------------------------------------------
