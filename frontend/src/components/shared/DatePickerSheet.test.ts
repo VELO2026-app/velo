@@ -11,6 +11,16 @@
 //   4. WITHOUT `max` every existing caller is byte-identical: a wholly
 //      future month stays fully pickable (the pre-max behaviour).
 //
+// FE-460, the month/year wheels:
+//   5. save and the way back to the calendar take the row on screen even
+//      before the scroll has settled;
+//   6. a swipe beside a wheel does not drag the sheet away; on the calendar,
+//      which has no wheel, it still does.
+//
+// happy-dom has no layout and fires no scroll events for a programmatic
+// scrollTo: a scroll is a hand-set scrollTop plus its event, and a swipe is
+// hand-built touch events.
+//
 // Dependency-free SFC mount via createApp + happy-dom (matches
 // DiaryComposer.test.ts / MethodTaxonomyPicker.test.ts -- no @vue/test-utils
 // in this repo's convention). The sheet teleports to body, so queries go to
@@ -19,7 +29,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import DatePickerSheet from './DatePickerSheet.vue'
 
@@ -32,6 +42,7 @@ interface MountProps {
 let app: App | null = null
 let host: HTMLElement | null = null
 const emitted: string[] = []
+const closed = vi.fn()
 
 function mount(props: MountProps = {}): void {
   host = document.createElement('div')
@@ -40,6 +51,7 @@ function mount(props: MountProps = {}): void {
     open: true,
     ...props,
     'onUpdate:modelValue': (v: string) => emitted.push(v),
+    onClose: closed,
   }).use(createTestI18n())
   app.mount(host)
 }
@@ -82,8 +94,39 @@ function monthLabel(): string {
   return el.textContent?.trim() ?? ''
 }
 
+/** Open the month/year wheels from the calendar header. */
+async function openWheels(): Promise<void> {
+  document.body.querySelector<HTMLButtonElement>('.dps__month')?.click()
+  await flush()
+}
+
+/** Put row `index` of the month (0) or year (1) wheel in the centre, the way a finger's scroll does. */
+function scrollWheel(column: 0 | 1, index: number): void {
+  const wheel = document.body.querySelectorAll<HTMLElement>('.v-wheel')[column]
+  if (!wheel) throw new Error(`no wheel ${column}`)
+  wheel.scrollTop = index * 38
+  wheel.dispatchEvent(new Event('scroll'))
+}
+
+/** A swipe down that starts on `selector`, long enough to close a sheet it drags. */
+function swipeDown(selector: string): void {
+  const el = document.body.querySelector(selector)
+  if (!el) throw new Error(`no ${selector}`)
+  const at = (type: string, y: number, t: number): void => {
+    const ev = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'timeStamp', { value: t })
+    Object.assign(ev, { touches: type === 'touchend' ? [] : [{ clientX: 0, clientY: y }] })
+    el.dispatchEvent(ev)
+  }
+  at('touchstart', 100, 0)
+  at('touchmove', 110, 16)
+  at('touchmove', 300, 32)
+  at('touchend', 300, 48)
+}
+
 beforeEach(() => {
   emitted.length = 0
+  closed.mockReset()
 })
 afterEach(unmount)
 
@@ -148,5 +191,50 @@ describe('DatePickerSheet max bound (FE-70)', () => {
     expect(nextMonthBtn().disabled).toBe(false)
     expect(dayBtn(1).disabled).toBe(false)
     expect(dayBtn(31).disabled).toBe(false)
+  })
+})
+
+describe('DatePickerSheet wheels (FE-460: what the finger left on screen)', () => {
+  it('save right after a scroll takes the month and year on screen', async () => {
+    mount({ modelValue: '2026-07-15' })
+    await openWheels()
+
+    // March, and the second year of a list that starts at the current or the viewed one.
+    scrollWheel(0, 2)
+    const years = document.body.querySelectorAll('.v-wheel')[1]?.querySelectorAll('.v-wheel__item')
+    const year = years?.[1]?.textContent?.trim() ?? ''
+    scrollWheel(1, 1)
+    saveBtn().click()
+
+    expect(emitted).toEqual([`${year}-03-15`])
+  })
+
+  it('back to the calendar right after a scroll shows the month on screen', async () => {
+    mount({ modelValue: '2026-07-15' })
+    await openWheels()
+
+    scrollWheel(0, 2)
+    document.body.querySelector<HTMLButtonElement>('.dps__month--open')?.click()
+    await flush()
+
+    expect(monthLabel()).toContain('Март')
+  })
+
+  it('a swipe down beside the wheels leaves the sheet open', async () => {
+    mount({ modelValue: '2026-07-15' })
+    await openWheels()
+
+    swipeDown('.dps__wheelrow')
+
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('a swipe down on the calendar still closes the sheet', async () => {
+    mount({ modelValue: '2026-07-15' })
+    await flush()
+
+    swipeDown('.dps__grid')
+
+    expect(closed).toHaveBeenCalledTimes(1)
   })
 })
