@@ -217,10 +217,14 @@ def test_the_instance_settings_are_no_field() -> None:
     """BE-360: every value of the instance's settings left this class whole
     -- the three params of the passport (platform_share_percent,
     cancellation_deadline_hours, support_language) and the code's knobs --
-    with no fallback here. Pair: the store has them, 27 columns besides its
-    id and its time of change."""
+    with no fallback here. Pair: the store has them, 28 columns besides its
+    id and its time of change.
+
+    BE-360 left 27 there, and 27 was right then; BE-307 added
+    package_max_sessions (migration be307a1b2c3d, an admin's value too,
+    ruling 35), so the row holds 28 -- none of them a field of Settings."""
     stored = set(InstanceSettings.__table__.columns.keys()) - {"id", "updated_at"}
-    assert len(stored) == 27
+    assert len(stored) == 28
     assert stored.isdisjoint(Settings.model_fields)
 
 
