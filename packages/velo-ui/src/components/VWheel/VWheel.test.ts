@@ -7,12 +7,12 @@
 // us. Kit-compatible from day one: relative import, no application aliases —
 // the file travels with the component into @velo/ui unchanged.
 //
-// Render contract only: the wheel owns a real scroll container (snap + timers
-// + el.scrollTo), which belongs to interaction tests on a real layout, not to
-// a minimal mount. scrollTo is stubbed so the mount-time recentre is a no-op.
+// Render contract and `flush()`. Snap and momentum need a real layout; the one
+// thing driven here is a scroll event on a stubbed scrollTop. scrollTo is
+// stubbed so the mount-time recentre is a no-op.
 // =============================================================================
 
-import { describe, it, expect, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { createApp, type App } from 'vue'
 import VWheel from './VWheel.vue'
 
@@ -34,7 +34,7 @@ function mount(props: { modelValue: string }): HTMLElement {
 }
 
 beforeEach(() => {
-  Element.prototype.scrollTo = () => {}
+  vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(() => {})
 })
 
 afterEach(() => {
@@ -42,7 +42,8 @@ afterEach(() => {
   host?.remove()
   app = null
   host = null
-  delete (Element.prototype as { scrollTo?: unknown }).scrollTo
+  vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('VWheel', () => {
@@ -55,5 +56,36 @@ describe('VWheel', () => {
   it('pads top and bottom so the first/last item can reach the centre', () => {
     const el = mount({ modelValue: '10' })
     expect(el.querySelectorAll('.v-wheel__pad').length).toBe(2)
+  })
+
+  // FE-449: a save button pressed right after a fling came before the settle.
+  it('flush reports a scroll that has not settled, once', () => {
+    vi.useFakeTimers()
+    const reported = vi.fn()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp(VWheel, { options: OPTIONS, modelValue: '10', 'onUpdate:modelValue': reported })
+    const wheel = app.mount(host) as unknown as { flush: () => void }
+    const scroller = host.querySelector<HTMLElement>('.v-wheel')
+    if (!scroller) throw new Error('the wheel did not render')
+    scroller.scrollTop = 2 * 38
+    scroller.dispatchEvent(new Event('scroll'))
+
+    wheel.flush()
+    expect(reported.mock.calls).toEqual([['12']])
+
+    vi.runAllTimers()
+    expect(reported).toHaveBeenCalledTimes(1)
+  })
+
+  it('flush says nothing without a scroll: a value outside the options stays', () => {
+    const reported = vi.fn()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp(VWheel, { options: OPTIONS, modelValue: '99', 'onUpdate:modelValue': reported })
+
+    ;(app.mount(host) as unknown as { flush: () => void }).flush()
+
+    expect(reported).not.toHaveBeenCalled()
   })
 })

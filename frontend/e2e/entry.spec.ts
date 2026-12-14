@@ -170,16 +170,24 @@ test.describe('inside Telegram', () => {
 
     // Signed in via the stub's initData, flag not set -> Welcome.
     await page.getByRole('button', { name: 'Log in' }).click()
-    await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible()
+    const slides = page.getByRole('slider', { name: 'Slides' })
+    await expect(slides).toBeVisible()
     expect(api.bodies('POST', '/api/v1/auth/telegram')).toEqual([
       { init_data: expect.stringContaining('hash=e2e-stub') },
     ])
 
-    await page.getByRole('button', { name: 'Skip' }).click()
+    // The dots jump the intro slides; the date step holds until a date is chosen.
+    await slides.press('End')
+    const next = page.getByRole('button', { name: 'Next' })
+    await expect(next).toBeDisabled()
+    await page.getByRole('button', { name: 'Choose a date' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await next.click()
+    await page.getByRole('button', { name: 'Done' }).click()
 
     await expect(page).toHaveURL(/\/user\/dashboard/)
     expect(api.bodies('PATCH', '/api/v1/users/me')).toEqual([
-      expect.objectContaining({ onboarding_completed: true }),
+      expect.objectContaining({ onboarding_completed: true, birth_date: '2000-01-01' }),
     ])
     expect(api.unhandled).toEqual([])
   })

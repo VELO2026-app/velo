@@ -7,6 +7,8 @@
   FIELDS:
     - Name      -> first_name (real column; last_name left as-is, per the
                   master-name convention _master_full_name = first + last).
+    - Birth date -> credentials JSONB "birth_date", ISO YYYY-MM-DD
+                  (BirthDateField). Set or changed here, never cleared (PM-44).
     - E-mail    -> NOT edited here (FE-281): the account address is data the
                   backend confirms (BE-265); the profile PATCH no longer takes it.
     - Phone    -> credentials JSONB "phone". Soft, international validation
@@ -61,6 +63,9 @@
         :placeholder="t('user.screens.editProfile.fields.lastName')"
         @focus="onFieldFocus"
       />
+
+      <!-- Birth date (FE-449): set or change; saved with the form. -->
+      <BirthDateField v-model="form.birthDate" />
 
       <!-- Practice methods (master): flat set + admin-approved change-request (M3).
            Order (L2): below name/surname, above languages/about. -->
@@ -259,6 +264,7 @@ import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
+import BirthDateField from '@/components/shared/BirthDateField.vue'
 import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import type { UserUpdate } from '@/api/types'
@@ -415,6 +421,7 @@ const displayName = computed(() => {
 const form = reactive({
   firstName: user.value?.first_name ?? '',
   lastName: user.value?.last_name ?? '',
+  birthDate: user.value?.birth_date ?? '',
   bio: user.value?.bio ?? '',
 })
 
@@ -439,9 +446,9 @@ async function onSave(): Promise<void> {
     return
   }
 
-  // Build a partial update with only the changed fields. phone/bio: send "" to
-  // clear (backend variant b). first_name: only a non-empty value (backend
-  // rejects an empty name via min_length).
+  // Build a partial update with only the changed fields. phone/bio/birth_date:
+  // send "" to clear (backend variant b). first_name: only a non-empty value
+  // (backend rejects an empty name via min_length).
   const body: UserUpdate = {}
   const nextName = form.firstName.trim()
   if (nextName && nextName !== (user.value?.first_name ?? '')) {
@@ -450,6 +457,9 @@ async function onSave(): Promise<void> {
   const nextLast = form.lastName.trim()
   if (nextLast !== (user.value?.last_name ?? '')) {
     body.last_name = nextLast
+  }
+  if (form.birthDate !== (user.value?.birth_date ?? '')) {
+    body.birth_date = form.birthDate
   }
   const nextBio = form.bio.trimEnd()
   if (nextBio !== (user.value?.bio ?? '')) {

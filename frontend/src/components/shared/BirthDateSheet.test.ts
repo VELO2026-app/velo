@@ -11,23 +11,25 @@
 //      ExternalActivityCreateView.test.ts, pickDefaultTime);
 //   3. a modelValue initializes the wheels and round-trips on save;
 //   4. reopening re-initializes from the CURRENT modelValue, not the state
-//      left over from the previous open.
+//      left over from the previous open;
+//   5. save takes the row on screen even before the scroll has settled, and
+//      never composes a date that does not exist or lies in the future;
+//   6. a swipe inside the picker beside a wheel does not drag the sheet away.
 //
-// NOT COVERED, deliberately (same stance as every wheel consumer in the
-// repo): driving VWheel by scroll -- happy-dom fires no scroll events for
-// programmatic scrollTo, so the month-switch day clamp (Jan 31 -> Feb 28)
-// and the current-year month/day truncation are exercised only through
-// their observable defaults here, never by simulated gestures.
+// happy-dom has no layout and fires no scroll events for a programmatic
+// scrollTo: a scroll is a hand-set scrollTop plus its event, and a swipe is
+// hand-built touch events.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createApp, defineComponent, h, reactive, nextTick, type App } from 'vue'
 import BirthDateSheet from './BirthDateSheet.vue'
 
 let app: App | null = null
 let host: HTMLElement | null = null
 const emitted: string[] = []
+const closed = vi.fn()
 
 function mount(modelValue = ''): void {
   host = document.createElement('div')
@@ -36,6 +38,7 @@ function mount(modelValue = ''): void {
     open: true,
     modelValue,
     'onUpdate:modelValue': (v: string) => emitted.push(v),
+    onClose: closed,
   }).use(createTestI18n())
   app.mount(host)
 }
@@ -87,10 +90,36 @@ function columnLabels(): string[] {
   return Array.from(sheet().querySelectorAll('.bds__label')).map((l) => l.textContent?.trim() ?? '')
 }
 
+/** Put row `index` of a wheel column in the centre, the way a finger's scroll does. */
+function scrollWheel(column: 'month' | 'day' | 'year', index: number): void {
+  const wheel = sheet().querySelector<HTMLElement>(`.bds__col--${column} .v-wheel`)
+  if (!wheel) throw new Error(`no ${column} wheel`)
+  wheel.scrollTop = index * 38
+  wheel.dispatchEvent(new Event('scroll'))
+}
+
+/** A swipe down that starts on `el`, long enough to close a sheet it drags. */
+function swipeDown(el: Element): void {
+  const at = (type: string, y: number, t: number): void => {
+    const ev = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'timeStamp', { value: t })
+    Object.assign(ev, { touches: type === 'touchend' ? [] : [{ clientX: 0, clientY: y }] })
+    el.dispatchEvent(ev)
+  }
+  at('touchstart', 100, 0)
+  at('touchmove', 110, 16)
+  at('touchmove', 300, 32)
+  at('touchend', 300, 48)
+}
+
 beforeEach(() => {
   emitted.length = 0
+  closed.mockReset()
 })
-afterEach(unmount)
+afterEach(() => {
+  unmount()
+  vi.useRealTimers()
+})
 
 describe('BirthDateSheet (FE-101)', () => {
   it('renders the three wheel columns with Месяц/День/Год labels', async () => {
@@ -140,5 +169,49 @@ describe('BirthDateSheet (FE-101)', () => {
     saveBtn().click()
     await flush()
     expect(emitted).toEqual(['1995-03-07', '2010-12-31'])
+  })
+})
+
+describe('BirthDateSheet (FE-449: what the finger left on screen)', () => {
+  it('save right after a scroll takes the row on screen, not the value before it', async () => {
+    mount('2001-10-14')
+    await flush()
+
+    scrollWheel('year', new Date().getFullYear() - 1999)
+    saveBtn().click()
+
+    expect(emitted).toEqual(['1999-10-14'])
+  })
+
+  it('a month that has not settled still limits the day', async () => {
+    mount('2001-01-31')
+    await flush()
+
+    scrollWheel('month', 1)
+    saveBtn().click()
+
+    expect(emitted).toEqual(['2001-02-28'])
+  })
+
+  it('a year that has not settled cannot make a date in the future', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 2, 10, 12) })
+    mount('2025-12-25')
+    await flush()
+
+    scrollWheel('year', 0)
+    saveBtn().click()
+
+    expect(emitted).toEqual(['2026-03-10'])
+  })
+
+  it('a swipe down beside the wheels leaves the sheet open', async () => {
+    mount()
+    await flush()
+    const label = sheet().querySelector('.bds__label')
+    if (!label) throw new Error('no column label')
+
+    swipeDown(label)
+
+    expect(closed).not.toHaveBeenCalled()
   })
 })
