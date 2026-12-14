@@ -3567,6 +3567,38 @@ describe('CreatePracticeView: service kind', () => {
     expect(places()?.value).toBe('2')
   })
 
+  it('a 1 the master typed before any kind stays through a one-to-one kind and an event', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация'), event]
+    mount()
+    await flush()
+    typeInto(places(), '1')
+    await flush()
+
+    choose(field(), 'consultation')
+    await flush()
+    choose(field(), 'webinar')
+    await flush()
+
+    expect(places()?.value).toBe('1')
+  })
+
+  it('a 1 the master typed back over the default stays on an event', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация'), event]
+    mount()
+    await flush()
+    choose(field(), 'consultation')
+    await flush()
+    typeInto(places(), '3')
+    await flush()
+    typeInto(places(), '1')
+    await flush()
+
+    choose(field(), 'webinar')
+    await flush()
+
+    expect(places()?.value).toBe('1')
+  })
+
   it('a 1 saved in a template stays on an event, also over the default 1', async () => {
     kindsState.kinds = [serviceKind('consultation', 'Консультация'), event]
     masterState.practices = [
