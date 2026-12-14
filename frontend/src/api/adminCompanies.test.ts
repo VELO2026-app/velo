@@ -413,6 +413,16 @@ describe("a company's invoices of the latest halves", () => {
     ])
   })
 
+  it('has none in a demo build, whose invented invoices are of other companies', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+
+    const history = await getCompanyInvoiceHistory('c1')
+
+    expect(history.items).toEqual([])
+    expect(asked()).toEqual([])
+    vi.unstubAllGlobals()
+  })
+
   it('fails as a whole when one half cannot be read', async () => {
     serveInvoices('2026-12-14')
     const working = vi.mocked(api.get).getMockImplementation()

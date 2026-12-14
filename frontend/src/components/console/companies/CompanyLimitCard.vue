@@ -8,7 +8,9 @@
 
   The fields follow the server until they are typed in, so a background refetch
   never takes a typed value back. A failed one keeps the card and is told once.
-  Read-only (a role that only views the schools): the limit alone.
+  Read-only (a role that only views the schools): the limit alone. A save that
+  finds the school open again (409 school_not_closed) asks for the card to be
+  re-read.
 -->
 
 <template>
@@ -71,9 +73,13 @@ import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VEmptyState, VInput, VSelect } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
-import { sessionLimitText } from '@/components/console/companies/companyText'
-import { formatPeriod } from '@/components/console/finance/reportFormat'
-import { setCompanySessionLimit, type SetSchoolSessionLimitRequest } from '@/api/adminCompanies'
+import { sessionLimitLine } from '@/components/console/companies/companyText'
+import {
+  SESSION_LIMIT_MAX,
+  setCompanySessionLimit,
+  type SetSchoolSessionLimitRequest,
+} from '@/api/adminCompanies'
+import { ApiResponseError } from '@/api/client'
 import type { SessionLimitPeriod, SessionLimitUsageResponse } from '@/api/types'
 import {
   consoleCompanyLimitQuery,
@@ -92,8 +98,11 @@ const props = defineProps<{
   readonly?: boolean
 }>()
 
-/** The most sessions the API takes. */
-const LIMIT_MAX = 1000
+const emit = defineEmits<{
+  /** The API says the school is no company any more. */
+  'not-company': []
+}>()
+
 const PERIODS = ['month', 'half_year', 'year'] as const satisfies readonly SessionLimitPeriod[]
 
 const toast = useToast()
@@ -104,14 +113,7 @@ onFailedRequest(query, (e) => {
   if (limit.value !== null) toast.error(extractApiError(e, t('common.loadError')))
 })
 
-const current = computed(() => {
-  const l = limit.value
-  if (!l) return ''
-  const words = sessionLimitText(l.session_limit, l.period)
-  return l.period_start && l.period_end
-    ? `${words} · ${formatPeriod(l.period_start, l.period_end)}`
-    : words
-})
+const current = computed(() => (limit.value ? sessionLimitLine(limit.value) : ''))
 
 // What was typed or picked; null -- the field shows the server's value.
 const typedCount = ref<string | null>(null)
@@ -175,7 +177,7 @@ watch(() => props.companyId, reset)
 function asked(): SetSchoolSessionLimitRequest | null {
   const typed = count.value.trim()
   if (typed === '') return { session_limit: null, period: null }
-  if (!/^\d+$/.test(typed) || Number(typed) > LIMIT_MAX) return null
+  if (!/^\d+$/.test(typed) || Number(typed) > SESSION_LIMIT_MAX) return null
   return { session_limit: Number(typed), period: period.value as SessionLimitPeriod }
 }
 
@@ -183,7 +185,7 @@ async function save(): Promise<void> {
   if (saving.value || !changed.value) return
   const body = asked()
   if (!body) {
-    countError.value = t('console.companies.limit.badCount', { max: LIMIT_MAX })
+    countError.value = t('console.companies.limit.badCount', { max: SESSION_LIMIT_MAX })
     return
   }
   try {
@@ -191,6 +193,11 @@ async function save(): Promise<void> {
     reset()
     toast.success(t('console.companies.limit.saved'))
   } catch (e) {
+    if (e instanceof ApiResponseError && e.code === 'school_not_closed') {
+      toast.error(t('console.companies.employees.refusal.school_not_closed'))
+      emit('not-company')
+      return
+    }
     toast.error(extractApiError(e, t('console.companies.limit.failed')))
   }
 }

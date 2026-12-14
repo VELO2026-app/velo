@@ -8,7 +8,8 @@
   search and the page live in the URL, and the server applies them.
 
   Background refetch keeps the table; a failed one is told once. Read-only (a
-  role that only views the schools): the table alone.
+  role that only views the schools): the table alone. A write that finds the
+  school open again (409 school_not_closed) asks for the card to be re-read.
 -->
 
 <template>
@@ -122,9 +123,7 @@
 
     <VConfirmDialog
       :open="target !== null"
-      :message="
-        t('console.companies.employees.excludeConfirm', { name: target?.display_name ?? '' })
-      "
+      :message="excludeMessage"
       :confirm-label="t('console.companies.employees.exclude')"
       :loading="excluding"
       danger
@@ -143,9 +142,8 @@ import { VButton, VConfirmDialog, VInput, VSegment } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePager from '@/components/console/ConsolePager.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
-import { sessionLimitText, telegramHandle } from '@/components/console/companies/companyText'
+import { sessionLimitLine, telegramHandle } from '@/components/console/companies/companyText'
 import { formatDay } from '@/components/console/finance/financeFormat'
-import { formatPeriod } from '@/components/console/finance/reportFormat'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
 import { DASH } from '@/components/console/people/peopleTable'
@@ -170,12 +168,18 @@ import { useClampedPage } from '@/composables/console/useUrlPage'
 import { extractApiError } from '@/composables/useApiError'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useToast } from '@/composables/useToast'
+import { consoleHasPayments } from '@/utils/console/options'
 
 const props = defineProps<{
   /** The company. */
   companyId: string
   /** Show the people without binding or excluding any. */
   readonly?: boolean
+}>()
+
+const emit = defineEmits<{
+  /** The API says the school is no company any more. */
+  'not-company': []
 }>()
 
 const STATUSES = ['member', 'excluded'] as const
@@ -245,14 +249,7 @@ const usedBy = computed(() => new Map((usage.value?.employees ?? []).map((e) => 
 function useOf(person: CompanyEmployee): SessionLimitEmployee | undefined {
   return person.status === 'member' ? usedBy.value.get(person.user_id) : undefined
 }
-const limitLine = computed(() => {
-  const u = usage.value
-  if (!u) return ''
-  const words = sessionLimitText(u.session_limit, u.period)
-  return u.period_start && u.period_end
-    ? `${words} · ${formatPeriod(u.period_start, u.period_end)}`
-    : words
-})
+const limitLine = computed(() => (usage.value ? sessionLimitLine(usage.value) : ''))
 
 const rows = computed(() =>
   (query.data.value?.items ?? []).map((person) => ({ id: person.user_id, person })),
@@ -284,6 +281,14 @@ const email = ref('')
 const emailError = ref('')
 watch(email, () => (emailError.value = ''))
 const target = ref<CompanyEmployee | null>(null)
+// Without payments nobody pays for a booking, so nothing is promised back.
+const payments = consoleHasPayments()
+const excludeMessage = computed(() => {
+  const named = { name: target.value?.display_name ?? '' }
+  return payments
+    ? t('console.companies.employees.excludeConfirm', named)
+    : t('console.companies.employees.excludeConfirmNoPayments', named)
+})
 
 const bindMutation = useAdminMutation('changeEmployees', (address: string) =>
   bindCompanyEmployee(props.companyId, address),
@@ -314,6 +319,7 @@ async function bind(): Promise<void> {
       emailError.value = refusal(e.code)
     } else if (e instanceof ApiResponseError && e.code === 'school_not_closed') {
       toast.error(refusal(e.code))
+      emit('not-company')
     } else {
       toast.error(extractApiError(e, t('console.companies.employees.bindFailed')))
     }
@@ -328,11 +334,12 @@ async function exclude(): Promise<void> {
     toast.success(t('console.companies.employees.excludedToast'))
   } catch (e) {
     const code = e instanceof ApiResponseError ? e.code : ''
-    if (code === 'employee_not_found' || code === 'cannot_block_curator') {
+    if (['employee_not_found', 'cannot_block_curator', 'school_not_closed'].includes(code)) {
       target.value = null
       toast.error(refusal(code))
-      // Somebody else changed the list under the table.
-      void query.refetch()
+      // Somebody else changed the company under the table.
+      if (code === 'school_not_closed') emit('not-company')
+      else void query.refetch()
       return
     }
     toast.error(extractApiError(e, t('console.companies.employees.excludeFailed')))

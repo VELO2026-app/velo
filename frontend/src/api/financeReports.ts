@@ -95,8 +95,8 @@ export async function getFinanceInvoices(
   return api.get<CompanyInvoices>(`${BASE}/invoices${buildQuery({ month, half })}`)
 }
 
-/** The route of one company's invoice of a half of a month (also read by a company's card). */
-export function invoicePath(companyId: string, month: string, half: FinanceHalf): string {
+/** The route of one company's invoice of a half of a month. */
+function invoicePath(companyId: string, month: string, half: FinanceHalf): string {
   return path`${BASE_RAW}/invoices/${companyId}${raw(buildQuery({ month, half }))}`
 }
 

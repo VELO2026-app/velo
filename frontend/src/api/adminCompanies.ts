@@ -29,7 +29,7 @@
 
 import { api } from '@/api/client'
 import { getCompanyPrice } from '@/api/financePrices'
-import { invoicePath, type FinanceHalf } from '@/api/financeReports'
+import { getFinanceInvoice, type FinanceHalf } from '@/api/financeReports'
 import { path } from '@/api/path'
 import { buildQuery } from '@/api/utils'
 import type {
@@ -151,6 +151,9 @@ const SCHOOLS = '/api/v1/admin/schools'
 
 /** The longest search the API takes; a longer one is a 422. */
 export const SEARCH_MAX_LENGTH = 100
+
+/** The most sessions of a limit the API takes. */
+export const SESSION_LIMIT_MAX = 1000
 
 /** The most one page of an admin list gives. */
 const PAGE_LIMIT_MAX = 100
@@ -375,10 +378,11 @@ function halvesBack(day: string, count: number): { month: string; half: FinanceH
  */
 export async function getCompanyInvoiceHistory(id: string): Promise<CompanyInvoiceHistory> {
   const { today, currency } = await getCompanyPrice(id)
+  // A demo build's invoices are invented for its own companies, none of which
+  // the API has: a company of a card has none there.
+  if (__FINANCE_DEMO__) return { currency, items: [] }
   const halves = await Promise.all(
-    halvesBack(today, HISTORY_HALVES).map(({ month, half }) =>
-      api.get<CompanyInvoiceDetail>(invoicePath(id, month, half)),
-    ),
+    halvesBack(today, HISTORY_HALVES).map(({ month, half }) => getFinanceInvoice(id, month, half)),
   )
   return {
     currency,

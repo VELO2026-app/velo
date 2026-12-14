@@ -3,8 +3,9 @@
 
   The money side of a company's card: the price of one session with its history
   (PriceEditor) and the invoices by half-months (CompanyInvoicesCard). Shown
-  only to an admin who may see money; the owner keys it by the company. The price is changed by a role that manages
-  both Finance and the schools; another reads it.
+  only to an admin who may see money; the owner keys it by the company. The
+  price is changed by a role that manages both Finance and the schools; another
+  reads it.
 
   Each card loads on its own. A background refetch keeps what is shown; a
   failed one is told once.

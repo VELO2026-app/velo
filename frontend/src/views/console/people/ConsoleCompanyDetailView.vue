@@ -78,6 +78,7 @@
       v-else-if="school && isCompany && tab === 'employees'"
       :company-id="school.id"
       :readonly="!canManage"
+      @not-company="query.refetch()"
     />
 
     <div v-else-if="school" class="company-card" :class="{ 'company-card--money': showMoney }">
@@ -124,6 +125,7 @@
           :key="school.id"
           :company-id="school.id"
           :readonly="!canManage"
+          @not-company="query.refetch()"
         />
       </div>
       <CompanyMoney v-if="showMoney" :key="school.id" :company-id="school.id" />

@@ -27,6 +27,7 @@ import type { CompanyEmployee, ConsoleSchoolDetail } from '@/api/adminCompanies'
 import * as pricesApi from '@/api/financePrices'
 import type { CompanyInvoiceDetail, SessionLimitPeriod } from '@/api/types'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
+import { applyInstanceConfig } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
 import { loadMyAdminAccess } from '@/composables/queries/admin'
 
@@ -306,6 +307,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  applyInstanceConfig(null)
   caps.requisites = true
   app?.unmount()
   host?.remove()
@@ -710,7 +712,7 @@ describe('CompanyEmployees', () => {
     button(employees(), 'Исключить').click()
     await flush()
     expect(text(dialog())).toContain('Исключить «Employee 21» из компании?')
-    expect(text(dialog())).toContain('Будущие записи на сессии компании отменятся')
+    expect(text(dialog())).toContain('Все будущие записи в компании, включая мероприятия')
     expect(text(dialog())).toContain('оплаченное самим человеком вернётся')
     button(dialog(), 'Исключить').click()
     await flush()
@@ -719,6 +721,72 @@ describe('CompanyEmployees', () => {
     expect(toastSuccess).toHaveBeenCalledWith('Сотрудник исключён')
     expect(router.currentRoute.value.query).toEqual({ tab: 'employees' })
     expect(rowTexts('company-employees')).toHaveLength(20)
+  })
+
+  it('promises no refund on an instance without payments', async () => {
+    applyInstanceConfig({ options: { payments: 'false' } })
+    await mount(EMPLOYEES)
+
+    button(employees(), 'Исключить').click()
+    await flush()
+
+    expect(text(dialog())).toContain(
+      'Все будущие записи в компании, включая мероприятия, отменятся. Вернуть',
+    )
+    expect(text(dialog())).not.toContain('вернётся')
+  })
+
+  it.each(['binding', 'exclusion'])(
+    'reads the card again when a %s finds the school open',
+    async (write) => {
+      const refuse = async (): Promise<never> => {
+        card = company({ kind: 'school' })
+        throw new ApiResponseError(409, 'open', 'school_not_closed')
+      }
+      vi.mocked(companiesApi.bindCompanyEmployee).mockImplementation(refuse)
+      vi.mocked(companiesApi.excludeCompanyEmployee).mockImplementation(refuse)
+      await mount(EMPLOYEES)
+
+      if (write === 'binding') {
+        await type(emailField(), 'a@b.test')
+        bindButton().form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      } else {
+        button(employees(), 'Исключить').click()
+        await flush()
+        button(dialog(), 'Исключить').click()
+      }
+      await flush()
+      await vi.advanceTimersByTimeAsync(500)
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Это больше не компания')
+      expect(employees()).toBeNull()
+      expect(badges()).toContain('школа')
+      expect(dialog()).toBeNull()
+    },
+  )
+
+  it('shows the people without the sessions left when the limit cannot be read', async () => {
+    limit = { count: 3, period: 'month' }
+    vi.mocked(companiesApi.getCompanyLimitUsage).mockRejectedValue(new Error('down'))
+    await mount(EMPLOYEES)
+
+    expect(rowTexts('company-employees')).toHaveLength(20)
+    expect(columns()).not.toContain('Осталось сессий')
+    expect(employees()?.querySelector('[data-testid="company-employees-limit"]')).toBeNull()
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(toastError).toHaveBeenCalledWith('Ошибка загрузки')
+  })
+
+  it('keeps the sessions left when their background refetch fails, and tells it', async () => {
+    limit = { count: 3, period: 'month' }
+    await mount(EMPLOYEES)
+    vi.mocked(companiesApi.getCompanyLimitUsage).mockRejectedValue(new Error('down'))
+
+    await refetch()
+
+    expect(columns()).toContain('Осталось сессий')
+    expect(toastError).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -845,6 +913,32 @@ describe('CompanyLimitCard', () => {
     await mount()
 
     expect(limitNow()).toContain('компания оплачивает только мероприятия')
+  })
+
+  it('takes the largest number the API takes', async () => {
+    await mount()
+
+    await type(limitField(), '1000')
+    await submitLimit()
+
+    expect(vi.mocked(companiesApi.setCompanySessionLimit).mock.calls).toEqual([
+      ['c1', { session_limit: 1000, period: 'month' }],
+    ])
+  })
+
+  it('reads the card again when a save finds the school open', async () => {
+    vi.mocked(companiesApi.setCompanySessionLimit).mockImplementation(async () => {
+      card = company({ kind: 'school' })
+      throw new ApiResponseError(409, 'open', 'school_not_closed')
+    })
+    await mount()
+
+    await type(limitField(), '3')
+    await submitLimit()
+
+    expect(toastError).toHaveBeenCalledWith('Это больше не компания')
+    expect(limitCard()).toBeNull()
+    expect(badges()).toContain('школа')
   })
 
   it.each(['1001', '-1', '2.5', 'ten'])('sends nothing for the number %s', async (typed) => {
