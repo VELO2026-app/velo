@@ -4,8 +4,9 @@
 //
 // What the master accruals own: they write the data layer's figures as they
 // come (in the data's currency, adding nothing up), count the company events
-// apart from the sessions (FE-388), say where a rate is missing, and have their
-// loading, error, empty and background-refetch states. The month in the URL is
+// apart from the sessions and list each on its own line (FE-388), say where a
+// rate is missing, and have their loading, error, empty and background-refetch
+// states. The month in the URL is
 // the finance bar's, tested in ReportPanel. The invented figures of the demo are
 // api/financeReports.test.ts. The seam mocked is the requests of
 // @/api/financeReports: its type guard stays real.
@@ -32,6 +33,13 @@ const saveExcel = vi.hoisted(() => vi.fn())
 vi.mock('@/components/console/finance/excelFile', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/console/finance/excelFile')>()),
   saveExcel,
+}))
+
+// A demo build's events are invented: the flag is a build literal, mocked here.
+const demo = vi.hoisted(() => ({ reports: null as 'demo' | null }))
+vi.mock('@/utils/console/options', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/console/options')>()),
+  consoleFinanceReports: () => demo.reports,
 }))
 
 const toastError = vi.fn()
@@ -107,7 +115,14 @@ async function flush(): Promise<void> {
 async function mount(url = '/admin/finance'): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/admin/finance', component: { render: () => null } }],
+    routes: [
+      { path: '/admin/finance', component: { render: () => null } },
+      {
+        path: '/admin/practices/:id',
+        name: 'console-practices-detail',
+        component: { render: () => null },
+      },
+    ],
   })
   await router.push(url)
   await router.isReady()
@@ -136,12 +151,14 @@ function words(el: Element | null | undefined): string {
 }
 const cells = (row: Element) =>
   Array.from(row.querySelectorAll('[role="cell"]')).map((cell) => words(cell))
-const head = () =>
-  Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).map((c) => words(c))
-const masterRows = () =>
-  Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? []).map(cells)
+const card = (id: 'masters' | 'events') => host?.querySelector(`[data-testid="accruals-${id}"]`)
+const head = (id: 'masters' | 'events' = 'masters') =>
+  Array.from(card(id)?.querySelectorAll('[role="columnheader"]') ?? []).map((c) => words(c))
+const tableRows = (id: 'masters' | 'events') =>
+  Array.from(card(id)?.querySelectorAll('[data-testid="console-table-row"]') ?? []).map(cells)
+const masterRows = () => tableRows('masters')
 const footer = () => {
-  const row = host?.querySelector('[data-testid="console-table-footer"]')
+  const row = card('masters')?.querySelector('[data-testid="console-table-footer"]')
   return row ? cells(row) : null
 }
 function tile(id: string): string[] {
@@ -157,6 +174,7 @@ const askedMonths = () =>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-15T12:00:00Z'))
+  demo.reports = null
   toastError.mockReset()
   saveExcel.mockReset()
   vi.mocked(reportsApi.getFinanceAccruals).mockReset().mockResolvedValue(accruals())
@@ -203,6 +221,52 @@ describe('AccrualsPanel', () => {
       ['MC Master c Yoga, Breath', '10', '2', '11', '1', 'не задана', '—'],
     ])
     expect(footer()).toEqual(['Итого · 38 мастеров', '374', '38', '400', '5', '', '10 480 zł'])
+  })
+
+  it('lists each company event on its own line, under the master it is owed to', async () => {
+    // An agreed rate of zero is a rate; a missing one is not.
+    const zeroSecond = eventLines('a', 2).map((l, i) => (i === 1 ? { ...l, rate_cents: 0 } : l))
+    const unagreed = eventLines('c', 1).map((l) => ({ ...l, rate_cents: null }))
+    vi.mocked(reportsApi.getFinanceAccruals).mockResolvedValue(
+      accruals({
+        items: [
+          master('a', { events: 2, event_lines: zeroSecond }),
+          master('b'),
+          master('c', { events: 1, event_lines: unagreed }),
+        ],
+      }),
+    )
+    await mount()
+
+    expect(words(card('events')?.querySelector('h2'))).toBe('Мероприятия компаний')
+    expect(head('events')).toEqual(['Мастер', 'Дата', 'Мероприятие', 'Ставка'])
+    expect(tableRows('events')).toEqual([
+      ['Master a', '10.11', 'Webinar 1 Northwind', '100 zł'],
+      ['Master a', '11.11', 'Webinar 2 Northwind', '0 zł'],
+      ['Master c', '10.11', 'Webinar 1 Northwind', 'не задана'],
+    ])
+    // The line leads to the practice, where its rate is agreed.
+    expect(card('events')?.querySelector('a')?.getAttribute('href')).toBe(
+      '/admin/practices/practice-a-1',
+    )
+  })
+
+  it('has no table of events in a month without them', async () => {
+    vi.mocked(reportsApi.getFinanceAccruals).mockResolvedValue(
+      accruals({ items: [master('a'), master('b')] }),
+    )
+    await mount()
+
+    expect(masterRows()).toHaveLength(2)
+    expect(card('events')).toBeNull()
+  })
+
+  it('links no practice from the invented events of a demo build', async () => {
+    demo.reports = 'demo'
+    await mount()
+
+    expect(tableRows('events')).toHaveLength(3)
+    expect(card('events')?.querySelector('a')).toBeNull()
   })
 
   it('writes no rate for events alone, and none for a state it has no word for', async () => {
