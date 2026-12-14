@@ -230,6 +230,8 @@ const blocked = computed<RefusalView | null>(() => {
         open: false,
         icon: 'lock',
       }
+    // BE-316: no address on the account -- the general refusal below until FE-384 adds its confirm-email step.
+    case 'email_required':
     case null:
       break
   }
