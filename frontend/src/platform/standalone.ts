@@ -77,6 +77,20 @@ export const standalonePlatform: Platform = {
     window.open(url, '_blank', 'noopener')
   },
 
+  canShare(): boolean {
+    return typeof navigator.share === 'function'
+  },
+
+  async share(url: string, text: string): Promise<void> {
+    try {
+      await navigator.share({ url, text })
+    } catch (e) {
+      // The person closed the sheet: nothing failed.
+      if (e instanceof Error && e.name === 'AbortError') return
+      throw e
+    }
+  },
+
   showBackButton(): void {
     // Browser has its own back button.
   },

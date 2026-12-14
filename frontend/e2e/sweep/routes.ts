@@ -71,7 +71,7 @@ export interface SweepVisit {
   /** The window the screen is opened in by the gates that look at its web
    *  layout -- accessibility (axe), Visual, the console layout sweep -- when
    *  the phone-sized default would show something else (FE-262: the web
-   *  console shows its device stub on a phone). */
+   *  console shows the admin on a phone there). */
   webViewport?: { width: number; height: number }
 }
 

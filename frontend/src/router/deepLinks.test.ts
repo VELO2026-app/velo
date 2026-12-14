@@ -56,6 +56,8 @@ describe('parseStartParam', () => {
       // FE-103/BE-172: the admin signal carries the OPENER's user_id; only
       // an admin gets the destination.
       [`open_admin_support__${id}`, 'admin', { name: 'console-support', query: { ticket: id } }],
+      // FE-450: the application notification carries the applicant's user id.
+      [`open_admin_masters__${id}`, 'admin', { name: 'console-masters-detail', params: { id } }],
       // FE-107 / BE-162 delivery 3: the rating notification's title
       // (i18n:chat.rating.title) -- the same chat route open_thread uses,
       // plus ?rate=1 asking the rating sheet to open on the ticket the link
@@ -128,7 +130,7 @@ describe('parseStartParam', () => {
       expect(parseStartParam(`notification_settings__${id}`, 'master')).toBeNull()
     })
 
-    it.each(['open_admin_support', `open_admin_support__${id}`])(
+    it.each(['open_admin_support', `open_admin_support__${id}`, `open_admin_masters__${id}`])(
       '%s without the admin role -> no route',
       (param) => {
         expect(parseStartParam(param, 'user')).toBeNull()

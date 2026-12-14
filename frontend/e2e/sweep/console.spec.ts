@@ -39,9 +39,9 @@ for (const size of CONSOLE_SIZES) {
             await page.goto(path!)
             await settle(page, tracker)
 
-            // The console itself, not its device stub or a sign-in gate.
+            // The console itself, not the admin on a phone or a sign-in gate.
             await expect(page.getByTestId('console-sidebar'), 'the console shell').toBeVisible()
-            await expect(page.getByTestId('console-stub')).toHaveCount(0)
+            await expect(page.getByTestId('phone-home')).toHaveCount(0)
             await checkLayout(page, crashes, name, WEB_WINDOW)
           },
         )

@@ -110,9 +110,9 @@ Registered new ones (registry `tz-curator.md` §7.2):
 
 ## Web console (`components/console/`)
 
-The web admin (`/admin`; before FE-272 `/console`) has its own 49 components in `frontend/src/components/console`: nine shell parts (`ConsolePage`, `ConsoleSidebar`, `ConsoleTable`, `ConsoleCard`, `ConsoleBadge`, `ConsoleSplit`, `ConsolePager`, `ConsoleLoading`, `ConsoleDeviceStub`) and the module folders `overview`, `people`, `content`, `requests`, `finance`, `mail`. They are not part of the DS and not in the map: they are assembled from the kit and its tokens. Count on 2026-12-03 (FE-317).
+The web admin (`/admin`; before FE-272 `/console`) has its own components in `frontend/src/components/console` (49 on 2026-12-03, FE-317): the shell parts (`ConsolePage`, `ConsoleSidebar`, `ConsoleTable`, `ConsoleCard`, `ConsoleBadge`, `ConsoleSplit`, `ConsolePager`, `ConsoleLoading`) and the module folders such as `overview`, `people`, `content`, `requests`, `finance`, `mail`, `phone`. They are not part of the DS and not in the map: they are assembled from the kit and its tokens.
 
-- The console has no tab bar. The menu is `ConsoleSidebar`; inside Telegram, or in a browser window below 744 × 560 px (`utils/console/access.ts`), `ConsoleDeviceStub` shows instead. The mobile admin and its tab bar left the code in FE-272.
+- The console has no tab bar. The menu is `ConsoleSidebar`; inside Telegram, or in a browser window below 744 × 560 px (`utils/console/access.ts`), the admin on a phone shows instead (FE-450, `views/console/phone`), without a menu. The mobile admin and its tab bar left the code in FE-272.
 - Figma has no masters for these components (found on 2026-12-03, FE-311: one, `SupportMessageBubble`). The pages `Админка · Gold` and `Админка · Goodo` draw the screens on "Код" sheets and the console's own pieces on the sheet "Локальные компоненты · не в ките".
 - The frames there are 1440 px wide. The code has no 1440 constant: the console fills the window from 744 × 560 px up. The e2e sweep of the console opens it in the three windows of `e2e/support/console-sizes.ts` (1440 × 900, 1280 × 800, 768 × 1024).
 

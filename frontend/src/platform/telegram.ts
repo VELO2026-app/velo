@@ -131,6 +131,19 @@ export const telegramPlatform: Platform = {
     getWebApp().openLink(url)
   },
 
+  canShare(): boolean {
+    return true
+  },
+
+  share(url: string, text: string): Promise<void> {
+    const query = `url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`
+    // A rejected promise, not a throw: the SDK can be missing here too.
+    return new Promise((resolve) => {
+      getWebApp().openTelegramLink(`https://t.me/share/url?${query}`)
+      resolve()
+    })
+  },
+
   showBackButton(callback: () => void): void {
     const webApp = getWebApp()
     _backButtonCallback = callback

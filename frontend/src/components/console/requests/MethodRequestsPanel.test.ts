@@ -6,7 +6,8 @@
 // unsaved work: every way out (Escape, Cancel) asks "Discard changes?" first,
 // an empty field leaves at once, and a refusal on its way closes the window as
 // it always did. Only the refusal of THIS card counts as on its way: another
-// card's approval in flight leaves the typed reason guarded. The verdicts
+// card's approval in flight leaves the typed reason guarded. Leaving the
+// catalog question of an approval sends nothing (FE-450). The verdicts
 // themselves (approve, the custom-method pause, a refusal sent trimmed) are
 // the screen test's: ConsoleModerationView.test.ts.
 //
@@ -22,6 +23,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import MethodRequestsPanel from '@/components/console/requests/MethodRequestsPanel.vue'
+import { dismissTopLayer } from '@/components/ui'
 import * as adminApi from '@/api/admin'
 import type { AdminMethodChangeItem, MethodChangeActionResponse } from '@/api/admin'
 import { ensureTaxonomyKnown } from '@/utils/methodTaxonomy'
@@ -118,6 +120,10 @@ function asking(): boolean {
 }
 function pressEscape(): void {
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+}
+function tapBackdrop(): void {
+  const overlays = document.body.querySelectorAll('.v-modal__overlay')
+  overlays[overlays.length - 1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 }
 function reasonField(): HTMLTextAreaElement {
   const field = document.body.querySelector('textarea')
@@ -226,6 +232,31 @@ describe('MethodRequestsPanel: approving (FE-374)', () => {
     await flush()
 
     expect(adminApi.approveMethodChange).toHaveBeenCalledWith('m_anna', undefined, undefined)
+  })
+})
+
+describe('MethodRequestsPanel: leaving the catalog question (FE-450)', () => {
+  it.each([
+    ['Escape', () => pressEscape()],
+    ['the host Back button', () => dismissTopLayer()],
+    ['a backdrop tap', () => tapBackdrop()],
+  ])('%s approves nothing and returns to the card', async (_, leave) => {
+    vi.mocked(adminApi.getMethodChangeRequests).mockImplementation(async (limit = 20) => {
+      const [first] = queue()
+      const items = [{ ...first, proposed_methods: ['Гвоздестояние'] }]
+      return { items: items as AdminMethodChangeItem[], total: 1, limit, offset: 0 }
+    })
+    await mount()
+    button('Одобрить', card(0)).click()
+    await flush()
+    expect(isDialogOpen()).toBe(true)
+
+    leave()
+    await flush()
+
+    expect(adminApi.approveMethodChange).not.toHaveBeenCalled()
+    expect(isDialogOpen()).toBe(false)
+    expect(button('Одобрить', card(0)).disabled).toBe(false)
   })
 })
 

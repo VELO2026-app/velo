@@ -3,8 +3,8 @@
  * Telegram launches the Mini App -- a really signed initData (the stack's bot
  * token, e2e/stack/auth.ts) through the WebApp stub -- so the real
  * `POST /auth/telegram` signs the person in. Lands on the role's start screen
- * (an admin's is the web console, which inside Telegram shows its device stub,
- * FE-272).
+ * (an admin's is /admin, which inside Telegram shows the admin on a phone,
+ * FE-450).
  * Three logins per run, inside the backend's per-id limit.
  */
 import { signInitData } from '../stack/auth'
@@ -30,7 +30,7 @@ for (const role of Object.keys(START) as Array<'student' | 'master' | 'admin'>) 
 
     await expect(page.getByTestId(/^(splash|welcome|login)$/)).toHaveCount(0)
     await expect(page).toHaveURL(START[role]!)
-    if (role === 'admin') await expect(page.getByTestId('console-stub')).toBeVisible()
+    if (role === 'admin') await expect(page.getByTestId('phone-home')).toBeVisible()
     else await expect(page.getByRole('main')).toBeVisible()
   })
 }

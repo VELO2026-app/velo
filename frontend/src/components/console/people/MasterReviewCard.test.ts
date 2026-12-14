@@ -5,8 +5,9 @@
 // The refusal window of the web master card. A reason typed there is unsaved
 // work: every way out (Escape, Cancel) asks "Discard changes?" first, an empty
 // field leaves at once, and a refusal on its way keeps the window as it always
-// did. The verdict itself (verify, the promote pause, a refusal sent trimmed)
-// is the screen test's: ConsoleMasterDetailView.test.ts.
+// did. Leaving the catalog question of an approval sends nothing (FE-450).
+// The verdict itself (verify, the promote pause, a refusal sent trimmed) is
+// the screen test's: ConsoleMasterDetailView.test.ts.
 //
 // The card mounts with a real Pinia and Pinia Colada, as in production; the
 // seam mocked is @/api/admin.
@@ -20,10 +21,16 @@ import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
+import { dismissTopLayer } from '@/components/ui'
 import * as adminApi from '@/api/admin'
 import type { AdminMasterDetail } from '@/api/admin'
 
 vi.mock('@/api/admin')
+// The catalog the approval matches the master's methods against (FE-374).
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG } = await import('@/utils/taxonomy.test.fixture')
+  return { getActiveTaxonomy: vi.fn(async () => TEST_CATALOG) }
+})
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -60,14 +67,14 @@ function master(): AdminMasterDetail {
 let wrapper: VueWrapper | null = null
 let host: HTMLElement | null = null
 
-async function mount(): Promise<void> {
+async function mount(methods: string[] = ['Медитация']): Promise<void> {
   host = document.createElement('div')
   document.body.appendChild(host)
   const pinia = createPinia()
   setActivePinia(pinia)
   wrapper = vtuMount(MasterReviewCard, {
     attachTo: host,
-    props: { master: master() },
+    props: { master: { ...master(), methods } },
     global: { plugins: [createTestI18n(), pinia, [PiniaColada, coladaOptions]] },
   })
   await flush()
@@ -105,6 +112,10 @@ function asking(): boolean {
 function pressEscape(): void {
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
 }
+function tapBackdrop(): void {
+  const overlays = document.body.querySelectorAll('.v-modal__overlay')
+  overlays[overlays.length - 1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+}
 function reasonField(): HTMLTextAreaElement {
   const field = document.body.querySelector('textarea')
   if (!field) throw new Error('no reason field')
@@ -137,6 +148,7 @@ beforeEach(() => {
   toastError.mockReset()
   toastSuccess.mockReset()
   vi.mocked(adminApi.rejectMaster).mockReset()
+  vi.mocked(adminApi.verifyMaster).mockReset()
 })
 
 afterEach(() => {
@@ -225,5 +237,26 @@ describe('MasterReviewCard: leaving the refusal window (FE-333)', () => {
     pressEscape()
     await flush()
     expect(asking()).toBe(true)
+  })
+})
+
+describe('MasterReviewCard: leaving the catalog question (FE-450)', () => {
+  it.each([
+    ['Escape', () => pressEscape()],
+    ['the host Back button', () => dismissTopLayer()],
+    ['a backdrop tap', () => tapBackdrop()],
+  ])('%s verifies nothing and returns to the card', async (_, leave) => {
+    await mount(['Гвоздестояние'])
+    if (!host) throw new Error('not mounted')
+    button('Одобрить', host).click()
+    await flush()
+    expect(isDialogOpen()).toBe(true)
+
+    leave()
+    await flush()
+
+    expect(adminApi.verifyMaster).not.toHaveBeenCalled()
+    expect(isDialogOpen()).toBe(false)
+    expect(button('Одобрить', host).disabled).toBe(false)
   })
 })

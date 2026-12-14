@@ -245,3 +245,54 @@ describe('telegramPlatform.showBackButton / hideBackButton (FE-233)', () => {
     expect(offClick).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('telegramPlatform.share (FE-450)', () => {
+  it('opens the chat picker with the link and the words', async () => {
+    const openTelegramLink = vi.fn()
+    ;(window as unknown as { Telegram: unknown }).Telegram = { WebApp: { openTelegramLink } }
+
+    expect(telegramPlatform.canShare()).toBe(true)
+    await telegramPlatform.share('https://t.me/bot?startapp=a__b', 'Come in')
+
+    expect(openTelegramLink).toHaveBeenCalledWith(
+      'https://t.me/share/url?url=https%3A%2F%2Ft.me%2Fbot%3Fstartapp%3Da__b&text=Come%20in',
+    )
+  })
+
+  it('rejects when the SDK is missing', async () => {
+    delete (window as unknown as { Telegram?: unknown }).Telegram
+
+    await expect(telegramPlatform.share('https://t.me/bot', 'x')).rejects.toThrow()
+  })
+})
+
+describe('standalonePlatform.share (FE-450)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is offered where the browser has the Web Share API', async () => {
+    const share = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { share })
+
+    expect(standalonePlatform.canShare()).toBe(true)
+    await standalonePlatform.share('https://example.test/i', 'Come in')
+
+    expect(share).toHaveBeenCalledWith({ url: 'https://example.test/i', text: 'Come in' })
+  })
+
+  it('is not offered without it', () => {
+    vi.stubGlobal('navigator', {})
+
+    expect(standalonePlatform.canShare()).toBe(false)
+  })
+
+  it('takes a closed share sheet as no error, and passes on any other failure', async () => {
+    const closed = Object.assign(new Error('closed'), { name: 'AbortError' })
+    vi.stubGlobal('navigator', { share: () => Promise.reject(closed) })
+    await expect(standalonePlatform.share('https://example.test/i', 'x')).resolves.toBeUndefined()
+
+    vi.stubGlobal('navigator', { share: () => Promise.reject(new Error('denied')) })
+    await expect(standalonePlatform.share('https://example.test/i', 'x')).rejects.toThrow('denied')
+  })
+})

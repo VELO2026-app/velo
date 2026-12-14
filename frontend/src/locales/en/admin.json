@@ -18,10 +18,13 @@
       "title": "Invite a master",
       "linkReady": "LINK READY",
       "copy": "Copy",
+      "share": "Share",
+      "shareText": "An invitation to become a master",
       "oneTimeLinkExpiryHint": "Single-use · 7 days from creation",
       "toast": {
         "linkCreateFailed": "Failed to create the link",
-        "copyFailed": "Failed to copy"
+        "copyFailed": "Failed to copy",
+        "shareFailed": "Could not share the link"
       },
       "intro": "Create a link and send it to the future master. It is single-use: the first person to open it burns it. Valid for 7 days.",
       "create": "Create a link"
@@ -639,15 +642,17 @@
       "ask": "Ask the owner for access.",
       "open": "Open \"{module}\""
     },
-    "stub": {
-      "title": "Open the admin on a tablet or a computer",
-      "telegram": "The admin does not open in Telegram. Open the link in a browser on a tablet or a computer.",
-      "narrow": "The screen is too small for the admin. Open it on a tablet or a computer.",
+    "phone": {
+      "title": "Admin",
+      "restTitle": "The rest is on a computer",
+      "rest": "Finance, analytics, settings and the other sections open on a tablet or a computer.",
+      "elsewhere": "This section opens on a tablet or a computer. Open the link in a browser.",
+      "catalogOrder": "The order changes on a computer.",
       "copy": "Copy link",
       "copied": "Link copied",
+      "copyFailed": "Could not copy",
       "masterMode": "Go to master mode",
-      "userMode": "Go to user mode",
-      "copyFailed": "Could not copy"
+      "userMode": "Go to user mode"
     },
     "pager": {
       "nav": "Pages",

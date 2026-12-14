@@ -114,6 +114,7 @@ const VConfirmDialog: FunctionalComponent<{
   warningPanelIcon?: boolean
   cancelVariant?: 'ghost' | 'primary' | 'danger'
   titleStrong?: boolean
+  separateDismiss?: boolean
 }> = (props, { attrs, slots }) =>
   h(
     VConfirmDialogKit,

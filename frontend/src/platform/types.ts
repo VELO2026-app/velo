@@ -98,6 +98,25 @@ export interface Platform {
   openLink(url: string): void
 
   /**
+   * Whether share() can offer a link to another chat or app.
+   * Telegram: always (the chat picker).
+   * Standalone: the browser has the Web Share API.
+   */
+  canShare(): boolean
+
+  /**
+   * Offer a link to another chat or app; the person picks where it goes.
+   * Telegram: the chat picker (t.me/share/url via WebApp.openTelegramLink).
+   * Standalone: the system share sheet (navigator.share). Closing the sheet
+   * is no error.
+   *
+   * @param url - the link to send
+   * @param text - the words that go with it
+   * @throws when the sheet could not be opened
+   */
+  share(url: string, text: string): Promise<void>
+
+  /**
    * True where the host app is known to give the page a black camera
    * stream, so a camera-needing screen should say so up front.
    * Telegram: true on Telegram for iOS -- its webview delivers no video from

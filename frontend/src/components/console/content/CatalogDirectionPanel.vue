@@ -49,6 +49,7 @@
         @keydown.enter.prevent="save"
       />
       <VInput
+        v-if="!phone"
         v-model="draftOrder"
         class="catalog-direction__order"
         :disabled="!canManage"
@@ -85,7 +86,12 @@
       }}</VButton>
     </p>
 
-    <CatalogStyles :can-manage="canManage" :direction="direction" :usage="styleUsage" />
+    <CatalogStyles
+      :can-manage="canManage"
+      :direction="direction"
+      :usage="styleUsage"
+      :phone="phone"
+    />
 
     <p class="catalog-direction__note">{{ t('console.catalog.note') }}</p>
   </ConsoleCard>
@@ -125,8 +131,10 @@ const props = withDefaults(
     styleUsage?: ReadonlyMap<string, StyleUsage> | null
     /** Saves a change of the extras. */
     saveExtras?: ((patch: DirectionExtrasPatch) => Promise<unknown>) | null
+    /** The admin on a phone (FE-450): the order is a computer's to change. */
+    phone?: boolean
   }>(),
-  { extras: null, extrasError: false, styleUsage: null, saveExtras: null },
+  { extras: null, extrasError: false, styleUsage: null, saveExtras: null, phone: false },
 )
 
 const emit = defineEmits<{ retryExtras: [] }>()
