@@ -17,8 +17,10 @@ const Notifications = defineComponent({ name: 'NotificationsStub', render: () =>
 vi.mock('@/views/console/ConsoleNotificationsView.vue', () => ({ default: Notifications }))
 vi.mock('@/views/console/ConsolePlaceholderView.vue', () => ({ default: Placeholder }))
 const Settings = defineComponent({ name: 'SettingsStub', render: () => null })
+const InstanceSettings = defineComponent({ name: 'InstanceSettingsStub', render: () => null })
 const NoAccess = defineComponent({ name: 'NoAccessStub', render: () => null })
 vi.mock('@/views/console/ConsoleSettingsView.vue', () => ({ default: Settings }))
+vi.mock('@/views/console/ConsoleInstanceSettingsView.vue', () => ({ default: InstanceSettings }))
 vi.mock('@/views/console/ConsoleNoAccessView.vue', () => ({ default: NoAccess }))
 vi.mock('@/views/shells/ConsoleShell.vue', () => ({
   default: defineComponent({ render: () => null }),
@@ -37,8 +39,12 @@ describe('loadConsoleScreen', () => {
     expect((await loadConsoleScreen('console-notifications')).default).toBe(Notifications)
   })
 
-  it('loads the placeholder for a module that has no screen yet', async () => {
-    expect((await loadConsoleScreen('console-settings')).default).toBe(Placeholder)
+  it('loads the placeholder for a route that has no screen', async () => {
+    expect((await loadConsoleScreen('console-no-access')).default).toBe(Placeholder)
+  })
+
+  it("loads the instance's settings in a normal build", async () => {
+    expect((await loadConsoleScreen('console-settings')).default).toBe(InstanceSettings)
   })
 
   it('loads the settings and "no access" screens in a demo build', async () => {

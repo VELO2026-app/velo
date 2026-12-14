@@ -188,7 +188,9 @@ import { reactive, watch, computed } from 'vue'
 import { VModal, VButton, VChip, VLoader } from '@/components/ui'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
-import { DIFFICULTY_LABEL, TIME_OF_DAY_LABEL } from '@/utils/displayHelpers'
+import { useAppSettings } from '@/composables/queries/appSettings'
+import { DIFFICULTY_LABEL, TIME_OF_DAY_LABEL, durationBucketLabel } from '@/utils/displayHelpers'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { catalogDirectionOptions, catalogStylesForDirection } from '@/utils/practiceOptions'
 import { directionLabel, resolveStyleLabel } from '@/utils/methodTaxonomy'
 import type { CalendarFacetFilters } from '@/stores/calendar'
@@ -224,20 +226,23 @@ const DIFFICULTY_CHIPS: { value: PracticeDifficulty; label: string }[] = (
 // The global DURATION_BUCKET_LABEL is left untouched so other surfaces
 // (cards / detail) keep their wording. Labels resolve at ACCESS time
 // (getters) -- tz-i18n 1.1.
-const DURATION_CHIPS: { value: DurationBucket; label: string }[] = [
-  {
-    value: 'short',
-    get label(): string {
-      return t('filters.durationChips.short')
+// Where the instance's "long practice" starts is its setting (FE-436): the
+// mock's wording holds at the start value, another threshold names its minutes.
+const settings = useAppSettings()
+const DURATION_CHIPS = computed((): { value: DurationBucket; label: string }[] => {
+  const long = settings.value.practice_duration_long_min_minutes
+  const mock = long === APP_SETTINGS_START.practice_duration_long_min_minutes
+  return [
+    {
+      value: 'short',
+      label: mock ? t('filters.durationChips.short') : durationBucketLabel('short', long),
     },
-  },
-  {
-    value: 'long',
-    get label(): string {
-      return t('filters.durationChips.long')
+    {
+      value: 'long',
+      label: mock ? t('filters.durationChips.long') : durationBucketLabel('long', long),
     },
-  },
-]
+  ]
+})
 
 const TIME_CHIPS: { value: TimeOfDay; label: string }[] = (
   ['morning', 'day', 'evening', 'night'] satisfies TimeOfDay[]

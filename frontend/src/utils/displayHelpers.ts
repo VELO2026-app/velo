@@ -17,6 +17,7 @@ import type {
 import type { MoodScaleKey } from '@/utils/moodScale'
 import type { Component } from 'vue'
 import i18n from '@/locales'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import {
   IconMeditation,
   IconYoga,
@@ -168,6 +169,20 @@ export const DURATION_BUCKET_LABEL: Record<DurationBucket, string> = {
   get long(): string {
     return t('display.durationBucket.long')
   },
+}
+
+/**
+ * The label of a duration bucket for the instance's "long practice" threshold
+ * (utils/appSettings, FE-436): the catalog's own wording at the start value,
+ * the number otherwise.
+ */
+export function durationBucketLabel(bucket: DurationBucket, longMinutes: number): string {
+  if (longMinutes === APP_SETTINGS_START.practice_duration_long_min_minutes) {
+    return DURATION_BUCKET_LABEL[bucket]
+  }
+  return bucket === 'long'
+    ? t('display.durationBucket.from', { n: longMinutes })
+    : t('display.durationBucket.under', { n: longMinutes })
 }
 
 /** Catalog label per calendar time-of-day bucket. */

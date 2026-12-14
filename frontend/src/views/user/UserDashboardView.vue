@@ -15,8 +15,9 @@
     - Your progress (i18n:user.screens.userDashboard.progress.title)
                               -- attended count + hours, from GET /bookings/me/stats
 
-  Check-in window:  scheduled_at - CHECKIN_WINDOW_H  .. scheduled_at
-  Feedback window:  scheduled_at + duration_minutes   .. + FEEDBACK_WINDOW_H
+  Check-in window:  scheduled_at - checkin_window_hours  .. scheduled_at
+  Feedback window:  scheduled_at + duration_minutes      .. + feedback_window_hours
+  Both lengths are the instance's settings (usePracticeWindows, FE-436).
 
   Progress stats come from GET /api/v1/bookings/me/stats (UserStatsResponse:
   practices_attended + hours_attended), a server-side aggregate over ALL attended
@@ -310,19 +311,16 @@ import { IconClock, IconCheck, IconBellPlain, IconMeditation } from '@/component
 import PracticeListCard from '@/components/shared/PracticeListCard.vue'
 import Banner from '@/components/shared/Banner.vue'
 import { formatCardDateTime, formatDuration } from '@/utils/format'
-import { isInCheckinWindow } from '@/composables/usePracticeWindows'
+import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { isLiveNow, isFree } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
-import { CHECKIN_WINDOW_H } from '@/utils/constants'
 import { bookingZoomEntryState } from '@/utils/zoomEntryState'
 import type { BookingWithPracticeResponse } from '@/api/types'
 
-// CHECKIN_WINDOW_H is imported but only used implicitly via isInCheckinWindow.
-// Keeping import to document the dependency (mirrors usePracticeWindows).
-void CHECKIN_WINDOW_H
-
 const router = useRouter()
+// The check-in window the banner and the cards are judged by.
+const { isInCheckinWindow } = usePracticeWindows()
 
 const bookingsStore = useBookingsStore()
 const toast = useToast()

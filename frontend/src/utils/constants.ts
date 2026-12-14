@@ -4,27 +4,11 @@
 //
 // Single source of truth for magic numbers shared across multiple views.
 // All values mirror their backend counterparts in config.py -- if a backend
-// value changes, update it here too.
+// value changes, update it here too. What an admin changes on the fly is NOT
+// here: it is read from the server (utils/appSettings, FE-436).
 // =============================================================================
 
 import { isOptionEnabled } from '@/platform/instance'
-
-// ---------------------------------------------------------------------------
-// Time window constants (NEW-1)
-// Mirror: backend config.py checkin_window_hours / feedback_window_hours.
-// If those change, update these too.
-// Used by: UserDashboardView, PracticeDetailView
-// ---------------------------------------------------------------------------
-
-/**
- * Hours before scheduled_at during which check-in is allowed.
- * Mirrors backend config.py checkin_window_hours (24). Changed `3 -> 24`
- * (customer request 2026-06-03).
- */
-export const CHECKIN_WINDOW_H = 24
-
-/** Hours after practice ends during which feedback is allowed. */
-export const FEEDBACK_WINDOW_H = 72
 
 // ---------------------------------------------------------------------------
 // Voice input (transcription via our own backend) -- ONE condition for every mic

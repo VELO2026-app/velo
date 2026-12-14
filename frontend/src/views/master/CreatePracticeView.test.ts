@@ -96,6 +96,14 @@ import type {
   PracticeResponse,
   UserResponse,
 } from '@/api/types'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
+// FE-436: this suite replaces Pinia Colada, so the settings are read straight
+// from the kept values (utils/appSettings): the start values unless a test sets others.
+vi.mock('@/composables/queries/appSettings', async () => {
+  const { computed } = await import('vue')
+  const { appSettings } = await import('@/utils/appSettings')
+  return { useAppSettings: () => computed(() => appSettings()) }
+})
 
 vi.mock('@/api/practices')
 // P5 (PROMPT №594): the audience's specific-groups kind (i18n:practice.audience.groups)
@@ -915,6 +923,35 @@ describe('CreatePracticeView', () => {
       await flush()
 
       expect(openErrors()).toEqual([])
+    })
+  })
+
+  // FE-436: the bounds of the form are the instance's settings.
+  describe('the bounds the instance sets', () => {
+    it('offers durations within them and refuses more participants than the limit', async () => {
+      applyAppSettings({
+        ...APP_SETTINGS_START,
+        practice_min_duration_minutes: 45,
+        practice_max_duration_minutes: 75,
+        practice_max_participants_limit: 20,
+      })
+      mount()
+      await flush()
+      await fillMinimalForm()
+
+      const durations = Array.from(
+        selectByPlaceholder('Длительность')?.options ?? [],
+        (o) => o.value,
+      ).filter(Boolean)
+      expect(durations).toEqual(['45', '50', '60', '75'])
+
+      typeInto(host?.querySelector<HTMLInputElement>('input[type="number"]') ?? null, '21')
+      await flush()
+      submitForm()
+      await flush()
+
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+      expect(openErrors()).toContain('Не больше 20 участников')
     })
   })
 

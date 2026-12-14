@@ -20,7 +20,9 @@
     },
     "durationBucket": {
       "short": "Under 1 hour",
-      "long": "1 hour and more"
+      "long": "1 hour and more",
+      "under": "Under {n} min",
+      "from": "{n} min and more"
     },
     "timeOfDay": {
       "night": "Night",

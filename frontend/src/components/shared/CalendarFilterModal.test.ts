@@ -13,6 +13,7 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
@@ -21,6 +22,12 @@ import { getActiveTaxonomy } from '@/api/taxonomy'
 import { coladaOptions } from '@/composables/queries/setup'
 import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import type { CalendarFacetFilters } from '@/stores/calendar'
+// FE-436: the instance's settings never answer unless a test makes them, so
+// the start values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => new Promise(() => {}),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
 
 vi.mock('@/api/taxonomy', async () => {
   const actual = await vi.importActual<typeof import('@/api/taxonomy')>('@/api/taxonomy')
@@ -61,6 +68,7 @@ function body(): string {
 }
 
 beforeEach(() => {
+  settingsAnswer.get = () => new Promise(() => {})
   vi.mocked(getActiveTaxonomy).mockReset()
   applied.mockReset()
 })
@@ -71,6 +79,40 @@ afterEach(() => {
   app = null
   host = null
   document.body.querySelectorAll('.v-modal__overlay').forEach((el) => el.remove())
+})
+
+// FE-436: where a "long" practice starts is the instance's setting.
+describe('CalendarFilterModal -- the duration chips', () => {
+  it("keeps the mock's wording at the start threshold, answered or not", async () => {
+    mount()
+    await nextTick()
+    expect(findChip('30 - 45 мин')).toBeDefined()
+    expect(findChip('1 час и более')).toBeDefined()
+  })
+
+  it("keeps the mock's wording when the request fails", async () => {
+    const failed = vi.fn(() => Promise.reject(new Error('offline')))
+    settingsAnswer.get = failed
+    mount()
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled())
+    await nextTick()
+
+    expect(findChip('1 час и более')).toBeDefined()
+  })
+
+  it("names the server's threshold when it is another", async () => {
+    settingsAnswer.get = () =>
+      Promise.resolve({ ...APP_SETTINGS_START, practice_duration_long_min_minutes: 90 })
+    mount()
+
+    await vi.waitFor(() => expect(findChip('90 мин и больше')).toBeDefined())
+    expect(findChip('До 90 мин')).toBeDefined()
+    expect(findChip('1 час и более')).toBeUndefined()
+
+    findChip('90 мин и больше')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ duration_bucket: 'long' }))
+  })
 })
 
 describe('CalendarFilterModal -- direction and style chips', () => {

@@ -1,18 +1,21 @@
 <!--
   VELO Frontend -- InstancePanel (FE-368)
 
-  The "instance" tab of the settings: what this instance was rolled out with,
-  to read and not to change. Options, languages and the bot come from the
-  instance passport (platform/instance.ts), and so does the currency (BE-295),
-  written as its ISO 4217 code; the name and the support address from the
-  skin package of the build (virtual:skin-brand). Nothing here is demo data
-  and nothing is asked of the server. The design's time zone has no source in
-  the app, so it is a dash; its "save" button and switches are left out -- the
-  passport sets these at rollout, not the admin.
+  The "instance" tab of the settings. First the values the admin changes on
+  the fly (InstanceValues.vue, FE-436). Then what this instance was rolled out
+  with, to read and not to change: options, languages and the bot come from
+  the instance passport (platform/instance.ts), and so does the currency
+  (BE-295), written as its ISO 4217 code; the name and the support address
+  from the skin package of the build (virtual:skin-brand). Nothing here is
+  demo data. The design's time zone has no source in the app, so it is a dash;
+  its switches are left out -- the passport sets these at rollout, not the
+  admin.
 -->
 
 <template>
   <div class="instance">
+    <InstanceValues :can-manage="canManage" />
+
     <p class="instance__note">{{ t('console.settings.instance.note') }}</p>
 
     <div class="instance__cards">
@@ -50,8 +53,14 @@ import { t } from '@/locales'
 import { SKIN_BRAND, SKIN_SUPPORT_EMAIL } from 'virtual:skin-brand'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import InstanceValues from '@/components/console/settings/InstanceValues.vue'
 import { DASH } from '@/components/console/people/peopleTable'
 import { INSTANCE, isOptionEnabled, OPTION_NAMES, type Locale } from '@/platform/instance'
+
+defineProps<{
+  /** The role may change the settings; another reads them. */
+  canManage: boolean
+}>()
 
 /** The bot's handle for a plain Telegram link; another address as it is. */
 function botName(url: string): string {

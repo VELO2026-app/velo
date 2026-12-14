@@ -78,7 +78,7 @@
 // =============================================================================
 
 import i18n from '@/locales'
-import { CHECKIN_WINDOW_H } from '@/utils/constants'
+import { appSettings } from '@/utils/appSettings'
 
 /** Machine-readable list of backend error codes the errors catalog must cover (checked by the key audit). */
 export const ERROR_CODES = [
@@ -188,15 +188,14 @@ interface PhraseValues {
  * error, not a table row that never matches. `checkin_window_not_open`
  * carries the check-in window in hours (i18n:errors.checkin_window_not_open);
  * its en phrase has a singular and a plural case, so the same number also
- * picks the case. The backend sets the window per instance
- * (settings.checkin_window_hours) and sends no number in the error, so the
- * value is the frontend mirror CHECKIN_WINDOW_H; the two must agree.
+ * picks the case. The admin sets the window and the error carries no number,
+ * so it is the instance's setting as the app last read it (utils/appSettings).
  */
 const ERROR_PARAMS: Readonly<Partial<Record<ErrorCode, () => PhraseValues>>> = {
-  checkin_window_not_open: () => ({
-    named: { hours: CHECKIN_WINDOW_H },
-    plural: CHECKIN_WINDOW_H,
-  }),
+  checkin_window_not_open: () => {
+    const hours = appSettings().checkin_window_hours
+    return { named: { hours }, plural: hours }
+  },
 }
 
 /** Whether the catalog carries a phrase for this backend code. */

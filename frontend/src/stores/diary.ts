@@ -23,6 +23,7 @@ import { defineStore } from 'pinia'
 import { useQueryCache } from '@pinia/colada'
 import { invalidateAfter } from '@/composables/queries/invalidation'
 import { diaryFeedChanged, type DiaryJumpTarget } from '@/composables/queries/diary'
+import { refreshAppSettings } from '@/composables/queries/appSettings'
 import { keys } from '@/composables/queries/keys'
 import { ref, reactive } from 'vue'
 import { newIdempotencyKey } from '@/api/chats'
@@ -127,8 +128,11 @@ export const useDiaryStore = defineStore('diary', () => {
       if (gen === generation) void diaryFeedChanged(queryCache, feedFilters)
       return { ok: true, error: '' }
     } catch (e) {
-      const message = extractApiError(e, t('storeErrors.diary.sendCheckin'))
       const code = e instanceof ApiResponseError ? e.code : undefined
+      // The phrase of this refusal names the window, which an admin may have
+      // just changed: ask for it before the phrase is built (FE-436).
+      if (code === 'checkin_window_not_open') await refreshAppSettings(queryCache)
+      const message = extractApiError(e, t('storeErrors.diary.sendCheckin'))
       return { ok: false, error: message, code }
     } finally {
       checkinSubmitting.value = false
