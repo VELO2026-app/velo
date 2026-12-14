@@ -457,7 +457,7 @@ describe('SchoolJoinView -- the join gate', () => {
     expect(document.body.querySelector('.onboarding-stub')).toBeTruthy()
   })
 
-  it('FE-84: finishing the post-join onboarding lands in the joined school', async () => {
+  it('FE-84: finishing (or skipping) the post-join onboarding lands in the joined school', async () => {
     mockOnboarded = false
     vi.mocked(cgApi.getSchoolInvitePreview).mockResolvedValue(previewResponse())
     vi.mocked(cgApi.joinSchool).mockResolvedValue({
