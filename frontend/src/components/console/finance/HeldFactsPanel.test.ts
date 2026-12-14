@@ -377,6 +377,78 @@ describe('HeldFactsPanel', () => {
     expect(text(get('[data-testid="held-action"]'))).toContain('поддержку платёжного сервиса')
   })
 
+  const GIVE_BACK = 'Деньги нужно вернуть человеку у платёжного агента.'
+  const THEN_MARK = 'После возврата поставьте отметку «возврат сделан».'
+  const IF_TWICE = 'Если деньги списаны дважды, второй платёж нужно вернуть человеку.'
+  const refundLine = () => host?.querySelector('[data-testid="held-refund"]') ?? null
+
+  it.each([
+    ['unknown_key', `${GIVE_BACK} ${THEN_MARK}`],
+    ['amount_mismatch', `${GIVE_BACK} ${THEN_MARK}`],
+    ['currency_mismatch', `${GIVE_BACK} ${THEN_MARK}`],
+    ['currency_not_instance', `${GIVE_BACK} ${THEN_MARK}`],
+    ['key_already_paid', `${IF_TWICE} ${THEN_MARK}`],
+    // Its own step already says to give the payment back.
+    ['overpaid', THEN_MARK],
+  ] as const)(
+    'says what to do with the money of a fact that takes the mark (%s)',
+    async (reason, line) => {
+      held = [fact('1', { reason })]
+
+      await mount()
+
+      expect(text(refundLine())).toBe(line)
+    },
+  )
+
+  it.each(['unknown_key', 'bad_field', 'bad_profile'] as const)(
+    'says nothing about giving money back where the server offers no mark (%s)',
+    async (reason) => {
+      held = [fact('1', { reason, refundable: false })]
+
+      await mount()
+
+      expect(detail()).not.toBeNull()
+      expect(refundLine()).toBeNull()
+    },
+  )
+
+  it.each(['overpaid', 'amount_mismatch'] as const)(
+    'no longer says to give money back once the fact is marked (%s)',
+    async (reason) => {
+      held = [fact('1', { reason })]
+      await mount()
+
+      await pressMark()
+
+      expect(refundLine()).toBeNull()
+      expect(text(host)).not.toContain('Верните весь платёж')
+    },
+  )
+
+  it.each([
+    [
+      'uk',
+      'Гроші треба повернути людині в платіжного агента. Після повернення поставте позначку «повернення зроблено».',
+      'Якщо гроші списано двічі, другий платіж треба повернути людині.',
+    ],
+    [
+      'en',
+      'The money has to be given back to the person at the payment agent. After the refund, set the "refund made" mark.',
+      'If the money was taken twice, the second payment has to be given back to the person.',
+    ],
+  ])('says it in the language of the admin (%s)', async (locale, mismatch, twice) => {
+    held = [fact('1', { reason: 'amount_mismatch' }), fact('2', { reason: 'key_already_paid' })]
+    await setLocale(locale)
+
+    await mount()
+    expect(text(refundLine())).toBe(mismatch)
+
+    rows()[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(text(refundLine())).toContain(twice)
+  })
+
   it('calls a malformed fact and a malformed profile a defect of the payment service, and no other reason', async () => {
     held = [
       fact('1', { reason: 'bad_field', payment: null }),
@@ -677,11 +749,7 @@ describe('HeldFactsPanel', () => {
 
     it.each([
       ['view', null, null],
-      [
-        'manage',
-        'Отметка денег не переводит. Ставьте её после возврата у платёжного агента.',
-        'Отметить «возврат сделан»',
-      ],
+      ['manage', 'Отметка денег не переводит.', 'Отметить «возврат сделан»'],
     ] as const)(
       'on a fact not marked yet a role with "%s" over Finance gets the hint and button or neither',
       async (level, hint, label) => {
@@ -691,6 +759,15 @@ describe('HeldFactsPanel', () => {
         expect(markButton()?.textContent?.trim() ?? null).toBe(label)
       },
     )
+
+    it('tells a role with "view" that the money goes back, and nothing about the mark', async () => {
+      held = [fact('1', { reason: 'amount_mismatch' })]
+      await mountAs('view')
+
+      expect(text(host?.querySelector('[data-testid="held-refund"]'))).toBe(
+        'Деньги нужно вернуть человеку у платёжного агента.',
+      )
+    })
 
     it.each([
       ['view', null],
@@ -702,7 +779,8 @@ describe('HeldFactsPanel', () => {
         await mountAs(level)
 
         expect(text(markBlock())).toContain('Admin One')
-        expect(text(markBlock())).not.toContain('Ставьте')
+        expect(text(markBlock())).not.toContain('Отметка денег не переводит.')
+        expect(host?.querySelector('[data-testid="held-refund"]')).toBeNull()
         expect(markButton()?.textContent?.trim() ?? null).toBe(label)
       },
     )

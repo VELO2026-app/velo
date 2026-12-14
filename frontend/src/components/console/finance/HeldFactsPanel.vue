@@ -11,6 +11,8 @@
   money. The open fact offers it where the server says the fact takes one
   (`refundable`), shows who marked it and when, and lets it be taken back. A role
   that only views Finance reads a mark that is there and is offered nothing.
+  While such a fact has no mark the card also says the money goes back to the
+  person; a marked one never reads as money to give back again.
 
   The reason filter, "what is left to refund", the page and the open fact ride
   the URL (`?reason=`, `?refund=left`, `?page=`, `?fact=<id>`). Without a fact, a
@@ -147,6 +149,9 @@
         <p v-if="action" class="held-detail__action" data-testid="held-action">
           {{ t(`console.finance.held.actions.${action}`) }}
         </p>
+        <p v-if="refundText" class="held-detail__action" data-testid="held-refund">
+          {{ refundText }}
+        </p>
 
         <dl class="held-facts">
           <div class="held-facts__row" data-testid="held-person">
@@ -272,6 +277,7 @@ import ConsolePager from '@/components/console/ConsolePager.vue'
 import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import {
   HELD_REASON_ACTIONS,
+  HELD_REASON_REFUNDS,
   HELD_REASON_TONES,
   orderLink,
 } from '@/components/console/finance/heldFactReason'
@@ -411,7 +417,22 @@ function open(item: AdminHeldFact): void {
   factInUrl.select(item.id)
 }
 
-const action = computed(() => (selected.value ? HELD_REASON_ACTIONS[selected.value.reason] : null))
+const action = computed(() => {
+  if (!selected.value) return null
+  const step = HELD_REASON_ACTIONS[selected.value.reason]
+  // Given back already: the card no longer says to give it back.
+  return step === 'refund' && selected.value.refunded_at ? null : step
+})
+/** What is still to do with the money of a fact that takes the mark and has none. */
+const refundText = computed(() => {
+  const fact = selected.value
+  if (!fact?.refundable || fact.refunded_at) return ''
+  const step = HELD_REASON_REFUNDS[fact.reason]
+  const sentences = step ? [t(`console.finance.held.refundStep.${step}`)] : []
+  // Only a role that has the button is told to press it.
+  if (offersMark.value) sentences.push(t('console.finance.held.refundStep.then_mark'))
+  return sentences.join(' ')
+})
 const orderHref = computed(() => orderLink(selected.value?.payment ?? null))
 const rawFact = computed(() => JSON.stringify(selected.value?.fact ?? null, null, 2))
 

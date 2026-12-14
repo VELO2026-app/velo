@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { HELD_FACT_REASONS } from '@/api/velpayHeldFacts'
 import {
   HELD_REASON_ACTIONS,
+  HELD_REASON_REFUNDS,
   HELD_REASON_TONES,
   orderLink,
 } from '@/components/console/finance/heldFactReason'
@@ -19,6 +20,7 @@ describe('the reason tables', () => {
   it('say something for every reason, and nothing for one the API does not name', () => {
     expect(Object.keys(HELD_REASON_TONES).sort()).toEqual([...HELD_FACT_REASONS].sort())
     expect(Object.keys(HELD_REASON_ACTIONS).sort()).toEqual([...HELD_FACT_REASONS].sort())
+    expect(Object.keys(HELD_REASON_REFUNDS).sort()).toEqual([...HELD_FACT_REASONS].sort())
   })
 
   it('send a second payment to a refund and the others to anything but one', () => {

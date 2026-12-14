@@ -1276,7 +1276,7 @@
         "mark": {
           "badge": "Refunded",
           "done": "Refund made. Marked {time} by {name}",
-          "hint": "The mark moves no money. Set it after you have made the refund at the payment agent.",
+          "hint": "The mark moves no money.",
           "set": "Mark \"refund made\"",
           "takeBack": "Remove the mark",
           "marked": "Marked \"refund made\"",
@@ -1342,6 +1342,11 @@
           "check_agent": "Check at the payment agent that the money was not taken twice.",
           "report": "This is a defect of the payment service or the app. Pass the fact to the payment service support.",
           "service_defect": "This is a defect of the payment service. Pass the fact to the payment service support."
+        },
+        "refundStep": {
+          "return": "The money has to be given back to the person at the payment agent.",
+          "if_twice": "If the money was taken twice, the second payment has to be given back to the person.",
+          "then_mark": "After the refund, set the \"refund made\" mark."
         }
       },
       "demo": {
