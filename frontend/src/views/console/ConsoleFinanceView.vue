@@ -1,5 +1,5 @@
 <!--
-  VELO Frontend -- ConsoleFinanceView (FE-262, slice 4, FE-267, FE-353-356, FE-388)
+  VELO Frontend -- ConsoleFinanceView (FE-262, slice 4, FE-267, FE-353-356, FE-388, FE-439)
 
   The Finance module of the web console. The month report (FE-353), the company
   invoices (FE-354), the master accruals (FE-355), Payouts (the withdrawal
@@ -11,12 +11,11 @@
   The module is always in the menu (utils/console/modules.ts, FE-397): the
   reports and the prices are the instance's own and the API serves them
   without the payments option. An instance without payments gets no
-  Payouts and no Promo codes tab.
+  Payouts, no Promo codes and no held payments tab.
 
-  The held payments (FE-392) -- the payment facts the app did not apply, with
-  the second payments to give back by hand -- are the payments option's too,
-  and exist only where the build has a source for them (api/velpayHeldFacts.ts):
-  today a demo build, on invented facts.
+  The held payments (FE-392, FE-439) are the payment facts the app did not
+  apply, with the money to give back by hand and the mark "refund made". Their
+  routes exist under the payments option only (api/velpayHeldFacts.ts).
 
   The tab rides the URL
   (`?tab=report|invoices|accruals|withdrawals|promos|held|prices`, the month
@@ -62,7 +61,7 @@
     <AccrualsPanel v-else-if="tab === 'accruals'" />
     <WithdrawalsPanel v-else-if="tab === 'withdrawals'" />
     <PromosPanel v-else-if="tab === 'promos'" />
-    <component :is="heldPanel" v-else-if="tab === 'held'" />
+    <HeldFactsPanel v-else-if="tab === 'held'" />
     <PricesPanel v-else />
   </ConsolePage>
 </template>
@@ -76,13 +75,13 @@ import type { SegmentOption } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import AccrualsPanel from '@/components/console/finance/AccrualsPanel.vue'
+import HeldFactsPanel from '@/components/console/finance/HeldFactsPanel.vue'
 import InvoicesPanel from '@/components/console/finance/InvoicesPanel.vue'
 import PromosPanel from '@/components/console/finance/PromosPanel.vue'
 import ReportPanel from '@/components/console/finance/ReportPanel.vue'
 import WithdrawalsPanel from '@/components/console/finance/WithdrawalsPanel.vue'
 import { countedLabel } from '@/components/console/finance/financeFormat'
 import PricesPanel from '@/components/console/finance/PricesPanel.vue'
-import { financeHeldPanel } from '@/components/console/finance/financeDemoViews'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
 import { adminPendingWithdrawalsQuery } from '@/composables/queries/admin'
@@ -91,12 +90,11 @@ import { consoleFinanceReports, consoleHasPayments } from '@/utils/console/optio
 
 type FinanceTab = 'report' | 'invoices' | 'accruals' | 'withdrawals' | 'promos' | 'held' | 'prices'
 
-const PAYMENT_TABS: readonly FinanceTab[] = ['withdrawals', 'promos']
+const PAYMENT_TABS: readonly FinanceTab[] = ['withdrawals', 'promos', 'held']
 /** The three reports: in every build, with or without the payments option. */
 const REPORT_TABS: readonly FinanceTab[] = ['report', 'invoices', 'accruals']
 /** The tabs on invented data in a demo build. */
 const DEMO_TABS: readonly FinanceTab[] = ['report', 'invoices', 'accruals', 'held', 'prices']
-const heldPanel = financeHeldPanel()
 
 const reports = consoleFinanceReports()
 const payments = consoleHasPayments()
@@ -105,13 +103,7 @@ const canManage = computed(() => manages('finance'))
 
 // The first tab opens by default (module header). The reports and the prices
 // are in every build and on every instance: the list is never empty.
-const tabList: FinanceTab[] = [
-  ...REPORT_TABS,
-  ...(payments ? PAYMENT_TABS : []),
-  // The velpay feed that holds these facts runs on the payments option only.
-  ...(payments && heldPanel !== null ? (['held'] as const) : []),
-  'prices',
-]
+const tabList: FinanceTab[] = [...REPORT_TABS, ...(payments ? PAYMENT_TABS : []), 'prices']
 const tabs = tabList as [FinanceTab, ...FinanceTab[]]
 
 // A new tab drops what belonged to the old one; the month is the reports' own.
@@ -121,6 +113,7 @@ const { value: tab, set: setTab } = useUrlChoice('tab', tabs, [
   'page',
   'company',
   'reason',
+  'refund',
   'fact',
 ])
 

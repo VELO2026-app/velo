@@ -103,7 +103,7 @@ import {
   type FinanceHalf,
 } from '@/api/financeReports'
 import { getEventTerms } from '@/api/financeEvents'
-import { getHeldFacts, type HeldFactReason } from '@/api/velpayHeldFacts'
+import { getHeldFacts, type HeldFactsFilter } from '@/api/velpayHeldFacts'
 import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
@@ -177,6 +177,8 @@ import { getCatalogExtras } from '@/api/adminCatalogExtras'
 import { withMasterNames } from '@/api/adminWithdrawalNames'
 import { getAnalyticsCharts, getDashboardCharts } from '@/api/adminCharts'
 import type {
+  AdminHeldFact,
+  AdminHeldFactsPage,
   AdminPracticeListItem,
   AdminStatsOverviewResponse,
   AdminStatsResponse,
@@ -490,6 +492,11 @@ export const ADMIN_INVALIDATES = {
    * all three).
    */
   setInvoiceIssued: [adminKeys.financeInvoicesAll()],
+  /**
+   * `PUT /admin/velpay/held-facts/{id}` (BE-330): the mark "refund made" -- the
+   * fact leaves or joins what is left to refund, so every page of the held facts.
+   */
+  setHeldRefunded: [adminKeys.heldFactsAll()],
   /**
    * A price or a rate set from a day on (api/financePrices.ts): every price
    * and rate on screen, the schools (a company's price is in the table), and
@@ -1783,17 +1790,36 @@ export const ADMIN_HELD_FACTS_PAGE_SIZE = 20
 
 /**
  * Query options for one page (1-based) of the payment facts the app holds back
- * (api/velpayHeldFacts.ts): today only a demo build answers it. The reason
- * filter and the page are part of the key.
+ * (`GET /admin/velpay/held-facts`, api/velpayHeldFacts.ts). The filters and the
+ * page are part of the key.
  */
 export const adminHeldFactsPageQuery = defineQueryOptions(
-  ({ reason, page }: { reason: HeldFactReason | ''; page: number }) => ({
-    key: adminKeys.heldFactsPage(reason, page),
+  ({ reason, leftToRefund, page }: HeldFactsFilter & { page: number }) => ({
+    key: adminKeys.heldFactsPage(reason, leftToRefund, page),
     query: () =>
-      getHeldFacts(reason, ADMIN_HELD_FACTS_PAGE_SIZE, (page - 1) * ADMIN_HELD_FACTS_PAGE_SIZE),
+      getHeldFacts(
+        { reason, leftToRefund },
+        ADMIN_HELD_FACTS_PAGE_SIZE,
+        (page - 1) * ADMIN_HELD_FACTS_PAGE_SIZE,
+      ),
     staleTime: 0,
   }),
 )
+
+/**
+ * Write the answer to a mark into every cached page that holds the fact: a
+ * refetch failing afterwards must not leave the old mark on screen.
+ */
+export function writeHeldFact(queryCache: QueryCache, fact: AdminHeldFact): void {
+  for (const entry of queryCache.getEntries({ key: adminKeys.heldFactsAll() })) {
+    const page = entry.state.value.data as AdminHeldFactsPage | undefined
+    if (!page?.items.some((item) => item.id === fact.id)) continue
+    queryCache.setQueryData(entry.key, {
+      ...page,
+      items: page.items.map((item) => (item.id === fact.id ? fact : item)),
+    })
+  }
+}
 
 // =============================================================================
 // Support
