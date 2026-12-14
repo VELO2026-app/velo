@@ -2,13 +2,13 @@
 // VELO Frontend -- where the web console opens (FE-262)
 // =============================================================================
 //
-// The console is for a computer or a tablet: a browser window at least
+// The web console is for a computer or a tablet: a browser window at least
 // CONSOLE_MIN_WIDTH wide and CONSOLE_MIN_HEIGHT tall. The height rule keeps
 // a phone turned sideways out (its width passes, its height does not); a
 // tablet passes in both orientations, a small laptop always. Inside
 // Telegram (any device: the Mini App window is a phone column even on the
-// desktop client) the console shows a stub that sends the person to a
-// browser instead of its screens.
+// desktop client) and in a smaller window the admin on a phone shows
+// instead of the console's screens (FE-450, views/console/phone).
 // =============================================================================
 
 import type { Platform } from '@/platform/types'

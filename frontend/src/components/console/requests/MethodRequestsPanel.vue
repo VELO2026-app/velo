@@ -143,8 +143,10 @@
       :confirm-label="t('adminScreens.adminMethodRequests.addToCatalog')"
       :cancel-label="t('adminScreens.adminMethodRequests.thisMasterOnly')"
       :loading="!!promoteTarget && busyId === promoteTarget.user_id"
+      separate-dismiss
       @confirm="onPromoteConfirm"
       @cancel="onPromoteCancel"
+      @dismiss="promoteTarget = null"
     />
   </div>
 </template>
@@ -237,7 +239,7 @@ const rejectError = ref('')
 // pauses the approval on a confirm: add the label to the
 // catalog (i18n:adminScreens.adminMethodRequests.addToCatalog), or approve
 // for this master only (i18n:adminScreens.adminMethodRequests.thisMasterOnly).
-// Dismissing the dialog counts as the second -- it always still approves.
+// Leaving the question (the scrim, Escape, the host's Back) approves nothing.
 const promoteTarget = ref<AdminMethodChangeItem | null>(null)
 /** One entry per unmatched method, scoped or promoted separately (FE-89). */
 const promoteLabels = ref<string[]>([])
@@ -319,7 +321,7 @@ function onPromoteConfirm(): void {
   void doApprove(item, [...promoteLabels.value])
 }
 
-/** This master only (or the dialog dismissed): approve, each label scoped to this master. */
+/** This master only: approve, each label scoped to this master. */
 function onPromoteCancel(): void {
   const item = promoteTarget.value
   if (!item) return

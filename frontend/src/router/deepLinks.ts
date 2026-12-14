@@ -132,6 +132,8 @@ const START_HOME = 'home'
  *   `open_admin_support__{uuid}  -> { name: 'console-support', query: { ticket: id } }, admin only`
  *                                  (FE-103/BE-172: the comms THREAD id -- owner
  *                                  ruling in the BE-172 fix)
+ *   `open_admin_masters__{uuid}  -> { name: 'console-masters-detail' }, admin only`
+ *                                  (FE-450: the applicant's user id in `params.id`)
  *   `notification_settings       -> { name: 'user-notifications' | 'master-notifications' }`
  *                                  (FE-286: the "unsubscribe" link of a mailing letter)
  *   `<action>[__{uuid}]          -> the bell's screen for that notification verb (Links)`;
@@ -299,10 +301,16 @@ function interpretStartParam(
       // A link to the admin's thread in another account: the app opens as usual.
       if (!id) return null
       return asAdmin ? { name: 'console-support', query: { ticket: id } } : START_HOME
-    case 'open_notifications':
     case 'open_admin_masters':
-      // The backend sends both to admins (admin/router.py, masters/service.py):
-      // there is no admin bell -- the app opens as usual.
+      // FE-450: the admins' notification about a new application carries the
+      // applicant's user id (masters/service.py): it opens that master's
+      // card, on a phone and at a computer. A link with no id, or in another
+      // account: the app opens as usual.
+      if (!id) return START_HOME
+      return asAdmin ? { name: 'console-masters-detail', params: { id } } : START_HOME
+    case 'open_notifications':
+      // The backend sends it to admins (admin/router.py): there is no admin
+      // bell -- the app opens as usual.
       return id ? null : START_HOME
     default:
       // Anything else (or no verb) is not a route.

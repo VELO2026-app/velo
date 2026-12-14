@@ -30,6 +30,13 @@
         <VButton v-if="inviteLink" variant="secondary" @click="onCopy">{{
           t('adminScreens.adminMasterInvite.copy')
         }}</VButton>
+        <VButton
+          v-if="inviteLink && canShare"
+          variant="secondary"
+          data-testid="master-invite-share"
+          @click="onShare"
+          >{{ t('adminScreens.adminMasterInvite.share') }}</VButton
+        >
         <VButton variant="primary" :loading="creating" @click="onCreate">{{
           t('adminScreens.adminMasterInvite.create')
         }}</VButton>
@@ -40,17 +47,20 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { VButton, VModal } from '@/components/ui'
 import { inviteMaster } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import { errorMessage, extractApiError } from '@/composables/useApiError'
 import { useAdminMutation } from '@/composables/queries/admin'
 import { useToast } from '@/composables/useToast'
+import { platform } from '@/platform'
 
 const props = defineProps<{
   /** Whether the dialog is open. */
   open: boolean
+  /** Offer to send the link on: the admin on a phone (FE-450). */
+  shareable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -58,6 +68,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
+const canShare = computed(() => props.shareable === true && platform.canShare())
 const creating = ref(false)
 const inviteLink = ref('')
 // No list shows invites: the mutation row invalidates nothing.
@@ -85,6 +96,14 @@ async function onCreate(): Promise<void> {
     }
   } finally {
     creating.value = false
+  }
+}
+
+async function onShare(): Promise<void> {
+  try {
+    await platform.share(inviteLink.value, t('adminScreens.adminMasterInvite.shareText'))
+  } catch {
+    toast.error(t('adminScreens.adminMasterInvite.toast.shareFailed'))
   }
 }
 

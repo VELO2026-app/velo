@@ -1,15 +1,16 @@
-// The device stub's link: the console address that was asked for (a bot's
-// ticket link opens that ticket in the browser), without the hash Telegram
-// may put its signed launch data in; the console's home for anything else.
-// Its buttons: the master mode for an admin with a master profile (FE-415),
-// the user mode, copy; at a computer with the master workplace built (FE-411)
-// the master mode, copy, sign-out.
+// The ways on of the admin on a phone (FE-415, FE-450). The link: the console
+// address that was asked for (a bot's ticket link opens that ticket in the
+// browser), without the hash Telegram may put its signed launch data in; the
+// console's home for anything else. The buttons: the master mode for an admin
+// with a master profile, the user mode, copy; at a computer with the master
+// workplace built (FE-411) the master mode, copy, sign-out. What the copy
+// button says is tested with the shell (ConsoleShell.test.ts).
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
-import ConsoleDeviceStub from '@/components/console/ConsoleDeviceStub.vue'
+import PhoneActions from '@/components/console/phone/PhoneActions.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { switchRole } from '@/api/users'
@@ -51,7 +52,7 @@ function admin(application: MasterApplicationInfo | null): UserResponse {
 }
 
 async function linkAt(path: string, user: UserResponse | null = null): Promise<string | undefined> {
-  const stub = { render: () => h(ConsoleDeviceStub, { reason: 'telegram' }) }
+  const stub = { render: () => h(PhoneActions) }
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -72,7 +73,7 @@ async function linkAt(path: string, user: UserResponse | null = null): Promise<s
     .use(router)
   app.mount(root)
   await nextTick()
-  return root.querySelector('[data-testid="console-stub-link"]')?.textContent?.trim()
+  return root.querySelector('[data-testid="phone-console-link"]')?.textContent?.trim()
 }
 
 function button(testid: string): HTMLButtonElement | null | undefined {
@@ -99,7 +100,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('ConsoleDeviceStub: the console link', () => {
+describe('PhoneActions: the console link', () => {
   it('is the console address asked for, with its query', async () => {
     expect(await linkAt('/admin/support?ticket=t1')).toBe(
       `${location.origin}/admin/support?ticket=t1`,
@@ -117,42 +118,39 @@ describe('ConsoleDeviceStub: the console link', () => {
   })
 })
 
-describe('ConsoleDeviceStub: the buttons inside Telegram', () => {
+describe('PhoneActions: the buttons inside Telegram', () => {
   beforeEach(() => {
     env.name = 'telegram'
   })
 
-  it('are the master mode (primary), the user mode and copy for an admin-master', async () => {
+  it('are the master mode, the user mode and copy for an admin-master, none primary', async () => {
     await linkAt('/admin', admin({ status: 'verified' }))
 
     expect(buttons()).toEqual([
-      ['console-stub-master-mode', 'primary'],
-      ['console-stub-user-mode', 'secondary'],
-      ['console-stub-copy', 'secondary'],
+      ['phone-master-mode', 'secondary'],
+      ['phone-user-mode', 'secondary'],
+      ['phone-copy-link', 'secondary'],
     ])
-    expect(button('console-stub-master-mode')?.textContent?.trim()).toBe('Перейти в режим мастера')
+    expect(button('phone-master-mode')?.textContent?.trim()).toBe('Перейти в режим мастера')
   })
 
   it.each([
     ['no master profile', null],
     ['an unverified one', { status: 'pending' }],
-  ])('are the user mode (primary) and copy for an admin with %s', async (_, application) => {
+  ])('are the user mode and copy for an admin with %s', async (_, application) => {
     await linkAt('/admin', admin(application))
 
-    expect(buttons()).toEqual([
-      ['console-stub-user-mode', 'primary'],
-      ['console-stub-copy', 'secondary'],
-    ])
+    expect(buttons().map(([testid]) => testid)).toEqual(['phone-user-mode', 'phone-copy-link'])
   })
 })
 
-describe('ConsoleDeviceStub: the master mode', () => {
+describe('PhoneActions: the master mode', () => {
   it('switches the role and opens the master dashboard', async () => {
     await linkAt('/admin', admin({ status: 'verified' }))
     vi.mocked(switchRole).mockResolvedValue({ ...admin({ status: 'verified' }), role: 'master' })
     useUiStore().setUiMode('user')
 
-    button('console-stub-master-mode')?.click()
+    button('phone-master-mode')?.click()
 
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('master-dashboard'))
     expect(switchRole).toHaveBeenCalledWith('master')
@@ -163,45 +161,33 @@ describe('ConsoleDeviceStub: the master mode', () => {
   // happy-dom is a browser with a large window: a computer, which has a user
   // mode only in a build without the master workplace.
   it.each([
-    ['the user mode', false, 'console-stub-user-mode'],
-    ['sign-out', true, 'console-stub-sign-out'],
+    ['the user mode', false, 'phone-user-mode'],
+    ['sign-out', true, 'phone-sign-out'],
   ])('shows the switch running and holds %s meanwhile', async (_, masterWeb, held) => {
     vi.stubGlobal('__MASTER_WEB__', masterWeb)
     await linkAt('/admin', admin({ status: 'verified' }))
     vi.mocked(switchRole).mockReturnValue(new Promise<UserResponse>(() => {}))
 
-    button('console-stub-master-mode')?.click()
+    button('phone-master-mode')?.click()
     await nextTick()
 
-    expect(button('console-stub-master-mode')?.dataset.veloLoading).toBe('true')
+    expect(button('phone-master-mode')?.dataset.veloLoading).toBe('true')
     expect(button(held)?.disabled).toBe(true)
   })
 })
 
-describe('ConsoleDeviceStub: a computer, with the master workplace', () => {
+describe('PhoneActions: a computer, with the master workplace', () => {
   it.each([
-    [
-      'a master profile',
-      { status: 'verified' },
-      [
-        ['console-stub-master-mode', 'primary'],
-        ['console-stub-copy', 'secondary'],
-        ['console-stub-sign-out', 'secondary'],
-      ],
-    ],
-    [
-      'no master profile',
-      null,
-      [
-        ['console-stub-copy', 'primary'],
-        ['console-stub-sign-out', 'secondary'],
-      ],
-    ],
-  ])('never makes sign-out the primary button: an admin with %s', async (_, application, shown) => {
-    vi.stubGlobal('__MASTER_WEB__', true)
+    ['a master profile', { status: 'verified' }, ['phone-master-mode', 'phone-copy-link']],
+    ['no master profile', null, ['phone-copy-link']],
+  ])(
+    'has no user mode and ends with sign-out: an admin with %s',
+    async (_, application, before) => {
+      vi.stubGlobal('__MASTER_WEB__', true)
 
-    await linkAt('/admin', admin(application))
+      await linkAt('/admin', admin(application))
 
-    expect(buttons()).toEqual(shown)
-  })
+      expect(buttons().map(([testid]) => testid)).toEqual([...before, 'phone-sign-out'])
+    },
+  )
 })

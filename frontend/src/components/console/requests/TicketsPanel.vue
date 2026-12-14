@@ -99,7 +99,7 @@
 
     <template #detail>
       <VButton
-        v-if="layout.single.value"
+        v-if="layout.single.value && !phone"
         class="tickets-back"
         variant="ghost"
         size="sm"
@@ -166,6 +166,9 @@ import {
 const props = defineProps<{
   /** Which tickets the list shows (see the header). */
   scope: 'open' | 'mine' | 'closed'
+  /** The admin on a phone (FE-450): one pane at a time, and the way back to
+   *  the list is the screen header's. */
+  phone?: boolean
 }>()
 
 const route = useRoute()
@@ -216,7 +219,7 @@ function retry(): void {
 }
 
 const ticketInUrl = useUrlSelection('ticket')
-const layout = useSplitLayout(() => ticketInUrl.urlId.value !== null)
+const layout = useSplitLayout(() => ticketInUrl.urlId.value !== null, props.phone)
 
 /** Switch the closed-status chips: the open ticket belonged to the other list. */
 function setClosed(next: SupportTicketStatus): void {

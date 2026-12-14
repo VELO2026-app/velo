@@ -67,19 +67,32 @@
         :rows="rows"
         :label="t('console.catalog.serviceKinds.label')"
       >
+        <template v-if="phone" #head-actions>
+          <span class="velo-sr-only">{{ t('console.catalog.serviceKinds.actions') }}</span>
+        </template>
         <template #cell-label="{ row }">
-          <VInput
-            v-if="canManage && editingId === row.id"
-            v-model="draftLabel"
-            :label="t('console.catalog.serviceKinds.name')"
-            hide-label
-            maxlength="100"
-            @keydown.enter.prevent="saveEdit(row)"
-            @keydown.esc="cancelEdit"
-          />
-          <span v-else :class="{ 'catalog-service-kinds__off': !row.is_active }">{{
-            row.label
-          }}</span>
+          <div class="catalog-service-kinds__name">
+            <VInput
+              v-if="canManage && editingId === row.id"
+              v-model="draftLabel"
+              :label="t('console.catalog.serviceKinds.name')"
+              hide-label
+              maxlength="100"
+              @keydown.enter.prevent="saveEdit(row)"
+              @keydown.esc="cancelEdit"
+            />
+            <span v-else :class="{ 'catalog-service-kinds__off': !row.is_active }">{{
+              row.label
+            }}</span>
+            <ServiceKindBilling
+              v-if="phone"
+              class="catalog-service-kinds__under"
+              :editing="canManage && editingId === row.id"
+              :per-event="editingId === row.id ? billingDraft(row) : row.billed_per_event"
+              :held="heldIds.has(row.id)"
+              @update="draftPerEvent = $event"
+            />
+          </div>
         </template>
         <template #cell-display_order="{ row }">
           <VInput
@@ -95,23 +108,12 @@
           <template v-else>{{ row.display_order }}</template>
         </template>
         <template #cell-billed_per_event="{ row }">
-          <div v-if="canManage && editingId === row.id" class="catalog-service-kinds__billing">
-            <VCheckbox
-              :model-value="billingDraft(row)"
-              size="sm"
-              :disabled="heldIds.has(row.id)"
-              :label="t('console.catalog.serviceKinds.perEvent')"
-              @update:model-value="draftPerEvent = $event"
-            />
-            <span v-if="heldIds.has(row.id)" class="catalog-service-kinds__held">{{
-              t('console.catalog.serviceKinds.held')
-            }}</span>
-          </div>
-          <template v-else>{{
-            row.billed_per_event
-              ? t('console.catalog.serviceKinds.perEvent')
-              : t('console.catalog.serviceKinds.perParticipant')
-          }}</template>
+          <ServiceKindBilling
+            :editing="canManage && editingId === row.id"
+            :per-event="editingId === row.id ? billingDraft(row) : row.billed_per_event"
+            :held="heldIds.has(row.id)"
+            @update="draftPerEvent = $event"
+          />
         </template>
         <template #cell-is_active="{ row }">
           <VSwitch
@@ -170,6 +172,7 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import ConsoleAddRow from '@/components/console/content/ConsoleAddRow.vue'
+import ServiceKindBilling from '@/components/console/content/ServiceKindBilling.vue'
 import { isWholeNumber, nextDisplayOrder } from '@/utils/console/displayOrder'
 import { newTaxonomySlug } from '@/utils/console/taxonomySlug'
 import {
@@ -191,6 +194,8 @@ import {
 const props = defineProps<{
   /** The viewer may change the catalog. */
   canManage: boolean
+  /** The admin on a phone (FE-450): no order column, the billing under the name. */
+  phone?: boolean
 }>()
 
 const toast = useToast()
@@ -219,20 +224,33 @@ type KindRow = (typeof rows.value)[number]
 
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'label', label: t('console.catalog.serviceKinds.name') },
+  ...(props.phone
+    ? []
+    : [
+        {
+          key: 'display_order',
+          label: t('console.catalog.serviceKinds.order'),
+          width: 80,
+          align: 'end' as const,
+        },
+        {
+          key: 'billed_per_event',
+          label: t('console.catalog.serviceKinds.billing'),
+          width: 165,
+        },
+      ]),
   {
-    key: 'display_order',
-    label: t('console.catalog.serviceKinds.order'),
-    width: 80,
-    align: 'end',
+    key: 'is_active',
+    label: t('console.catalog.serviceKinds.visible'),
+    width: props.phone ? 64 : 80,
   },
-  { key: 'billed_per_event', label: t('console.catalog.serviceKinds.billing'), width: 165 },
-  { key: 'is_active', label: t('console.catalog.serviceKinds.visible'), width: 80 },
   ...(props.canManage
     ? [
         {
           key: 'actions',
           label: t('console.catalog.serviceKinds.actions'),
-          width: 90,
+          // On a phone: one button, two while a row is edited.
+          width: props.phone ? (editingId.value === null ? 44 : 96) : 90,
           align: 'end' as const,
         },
       ]
@@ -365,14 +383,21 @@ async function setActive(row: KindRow, active: boolean): Promise<void> {
   color: var(--velo-text-secondary);
 }
 
-.catalog-service-kinds__billing {
+.catalog-service-kinds__name {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-1);
+  min-width: 0;
 }
 
-.catalog-service-kinds__held {
+.catalog-service-kinds__name > .v-input {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.catalog-service-kinds__under {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }

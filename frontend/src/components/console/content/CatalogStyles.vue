@@ -32,6 +32,9 @@
     />
 
     <ConsoleTable :columns="columns" :rows="rows" :label="t('console.catalog.styles.label')">
+      <template v-if="phone" #head-actions>
+        <span class="velo-sr-only">{{ t('console.catalog.styles.actions') }}</span>
+      </template>
       <template #cell-label="{ row }">
         <VInput
           v-if="canManage && editingId === row.id"
@@ -134,8 +137,10 @@ const props = withDefaults(
     direction: TaxonomyDirectionItem
     /** Usage per style id (BE-261); null in a build without the counts. */
     usage?: ReadonlyMap<string, StyleUsage> | null
+    /** The admin on a phone (FE-450): no order column, narrow controls. */
+    phone?: boolean
   }>(),
-  { usage: null },
+  { usage: null, phone: false },
 )
 
 const toast = useToast()
@@ -161,12 +166,16 @@ function nameOf(row: StyleRow): string {
 // With the usage columns the others narrow, so the style's name keeps its room.
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'label', label: t('console.catalog.styles.name') },
-  {
-    key: 'display_order',
-    label: t('console.catalog.styles.order'),
-    width: props.usage ? 80 : 110,
-    align: 'end',
-  },
+  ...(props.phone
+    ? []
+    : [
+        {
+          key: 'display_order',
+          label: t('console.catalog.styles.order'),
+          width: props.usage ? 80 : 110,
+          align: 'end' as const,
+        },
+      ]),
   ...(props.usage
     ? [
         {
@@ -183,13 +192,18 @@ const columns = computed<ConsoleTableColumn[]>(() => [
         },
       ]
     : []),
-  { key: 'is_active', label: t('console.catalog.styles.visible'), width: props.usage ? 64 : 90 },
+  {
+    key: 'is_active',
+    label: t('console.catalog.styles.visible'),
+    width: props.phone || props.usage ? 64 : 90,
+  },
   ...(props.canManage
     ? [
         {
           key: 'actions',
           label: t('console.catalog.styles.actions'),
-          width: props.usage ? 80 : 90,
+          // On a phone: one button, two while a row is edited.
+          width: props.phone ? (editingId.value === null ? 44 : 96) : props.usage ? 80 : 90,
           align: 'end' as const,
         },
       ]

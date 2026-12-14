@@ -9,6 +9,10 @@
   button all leave the dialog standing, so the person cannot cancel under a
   request that is already on its way.
 
+  Leaving without a button (scrim, Escape, the host's Back) counts as Cancel.
+  A dialog whose Cancel button is itself a verdict passes `separateDismiss`:
+  leaving then emits `dismiss`, and only the button emits `cancel` (FE-450).
+
   i18n seam (§7.2, cut by the move): the kit component renders its button
   labels PURE -- empty until `cancelLabel`/`confirmLabel` say something. The
   app barrel re-anchors the localized t('ui.cancel')/t('ui.confirm') defaults
@@ -92,7 +96,7 @@
 -->
 
 <template>
-  <VModal :open="open" :show-close="false" :dismissible="!loading" @close="$emit('cancel')">
+  <VModal :open="open" :show-close="false" :dismissible="!loading" @close="leave">
     <h2
       v-if="title"
       class="v-confirm__title"
@@ -137,7 +141,7 @@ import { IconWarning } from '../../icons'
 // labels here are pure prop copy, and the wrapper's render-time t() keeps
 // the tz-i18n 1.3 locale-switch re-render contract.
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     open: boolean
     /** Optional bold heading above `message` (P3, PROMPT №592). Omit for the
@@ -164,6 +168,9 @@ withDefaults(
     /** Hairline-stroke title weight (T24-28, PROMPT №634) -- see the file
      *  header. Default false = byte-identical to before. */
     titleStrong?: boolean
+    /** Leaving without a button emits `dismiss`, not `cancel` -- for a dialog
+     *  whose Cancel button does something (see the file header). */
+    separateDismiss?: boolean
   }>(),
   {
     title: '',
@@ -174,13 +181,22 @@ withDefaults(
     warningPanelIcon: true,
     cancelVariant: 'ghost',
     titleStrong: false,
+    separateDismiss: false,
   },
 )
 
-defineEmits<{
+const emit = defineEmits<{
   confirm: []
   cancel: []
+  /** Left without a button, with `separateDismiss`. */
+  dismiss: []
 }>()
+
+/** The scrim, Escape or the host's Back asked the dialog to close. */
+function leave(): void {
+  if (props.separateDismiss) emit('dismiss')
+  else emit('cancel')
+}
 </script>
 
 <style scoped>

@@ -75,8 +75,10 @@
       :confirm-label="t('adminScreens.adminMasterReview.addToCatalog')"
       :cancel-label="t('adminScreens.adminMasterReview.thisMasterOnly')"
       :loading="verifying"
+      separate-dismiss
       @confirm="onPromoteConfirm"
       @cancel="onPromoteCancel"
+      @dismiss="showPromote = false"
     />
   </ConsoleCard>
 </template>
@@ -227,7 +229,7 @@ function onPromoteConfirm(): void {
   void doVerify([...promoteLabels.value])
 }
 
-/** "This master only", or the dialog dismissed: verify, scoped to this master. */
+/** "This master only": verify, scoped to this master. Leaving the question sends nothing. */
 function onPromoteCancel(): void {
   void doVerify(undefined, [...promoteLabels.value])
 }

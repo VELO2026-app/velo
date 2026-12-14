@@ -667,7 +667,7 @@ jobs:
       # common size on both brand skins and the narrow one on gold; the rest
       # of the grid (430, and 320 on goodo) runs nightly (e2e-stack.yml).
       # FE-275: the web console in desktop windows (1440, 1280, 768), on both
-      # brand skins -- the phone projects only show its device stub.
+      # brand skins -- the phone projects only show the admin on a phone there.
       # FE-341: the diary routes alone on the synthetic package with the `alt`
       # layouts, whatever the brand packages choose (e2e-stack.yml).
       # FE-425: the master's computer workplace and the way into it, on both

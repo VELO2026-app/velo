@@ -195,3 +195,28 @@ describe('VConfirmDialog (loading -- Escape and Back)', () => {
     expect(cancelled).toBe(1)
   })
 })
+
+// FE-450: a dialog whose Cancel button does something tells leaving apart.
+describe('VConfirmDialog (separateDismiss)', () => {
+  it.each([
+    ['Escape', () => pressEscape()],
+    ['the native Back button', () => dismissTopLayer()],
+    ['a scrim tap', () => liveModal()?.dispatchEvent(new MouseEvent('click', { bubbles: true }))],
+  ])('%s emits dismiss, not cancel', (_, leave) => {
+    let dismissed = 0
+    mountDialog({ props: { separateDismiss: true, onDismiss: () => (dismissed += 1) } })
+
+    leave()
+
+    expect(dismissed).toBe(1)
+    expect(cancelled).toBe(0)
+  })
+
+  it('the Cancel button still emits cancel', () => {
+    mountDialog({ props: { separateDismiss: true, cancelLabel: 'Только этому' } })
+
+    actionButtons()[0]?.click()
+
+    expect(cancelled).toBe(1)
+  })
+})
