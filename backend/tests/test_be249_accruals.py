@@ -615,6 +615,12 @@ async def test_one_master_asked_is_that_master_alone(world: dict) -> None:
 
 
 async def test_the_list_of_a_month(client: AsyncClient, world: dict) -> None:
+    """The whole row of a master, its event's line included.
+
+    Before BE-342 the row was compared whole without event_lines: right
+    then, the row had no such field. BE-342 added the required
+    event_lines, so the row is compared whole with it -- the line of the
+    one event, its title and company as stored now."""
     m1, m2 = world["m1"], world["m2"]
     await _rate(world, None, date(2024, 1, 1), 30000)
     await _rate(world, m1, date(2024, 7, 10), 50000)
@@ -625,10 +631,30 @@ async def test_the_list_of_a_month(client: AsyncClient, world: dict) -> None:
     await _event_rate(world, event, 100000)
     await _sessions(m2, [A, A, A])
 
+    async with get_session_factory()() as s:
+        title = (await s.get(Practice, event)).title
+        company_name = (await s.get(School, company)).name
+
     body = await _list(client, world)
     assert (body["month"], body["currency"]) == (MONTH, settings.currency)
     assert [i["name"] for i in body["items"]] == ["Bohdan", "Iryna"]
-    assert _item(body, m1) == {
+    row = _item(body, m1)
+    lines = row.pop("event_lines")
+    assert [datetime.fromisoformat(line.pop("scheduled_at")) for line in lines] == [
+        JULY_20
+    ]
+    assert lines == [
+        {
+            "practice_id": str(event),
+            "practice_title": title,
+            "session_date": "2024-07-20",
+            "service_kind": WEBINAR,
+            "company_id": str(company),
+            "company_name": company_name,
+            "rate_cents": 100000,
+        }
+    ]
+    assert row == {
         "master_id": str(m1["id"]),
         "name": "Iryna",
         "methods": ["КПТ", "EMDR"],

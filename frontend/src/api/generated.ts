@@ -67,6 +67,18 @@ export interface AISummaryResponse {
   generated_at: string
 }
 
+/** One company event of a master's row (BE-342). */
+export interface AccrualEventLine {
+  practice_id: string
+  practice_title: string
+  scheduled_at: string
+  session_date: string
+  service_kind: string
+  company_id: string
+  company_name: string
+  rate_cents: number | null
+}
+
 export interface AccrualRow {
   master_id: string
   name: string
@@ -75,6 +87,7 @@ export interface AccrualRow {
   late_cancel_and_no_show: number
   payable_sessions: number
   events: number
+  event_lines: AccrualEventLine[]
   rate_state: string
   rate_cents: number | null
   accrued_cents: number | null

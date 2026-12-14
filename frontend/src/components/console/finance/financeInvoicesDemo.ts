@@ -171,8 +171,11 @@ function outcomeAt(index: number): FinanceSessionOutcome {
   return index % 31 === 12 ? 'no_show' : 'attended'
 }
 
-/** The last day of the period that has passed: nothing is held in the future. */
-function lastHeldDay(month: string, half: FinanceHalf): number {
+/**
+ * The last day of the period that has passed: nothing is held in the future.
+ * The accruals demo dates its event by it too (financeAccrualsDemo.ts).
+ */
+export function lastHeldDay(month: string, half: FinanceHalf): number {
   const [first, last] = periodDays(month, half)
   return Math.max(first, Math.min(last, reachedDay(month) - 1))
 }

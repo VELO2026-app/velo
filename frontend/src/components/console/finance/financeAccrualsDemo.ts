@@ -7,13 +7,18 @@
 // backend: it owns every count and sum. Masters and rates are invented; their
 // directions are the instance's own (demoDirections). A month's accruals add up
 // to the fees and the sessions of the month report (financeReportsDemo.ts); one
-// master has a company event (BE-323), paid at its own agreed rate. A normal
-// build runs on the API (api/financeReports.ts).
+// master has a company event (BE-323), paid at its own agreed rate, and its
+// line (BE-342): the invoices demo's event and company, on the day that demo
+// holds events by (financeInvoicesDemo.ts lastHeldDay). A normal build runs on
+// the API (api/financeReports.ts).
 // =============================================================================
 
 import { INSTANCE } from '@/platform/instance'
+import { DateTime } from 'luxon'
+import { t } from '@/locales'
 import { getActiveTaxonomy } from '@/api/taxonomy'
 import { demoMonthFigures } from '@/components/console/finance/financeReportsDemo'
+import { DEMO_COMPANIES, lastHeldDay } from '@/components/console/finance/financeInvoicesDemo'
 import { directionDisplayLabel, type DirectionOption } from '@/utils/practiceOptions'
 import type { AccrualRow, Accruals } from '@/api/types'
 
@@ -88,6 +93,30 @@ function namesOf(positions: number[], named: { label: string }[]): string[] {
   return [...new Set(names)]
 }
 
+/** The invoices demo's company that orders the event (its demo-company-3). */
+const EVENT_COMPANY = DEMO_COMPANIES[2]
+
+/** The lines of a master's company events: one, when it has an event rate. */
+function eventLines(m: DemoMaster, month: string): AccrualRow['event_lines'] {
+  if (m.eventRate === 0) return []
+  const at = DateTime.fromFormat(month, 'yyyy-MM', { zone: 'utc' }).set({
+    day: lastHeldDay(month, 1),
+    hour: 12,
+  })
+  return [
+    {
+      practice_id: 'demo-practice-webinar',
+      practice_title: t('console.finance.demo.practices.webinar'),
+      scheduled_at: at.toISO() as string,
+      session_date: at.toFormat('yyyy-MM-dd'),
+      service_kind: 'webinar',
+      company_id: EVENT_COMPANY.id,
+      company_name: EVENT_COMPANY.name,
+      rate_cents: m.eventRate * 100,
+    },
+  ]
+}
+
 /** The invented accruals of a month; a month with no figures is empty. */
 export async function demoAccruals(month: string): Promise<Accruals> {
   const named = await demoDirections()
@@ -103,6 +132,7 @@ export async function demoAccruals(month: string): Promise<Accruals> {
         const sessions = payable[i] ?? 0
         const missed = late[i] ?? 0
         const forSessions = m.rate === null ? fees - atRate - eventFees : m.rate * sessions
+        const lines = eventLines(m, month)
         return {
           master_id: `demo-master-${i + 1}`,
           name: m.name,
@@ -110,7 +140,8 @@ export async function demoAccruals(month: string): Promise<Accruals> {
           attended: sessions - missed,
           late_cancel_and_no_show: missed,
           payable_sessions: sessions,
-          events: m.eventRate > 0 ? 1 : 0,
+          events: lines.length,
+          event_lines: lines,
           rate_state: m.rate === null ? 'mixed' : 'single',
           rate_cents: m.rate === null ? null : m.rate * 100,
           accrued_cents: (forSessions + m.eventRate) * 100,

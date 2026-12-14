@@ -22,7 +22,8 @@
 # scripts/seed.py and scripts/dev_admin_simulator.py delete them. The
 # methods are the profile's now.
 #
-# ROWS by name, then master_id.
+# ROWS by name, then master_id. A row's event_lines are its events
+# (BE-342) -- the very tuple its events count, so the two never part.
 #
 # AUTH: get_current_admin -- every admin sees the money (owner ruling 09.12).
 # SESSION: get_db_reader -- reads only.
@@ -39,6 +40,7 @@ from app.core.config import settings
 from app.core.database import get_db_reader
 from app.core.exceptions import NotFoundError
 from app.modules.admin.finance.accruals_schemas import (
+    AccrualEventLine,
     AccrualRow,
     Accruals,
     AccrualTotals,
@@ -98,6 +100,19 @@ def _row(accrual: MasterAccrual, name: str, methods: list[str]) -> AccrualRow:
         late_cancel_and_no_show=accrual.late_cancel + accrual.no_show,
         payable_sessions=accrual.payable_sessions,
         events=len(accrual.events),
+        event_lines=[
+            AccrualEventLine(
+                practice_id=event.practice_id,
+                practice_title=event.practice_title,
+                scheduled_at=event.scheduled_at,
+                session_date=event.day,
+                service_kind=event.service_kind,
+                company_id=event.company_id,
+                company_name=event.company_name,
+                rate_cents=event.rate_cents,
+            )
+            for event in accrual.events
+        ],
         rate_state=accrual.rate_state,
         rate_cents=accrual.rate_cents,
         accrued_cents=accrual.accrued_cents,

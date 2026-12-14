@@ -94,6 +94,7 @@ function accruals(count = 5): Accruals {
       late_cancel_and_no_show: 0,
       payable_sessions: i + 1,
       events: 0,
+      event_lines: [],
       rate_state: 'single',
       rate_cents: 1000,
       accrued_cents: (i + 1) * 1000,

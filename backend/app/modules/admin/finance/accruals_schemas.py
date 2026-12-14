@@ -10,6 +10,13 @@
 #     are the wallet's, not the accruals';
 #   - events (company events, BE-323) counted apart: not in attended nor
 #     in payable_sessions, in accrued_cents;
+#   - each event a line of its master's row (BE-342), event_lines, one per
+#     event counted: len(event_lines) == events. The line names the event
+#     as the company's invoice does (admin/finance/schemas.py
+#     CompanyInvoiceEventLine: the same practice_id, practice_title,
+#     scheduled_at, session_date, service_kind, in the invoice's order),
+#     its company, and the master's rate agreed for it instead of the
+#     company's price;
 #   - rate_state is the five states of finance/accruals.py; accrued_cents
 #     is null when a rate is missing, and the totals count those masters.
 # The tiles of a master's card are not here: they are the master's cabinet's
@@ -17,9 +24,30 @@
 # Money: minor units, one currency per answer (the instance's).
 # =============================================================================
 
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel
+
+
+class AccrualEventLine(BaseModel):
+    """One company event of a master's row (BE-342)."""
+
+    practice_id: UUID
+    # The practice's title now.
+    practice_title: str
+    # The event's start.
+    scheduled_at: datetime
+    # Its day in the instance's time zone -- the day of its month.
+    session_date: date
+    # The value of its service kind now (billed per event).
+    service_kind: str
+    # The company -- the practice's closed school now -- and its name.
+    company_id: UUID
+    company_name: str
+    # The master's rate agreed for the event; null -- not agreed yet (the
+    # row's rate_state is then missing).
+    rate_cents: int | None
 
 
 class AccrualRow(BaseModel):
@@ -33,6 +61,8 @@ class AccrualRow(BaseModel):
     payable_sessions: int
     # Company events held (BE-323), each at its agreed rate.
     events: int
+    # Those events, one line each, by their moment then practice (BE-342).
+    event_lines: list[AccrualEventLine]
     # empty | missing | events | single | mixed
     rate_state: str
     # The rate of a session when single; else null.

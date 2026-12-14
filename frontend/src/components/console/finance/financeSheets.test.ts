@@ -322,6 +322,19 @@ const accruals: Accruals = {
       late_cancel_and_no_show: 2,
       payable_sessions: 11,
       events: 1,
+      // 11 sessions at 25 and the event at 25: the 300 of the row.
+      event_lines: [
+        {
+          practice_id: 'p1',
+          practice_title: 'Webinar',
+          scheduled_at: '2026-11-10T12:00:00Z',
+          session_date: '2026-11-10',
+          service_kind: 'webinar',
+          company_id: 'c1',
+          company_name: 'Northwind',
+          rate_cents: 25_00,
+        },
+      ],
       rate_state: 'single',
       rate_cents: 25_00,
       accrued_cents: 300_00,
@@ -334,6 +347,7 @@ const accruals: Accruals = {
       late_cancel_and_no_show: 0,
       payable_sessions: 1,
       events: 0,
+      event_lines: [],
       rate_state: 'missing',
       rate_cents: null,
       accrued_cents: null,

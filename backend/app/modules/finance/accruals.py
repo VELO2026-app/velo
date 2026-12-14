@@ -32,7 +32,12 @@
 # THE EVENTS (BE-323, finance/events.py): a company event held in the
 # period -- status completed, its day instance_day(scheduled_at) -- is ONE
 # line of its practice's master at the rate agreed for it (event_rates),
-# whoever and however many came. Its bookings are no session: the outcomes
+# whoever and however many came. The line carries what the admin's report
+# shows of it (BE-342): the practice's title and service kind and its
+# company -- the school, by id and name -- all read now, as the company's
+# invoice reads them (admin/finance/invoices.py); a master's events are by
+# their moment, then practice, the invoice's order.
+# Its bookings are no session: the outcomes
 # leave the sessions by the event's own predicate, company_event_clause(),
 # read now -- so every outcome is in exactly one place, a session or its
 # event's line (BE-249 gate). A webinar, a group or a training outside a
@@ -57,11 +62,12 @@
 # =============================================================================
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.config import settings
 from app.core.instance_time import instance_day, instance_day_bounds
@@ -78,6 +84,7 @@ from app.modules.finance.events import (
 )
 from app.modules.finance.prices import master_rates_on
 from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.schools.models import School
 
 _BILLABLE = sorted(outcome.value for outcome in BILLABLE_OUTCOMES)
 
@@ -108,8 +115,17 @@ class EventAccrual:
     """One company event a master held."""
 
     practice_id: UUID
+    # The practice's title now.
+    practice_title: str
+    # The event's start.
+    scheduled_at: datetime
     # instance_day(scheduled_at)
     day: date
+    # The value of its service kind now (billed per event).
+    service_kind: str
+    # The company -- the practice's closed school -- and its name, now.
+    company_id: UUID
+    company_name: str
     # The rate agreed for it; None -- not agreed.
     rate_cents: int | None
 
@@ -117,7 +133,7 @@ class EventAccrual:
 @dataclass(frozen=True)
 class MasterAccrual:
     """A master's accruals of a period: his sessions, by day then booking,
-    and his events, by day then practice -- and what they make."""
+    and his events, by their moment then practice -- and what they make."""
 
     master_id: UUID
     sessions: tuple[SessionAccrual, ...]
@@ -241,11 +257,29 @@ async def master_accruals(
             not_company_event_clause(),
         )
     )
-    held = select(Practice.master_id, Practice.id, Practice.scheduled_at).where(
-        Practice.status == PracticeStatus.COMPLETED.value,
-        Practice.scheduled_at >= lower,
-        Practice.scheduled_at < upper,
-        company_event_clause(),
+    # The company is joined by its key: company_event_clause() keeps only a
+    # practice whose closed school exists, so the join drops no event and
+    # doubles none. An alias, not School: the clause's EXISTS correlates on
+    # every table of the enclosing FROM, and with School there its subquery
+    # is left no FROM -- SQLAlchemy refuses to compile it.
+    company = aliased(School)
+    held = (
+        select(
+            Practice.master_id,
+            Practice.id,
+            Practice.title,
+            Practice.scheduled_at,
+            Practice.service_kind,
+            Practice.school_id,
+            company.name.label("school_name"),
+        )
+        .join(company, company.id == Practice.school_id)
+        .where(
+            Practice.status == PracticeStatus.COMPLETED.value,
+            Practice.scheduled_at >= lower,
+            Practice.scheduled_at < upper,
+            company_event_clause(),
+        )
     )
     if master_id is not None:
         outcomes = outcomes.where(SessionOutcomeRow.master_id == master_id)
@@ -280,7 +314,16 @@ async def master_accruals(
     events: dict[UUID, list[EventAccrual]] = {}
     for row, day in event_rows:
         events.setdefault(row.master_id, []).append(
-            EventAccrual(practice_id=row.id, day=day, rate_cents=agreed[row.id])
+            EventAccrual(
+                practice_id=row.id,
+                practice_title=row.title,
+                scheduled_at=row.scheduled_at,
+                day=day,
+                service_kind=row.service_kind,
+                company_id=row.school_id,
+                company_name=row.school_name,
+                rate_cents=agreed[row.id],
+            )
         )
 
     return [
@@ -295,7 +338,7 @@ async def master_accruals(
             events=tuple(
                 sorted(
                     events.get(master, []),
-                    key=lambda e: (e.day, str(e.practice_id)),
+                    key=lambda e: (e.scheduled_at, str(e.practice_id)),
                 )
             ),
         )

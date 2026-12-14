@@ -39,6 +39,20 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: vi.fn(), info: vi.fn() }),
 }))
 
+/** As many lines as the row's events, as the API gives them (BE-342). */
+function eventLines(id: string, count: number): AccrualRow['event_lines'] {
+  return Array.from({ length: count }, (_, i) => ({
+    practice_id: `practice-${id}-${i + 1}`,
+    practice_title: `Webinar ${i + 1}`,
+    scheduled_at: `2026-11-${10 + i}T12:00:00Z`,
+    session_date: `2026-11-${10 + i}`,
+    service_kind: 'webinar',
+    company_id: 'company-1',
+    company_name: 'Northwind',
+    rate_cents: 100_00,
+  }))
+}
+
 function master(id: string, over: Partial<AccrualRow> = {}): AccrualRow {
   return {
     master_id: id,
@@ -49,6 +63,7 @@ function master(id: string, over: Partial<AccrualRow> = {}): AccrualRow {
     // Not 10 + 2 and not payable x rate: the screen writes what it is told.
     payable_sessions: 11,
     events: 0,
+    event_lines: eventLines(id, over.events ?? 0),
     rate_state: 'single',
     rate_cents: 25_00,
     accrued_cents: 999_00,
