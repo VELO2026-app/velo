@@ -113,6 +113,7 @@ beforeEach(() => {
 afterEach(async () => {
   // setLocale switches the real singleton the form reads (locales/testing.ts).
   await setLocale('ru')
+  vi.unstubAllEnvs()
   app?.unmount()
   root?.remove()
   app = null
@@ -205,6 +206,17 @@ describe('MasterProfileForm', () => {
         badge.textContent?.trim(),
       ),
     ).toEqual(names)
+  })
+
+  it('lists a saved profile with Українська first on a Ukrainian instance (FE-458)', () => {
+    vi.stubEnv('VITE_DEFAULT_LOCALE', 'uk')
+    mount(master({ languages: ['Русский', 'Українська'] }))
+
+    expect(
+      Array.from(row('Язык практик').querySelectorAll('.profile-form__chips > *')).map((badge) =>
+        badge.textContent?.trim(),
+      ),
+    ).toEqual(['Украинский', 'Русский'])
   })
 
   it('adds a certificate once, removes another, and sends the list', async () => {
