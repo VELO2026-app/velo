@@ -8,7 +8,7 @@
 // helpers. A case proves the fix only when it fails there on an assertion: a
 // failure because a file, an export or a method is not there yet says nothing
 // about the bug.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { join, posix } from 'node:path'
 import process from 'node:process'
 import ts from 'typescript'
@@ -65,36 +65,84 @@ function references(node, into = new Set()) {
   return into
 }
 
+const isCase = (node) =>
+  ts.isCallExpression(node) && ['it', 'test'].includes(rootName(node.expression) ?? '')
+
+const holdsCases = (node) =>
+  isCase(node) || ts.forEachChild(node, (child) => holdsCases(child) || undefined) === true
+
+/** The names a variable declaration binds: one, or those of a pattern. */
+const bound = (name) =>
+  ts.isIdentifier(name)
+    ? [name.text]
+    : name.elements.flatMap((e) => (ts.isBindingElement(e) ? bound(e.name) : []))
+
+/** name -> what its declaration reads, for every declaration outside the cases. */
+function declarations(file) {
+  const found = new Map()
+  const add = (name, node) => found.set(name, references(node, found.get(name)))
+  const visit = (node) => {
+    if (isCase(node)) return
+    if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name)
+      add(node.name.text, node)
+    else if (ts.isVariableDeclaration(node)) for (const name of bound(node.name)) add(name, node)
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return found
+}
+
+/** Adds what the declarations of `names` read, and so on. */
+function through(names, helpers) {
+  // A Set visits what is added while it is walked.
+  for (const name of names) for (const next of helpers.get(name) ?? []) names.add(next)
+  return names
+}
+
+const isFunctionValue = (/** @type {ts.VariableDeclaration} */ { initializer }) =>
+  initializer !== undefined &&
+  (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
+
 /**
- * The test cases of a file: their line ranges and the names they read, the
- * file's own top-level helpers followed through.
+ * Whether a statement of a file or a block runs for every case in it: a hook, a
+ * call, a value of a `describe` body. A function, and a top-level value, reach a
+ * case only by their name.
+ */
+function runsForAll(statement, top) {
+  if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) return false
+  if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) return false
+  if (ts.isVariableStatement(statement))
+    return !top && !statement.declarationList.declarations.every(isFunctionValue)
+  return true
+}
+
+/**
+ * The test cases of a file: their line ranges and the names they read -- in
+ * their own body, in the hooks and the `describe` bodies around them, and in the
+ * declarations all of these name.
  */
 export function testCases(path, source) {
   const file = parse(path, source)
   const line = (position) => file.getLineAndCharacterOfPosition(position).line + 1
-  const helpers = new Map()
-  for (const statement of file.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name) {
-      helpers.set(statement.name.text, references(statement))
-    } else if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        if (ts.isIdentifier(declaration.name))
-          helpers.set(declaration.name.text, references(declaration))
-      }
-    }
-  }
+  const helpers = declarations(file)
   const cases = []
-  const visit = (node) => {
-    if (ts.isCallExpression(node) && ['it', 'test'].includes(rootName(node.expression) ?? '')) {
-      const names = references(node)
-      // A Set visits what is added while it is walked.
-      for (const name of names) for (const next of helpers.get(name) ?? []) names.add(next)
+  const walk = (node, around) => {
+    if (isCase(node)) {
+      const names = through(references(node, new Set(around)), helpers)
       cases.push({ lines: [line(node.getStart()), line(node.getEnd())], names })
       return
     }
-    ts.forEachChild(node, visit)
+    const children = []
+    ts.forEachChild(node, (child) => void children.push(child))
+    const block = ts.isSourceFile(node) || ts.isBlock(node)
+    const shared = new Set(around)
+    for (const child of children) {
+      if (holdsCases(child)) continue
+      if (!block || runsForAll(child, ts.isSourceFile(node))) references(child, shared)
+    }
+    for (const child of children) if (holdsCases(child)) walk(child, shared)
   }
-  visit(file)
+  walk(file, new Set())
   return cases
 }
 
@@ -161,26 +209,85 @@ function exportsOf(module, read, seen = new Set()) {
 }
 
 /**
+ * The exports of a carried test helper that read something the base does not
+ * have: name -> what is missing. The name '*' means the file reads it as soon as
+ * it is imported (a hook, a top-level call).
+ */
+function brokenExports(module, read, seen = new Set([module.path])) {
+  const missing = missingImports(module.path, module.source, read, seen)
+  const file = parse(module.path, module.source)
+  const helpers = declarations(file)
+  const broken = new Map()
+  const mark = (name, reads) => {
+    for (const used of through(reads, helpers)) {
+      const why = missing.get('*') ?? missing.get(used)
+      if (why) return void broken.set(name, why)
+    }
+  }
+  for (const statement of file.statements) {
+    if (ts.isExportAssignment(statement)) mark('default', references(statement))
+    else if (ts.isExportDeclaration(statement)) {
+      const clause = statement.exportClause
+      const elements = clause && ts.isNamedExports(clause) ? clause.elements : undefined
+      const specifier = statement.moduleSpecifier
+      if (!specifier) {
+        for (const e of elements ?? [])
+          mark(e.name.text, new Set([(e.propertyName ?? e.name).text]))
+        continue
+      }
+      // `export ... from`: ask the file it comes from.
+      const text = /** @type {ts.StringLiteral} */ (specifier).text
+      const path = localPath(text, module.path)
+      const target = path === null ? null : resolveModule(path, read)
+      if (!target || seen.has(target.path)) continue
+      const helper = isTestSupport(target.path)
+      const inner = helper ? brokenExports(target, read, new Set([...seen, target.path])) : null
+      const names = exportsOf(target, read)
+      if (!elements) for (const [name, why] of inner ?? []) broken.set(name, why)
+      for (const e of elements ?? []) {
+        const from = (e.propertyName ?? e.name).text
+        const why =
+          inner?.get(from) ??
+          (names && !names.has(from) ? `the export '${from}' of '${text}'` : undefined)
+        if (why) broken.set(e.name.text, why)
+      }
+    } else if (exported(statement)) {
+      if (ts.isVariableStatement(statement))
+        for (const declaration of statement.declarationList.declarations)
+          for (const name of bound(declaration.name)) mark(name, references(declaration))
+      else {
+        const { name } = /** @type {ts.DeclarationStatement} */ (statement)
+        const as = hasDefault(statement) ? 'default' : name?.getText()
+        if (as) mark(as, references(statement))
+      }
+    } else if (runsForAll(statement, true)) mark('*', references(statement))
+  }
+  return broken
+}
+
+/**
  * The imports of a test that the base does not provide: local name -> what is
- * missing. Reading such a name gives `undefined`, and an assertion on it fails
- * like a real one, so the failure message alone cannot tell.
+ * missing, '*' for all of the file. Reading such a name gives `undefined`, and an
+ * assertion on it fails like a real one, so the failure message alone cannot
+ * tell. A test helper is followed into: what it imports may be missing too.
  *
  * @param {string} path
  * @param {string} source
  * @param {(path: string) => string | null} read the base code with the head's test helpers
+ * @param {Set<string>} [seen] helpers already being read
  */
-export function missingImports(path, source, read) {
+export function missingImports(path, source, read, seen = new Set([path])) {
   const missing = new Map()
   for (const statement of parse(path, source).statements) {
     if (!ts.isImportDeclaration(statement)) continue
     const clause = statement.importClause
-    if (!clause || clause.phaseModifier === ts.SyntaxKind.TypeKeyword) continue
+    if (clause?.phaseModifier === ts.SyntaxKind.TypeKeyword) continue
     const specifier = /** @type {ts.StringLiteral} */ (statement.moduleSpecifier).text
     const target = localPath(specifier, path)
     if (target === null) continue
     const wanted = []
-    if (clause.name) wanted.push({ local: clause.name.text, name: 'default' })
-    const bindings = clause.namedBindings
+    if (clause?.name) wanted.push({ local: clause.name.text, name: 'default' })
+    const bindings = clause?.namedBindings
     if (bindings && ts.isNamespaceImport(bindings)) wanted.push({ local: bindings.name.text })
     else if (bindings) {
       for (const element of bindings.elements) {
@@ -193,10 +300,20 @@ export function missingImports(path, source, read) {
     }
     const module = resolveModule(target, read)
     const names = module && exportsOf(module, read)
+    const broken =
+      module && isTestSupport(module.path) && !seen.has(module.path)
+        ? brokenExports(module, read, new Set([...seen, module.path]))
+        : new Map()
+    if (broken.has('*')) missing.set('*', `${broken.get('*')} (on import of '${specifier}')`)
     for (const { local, name } of wanted) {
       if (!module) missing.set(local, `the file '${specifier}'`)
       else if (name && names && !names.has(name))
         missing.set(local, `the export '${name}' of '${specifier}'`)
+      else {
+        // A namespace gives the whole helper.
+        const why = name ? broken.get(name) : broken.values().next().value
+        if (why) missing.set(local, `${why} (through '${name ?? local}' of '${specifier}')`)
+      }
     }
   }
   return missing
@@ -208,17 +325,56 @@ const MISSING =
   /Failed to resolve import|Cannot find (module|package)|ERR_MODULE_NOT_FOUND|does not provide an export named|export is defined on the .* mock|ENOENT|__vi(te_ssr)?_import_\d+__\.\w+\)? is not a (function|constructor)/
 
 /** The message of a vitest failure without its stack. */
-export const headline = (message) => message.split('\n    at ')[0].trim()
+export function headline(message) {
+  const text = message.split('\n    at ')[0].trim()
+  // Vitest keeps the message of a timeout out of the stack it reports.
+  return text === 'Error: STACK_TRACE_ERROR' ? 'Error: the test timed out' : text
+}
+
+/** `.resolves`, `.rejects` and `expect.poll` report a failed assertion as a plain Error. */
+function isAssertion(message) {
+  const [head, frame = ''] = message.split('\n    at ')
+  if (/^(\w*AssertionError\b|Error: Snapshot .* mismatched)/.test(head)) return true
+  // The first frame is vitest's own: the code under test did not throw this.
+  return (
+    /^Error: (expected |promise (rejected|resolved) )/.test(head) &&
+    /node_modules\/(@vitest\/expect|vitest)\//.test(frame)
+  )
+}
+
+// Assertions about something thrown: there the failure may still be a broken call.
+const ABOUT_A_THROW =
+  /to (not )?throw|promise rejected|^\w*Error: expected (TypeError|ReferenceError|error to be instance|a thrown error)/
+// What the engine says in a TypeError or a ReferenceError, for where the class is not shown.
+const ENGINE =
+  /is not a function|is not a constructor|is not defined|is not iterable|Cannot (read|set) propert|Cannot access .* before initialization|Cannot destructure/
+
+/** Whether the thrown thing an assertion is about is, or may be, a TypeError or ReferenceError. */
+function brokenCall(head) {
+  if (
+    /(an error but|promise rejected|^\w*Error: expected) ['"]?(TypeError|ReferenceError)\b/.test(
+      head,
+    )
+  )
+    return true
+  // `toThrow(x)` shows the message without its class, and cuts a long one.
+  const got = /to throw error .* but got ['"](.*)['"]$/s.exec(head)?.[1]
+  if (got !== undefined) return got.endsWith('…') || ENGINE.test(got)
+  // These do not show what was thrown at all.
+  return /expected error to be instance of|expected a thrown error to be/.test(head)
+}
 
 /** 'assertion' is a proof; 'missing' and 'error' are not. */
 export function classifyFailure(message) {
-  const text = headline(message)
-  const assertion = /^(\w*AssertionError\b|Error: Snapshot .* mismatched)/.test(text)
-  // An assertion about a throw carries the thrown message: look inside it.
-  if (assertion && !/to not throw an error but|promise rejected/.test(text)) return 'assertion'
-  if (MISSING.test(text)) return 'missing'
-  return assertion ? 'assertion' : 'error'
+  const head = headline(message)
+  if (!isAssertion(message)) return MISSING.test(head) ? 'missing' : 'error'
+  if (!ABOUT_A_THROW.test(head)) return 'assertion'
+  if (MISSING.test(head)) return 'missing'
+  return brokenCall(head) ? 'error' : 'assertion'
 }
+
+/** An assertion on `undefined` may be about a value the base does not have yet. */
+export const readThis = (detail) => /^\w*Error: expected undefined to /.test(detail)
 
 /**
  * @typedef {object} Finding
@@ -300,35 +456,67 @@ export function judgeFile({
     if (result.status === 'failed')
       return [at('head-fails', headline(result.messages[0] ?? 'failed'))]
     const old = without.get(name)
-    const absent = [...missing].find(([local]) => range?.names.has(local))?.[1]
+    // A case whose lines are not known may read any of them.
+    const absent =
+      missing.get('*') ??
+      (range
+        ? [...missing].find(([local]) => range.names.has(local))?.[1]
+        : [...missing.values()][0])
     const kind = old?.status === 'failed' ? classifyFailure(old.messages[0] ?? '') : null
     const message = headline(old?.messages[0] ?? '')
     if (!changed) return kind === 'assertion' && !absent ? [at('also-proven', message)] : []
-    if (absent) return [at('unproven', `it uses ${absent}, which the base does not have`)]
+    // A pass is a pass whatever the case reads; only a failure needs a reason.
     if (old?.status === 'passed') return [at('passes-on-base')]
+    if (absent) return [at('unproven', `it uses ${absent}, which the base does not have`)]
     if (kind === 'assertion') return [at('proven', message)]
     if (kind === 'missing')
       return [at('unproven', `an import, file or export is not on the base: ${message}`)]
     if (kind === 'error')
-      return [at('unproven', `no assertion failed, it throws (a new API or the bug): ${message}`)]
+      return [at('unproven', `it fails on something thrown (a new API or the bug): ${message}`)]
     const why = base?.failed && base.cases.length === 0 ? headline(base.message) : ''
     return [at('unproven', why ? `the file does not load: ${why}` : 'it did not run on the base')]
   })
   return fold(rows)
 }
 
-/** 0 proven; 1 a test does not catch the bug or is red; 2 nothing wrong, not proven. */
-export function exitCode({ findings, specs }) {
+// With -t an untouched case is not what was asked about.
+const catches = (finding, named) =>
+  finding.verdict === 'proven' || (!named && finding.verdict === 'also-proven')
+
+/**
+ * The test files whose checked tests all pass without the fix. A file with an
+ * unproven or a red test is not one: whether it catches the bug is not known.
+ */
+export function uncaught(findings, named = false) {
+  const open = (f) => catches(f, named) || f.verdict === 'unproven' || f.verdict === 'head-fails'
+  return [...new Set(findings.map((f) => f.file))].filter((file) => {
+    const rows = findings.filter((f) => f.file === file)
+    return rows.some((f) => f.verdict === 'passes-on-base') && !rows.some(open)
+  })
+}
+
+/**
+ * 0 every changed test file catches the bug; 1 one does not, or a test is red,
+ * or there is no test; 2 nothing wrong, not proven. A test that passes without
+ * the fix is a control and fails nothing, unless `strict`.
+ */
+export function exitCode({ findings, specs }, { strict = false, named = false } = {}) {
   const has = (verdict) => findings.some((f) => f.verdict === verdict)
-  if (has('head-fails') || has('passes-on-base')) return 1
+  if (has('head-fails') || (strict && has('passes-on-base'))) return 1
+  if (uncaught(findings, named).length) return 1
   if (has('unproven')) return 2
-  if (has('proven') || has('also-proven')) return 0
+  if (findings.some((f) => catches(f, named))) return 0
   return specs.length ? 2 : 1
 }
 
+// Which config git reads is the caller's choice, not a hook's.
+const KEPT = ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM']
+
 // Without the variables a git hook exports (FE-408), so `-C` picks the repository.
 export const cleanEnv = () =>
-  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') || KEPT.includes(key)),
+  )
 
 const git = (dir, ...args) =>
   execFileSync('git', ['-C', dir, ...args], {
@@ -337,6 +525,26 @@ const git = (dir, ...args) =>
     maxBuffer: 64 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+
+/**
+ * Remove the temporary worktree. git gets a process group of its own: a Ctrl-C
+ * on the terminal must not stop the cleanup half way.
+ */
+function removeWorktree(root, tree) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', ['-C', root, 'worktree', 'remove', '--force', tree], {
+      env: cleanEnv(),
+      detached: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    let error = ''
+    child.stderr?.on('data', (data) => (error += data))
+    child.on('error', reject)
+    child.on('close', (status) =>
+      status === 0 ? resolve(undefined) : reject(new Error(error.trim() || `exit ${status}`)),
+    )
+  })
+}
 
 /**
  * Run the changed tests of `head` on the merge-base code and on `head`.
@@ -351,6 +559,7 @@ const git = (dir, ...args) =>
  * @param {(tree: string) => unknown} options.install dependencies of the checked-out tree; awaited
  * @param {(tree: string, member: string, files: string[]) => any} options.runTests
  *   results by repository path; `files` are repository paths of one member
+ * @param {(message: string) => void} [options.warn]
  */
 export async function prove({
   repo,
@@ -361,6 +570,7 @@ export async function prove({
   names = [],
   install,
   runTests,
+  warn = console.warn,
 }) {
   const root = git(repo, 'rev-parse', '--show-toplevel').trim()
   const headSha = git(root, 'rev-parse', '--verify', `${head}^{commit}`).trim()
@@ -380,8 +590,11 @@ export async function prove({
     .filter((c) => c.status !== 'D' && isSpecFile(c.path))
     .map((c) => c.path)
     .filter(wanted)
-  /** @type {{ mergeBase: string, head: string, specs: string[], findings: Finding[] }} */
-  const report = { mergeBase, head: headSha, specs, findings: [] }
+  /**
+   * @type {{ mergeBase: string, head: string, specs: string[], findings: Finding[], idle: string[] }}
+   * `idle`: changed test files with no new or changed case.
+   */
+  const report = { mergeBase, head: headSha, specs, findings: [], idle: [] }
   if (tests.length === 0) return report
 
   const tree = join(scratch, 'tree')
@@ -393,11 +606,14 @@ export async function prove({
     }
     return results
   }
+  // Untracked files of a run -- a written snapshot -- must not reach the next one.
+  const clean = () => git(tree, 'clean', '-fdx', '--quiet', '-e', 'node_modules')
   git(root, 'worktree', 'add', '--quiet', '--detach', tree, mergeBase)
   try {
     await install(tree)
     // The tests as the base has them, to tell a new case from an old one.
     const original = await run(tests.filter((c) => c.status !== 'A').map((c) => c.from))
+    clean()
 
     const overlay = [...tests, ...support].filter((c) => c.status !== 'D')
     const gone = [...tests, ...support].filter((c) => c.status === 'D' || c.status === 'R')
@@ -415,8 +631,18 @@ export async function prove({
     const without = await run(paths)
     const sources = new Map(paths.map((p) => [p, read(p) ?? '']))
     const missing = new Map(paths.map((p) => [p, missingImports(p, sources.get(p) ?? '', read)]))
+    // A setup file runs for every test of its member, imported by none.
+    for (const c of support.filter((s) => /\/test-setup[^/]*$/.test(s.path))) {
+      const source = read(c.path)
+      if (source === null) continue
+      const why = brokenExports({ path: c.path, source }, read).get('*')
+      if (!why) continue
+      for (const p of paths.filter((p) => memberOf(p) === memberOf(c.path)))
+        missing.get(p)?.set('*', `${why} (in the setup file)`)
+    }
 
     git(tree, 'checkout', '--quiet', '--force', '--detach', headSha)
+    clean()
     await install(tree)
     const fixed = await run(paths)
 
@@ -424,21 +650,27 @@ export async function prove({
       // A user's colour or external diff settings would hide the hunk headers.
       const flags = ['-U0', '-M', '--no-color', '--no-ext-diff']
       const diff = git(root, 'diff', ...flags, mergeBase, headSha, '--', c.from, c.path)
-      report.findings.push(
-        ...judgeFile({
-          file: c.path,
-          head: fixed.get(c.path),
-          base: without.get(c.path),
-          original: original.get(c.from),
-          source: sources.get(c.path) ?? '',
-          hunks: parseHunks(diff),
-          missing: missing.get(c.path) ?? new Map(),
-          names,
-        }),
-      )
+      const findings = judgeFile({
+        file: c.path,
+        head: fixed.get(c.path),
+        base: without.get(c.path),
+        original: original.get(c.from),
+        source: sources.get(c.path) ?? '',
+        hunks: parseHunks(diff),
+        missing: missing.get(c.path) ?? new Map(),
+        names,
+      })
+      if (findings.length) report.findings.push(...findings)
+      else report.idle.push(c.path)
     }
     return report
   } finally {
-    git(root, 'worktree', 'remove', '--force', tree)
+    // A failed cleanup is told, and does not replace the error of the run.
+    await removeWorktree(root, tree).catch((error) =>
+      warn(
+        `test-proof: the temporary worktree is left (${error.message}). Remove it with:\n` +
+          `  git -C ${root} worktree remove --force --force ${tree}`,
+      ),
+    )
   }
 }

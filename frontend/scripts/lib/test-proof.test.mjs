@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fixtureEnv, run } from './test-git-fixtures.mjs'
+import { fixtureEnv, run, useQuietGitConfig } from './test-git-fixtures.mjs'
 import {
   classifyFailure,
+  cleanEnv,
   exitCode,
+  headline,
   isSpecFile,
   isTestFile,
   isTestSupport,
@@ -17,6 +19,7 @@ import {
   missingImports,
   parseHunks,
   prove,
+  readThis,
   testCases,
   touches,
 } from './test-proof.mjs'
@@ -112,6 +115,36 @@ describe('test cases of a file', () => {
     expect(cases.map((c) => c.names.has('fresh'))).toEqual([false, false, true])
   })
 
+  const reads = (source) => testCases(FILE, source).map((c) => c.names.has('NEW'))
+
+  it.each([
+    ['a `describe` body', "describe('d', () => { const limit = NEW; it('a', () => limit) })"],
+    ['a `describe` body, unnamed by the case', "describe('d', () => { setup(NEW); it('a', f) })"],
+    ['a hook of the block', "describe('d', () => { beforeEach(() => set(NEW)); it('a', f) })"],
+    ['a hook of the file', "beforeEach(() => set(NEW))\nit('a', f)"],
+    ['a hook through a helper', "const reset = () => NEW\nafterEach(reset)\nit('a', f)"],
+    ['the rows of a `describe.each`', "describe.each(NEW)('d', () => { it('a', f) })"],
+    ['the rows of a loop', "for (const row of NEW) { it('a', f) }"],
+    ['a helper of the block', "describe('d', () => { const get = () => NEW; it('a', get) })"],
+  ])('counts what is read by %s', (_, source) => {
+    expect(reads(source)).toEqual([true])
+  })
+
+  it('does not give a case what only its neighbour reads', () => {
+    const source = `const top = NEW
+describe('a', () => {
+  const get = () => NEW
+  function declared() { return NEW }
+  beforeEach(() => other())
+  it('uses it', () => get())
+  it('does not', () => 1)
+})
+describe('b', () => { beforeEach(() => set(NEW)); it('in b', f) })
+it('after', () => 1)
+`
+    expect(reads(source)).toEqual([true, false, true, false])
+  })
+
   it('does not count a type as something read', () => {
     const [typed] = testCases(FILE, "it('typed', () => ({ a: 1 }) as fresh)")
 
@@ -135,6 +168,62 @@ import { it } from 'vitest'
     expect(missing(source)).toEqual(['renamed', 'other'])
   })
 
+  /** What a test that imports `wanted` from a carried helper misses. */
+  const through = (helper, wanted = '{ make }', more = {}) => {
+    const files = { ...base, ...more, 'frontend/src/a.testing.ts': helper }
+    const source = `import ${wanted} from './a.testing'\n`
+    return [...missingImports(FILE, source, (path) => files[path] ?? null).keys()]
+  }
+  const NEW = "import { NEW } from './a'\n"
+
+  it.each([
+    ['an export that reads it', `${NEW}export const make = () => NEW`],
+    ['a helper of the helper', `${NEW}const get = () => NEW\nexport function make() { get() }`],
+    ['a renamed export', `${NEW}const get = () => NEW\nexport { get as make }`],
+    ['a re-export of it', "export { NEW as make } from './a'"],
+  ])('follows a test helper into %s', (_, helper) => {
+    expect(through(helper)).toEqual(['make'])
+  })
+
+  it.each([
+    ["export * from './b.testing'", "import { NEW } from './a'\nexport const make = () => NEW"],
+    [
+      "export { make } from './b.testing'",
+      "import { NEW } from './a'\nexport const make = () => NEW",
+    ],
+  ])('follows `%s` into the next helper', (helper, next) => {
+    expect(through(helper, '{ make }', { 'frontend/src/b.testing.ts': next })).toEqual(['make'])
+  })
+
+  it('takes a default and a whole namespace of a helper', () => {
+    expect(through(`${NEW}export default function () { return NEW }`, 'make')).toEqual(['make'])
+    expect(through(`${NEW}export const make = () => NEW`, '* as all')).toEqual(['all'])
+  })
+
+  it('gives all of the file what a helper reads as soon as it is imported', () => {
+    const helper = `${NEW}beforeEach(() => set(NEW))\nexport const make = () => 1`
+
+    expect(through(helper)).toEqual(['*'])
+  })
+
+  it('leaves alone an export of the helper that reads nothing new', () => {
+    const helper = `${NEW}import { kept } from './a'
+export const make = () => kept
+export const other = () => NEW`
+
+    expect(through(helper)).toEqual([])
+  })
+
+  it('stops at helpers that import each other', () => {
+    const next = "import { make } from './a.testing'\nexport const back = make"
+
+    expect(
+      through("import { back } from './b.testing'\nexport const make = () => back", '{ make }', {
+        'frontend/src/b.testing.ts': next,
+      }),
+    ).toEqual([])
+  })
+
   it('ignores types, which are gone at run time', () => {
     expect(missing("import type { Gone } from '@/a'\nimport { type Lost } from './b'\n")).toEqual(
       [],
@@ -143,18 +232,60 @@ import { it } from 'vitest'
 })
 
 describe('why a test failed on the base', () => {
+  const OWN = '\n    at file.ts:1:1'
+  const VITEST =
+    '\n    at x (/r/node_modules/.pnpm/e/node_modules/@vitest/expect/dist/index.js:1:1)'
+  const throws = (rest) => `AssertionError: expected [Function] to ${rest}`
+
   it.each([
     ['AssertionError: expected 1 to be 2', 'assertion'],
     ['Error: Snapshot `a 1` mismatched', 'assertion'],
-    ['AssertionError: expected [Function] to not throw an error but TypeError: x.y', 'assertion'],
-    ["AssertionError: promise rejected 'Error: Cannot find module x' instead of", 'missing'],
+    [throws('throw an error'), 'assertion'],
+    [throws("throw error including 'bad' but got 'no currency'"), 'assertion'],
+    [throws("not throw an error but 'Error: no currency' was thrown"), 'assertion'],
+    [throws("not throw an error but 'TypeError: x.reset is not a funct…' was thrown"), 'error'],
+    [throws("not throw an error but 'ReferenceError: nope is not defined' was thrown"), 'error'],
+    [throws("throw error including 'bad' but got 'x.reset is not a function'"), 'error'],
+    [throws("throw error matching /bad/ but got 'Cannot read properties of undefined'"), 'error'],
+    [throws("throw error including 'bad' but got 'aVeryLongStoreName.aVeryLo…'"), 'error'],
+    ['AssertionError: expected error to be instance of Refusal', 'error'],
+    ['AssertionError: expected a thrown error to be Error: bad input', 'error'],
+    ['AssertionError: expected TypeError: x is not a function to be an instance of Y', 'error'],
+    [throws("not throw an error but 'Error: Cannot find module x' was thrown"), 'missing'],
     ['Error: Failed to resolve import "./x" from "y". Does the file exist?', 'missing'],
     ['TypeError: __vite_ssr_import_1__.nope is not a function', 'missing'],
     ['[vitest] No "save" export is defined on the "@/api" mock.', 'missing'],
     ['TypeError: to.params.rest.join is not a function', 'error'],
     ["TypeError: Cannot read properties of undefined (reading 'value')", 'error'],
+    ['Error: expected a number', 'error'],
+    ['Error: STACK_TRACE_ERROR', 'error'],
   ])('%s -> %s', (message, kind) => {
-    expect(classifyFailure(`${message}\n    at file.ts:1:1`)).toBe(kind)
+    expect(classifyFailure(`${message}${OWN}`)).toBe(kind)
+  })
+
+  // What `.resolves`, `.rejects` and `expect.poll` throw: an Error from inside vitest.
+  it.each([
+    ['Error: expected 1 to be 2', 'assertion'],
+    ['Error: promise rejected "Error: no currency" instead of resolving', 'assertion'],
+    ['Error: promise resolved "1" instead of rejecting', 'assertion'],
+    ["Error: expected [Function] to throw error including 'a' but got 'b'", 'assertion'],
+    ['Error: promise rejected "TypeError: x.load is not a function" instead of resolving', 'error'],
+    ['Error: expected TypeError: x.load is not a function to match object {}', 'error'],
+    [
+      "Error: expected [Function] to throw error including 'a' but got 'x is not a function'",
+      'error',
+    ],
+  ])('from vitest itself: %s -> %s', (message, kind) => {
+    expect(classifyFailure(`${message}${VITEST}`)).toBe(kind)
+  })
+
+  it('says a timeout is a timeout', () => {
+    expect(headline('Error: STACK_TRACE_ERROR\n    at x')).toBe('Error: the test timed out')
+  })
+
+  it('marks an assertion on `undefined` to be read', () => {
+    expect(readThis('AssertionError: expected undefined to be 5')).toBe(true)
+    expect(readThis('AssertionError: expected 1 to be undefined')).toBe(false)
   })
 })
 
@@ -179,6 +310,79 @@ describe('the verdict on a file', () => {
     expect(judge({ head, base, missing })).toEqual([
       ['one', 'proven'],
       ['through a helper', 'unproven'],
+    ])
+  })
+
+  it.each([
+    ['an import that is not there', 'Error: Failed to resolve import "./x" from "y".'],
+    ['a throw instead of an assertion', 'TypeError: list.at is not a function'],
+  ])('does not take %s for a proof', (_, message) => {
+    const head = suite(passed('one', 4))
+
+    expect(judge({ head, base: suite(failed('one', 4, message)) })).toEqual([['one', 'unproven']])
+  })
+
+  /** A test file judged whole: it passes on the head, `message` fails it on the base. */
+  const onBase = (source, message, helpers = {}) => {
+    const files = { 'frontend/src/a.ts': 'export const store = {}', ...helpers }
+    const cases = testCases(FILE, source)
+    const head = suite(passed('t', cases[0].lines[0]))
+    const base = suite(failed('t', cases[0].lines[0], message))
+    const missing = missingImports(FILE, source, (path) => files[path] ?? null)
+    return judge({ source, head, base, missing, hunks: [{ start: 1, count: 99 }] })
+  }
+  const UNDEFINED = 'AssertionError: expected 1 to be undefined'
+
+  it.each([
+    [
+      'a `not.toThrow` over a new method',
+      "it('t', () => expect(() => store.reset()).not.toThrow())",
+      "AssertionError: expected [Function] to not throw an error but 'TypeError: x' was thrown",
+    ],
+    [
+      'a new export read in a `describe` body',
+      "import { NEW } from './a'\ndescribe('d', () => {\n  const limit = NEW\n  it('t', f)\n})",
+      UNDEFINED,
+    ],
+    [
+      'a new export read in a hook',
+      "import { NEW } from './a'\nlet limit\nbeforeEach(() => { limit = NEW })\nit('t', f)",
+      UNDEFINED,
+    ],
+  ])('does not take %s for a proof', (_, source, message) => {
+    expect(onBase(source, message)).toEqual([['t', 'unproven']])
+  })
+
+  it('does not take a new export behind a test helper for a proof', () => {
+    const helpers = {
+      'frontend/src/a.testing.ts': "import { NEW } from './a'\nexport const make = () => NEW",
+    }
+    const source = "import { make } from './a.testing'\nit('t', () => expect(1).toBe(make()))"
+
+    expect(onBase(source, UNDEFINED, helpers)).toEqual([['t', 'unproven']])
+  })
+
+  it('takes nothing for a proof when the whole file reads a new name', () => {
+    const head = suite(passed('one', 4))
+    const base = suite(failed('one', 4))
+    const missing = new Map([['*', "the export 'NEW' of './a'"]])
+
+    expect(judge({ head, base, missing })).toEqual([['one', 'unproven']])
+  })
+
+  it('distrusts a failure of a case whose lines are not known', () => {
+    const head = suite(passed('made', 99))
+    const base = suite(failed('made', 99))
+
+    expect(judge({ head, base, missing: new Map([['NEW', 'x']]) })).toEqual([['made', 'unproven']])
+    expect(judge({ head, base })).toEqual([['made', 'proven']])
+  })
+
+  it('calls a case that passes on the base a control, whatever it reads', () => {
+    const head = suite(passed('through a helper', 10))
+
+    expect(judge({ head, base: head, missing: new Map([['fresh', 'x']]) })).toEqual([
+      ['through a helper', 'passes-on-base'],
     ])
   })
 
@@ -238,27 +442,50 @@ describe('the verdict on a file', () => {
 })
 
 describe('exit code', () => {
-  const report = (...verdicts) => ({
-    findings: verdicts.map((verdict) => ({ verdict })),
+  /** `'a:proven'` is a proven test of the file `a`. */
+  const report = (...findings) => ({
+    findings: findings.map((f) => ({ file: f.split(':')[0], verdict: f.split(':')[1] })),
     specs: [],
   })
 
   it.each([
-    [report('proven'), 0],
-    [report('proven', 'passes-on-base'), 1],
-    [report('proven', 'head-fails'), 1],
-    [report('proven', 'unproven'), 2],
-    [report(), 1],
-    [{ findings: [], specs: ['frontend/e2e/a.spec.ts'] }, 2],
-  ])('%o -> %i', (input, code) => {
-    expect(exitCode(input)).toBe(code)
+    [['a:proven'], 0],
+    [['a:proven', 'a:passes-on-base'], 0],
+    [['a:proven', 'b:passes-on-base'], 1],
+    [['a:passes-on-base'], 1],
+    [['a:also-proven', 'a:passes-on-base'], 0],
+    [['a:proven', 'b:head-fails'], 1],
+    [['a:proven', 'a:unproven'], 2],
+    [['a:unproven', 'a:passes-on-base'], 2],
+    [['a:passes-on-base', 'b:unproven'], 1],
+    [[], 1],
+  ])('%j -> %i', (findings, code) => {
+    expect(exitCode(report(...findings))).toBe(code)
+  })
+
+  it('fails a control when asked to be strict', () => {
+    expect(exitCode(report('a:proven', 'a:passes-on-base'), { strict: true })).toBe(1)
+    expect(exitCode(report('a:proven'), { strict: true })).toBe(0)
+  })
+
+  it('does not pass `-t` that names untouched cases only', () => {
+    expect(exitCode(report('a:also-proven'), { named: true })).toBe(1)
+    expect(exitCode(report('a:also-proven'))).toBe(0)
+  })
+
+  it('leaves Playwright specs unproven', () => {
+    expect(exitCode({ findings: [], specs: ['frontend/e2e/a.spec.ts'] })).toBe(2)
   })
 })
 
 describe('the two runs', () => {
   let dir
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  useQuietGitConfig()
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    rmSync(dir, { recursive: true, force: true })
+  })
 
   const write = (repo, files) => {
     for (const [path, text] of Object.entries(files)) {
@@ -329,9 +556,90 @@ describe('the two runs', () => {
     vi.stubEnv('GIT_DIR', join(dir, 'nowhere'))
 
     const report = await prove({ ...repo, install: () => {}, runTests: runner([]) })
-    vi.unstubAllEnvs()
 
     expect(report.findings).toHaveLength(1)
+  })
+
+  it('keeps the config the caller chose for git', () => {
+    dir = mkdtempSync(join(tmpdir(), 'test-proof-test-'))
+    vi.stubEnv('GIT_DIR', '/nowhere')
+    vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null')
+    vi.stubEnv('GIT_CONFIG_SYSTEM', '/dev/null')
+
+    const env = cleanEnv()
+
+    expect([env.GIT_DIR, env.GIT_CONFIG_GLOBAL, env.GIT_CONFIG_SYSTEM]).toEqual([
+      undefined,
+      '/dev/null',
+      '/dev/null',
+    ])
+  })
+
+  it('does not let a file written by one run reach the next', async () => {
+    const repo = fixRepo()
+    const seen = []
+    const stand = runner([])
+    const runTests = (tree, member, files) => {
+      const written = join(tree, 'frontend/src/written.snap')
+      seen.push(existsSync(written))
+      writeFileSync(written, 'by a run')
+      return stand(tree, member, files)
+    }
+
+    await prove({ ...repo, install: () => {}, runTests })
+
+    expect(seen).toEqual([false, false, false])
+  })
+
+  it('takes a setup file that reads a new export into every test', async () => {
+    const repo = fixRepo()
+    const head = write(repo.repo, {
+      'frontend/src/a.ts': 'export const NEW = 1 // fixed',
+      'frontend/src/test-setup.ts': "import { NEW } from './a'\nbeforeEach(() => set(NEW))",
+      'frontend/src/a.test.ts': "it('old', () => {})\nit('new', () => {})\nit('newer', f)\n",
+    })
+    const runTests = (tree, member, files) => {
+      const fixed = readFileSync(join(tree, 'frontend/src/a.ts'), 'utf8').includes('fixed')
+      return new Map(
+        files.map((file) => [
+          file,
+          suite(...['old', 'newer'].map((name, i) => (fixed ? passed : failed)(name, i + 1))),
+        ]),
+      )
+    }
+
+    const report = await prove({ ...repo, head, install: () => {}, runTests })
+
+    expect(report.findings.map((f) => f.verdict)).toContain('unproven')
+    expect(report.findings.map((f) => f.verdict)).not.toContain('proven')
+  })
+
+  it('lists a changed test file with no new or changed test', async () => {
+    const repo = fixRepo()
+    run(repo.repo, 'mv', 'frontend/src/a.test.ts', 'frontend/src/b.test.ts')
+    const head = write(repo.repo, {})
+
+    const report = await prove({
+      ...repo,
+      base: repo.head,
+      head,
+      install: () => {},
+      runTests: runner([]),
+    })
+
+    expect(report.idle).toEqual(['frontend/src/b.test.ts'])
+  })
+
+  it('tells how to clean up when it cannot, and keeps the error of the run', async () => {
+    const repo = fixRepo()
+    const warn = vi.fn()
+    const runTests = (tree) => {
+      run(repo.repo, 'worktree', 'lock', tree)
+      throw new Error('vitest wrote no report')
+    }
+
+    await expect(prove({ ...repo, install: () => {}, runTests, warn })).rejects.toThrow('no report')
+    expect(warn.mock.calls[0][0]).toMatch(/git -C .* worktree remove --force --force .*tree/)
   })
 
   it('takes a renamed test as the same test and drops a deleted helper', async () => {

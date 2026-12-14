@@ -1,47 +1,57 @@
 // FE-442 -- the tests of a fix must fail without the fix.
 //
-//   pnpm test:proof [--base <ref>] [--head <ref>] [-t <part of a case name>]...
-//                   [<part of a test path>]...
+//   pnpm test:proof [--strict] [--base <ref>] [--head <ref>]
+//                   [-t <part of a case name>]... [<part of a test path>]...
 //
 // (from frontend/; the defaults are origin/deploy-machine and HEAD, so run
 // `git fetch` first and commit the change: uncommitted edits are not checked).
 //
 // Takes the vitest files of frontend/ and packages/* that differ from the
 // merge-base and runs them twice in a temporary worktree: on the merge-base
-// code with the new tests and test helpers, then on the head. Every new or
-// changed test has to fail on an assertion in the first run and pass in the
+// code with the new tests and test helpers, then on the head. A new or changed
+// test is OK when it fails on an assertion in the first run and passes in the
 // second. A test is one `it`: for `it.each` one failing row is enough. The
 // caller's working tree is not touched; the worktree is removed.
 //
 // A fix often adds control cases that pass without it on purpose. They are
-// reported too; `-t` narrows the check to the regression cases by name.
+// listed as CONTROL and fail nothing: each file with new or changed tests needs
+// one OK. `--strict` asks every one of them to fail without the fix. `-t`
+// narrows the check to the cases with the given text in their name.
 //
-// Exit code: 0 proven; 1 a test passes without the fix, fails on the head, or
-// there is no test at all; 2 nothing is wrong but something is not proven (a
-// missing file, export or method, a throw instead of an assertion, Playwright
-// specs); 3 the check itself could not run.
+// Exit code: 0 every such file has an OK test; 1 a file has only controls, a
+// test is red on the head, or there is no test (with --strict: any control);
+// 2 nothing is wrong but something is NOT A PROOF (a missing file, export or
+// method, a throw instead of an assertion) or only Playwright specs changed;
+// 3 the check itself could not run.
 //
-// Not seen: a new field of a value the base already returns, or a new element
-// on a screen, reads as a failed assertion. Read the printed message of every
-// OK test.
+// Not seen: a new field of a value the base already returns, a new element on a
+// screen, or a new name read off `import * as x` reads as a failed assertion.
+// Read the printed message of every OK test, above all the ones marked "read".
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
-import { cleanEnv, exitCode, prove } from './lib/test-proof.mjs'
+import { cleanEnv, exitCode, prove, readThis, uncaught } from './lib/test-proof.mjs'
 
-const GROUPS = [
-  ['passes-on-base', 'DOES NOT CATCH THE BUG -- passes without the fix'],
+const CONTROL = ['passes-on-base', 'CONTROL -- passes without the fix']
+const STRICT = ['passes-on-base', 'DOES NOT CATCH THE BUG -- passes without the fix']
+
+/** What to print, the thing to act on first. */
+const groups = (strict) => [
   ['head-fails', 'RED ON THE HEAD'],
+  ...(strict ? [STRICT] : []),
   ['unproven', 'NOT A PROOF -- not a failed assertion on the base'],
   ['proven', 'OK -- fails without the fix, passes with it'],
   ['also-proven', 'ALSO CATCHES IT -- untouched cases that fail without the fix'],
+  ...(strict ? [] : [CONTROL]),
 ]
 
-const VERDICTS = [
-  'every checked test fails without the fix',
+const verdicts = (strict) => [
+  strict
+    ? 'every checked test fails without the fix'
+    : 'every file with new or changed tests has one that fails without the fix',
   'a test does not catch the bug, is red, or there is none',
   'not proven: check the cases above by hand',
 ]
@@ -86,7 +96,9 @@ async function runTests(tree, member, files) {
     ...['exec', 'vitest', 'run', ...files.map((f) => relative(member, f))],
     ...['--reporter=json', '--includeTaskLocation', '--passWithNoTests', `--outputFile=${report}`],
   ]
-  const { output } = await command('pnpm', args, join(tree, member), cleanEnv())
+  // As CI runs them: a missing snapshot fails instead of being written.
+  const env = { ...cleanEnv(), CI: 'true' }
+  const { output } = await command('pnpm', args, join(tree, member), env)
   if (!existsSync(report)) throw new Error(`vitest wrote no report:\n${output}`)
   const root = realpathSync(tree)
   return new Map(
@@ -112,6 +124,7 @@ async function main() {
       base: { type: 'string', default: 'origin/deploy-machine' },
       head: { type: 'string', default: 'HEAD' },
       name: { type: 'string', short: 't', multiple: true, default: [] },
+      strict: { type: 'boolean', default: false },
     },
     allowPositionals: true,
   })
@@ -140,24 +153,39 @@ async function main() {
     rmSync(scratch, { recursive: true, force: true })
   }
 
+  const named = values.name.length > 0
   console.log(`test-proof: ${report.head.slice(0, 8)} against ${report.mergeBase.slice(0, 8)}`)
-  for (const [verdict, title] of GROUPS) {
+  for (const [verdict, title] of groups(values.strict)) {
     const found = report.findings.filter((f) => f.verdict === verdict)
     if (!found.length) continue
     console.log(`\n${title} (${found.length})`)
     for (const f of found) {
       const count = f.count ? `  [${f.count}]` : ''
       console.log(`  ${f.file}${f.line ? `:${f.line}` : ''}  ${f.name}${count}`)
-      if (f.detail) console.log(`      ${f.detail.split('\n')[0].slice(0, 200)}`)
+      const read = verdict !== 'unproven' && readThis(f.detail) ? '  <-- read it' : ''
+      if (f.detail) console.log(`      ${f.detail.split('\n')[0].slice(0, 200)}${read}`)
     }
   }
-  if (report.specs.length) {
-    console.log('\nNOT RUN -- Playwright specs, check them by hand')
-    for (const spec of report.specs) console.log(`  ${spec}`)
+  const list = (title, files) => {
+    if (files.length) console.log(`\n${title}\n${files.map((file) => `  ${file}`).join('\n')}`)
   }
-  if (values.name.length) console.log(`\nOnly the cases named by -t ${values.name.join(', ')}`)
-  const code = exitCode(report)
-  console.log(`\nVerdict: ${VERDICTS[code]}`)
+  list('NO TEST CATCHES THE BUG IN', uncaught(report.findings, named))
+  if (!named) list('NOTHING TO CHECK -- no new or changed test', report.idle)
+  list('NOT RUN -- Playwright specs, check them by hand', report.specs)
+  if (named) {
+    const asked = `-t ${values.name.join(', ')}`
+    console.log(
+      report.findings.length
+        ? `\nOnly the cases named by ${asked}`
+        : `\nNo new or changed test matches ${asked}`,
+    )
+  }
+  const count = (...kinds) => report.findings.filter((f) => kinds.includes(f.verdict)).length
+  console.log(
+    `\ntest:proof: ${count('proven', 'also-proven')} proven, ${count('passes-on-base')} control`,
+  )
+  const code = exitCode(report, { strict: values.strict, named })
+  console.log(`Verdict: ${verdicts(values.strict)[code]}`)
   return code
 }
 
