@@ -4,20 +4,18 @@
   The card of a school or company (console-schools-detail, /admin/schools/:id;
   Figma "People / company card / 1440"):
 
-    overview  -- the facts, with the change of type; for a company, and only
-                 for an admin who may see money (a role that has Finance), the
-                 session price and, where the build has them, the invoices next
-                 to them (CompanyMoney);
-    employees -- a company only, where the build has them (CompanyEmployees).
+    overview  -- the facts, with the change of type; for a company also the
+                 sessions it pays per employee (CompanyLimitCard) and, only for
+                 an admin who may see money (a role that has Finance), the
+                 session price and the invoices next to them (CompanyMoney);
+    employees -- a company only (CompanyEmployees).
 
-  In a normal build the type (a company is a closed school), its change and the
-  price are real. The requisites, the employees and the invoices have no
-  endpoint yet: a demo build shows them, and the rest of the card, on invented
-  data and the page says so (utils/console/companyCapabilities.ts); a normal
-  build leaves them out.
+  A company is a closed school (BE-247). Everything on the card is the API's
+  but the requisites: they have no endpoint, so only a demo build shows them,
+  on invented data, and the page says so (utils/console/companyCapabilities.ts).
 
   A role that only views the schools (FE-371) reads the card: no editing, no
-  change of type, no adding or removing of employees.
+  change of type, no limit to set, no adding or excluding of employees.
 
   "Back" returns to the list it was opened from, or to the schools list when
   the card was opened by a link.
@@ -30,7 +28,7 @@
     testid="console-company-detail"
   >
     <template #title-extra>
-      <ConsoleBadge v-if="caps.demo" tone="warning">{{
+      <ConsoleBadge v-if="caps.requisites && isCompany" tone="warning">{{
         t('console.finance.demo.badge')
       }}</ConsoleBadge>
       <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
@@ -52,7 +50,7 @@
     <template #actions>
       <VButton variant="ghost" @click="back">{{ t('console.companies.card.back') }}</VButton>
     </template>
-    <template v-if="school && isCompany && caps.employees" #tabs>
+    <template v-if="school && isCompany" #tabs>
       <VSegment v-model="tabModel" :options="tabOptions" compact />
     </template>
 
@@ -77,53 +75,60 @@
     </VEmptyState>
 
     <CompanyEmployees
-      v-else-if="school && isCompany && caps.employees && tab === 'employees'"
+      v-else-if="school && isCompany && tab === 'employees'"
       :company-id="school.id"
       :readonly="!canManage"
+      @not-company="query.refetch()"
     />
 
     <div v-else-if="school" class="company-card" :class="{ 'company-card--money': showMoney }">
-      <ConsoleCard :title="t('console.companies.card.requisites')" data-testid="company-requisites">
-        <template v-if="!caps.demo || (isCompany && canManage && caps.requisites)" #header-right>
-          <!-- The curator's card holds the one lever on a school: the verification. -->
-          <ConsoleCardLink
-            v-if="!caps.demo"
-            :to="{ name: 'console-masters-detail', params: { id: school.curator.user_id } }"
-          >
-            {{ t('console.companies.card.curatorCard') }}
-          </ConsoleCardLink>
-          <VButton
-            v-if="isCompany && canManage && caps.requisites"
-            variant="ghost"
-            size="sm"
-            @click="editing = true"
-          >
-            {{ t('console.companies.card.edit') }}
-          </VButton>
-        </template>
-        <dl class="company-card__facts">
-          <div v-for="fact in facts" :key="fact.key" class="company-card__fact">
-            <dt>{{ fact.label }}</dt>
-            <dd>{{ fact.value }}</dd>
-          </div>
-        </dl>
-        <VButton
-          v-if="canManage"
-          class="company-card__retype"
-          variant="outline"
-          size="sm"
-          data-testid="company-retype"
-          @click="retyping = true"
+      <div class="company-card__main">
+        <ConsoleCard
+          :title="t('console.companies.card.requisites')"
+          data-testid="company-requisites"
         >
-          {{ t(`console.companies.card.to.${nextKind}`) }}
-        </VButton>
-      </ConsoleCard>
-      <CompanyMoney
-        v-if="showMoney"
-        :key="school.id"
-        :company-id="school.id"
-        :invoices="caps.invoices"
-      />
+          <template #header-right>
+            <!-- The curator's card holds the one lever on a school: the verification. -->
+            <ConsoleCardLink
+              :to="{ name: 'console-masters-detail', params: { id: school.curator.user_id } }"
+            >
+              {{ t('console.companies.card.curatorCard') }}
+            </ConsoleCardLink>
+            <VButton
+              v-if="isCompany && canManage && caps.requisites"
+              variant="ghost"
+              size="sm"
+              @click="editing = true"
+            >
+              {{ t('console.companies.card.edit') }}
+            </VButton>
+          </template>
+          <dl class="company-card__facts">
+            <div v-for="fact in facts" :key="fact.key" class="company-card__fact">
+              <dt>{{ fact.label }}</dt>
+              <dd>{{ fact.value }}</dd>
+            </div>
+          </dl>
+          <VButton
+            v-if="canManage"
+            class="company-card__retype"
+            variant="outline"
+            size="sm"
+            data-testid="company-retype"
+            @click="retyping = true"
+          >
+            {{ t(`console.companies.card.to.${nextKind}`) }}
+          </VButton>
+        </ConsoleCard>
+        <CompanyLimitCard
+          v-if="isCompany"
+          :key="school.id"
+          :company-id="school.id"
+          :readonly="!canManage"
+          @not-company="query.refetch()"
+        />
+      </div>
+      <CompanyMoney v-if="showMoney" :key="school.id" :company-id="school.id" />
     </div>
 
     <CompanyModal
@@ -135,7 +140,7 @@
     />
     <VConfirmDialog
       :open="retyping"
-      :message="t(`console.companies.card.retype.${nextKind}`, { name: school?.name ?? '' })"
+      :message="retypeMessage"
       :confirm-label="t(`console.companies.card.to.${nextKind}`)"
       :loading="saving"
       @confirm="retype"
@@ -151,6 +156,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VConfirmDialog, VEmptyState, VSegment } from '@/components/ui'
 import CompanyEmployees from '@/components/console/companies/CompanyEmployees.vue'
+import CompanyLimitCard from '@/components/console/companies/CompanyLimitCard.vue'
 import CompanyModal from '@/components/console/companies/CompanyModal.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
@@ -158,6 +164,7 @@ import ConsoleCardLink from '@/components/console/ConsoleCardLink.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import CompanyMoney from '@/components/console/finance/CompanyMoney.vue'
+import { telegramHandle } from '@/components/console/companies/companyText'
 import { countedLabel, formatDay } from '@/components/console/finance/financeFormat'
 import { DASH } from '@/components/console/people/peopleTable'
 import {
@@ -188,11 +195,12 @@ const query = useQuery(() => consoleSchoolQuery(schoolId))
 const { loading, failed } = screenQueryState(query)
 const school = computed(() => query.data.value ?? null)
 
+// An id that is no id is refused as a 422: there is no such school either way.
 const notFound = computed(
   () =>
     failed.value &&
     query.error.value instanceof ApiResponseError &&
-    query.error.value.status === 404,
+    [404, 422].includes(query.error.value.status),
 )
 const errorText = computed(() => extractApiError(query.error.value, t('common.loadError')))
 // A refresh failing on top of a card already shown stays a toast.
@@ -212,7 +220,7 @@ const tabOptions = computed(() => [
   { value: 'overview', label: t('console.companies.card.overview') },
   {
     value: 'employees',
-    label: countedLabel(t('console.companies.card.employees'), school.value?.employees_count ?? 0),
+    label: countedLabel(t('console.companies.card.employees'), school.value?.students_count ?? 0),
   },
 ])
 
@@ -224,17 +232,14 @@ const facts = computed(() => {
     label: t(`console.companies.card.${key}`),
     value,
   })
-  const curator = [s.curator.display_name, s.curator.title].filter(Boolean).join(' · ')
   const common = [
     fact('type', t(`console.companies.kind.${s.kind}`)),
-    fact('curator', curator || DASH),
+    fact('curator', s.curator.display_name || DASH),
+    fact('telegram', telegramHandle(s.curator.telegram_username) || DASH),
   ]
+  const masters = fact('masters', String(s.masters_count))
   if (s.kind === 'school') {
-    return [
-      ...common,
-      fact('masters', String(s.masters_count)),
-      fact('students', String(s.students_count)),
-    ]
+    return [...common, masters, fact('students', String(s.students_count))]
   }
   const contract = [s.contract_number, s.contract_date ? formatDay(s.contract_date, 'UTC') : null]
     .filter(Boolean)
@@ -244,20 +249,8 @@ const facts = computed(() => {
     ...(caps.requisites
       ? [fact('contact', s.contact_email || DASH), fact('contract', contract || DASH)]
       : []),
-    ...(caps.employees
-      ? [
-          fact(
-            'employees',
-            t('console.companies.card.employeesValue', {
-              total: s.employees_count ?? 0,
-              active: s.active_employees_count ?? 0,
-            }),
-          ),
-        ]
-      : []),
-    fact('masters', String(s.masters_count)),
-    // Without the list of employees, the members of a closed school are the people.
-    ...(caps.employees ? [] : [fact('students', String(s.students_count))]),
+    fact('employees', String(s.students_count)),
+    masters,
   ]
 })
 
@@ -267,6 +260,13 @@ const editing = ref(false)
 // -- The change of type --
 const retyping = ref(false)
 const nextKind = computed<SchoolKind>(() => (isCompany.value ? 'school' : 'company'))
+const retypeMessage = computed(() => {
+  const question = t(`console.companies.card.retype.${nextKind.value}`, {
+    name: school.value?.name ?? '',
+  })
+  // Opening the school again drops the company's session limit (BE-317).
+  return isCompany.value ? `${question} ${t('console.companies.card.retypeDropsLimit')}` : question
+})
 const queryCache = useQueryCache()
 // The answer is written at once: the badge flips even when the re-read fails.
 const mutation = useAdminMutation(
@@ -311,6 +311,13 @@ function back(): void {
 
 .company-card--money {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+}
+
+.company-card__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
 }
 
 .company-card__facts {

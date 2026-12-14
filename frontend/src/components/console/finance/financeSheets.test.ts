@@ -366,7 +366,7 @@ const accruals: Accruals = {
 }
 
 describe('accrualsSheet', () => {
-  it('writes a row per master, the totals and who has no rate', () => {
+  it('writes a row per master, the totals, the company events and who has no rate', () => {
     const sheet = accrualsSheet(accruals)
 
     expect(sheet.name).toBe('Начисления мастерам 2026-11')
@@ -382,6 +382,46 @@ describe('accrualsSheet', () => {
       ],
       ['Anna', 10, 2, 11, 1, '25 zł', '300 zł'],
       ['Boris', 1, 0, 1, 0, 'не задана', '—'],
+      ['Итого · 38 мастеров', 374, 38, 400, 5, null, '10480 zł'],
+      [],
+      ['Мастер', 'Дата', 'Мероприятие', 'Компания', 'Ставка'],
+      ['Anna', '2026-11-10', 'Webinar', 'Northwind', '25 zł'],
+      [],
+      ['Ноябрь 2026'],
+      ['без ставки: 1'],
+    ])
+  })
+
+  it("lists the events in the masters' order, a zero rate apart from a missing one", () => {
+    // Anna's one event, for her at zero and for Boris as another with no rate.
+    const lines = accruals.items.flatMap((item) => item.event_lines)
+    const sheet = accrualsSheet({
+      ...accruals,
+      items: accruals.items.map((item, i) => ({
+        ...item,
+        events: 1,
+        event_lines: lines.map((line) =>
+          i === 0
+            ? { ...line, rate_cents: 0 }
+            : { ...line, practice_id: 'p2', practice_title: 'Talk', rate_cents: null },
+        ),
+      })),
+    })
+
+    // Two masters, the totals, a blank row and the events' header come first.
+    expect(values(sheet).slice(6, 8)).toEqual([
+      ['Anna', '2026-11-10', 'Webinar', 'Northwind', '0 zł'],
+      ['Boris', '2026-11-10', 'Talk', 'Northwind', 'не задана'],
+    ])
+  })
+
+  it('has no table of events in a month without them', () => {
+    const sheet = accrualsSheet({
+      ...accruals,
+      items: accruals.items.map((item) => ({ ...item, events: 0, event_lines: [] })),
+    })
+
+    expect(values(sheet).slice(3)).toEqual([
       ['Итого · 38 мастеров', 374, 38, 400, 5, null, '10480 zł'],
       [],
       ['Ноябрь 2026'],

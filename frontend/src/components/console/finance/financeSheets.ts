@@ -13,7 +13,10 @@
 // events is a column: the accounting program matches a company by that cell.
 // A company's file has the screen's two tables in the screen's column order:
 // its events, then its sessions -- all of them, whatever outcome the screen
-// shows, and a line under the tables says so.
+// shows, and a line under the tables says so. The accruals' file has the
+// screen's two tables too: the masters with their totals, then the company
+// events behind them. An event is not a row among the masters: that column of
+// sums would count it twice.
 // =============================================================================
 
 import {
@@ -28,6 +31,7 @@ import {
   type ExcelSheet,
 } from '@/components/console/finance/excelFile'
 import {
+  accrualEvents,
   accrualRate,
   invoiceCompanyName,
   invoiceFormula,
@@ -221,7 +225,31 @@ export function invoiceSheet(
   }
 }
 
-/** The accruals of a month: one row per master, and the totals under them. */
+/** The company events under the masters' table; nothing without events. */
+function accrualEventRows(accruals: Accruals): ExcelCell[][] {
+  const events = accrualEvents(accruals)
+  if (events.length === 0) return []
+  const header = ['columns.master', 'events.date', 'events.event', 'events.company', 'events.rate']
+  return [
+    [],
+    header.map((key) => headerCell(t(`console.finance.accruals.${key}`))),
+    ...events.map((event): ExcelCell[] => [
+      event.master,
+      // The instance's day, as the invoice's lines: no zone moves it.
+      dayCell(event.session_date, 'UTC'),
+      event.practice_title,
+      event.company_name,
+      event.rate_cents === null
+        ? t('console.finance.unit.missing')
+        : moneyCell(event.rate_cents, accruals.currency),
+    ]),
+  ]
+}
+
+/**
+ * The accruals of a month: one row per master and the totals under them, then
+ * one row per company event.
+ */
 export function accrualsSheet(accruals: Accruals): ExcelSheet {
   const title = t('console.finance.tabs.accruals')
   const { currency, totals } = accruals
@@ -255,10 +283,12 @@ export function accrualsSheet(accruals: Accruals): ExcelSheet {
   return {
     name: `${title} ${accruals.month}`,
     title,
-    widths: [32, 12, 26, 16, 10, 14, 16],
+    // The events' table shares the columns: its title and company need the room.
+    widths: [32, 12, 36, 28, 14, 14, 16],
     rows: [
       header,
       ...(items.length > 0 ? [...items, total] : [[t('console.finance.accruals.empty')]]),
+      ...accrualEventRows(accruals),
       ...noteRows([
         formatMonth(accruals.month),
         ...(missing > 0 ? [t('console.finance.accruals.tiles.withoutRate', { n: missing })] : []),
