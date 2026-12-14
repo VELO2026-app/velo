@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- price, client, reviews and "view" on a practice (FE-370)
+// VELO Frontend -- price, reviews and "view" on a practice (FE-370)
 // =============================================================================
 //
 // The practice card of a demo build, and that a normal build shows none of it.
@@ -29,10 +29,9 @@ import type {
   PaginatedReviewsResponse,
   ReviewItem,
 } from '@/api/types'
-// The lazy pieces of a demo build, loaded up front: a wait must not include
-// their first transform.
+// The lazy piece of a demo build, loaded up front: a wait must not include
+// its first transform.
 import '@/components/console/content/PracticeReviewsPanel.vue'
-import '@/components/console/content/PracticeB2bMark.vue'
 
 vi.mock('@/api/admin')
 // The service kinds of the catalog (FE-396): this instance has none.
@@ -211,10 +210,9 @@ afterEach(() => {
 })
 
 describe('a normal build', () => {
-  it('has no client, price or reviews and asks for none', async () => {
+  it('has no price or reviews and asks for none', async () => {
     await mount()
 
-    expect(testid('about-client')).toBeNull()
     expect(testid('about-price')).toBeNull()
     expect(testid('about-demo-badge')).toBeNull()
     expect(testid('practice-view-only')).toBeNull()
@@ -231,36 +229,34 @@ describe('a demo build', () => {
   })
 
   describe('about the practice', () => {
-    const client = () => vi.waitFor(() => expect(text(testid('about-client'))).toBe('B2B'))
+    const price = () => vi.waitFor(() => expect(testid('about-price')).not.toBeNull())
 
-    it('names the client and the price, marked as demo data', async () => {
+    it('names the price, marked as demo data', async () => {
       await mount()
 
-      await client()
-      await vi.waitFor(() => expect(text(testid('about-price'))).toContain('500,00'))
+      await price()
+      expect(text(testid('about-price'))).toContain('500,00')
       expect(text(testid('about-demo-badge'))).toBe('Демо-данные')
       expect(extrasApi.getPracticeExtras).toHaveBeenCalledWith('p_1')
     })
 
-    it('marks no company on a private session', async () => {
-      vi.mocked(extrasApi.getPracticeExtras).mockResolvedValue({ ...FACTS, segment: 'b2c' })
-
+    it('takes no client from the invented facts: the client is a booking’s (BE-339)', async () => {
       await mount()
 
-      await vi.waitFor(() => expect(testid('about-price')).not.toBeNull())
-      expect(testid('about-client')).toBeNull()
-      expect(testid('about-demo-badge')).not.toBeNull()
+      await price()
+      expect(all('.practice-detail__side dt').map((el) => text(el))).not.toContain('Клиент')
+      expect(text(host?.querySelector('.practice-detail__side'))).not.toContain('B2B')
     })
 
-    it('keeps the price from a role without Finance', async () => {
+    it('keeps the price from a role without Finance, and calls nothing demo data', async () => {
       mockRoleLevels({ finance: 'none' })
 
       await mount()
+      await vi.waitFor(() => expect(tabs()).toContain('Отзывы · 2'))
       await roleLevelsReceived()
 
-      await client()
       expect(testid('about-price')).toBeNull()
-      expect(testid('about-demo-badge')).not.toBeNull()
+      expect(testid('about-demo-badge')).toBeNull()
     })
 
     it.each([
@@ -297,28 +293,11 @@ describe('a demo build', () => {
       },
     )
 
-    it('calls nothing demo data while nothing invented is on the card', async () => {
-      mockRoleLevels({ finance: 'none' })
-      vi.mocked(extrasApi.getPracticeExtras).mockResolvedValue({
-        ...FACTS,
-        segment: 'b2c',
-      })
-
-      await mount()
-      await vi.waitFor(() => expect(tabs()).toContain('Отзывы · 2'))
-      await roleLevelsReceived()
-
-      expect(testid('about-client')).toBeNull()
-      expect(testid('about-price')).toBeNull()
-      expect(testid('about-demo-badge')).toBeNull()
-    })
-
-    it('shows no client and no price until the facts arrive', async () => {
+    it('shows no price until the facts arrive', async () => {
       vi.mocked(extrasApi.getPracticeExtras).mockReturnValue(new Promise(() => {}))
 
       await mount()
 
-      expect(testid('about-client')).toBeNull()
       expect(testid('about-price')).toBeNull()
       expect(testid('about-demo-badge')).toBeNull()
     })
@@ -360,7 +339,7 @@ describe('a demo build', () => {
 
       await mount()
 
-      await vi.waitFor(() => expect(text(testid('about-client'))).toBe('B2B'))
+      await vi.waitFor(() => expect(testid('about-price')).not.toBeNull())
       expect(tabs()).toEqual(['Участники · 0', 'Посещаемость Zoom'])
       expect(extrasApi.getAdminPracticeReviews).not.toHaveBeenCalled()
     })

@@ -13,6 +13,10 @@
 // backend ships it, the functions here become HTTP requests and the screens
 // stay as they are.
 //
+// `segment` is a proposal for the list alone. The backend keeps the segment on
+// a booking's outcome, not on a practice (BE-339): the practice card shows it
+// per participant and does not read this one.
+//
 // Until then only a demo build answers (VITE_FINANCE_DEMO=true at build time):
 // invented facts from a lazy module that a normal build does not contain.
 // =============================================================================
