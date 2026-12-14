@@ -1484,6 +1484,13 @@
           "eventsNote": "each at its own rate",
           "withoutRate": "without a rate: {n}"
         },
+        "events": {
+          "title": "Company events",
+          "date": "Date",
+          "event": "Event",
+          "company": "Company",
+          "rate": "Rate"
+        },
         "empty": "No fees this month",
         "info": "Fees are counted from sessions, events and rates, not from payments. A company event is paid at its own rate; participants do not change the sum."
       },
