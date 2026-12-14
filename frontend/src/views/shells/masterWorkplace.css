@@ -464,6 +464,11 @@ html.velo-master-web .master-web__main .create-practice__section .use-template {
   box-shadow: none;
 }
 
+/* One shadow to a plate: a conducted practice carries its feedback card inside. */
+html.velo-master-web .master-web__main .analytics .v-card .v-card {
+  box-shadow: none;
+}
+
 /* A bottom sheet is a thumb's reach gesture: on a computer it is a window in
    the middle (DSGN-40, B). */
 html.velo-master-web .v-sheet__overlay {
