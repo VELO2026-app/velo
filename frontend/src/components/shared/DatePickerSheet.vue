@@ -13,6 +13,12 @@
   disables later ones -- FE-70 passes max=today because an external activity
   cannot have happened in the future. Emits update:modelValue + close on save.
 
+  What the calendar shows and what save emits is a real date inside those bounds
+  (FE-461): a chosen day the month does not have becomes its last one, a date past
+  a bound becomes the bound -- on open, on a month arrow, on the way back from the
+  wheels and on save. The arrows and the wheels do not reach a month outside the
+  bounds.
+
   Save and the way back to the calendar take what the wheels show at the press,
   a scroll that has not settled included. A swipe inside the wheel mode never
   drags the sheet (FE-460); one on the calendar still does.
@@ -38,6 +44,7 @@
             type="button"
             class="dps__navbtn"
             :aria-label="t('ui.prevMonth')"
+            :disabled="prevMonthDisabled"
             @click="shiftMonth(-1)"
           >
             <svg class="dps__chev" viewBox="0 0 14 22"><path d="M11 2L3 11L11 20" /></svg>
@@ -91,7 +98,7 @@
           ref="yearWheel"
           :model-value="String(viewYear)"
           :options="yearOptions"
-          @update:model-value="viewYear = Number($event)"
+          @update:model-value="onYearPicked"
         />
       </div>
     </div>
@@ -103,6 +110,7 @@ import { ref, computed, watch } from 'vue'
 import { getLocale, t } from '@/locales'
 import { daysInMonth, firstWeekdayMonFirst, shiftMonthParts } from '@/utils/calendarMath'
 import { weekdayAbbrUpper } from '@/utils/displayHelpers'
+import { todayLocalISO } from '@/utils/format'
 import { VBottomSheet, VWheel } from '@/components/ui'
 
 // tz-i18n 2.2b: title fallback via shared.datePicker.title; save/nav labels
@@ -154,12 +162,27 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0')
 }
 
+/** 'YYYY-MM' of the viewed month, comparable with a bound's prefix. */
+const viewYm = computed((): string => `${viewYear.value}-${pad2(viewMonth.value + 1)}`)
+
+/** Make the view, and the chosen day with it, a real date inside [min, max]. */
+function pullIntoRange(): void {
+  const last = daysInMonth(viewYear.value, viewMonth.value + 1)
+  let ymd = `${viewYm.value}-${pad2(Math.min(selDay.value ?? 1, last))}`
+  if (props.min && ymd < props.min) ymd = props.min
+  if (props.max && ymd > props.max) ymd = props.max
+  viewYear.value = Number(ymd.slice(0, 4))
+  viewMonth.value = Number(ymd.slice(5, 7)) - 1
+  if (selDay.value !== null) selDay.value = Number(ymd.slice(8, 10))
+}
+
 function initFromModel(): void {
-  const base = props.modelValue || props.min
-  const d = base ? new Date(`${base}T12:00:00`) : new Date()
-  viewYear.value = d.getFullYear()
-  viewMonth.value = d.getMonth()
-  selDay.value = props.modelValue ? d.getDate() : null
+  // Read as parts, not through Date, which rolls a 31st of February over into March.
+  const base = props.modelValue || props.min || todayLocalISO()
+  viewYear.value = Number(base.slice(0, 4))
+  viewMonth.value = Number(base.slice(5, 7)) - 1
+  selDay.value = props.modelValue ? Number(base.slice(8, 10)) : null
+  pullIntoRange()
   mode.value = 'calendar'
 }
 
@@ -172,52 +195,36 @@ watch(
   { immediate: true },
 )
 
-const monthOptions = computed(() => {
-  // No past months: when the viewed year is the `min` year, drop months before
-  // the min month (operator 2026-06-17 — couldn't pick a past practice month).
-  // `max` mirrors it at the upper edge (FE-70): drop months after the max
-  // month when viewing the max year.
-  let startMonth = 0
-  if (props.min) {
-    const parts = props.min.split('-')
-    const minY = Number(parts[0])
-    const minM = Number(parts[1])
-    if (viewYear.value === minY) startMonth = minM - 1
-  }
-  let endMonth = 11
-  if (props.max) {
-    const parts = props.max.split('-')
-    const maxY = Number(parts[0])
-    const maxM = Number(parts[1])
-    if (viewYear.value === maxY) endMonth = maxM - 1
-  }
-  return MONTHS.map((label, i) => ({ value: String(i), label })).filter(
-    (_, i) => i >= startMonth && i <= endMonth,
-  )
+/** The months (0..11) of the viewed year that lie inside the bounds. */
+const monthRange = computed(() => {
+  const bound = (ymd: string, open: number): number =>
+    Number(ymd.slice(0, 4)) === viewYear.value ? Number(ymd.slice(5, 7)) - 1 : open
+  return { first: bound(props.min, 0), last: bound(props.max, 11) }
 })
+
+// No past months (operator 2026-06-17); `max` mirrors it at the upper edge (FE-70).
+const monthOptions = computed(() =>
+  MONTHS.map((label, i) => ({ value: String(i), label })).filter(
+    (_, i) => i >= monthRange.value.first && i <= monthRange.value.last,
+  ),
+)
 
 const yearOptions = computed(() => {
   const now = new Date().getFullYear()
-  const start = Math.min(now, viewYear.value || now)
+  const start = props.min ? Number(props.min.slice(0, 4)) : Math.min(now, viewYear.value || now)
   // `max` caps the wheel's upper edge too (FE-70): a diary of what HAPPENED
   // cannot reach for a year beyond the bound. Without `max` the previous
   // now+5 horizon is byte-identical.
-  const maxY = props.max ? Number(props.max.split('-')[0]) : null
+  const maxY = props.max ? Number(props.max.slice(0, 4)) : null
   const end = maxY !== null ? Math.min(now + 5, maxY) : now + 5
   const years: { value: string; label: string }[] = []
   for (let y = start; y <= end; y++) years.push({ value: String(y), label: String(y) })
   return years
 })
 
-// The › month-nav stops at `max`: past the bound every cell would be disabled
-// anyway -- an unreachable view the user can only leave the same way they came.
-const nextMonthDisabled = computed(() => {
-  if (!props.max) return false
-  const parts = props.max.split('-')
-  const maxY = Number(parts[0])
-  const maxM = Number(parts[1])
-  return viewYear.value > maxY || (viewYear.value === maxY && viewMonth.value >= maxM - 1)
-})
+// The month arrows stop at the bounds: past one every cell would be disabled.
+const prevMonthDisabled = computed(() => !!props.min && viewYm.value <= props.min.slice(0, 7))
+const nextMonthDisabled = computed(() => !!props.max && viewYm.value >= props.max.slice(0, 7))
 
 interface Cell {
   day: number
@@ -240,7 +247,7 @@ const cells = computed((): Cell[] => {
     if (i < leading) {
       out.push({ day: prevDays - leading + 1 + i, current: false, selected: false, disabled: true })
     } else if (dayNum <= dim) {
-      const ymd = `${viewYear.value}-${pad2(viewMonth.value + 1)}-${pad2(dayNum)}`
+      const ymd = `${viewYm.value}-${pad2(dayNum)}`
       out.push({
         day: dayNum,
         current: true,
@@ -258,14 +265,18 @@ function shiftMonth(delta: number): void {
   const shifted = shiftMonthParts(viewYear.value, viewMonth.value + 1, delta)
   viewYear.value = shifted.year
   viewMonth.value = shifted.month - 1
-  // Keep the selected day only if it still belongs to the new month view.
-  if (selDay.value !== null && selDay.value > daysInMonth(viewYear.value, viewMonth.value + 1)) {
-    selDay.value = null
-  }
+  pullIntoRange()
 }
 
 function selectDay(day: number): void {
   selDay.value = day
+}
+
+/** The month list follows the year: hold the month its wheel now shows. */
+function onYearPicked(value: string): void {
+  viewYear.value = Number(value)
+  const { first, last } = monthRange.value
+  viewMonth.value = Math.min(Math.max(viewMonth.value, first), last)
 }
 
 /** A wheel reports its value once the scroll settles: take what is still on its way (FE-460). */
@@ -277,13 +288,15 @@ function flushWheels(): void {
 function showCalendar(): void {
   // Before the wheels unmount: a value they report afterwards is dropped.
   flushWheels()
+  pullIntoRange()
   mode.value = 'calendar'
 }
 
 function save(): void {
   flushWheels()
+  pullIntoRange()
   if (selDay.value === null) return
-  emit('update:modelValue', `${viewYear.value}-${pad2(viewMonth.value + 1)}-${pad2(selDay.value)}`)
+  emit('update:modelValue', `${viewYm.value}-${pad2(selDay.value)}`)
   emit('close')
 }
 </script>
