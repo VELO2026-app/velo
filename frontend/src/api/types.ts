@@ -187,6 +187,8 @@ export type {
   PaginatedUsersResponse,
   PaginatedWaitlistResponse,
   PaginatedWithdrawalsResponse,
+  PackagePurchaseRequest,
+  PackageResponse,
   PasswordChangeRequest,
   PasswordChangedResponse,
   PasswordSetRequest,

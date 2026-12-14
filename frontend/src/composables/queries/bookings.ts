@@ -43,6 +43,7 @@ import {
   purchasePractice,
   skipCheckin,
 } from '@/api/bookings'
+import type { PurchaseResponse } from '@/api/types'
 import { confirmWaitlist } from '@/api/waitlist'
 import { diaryFeedChanged } from '@/composables/queries/diary'
 import { invalidateAfter } from '@/composables/queries/invalidation'
@@ -224,11 +225,17 @@ export function usePurchaseBooking() {
   const diary = useDiaryStore()
   return useMutation({
     onMutate: () => ({ sessionGeneration: scope.generation() }),
-    // Resolves with nothing: the two endpoints answer different shapes, and
-    // every reader of the new booking reads it from the refreshed holders.
-    async mutation({ practiceId, promoCode, viaPurchase }: PurchaseBookingVars): Promise<void> {
-      if (viaPurchase) await purchasePractice(practiceId, promoCode)
-      else await createBooking(practiceId)
+    // Resolves with the purchase (the popup tells which money paid it), or
+    // null with payments off: every reader of the new booking reads it from
+    // the refreshed holders.
+    async mutation({
+      practiceId,
+      promoCode,
+      viaPurchase,
+    }: PurchaseBookingVars): Promise<PurchaseResponse | null> {
+      if (viaPurchase) return purchasePractice(practiceId, promoCode)
+      await createBooking(practiceId)
+      return null
     },
     onSuccess(_data, _vars, { sessionGeneration }) {
       if (sessionGeneration !== scope.generation()) return

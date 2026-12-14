@@ -19,6 +19,8 @@
     W-21: booked state derived from the bookings list instead of local ref.
   FE-413: «Zoom» leads the footer for a confirmed booking until the session
   ends -- the dashboard card's button (it opens the live screen).
+  FE-437: under the actions, the packages of this master at this price and
+  the purchase of one (views/user/packages/PracticePackages).
   F9.1: Sticky footer action is now context-aware:
     - Not booked + available  -> book (i18n:user.screens.practiceDetail.cta.book)
                                  / book free
@@ -320,6 +322,9 @@
       >
         {{ t('user.screens.practiceDetail.cancelBooking') }}
       </VButton>
+
+      <!-- FE-437: what a package of this master covers, and buying one. -->
+      <PracticePackages :key="practice.id" :practice="practice" />
     </div>
 
     <!-- Booking popup -->
@@ -368,6 +373,7 @@ import BookingPopup from '@/components/shared/BookingPopup.vue'
 import PracticeSoldOut from '@/components/shared/PracticeSoldOut.vue'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import MasterCard from '@/components/shared/MasterCard.vue'
+import PracticePackages from '@/views/user/packages/PracticePackages.vue'
 import Banner from '@/components/shared/Banner.vue'
 import { formatDate, formatDuration, formatMoney, formatParticipants, isFull } from '@/utils/format'
 import { IconCheck, IconClose, IconWarning, IconPen } from '@/components/icons'

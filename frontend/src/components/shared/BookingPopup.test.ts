@@ -16,7 +16,7 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { createApp, h, nextTick, ref, type App } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import BookingPopup from '@/components/shared/BookingPopup.vue'
 import { applyInstanceConfig } from '@/platform/instance'
@@ -28,16 +28,33 @@ const harness = vi.hoisted(() => ({
   routerPush: vi.fn(),
   hasEnough: true,
   balanceCents: 0,
+  toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
   purchasePractice: vi.fn<(practiceId: string, promoCode?: string) => Promise<unknown>>(() =>
     Promise.resolve({}),
   ),
   createBooking: vi.fn<(practiceId: string) => Promise<unknown>>(() => Promise.resolve({})),
+  previewPurchase: vi.fn<(practiceId: string, promoCode?: string) => Promise<unknown>>(),
 }))
+
+/** `POST /practices/{id}/preview-purchase` for a 50 € practice paid from the balance. */
+function quote(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    practice_id: 'p1',
+    amount_cents: 5000,
+    discount_cents: 0,
+    paid_cents: 5000,
+    currency: 'EUR',
+    package_id: null,
+    company_school_id: null,
+    ...overrides,
+  }
+}
 
 vi.mock('@/api/bookings', () => ({
   purchasePractice: harness.purchasePractice,
   createBooking: harness.createBooking,
-  previewPurchase: vi.fn(),
+  previewPurchase: harness.previewPurchase,
 }))
 
 // The purchase mutation (dependency, FE-166 step 1): what it refreshes is
@@ -65,7 +82,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }),
+  useToast: () => ({ error: vi.fn(), success: harness.toastSuccess, info: harness.toastInfo }),
 }))
 
 vi.mock('@/stores/balance', () => ({
@@ -193,6 +210,8 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     viewerZone = 'Europe/Berlin'
     harness.routerPush.mockClear()
     harness.hasEnough = true
+    harness.previewPurchase.mockReset()
+    harness.previewPurchase.mockImplementation(() => Promise.resolve(quote()))
   })
 
   afterEach(() => {
@@ -234,6 +253,8 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     onTestFinished(() => applyInstanceConfig(null))
     mountPopup(practice({ is_free: false, price_cents: 5000 }))
     await flush()
+    // The preview route is closed with the option off: nothing is quoted.
+    expect(harness.previewPurchase).not.toHaveBeenCalled()
     const text = document.body.textContent ?? ''
     expect(text).toContain('Оплатить')
     expect(text).not.toContain('Пополнить баланс')
@@ -275,5 +296,130 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     await flush()
     expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
     expect(harness.createBooking).not.toHaveBeenCalled()
+  })
+})
+
+describe('BookingPopup · who pays (FE-437)', () => {
+  const paid = { is_free: false, price_cents: 5000 }
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    viewerZone = 'Europe/Berlin'
+    harness.routerPush.mockClear()
+    harness.purchasePractice.mockClear()
+    // The balance is empty: only a package or the company can carry the booking.
+    harness.hasEnough = false
+    harness.previewPurchase.mockReset()
+    harness.toastSuccess.mockClear()
+    harness.toastInfo.mockClear()
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+  })
+
+  function press(label: string): void {
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => (b.textContent ?? '').trim() === label,
+    )
+    expect(button, label).toBeDefined()
+    button?.click()
+  }
+
+  it('a package pays: it says so and books, with no top-up on the way', async () => {
+    harness.previewPurchase.mockResolvedValue(quote({ package_id: 'pkg1' }))
+    mountPopup(practice(paid))
+    await flush()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Оплатит пакет сессий')
+    expect(text).not.toContain('Недостаточно средств')
+    press('Записаться из пакета')
+    await flush()
+    expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
+    expect(harness.routerPush).not.toHaveBeenCalled()
+  })
+
+  it('the company pays: a plain sign-up, with no top-up on the way', async () => {
+    harness.previewPurchase.mockResolvedValue(
+      quote({ amount_cents: 0, paid_cents: 0, company_school_id: 's1' }),
+    )
+    mountPopup(practice(paid))
+    await flush()
+    expect(document.body.textContent).toContain('оплачивает ваша компания')
+    press('Записаться')
+    await flush()
+    expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
+    expect(harness.routerPush).not.toHaveBeenCalled()
+  })
+
+  it('no quote: it says it does not know and leaves the decision to the purchase', async () => {
+    harness.previewPurchase.mockRejectedValue(new Error('offline'))
+    mountPopup(practice(paid))
+    await flush()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Не удалось проверить, чем оплатится запись')
+    expect(text).not.toContain('Недостаточно средств')
+    press('Оплатить')
+    await flush()
+    expect(harness.purchasePractice).toHaveBeenCalledWith('p1', undefined)
+    expect(harness.routerPush).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['from the package', { package_id: 'pkg1' }, false],
+    ['from the balance: the package got used up in between', { package_id: null }, true],
+  ])('a promised package, paid %s', async (_name, answer, fromBalance) => {
+    harness.previewPurchase.mockResolvedValue(quote({ package_id: 'pkg1' }))
+    harness.purchasePractice.mockResolvedValueOnce({ company_school_id: null, ...answer })
+    mountPopup(practice(paid))
+    await flush()
+    press('Записаться из пакета')
+    await flush()
+
+    const told = fromBalance ? harness.toastInfo : harness.toastSuccess
+    const silent = fromBalance ? harness.toastSuccess : harness.toastInfo
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(silent).not.toHaveBeenCalled()
+  })
+
+  it('a quote that answers after the popup was reopened is dropped', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    harness.previewPurchase.mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    )
+    const open = ref(true)
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({
+      render: () => h(BookingPopup, { practice: practice(paid), open: open.value }),
+    })
+      .use(createTestI18n())
+      .use(pinia as Pinia)
+    app.mount(host)
+    await flush()
+    open.value = false
+    await flush()
+    open.value = true
+    await flush()
+    expect(answers).toHaveLength(2)
+
+    answers[1]?.(quote({ package_id: 'pkg1' }))
+    await flush()
+    answers[0]?.(quote({ amount_cents: 0, paid_cents: 0, company_school_id: 's1' }))
+    await flush()
+
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Оплатит пакет сессий')
+    expect(text).not.toContain('оплачивает ваша компания')
+  })
+
+  it('nothing to quote for a free practice', async () => {
+    mountPopup(practice())
+    await flush()
+    expect(harness.previewPurchase).not.toHaveBeenCalled()
   })
 })
