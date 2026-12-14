@@ -28,8 +28,7 @@
 //   - roles, the admin team and the action journal (api/adminAccess.ts: demo
 //     builds only likewise);
 //   - the prices and rates (api/financePrices.ts) and the schools and
-//     companies with their people (api/adminCompanies.ts; the parts without
-//     an endpoint in demo builds only);
+//     companies with their people and limits (api/adminCompanies.ts);
 //   - the list search, the moderation names and the support answer times
 //     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
 //     builds only likewise);
@@ -135,11 +134,14 @@ import {
   type MasterRef,
 } from '@/api/adminMasterExtras'
 import {
-  getCompanyCandidates,
   getCompanyEmployees,
   getCompanyInvoiceHistory,
+  getCompanyLimitUsage,
+  getCompanySessionLimit,
   getConsoleSchool,
+  getConsoleSchoolCounts,
   getConsoleSchools,
+  type AdminEmployeeStatus,
   type ConsoleSchoolsList,
   type SchoolKind,
 } from '@/api/adminCompanies'
@@ -183,6 +185,7 @@ import type {
   EventTermsResponse,
   FinancePricesResponse,
   PaginatedAdminPracticesResponse,
+  PaginatedAdminCompanyEmployees,
   PaginatedMethodChangeRequestsResponse,
   PaginatedReportsResponse,
   PricedResponse,
@@ -527,10 +530,13 @@ export const ADMIN_INVALIDATES = {
     adminKeys.financeReportAll(),
   ],
   /**
-   * An employee added or taken out: the company's people, its counts, and who
-   * is left to pick.
+   * An employee bound or excluded (BE-315): the company's people, their use of
+   * the limit and the counts, and -- an exclusion cancels their future
+   * bookings -- the practices with their rosters.
    */
-  changeEmployees: [adminKeys.schools(), adminKeys.companyCandidates()],
+  changeEmployees: [adminKeys.schools(), adminKeys.practicesAll(), adminKeys.practiceAll()],
+  /** A company's session limit set, changed or removed (BE-317): the limit and its use. */
+  setCompanyLimit: [adminKeys.schools()],
   /**
    * A support ticket closed with a status or reopened: every ticket list
    * and the tab totals (their status), the support stats (they count
@@ -1560,21 +1566,54 @@ export const consoleSchoolQuery = defineQueryOptions((id: string) => ({
   staleTime: 0,
 }))
 
-/** Query options for one page of a company's employees. */
+/** Query options for the totals behind the tabs of that table. */
+export const consoleSchoolCountsQuery = defineQueryOptions(() => ({
+  key: adminKeys.consoleSchoolCounts(),
+  query: getConsoleSchoolCounts,
+  staleTime: 0,
+}))
+
+/**
+ * Query options for one filtered page of a company's employees; the page on
+ * screen stays while the next one loads.
+ */
 export const consoleCompanyEmployeesQuery = defineQueryOptions(
-  ({ id, page }: { id: string; page: number }) => ({
-    key: adminKeys.companyEmployees(id, page),
-    query: () => getCompanyEmployees(id, CONSOLE_PAGE_SIZE, pageOffset(page)),
+  ({
+    id,
+    search,
+    status,
+    page,
+  }: {
+    id: string
+    search: string
+    status: AdminEmployeeStatus | ''
+    page: number
+  }) => ({
+    key: adminKeys.companyEmployees(id, search, status, page),
+    query: () =>
+      getCompanyEmployees(id, {
+        ...(search ? { search } : {}),
+        ...(status ? { status } : {}),
+        limit: CONSOLE_PAGE_SIZE,
+        offset: pageOffset(page),
+      }),
     staleTime: 0,
+    placeholderData: (previous: PaginatedAdminCompanyEmployees | undefined) => previous,
   }),
 )
 
-/** Query options for the people a company can take. */
-export const consoleCompanyCandidatesQuery = defineQueryOptions((enabled: boolean) => ({
-  key: adminKeys.companyCandidates(),
-  query: () => getCompanyCandidates(),
+/** Query options for a company's session limit. */
+export const consoleCompanyLimitQuery = defineQueryOptions((id: string) => ({
+  key: adminKeys.companyLimit(id),
+  query: () => getCompanySessionLimit(id),
   staleTime: 0,
-  enabled,
+}))
+
+/** Query options for every employee's use of the company's limit. */
+export const consoleCompanyUsageQuery = defineQueryOptions((id: string) => ({
+  key: adminKeys.companyUsage(id),
+  query: () => getCompanyLimitUsage(id),
+  staleTime: 0,
 }))
 
 /** Query options for a company's invoices by half-months. */

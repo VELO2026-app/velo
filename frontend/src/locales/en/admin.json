@@ -1582,13 +1582,11 @@
       }
     },
     "companies": {
-      "add": "Add a company",
       "search": "Name or curator",
       "empty": "Nothing found",
       "note": "A company is a school with requisites, employees, a session price and invoices.",
       "noteClosed": "A company is a closed school: its members see and book only the practices of their school.",
       "price": "Session price",
-      "curatorMaster": "master",
       "kind": {
         "school": "school",
         "company": "company · B2B"
@@ -1600,22 +1598,13 @@
         "frozen": "Frozen"
       },
       "form": {
-        "createTitle": "New company",
         "editTitle": "Company requisites",
-        "name": "Name",
-        "curator": "Curator",
-        "curatorPlaceholder": "Choose a person",
         "contractNumber": "Contract number",
         "contractDate": "Contract date",
         "save": "Save",
-        "create": "Add",
         "cancel": "Cancel",
-        "noName": "Enter a name",
-        "noCurator": "Choose a curator",
         "badEmail": "Check the email address",
         "saved": "The requisites are saved",
-        "created": "The company is added",
-        "nameTaken": "This name is already taken",
         "failed": "Could not save"
       },
       "card": {
@@ -1644,7 +1633,6 @@
         "contract": "Contract",
         "masters": "Masters",
         "students": "Members",
-        "employeesValue": "{total} · {active} active",
         "price": "Session price",
         "priceAmount": "Price per session",
         "invoices": "Half-month invoices",
@@ -1652,26 +1640,80 @@
         "noInvoices": "No invoices yet",
         "columns": {
           "period": "Period",
-          "sessions": "Sessions",
+          "breakdown": "Made of",
           "amount": "Amount",
           "status": "Status"
-        }
+        },
+        "telegram": "Telegram",
+        "retypeDropsLimit": "The session limit the company pays for, if set, is removed.",
+        "invoicesSpan": "last three months"
       },
       "employees": {
-        "pick": "Choose a person",
-        "add": "Add",
+        "email": "Employee's confirmed email",
+        "bind": "Bind by email",
+        "search": "Name or email",
+        "filter": {
+          "all": "All",
+          "member": "In the company",
+          "excluded": "Excluded"
+        },
         "loadFailed": "Could not load the employees",
         "name": "Employee",
-        "added": "Added",
-        "remove": "Remove",
-        "removeName": "Remove from the company: {name}",
-        "removeConfirm": "Remove “{name}” from the company?",
+        "joined": "Member since",
+        "statusColumn": "Status",
+        "status": {
+          "member": "member",
+          "excluded": "excluded"
+        },
+        "left": "Sessions left",
+        "used": "{count} used",
+        "exclude": "Exclude",
+        "excludeName": "Exclude from the company: {name}",
+        "excludeConfirm": "Exclude “{name}” from the company? All their future bookings with the company, events included, are cancelled, and what they paid themselves is refunded. Only binding by email brings them back.",
+        "excludeConfirmNoPayments": "Exclude “{name}” from the company? All their future bookings with the company, events included, are cancelled. Only binding by email brings them back.",
         "empty": "No employees yet",
-        "addedToast": "The employee is added",
-        "already": "This person is already in the company",
-        "addFailed": "Could not add",
-        "removedToast": "The employee is removed",
-        "removeFailed": "Could not remove"
+        "excludedToast": "The employee is excluded",
+        "bindFailed": "Could not bind",
+        "excludeFailed": "Could not exclude",
+        "outcome": {
+          "joined": "The employee is bound",
+          "already_member": "This person is already in the company",
+          "restored": "The employee is back in the company"
+        },
+        "refusal": {
+          "address_invalid": "Check the email address",
+          "email_not_registered": "Nobody has confirmed this email: the person has to sign up first",
+          "own_school": "This is the company's curator",
+          "already_master": "This person is already a master of the company",
+          "blocked_as_master": "This person is blocked here as a master: only the curator can lift it",
+          "school_not_closed": "This is no company any more",
+          "employee_not_found": "The company has no such employee",
+          "cannot_block_curator": "The company's curator cannot be excluded"
+        }
+      },
+      "limit": {
+        "title": "Sessions the company pays for",
+        "none": "No limit: the company pays for every session of its employees",
+        "eventsOnly": "0 sessions: the company pays for its events only",
+        "per": {
+          "month": "{count} session per employee a month | {count} sessions per employee a month",
+          "half_year": "{count} session per employee a half-year | {count} sessions per employee a half-year",
+          "year": "{count} session per employee a year | {count} sessions per employee a year"
+        },
+        "count": "Sessions per employee",
+        "countNone": "no limit",
+        "period": "Period",
+        "periods": {
+          "month": "Month",
+          "half_year": "Half-year",
+          "year": "Year"
+        },
+        "save": "Save",
+        "remove": "Remove the limit",
+        "saved": "The limit is saved",
+        "failed": "Could not save the limit",
+        "badCount": "A whole number from 0 to {max}",
+        "note": "Applies to new bookings. Company events do not count. An empty field means no limit."
       }
     },
     "search": {

@@ -40,13 +40,16 @@ import {
   textMatches,
 } from '@/components/console/demo/demoData'
 import { demoPracticeExtras } from '@/components/console/content/practiceExtrasDemo'
-import { demoSchools } from '@/components/console/finance/financeCompaniesDemo'
 import { parseMethods } from '@/utils/methodTaxonomy'
 
-/** The invented schools of the demo, the same the schools table lists. */
+/** The invented schools the masters filter offers. */
+const DEMO_SCHOOLS = ['Quiet Room', 'Colour Studio', 'Harbour', 'Windward'].map((name, i) => ({
+  id: `demo-school-${i + 1}`,
+  name,
+}))
+
 export function demoSchoolChoices(): FilterChoice[] {
-  const { items } = demoSchools({ kind: 'school', limit: 100, offset: 0 })
-  return items.map(({ id, name }) => ({ id, name }))
+  return DEMO_SCHOOLS.map((school) => ({ ...school }))
 }
 
 /** One of the demo schools for a master, or none. */
