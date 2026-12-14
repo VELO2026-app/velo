@@ -281,7 +281,8 @@ useEscapeLayer(
 )
 
 // Swipe-to-close: from the grab zone (handle + title) always, and from the
-// rest of the panel when its content is scrolled to the top. The panel follows
+// rest of the panel when its content is scrolled to the top, except over a part
+// with a gesture of its own (a wheel column). The panel follows
 // the finger, resists a pull upward, and springs back with the finger's own
 // velocity when released short of the threshold (src/useSheetDrag.ts). Only
 // with Telegram's vertical swipes disabled (platform/telegram.ts) does the host

@@ -4,16 +4,12 @@
   The birth-date body of the user onboarding (i18n:auth.onboarding.birth.title):
   title, one line of copy
   and a single field-styled button that opens BirthDateSheet. The shell
-  (dots, i18n:common.skip, back arrow, i18n:auth.onboarding.next) belongs to
-  OnboardingView; this
+  (dots, back arrow, i18n:auth.onboarding.next) belongs to OnboardingView; this
   component only owns the date itself.
 
   v-model is an ISO 'YYYY-MM-DD' string, '' until a date is saved in the
-  sheet. Choosing is OPTIONAL by design: the step's next button
-  (i18n:auth.onboarding.next) stays enabled
-  with no date (nothing is sent for birth_date then) -- the screen collects
-  a nicety, it does not gate the flow, same spirit as the skip button
-  (i18n:common.skip).
+  sheet. The date is REQUIRED (FE-449, PM-44): the shell's next button
+  (i18n:auth.onboarding.next) stays disabled while this is ''.
 -->
 
 <template>
@@ -24,7 +20,7 @@
     <button type="button" class="ob-date__field" @click="sheetOpen = true">
       <IconCalendar class="ob-date__icon" :size="20" />
       <span class="ob-date__value" :class="{ 'ob-date__value--empty': !modelValue }">
-        {{ modelValue ? formatted : t('auth.onboarding.birth.choose') }}
+        {{ modelValue ? formatLongDate(modelValue) : t('auth.onboarding.birth.choose') }}
       </span>
     </button>
 
@@ -38,16 +34,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue'
-import { getLocale, t } from '@/locales'
+import { ref, defineAsyncComponent } from 'vue'
+import { t } from '@/locales'
 import { IconCalendar } from '@/components/icons'
+import { formatLongDate } from '@/utils/format'
 
 // The sheet pulls in luxon (utils/calendarMath), which must stay out of the
 // startup chunk: its chunk loads when this step mounts (the sheet renders
 // closed), so it is usually in by the time the field is tapped.
 const BirthDateSheet = defineAsyncComponent(() => import('@/components/shared/BirthDateSheet.vue'))
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     /** ISO 'YYYY-MM-DD', '' = not chosen yet. */
     modelValue?: string
@@ -60,20 +57,6 @@ const emit = defineEmits<{
 }>()
 
 const sheetOpen = ref(false)
-
-// A long ICU date ("14 October 2001" style in ru, with the Russian month
-// name and trailing year marker), straight from ICU -- the app's single date
-// spelling authority (utils/format.ts uses the same composer). Noon anchor:
-// the ISO date is parsed in the RUNNER's zone, and a midnight anchor can
-// slide to the previous day in a zone behind UTC. Called WITHOUT `new`
-// (Intl constructors are legacy-callable; keeps the test Intl spy happy).
-const formatted = computed(() =>
-  Intl.DateTimeFormat(getLocale(), {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date(`${props.modelValue}T12:00:00`)),
-)
 
 function onPick(value: string): void {
   emit('update:modelValue', value)

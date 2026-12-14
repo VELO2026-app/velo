@@ -68,7 +68,7 @@ vi.mock('@pinia/colada', async (importOriginal) => ({
 }))
 
 // OnboardingView is a heavy carousel with its own test file; the join flow
-// only cares that it emits `done` (finish OR skip). The stub rides inside a
+// only cares that it emits `done`. The stub rides inside a
 // Teleport to body, so overlay assertions must look at document.body, not
 // this file's host element.
 vi.mock('@/views/auth/OnboardingView.vue', () => ({

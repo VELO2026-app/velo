@@ -155,7 +155,9 @@
           </div>
         </template>
         <div v-if="languages.length" class="profile-form__chips">
-          <ConsoleBadge v-for="l in languages" :key="l">{{ practiceLanguageName(l) }}</ConsoleBadge>
+          <ConsoleBadge v-for="l in orderedLanguages(languages)" :key="l">{{
+            practiceLanguageName(l)
+          }}</ConsoleBadge>
         </div>
         <span v-else class="profile-form__muted">{{ DASH }}</span>
       </ConsoleFieldRow>
@@ -251,7 +253,7 @@ import { patchAdminMaster, useAdminMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { masterDisplayName } from '@/utils/adminHelpers'
-import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
+import { LANGUAGES, orderedLanguages, practiceLanguageName } from '@/utils/languages'
 import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 
 const props = defineProps<{
