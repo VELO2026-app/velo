@@ -704,7 +704,6 @@
       "cancelCta": "Скасувати практику",
       "regular": "Регулярна",
       "toast": {
-        "linkCopyFailed": "Не вдалося скопіювати посилання",
         "cancelled": "Практику скасовано",
         "cancelFailed": "Не вдалося скасувати практику",
         "draftDeleted": "Чернетку видалено",
@@ -890,6 +889,11 @@
       },
       "title": "Мої учні",
       "needsAttention": "Потребує уваги"
+    },
+    "shareMessage": {
+      "practice": "{title}\n{date}, {time} ({zone})\n{link}",
+      "copied": "Повідомлення скопійовано",
+      "copyFailed": "Не вдалося скопіювати повідомлення"
     },
     "masterSummary": {
       "reviewsAppearWhen": "Відгуки з'являться тут, коли будуть зібрані",

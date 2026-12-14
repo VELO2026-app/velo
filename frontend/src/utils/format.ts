@@ -133,12 +133,24 @@ export function formatDateShort(
   if (code === 'today') return t('common.today')
   if (code === 'tomorrow') return t('common.tomorrow')
 
-  const date = new Date(isoString)
+  return formatCalendarDay(isoString, timezone, locale)
+}
+
+/**
+ * The day and the month written out, "28 <month>", never "today" or
+ * "tomorrow": for a text that is read later than it is written (the share
+ * message, utils/shareMessage.ts).
+ */
+export function formatCalendarDay(
+  isoString: string,
+  timezone = 'UTC',
+  locale: string = getLocale(),
+): string {
   return dateTimeFormat(locale, {
     day: 'numeric',
     month: 'long',
     timeZone: timezone,
-  }).format(date)
+  }).format(new Date(isoString))
 }
 
 /**

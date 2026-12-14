@@ -704,7 +704,6 @@
       "cancelCta": "Cancel the practice",
       "regular": "Recurring",
       "toast": {
-        "linkCopyFailed": "Failed to copy the link",
         "cancelled": "The practice has been cancelled",
         "cancelFailed": "Failed to cancel the practice",
         "draftDeleted": "Draft deleted",
@@ -890,6 +889,11 @@
       },
       "title": "My students",
       "needsAttention": "Needs attention"
+    },
+    "shareMessage": {
+      "practice": "{title}\n{date}, {time} ({zone})\n{link}",
+      "copied": "Message copied",
+      "copyFailed": "Failed to copy the message"
     },
     "masterSummary": {
       "reviewsAppearWhen": "Reviews will appear here once collected",
