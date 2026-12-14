@@ -322,6 +322,18 @@ export async function stubTelegram(
   return `/#${launchParams(initData, host)}`
 }
 
+/** AppSettings (`GET /settings`): the server's starting values. */
+const APP_SETTINGS = {
+  checkin_window_hours: 24,
+  feedback_window_hours: 72,
+  promo_allowed_discounts: [5, 25, 50, 75, 100],
+  practice_min_duration_minutes: 5,
+  practice_max_duration_minutes: 480,
+  practice_max_participants_limit: 10000,
+  practice_series_max_occurrences: 40,
+  practice_duration_long_min_minutes: 60,
+}
+
 /**
  * The calls every signed-in screen makes around its own content (profile,
  * unread badge, schools, stats, upcoming list) -- answered with an empty
@@ -330,6 +342,7 @@ export async function stubTelegram(
 export function mockSignedIn(api: MockApi, user: Record<string, unknown> = makeUser()): void {
   api.on('GET', '/api/v1/users/me', user)
   api.on('GET', '/api/v1/schools/mine', { items: [] })
+  api.on('GET', '/api/v1/settings', APP_SETTINGS)
   api.on('GET', '/api/v1/bookings/me/upcoming', [])
   api.on('GET', '/api/v1/bookings/me/stats', {
     practices_attended: 0,
