@@ -189,6 +189,8 @@ export const keys = {
     root: () => ['packages'] as const,
     /** `GET /packages/mine`. */
     mine: () => ['packages', 'mine'] as const,
+    /** `POST /practices/{id}/preview-purchase` -- who would pay a booking of one practice. */
+    payer: (practiceId: string) => ['packages', 'payer', practiceId] as const,
   },
   /** The velpay top-up (FE-379). */
   payments: {

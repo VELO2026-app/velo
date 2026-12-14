@@ -6,6 +6,10 @@
 // page and the profile. What this app does to it (a purchase, a booking, a
 // cancellation) is a row of ./invalidation.ts.
 //
+// Beside it, who would pay a booking of one practice (FE-459): a booking or a
+// cancellation moves a company's limit, so the entry sits under the packages
+// prefix and the same rows reach it.
+//
 // staleTime 0: an admin returning the rest, or a session written off after it
 // took place, moves the numbers without this app's own write. Every visit asks
 // again; the cached answer only removes the loader. A refresh that fails over
@@ -15,6 +19,7 @@
 
 import { computed, type ComputedRef } from 'vue'
 import { defineQueryOptions, useQuery } from '@pinia/colada'
+import { previewPurchase } from '@/api/bookings'
 import { getMyPackages } from '@/api/packages'
 import type { PackageResponse } from '@/api/types'
 import { keys } from '@/composables/queries/keys'
@@ -27,6 +32,37 @@ export const myPackagesQuery = defineQueryOptions((enabled: boolean) => ({
   staleTime: 0,
   enabled,
 }))
+
+/** Query options for who would pay a booking of one practice (preview-purchase). */
+export const practicePayerQuery = defineQueryOptions(
+  ({ practiceId, enabled }: { practiceId: string; enabled: boolean }) => ({
+    key: keys.packages.payer(practiceId),
+    query: () => previewPurchase(practiceId),
+    staleTime: 0,
+    enabled,
+  }),
+)
+
+/**
+ * Whether the client would pay a booking of the practice themselves (FE-459).
+ *
+ * False until the first answer, so what depends on it does not appear and
+ * vanish, and where the server names a company. True when no answer came: the
+ * server still refuses a company's client at the purchase (`company_pays`).
+ *
+ * @param practiceId - the practice asked about
+ * @param enabled - whether this screen has anything to ask about
+ */
+export function useSelfPays(
+  practiceId: () => string,
+  enabled: () => boolean,
+): ComputedRef<boolean> {
+  const query = useQuery(() => practicePayerQuery({ practiceId: practiceId(), enabled: enabled() }))
+  return computed(() => {
+    const answer = query.data.value
+    return answer === undefined ? query.error.value != null : !answer.company_school_id
+  })
+}
 
 /** What a screen reads from the client's packages. */
 export interface MyPackages extends ScreenQueryState {
