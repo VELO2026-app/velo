@@ -12,6 +12,9 @@
 #         company pays per employee and period (BE-317)
 #   GET   /api/v1/admin/schools/{id}/session-limit -- the limit and its
 #         employees' use of it (BE-317)
+#   The company's employees -- GET, POST, DELETE
+#   /api/v1/admin/schools/{id}/employees -- are in employees_router.py
+#   (BE-315).
 #
 # NO DELETE AND NO RENAME, BY DECISION (TZ 1, Q-ADMINDEL): a school belongs
 # to its curator, and the admin's job is to see it, not to run it. The one

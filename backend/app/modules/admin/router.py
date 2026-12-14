@@ -37,6 +37,9 @@ from fastapi import APIRouter, Depends
 from app.modules.admin.schools.router import (            # P4/GT-9
     router as schools_router,
 )
+from app.modules.admin.schools.employees_router import (  # BE-315
+    router as school_employees_router,
+)
 from app.modules.admin.finance.accruals_router import (  # BE-249
     router as finance_accruals_router,
 )
@@ -91,6 +94,7 @@ router.include_router(practices_router)      # E9/4c
 router.include_router(participants_router)   # E1
 router.include_router(taxonomy_router)       # R5
 router.include_router(schools_router)  # P4/GT-9
+router.include_router(school_employees_router)  # BE-315
 router.include_router(finance_router)  # BE-246
 router.include_router(finance_events_router)  # BE-323
 router.include_router(finance_accruals_router)  # BE-249

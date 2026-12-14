@@ -72,6 +72,7 @@ from app.modules.support.models import (
     SupportThread,
     SupportTicket,
 )
+from app.modules.users.helpers import telegram_username
 from app.modules.users.models import User, UserRole
 
 logger = structlog.get_logger()
@@ -1868,9 +1869,9 @@ def _sender_name(user: User) -> str:
     )
     if name:
         return name
-    username = (user.credentials or {}).get("telegram_username")
-    if isinstance(username, str) and username.strip():
-        return f"@{username.strip()}"
+    username = telegram_username((user.credentials or {}).get("telegram_username"))
+    if username is not None:
+        return f"@{username}"
     if user.email:
         return user.email
     return _NO_NAME

@@ -165,9 +165,22 @@
 # get_db_session rolls the request back on an exception (P-01). That is a
 # dependency of the functions that use it, not a property of them.
 #
+# THE ADMIN'S DOOR (BE-315): exclude_company_student and
+# bind_company_student act for the admin, who owns no school. In the place
+# of _lock_school_as_owner they take _lock_company -- the same no-op UPDATE
+# of the school row at the same place of the order, with "still a company"
+# (is_closed) as its condition instead of the curator: set_school_closed
+# holds that row FOR UPDATE while it opens the school, so an opening and an
+# admin's write serialise on it, and a write that finds the school open
+# there refuses (409 school_not_closed) and is rolled back. The exclusion
+# is the block's core (_block_member_core) with kind='student'; a binding
+# of an excluded person is the unblock's core; a new binding takes the
+# school before it INSERTs the member row and the journal.
+#
 # =============================================================================
 
 import secrets
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -1495,25 +1508,30 @@ async def remove_school_member(
 
 
 async def _blocked_in_school(
-    school_id: UUID, user_id: UUID, session: AsyncSession,
+    school_id: UUID,
+    user_id: UUID,
+    session: AsyncSession,
+    *,
+    kind: str | None = None,
 ) -> bool:
-    """True iff this person is blocked in this school (BE-79).
+    """True iff this person is blocked in this school (BE-79) -- blocked
+    as a member of this kind, if given (BE-315: the admin's exclusion is a
+    block of a student only).
 
     NOT _blocked_by_curator: that one reads MasterStudent.blocked_at -- the
     curator blocking somebody as a MASTER, in their own practice, which
     happens to be checked at the same door. This is the school's own block,
     written by block_school_member.
     """
+    conditions = [
+        SchoolBlock.school_id == school_id,
+        SchoolBlock.user_id == user_id,
+    ]
+    if kind is not None:
+        conditions.append(SchoolBlock.kind == kind)
     return (
         await session.execute(
-            select(
-                select(SchoolBlock.id)
-                .where(
-                    SchoolBlock.school_id == school_id,
-                    SchoolBlock.user_id == user_id,
-                )
-                .exists()
-            )
+            select(select(SchoolBlock.id).where(*conditions).exists())
         )
     ).scalar_one()
 
@@ -1780,26 +1798,72 @@ async def block_school_member(
     person never both exist.
     """
     school = await _get_school_or_404(curator_user_id, school_id, session)
+
+    async def relock() -> None:
+        # The same re-check, at the same place, for the same reason as in
+        # remove_school_member; the rollback of the swap on refusal is
+        # get_db_session's, as there.
+        if not await _lock_school_as_owner(curator_user_id, school.id, session):
+            raise NotFoundError("School not found")
+
+    await _block_member_core(
+        school,
+        user_id,
+        session,
+        actor=actor,
+        relock=relock,
+        missing=lambda: NotFoundError("Member not found"),
+    )
+
+
+async def _block_member_core(
+    school: School,
+    user_id: UUID,
+    session: AsyncSession,
+    *,
+    actor: User,
+    relock: Callable[[], Awaitable[None]],
+    missing: Callable[[], VeloError],
+    kind: str | None = None,
+) -> bool:
+    """The school block (BE-79) after the caller's door: the swap of the
+    member row for a block row, the transfer and the offer gone, the
+    school's practices closed to the person, the school re-locked, the
+    journal and the notification. True when it blocked; False when the
+    person was already blocked (as a member of `kind`, if given) and
+    nothing was written; `missing` raised for a person who is neither.
+
+    TWO DOORS (BE-315). The curator's (block_school_member) re-checks his
+    ownership of the school in `relock`; the admin's
+    (exclude_company_student) re-checks that the school is still a company
+    (_lock_company) at the same place of the order, and passes
+    kind='student': an employee is a student, a master of the school is not
+    one -- without the filter the DELETE would have blocked him as a
+    master.
+    """
     if school.curator_user_id == user_id:
         raise ConflictError(
             "The curator cannot be blocked in his own school",
             code="cannot_block_curator",
         )
 
+    conditions = [
+        SchoolMember.school_id == school.id,
+        SchoolMember.user_id == user_id,
+    ]
+    if kind is not None:
+        conditions.append(SchoolMember.kind == kind)
     removed = (
         await session.execute(
             delete(SchoolMember)
-            .where(
-                SchoolMember.school_id == school.id,
-                SchoolMember.user_id == user_id,
-            )
+            .where(*conditions)
             .returning(SchoolMember.kind, SchoolMember.joined_at)
         )
     ).first()
     if removed is None:
-        if await _blocked_in_school(school.id, user_id, session):
-            return
-        raise NotFoundError("Member not found")
+        if await _blocked_in_school(school.id, user_id, session, kind=kind):
+            return False
+        raise missing()
 
     session.add(
         SchoolBlock(
@@ -1834,11 +1898,7 @@ async def block_school_member(
     }
     if transfer_cancelled:
         data["transfer_cancelled"] = True
-    # The same re-check, at the same place, for the same reason as in
-    # remove_school_member; the rollback of the swap on refusal is
-    # get_db_session's, as there.
-    if not await _lock_school_as_owner(curator_user_id, school.id, session):
-        raise NotFoundError("School not found")
+    await relock()
     journal = _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_BLOCKED, session,
         data=data,
@@ -1853,6 +1913,7 @@ async def block_school_member(
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
     )
+    return True
 
 
 async def unblock_school_member(
@@ -1882,18 +1943,51 @@ async def unblock_school_member(
     appointment -- act on offers the block deleted.
     """
     school = await _get_school_or_404(curator_user_id, school_id, session)
+
+    async def relock() -> None:
+        if not await _lock_school_as_owner(curator_user_id, school.id, session):
+            raise NotFoundError("School not found")
+
+    if not await _unblock_member_core(
+        school, user_id, session, actor=actor, relock=relock,
+    ):
+        raise NotFoundError("Blocked member not found")
+
+
+async def _unblock_member_core(
+    school: School,
+    user_id: UUID,
+    session: AsyncSession,
+    *,
+    actor: User,
+    relock: Callable[[], Awaitable[None]],
+    kind: str | None = None,
+) -> bool:
+    """Lifting a block after the caller's door: the block row swapped back
+    for the member row as it was, the school re-locked, the journal and the
+    notification. False -- nothing written -- when the person is not
+    blocked here (as a member of `kind`, if given).
+
+    TWO DOORS (BE-315), as _block_member_core: the curator's
+    (unblock_school_member) and the admin's binding of an excluded employee
+    (restore_company_student, kind='student' -- a block of a master is the
+    curator's to lift, not the binding's).
+    """
+    conditions = [
+        SchoolBlock.school_id == school.id,
+        SchoolBlock.user_id == user_id,
+    ]
+    if kind is not None:
+        conditions.append(SchoolBlock.kind == kind)
     lifted = (
         await session.execute(
             delete(SchoolBlock)
-            .where(
-                SchoolBlock.school_id == school.id,
-                SchoolBlock.user_id == user_id,
-            )
+            .where(*conditions)
             .returning(SchoolBlock.kind, SchoolBlock.joined_at)
         )
     ).first()
     if lifted is None:
-        raise NotFoundError("Blocked member not found")
+        return False
 
     session.add(
         SchoolMember(
@@ -1905,8 +1999,7 @@ async def unblock_school_member(
     )
     await session.flush()
 
-    if not await _lock_school_as_owner(curator_user_id, school.id, session):
-        raise NotFoundError("School not found")
+    await relock()
     journal = _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_UNBLOCKED, session,
         data={
@@ -1923,6 +2016,211 @@ async def unblock_school_member(
         school_id=school.id,
         school_name=school.name,
         actor_name=display_name(actor.first_name, actor.last_name),
+    )
+    return True
+
+
+# ===========================================================================
+# The admin's door to a company's students (BE-315)
+#
+# A company is a closed school (BE-247). The admin -- the owner of the
+# platform, not of the school (owner ruling 25) -- excludes a student and
+# binds a person to the company by mail. Both go through the cores of the
+# block above; what replaces the curator's ownership is _lock_company: the
+# school row locked at the same place of the order, with "still a company"
+# as its condition.
+# ===========================================================================
+
+
+def _school_not_closed() -> ConflictError:
+    """The one refusal for a school that is no company (BE-317's code)."""
+    return ConflictError(
+        "The school is not closed: it is no company", code="school_not_closed",
+    )
+
+
+async def _company_or_error(school_id: UUID, session: AsyncSession) -> School:
+    """The school, if it is a company: 404 school_not_found, 409
+    school_not_closed. The fast path; _lock_company re-checks under the
+    school's lock."""
+    school = await session.get(School, school_id)
+    if school is None:
+        raise NotFoundError("School not found", code="school_not_found")
+    if not school.is_closed:
+        raise _school_not_closed()
+    return school
+
+
+async def _lock_company(school_id: UUID, session: AsyncSession) -> None:
+    """Lock the school row IF it is still a company; the admin's
+    _lock_school_as_owner (module header, THE ADMIN'S DOOR).
+
+    The same no-op UPDATE at the same place of the order -- after the child
+    rows the writer locks -- with is_closed instead of the curator as its
+    condition. set_school_closed holds the row FOR UPDATE while it opens
+    the school, so an opening and an exclusion serialise: the exclusion
+    either commits first or finds the school open here and refuses, rolled
+    back with everything it wrote (P-01).
+    """
+    row = (
+        await session.execute(
+            update(School)
+            .where(School.id == school_id, School.is_closed.is_(True))
+            .values(updated_at=School.updated_at)
+            .returning(School.id)
+            .execution_options(synchronize_session=False)
+        )
+    ).first()
+    if row is not None:
+        return
+    exists = (
+        await session.execute(select(School.id).where(School.id == school_id))
+    ).first()
+    if exists is None:
+        raise NotFoundError("School not found", code="school_not_found")
+    raise _school_not_closed()
+
+
+async def exclude_company_student(
+    school_id: UUID,
+    user_id: UUID,
+    session: AsyncSession,
+    *,
+    actor: User,
+) -> bool:
+    """The admin excludes an employee -- a student -- of a company
+    (BE-315): the school block of BE-79, its practices closed to the person
+    -- future bookings cancelled and refunded in full, what the company paid
+    being 0 -- and the queue left (owner ruling 40 (1)).
+
+    True when excluded now; False when already excluded (a block of a
+    student), nothing written. 404 employee_not_found for anybody else --
+    a master of the school included; 409 cannot_block_curator; 404
+    school_not_found, 409 school_not_closed.
+    """
+    school = await _company_or_error(school_id, session)
+    return await _block_member_core(
+        school,
+        user_id,
+        session,
+        actor=actor,
+        relock=lambda: _lock_company(school.id, session),
+        missing=lambda: NotFoundError(
+            "Employee not found", code="employee_not_found",
+        ),
+        kind=SchoolMemberKind.STUDENT.value,
+    )
+
+
+async def restore_company_student(
+    school: School,
+    user_id: UUID,
+    session: AsyncSession,
+    *,
+    actor: User,
+) -> bool:
+    """An excluded employee bound again (BE-315): the block of a student
+    lifted, the membership back as it was -- the journal's member_unblocked
+    and the person's school.member_unblocked, as when the curator lifts it.
+    False when there is no such block."""
+    return await _unblock_member_core(
+        school,
+        user_id,
+        session,
+        actor=actor,
+        relock=lambda: _lock_company(school.id, session),
+        kind=SchoolMemberKind.STUDENT.value,
+    )
+
+
+async def bind_company_student(
+    school_id: UUID,
+    user_id: UUID,
+    session: AsyncSession,
+    *,
+    actor: User,
+) -> str:
+    """The admin binds a person to a company as its student (BE-315) --
+    the person the caller found by a confirmed email. Answers "joined",
+    "already_member" or "restored".
+
+      - the curator                      -> 409 own_school;
+      - a master of the school           -> 409 already_master: making a
+                                            master a student is the
+                                            curator's appointment (BE-59);
+      - a student already                -> already_member, nothing written;
+      - blocked here as a master         -> 409 blocked_as_master: lifting
+                                            that block brings back a master,
+                                            the curator's decision (BE-79);
+      - excluded (blocked as a student)  -> restored: the block lifted;
+      - anybody else                     -> joined: member_joined by the
+                                            admin, no notification (no new
+                                            type, BE-315).
+
+    The curator's block of a master in his own practices (MasterStudent,
+    blocked_by_curator) is no bar: it is about the curator's master, not
+    the company; a student of another company neither (a booking's payer
+    is the practice's school, company_limits decide_payer).
+
+    LOCK ORDER (module header): the block row (restored), else the school
+    (_lock_company) and then the new member row and the journal. A join
+    by the link racing this binding INSERTs the same (school, person): the
+    loser catches the unique index and answers with the winner's row, as
+    join_school_by_token does.
+    """
+    school = await _company_or_error(school_id, session)
+    if school.curator_user_id == user_id:
+        raise ConflictError("This is the school's curator", code="own_school")
+
+    member = await _membership_row(school.id, user_id, session)
+    if member is not None:
+        if member.kind != SchoolMemberKind.STUDENT.value:
+            raise _already_master()
+        return "already_member"
+
+    if await _blocked_in_school(
+        school.id, user_id, session, kind=SchoolMemberKind.MASTER.value,
+    ):
+        raise ConflictError(
+            "Blocked in this school as a master", code="blocked_as_master",
+        )
+    if await restore_company_student(school, user_id, session, actor=actor):
+        return "restored"
+
+    await _lock_company(school.id, session)
+    try:
+        async with session.begin_nested():
+            session.add(
+                SchoolMember(
+                    school_id=school.id,
+                    user_id=user_id,
+                    kind=SchoolMemberKind.STUDENT.value,
+                )
+            )
+            await session.flush()
+    except IntegrityError:
+        winner = await _membership_row(school.id, user_id, session)
+        if winner is None:
+            raise NotFoundError(
+                "School not found", code="school_not_found",
+            ) from None
+        if winner.kind != SchoolMemberKind.STUDENT.value:
+            raise _already_master() from None
+        return "already_member"
+    _record_school_event(
+        school.id,
+        actor,
+        SchoolEventKind.MEMBER_JOINED,
+        session,
+        data={EVENT_DATA_KIND: SchoolMemberKind.STUDENT.value},
+    )
+    await session.flush()
+    return "joined"
+
+
+def _already_master() -> ConflictError:
+    return ConflictError(
+        "Already a master of this school", code="already_master",
     )
 
 

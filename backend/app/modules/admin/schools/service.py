@@ -17,6 +17,11 @@
 # is a closed school) and by is_active -- and one school by id, in the shape
 # of the list's row, built by the same _items.
 #
+# A COMPANY'S EMPLOYEES (BE-315): its students, members and excluded, with
+# their addresses; the exclusion and the binding by mail are writes of the
+# schools module (exclude_company_student, bind_company_student -- its
+# public door for the admin), called from here with the admin's audit.
+#
 # ON THE DUPLICATED PREDICATE. _verified_profile_exists in
 # app/modules/schools/service.py answers exactly the question
 # _profile_verified below answers, and this module deliberately does NOT
@@ -34,13 +39,20 @@
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import Select, case, func, or_, select
+from sqlalchemy import Select, case, func, literal, null, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.audit import record_audit
 from app.core.exceptions import ConflictError, NotFoundError, VeloError
 from app.core.instance_settings import read_instance_settings
+from app.modules.admin.schools.employees_schemas import (
+    AdminCompanyEmployee,
+    AdminEmployeeStatus,
+    BindEmployeeResponse,
+    BindOutcome,
+    PaginatedAdminCompanyEmployees,
+)
 from app.modules.admin.schools.schemas import (
     AdminSchoolCuratorRef,
     AdminSchoolKind,
@@ -53,6 +65,7 @@ from app.modules.admin.schools.schemas import (
     SessionLimitUsageResponse,
     SetSchoolClosedResponse,
 )
+from app.modules.auth.email_login import check_address
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.company_limits.service import (
     period_days,
@@ -61,8 +74,17 @@ from app.modules.company_limits.service import (
 )
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice
-from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
-from app.modules.users.helpers import display_name
+from app.modules.schools.models import (
+    School,
+    SchoolBlock,
+    SchoolMember,
+    SchoolMemberKind,
+)
+from app.modules.schools.service import (
+    bind_company_student,
+    exclude_company_student,
+)
+from app.modules.users.helpers import display_name, telegram_username
 from app.modules.users.models import User
 
 _MEMBER_KIND_MASTER = "master"
@@ -156,23 +178,12 @@ def _base_query() -> Select:
     )
 
 
-def _telegram_username(credentials: dict | None) -> str | None:
-    """The curator's Telegram username as users.credentials holds it (auth/
-    service.py upsert_user_on_login writes what Telegram gave): trimmed,
-    without "@"; null when absent, blank or not a string -- read as
-    support/service.py reads it."""
-    username = (credentials or {}).get("telegram_username")
-    if not isinstance(username, str):
-        return None
-    username = username.strip().lstrip("@").strip()
-    return username or None
-
-
-def _curator_full_name() -> ColumnElement[str]:
-    """ "first last" of the curator, as the school's roster searches its
-    people (schools/service.py, the member and roster lists). A curator
-    with no name is shown as display_name's placeholder, and is not found
-    by that word: the placeholder is not in the row."""
+def _full_name() -> ColumnElement[str]:
+    """ "first last" of a person -- a school's curator, a company's employee
+    -- as the school's roster searches its people (schools/service.py, the
+    member and roster lists). A person with no name is shown as
+    display_name's placeholder, and is not found by that word: the
+    placeholder is not in the row."""
     return func.concat(
         func.coalesce(User.first_name, ""),
         " ",
@@ -201,7 +212,7 @@ def _filters(
         clauses.append(
             or_(
                 School.name.icontains(needle, autoescape=True),
-                _curator_full_name().icontains(needle, autoescape=True),
+                _full_name().icontains(needle, autoescape=True),
             )
         )
     if kind is not None:
@@ -237,7 +248,9 @@ async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
                 display_name=display_name(
                     curator.first_name, curator.last_name
                 ),
-                telegram_username=_telegram_username(curator.credentials),
+                telegram_username=telegram_username(
+                    (curator.credentials or {}).get("telegram_username")
+                ),
             ),
             masters_count=counts.get(school.id, (0, 0))[0],
             students_count=counts.get(school.id, (0, 0))[1],
@@ -479,15 +492,14 @@ async def _audit_session_limit(
 async def _closed_school(
     session: AsyncSession, school_id: UUID, *, lock: bool,
 ) -> School:
-    """The school of a session limit: 404 school_not_found; an open school
-    is no company, 409 school_not_closed."""
+    """The school of a session limit or of employees: 404
+    school_not_found; an open school is no company, 409 school_not_closed."""
     school = await session.get(School, school_id, with_for_update=lock)
     if school is None:
         raise NotFoundError("School not found", code="school_not_found")
     if not school.is_closed:
         raise ConflictError(
-            "An open school is no company: it has no session limit",
-            code="school_not_closed",
+            "An open school is no company", code="school_not_closed",
         )
     return school
 
@@ -596,3 +608,192 @@ async def get_school_session_limit(
             items=items, total=total, limit=limit, offset=offset,
         ),
     )
+
+
+# -- A company's employees (BE-315) --
+
+
+def _employees(school_id: UUID):
+    """The company's students as one relation: (user_id, joined_at, status,
+    excluded_at) -- the member rows of kind student and the block rows of
+    kind student (a person has one of the two, never both: SchoolBlock).
+    A master of the school is no employee and is in neither."""
+    members = select(
+        SchoolMember.user_id.label("user_id"),
+        SchoolMember.joined_at.label("joined_at"),
+        literal(AdminEmployeeStatus.MEMBER.value).label("status"),
+        null().label("excluded_at"),
+    ).where(
+        SchoolMember.school_id == school_id,
+        SchoolMember.kind == SchoolMemberKind.STUDENT.value,
+    )
+    blocks = select(
+        SchoolBlock.user_id.label("user_id"),
+        SchoolBlock.joined_at.label("joined_at"),
+        literal(AdminEmployeeStatus.EXCLUDED.value).label("status"),
+        SchoolBlock.blocked_at.label("excluded_at"),
+    ).where(
+        SchoolBlock.school_id == school_id,
+        SchoolBlock.kind == SchoolMemberKind.STUDENT.value,
+    )
+    return union_all(members, blocks).subquery("employees")
+
+
+def _employee_query(school_id: UUID):
+    employees = _employees(school_id)
+    return employees, (
+        select(
+            employees.c.user_id,
+            employees.c.joined_at,
+            employees.c.status,
+            employees.c.excluded_at,
+            User.first_name,
+            User.last_name,
+            User.email,
+            User.credentials["telegram_username"],
+        )
+        .join(User, User.id == employees.c.user_id)
+    )
+
+
+def _employee_of(row) -> AdminCompanyEmployee:
+    (
+        user_id, joined_at, status, excluded_at,
+        first_name, last_name, email, username,
+    ) = row
+    return AdminCompanyEmployee(
+        user_id=user_id,
+        display_name=display_name(first_name, last_name),
+        email=email,
+        telegram_username=telegram_username(username),
+        joined_at=joined_at,
+        status=status,
+        excluded_at=excluded_at,
+    )
+
+
+async def list_company_employees(
+    school_id: UUID,
+    session: AsyncSession,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    search: str | None = None,
+    status: AdminEmployeeStatus | None = None,
+) -> PaginatedAdminCompanyEmployees:
+    """A company's employees (BE-315), newest first by the day they joined.
+
+    search -- trimmed; empty or blank is no search; case-insensitive, a
+    part of the person's name or of his address, %, _ and the escape
+    character matched as themselves (the search of the schools list,
+    BE-331). status -- members or excluded; not sent, both. total counts
+    what the search and the status let through. 404 school_not_found, 409
+    school_not_closed.
+    """
+    await _closed_school(session, school_id, lock=False)
+    employees, query = _employee_query(school_id)
+    clauses: list[ColumnElement[bool]] = []
+    needle = (search or "").strip()
+    if needle:
+        clauses.append(
+            or_(
+                _full_name().icontains(needle, autoescape=True),
+                User.email.icontains(needle, autoescape=True),
+            )
+        )
+    if status is not None:
+        clauses.append(employees.c.status == status.value)
+    total = (
+        await session.execute(
+            select(func.count())
+            .select_from(employees)
+            .join(User, User.id == employees.c.user_id)
+            .where(*clauses)
+        )
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            query.where(*clauses)
+            .order_by(employees.c.joined_at.desc(), employees.c.user_id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    return PaginatedAdminCompanyEmployees(
+        items=[_employee_of(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+async def _employee(
+    school_id: UUID, user_id: UUID, session: AsyncSession,
+) -> AdminCompanyEmployee:
+    employees, query = _employee_query(school_id)
+    row = (
+        await session.execute(query.where(employees.c.user_id == user_id))
+    ).one()
+    return _employee_of(row)
+
+
+async def bind_company_employee(
+    school_id: UUID,
+    email: str,
+    admin: User,
+    session: AsyncSession,
+) -> BindEmployeeResponse:
+    """Bind the person with this confirmed email to the company as its
+    student (BE-315, owner ruling 40 (2)): schools/service.py
+    bind_company_student says what each person gets. The address as velo
+    looks it up (check_address: 422 address_invalid); nobody has it -- 404
+    email_not_registered: the person signs up first. The audit names the
+    admin when the binding wrote something."""
+    address = check_address(email)
+    user_id = (
+        await session.execute(select(User.id).where(User.email == address))
+    ).scalar_one_or_none()
+    if user_id is None:
+        raise NotFoundError(
+            "No account has this email", code="email_not_registered",
+        )
+    outcome = BindOutcome(
+        await bind_company_student(school_id, user_id, session, actor=admin)
+    )
+    if outcome is not BindOutcome.ALREADY_MEMBER:
+        await record_audit(
+            event="company_employee_bound",
+            actor_id=admin.id,
+            actor_type="admin",
+            target_type="school",
+            target_id=school_id,
+            data={"user_id": str(user_id), "outcome": outcome.value},
+            session=session,
+        )
+    return BindEmployeeResponse(
+        employee=await _employee(school_id, user_id, session),
+        outcome=outcome,
+    )
+
+
+async def exclude_company_employee(
+    school_id: UUID,
+    user_id: UUID,
+    admin: User,
+    session: AsyncSession,
+) -> None:
+    """Exclude an employee of the company (BE-315, owner ruling 40 (1)):
+    schools/service.py exclude_company_student -- the school block, his
+    future bookings of the school's practices cancelled and refunded. A
+    second exclusion writes nothing; the audit names the admin when this
+    one did."""
+    if await exclude_company_student(school_id, user_id, session, actor=admin):
+        await record_audit(
+            event="company_employee_excluded",
+            actor_id=admin.id,
+            actor_type="admin",
+            target_type="school",
+            target_id=school_id,
+            data={"user_id": str(user_id)},
+            session=session,
+        )

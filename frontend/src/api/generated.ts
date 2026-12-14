@@ -9,11 +9,17 @@
 
 // -- Enums --------------------------------------------------------------------
 
+/** member -- a student of the company now; excluded -- blocked in it as a student (by the admin, or by the curator: the block is one). */
+export type AdminEmployeeStatus = 'member' | 'excluded'
+
 /** The kind filter of GET /admin/schools (BE-331). A company is a closed school (BE-247, School.is_closed): the screen asks for a school or a company, and that a company is a closed school stays the backend's rule. */
 export type AdminSchoolKind = 'school' | 'company'
 
 /** Who can see/book a practice (Master GROUPS P5, PROMPT №594). PUBLIC: everyone (default -- matches every practice's behavior before this column existed, see the migration's backfill). STUDENTS: anyone with >= 1 non-cancelled booking on this master's practices (the same "derived «Ученики»" rule groups_service.py already uses). GROUPS: members of at least one of the practice's target CUSTOM groups (practice_audience_group). SCHOOLS: the curator and every member of the school the practice BELONGS TO (Practice.school_id, BE-74) -- AND only while the master still belongs to that school. That second half has no counterpart in the three kinds above and is the point of this one: a school's audience is lent to a teacher, not given. A master who leaves or is removed stops broadcasting to a room that is no longer theirs, without anyone editing the practice. Requires an owning school: a practice without one cannot carry this kind. A blocked student is EXCLUDED from all four -- see practices/audience_service.py, the single shared predicate every enforcement point reuses. */
 export type AudienceKind = 'public' | 'students' | 'groups' | 'schools'
+
+/** joined -- a student now; already_member -- was one, nothing written; restored -- was excluded, the block lifted and the membership back as it was. */
+export type BindOutcome = 'joined' | 'already_member' | 'restored'
 
 /** Booking lifecycle statuses. */
 export type BookingStatus = 'pending' | 'confirmed' | 'attended' | 'no_show' | 'cancelled'
@@ -95,6 +101,17 @@ export interface Accruals {
 /** POST /masters/me/groups/{id}/members. */
 export interface AddGroupMemberRequest {
   student_user_id: string
+}
+
+/** One employee of a company, as the admin's list shows them. email -- the account's confirmed address (users.email); null for an account without one: a student who joined while the school was open, one brought back by lifting a block, a master made a student -- the paths that do not ask for an address (BE-316). telegram_username -- the one reader's form (users/helpers.py telegram_username); null when there is none. joined_at -- when the person joined the school; a block carries it over. excluded_at -- when the person was blocked; null for a member. */
+export interface AdminCompanyEmployee {
+  user_id: string
+  display_name: string
+  email: string | null
+  telegram_username: string | null
+  joined_at: string
+  status: AdminEmployeeStatus
+  excluded_at: string | null
 }
 
 /** Response for verify/reject actions. */
@@ -481,6 +498,17 @@ export interface AudiencePreviewResponse {
 export interface AuthResponse {
   user: UserResponse
   session_token: string
+}
+
+/** POST /api/v1/admin/schools/{school_id}/employees: the person, by the confirmed email on his account. Checked as velo looks an address up (auth/email_login.py check_address): trimmed, lower-cased, one address; anything else is 422 address_invalid. */
+export interface BindEmployeeRequest {
+  email: string
+}
+
+/** The employee as he is now, and what the binding did. */
+export interface BindEmployeeResponse {
+  employee: AdminCompanyEmployee
+  outcome: BindOutcome
 }
 
 /** POST /masters/me/students/{student_user_id}/block. cancelled_bookings_count: how many FUTURE confirmed bookings on this master's practices were cancelled (and refunded via the reused refund_booking() path) as a side effect of the block. */
@@ -1377,6 +1405,14 @@ export interface MonthReport {
 /** POST /masters/me/schools/{id}/transfer. to_user_id only: the eligible set is the school's visible masters, and the service checks membership against exactly the roster it shows, so there is nothing else for the caller to state. */
 export interface OfferSchoolTransferRequest {
   to_user_id: string
+}
+
+/** GET /api/v1/admin/schools/{school_id}/employees. */
+export interface PaginatedAdminCompanyEmployees {
+  items: AdminCompanyEmployee[]
+  total: number
+  limit: number
+  offset: number
 }
 
 /** GET /api/v1/admin/practices -- paginated, scope-filtered list. */

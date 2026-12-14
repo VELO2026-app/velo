@@ -79,7 +79,7 @@ from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.practices.service import resolve_price_change
 from app.modules.practices.service_kinds import check_service_kind_change
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import display_name, telegram_username
 from app.modules.users.models import User
 from app.modules.zoom.models import ZoomAttendanceSegment, ZoomMeeting
 
@@ -90,16 +90,6 @@ _HIDDEN_STATUSES = (
     PracticeStatus.DRAFT.value,
     PracticeStatus.DELETED.value,
 )
-
-
-def _telegram_username(value: object) -> str | None:
-    """users.credentials.telegram_username as the roster shows it: trimmed,
-    without "@"; None for a missing key, null, a blank or a non-string --
-    the form of the curator's Telegram of BE-331 (admin/schools/service.py
-    _telegram_username, gate answer V4: one fact, one form)."""
-    if not isinstance(value, str):
-        return None
-    return value.strip().lstrip("@").strip() or None
 
 
 def _outcome_counts(
@@ -312,12 +302,12 @@ async def get_admin_practice_detail(
             segment=segment,
             company_name=names[school_id] if school_id is not None else None,
             cancelled_at=cancelled_at,
-            telegram_username=_telegram_username(telegram_username),
+            telegram_username=telegram_username(username),
         )
         for (
             booking_id, user_id, booking_status, first_name, last_name,
             avatar_url, outcome, decided_by, reason, outcome_service_kind,
-            segment, school_id, cancelled_at, telegram_username,
+            segment, school_id, cancelled_at, username,
         ) in roster_rows
     ]
     instance = await read_instance_settings(session)
