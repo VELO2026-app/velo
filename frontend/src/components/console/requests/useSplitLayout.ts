@@ -22,9 +22,12 @@ export const MEDIUM_QUERY = '(max-width: 1199px)'
  * The layout of a master-detail screen for the current window.
  *
  * @param hasOpenItem - whether an item is open (picked in the URL)
+ * @param phone - the screen is the admin on a phone (FE-450): the list and the
+ *   item take turns at any width, a phone turned sideways included
  */
-export function useSplitLayout(hasOpenItem: () => boolean) {
-  const single = useMediaQuery(SINGLE_PANE_QUERY)
+export function useSplitLayout(hasOpenItem: () => boolean, phone = false) {
+  const narrow = useMediaQuery(SINGLE_PANE_QUERY)
+  const single = computed(() => phone || narrow.value)
   const medium = useMediaQuery(MEDIUM_QUERY)
   return {
     /** The list and the item take turns: no item is picked for the admin. */

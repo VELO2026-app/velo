@@ -2,10 +2,11 @@
 // VELO Frontend -- ConsoleShell tests (guard-adjacent, like the other shells' tests)
 // =============================================================================
 //
-// What the console's shell decides: where the console opens (the stub
-// inside Telegram and in a small window, the menu otherwise), which menu
-// item is current, the live counters on the menu and their failure toast,
-// and the two ways out to the user mode. Real Pinia + Pinia Colada with
+// What the console's shell decides: where the web console opens (the admin on
+// a phone inside Telegram and in a small window, the menu otherwise), which
+// menu item is current, the live counters on the menu and their failure toast,
+// and the two ways out to the user mode. The phone's own screens have their
+// tests in views/console/phone. Real Pinia + Pinia Colada with
 // @/api/admin mocked underneath; a small real router with the route names
 // the shell links to. The platform, the window size and the clipboard are
 // the mocked boundaries.
@@ -30,6 +31,7 @@ import { CONSOLE_MODULES } from '@/utils/console/modules'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
+vi.mock('@/api/support')
 
 // The instance options: the payout queue is the payments option's.
 const options = vi.hoisted(() => ({ payments: true }))
@@ -94,6 +96,8 @@ let router: Router
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 5; i++) await nextTick()
+  // The admin on a phone is its own chunk (ConsoleShell).
+  await vi.dynamicImportSettled()
   await new Promise((resolve) => setTimeout(resolve, 0))
   await nextTick()
 }
@@ -155,20 +159,16 @@ afterEach(() => {
 })
 
 describe('ConsoleShell: where the console opens', () => {
-  it('shows the Telegram stub inside Telegram and asks the server for nothing', async () => {
-    env.name = 'telegram'
+  it.each([
+    ['inside Telegram', 'telegram' as const, true],
+    ['in a browser window smaller than a tablet', 'standalone' as const, false],
+  ])('shows the admin on a phone %s, without the menu', async (_, name, large) => {
+    env.name = name
+    env.large = large
     await mount('console-dashboard')
 
-    expect(byTestId('console-stub')?.getAttribute('data-reason')).toBe('telegram')
+    expect(byTestId('phone-home')).not.toBeNull()
     expect(byTestId('console-shell')).toBeNull()
-    expect(adminApi.getAdminStats).not.toHaveBeenCalled()
-  })
-
-  it('shows the small-window stub in a browser window smaller than a tablet', async () => {
-    env.large = false
-    await mount('console-dashboard')
-
-    expect(byTestId('console-stub')?.getAttribute('data-reason')).toBe('narrow')
   })
 
   it('shows the menu with the current module marked in a large browser window', async () => {
@@ -319,12 +319,12 @@ describe('ConsoleShell: the way to the user mode', () => {
     expect(router.currentRoute.value.name).toBe('user-dashboard')
   })
 
-  it('switches the UI to the user mode from the stub, then opens the user home', async () => {
+  it('switches the UI to the user mode from the phone home, then opens the user home', async () => {
     env.name = 'telegram'
     await mount('console-dashboard')
 
-    expect(byTestId('console-stub-sign-out')).toBeNull()
-    byTestId('console-stub-user-mode')?.click()
+    expect(byTestId('phone-sign-out')).toBeNull()
+    byTestId('phone-user-mode')?.click()
     await flush()
 
     expect(useUiStore().uiMode).toBe('user')
@@ -377,13 +377,13 @@ describe('ConsoleShell: a computer, with the master workplace (FE-411)', () => {
     expect(logout).toHaveBeenCalledTimes(1)
   })
 
-  it('signs out from the stub of a narrowed window, which has no user mode', async () => {
+  it('signs out from the phone home of a narrowed window, which has no user mode', async () => {
     env.large = false
     await mountBuilt(['user', 'master', 'admin'])
     const logout = vi.spyOn(useAuthStore(), 'logout').mockResolvedValue(undefined)
-    expect(byTestId('console-stub-user-mode')).toBeNull()
+    expect(byTestId('phone-user-mode')).toBeNull()
 
-    byTestId('console-stub-sign-out')?.click()
+    byTestId('phone-sign-out')?.click()
     await flush()
     expect(logout).not.toHaveBeenCalled()
     document.querySelectorAll<HTMLElement>('.v-confirm__actions button')[1]?.click()
@@ -392,45 +392,45 @@ describe('ConsoleShell: a computer, with the master workplace (FE-411)', () => {
     expect(logout).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves the stub inside Telegram as it was: user mode, no sign-out', async () => {
+  it('keeps the user mode inside Telegram, with no sign-out', async () => {
     env.name = 'telegram'
     await mountBuilt(['user', 'master', 'admin'])
 
-    expect(byTestId('console-stub-user-mode')).not.toBeNull()
-    expect(byTestId('console-stub-sign-out')).toBeNull()
+    expect(byTestId('phone-user-mode')).not.toBeNull()
+    expect(byTestId('phone-sign-out')).toBeNull()
   })
 })
 
-describe('ConsoleShell: copying the console link on the stub', () => {
-  function stubWithClipboard(writeText: () => Promise<void>): void {
+describe('ConsoleShell: copying the console link on a phone', () => {
+  function phoneWithClipboard(writeText: () => Promise<void>): void {
     env.large = false
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   }
 
   it('copies the address asked for and says so, then reads «copy» again', async () => {
     const writeText = vi.fn(() => Promise.resolve())
-    stubWithClipboard(writeText)
+    phoneWithClipboard(writeText)
     await mount('console-dashboard')
     vi.useFakeTimers()
 
-    byTestId('console-stub-copy')?.click()
+    byTestId('phone-copy-link')?.click()
     await vi.waitFor(() =>
-      expect(byTestId('console-stub-copy')?.textContent?.trim()).toBe('Ссылка скопирована'),
+      expect(byTestId('phone-copy-link')?.textContent?.trim()).toBe('Ссылка скопирована'),
     )
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/admin/dashboard`)
 
     await vi.advanceTimersByTimeAsync(3000)
-    expect(byTestId('console-stub-copy')?.textContent?.trim()).toBe('Скопировать ссылку')
+    expect(byTestId('phone-copy-link')?.textContent?.trim()).toBe('Скопировать ссылку')
   })
 
   it('says the copy failed when the clipboard refuses', async () => {
-    stubWithClipboard(() => Promise.reject(new Error('denied')))
+    phoneWithClipboard(() => Promise.reject(new Error('denied')))
     await mount('console-dashboard')
 
-    byTestId('console-stub-copy')?.click()
+    byTestId('phone-copy-link')?.click()
 
     await vi.waitFor(() =>
-      expect(byTestId('console-stub-copy')?.textContent?.trim()).toBe('Не удалось скопировать'),
+      expect(byTestId('phone-copy-link')?.textContent?.trim()).toBe('Не удалось скопировать'),
     )
   })
 })

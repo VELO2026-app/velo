@@ -22,7 +22,11 @@
 -->
 
 <template>
-  <ConsoleCard :title="t('console.masters.detail.rights')" data-testid="master-rights-card">
+  <ConsoleCard
+    v-if="!revokeOnly"
+    :title="t('console.masters.detail.rights')"
+    data-testid="master-rights-card"
+  >
     <div class="rights-card__row">
       <div class="rights-card__text">
         <span class="rights-card__name">{{ t('console.masters.detail.schoolRight') }}</span>
@@ -42,7 +46,7 @@
     :title="t('console.masters.detail.revoke')"
     data-testid="master-revoke-card"
   >
-    <div class="rights-card__row">
+    <div class="rights-card__row" :class="{ 'rights-card__row--stacked': revokeOnly }">
       <p class="rights-card__hint rights-card__hint--wide">
         {{ t('console.masters.detail.revokeText') }}
       </p>
@@ -85,6 +89,8 @@ const props = defineProps<{
   master: AdminMasterDetail
   /** Show the right without the means to change it. */
   readonly?: boolean
+  /** The revoke alone, no school right: the admin on a phone (FE-450). */
+  revokeOnly?: boolean
 }>()
 
 const toast = useToast()
@@ -196,6 +202,12 @@ async function onRevoke(): Promise<void> {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-5);
+}
+
+/* On a phone the button goes under the words. */
+.rights-card__row--stacked {
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .rights-card__text {

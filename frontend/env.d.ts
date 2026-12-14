@@ -117,6 +117,8 @@ interface TelegramWebApp {
   setBackgroundColor(color: string): void
   /** Open an external URL in the system browser. */
   openLink(url: string): void
+  /** Open a t.me link inside Telegram (the share picker among them). */
+  openTelegramLink(url: string): void
 
   /** Haptic feedback API. */
   HapticFeedback: {

@@ -21,7 +21,9 @@
 // `complaints` | `methods`, support `open`, masters `pending`.
 //
 // A queue of a module the admin's role may not open is not shown, and its own
-// request is not sent (FE-270; roles exist in a demo build only).
+// request is not sent (FE-270; roles exist in a demo build only). The same
+// holds for a queue the caller does not ask for: the admin on a phone
+// (FE-450) works three of them.
 // =============================================================================
 
 import { t } from '@/locales'
@@ -52,17 +54,30 @@ export interface AttentionQueuesState {
   reload: () => void
 }
 
-/** The attention queues with their counts, for the dashboard. */
-export function useAttentionQueues(): AttentionQueuesState {
+/** The key of one attention queue. */
+export type AttentionQueueKey = 'verifications' | 'complaints' | 'methods' | 'tickets' | 'payouts'
+
+/**
+ * The attention queues with their counts, for the dashboard.
+ *
+ * @param only - the queues to show, in menu order; none -- all of them
+ */
+export function useAttentionQueues(only?: readonly AttentionQueueKey[]): AttentionQueuesState {
+  const wants = (key: AttentionQueueKey): boolean => only === undefined || only.includes(key)
   const toast = useToast()
   const { allows } = useConsoleAccess()
   const counters = useAdminStats()
-  const tickets = useQuery(() => ({ ...adminOpenTicketsQuery(), enabled: allows('support') }))
+  const tickets = useQuery(() => ({
+    ...adminOpenTicketsQuery(),
+    enabled: wants('tickets') && allows('support'),
+  }))
   const ticketsState = screenQueryState(tickets)
   // The payout queue is the payments option's admin surface: with the option
   // off there is no queue and no request.
   const paymentsEnabled = consoleHasPayments()
-  const payouts = useQuery(() => adminPendingWithdrawalsQuery(paymentsEnabled && allows('finance')))
+  const payouts = useQuery(() =>
+    adminPendingWithdrawalsQuery(wants('payouts') && paymentsEnabled && allows('finance')),
+  )
   const payoutsState = screenQueryState(payouts)
 
   // The counters' failure is the menu's toast; these two are the dashboard's.
@@ -75,7 +90,7 @@ export function useAttentionQueues(): AttentionQueuesState {
     // Zero while unanswered would read "nothing waits": null until it answers.
     const known = counters.stats.value !== null
     const label = (key: string): string => t(`console.dashboard.attention.queues.${key}`)
-    const list: (AttentionQueue & { module: ConsoleModuleKey })[] = [
+    const list: (AttentionQueue & { key: AttentionQueueKey; module: ConsoleModuleKey })[] = [
       {
         module: 'masters',
         key: 'verifications',
@@ -124,7 +139,7 @@ export function useAttentionQueues(): AttentionQueuesState {
         retry: () => void payouts.refetch(),
       })
     }
-    return list.filter((queue) => allows(queue.module))
+    return list.filter((queue) => wants(queue.key) && allows(queue.module))
   })
 
   return {

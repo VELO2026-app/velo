@@ -170,9 +170,19 @@ export const START_PARAM_KINDS: readonly StartParamKind[] = [
       admin: { name: 'console-support', query: { ticket: ID } },
     },
   },
-  // The admin notification verbs have no screen of their own (no admin bell).
+  // There is no admin bell: the bare verbs open the app as usual.
   { kind: 'open_notifications', value: 'open_notifications', lands: everyone('home') },
   { kind: 'open_admin_masters', value: 'open_admin_masters', lands: everyone('home') },
+  {
+    // FE-450: the applicant's card; another account's link opens the app as usual.
+    kind: 'open_admin_masters',
+    value: `open_admin_masters__${ID}`,
+    lands: {
+      user: 'home',
+      master: 'home',
+      admin: { name: 'console-masters-detail', params: { id: ID } },
+    },
+  },
 ]
 
 /** Values that are no link: the browser says "no such link", Telegram opens the app as usual.
