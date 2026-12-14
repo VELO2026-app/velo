@@ -19,6 +19,7 @@ import ConsoleUsersView from '@/views/console/people/ConsoleUsersView.vue'
 import * as adminApi from '@/api/admin'
 import type { UserResponse } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
+import { applyInstanceConfig } from '@/platform/instance'
 
 vi.mock('@/api/admin')
 
@@ -137,6 +138,7 @@ afterEach(() => {
   root = null
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  applyInstanceConfig(null)
 })
 
 describe('ConsoleUsersView', () => {
@@ -391,5 +393,19 @@ describe.each(['manage', 'view'] as const)('ConsoleUsersView at the level "%s"',
       expect(root?.querySelector('[data-testid="view-only"]') !== null).toBe(!may),
     )
     expect(rows().some((row) => rowButton(row, 'Сделать мастером') !== undefined)).toBe(may)
+  })
+})
+
+// FE-437: without the payments option there are no packages of sessions.
+describe.each([
+  ['on', true],
+  ['off', false],
+] as const)('ConsoleUsersView with payments %s', (_name, payments) => {
+  it(`offers the packages of a person: ${payments}`, async () => {
+    applyInstanceConfig({ options: { payments: String(payments) } })
+    await mount()
+
+    expect(rows().every((row) => rowButton(row, 'Пакеты') !== undefined)).toBe(payments)
+    expect(root?.querySelector('[data-testid="user-packages"]') !== null).toBe(payments)
   })
 })

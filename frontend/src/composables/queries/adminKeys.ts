@@ -137,6 +137,10 @@ export const adminKeys = {
   /** One page of the users that match the filters (api/adminListSearch.ts). Under the users prefix. */
   usersSearch: (tab: string, active: string, page: number, filters: object) =>
     ['admin', 'users', { tab, active, page, filters }] as const,
+  /** Prefix of every person's packages. */
+  userPackagesAll: () => ['admin', 'userPackages'] as const,
+  /** `GET /admin/packages?user_id=` -- one person's packages of sessions (BE-307). */
+  userPackages: (userId: string) => ['admin', 'userPackages', userId] as const,
   /** `GET /admin/masters/list` -- every master with its status, counts and methods. */
   masters: () => ['admin', 'masters'] as const,
   /** `GET /admin/masters/list?status=` -- one page of one tab of the web console's masters table. Under the masters prefix. */
