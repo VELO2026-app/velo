@@ -12,6 +12,10 @@
   (optional 'YYYY-MM-DD') disables earlier days; `max` (optional, same format)
   disables later ones -- FE-70 passes max=today because an external activity
   cannot have happened in the future. Emits update:modelValue + close on save.
+
+  Save and the way back to the calendar take what the wheels show at the press,
+  a scroll that has not settled included. A swipe inside the wheel mode never
+  drags the sheet (FE-460); one on the calendar still does.
 -->
 
 <template>
@@ -71,18 +75,20 @@
     </div>
 
     <!-- Month/year wheel mode -->
-    <div v-else class="dps__wheels">
-      <button type="button" class="dps__month dps__month--open" @click="mode = 'calendar'">
+    <div v-else class="dps__wheels" data-velo-own-drag>
+      <button type="button" class="dps__month dps__month--open" @click="showCalendar">
         {{ MONTHS[viewMonth] }} {{ viewYear }}
         <svg class="dps__chev dps__chev--sm" viewBox="0 0 14 9"><path d="M2 2L7 7L12 2" /></svg>
       </button>
       <div class="dps__wheelrow">
         <VWheel
+          ref="monthWheel"
           :model-value="String(viewMonth)"
           :options="monthOptions"
           @update:model-value="viewMonth = Number($event)"
         />
         <VWheel
+          ref="yearWheel"
           :model-value="String(viewYear)"
           :options="yearOptions"
           @update:model-value="viewYear = Number($event)"
@@ -139,6 +145,10 @@ const mode = ref<'calendar' | 'wheel'>('calendar')
 const viewYear = ref(0)
 const viewMonth = ref(0)
 const selDay = ref<number | null>(null)
+
+// Mounted in wheel mode only.
+const monthWheel = ref<InstanceType<typeof VWheel> | null>(null)
+const yearWheel = ref<InstanceType<typeof VWheel> | null>(null)
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -258,7 +268,20 @@ function selectDay(day: number): void {
   selDay.value = day
 }
 
+/** A wheel reports its value once the scroll settles: take what is still on its way (FE-460). */
+function flushWheels(): void {
+  monthWheel.value?.flush()
+  yearWheel.value?.flush()
+}
+
+function showCalendar(): void {
+  // Before the wheels unmount: a value they report afterwards is dropped.
+  flushWheels()
+  mode.value = 'calendar'
+}
+
 function save(): void {
+  flushWheels()
   if (selDay.value === null) return
   emit('update:modelValue', `${viewYear.value}-${pad2(viewMonth.value + 1)}-${pad2(selDay.value)}`)
   emit('close')

@@ -6,7 +6,8 @@
   in 5-minute steps. No AM/PM (the app is 24h/ru everywhere).
 
   v-model is 'HH:MM' (24h) — exactly what the form stores. Emits update:modelValue
-  + close on save.
+  + close on save. Save takes what the wheels show at the press, a scroll that has
+  not settled included; a swipe inside the picker never drags the sheet (FE-460).
 -->
 
 <template>
@@ -17,9 +18,9 @@
     @save="save"
     @close="$emit('close')"
   >
-    <div class="tps">
-      <VWheel v-model="hour" :options="HOUR_OPTIONS" />
-      <VWheel v-model="minute" :options="MINUTE_OPTIONS" />
+    <div class="tps" data-velo-own-drag>
+      <VWheel ref="hourWheel" v-model="hour" :options="HOUR_OPTIONS" />
+      <VWheel ref="minuteWheel" v-model="minute" :options="MINUTE_OPTIONS" />
     </div>
   </VBottomSheet>
 </template>
@@ -59,6 +60,9 @@ const MINUTE_OPTIONS = Array.from({ length: 60 / MINUTE_STEP }, (_, i) => {
 const hour = ref('12')
 const minute = ref('00')
 
+const hourWheel = ref<InstanceType<typeof VWheel> | null>(null)
+const minuteWheel = ref<InstanceType<typeof VWheel> | null>(null)
+
 function initFromModel(): void {
   const m = /^(\d{2}):(\d{2})$/.exec(props.modelValue)
   if (m) {
@@ -81,6 +85,9 @@ watch(
 )
 
 function save(): void {
+  // A wheel reports its value once the scroll settles: take what is still on its way (FE-460).
+  hourWheel.value?.flush()
+  minuteWheel.value?.flush()
   emit('update:modelValue', `${hour.value}:${minute.value}`)
   emit('close')
 }
