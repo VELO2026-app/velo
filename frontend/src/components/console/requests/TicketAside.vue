@@ -18,7 +18,13 @@
         <span class="ticket-aside__name">{{ openerName }}</span>
       </div>
 
-      <TicketUserContext v-if="ticket.opener" :ticket-id="ticket.id" />
+      <TicketUserContext
+        v-if="ticket.opener"
+        :context="opener"
+        :loading="loadingOpener"
+        :failed="openerFailed"
+        @retry="emit('retry')"
+      />
 
       <dl class="ticket-aside__facts">
         <div class="ticket-aside__fact">
@@ -80,7 +86,7 @@ import RatingStars from '@/components/console/requests/RatingStars.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import { takerLabel } from '@/components/console/requests/ticketTaker'
 import TicketUserContext from '@/components/console/requests/TicketUserContext.vue'
-import type { AdminSupportTicket } from '@/api/support'
+import type { AdminSupportTicket, SupportOpenerContext } from '@/api/support'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { formatDate } from '@/utils/format'
 import { supportCategoryLabel, supportStatusBadge, supportStatusLabel } from '@/utils/supportTopics'
@@ -90,7 +96,13 @@ const props = defineProps<{
   ticket: AdminSupportTicket | null
   /** The viewing admin's id: "mine" in the taker line. */
   myId: string
+  /** The person's facts and their read's state (TicketUserContext). */
+  opener: SupportOpenerContext | null | undefined
+  loadingOpener: boolean
+  openerFailed: boolean
 }>()
+
+const emit = defineEmits<{ retry: [] }>()
 
 const viewerTz = useViewerTimezone()
 const adminFallback = computed(() => t('adminScreens.adminSupport.claimedBy.adminFallback'))

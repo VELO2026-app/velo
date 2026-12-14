@@ -207,7 +207,14 @@
     </ConsoleCard>
 
     <ConsoleCard class="ticket-detail__aside">
-      <TicketAside :ticket="ticket" :my-id="myId" />
+      <TicketAside
+        :ticket="ticket"
+        :my-id="myId"
+        :opener="opener"
+        :loading-opener="loadingOpener"
+        :opener-failed="openerFailed"
+        @retry="fetchTicket"
+      />
     </ConsoleCard>
 
     <!-- Close: the four closing statuses of an open ticket. -->
@@ -294,6 +301,9 @@ const {
   loadingTicket,
   ticketError,
   fetchTicket,
+  opener,
+  loadingOpener,
+  openerFailed,
   messages,
   loadingMessages,
   messagesError,
@@ -443,7 +453,7 @@ watch(() => messages.value.length, scrollToEnd, { flush: 'post' })
 .ticket-detail__sub {
   margin: var(--space-1) 0 0;
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
 }
 
 .ticket-detail__actions {

@@ -42,8 +42,6 @@ export interface AttentionQueue {
   icon: Component
   /** Items waiting; null -- not known. */
   count: number | null
-  /** More than `count` wait (the count stopped at a page). */
-  more?: boolean
   /** Where the queue is worked. */
   to: RouteLocationRaw
   /**

@@ -613,11 +613,15 @@ describe('ConsoleSupportView: moving a ticket on', () => {
 
   it('gives a held ticket back to the pool', async () => {
     await mount('/admin/support?tab=mine&ticket=t_mine_0002')
+    const reads = vi.mocked(supportApi.getAdminTicket).mock.calls.length
 
     await click(button('Освободить'))
 
     expect(supportApi.releaseTicket).toHaveBeenCalledWith('t_mine_0002')
     expect(byId('ticket-taker')?.textContent).toBe('Не взято')
+    // The answer carries no facts about the person: the held ones stay.
+    expect(byId('context-role')?.textContent).toContain('Мастер')
+    expect(supportApi.getAdminTicket).toHaveBeenCalledTimes(reads)
   })
 
   it('brings a resolved ticket back to work', async () => {
@@ -1029,6 +1033,8 @@ describe('ConsoleSupportView: empty and failed reads', () => {
     vi.mocked(supportApi.getAdminTicket).mockRejectedValueOnce(new ApiResponseError(500, 'boom'))
     await mount('/admin/support?ticket=t_done_0004')
     expect(byId('ticket-detail')?.textContent).toContain('Ошибка загрузки')
+    // The card's error state says it: no toast on top.
+    expect(toastError).not.toHaveBeenCalled()
 
     await click(button('Повторить'))
 
@@ -1441,6 +1447,66 @@ describe('ConsoleSupportView: background refetch', () => {
     expect(byId('ticket-detail')?.textContent).toContain(TOPIC_TECH)
   })
 
+  it("keeps the tabs' totals through a failed read of them, then takes the fresh ones", async () => {
+    await mount()
+    expect(document.body.textContent).toContain('Открытые · 3')
+    vi.mocked(supportApi.getSupportTabCounts).mockRejectedValueOnce(new Error('down'))
+
+    await refetch(adminKeys.supportTabCounts({}))
+
+    expect(document.body.textContent).toContain('Открытые · 3')
+    server.tickets.t_new_0006 = { ...T_FREE, id: 't_new_0006' }
+    await refetch(adminKeys.supportTabCounts({}))
+    expect(document.body.textContent).toContain('Открытые · 4')
+  })
+
+  it("keeps the person's panel while it is read again, and through a failed read", async () => {
+    await mount()
+    const practices = (): string => byId('context-practices')?.textContent?.trim() ?? ''
+    expect(practices()).toBe('7')
+    const held = gate()
+    const real = must(vi.mocked(supportApi.getAdminTicket).getMockImplementation())
+    vi.mocked(supportApi.getAdminTicket).mockImplementationOnce(async (id) => {
+      await held.wait
+      return real(id)
+    })
+
+    server.contexts.t_free_0001 = context({ practices_count: 8 })
+    await refetch(adminKeys.supportTicket('t_free_0001'))
+
+    expect(practices()).toBe('7')
+    expect(byId('ticket-detail')?.querySelector('.v-loader')).toBeNull()
+    held.open()
+    await flush()
+    expect(practices()).toBe('8')
+
+    vi.mocked(supportApi.getAdminTicket).mockRejectedValue(new Error('down'))
+    await refetch(adminKeys.supportTicket('t_free_0001'))
+    await refetch(adminKeys.supportTicket('t_free_0001'))
+    expect(practices()).toBe('8')
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(toastError).toHaveBeenCalledWith('Ошибка загрузки обращения')
+  })
+
+  it('does not let a read sent before a release put the old taker back', async () => {
+    await mount('/admin/support?tab=mine&ticket=t_mine_0002')
+    const held = gate()
+    const real = must(vi.mocked(supportApi.getAdminTicket).getMockImplementation())
+    vi.mocked(supportApi.getAdminTicket).mockImplementationOnce(async (id) => {
+      const before = await real(id)
+      await held.wait
+      return before
+    })
+
+    await refetch(adminKeys.supportTicket('t_mine_0002'))
+    await click(button('Освободить'))
+    held.open()
+    await flush()
+
+    expect(byId('ticket-taker')?.textContent).toBe('Не взято')
+    expect(byId('context-role')?.textContent).toContain('Мастер')
+  })
+
   it('keeps the not-found state when the missing ticket is read again in the background', async () => {
     await mount('/admin/support?ticket=t_missing')
     expect(byId('ticket-detail')?.textContent).toContain('Обращение не найдено')
@@ -1570,6 +1636,39 @@ describe('ConsoleSupportView: what the panel says about the person', () => {
     expect(fact('tickets')).toBe('3')
   })
 
+  it('reads the ticket once when the card opens by a link, the panel included', async () => {
+    server.contexts.t_done_0004 = context({ practices_count: 2 })
+
+    await mount('/admin/support?ticket=t_done_0004')
+
+    expect(fact('practices')).toBe('2')
+    const reads = vi.mocked(supportApi.getAdminTicket).mock.calls
+    expect(reads.filter(([id]) => id === 't_done_0004')).toHaveLength(1)
+  })
+
+  it('reads the person afresh on every visit, one request per visit', async () => {
+    await mount()
+    expect(fact('practices')).toBe('7')
+    await rowClick(TOPIC_PAYMENT)
+    server.contexts.t_free_0001 = context({ practices_count: 8 })
+
+    await rowClick(TOPIC_TECH)
+
+    expect(fact('practices')).toBe('8')
+    const reads = vi.mocked(supportApi.getAdminTicket).mock.calls
+    expect(reads.filter(([id]) => id === 't_free_0001')).toHaveLength(2)
+  })
+
+  it('says nothing about a read that finds a listed ticket gone', async () => {
+    delete server.contexts.t_free_0001
+    vi.mocked(supportApi.getAdminTicket).mockRejectedValue(new ApiResponseError(404, 'gone'))
+
+    await mount()
+
+    expect(byId('ticket-detail')?.textContent).toContain('Обращение не найдено')
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
   it('shows the money of an instance in hryvnia, the code the API writes in lowercase', async () => {
     server.contexts.t_free_0001 = context({ currency: 'uah', paid_cents: 250000 })
     await mount()
@@ -1638,11 +1737,12 @@ describe('ConsoleSupportView: what the panel says about the person', () => {
   })
 
   it('offers to read the person again after a failure', async () => {
-    // The card paints from the list's row, so the one read here is the panel's.
+    // The card paints from the list's row; the read that fails brings the person.
     vi.mocked(supportApi.getAdminTicket).mockRejectedValueOnce(new ApiResponseError(500, 'boom'))
     await mount()
     expect(byId('context-failed')).not.toBeNull()
     expect(byId('ticket-detail')?.textContent).toContain(TOPIC_TECH)
+    expect(toastError).toHaveBeenCalledTimes(1)
 
     await click(must(byId('context-failed')?.querySelector('button') as HTMLElement))
 

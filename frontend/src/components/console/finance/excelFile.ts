@@ -14,6 +14,7 @@
 
 import { DateTime } from 'luxon'
 import type { Cell } from 'write-excel-file/browser'
+import { minorDigits } from '@/components/console/finance/reportFormat'
 import { getLocale } from '@/locales'
 import { downloadFile } from '@/platform/download'
 
@@ -58,7 +59,8 @@ export function countCell(count: number): ExcelValue {
 
 /**
  * An amount in minor units, with the currency sign on the side the locale puts
- * it and two digits only when there are minor units -- as the screens write it.
+ * it and the currency's decimals only when there are minor units -- as the
+ * screens write it.
  *
  * @param cents - minor units of `currency`
  * @param currency - ISO 4217 code, from the data
@@ -75,9 +77,11 @@ export function moneyCell(
   }).formatToParts(1)
   const sign = parts.findIndex((part) => part.type === 'currency')
   const symbol = `"${parts[sign]?.value ?? currency}"`
-  const number = cents % 100 === 0 ? '#,##0' : '#,##0.00'
+  const decimals = minorDigits(currency)
+  const unit = 10 ** decimals
+  const number = cents % unit === 0 ? '#,##0' : `#,##0.${'0'.repeat(decimals)}`
   const signFirst = sign < parts.findIndex((part) => part.type === 'integer')
-  return { value: cents / 100, format: signFirst ? `${symbol}${number}` : `${number} ${symbol}` }
+  return { value: cents / unit, format: signFirst ? `${symbol}${number}` : `${number} ${symbol}` }
 }
 
 /** A share in whole percent: "37%". */

@@ -139,6 +139,21 @@ export function useTicketSession(ticketId: string, handed: AdminSupportTicket | 
         )
       : null,
   )
+  // Over a shown ticket a failed read keeps it and is told once; with nothing
+  // shown the card has the error state.
+  onFailedRequest(ticketQuery, (e) => {
+    if (ticketQuery.data.value !== undefined && !isStatus(e, 404))
+      toast.error(extractApiError(e, t('adminScreens.adminSupportDetail.ticketLoadError')))
+  })
+
+  // -- The person ----------------------------------------------------------------
+  // `opener_context` comes with the ticket's read; the panel waits for it where
+  // only the list's row is held.
+  const opener = computed(() => ticketQuery.data.value?.opener_context)
+  const openerFailed = computed(
+    () => opener.value === undefined && ticketSettledError.value != null,
+  )
+  const loadingOpener = computed(() => opener.value === undefined && !openerFailed.value)
 
   // -- The feeds: the ticket's thread and, on demand, the person's history -------
   // With nothing shown yet a read shows the loader and, failed, the error. Over
@@ -232,7 +247,12 @@ export function useTicketSession(ticketId: string, handed: AdminSupportTicket | 
   const retrying = ref<ReadonlySet<string>>(new Set())
 
   const writeTicket = {
-    write: (answer: AdminSupportTicket) => setSupportTicket(queryCache, answer),
+    write: (answer: AdminSupportTicket) => {
+      const reading = ticketQuery.asyncStatus.value === 'loading'
+      setSupportTicket(queryCache, answer)
+      // A read sent before the write would land over it: ask again instead.
+      if (reading) void ticketQuery.refetch()
+    },
     waitForRefetch: false,
   }
   const assign = useAdminMutation(
@@ -389,18 +409,14 @@ export function useTicketSession(ticketId: string, handed: AdminSupportTicket | 
   }
 
   // -- Reads the card asks for ---------------------------------------------------
-  /** The ticket again, behind the loader (the error state's retry). */
+  /** The ticket again (the retry of the card's error state and of the panel's). */
   async function fetchTicket(): Promise<void> {
     await ticketQuery.refetch()
   }
 
   /** Read the ticket again in place -- after a 409 or a claim -- without hiding the card. */
   async function refreshTicket(): Promise<void> {
-    const state = await ticketQuery.refetch()
-    if (state.error && !isStatus(state.error, 404))
-      toast.error(
-        extractApiError(state.error, t('adminScreens.adminSupportDetail.ticketLoadError')),
-      )
+    await ticketQuery.refetch()
   }
 
   /** The feed again, loudly (the refresh button, the error state's retry). */
@@ -577,6 +593,9 @@ export function useTicketSession(ticketId: string, handed: AdminSupportTicket | 
     ticketError,
     ticketMissing,
     fetchTicket,
+    opener,
+    loadingOpener,
+    openerFailed,
     messages,
     loadingMessages: messagesFeed.loading,
     messagesError: messagesFeed.error,

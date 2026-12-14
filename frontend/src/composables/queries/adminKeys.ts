@@ -254,7 +254,9 @@ export const adminKeys = {
   supportTicketsAll: () => ['admin', 'support', 'tickets'] as const,
   /** `GET /admin/support/tickets` for one tab and filter, every page loaded so far. */
   supportTickets: (query: object) => ['admin', 'support', 'tickets', query] as const,
-  /** `GET /admin/support/tickets/{id}` -- one ticket. */
+  /** Prefix of every ticket read on its own. */
+  supportTicketAll: () => ['admin', 'support', 'ticket'] as const,
+  /** `GET /admin/support/tickets/{id}` -- one ticket, its `opener_context` included. */
   supportTicket: (ticketId: string) => ['admin', 'support', 'ticket', ticketId] as const,
   /** `GET /support/threads/{id}/messages` -- one thread's feed (a ticket, or a person's history). */
   supportMessages: (threadId: string) => ['admin', 'support', 'messages', threadId] as const,
@@ -264,10 +266,6 @@ export const adminKeys = {
    */
   supportTabCounts: (filters: object) =>
     ['admin', 'support', 'tickets', { counts: filters }] as const,
-  /** Prefix of every ticket's side panel (what the person who wrote is, did and paid). */
-  supportOpenerContextAll: () => ['admin', 'support', 'context'] as const,
-  /** `GET /support/tickets/{id}` `opener_context` -- the side panel of one ticket. */
-  supportOpenerContext: (ticketId: string) => ['admin', 'support', 'context', ticketId] as const,
   /** How fast the appeals of one window were answered. Under the stats prefix. */
   supportResponse: (createdFrom: string, createdTo: string) =>
     ['admin', 'support', 'stats', { createdFrom, createdTo, response: true }] as const,

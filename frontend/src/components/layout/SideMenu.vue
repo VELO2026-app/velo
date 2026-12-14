@@ -253,13 +253,23 @@ const emit = defineEmits<{
   color: var(--velo-primary);
 }
 
-/* A dot with no number: the same pink as the counter, at the row's end. */
+/* A dot with no number: the same pink as the counter, at the row's end. The
+   inner ring is what makes it visible on the white menu: the golden pink alone
+   is 2:1 against white, under the 3:1 a graphic needs. */
 .side-menu__dot {
   flex: 0 0 auto;
+  box-sizing: border-box;
   width: var(--velo-size-10);
   height: var(--velo-size-10);
+  border: var(--velo-border-width) solid var(--velo-danger-text);
   border-radius: var(--radius-full);
   background: var(--velo-pink-300);
+}
+
+/* On the filled row it takes the counter's inverted colour. */
+.side-menu__item--active .side-menu__dot {
+  border-color: var(--velo-on-accent);
+  background: var(--velo-on-accent);
 }
 
 .side-menu__footer {

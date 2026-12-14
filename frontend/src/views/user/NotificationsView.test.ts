@@ -11,10 +11,11 @@
 // with the field.
 //
 // FOUR THINGS THESE TESTS EXIST FOR, none of which anything asserted before:
-//   1. FOUR, NOT FIVE -- silence-everything writes exactly the categories the
-//      screen SHOWS. `msg_support` is returned by the server (it is a real
+//   1. SHOWN, NOT DECLARED -- silence-everything writes exactly the categories
+//      the screen SHOWS. `msg_support` is returned by the server (it is a real
 //      declared category) and must never appear in a write: a student is never
-//      the operator side of a thread, so it has no row.
+//      the operator side of a thread, so it has no row. `schools` is shown, and
+//      so written, only where the instance turns the option on.
 //   2. THE DERIVED MASTER SWITCH -- its position is computed, never stored.
 //      Re-enabling one row lifts it by itself (owner ruling 2026-08-13), which
 //      is the whole reason a single category can come back without losing the
@@ -34,6 +35,8 @@ import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import NotificationsView from '@/views/user/NotificationsView.vue'
+import { setLocale } from '@/locales'
+import { applyInstanceConfig } from '@/platform/instance'
 
 const prefsGet = vi.fn()
 const prefsPut = vi.fn()
@@ -68,6 +71,7 @@ function prefs(categories: Record<string, boolean> = {}) {
       msg_participants: true,
       msg_support: true,
       reminders: true,
+      schools: true,
       ...categories,
     },
     schedule: null,
@@ -80,6 +84,7 @@ const LABEL = {
   reminders: 'Напоминания о практиках',
   bookings: 'Записи и переносы',
   msg_participants: 'Сообщения',
+  schools: 'Школы',
   finance: 'Кошелёк',
 } as const
 
@@ -167,10 +172,46 @@ describe('NotificationsView -- shape', () => {
       LABEL.reminders,
       LABEL.bookings,
       LABEL.msg_participants,
+      LABEL.schools,
       LABEL.finance,
     ])
-    // Five categories come back from the server; four get a row.
-    expect(labels).toHaveLength(5) // 1 master + 4 categories
+    // Six categories come back from the server; five get a row.
+    expect(labels).toHaveLength(6) // 1 master + 5 categories
+  })
+
+  it('draws no schools row, and never writes the category, where the option is off', async () => {
+    applyInstanceConfig({ options: { schools: 'false' } })
+    try {
+      mount()
+      await flush()
+
+      const labels = Array.from(host?.querySelectorAll('.notification-settings__label') ?? []).map(
+        (n) => n.textContent?.trim(),
+      )
+      expect(labels).not.toContain(LABEL.schools)
+
+      switchByLabel(LABEL.master).click()
+      await flush()
+
+      expect(Object.keys(lastPutBody().categories)).not.toContain('schools')
+    } finally {
+      applyInstanceConfig(null)
+    }
+  })
+
+  it('follows a change of the language while the screen is open', async () => {
+    mount()
+    await flush()
+    try {
+      await setLocale('en')
+      await flush()
+
+      expect(rowByLabel('Practice reminders')).toBeDefined()
+      expect(rowByLabel('Notifications')).toBeDefined()
+      expect(host?.textContent).toContain('What to send')
+    } finally {
+      await setLocale('ru')
+    }
   })
 
   it('reflects the server state rather than a local default', async () => {
@@ -214,8 +255,8 @@ describe('NotificationsView -- a single category', () => {
   })
 })
 
-describe('NotificationsView -- silence everything (four, not five)', () => {
-  it('mutes exactly the four shown categories and never msg_support', async () => {
+describe('NotificationsView -- silence everything (shown, not declared)', () => {
+  it('mutes exactly the shown categories and never msg_support', async () => {
     mount()
     await flush()
 
@@ -228,20 +269,22 @@ describe('NotificationsView -- silence everything (four, not five)', () => {
         reminders: false,
         bookings: false,
         msg_participants: false,
+        schools: false,
         finance: false,
       },
     })
     // The one that matters: a declared category with no row is untouched.
     expect(Object.keys(body.categories)).not.toContain('msg_support')
-    expect(Object.keys(body.categories)).toHaveLength(4)
+    expect(Object.keys(body.categories)).toHaveLength(5)
   })
 
-  it('turning it back on re-enables the same four', async () => {
+  it('turning it back on re-enables the same rows', async () => {
     prefsGet.mockResolvedValue(
       prefs({
         reminders: false,
         bookings: false,
         msg_participants: false,
+        schools: false,
         finance: false,
       }),
     )
@@ -257,6 +300,7 @@ describe('NotificationsView -- silence everything (four, not five)', () => {
         reminders: true,
         bookings: true,
         msg_participants: true,
+        schools: true,
         finance: true,
       },
     })
@@ -270,6 +314,7 @@ describe('NotificationsView -- the derived master switch', () => {
         reminders: false,
         bookings: false,
         msg_participants: false,
+        schools: false,
         // finance still enabled -> not "everything off"
       }),
     )
@@ -411,6 +456,7 @@ describe('NotificationsView -- unsynced recipient / comms down', () => {
       'reminders',
       'bookings',
       'msg_participants',
+      'schools',
     ])
   })
 })

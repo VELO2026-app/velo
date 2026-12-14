@@ -21,9 +21,30 @@ export function kindLines(segment: SegmentFigures): KindFigures[] {
 }
 
 /**
+ * The currencies whose minor unit is not a hundredth (ISO 4217); every other
+ * one has two decimals. Not Intl's own digits: CLDR rounds several two-decimal
+ * currencies (HUF, IDR) to whole units, which would misread their minor units.
+ */
+const MINOR_DIGITS: Record<string, number> = {
+  ...Object.fromEntries(
+    'BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF'
+      .split(' ')
+      .map((code) => [code, 0]),
+  ),
+  ...Object.fromEntries('BHD IQD JOD KWD LYD OMR TND'.split(' ').map((code) => [code, 3])),
+  CLF: 4,
+  UYW: 4,
+}
+
+/** The decimals of a currency's minor unit (ISO 4217), for the screens and the files. */
+export function minorDigits(currency: string): number {
+  return MINOR_DIGITS[currency.toUpperCase()] ?? 2
+}
+
+/**
  * An amount in minor units with its currency sign: whole when there are no
- * minor units ("736 800 ₴"), with two digits when there are. A negative one
- * takes the same minus sign as a negative change.
+ * minor units ("736 800 ₴"), with the currency's decimals when there are. A
+ * negative one takes the same minus sign as a negative change.
  *
  * @param cents - minor units of `currency`
  * @param currency - ISO 4217 code, from the data
@@ -33,7 +54,9 @@ export function formatReportMoney(
   currency: string,
   locale: string = getLocale(),
 ): string {
-  const digits = cents % 100 === 0 ? 0 : 2
+  const decimals = minorDigits(currency)
+  const unit = 10 ** decimals
+  const digits = cents % unit === 0 ? 0 : decimals
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency,
@@ -41,7 +64,7 @@ export function formatReportMoney(
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   })
-    .format(cents / 100)
+    .format(cents / unit)
     .replace('-', '−')
 }
 

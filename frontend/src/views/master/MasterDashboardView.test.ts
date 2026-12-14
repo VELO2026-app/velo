@@ -1758,6 +1758,21 @@ describe('MasterDashboardView at the computer workplace', () => {
     expect(host?.querySelector('.master-dashboard__bell')).toBeNull()
   })
 
+  // The menu beside the screen reads the badge (useMasterUnreadDot): not the screen too.
+  it('leaves the badge to the menu, and asks for it once the window draws the bell again', async () => {
+    masterWebFrame.value = true
+    mount()
+    await flush()
+    expect(notificationsApi.listNotifications).not.toHaveBeenCalled()
+
+    vi.mocked(notificationsApi.listNotifications).mockResolvedValue(notificationPage({ unread: 2 }))
+    masterWebFrame.value = false
+    await flush()
+
+    expect(notificationsApi.listNotifications).toHaveBeenCalledTimes(1)
+    expect(host?.querySelector('.master-dashboard__bell-dot')).not.toBeNull()
+  })
+
   it('on a phone the same screen has the bell', async () => {
     mount()
     await flush()

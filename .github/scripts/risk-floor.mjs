@@ -84,6 +84,11 @@ const SENSITIVE = {
     /^frontend\/src\/utils\/(commission|currency|priceInput)\.ts$/,
     // The price a master gives a practice, prefilled from the admin's default (FE-420).
     /^frontend\/src\/composables\/usePracticePrice\.ts$/,
+    // Session packages (FE-437): their price, purchase and the admin's grant.
+    // No money mask matches their names.
+    /^frontend\/src\/api\/(packages|adminPackages)\.ts$/,
+    /^frontend\/src\/views\/user\/packages\//,
+    /^frontend\/src\/components\/console\/people\/UserPackagesModal\.vue$/,
     /^frontend\/src\/components\/console\/finance\//,
     /^frontend\/src\/.*\/[^/]*(payout|withdraw|payment|balance|promo|finance|revenue|wallet)[^/]*\.(vue|ts)$/i,
   ],

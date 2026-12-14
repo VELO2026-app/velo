@@ -47,10 +47,10 @@
   response and is not used -- one page (comms default limit 20) is what the
   owner saw and confirmed; "load more" is future scope.
 
-  BADGE: this screen keeps NO badge sync -- the unread badge query
-  (composables/queries/notifications.ts) is the USER bell's state; the
-  master dashboard fetches its own badge and
-  remounts (refetches) on return from here.
+  BADGE: this screen writes no badge. The dashboard's phone bell reads its
+  own on mount; the computer menu reads the shared entry
+  (composables/queries/notifications.ts) and asks again on leaving here
+  (components/masterWeb/useMasterUnreadDot.ts).
 
   Route: /master/notifications (name: 'master-inbox') -- distinct from
   'master-notifications' (the T-26 preference screen at profile/notifications).

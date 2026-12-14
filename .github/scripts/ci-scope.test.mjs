@@ -267,6 +267,31 @@ test('pull request: a stylesheet outside src/ -> no visual', () => {
   assert.equal(classify(dir, 'HEAD^1', 'HEAD').visual, 'false')
 })
 
+// FE-440: the code that decides what a screen is drawn with, with no template touched.
+for (const file of [
+  'frontend/src/locales/index.ts',
+  'frontend/src/platform/texts.ts',
+  'frontend/src/router/routes/master.ts',
+  'frontend/vite.config.ts',
+]) {
+  test(`pull request: what the screens are drawn with (${file}) -> visual`, () => {
+    const { dir, commit } = repo()
+    commit({ [file]: 'export const a = 1\n' }, 'base of the file')
+    commit({ [file]: 'export const a = 2\n' })
+    assert.equal(classify(dir, 'HEAD^1', 'HEAD').visual, 'true')
+  })
+}
+
+// ... and its neighbours in the same folders stay out: only the named files.
+for (const file of ['frontend/src/locales/testing.ts', 'frontend/src/router/guards.ts']) {
+  test(`pull request: a neighbour of the drawing code (${file}) -> no visual`, () => {
+    const { dir, commit } = repo()
+    commit({ [file]: 'export const a = 1\n' }, 'base of the file')
+    commit({ [file]: 'export const a = 2\n' })
+    assert.equal(classify(dir, 'HEAD^1', 'HEAD').visual, 'false')
+  })
+}
+
 test('pull request: a .ts file under components -> no visual', () => {
   const { dir, commit } = repo()
   commit({ 'frontend/src/components/ui/helper.ts': 'export const a = 1\n' }, 'base')

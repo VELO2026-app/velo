@@ -324,7 +324,7 @@ function openPractice(row: { id: string }): void {
 
 .console-practices__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-secondary);
+  color: var(--velo-text-primary);
 }
 
 .console-practices__master {

@@ -40,6 +40,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { ApiResponseError } from '@/api/client'
 import MasterNotificationsView from '@/views/master/MasterNotificationsView.vue'
+import { setLocale } from '@/locales'
 
 const back = vi.fn()
 vi.mock('vue-router', () => ({
@@ -565,6 +566,22 @@ describe('MasterNotificationsView', () => {
         schedule: { from: '21:00', to: '00:00', days: ['mon', 'tue'] },
       })
     })
+  })
+})
+
+describe('MasterNotificationsView -- the language', () => {
+  it('follows a change of the language while the screen is open', async () => {
+    mount()
+    await flush()
+    try {
+      await setLocale('en')
+      await flush()
+
+      expect(isOn('Student messages')).toBe(true)
+      expect(host?.textContent).toContain('New booking')
+    } finally {
+      await setLocale('ru')
+    }
   })
 })
 

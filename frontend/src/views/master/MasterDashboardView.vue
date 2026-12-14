@@ -283,7 +283,7 @@
                    created, with no way for the master to act on it. -->
               <VButton
                 v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
-                variant="danger"
+                variant="primary"
                 block
                 :loading="retryingId === practice.id"
                 :disabled="retryingId === practice.id"
@@ -729,16 +729,26 @@ async function persistMasterOnboarding(): Promise<void> {
   }
 }
 
+// Bell badge (T-26, PROMPT №704); fire-and-forget, unlike loadStats below
+// (whose failure is shown) -- a failed fetch leaves the badge at 0 rather than
+// blocking the dashboard on a courtesy count. Only where the bell is drawn: at a
+// computer the menu reads the badge itself (FE-429), and a second read here
+// would be the same request twice. A window made narrow draws the bell, and asks.
+watch(
+  web,
+  (computer) => {
+    if (!computer)
+      void loadUnreadCount().catch(() => {
+        /* leave the badge at 0 if the fetch fails */
+      })
+  },
+  { immediate: true },
+)
+
 // -- Load data on mount --
 onMounted(() => {
   // Period-scoped stats row (E7); independent of the practices list fetch.
   void loadStats()
-  // Bell badge (T-26, PROMPT №704); fire-and-forget, unlike loadStats above
-  // (whose failure is shown) -- a failed fetch leaves the badge at 0 rather than
-  // blocking the dashboard on a courtesy count.
-  void loadUnreadCount().catch(() => {
-    /* leave the badge at 0 if the fetch fails */
-  })
   // The practice lists load themselves (useMyPractices above). E12 swap
   // (PROMPT №419): the check-in meta reads checkin_count straight off the
   // practice -- no insights eager-load, one fewer network round-trip.

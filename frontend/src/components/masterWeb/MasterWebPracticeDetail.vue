@@ -44,7 +44,7 @@
             <VButton
               v-if="zoom.state === 'failed'"
               size="sm"
-              variant="danger"
+              variant="primary"
               :loading="zoom.retrying"
               :disabled="zoom.retrying"
               @click="emit('retry-zoom')"
@@ -514,10 +514,12 @@ const textBlocks = computed(() =>
   margin-inline-start: auto;
 }
 
+/* Under the buttons it explains, at their edge. */
 .master-web-practice__zoom-note {
   margin: 0;
   font-size: var(--velo-fs-14);
   color: var(--velo-error-text);
+  text-align: end;
 }
 
 /* Main column and the practice's own data on the right, as the console's practice. */

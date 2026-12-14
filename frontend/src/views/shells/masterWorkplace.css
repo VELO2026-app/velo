@@ -103,7 +103,9 @@ html.velo-master-web
     .promo,
     .analytics,
     .master-profile,
-    .practice-detail
+    .practice-detail,
+    .checkins,
+    .roster
   ) {
   max-width: none;
 }
@@ -124,6 +126,14 @@ html.velo-master-web .master-web__main .mobile-layout__main--fill > * {
    the same height. */
 html.velo-master-web .master-web__main .v-header--floating {
   padding-block: var(--space-5) var(--space-4);
+}
+
+/* A computer has the room: a title that may wrap (VHeader `wrap-title`) is read
+   whole, with no two-line clip. The island is measured, so the screen still
+   clears it. */
+html.velo-master-web .master-web__main .v-header__title--wrap {
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
 }
 
 /* The title stands at the same place on every screen (FE-429). The header row is
@@ -242,6 +252,8 @@ html.velo-master-web
     .mn-card,
     .mn-days-card,
     .practice-detail__review,
+    .checkins__item,
+    .roster__row,
     .support__card,
     .support__hero,
     .use-template,
@@ -343,6 +355,46 @@ html.velo-master-web .master-web__main .analytics__list {
   gap: var(--space-3);
 }
 
+/* A practice's check-ins and attendance: the participants in columns, and the
+   attended beside the missed. The practice, the figures, the notes and the empty
+   state keep a row of their own. */
+html.velo-master-web .master-web__main :is(.checkins__content, .roster__content) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  align-content: start;
+  align-items: start;
+}
+
+html.velo-master-web .master-web__main :is(.checkins__content, .roster__content) > * {
+  grid-column: 1 / -1;
+}
+
+html.velo-master-web
+  .master-web__main
+  :is(.checkins__content > .checkins__item, .roster__content > .roster__section) {
+  grid-column: auto;
+}
+
+/* Cards in one row of the grid are of one height, whatever their comments. */
+html.velo-master-web .master-web__main .checkins__item {
+  align-self: stretch;
+}
+
+/* The practice at the top reads from the left edge, as every card here does. */
+html.velo-master-web .master-web__main .roster__content > .hero-card {
+  align-items: flex-start;
+  text-align: start;
+}
+
+html.velo-master-web .master-web__main .roster__content .hero-card__meta {
+  justify-content: flex-start;
+}
+
+/* The figures are tiles, not halves of the screen. */
+html.velo-master-web .master-web__main .roster__stats {
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 40%), 1fr));
+}
+
 /* The "+ N more" pill under a grid of cards: a row of its own, as wide as its
    label and centred, as the phone draws it (VShowMore). */
 html.velo-master-web
@@ -409,6 +461,11 @@ html.velo-master-web .master-web__main .create-practice__section .use-template {
   border: var(--velo-border-width) solid var(--velo-border-input-rest);
   border-radius: var(--velo-radius-badge);
   background: transparent;
+  box-shadow: none;
+}
+
+/* One shadow to a plate: a conducted practice carries its feedback card inside. */
+html.velo-master-web .master-web__main .analytics .v-card .v-card {
   box-shadow: none;
 }
 

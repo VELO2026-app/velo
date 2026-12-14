@@ -34,7 +34,7 @@
 > + `GET /masters/me/transactions` (миграция `9f1e2d3c4b5a`: `title` +
 > `counterparty_id` в `master_ledger`); E5 — CRM `GET /masters/me/students` (+`/{id}`);
 > E9 — admin-оверсайт `GET /admin/metrics/check-in|feedback|return`,
-> `GET /admin/revenue` [удалён 2026-12-12 `d123246`], `GET /admin/practices` (+`/{id}` + roster) + seed-выводы
+> `GET /admin/revenue` [REMOVED 2026-12-12 `d123246`], `GET /admin/practices` (+`/{id}` + roster) + seed-выводы
 > для населения payout. **#3** — cross-practice лента отзывов мастера
 > `GET /masters/me/reviews?attention=` (новое поле `practice_title`).
 > **Внешний код-ревью (0 critical, 7/10):** W-1 — явка теперь засчитывается и по
@@ -678,9 +678,9 @@ GET   /api/v1/service-kinds                              -- Активные в�
 > series, low_practices}`; feedback→`{rate_pct, visited, left_review,
 > distribution{fire,good,confused}}` (W-3: числитель привязан к тем же
 > attended-броням → rate ≤ 100%); return→`{rate_pct, total_users, returning,
-> top_users}`. `revenue` → `{ revenue_cents (=GMV, SUM `paid_cents` completed),
+> top_users}`. `revenue` [REMOVED 2026-12-12 `d123246`] → `{ revenue_cents (=GMV, SUM `paid_cents` completed),
 > commission_cents, payout_cents (NET, approved за период), per_master }` — тот же
-> ledger-слой, что E2 [`revenue` удалён 2026-12-12 `d123246`]. `practices` — пагинированный список (исключает draft/deleted,
+> ledger-слой, что E2. `practices` — пагинированный список (исключает draft/deleted,
 > `scheduled_at desc`) + деталь с roster; `status` временной (upcoming/past). Имена
 > схем — `Admin*`/уникальные (урок: `RatingDistribution` коллизился с diary →
 > `FeedbackRatingDistribution`). Seed (4d) населяет `payout` реальными

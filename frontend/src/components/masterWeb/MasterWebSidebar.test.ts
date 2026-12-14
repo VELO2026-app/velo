@@ -158,6 +158,27 @@ describe('MasterWebSidebar unread dot', () => {
     expect(dot()).toBeNull()
   })
 
+  // The dot is a courtesy: a badge that cannot be read takes nothing from the menu.
+  it('a failed first read leaves the menu as it is; a failed one on leaving the inbox too', async () => {
+    vi.mocked(notificationsApi.listNotifications).mockRejectedValueOnce(new Error('down'))
+    await mount()
+    expect(dot()).toBeNull()
+    expect(host?.querySelector('[data-testid="master-web-nav-inbox"]')).not.toBeNull()
+
+    vi.mocked(notificationsApi.listNotifications).mockResolvedValue(feed(1))
+    await router.push('/master/notifications')
+    await router.push('/master/practices')
+    await flush()
+    expect(dot()).not.toBeNull()
+
+    // Leaving the inbox asks at once (not through the stale window): that read fails too.
+    await router.push('/master/notifications')
+    vi.mocked(notificationsApi.listNotifications).mockRejectedValue(new Error('down again'))
+    await router.push('/master/practices')
+    await flush()
+    expect(dot()).not.toBeNull()
+  })
+
   it('a move to another screen asks again once the answer is stale, not before', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.mocked(notificationsApi.listNotifications).mockResolvedValue(feed(0))
