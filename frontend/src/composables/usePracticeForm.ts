@@ -40,6 +40,7 @@ import {
   parseAmount,
 } from '@/utils/priceInput'
 import type {
+  AppSettings,
   CreatePracticeRequest,
   PracticeAudienceKind,
   PracticeResponse,
@@ -256,6 +257,49 @@ export const PRACTICE_FORM_ERROR_KEYS = [
 /** One error message per slot of `PRACTICE_FORM_ERROR_KEYS`. */
 export type PracticeFormErrors = Record<(typeof PRACTICE_FORM_ERROR_KEYS)[number], string>
 
+// -- The instance's bounds (FE-436) -------------------------------------------
+
+/** The durations the form offers, in minutes, before the instance's bounds cut them. */
+const DURATION_MINUTES = [30, 45, 50, 60, 75, 90, 120]
+
+/**
+ * The instance's bounds the form is checked against (GET /settings). A part left
+ * out is not checked: edit leaves out a value it does not send.
+ */
+export interface PracticeFormLimits {
+  duration?: { min: number; max: number }
+  maxParticipants?: number
+  maxRepeats?: number
+}
+
+/** Every bound of the form, from the instance's settings. */
+export function practiceLimits(settings: Readonly<AppSettings>): Required<PracticeFormLimits> {
+  return {
+    duration: {
+      min: settings.practice_min_duration_minutes,
+      max: settings.practice_max_duration_minutes,
+    },
+    maxParticipants: settings.practice_max_participants_limit,
+    maxRepeats: settings.practice_series_max_occurrences,
+  }
+}
+
+/**
+ * The form's duration choices within the instance's bounds: the list cut to
+ * them; the bounds themselves when nothing of the list fits; and the form's own
+ * value, so a practice made under other bounds keeps showing its duration.
+ */
+export function durationOptions(
+  bounds: { min: number; max: number },
+  current: string,
+): { label: string; value: string }[] {
+  let minutes = DURATION_MINUTES.filter((n) => n >= bounds.min && n <= bounds.max)
+  if (minutes.length === 0) minutes = [...new Set([bounds.min, bounds.max])]
+  const held = Number(current)
+  if (held > 0 && !minutes.includes(held)) minutes = [...minutes, held].sort((a, b) => a - b)
+  return minutes.map((n) => ({ value: String(n), label: t('practice.durationMinutes', { n }) }))
+}
+
 /** Per-screen switches of `validatePracticeForm`. */
 export interface PracticeFormRules {
   /** Require the start to lie in the future; see the module header for when edit sets it. */
@@ -285,6 +329,8 @@ export interface PracticeFormRules {
    * below the minimum price stays editable, and the PATCH carries no price then.
    */
   priceUntouched?: boolean
+  /** The instance's bounds (FE-436); the server refuses a value outside them. */
+  limits?: PracticeFormLimits
 }
 
 function noErrors(): PracticeFormErrors {
@@ -342,13 +388,21 @@ export function validatePracticeForm(
       e.date = t('masterScreens.createPractice.validation.futureDate')
     }
   }
+  const { duration, maxParticipants, maxRepeats } = rules.limits ?? {}
+  const minutes = Number(v.duration_minutes)
   if (!v.duration_minutes) {
     e.duration_minutes = t('masterScreens.createPractice.validation.chooseDuration')
+  } else if (duration && (minutes < duration.min || minutes > duration.max)) {
+    e.duration_minutes = t('masterScreens.createPractice.validation.durationRange', duration)
   }
   if (v.max_participants_raw) {
     const n = parseInt(v.max_participants_raw, 10)
     if (isNaN(n) || n < 1) {
       e.max_participants = t('masterScreens.createPractice.validation.positiveNumber')
+    } else if (maxParticipants !== undefined && n > maxParticipants) {
+      e.max_participants = t('masterScreens.createPractice.validation.maxParticipants', {
+        max: maxParticipants,
+      })
     }
   }
   if (!v.is_free && !rules.priceUntouched) e.price = priceError(v.price_raw)
@@ -360,12 +414,14 @@ export function validatePracticeForm(
   if (v.is_recurring && v.recurrence_end === 'until_date' && !v.recurrence_end_date) {
     e.recurrence_end_date = t('masterScreens.createPractice.validation.chooseEndDate')
   }
-  if (
-    v.is_recurring &&
-    v.recurrence_end === 'after_count' &&
-    (!v.recurrence_count || v.recurrence_count < 1)
-  ) {
-    e.recurrence_count = t('masterScreens.createPractice.validation.repeatMin1')
+  if (v.is_recurring && v.recurrence_end === 'after_count') {
+    if (!v.recurrence_count || v.recurrence_count < 1) {
+      e.recurrence_count = t('masterScreens.createPractice.validation.repeatMin1')
+    } else if (maxRepeats !== undefined && v.recurrence_count > maxRepeats) {
+      e.recurrence_count = t('masterScreens.createPractice.validation.repeatMax', {
+        max: maxRepeats,
+      })
+    }
   }
   // The backend's own checks: group_ids non-empty for 'groups', school_id
   // set for 'schools'.

@@ -35,7 +35,7 @@
     - navigate back to master-practices
 
   Fixes:
-    W-2: DURATION_OPTIONS / TIMEZONE_OPTIONS imported from @/utils/practiceOptions
+    W-2: TIMEZONE_OPTIONS imported from @/utils/practiceOptions
     W-3: anyLoading computed = saving || transitioning || cancelling || deleting
          || refreshing (the server copy still loading behind a cached placeholder).
          All action buttons and Save use :disabled="anyLoading" -- prevents
@@ -194,7 +194,7 @@
           <VSelect
             v-model="form.duration_minutes"
             :label="t('masterScreens.editPractice.fields.duration')"
-            :options="DURATION_OPTIONS"
+            :options="durationChoices"
             :error="errors.duration_minutes"
           />
 
@@ -435,7 +435,7 @@ import {
 import { masterPracticeBadge } from '@/utils/practiceStatus'
 import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
-import { DURATION_OPTIONS } from '@/utils/practiceOptions'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { usePracticeTaxonomyOptions } from '@/composables/usePracticeTaxonomyOptions'
 import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
 import { usePracticePrice } from '@/composables/usePracticePrice'
@@ -452,6 +452,9 @@ import {
   usePracticeCustomGroups,
   priceChanged,
   usePracticeForm,
+  durationOptions,
+  practiceLimits,
+  type PracticeFormLimits,
   type PracticeFormValues,
 } from '@/composables/usePracticeForm'
 import type { PracticeResponse } from '@/api/types'
@@ -532,8 +535,22 @@ const {
 // that is exactly when the PATCH carries scheduled_at, the one case the
 // backend refuses a past start (see usePracticeForm's header). A practice
 // that has already started stays editable in every other field.
+// FE-436: the instance's bounds, only for a value the PATCH would carry (the
+// server checks only what it is sent: a practice made under other bounds stays
+// editable in every other field).
+const appSettings = useAppSettings()
+function changedLimits(v: PracticeFormValues): PracticeFormLimits {
+  const all = practiceLimits(appSettings.value)
+  const same = (key: 'duration_minutes' | 'max_participants_raw'): boolean =>
+    baseline !== null && v[key] === baseline[key]
+  return {
+    ...(same('duration_minutes') ? {} : { duration: all.duration }),
+    ...(same('max_participants_raw') ? {} : { maxParticipants: all.maxParticipants }),
+  }
+}
 const { form, errors, validate } = usePracticeForm(emptyPracticeForm(), (v) => ({
   checkFuture: scheduleChanged(v, baseline),
+  limits: changedLimits(v),
   // While the groups are unread (running or failed), the saved "groups" audience
   // cannot be resolved to ids: that must not block saving an unrelated edit.
   groupsUnread:
@@ -542,6 +559,9 @@ const { form, errors, validate } = usePracticeForm(emptyPracticeForm(), (v) => (
   directionOptional: !practice.value?.direction,
   priceUntouched: baseline !== null && !priceChanged(v, baseline),
 }))
+const durationChoices = computed(() =>
+  durationOptions(practiceLimits(appSettings.value).duration, form.duration_minutes),
+)
 
 // BE-74 + FE-92: a school practice's KIND is editable, but only within the
 // pair the backend accepts (SCHOOL_AUDIENCE_KINDS) -- the same pair the

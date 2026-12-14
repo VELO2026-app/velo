@@ -454,6 +454,140 @@
           }
         }
       },
+      "values": {
+        "note": "Змінюються тут і діють одразу, без перезбирання.",
+        "save": "Зберегти",
+        "saved": "Значення збережено",
+        "saveFailed": "Не вдалося зберегти",
+        "group": {
+          "money": "Гроші та скасування",
+          "practices": "Практики",
+          "dayParts": "Частини доби",
+          "diary": "Щоденник і відгуки",
+          "access": "Вхід і підключення",
+          "assistants": "ШІ-асистенти та голос",
+          "support": "Підтримка"
+        },
+        "groupNote": {
+          "dayParts": "Години від 0 до 23. За ними каталог фільтрує практики за часом доби.",
+          "assistants": "0 вимикає дію."
+        },
+        "unit": {
+          "percent": "%",
+          "hours": "год",
+          "minutes": "хв",
+          "seconds": "с",
+          "days": "дн"
+        },
+        "field": {
+          "platform_share_percent": {
+            "label": "Комісія платформи"
+          },
+          "cancellation_deadline_hours": {
+            "label": "Безкоштовне скасування не пізніше ніж за",
+            "hint": "0: безкоштовно скасувати можна до самого початку."
+          },
+          "min_withdrawal_cents": {
+            "label": "Мінімальна сума виведення"
+          },
+          "withdrawal_fee_cents": {
+            "label": "Комісія за виведення"
+          },
+          "promo_allowed_discounts": {
+            "label": "Знижки промокодів, %",
+            "hint": "Відсотки через кому."
+          },
+          "package_max_sessions": {
+            "label": "Сесій у пакеті, не більше"
+          },
+          "practice_min_duration_minutes": {
+            "label": "Практика не коротша за"
+          },
+          "practice_max_duration_minutes": {
+            "label": "Практика не довша за"
+          },
+          "practice_max_participants_limit": {
+            "label": "Учасників на практиці, не більше"
+          },
+          "practice_series_max_occurrences": {
+            "label": "Повторів у серії, не більше"
+          },
+          "practice_duration_long_min_minutes": {
+            "label": "Довга практика починається з",
+            "hint": "Межа фільтра за тривалістю в каталозі."
+          },
+          "practice_autofinalize_buffer_minutes": {
+            "label": "Закривати практику після завершення через",
+            "hint": "Стільки чекати, перш ніж практика завершиться сама."
+          },
+          "practice_time_night_start_hour": {
+            "label": "Ніч починається о годині"
+          },
+          "practice_time_morning_start_hour": {
+            "label": "Ранок починається о годині"
+          },
+          "practice_time_day_start_hour": {
+            "label": "День починається о годині"
+          },
+          "practice_time_evening_start_hour": {
+            "label": "Вечір починається о годині"
+          },
+          "checkin_window_hours": {
+            "label": "Check-in відкривається до початку за",
+            "hint": "Закривається в момент початку практики."
+          },
+          "feedback_window_hours": {
+            "label": "Відгук приймається після завершення протягом"
+          },
+          "prompt_feedback_delay_seconds": {
+            "label": "Просити відгук після завершення через"
+          },
+          "prompt_feedback_expiry_seconds": {
+            "label": "Не надсилати прохання пізніше ніж через"
+          },
+          "session_ttl_days": {
+            "label": "Вхід зберігається"
+          },
+          "master_invite_ttl_seconds": {
+            "label": "Посилання-запрошення майстра діє"
+          },
+          "mcp_tokens_max_active_per_user": {
+            "label": "Підключень ШІ-асистентів на людину"
+          },
+          "mcp_read_calls_per_minute": {
+            "label": "Запитів на читання за хвилину"
+          },
+          "mcp_action_calls_per_hour": {
+            "label": "Дій за годину"
+          },
+          "mcp_diary_writes_per_hour": {
+            "label": "Записів у щоденник за годину"
+          },
+          "transcription_daily_limit": {
+            "label": "Розшифровок голосу на день на людину"
+          },
+          "support_language": {
+            "label": "Мова підтримки",
+            "hint": "Підтримка пише й читає нею: повідомлення клієнтів перекладаються на неї, відповіді їхньою мовою."
+          }
+        },
+        "error": {
+          "number": "Введіть ціле число",
+          "amount": "Введіть суму, наприклад 50 або 2,50",
+          "discounts": "Перелічіть відсотки через кому, наприклад 5, 25, 50",
+          "atLeast": "Не менше {n}",
+          "atMost": "Не більше {n}",
+          "discountCount": "Замало або забагато значень",
+          "duplicate": "Знижку названо двічі",
+          "language": "Ця мова не підтримується",
+          "below": "Має бути менше, ніж «{other}»",
+          "belowOrEqual": "Не може бути більше, ніж «{other}»",
+          "above": "Має бути більше, ніж «{other}»",
+          "aboveOrEqual": "Не може бути менше, ніж «{other}»",
+          "shareOver": "Разом із часткою школи виходить понад 100 %: {schools}",
+          "refused": "Сервер не прийняв це значення"
+        }
+      },
       "journal": {
         "table": "Журнал дій",
         "search": "Об'єкт",
@@ -1273,6 +1407,7 @@
           "refusedDate": "Промокод не створено: дата завершення вже минула",
           "errors": {
             "code": "Код: від 3 до 50 символів",
+            "discount": "Знижку {n}% більше не можна вибрати. Виберіть іншу.",
             "maxUses": "Вкажіть ціле число від 1 або залиште порожнім",
             "until": "Дата не може бути в минулому",
             "from": "Дата не може бути в минулому",

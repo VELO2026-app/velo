@@ -87,6 +87,14 @@ import type { ServiceKindResponse } from '@/api/serviceKinds'
 import type { MasterProfileResponse, PracticeResponse, UpdatePracticeRequest } from '@/api/types'
 import { applyTaxonomyCatalog } from '@/utils/methodTaxonomy'
 import { catalogOf, TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
+// FE-436: this suite replaces Pinia Colada, so the settings are read straight
+// from the kept values (utils/appSettings): the start values unless a test sets others.
+vi.mock('@/composables/queries/appSettings', async () => {
+  const { computed } = await import('vue')
+  const { appSettings } = await import('@/utils/appSettings')
+  return { useAppSettings: () => computed(() => appSettings()) }
+})
 
 vi.mock('@/api/practices')
 // P5 port (PROMPT №606): the audience's specific-groups kind
@@ -1541,6 +1549,43 @@ describe('EditPracticeView', () => {
 
       expect(practicesApi.updatePractice).toHaveBeenCalledTimes(1)
       expect(sentBody().max_participants).toBeNull()
+    })
+  })
+
+  // FE-436: the server checks only the values an edit sends, so the screen
+  // does the same: a practice made under other bounds stays editable.
+  describe('the bounds the instance sets', () => {
+    beforeEach(() => {
+      applyAppSettings({
+        ...APP_SETTINGS_START,
+        practice_max_duration_minutes: 60,
+        practice_max_participants_limit: 20,
+      })
+    })
+
+    it('saves a title of a practice that is outside them', async () => {
+      mountCached(practice({ duration_minutes: 90, max_participants: 30 }))
+      await flush()
+      expect(offered('Длительность')).toContain('90 минут')
+      await editTitle()
+
+      button('Сохранить')?.click()
+      await flush()
+
+      expect(sentBody()).toEqual({ title: 'Новое имя' })
+    })
+
+    it('refuses a changed number of participants above the limit', async () => {
+      mountCached(practice())
+      await flush()
+      typeInto(field('input[type="number"]'), '21')
+      await flush()
+
+      button('Сохранить')?.click()
+      await flush()
+
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(openErrors()).toContain('Не больше 20 участников')
     })
   })
 

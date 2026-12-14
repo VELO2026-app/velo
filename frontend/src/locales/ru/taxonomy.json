@@ -20,7 +20,9 @@
     },
     "durationBucket": {
       "short": "До 1 часа",
-      "long": "1 час и больше"
+      "long": "1 час и больше",
+      "under": "До {n} мин",
+      "from": "{n} мин и больше"
     },
     "timeOfDay": {
       "night": "Ночь",

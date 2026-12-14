@@ -96,6 +96,7 @@ import {
   type UserResponse,
 } from '@/api/admin'
 import { getUserPackages } from '@/api/adminPackages'
+import { getAdminSettings } from '@/api/adminSettings'
 import {
   getFinanceAccruals,
   getFinanceInvoice,
@@ -181,6 +182,7 @@ import type {
   AdminHeldFact,
   AdminHeldFactsPage,
   AdminPracticeListItem,
+  AdminSettings,
   AdminStatsOverviewResponse,
   AdminStatsResponse,
   CheckinMetricResponse,
@@ -317,6 +319,12 @@ export function usePagedListFailures(
 
 /** Each admin mutation and the query-key prefixes it makes stale. */
 export const ADMIN_INVALIDATES = {
+  /**
+   * `PATCH /admin/settings`: values of the instance changed (FE-436) -- the
+   * screen's own read, the practices whose cancellations are judged by the
+   * deadline, and the settings the admin's own user zone reads (./appSettings.ts).
+   */
+  changeSettings: [adminKeys.settings(), adminKeys.practiceAll(), keys.settings.root()],
   /**
    * `POST /admin/taxonomy/directions`, `POST /admin/taxonomy/directions/{id}/styles`,
    * `PATCH /admin/taxonomy/directions/{id}`, `PATCH /admin/taxonomy/styles/{id}`:
@@ -670,6 +678,18 @@ export interface AdminCounters {
   stats: AdminStatsResponse
   /** Reports awaiting moderation (the total of `GET /admin/reports?status=pending`). */
   pendingReports: number
+}
+
+/** Query options for the instance's values (api/adminSettings.ts). */
+export const adminSettingsQuery = defineQueryOptions(() => ({
+  key: adminKeys.settings(),
+  query: () => getAdminSettings(),
+  staleTime: 0,
+}))
+
+/** Write the answer of a change of the values into their entry. */
+export function writeSettings(queryCache: QueryCache, values: AdminSettings): void {
+  queryCache.setQueryData(adminKeys.settings(), values)
 }
 
 /** Query options for the admin counters (see the header). */

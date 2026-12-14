@@ -264,6 +264,10 @@ export type {
   WithdrawalResponse,
   ZoomEntryResolveResponse,
   ZoomSdkJoinResponse,
+  // FE-436: the instance's settings (BE-360).
+  AdminSettings,
+  AppSettings,
+  SettingsChange,
   BlockStudentResponse,
   DistinctTagsResponse,
   GroupInviteResponse,

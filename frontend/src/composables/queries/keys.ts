@@ -141,6 +141,13 @@ export const keys = {
     /** `GET /service-kinds` -- the active kinds. */
     active: () => ['serviceKinds', 'active'] as const,
   },
+  /** The instance's settings the app shows (composables/queries/appSettings.ts, FE-436). */
+  settings: {
+    /** Prefix of every settings key. */
+    root: () => ['settings'] as const,
+    /** `GET /settings`. */
+    app: () => ['settings', 'app'] as const,
+  },
   /** The user-zone bell. */
   notifications: {
     /** Prefix of every notification key. */
