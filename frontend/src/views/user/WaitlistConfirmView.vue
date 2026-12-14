@@ -27,6 +27,11 @@
   A 400 on confirm does not say which case it was (expired / spot taken /
   not notified) -- the screen re-reads the entry and shows its state; a 404
   is «not found»; anything else is the error toast, the button stays.
+
+  FE-437: confirming charges a paid practice, so with payments on the screen
+  says who pays before the press -- a package of sessions, the person's company
+  or their balance (the quote of POST preview-purchase, the same decision the
+  confirmation takes). A quote that never came says so; the button stays.
 -->
 
 <template>
@@ -65,6 +70,9 @@
           {{ t('user.screens.waitlistConfirm.leadLine') }}
           <b>{{ formatFeedDateTime(entry.expires_at!, entry.practice.timezone) }}</b>.
         </p>
+        <p v-if="payerNote" class="waitlist-confirm__lead" data-testid="waitlist-payer">
+          {{ payerNote }}
+        </p>
         <VButton block :loading="confirming" @click="onConfirm">{{
           t('user.screens.waitlistConfirm.confirm.cta')
         }}</VButton>
@@ -89,12 +97,14 @@ import { routeParam } from '@/router/routeParam'
 import { getMyWaitlist } from '@/api/waitlist'
 import { useConfirmWaitlist } from '@/composables/queries/bookings'
 import { ApiResponseError } from '@/api/client'
-import type { WaitlistStatus, WaitlistWithPracticeResponse } from '@/api/types'
+import { previewPurchase } from '@/api/bookings'
+import type { PracticeSummary, WaitlistStatus, WaitlistWithPracticeResponse } from '@/api/types'
+import { isOptionEnabled } from '@/platform/instance'
 import { VButton, VCard, VEmptyState, VLoader } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import { formatFeedDateTime } from '@/utils/format'
+import { formatFeedDateTime, formatMoney } from '@/utils/format'
 
 type State = 'open' | 'expired' | 'converted' | 'waiting' | 'gone'
 
@@ -116,6 +126,8 @@ const loading = ref(true)
 /** The entry could not be read: an error state with Retry, not "not found" (FE-242). */
 const loadFailed = ref(false)
 const confirming = ref(false)
+/** Who pays the confirmation, as a sentence; '' while unknown or nothing to pay. */
+const payerNote = ref('')
 
 // The states of the statuses that need no clock; `notified` depends on expiry.
 const STATE_BY_STATUS: Record<Exclude<WaitlistStatus, 'notified'>, State> = {
@@ -145,12 +157,33 @@ async function load(): Promise<void> {
     const id = waitlistId.value
     const page = await getMyWaitlist({ limit: 100 })
     entry.value = page.items.find((item) => item.id === id) ?? null
+    if (entry.value && state.value === 'open') void readPayer(entry.value.practice)
   } catch (e) {
     entry.value = null
     loadFailed.value = true
     toast.error(extractApiError(e, t('user.screens.waitlistConfirm.toast.loadFailed')))
   } finally {
     loading.value = false
+  }
+}
+
+/** Ask who would pay (FE-437). Not awaited by the screen: the confirm button
+ *  does not wait for the sentence beside it. */
+async function readPayer(practice: PracticeSummary): Promise<void> {
+  payerNote.value = ''
+  if (!isOptionEnabled('payments') || practice.is_free) return
+  try {
+    const quote = await previewPurchase(practice.id)
+    if (quote.package_id) payerNote.value = t('user.screens.packages.booking.pays')
+    else if (quote.company_school_id) {
+      payerNote.value = t('user.screens.packages.booking.company')
+    } else {
+      payerNote.value = t('user.screens.packages.booking.balance', {
+        price: formatMoney(quote.paid_cents, quote.currency),
+      })
+    }
+  } catch {
+    payerNote.value = t('user.screens.packages.booking.unchecked')
   }
 }
 

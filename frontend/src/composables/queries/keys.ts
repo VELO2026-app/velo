@@ -183,6 +183,13 @@ export const keys = {
     /** `GET /auth/sessions` -- the person's live sessions, most recently used first. */
     list: () => ['sessions', 'list'] as const,
   },
+  /** The client's packages of sessions (FE-437). */
+  packages: {
+    /** Prefix of every packages key. */
+    root: () => ['packages'] as const,
+    /** `GET /packages/mine`. */
+    mine: () => ['packages', 'mine'] as const,
+  },
   /** The velpay top-up (FE-379). */
   payments: {
     /** Prefix of every payments key. */

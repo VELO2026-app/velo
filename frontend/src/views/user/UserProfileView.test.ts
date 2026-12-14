@@ -50,6 +50,11 @@ import { applyInstanceConfig } from '@/platform/instance'
 import type { UserResponse, UserStatsResponse } from '@/api/types'
 
 vi.mock('@/api/bookings')
+// FE-437: the packages section; its own tests are beside it.
+vi.mock('@/api/packages', () => ({
+  getMyPackages: vi.fn(() => Promise.resolve([])),
+  buyPackage: vi.fn(),
+}))
 
 const push = vi.fn()
 const replace = vi.fn()
