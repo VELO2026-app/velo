@@ -116,9 +116,11 @@ import { upsertCheckin, listDiaryFeed } from '@/api/diary'
 import { getMyBookings, skipCheckin } from '@/api/bookings'
 import { getPractice } from '@/api/practices'
 import { useAuthStore } from '@/stores/auth'
-import { CHECKIN_WINDOW_H } from '@/utils/constants'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import type { BookingWithPracticeResponse, PracticeResponse, UserResponse } from '@/api/types'
 
+// FE-436: the instance's settings never answer here -- the start values hold.
+vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
 // -- seams: the api wrappers the three real stores import (velo-idiom §4).
 // importActual + spread keeps every other export real; only the network
 // boundary is faked.
@@ -961,7 +963,7 @@ describe('CheckinView', () => {
         [
           400,
           'checkin_window_not_open',
-          `Check-in на практику откроется за ${CHECKIN_WINDOW_H} ч до старта`,
+          `Check-in на практику откроется за ${APP_SETTINGS_START.checkin_window_hours} ч до старта`,
         ],
       ])('%s %s shows its own phrase', async (status, code, phrase) => {
         upsertCheckinMock.mockRejectedValue(new ApiResponseError(status, 'English detail', code))

@@ -8,8 +8,8 @@
 // real loss on every redemption.
 //
 // PATTERN B (local-ref/reactive): `form` is a reactive() and `creating` a ref;
-// the seam is @/api/promos (createPromo), the module the screen imports. No
-// store, so no pinia.
+// the seams are @/api/promos (createPromo) and @/api/settings (the discounts the
+// instance allows, FE-436). No store; Pinia and Colada for that one query.
 //
 // THE DATE SHEET IS DRIVEN FOR REAL, NOT STUBBED (velo-idiom §2). DatePickerSheet
 // renders inside VBottomSheet, which is `Teleport to="body"`
@@ -32,12 +32,18 @@
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
+import { coladaOptions } from '@/composables/queries/setup'
 import MasterNewPromocodeView from '@/views/master/MasterNewPromocodeView.vue'
 import * as promosApi from '@/api/promos'
+import { getAppSettings } from '@/api/settings'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { ApiResponseError } from '@/api/client'
 import type { CreateMasterPromoRequest, PromoResponse } from '@/api/types'
 
 vi.mock('@/api/promos')
+vi.mock('@/api/settings')
 
 const push = vi.fn()
 const back = vi.fn()
@@ -83,7 +89,12 @@ let host: HTMLElement | null = null
 function mount(): HTMLElement {
   host = document.createElement('div')
   document.body.appendChild(host)
-  app = createApp(MasterNewPromocodeView).use(createTestI18n())
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  app = createApp(MasterNewPromocodeView)
+    .use(createTestI18n())
+    .use(pinia)
+    .use(PiniaColada, coladaOptions)
   app.mount(host)
   return host
 }
@@ -147,6 +158,7 @@ function sentBody(): CreateMasterPromoRequest {
 beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.mocked(promosApi.createPromo).mockReset().mockResolvedValue(created())
+  vi.mocked(getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
   push.mockReset()
   back.mockReset()
   toastError.mockReset()
@@ -271,8 +283,8 @@ describe('MasterNewPromocodeView', () => {
     })
 
     it("sends discount_percent as a NUMBER, not the select's string", async () => {
-      // form.discount is a string ('100') from VSelect; onCreate coerces with
-      // Number() (MasterNewPromocodeView.vue:148). Shipping "100" to a backend
+      // The select's value is a string ('100'); onCreate coerces with
+      // Number(). Shipping "100" to a backend
       // expecting an int is a 422 -- or worse, a silently mis-parsed discount.
       mount()
       await flush()
@@ -482,6 +494,60 @@ describe('MasterNewPromocodeView', () => {
 
       resolve(created())
       await flush()
+    })
+  })
+
+  // FE-436: the discounts on offer are the instance's setting, not a list of the
+  // app's own (it had 10, which the server refuses at its start values).
+  describe('the discounts the instance allows', () => {
+    const offered = (): string[] =>
+      Array.from(host?.querySelectorAll<HTMLOptionElement>('select option') ?? [])
+        .map((o) => o.value)
+        .filter(Boolean)
+    const picked = (): string => host?.querySelector('select')?.value ?? ''
+    const allow = (discounts: number[]): void => {
+      vi.mocked(getAppSettings).mockResolvedValue({
+        ...APP_SETTINGS_START,
+        promo_allowed_discounts: discounts,
+      })
+    }
+
+    it('offers the start list until the answer, 100 picked', async () => {
+      vi.mocked(getAppSettings).mockReturnValue(new Promise(() => {}))
+      mount()
+      await flush()
+
+      expect(offered()).toEqual(['5', '25', '50', '75', '100'])
+      expect(picked()).toBe('100')
+    })
+
+    it('keeps the start list when the request fails', async () => {
+      vi.mocked(getAppSettings).mockRejectedValue(new Error('offline'))
+      mount()
+      await vi.waitFor(() => expect(getAppSettings).toHaveBeenCalled())
+      await flush()
+
+      expect(offered()).toEqual(['5', '25', '50', '75', '100'])
+    })
+
+    it("offers the server's list and sends a picked one of it", async () => {
+      allow([15, 30])
+      mount()
+      await vi.waitFor(() => expect(offered()).toEqual(['15', '30']))
+      // 100 is not allowed: the largest one opens the form.
+      expect(picked()).toBe('30')
+
+      const select = host?.querySelector('select')
+      if (!select) throw new Error('no discount select')
+      select.value = '15'
+      select.dispatchEvent(new Event('change'))
+      typeCode('SUMMER')
+      await flush()
+      await pickDay(25)
+      button('Создать промокод')?.click()
+      await flush()
+
+      expect(sentBody().discount_percent).toBe(15)
     })
   })
 })

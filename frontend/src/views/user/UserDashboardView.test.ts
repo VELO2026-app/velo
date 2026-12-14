@@ -114,6 +114,7 @@ import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { keys } from '@/composables/queries/keys'
 import { persistSlot } from '@/composables/queries/persist'
 import { upcomingBookingsQuery } from '@/composables/queries/bookings'
@@ -132,6 +133,12 @@ import type {
   UserStatsResponse,
 } from '@/api/types'
 
+// FE-436: the instance's settings never answer unless a test makes them, so
+// the start values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => new Promise(() => {}),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
 // Auto-mock: every export becomes an unconfigured vi.fn() until .mockResolvedValue
 // is set per-test. No non-function export needs preserving here (ApiResponseError
 // lives in @/api/client, untouched -- imported directly below, real class).
@@ -432,6 +439,7 @@ function statValue(label: string): string {
 // -----------------------------------------------------------------------------
 
 beforeEach(() => {
+  settingsAnswer.get = () => new Promise(() => {})
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
 
@@ -887,6 +895,33 @@ describe('UserDashboardView', () => {
       await flush()
 
       expect(push).toHaveBeenCalledWith({ name: 'user-calendar' })
+    })
+  })
+
+  // ===========================================================================
+  // FE-436: the check-in window is the instance's setting (GET /settings).
+  describe('the check-in window the instance sets', () => {
+    beforeEach(() => {
+      // UP_CHECKIN starts 2 hours from now.
+      vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_CHECKIN])
+    })
+
+    it('keeps the start window when the request fails', async () => {
+      const failed = vi.fn(() => Promise.reject(new Error('offline')))
+      settingsAnswer.get = failed
+      mount()
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled())
+      await flush()
+
+      expect(bannerTitled('Пора на check-in!')).toBeDefined()
+    })
+
+    it('drops the banner when the server answers a narrower window', async () => {
+      settingsAnswer.get = () => Promise.resolve({ ...APP_SETTINGS_START, checkin_window_hours: 1 })
+      mount()
+      await flush()
+
+      await vi.waitFor(() => expect(bannerTitled('Пора на check-in!')).toBeUndefined())
     })
   })
 

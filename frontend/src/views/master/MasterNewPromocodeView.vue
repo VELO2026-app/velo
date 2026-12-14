@@ -36,7 +36,7 @@
       </div>
       <div class="cp-req-label">
         <VSelect
-          v-model="form.discount"
+          v-model="discountValue"
           :label="t('masterScreens.masterNewPromocode.fields.discount')"
           :options="DISCOUNT_OPTIONS"
         />
@@ -107,6 +107,7 @@ import { useToast } from '@/composables/useToast'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { formatShortDate, todayLocalISO } from '@/utils/format'
 import { createPromo } from '@/api/promos'
+import { useAllowedDiscount } from '@/composables/queries/appSettings'
 import { extractApiError } from '@/composables/useApiError'
 import { queryDocument } from '@/platform/dom'
 
@@ -132,17 +133,17 @@ async function showFieldError(setter: () => void): Promise<void> {
 // composable — replaces the bespoke racing vv.resize→scrollIntoView listener, K3).
 const { onFieldFocus } = useKeyboardFieldScroll()
 
-const DISCOUNT_OPTIONS = [
-  { value: '10', label: '10%' },
-  { value: '25', label: '25%' },
-  { value: '50', label: '50%' },
-  { value: '75', label: '75%' },
-  { value: '100', label: '100%' },
-]
+// The discounts the server accepts are the instance's setting (FE-436). The
+// form opens with 100 while it is allowed, else with the largest one.
+const { value: discountValue, allowed: discounts } = useAllowedDiscount((allowed) =>
+  allowed.includes(100) ? 100 : Math.max(...allowed),
+)
+const DISCOUNT_OPTIONS = computed(() =>
+  discounts.value.map((n) => ({ value: String(n), label: `${n}%` })),
+)
 
 const form = reactive({
   code: '',
-  discount: '100',
   until: '',
   limit: '',
 })
@@ -204,7 +205,7 @@ async function onCreate(): Promise<void> {
   try {
     await createPromo({
       code: form.code.trim(),
-      discount_percent: Number(form.discount),
+      discount_percent: Number(discountValue.value),
       // FE-78.3: the promo list renders valid_until in UTC, so the chosen
       // day is anchored to UTC end-of-day EXPLICITLY. The previous local
       // parse (`new Date('YYYY-MM-DDT23:59:59')`) drifted a full day for a

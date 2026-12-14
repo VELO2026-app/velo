@@ -84,6 +84,7 @@ import { routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useBookingsStore } from '@/stores/bookings'
 import { useMyBookings, useSkipCheckin } from '@/composables/queries/bookings'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { useDiaryStore } from '@/stores/diary'
 import { useToast } from '@/composables/useToast'
 import { platform } from '@/platform'
@@ -99,6 +100,8 @@ import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
 const route = useRoute()
 const router = useRouter()
+// A refusal outside the check-in window names it (api/errorMessages).
+useAppSettings()
 const practicesStore = usePracticesStore()
 const bookingsStore = useBookingsStore()
 const {

@@ -20,8 +20,10 @@ import { describe, it, expect } from 'vitest'
 import { effectScope, nextTick, type EffectScope } from 'vue'
 import { t } from '@/locales'
 import {
+  durationOptions,
   emptyPracticeForm,
   isMeaningfulPracticeDraft,
+  practiceLimits,
   practiceToForm,
   scheduleChanged,
   snapshotPracticeForm,
@@ -32,6 +34,7 @@ import {
   type PracticeFormValues,
 } from '@/composables/usePracticeForm'
 import type { PracticeResponse } from '@/api/types'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 
 // 2026-07-20 12:00Z == 15:00 in Europe/Moscow (UTC+3, no DST).
 const NOW = Date.parse('2026-07-20T12:00:00Z')
@@ -325,5 +328,66 @@ describe('toCreatePayload / practiceToForm', () => {
       audience_school_id: 's1',
     })
     expect(toPracticePatch(snapshotPracticeForm(v), v, false)).toBeNull()
+  })
+})
+
+// FE-436: the bounds are the instance's settings; the server refuses what is
+// outside them.
+describe("the instance's bounds", () => {
+  const limits = practiceLimits({
+    ...APP_SETTINGS_START,
+    practice_min_duration_minutes: 45,
+    practice_max_duration_minutes: 90,
+    practice_max_participants_limit: 20,
+    practice_series_max_occurrences: 8,
+  })
+  const check = (over: Partial<PracticeFormValues>) =>
+    validatePracticeForm(filled(over), { checkFuture: false, limits })
+
+  it('refuses a duration outside them and takes one at either end', () => {
+    const range = t('masterScreens.createPractice.validation.durationRange', { min: 45, max: 90 })
+    expect(check({ duration_minutes: '30' }).duration_minutes).toBe(range)
+    expect(check({ duration_minutes: '120' }).duration_minutes).toBe(range)
+    expect(check({ duration_minutes: '45' }).duration_minutes).toBe('')
+    expect(check({ duration_minutes: '90' }).duration_minutes).toBe('')
+  })
+
+  it('refuses more participants than the limit', () => {
+    expect(check({ max_participants_raw: '21' }).max_participants).toBe(
+      t('masterScreens.createPractice.validation.maxParticipants', { max: 20 }),
+    )
+    expect(check({ max_participants_raw: '20' }).max_participants).toBe('')
+  })
+
+  it('refuses a longer series than the limit, only for an end after a count', () => {
+    const series = { is_recurring: true, recurrence: 'daily' as const, recurrence_count: 9 }
+    expect(check({ ...series, recurrence_end: 'after_count' }).recurrence_count).toBe(
+      t('masterScreens.createPractice.validation.repeatMax', { max: 8 }),
+    )
+    expect(check({ ...series, recurrence_end: 'never' }).recurrence_count).toBe('')
+  })
+
+  it('checks nothing a screen leaves out', () => {
+    const e = validatePracticeForm(filled({ duration_minutes: '30' }), {
+      checkFuture: false,
+      limits: {},
+    })
+    expect(e.duration_minutes).toBe('')
+  })
+
+  const values = (min: number, max: number, current = '') =>
+    durationOptions({ min, max }, current).map((o) => o.value)
+
+  it('offers the list cut to the bounds', () => {
+    expect(values(45, 75)).toEqual(['45', '50', '60', '75'])
+  })
+
+  it('offers the bounds themselves when nothing of the list fits', () => {
+    expect(values(200, 240)).toEqual(['200', '240'])
+    expect(values(100, 100)).toEqual(['100'])
+  })
+
+  it('keeps the duration the form holds, in its place', () => {
+    expect(values(45, 60, '90')).toEqual(['45', '50', '60', '90'])
   })
 })

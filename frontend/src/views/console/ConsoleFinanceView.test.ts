@@ -33,6 +33,8 @@ import * as pricesApi from '@/api/financePrices'
 import * as reportsApi from '@/api/financeReports'
 import type { AdminWithdrawalResponse } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
+// FE-436: the instance's settings never answer here -- the start values hold.
+vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
 
 vi.mock('@/api/admin')
 vi.mock('@/api/financePrices')

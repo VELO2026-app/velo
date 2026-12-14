@@ -19,6 +19,7 @@
 import { t } from '@/locales'
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { createApp, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
@@ -30,6 +31,12 @@ import * as adminApi from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import type { AdminPromoResponse } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
+// FE-436: the instance's settings never answer unless a test makes them, so
+// the start values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => new Promise(() => {}),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
 
 vi.mock('@/api/admin')
 
@@ -227,6 +234,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  settingsAnswer.get = () => new Promise(() => {})
   width.narrow = false
   width.medium = false
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -578,6 +586,27 @@ describe('PromosPanel', () => {
       expect(isDialogOpen()).toBe(false)
       // The new promo heads the table.
       expect(codes()[0]).toBe('SPRING30')
+    })
+
+    // FE-436: the discounts on offer are the instance's setting.
+    it('offers the discounts the server allows and opens on its second one', async () => {
+      settingsAnswer.get = () =>
+        Promise.resolve({ ...APP_SETTINGS_START, promo_allowed_discounts: [10, 30, 90] })
+      await mount()
+      await openForm()
+      await vi.waitFor(() =>
+        expect(
+          Array.from(dialog().querySelectorAll('select option'), (o) => o.getAttribute('value')),
+        ).toEqual(['10', '30', '90']),
+      )
+
+      fill('Код', 'WELCOME')
+      submit()
+      await flush()
+
+      expect(adminApi.createCompanyPromo).toHaveBeenCalledWith(
+        expect.objectContaining({ discount_percent: 30 }),
+      )
     })
 
     it('a bare form sends only the code, the default discount and the flag off', async () => {

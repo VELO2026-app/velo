@@ -233,7 +233,7 @@
           <VSelect
             v-model="form.duration_minutes"
             :placeholder="t('masterScreens.createPractice.fields.duration')"
-            :options="DURATION_OPTIONS"
+            :options="durationChoices"
             :error="errors.duration_minutes"
           />
           <!-- Timezone removed: taken from the master's profile (form.timezone),
@@ -317,6 +317,7 @@
                   type="number"
                   v-bind="inputKindAttrs('numeric')"
                   min="1"
+                  :max="appSettings.practice_series_max_occurrences"
                   class="create-practice__end-control create-practice__count-input"
                   :placeholder="t('masterScreens.createPractice.fields.repeatCount')"
                   :aria-label="t('masterScreens.createPractice.fields.repeatCount')"
@@ -520,7 +521,7 @@ import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
 import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
 import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
-import { DURATION_OPTIONS } from '@/utils/practiceOptions'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { useFormDraft } from '@/composables/useFormDraft'
 import {
@@ -540,6 +541,8 @@ import {
   toCreatePayload,
   usePracticeCustomGroups,
   usePracticeForm,
+  durationOptions,
+  practiceLimits,
 } from '@/composables/usePracticeForm'
 import type { PracticeResponse } from '@/api/types'
 import { isOptionEnabled } from '@/platform/instance'
@@ -589,10 +592,17 @@ const {
   clearRefusal: clearServiceKindRefusal,
   takeRefusal: takeServiceKindRefusal,
 } = usePracticeServiceKind(formValues)
+// FE-436: the bounds of the duration, the places and a series are the
+// instance's settings.
+const appSettings = useAppSettings()
 const { form, errors, validate } = usePracticeForm(formValues, () => ({
   checkFuture: true,
   serviceKindRequired: serviceKindRequired.value,
+  limits: practiceLimits(appSettings.value),
 }))
+const durationChoices = computed(() =>
+  durationOptions(practiceLimits(appSettings.value).duration, form.duration_minutes),
+)
 // FE-420: whether "paid" is on offer, and the starting price of the field.
 const { paidOffered } = usePracticePrice(form)
 

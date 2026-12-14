@@ -31,7 +31,7 @@
       />
       <div class="promo-form__pair">
         <VSelect
-          v-model="discount"
+          v-model="discountValue"
           :label="t('console.finance.promos.createModal.discount')"
           :options="DISCOUNT_OPTIONS"
         />
@@ -88,7 +88,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { VButton, VCheckbox, VInput, VModal, VSelect } from '@/components/ui'
 import { endOfDayIso, startOfDayIso, todayIn } from '@/components/console/finance/financeFormat'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
@@ -96,6 +96,7 @@ import { createCompanyPromo } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import type { CreateCompanyPromoRequest } from '@/api/types'
 import { useAdminMutation } from '@/composables/queries/admin'
+import { useAllowedDiscount } from '@/composables/queries/appSettings'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
@@ -114,23 +115,25 @@ const emit = defineEmits<{
 const toast = useToast()
 const zone = useViewerTimezone()
 
-/**
- * The discounts the server accepts (`promo_allowed_discounts`, its default):
- * any other value is refused. The API does not publish the list.
- */
-const DISCOUNTS = [5, 25, 50, 75, 100] as const
-const DISCOUNT_OPTIONS = DISCOUNTS.map((n) => ({
-  value: String(n),
-  label: t('console.finance.promos.percent', { n }),
-}))
-/** The discount a form opens with. */
-const DEFAULT_DISCOUNT = String(DISCOUNTS[1])
+// The discounts the server accepts are the instance's setting (FE-436). The
+// form opens with the second of them (25 of the start list).
+const {
+  value: discountValue,
+  allowed: discounts,
+  changed: discountChanged,
+  reset: resetDiscount,
+} = useAllowedDiscount((allowed) => allowed[1] ?? allowed[0] ?? 100)
+const DISCOUNT_OPTIONS = computed(() =>
+  discounts.value.map((n) => ({
+    value: String(n),
+    label: t('console.finance.promos.percent', { n }),
+  })),
+)
 
 const CODE_MIN = 3
 const CODE_MAX = 50
 
 const code = ref('')
-const discount = ref(DEFAULT_DISCOUNT)
 const maxUses = ref('')
 const from = ref('')
 const until = ref('')
@@ -150,7 +153,7 @@ watch(
   (open) => {
     if (!open) return
     code.value = ''
-    discount.value = DEFAULT_DISCOUNT
+    resetDiscount()
     maxUses.value = ''
     from.value = ''
     until.value = ''
@@ -215,7 +218,7 @@ const guard = useDiscardGuard({
   dirty: () =>
     !creating.value &&
     (code.value.trim() !== '' ||
-      discount.value !== DEFAULT_DISCOUNT ||
+      discountChanged.value ||
       maxUses.value !== '' ||
       from.value !== '' ||
       until.value !== '' ||
@@ -260,7 +263,7 @@ async function onSubmit(): Promise<void> {
 
   const body: CreateCompanyPromoRequest = {
     code: code.value.trim(),
-    discount_percent: Number(discount.value),
+    discount_percent: Number(discountValue.value),
     first_purchase_only: firstPurchaseOnly.value,
   }
   if (maxUses.value.trim() !== '') body.max_uses = Number(maxUses.value)

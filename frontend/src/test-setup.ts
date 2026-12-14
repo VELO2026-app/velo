@@ -16,6 +16,7 @@ import { resetClientState } from '@/api/client'
 import { clearPersisted, setPersistOwner } from '@/composables/persistedCache'
 import { createTestI18n } from '@/locales/testing'
 import { ensureCatalogs, ZONE_CATALOGS } from '@/locales'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 
 // FE-157: the zone catalogs (master, admin) load with their routes in the
 // app; screen tests mount zone screens without the router, so the suite
@@ -39,4 +40,6 @@ beforeEach(() => {
   clearPersisted()
   setPersistOwner(null)
   sessionStorage.clear()
+  // The instance's settings as the app keeps them are module state too.
+  applyAppSettings(APP_SETTINGS_START)
 })

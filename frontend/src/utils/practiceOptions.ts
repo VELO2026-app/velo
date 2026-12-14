@@ -16,55 +16,9 @@ import { ruDirectionValueByLabel } from '@/utils/taxonomySeed'
 
 const { t } = i18n.global
 
-/** Duration options of the practice form, in minutes. */
-export const DURATION_OPTIONS: { label: string; value: string }[] = [
-  {
-    value: '30',
-    get label(): string {
-      return t('practice.durationMinutes', { n: 30 })
-    },
-  },
-  {
-    value: '45',
-    get label(): string {
-      return t('practice.durationMinutes', { n: 45 })
-    },
-  },
-  {
-    value: '50',
-    get label(): string {
-      return t('practice.durationMinutes', { n: 50 })
-    },
-  },
-  {
-    value: '60',
-    get label(): string {
-      return t('practice.durationMinutes', { n: 60 })
-    },
-  },
-  {
-    value: '75',
-    get label(): string {
-      return t('practice.durationMinutes', { n: 75 })
-    },
-  },
-  {
-    value: '90',
-    get label(): string {
-      return t('practice.durationMinutes', { n: 90 })
-    },
-  },
-  {
-    value: '120',
-    get label(): string {
-      return t('practice.durationMinutes', { n: 120 })
-    },
-  },
-]
-
 // The audience field (i18n:masterScreens.createPractice.fields.audience;
 // P5, PROMPT №594): audience_kind single-select, shared between Create and
-// Edit for the same reason as DURATION_OPTIONS above -- originally lived
+// Edit so the list exists once -- originally lived
 // only in CreatePracticeView; extracted here so Edit's port doesn't
 // duplicate the option list a second time.
 // GT-11: values are the CONTRACT type (generated.ts's AudienceKind via the
