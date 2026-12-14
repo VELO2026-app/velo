@@ -248,7 +248,6 @@
         "optionUnavailable": "The option is temporarily unavailable",
         "validationSummary": "Check the entered fields",
         "title": "Edit profile",
-        "clearBirthDate": "Clear date",
         "changePhoto": "Change photo",
         "fields": {
           "firstName": "First name",

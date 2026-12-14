@@ -68,7 +68,7 @@ vi.mock('@pinia/colada', async (importOriginal) => ({
 }))
 
 // OnboardingView is a heavy carousel with its own test file; the join flow
-// only cares that it emits `done` (finish OR skip). The stub rides inside a
+// only cares that it emits `done`. The stub rides inside a
 // Teleport to body, so overlay assertions must look at document.body, not
 // this file's host element.
 vi.mock('@/views/auth/OnboardingView.vue', () => ({
@@ -457,7 +457,7 @@ describe('SchoolJoinView -- the join gate', () => {
     expect(document.body.querySelector('.onboarding-stub')).toBeTruthy()
   })
 
-  it('FE-84: finishing (or skipping) the post-join onboarding lands in the joined school', async () => {
+  it('FE-84: finishing the post-join onboarding lands in the joined school', async () => {
     mockOnboarded = false
     vi.mocked(cgApi.getSchoolInvitePreview).mockResolvedValue(previewResponse())
     vi.mocked(cgApi.joinSchool).mockResolvedValue({

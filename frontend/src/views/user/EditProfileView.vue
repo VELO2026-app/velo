@@ -8,7 +8,7 @@
     - Name      -> first_name (real column; last_name left as-is, per the
                   master-name convention _master_full_name = first + last).
     - Birth date -> credentials JSONB "birth_date", ISO YYYY-MM-DD
-                  (BirthDateField). Empty string clears it.
+                  (BirthDateField). Set or changed here, never cleared (PM-44).
     - E-mail    -> NOT edited here (FE-281): the account address is data the
                   backend confirms (BE-265); the profile PATCH no longer takes it.
     - Phone    -> credentials JSONB "phone". Soft, international validation
@@ -64,7 +64,7 @@
         @focus="onFieldFocus"
       />
 
-      <!-- Birth date (FE-449): set, change or clear; saved with the form. -->
+      <!-- Birth date (FE-449): set or change; saved with the form. -->
       <BirthDateField v-model="form.birthDate" />
 
       <!-- Practice methods (master): flat set + admin-approved change-request (M3).

@@ -248,7 +248,6 @@
         "optionUnavailable": "Опція тимчасово недоступна",
         "validationSummary": "Перевірте правильність заповнення полів",
         "title": "Редагувати профіль",
-        "clearBirthDate": "Очистити дату",
         "changePhoto": "Змінити фото",
         "fields": {
           "firstName": "Ім'я",

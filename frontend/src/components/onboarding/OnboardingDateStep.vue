@@ -4,16 +4,12 @@
   The birth-date body of the user onboarding (i18n:auth.onboarding.birth.title):
   title, one line of copy
   and a single field-styled button that opens BirthDateSheet. The shell
-  (dots, i18n:common.skip, back arrow, i18n:auth.onboarding.next) belongs to
-  OnboardingView; this
+  (dots, back arrow, i18n:auth.onboarding.next) belongs to OnboardingView; this
   component only owns the date itself.
 
   v-model is an ISO 'YYYY-MM-DD' string, '' until a date is saved in the
-  sheet. Choosing is OPTIONAL by design: the step's next button
-  (i18n:auth.onboarding.next) stays enabled
-  with no date (nothing is sent for birth_date then) -- the screen collects
-  a nicety, it does not gate the flow, same spirit as the skip button
-  (i18n:common.skip).
+  sheet. The date is REQUIRED (FE-449, PM-44): the shell's next button
+  (i18n:auth.onboarding.next) stays disabled while this is ''.
 -->
 
 <template>

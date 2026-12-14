@@ -413,13 +413,15 @@ describe('EditProfileView', () => {
   })
 
   // ===========================================================================
-  describe('birth date: set, change, clear (FE-449)', () => {
+  describe('birth date: set and change (FE-449)', () => {
     it('shows the stored date in words and leaves an untouched one out of the save', async () => {
       useAuthStore().user = user({ birth_date: '1995-03-07' })
       mount()
       await flush()
 
       expect(norm(birthField().textContent).trim()).toBe('7 марта 1995 г.')
+      // The field is the only control of the row: a date cannot be cleared (PM-44).
+      expect(host?.querySelectorAll('.birth-date-field button')).toHaveLength(1)
       saveBtn().click()
       await flush()
 
@@ -430,7 +432,6 @@ describe('EditProfileView', () => {
       mount()
       await flush()
       expect(birthField().textContent?.trim()).toBe('Выбрать дату')
-      expect(buttonByText('Очистить дату')).toBeUndefined()
 
       birthField().click()
       await flush()
@@ -457,22 +458,6 @@ describe('EditProfileView', () => {
       await flush()
 
       expect(usersApi.updateMe).toHaveBeenCalledWith({ birth_date: '1990-03-07' })
-    })
-
-    it('clears a stored date with an empty string and hands the focus to the field', async () => {
-      useAuthStore().user = user({ birth_date: '1995-03-07' })
-      mount()
-      await flush()
-
-      requireButton('Очистить дату').click()
-      await flush()
-      expect(birthField().textContent?.trim()).toBe('Выбрать дату')
-      expect(buttonByText('Очистить дату')).toBeUndefined()
-      expect(document.activeElement).toBe(birthField())
-
-      saveBtn().click()
-      await flush()
-      expect(usersApi.updateMe).toHaveBeenCalledWith({ birth_date: '' })
     })
   })
 
