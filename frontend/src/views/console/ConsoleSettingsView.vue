@@ -1,13 +1,14 @@
 <!--
   VELO Frontend -- ConsoleSettingsView (FE-270, FE-368)
 
-  The Settings module of the web console: the role matrix, the admin team, the
-  instance and the action journal. The roles, the team and the journal exist in
-  a demo build only (api/adminAccess.ts), so a normal build opens the
-  placeholder instead (views/console/consoleScreens.ts) and the title here is
-  marked "demo data" -- except on the instance tab, whose values are this
-  instance's own. A viewer whose role may only view the module sees the same
-  screens without the controls.
+  The Settings module of the web console in a demo build: the role matrix, the
+  admin team, the instance and the action journal. The roles, the team and the
+  journal exist in a demo build only (api/adminAccess.ts), so a normal build
+  opens the instance alone (ConsoleInstanceSettingsView.vue, chosen in
+  views/console/consoleScreens.ts). The title here is marked "demo data" --
+  except on the instance tab, whose values are this instance's own. A viewer
+  whose role may only view the module sees the same screens without the
+  controls.
 
   The tab rides the URL (`?tab=roles|team|instance|journal`, roles by default).
 -->
@@ -36,7 +37,7 @@
 
     <RolesPanel v-if="tab === 'roles'" :can-manage="canManage" />
     <TeamPanel v-else-if="tab === 'team'" :can-manage="canManage" />
-    <InstancePanel v-else-if="tab === 'instance'" />
+    <InstancePanel v-else-if="tab === 'instance'" :can-manage="canManage" />
     <JournalPanel v-else />
   </ConsolePage>
 </template>

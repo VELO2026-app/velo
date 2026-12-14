@@ -32,6 +32,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, shallowReactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
@@ -45,6 +46,12 @@ const back = vi.fn()
 const replace = vi.fn()
 const current = { value: { meta: {} as { alone?: boolean } } }
 const routeParams: { id: string } = { id: 'p1' }
+// FE-436: the instance's settings never answer unless a test makes them, so
+// the start values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => new Promise(() => {}),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push, back, replace, currentRoute: current }),
   useRoute: () => ({ params: routeParams }),
@@ -305,6 +312,7 @@ function school(id: string, relation: SchoolMineItem['relation']): SchoolMineIte
 }
 
 beforeEach(() => {
+  settingsAnswer.get = () => new Promise(() => {})
   vi.setSystemTime(NOW)
   pinia = createPinia()
   setActivePinia(pinia)
@@ -743,6 +751,78 @@ describe('PracticeDetailView', () => {
       await flush()
 
       expect(push).toHaveBeenCalledWith({ name: 'user-checkin', params: { practiceId: 'p42' } })
+    })
+
+    // FE-436: the windows are the instance's settings (GET /settings).
+    describe('the windows the instance sets', () => {
+      beforeEach(() => {
+        // 5 hours ahead: inside the start window of 24 hours.
+        practicesState.selected = practice({
+          scheduled_at: new Date(NOW_MS + 5 * HOUR).toISOString(),
+        })
+        bookingsState.bookings = [booking({ status: 'confirmed', has_checkin: false })]
+      })
+
+      it('holds the start window while the settings have not answered', async () => {
+        mount()
+        await flush()
+
+        expect(button('Check-in перед практикой')).toBeDefined()
+      })
+
+      it('keeps the start window when the request fails', async () => {
+        const failed = vi.fn(() => Promise.reject(new Error('offline')))
+        settingsAnswer.get = failed
+        mount()
+        await vi.waitFor(() => expect(failed).toHaveBeenCalled())
+        await flush()
+
+        expect(button('Check-in перед практикой')).toBeDefined()
+      })
+
+      it('judges check-in by the window the server answers', async () => {
+        let answer: (settings: unknown) => void = () => {}
+        settingsAnswer.get = () => new Promise((resolve) => (answer = resolve))
+        mount()
+        await flush()
+        // The screen is drawn by the start window first: the absence below is
+        // the server's answer, not an empty screen.
+        expect(button('Check-in перед практикой')).toBeDefined()
+
+        answer({ ...APP_SETTINGS_START, checkin_window_hours: 2 })
+
+        await vi.waitFor(() => expect(button('Check-in перед практикой')).toBeUndefined())
+        expect(text()).toContain('Вы записаны')
+      })
+
+      it('asks again on a return to the app and judges by the new window', async () => {
+        const answered = vi.fn(() => Promise.resolve({ ...APP_SETTINGS_START }))
+        settingsAnswer.get = answered
+        mount()
+        await vi.waitFor(() => expect(answered).toHaveBeenCalled())
+        await flush()
+        expect(button('Check-in перед практикой')).toBeDefined()
+
+        settingsAnswer.get = () =>
+          Promise.resolve({ ...APP_SETTINGS_START, checkin_window_hours: 2 })
+        document.dispatchEvent(new Event('visibilitychange'))
+
+        await vi.waitFor(() => expect(button('Check-in перед практикой')).toBeUndefined())
+      })
+
+      it('judges feedback by the window the server answers', async () => {
+        settingsAnswer.get = () =>
+          Promise.resolve({ ...APP_SETTINGS_START, feedback_window_hours: 100 })
+        // Ended 90 hours ago: past the start window of 72 hours.
+        practicesState.selected = practice({
+          scheduled_at: new Date(NOW_MS - 91 * HOUR).toISOString(),
+          duration_minutes: 60,
+        })
+        bookingsState.bookings = [booking({ status: 'attended', has_feedback: false })]
+        mount()
+
+        await vi.waitFor(() => expect(button('Оставить feedback')).toBeDefined())
+      })
     })
   })
 

@@ -36,6 +36,8 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-support': () => import('@/views/console/ConsoleSupportView.vue'),
   'console-finance': () => import('@/views/console/ConsoleFinanceView.vue'),
   'console-notifications': () => import('@/views/console/ConsoleNotificationsView.vue'),
+  // The instance's values (FE-436); a demo build has the whole module below.
+  'console-settings': () => import('@/views/console/ConsoleInstanceSettingsView.vue'),
 }
 
 /**
@@ -45,8 +47,9 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
  * @param name - the route name
  */
 export function loadConsoleScreen(name: ConsoleRouteName): Promise<{ default: Component }> {
-  // FE-270: the settings and "no access" screens live on the roles, which
-  // only a demo build has; a normal build keeps the placeholder.
+  // FE-270: the roles, the team, the journal and the "no access" screen live
+  // on data only a demo build has; a normal build keeps the settings to the
+  // instance and "no access" to the placeholder.
   if (__FINANCE_DEMO__) {
     if (name === 'console-settings') return import('@/views/console/ConsoleSettingsView.vue')
     if (name === 'console-no-access') return import('@/views/console/ConsoleNoAccessView.vue')
