@@ -230,7 +230,7 @@ const selectedGoals = ref<string[]>([])
 const customGoal = ref('')
 
 // -- Timezone: taken from the DEVICE, there is no manual step. ---------------
-// We do NOT clamp to the curated TIMEZONE_OPTIONS set and do NOT prefer the
+// We do NOT clamp to a curated list of zones and do NOT prefer the
 // profile zone: everyone reaching this screen is a NEW user whose profile
 // zone is just the server default ('UTC') -- preferring it would shadow the
 // real device zone. The backend accepts any known IANA id in either spelling

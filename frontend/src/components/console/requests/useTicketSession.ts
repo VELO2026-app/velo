@@ -633,6 +633,3 @@ export function useTicketSession(ticketId: string, handed: AdminSupportTicket | 
     assignTo: onAssign,
   }
 }
-
-/** What `useTicketSession` returns. */
-export type TicketSession = ReturnType<typeof useTicketSession>

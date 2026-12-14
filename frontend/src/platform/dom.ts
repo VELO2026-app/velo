@@ -6,8 +6,8 @@
 // no-restricted-globals law: window/document only inside platform/**);
 // saving a file has a seam of its own, download.ts.
 // Covers the app's actual operations: document listeners,
-// visibility, activeElement, body scroll locking, root CSS variables
-// and classes, point querySelector.
+// visibility, activeElement, root CSS variables and classes, point
+// querySelector.
 // =============================================================================
 
 /** document.addEventListener with typing from the document event map. */
@@ -63,11 +63,6 @@ export function isDocumentHidden(): boolean {
   return document.hidden
 }
 
-/** document.visibilityState. */
-export function documentVisibility(): DocumentVisibilityState {
-  return document.visibilityState
-}
-
 /** document.activeElement narrowed to HTMLElement (the app's typical case). */
 export function activeHTMLElement(): HTMLElement | null {
   return document.activeElement as HTMLElement | null
@@ -84,11 +79,6 @@ export function activeHTMLElement(): HTMLElement | null {
 export function isTextEntryElement(el: HTMLElement | null): el is HTMLElement {
   if (!el) return false
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
-}
-
-/** document.body.style.overflow = value (locking/unlocking the scroll). */
-export function setBodyOverflow(value: string): void {
-  document.body.style.overflow = value
 }
 
 /** document.documentElement.style.setProperty. */

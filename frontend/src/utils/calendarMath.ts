@@ -37,11 +37,6 @@ export function dayKeyOf(year: number, month: number, day: number): string {
   return DateTime.fromObject({ year, month, day }, { zone: 'utc' }).toFormat('yyyy-MM-dd')
 }
 
-/** YYYY-MM-DD for a Date in the local zone (equivalent to en-CA formatting). */
-export function dayKeyOfDate(d: Date): string {
-  return DateTime.fromJSDate(d).toFormat('yyyy-MM-dd')
-}
-
 /** The 1st of the month containing `d` (local midnight of that day). */
 export function firstOfMonth(d: Date): Date {
   return DateTime.fromJSDate(d).startOf('month').toJSDate()

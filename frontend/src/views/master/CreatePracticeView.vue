@@ -29,9 +29,6 @@
   fields go inert (an edit would not reach the draft) and the local autosaved
   copy is dropped (it would offer the same create again on the next visit).
 
-  Fixes:
-    W-2: TIMEZONE_OPTIONS imported from @/utils/practiceOptions
-
   FE-157 (stage 4, 4A): the form model, its validation and the POST body
   live in composables/usePracticeForm.ts (shared with EditPracticeView); the
   direction/style pickers in usePracticeTaxonomyOptions.ts; the draft in

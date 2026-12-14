@@ -28,9 +28,6 @@
 import { api } from '@/api/client'
 import type { CreateReportRequest } from '@/api/types'
 
-/** What a report targets: a user, a master or a practice. */
-export type ReportTargetType = 'user' | 'master' | 'practice'
-
 /** POST /api/v1/reports -- create a report. Resolves successfully on BOTH
  *  a genuinely new report (201) and a duplicate of the caller's own prior
  *  report (200, returns the existing one) -- only a real API error rejects. */

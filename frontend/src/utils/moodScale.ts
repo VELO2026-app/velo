@@ -38,7 +38,12 @@ export type MoodScaleKey = 'bad' | 'low' | 'neutral' | 'good' | 'fire'
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type AssertTrue<T extends true> = T
-/** Compile-time lock: the front's zone keys equal the backend's ScoreZone exactly. */
+/**
+ * Compile-time lock: the front's zone keys equal the backend's ScoreZone exactly.
+ * Nothing imports it; the export is what keeps noUnusedLocals quiet.
+ *
+ * @internal
+ */
 export type MoodScaleKeyMatchesServerZone = AssertTrue<Equal<MoodScaleKey, ScoreZone>>
 
 /** Lowest score of the scale. */

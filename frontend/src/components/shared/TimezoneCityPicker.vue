@@ -15,9 +15,9 @@
   row's IANA id is spelled exactly as the backend stores it and the saved zone
   is found with ===. The saved zone is always a row, catalog loaded or not.
 
-  v-model is the IANA zone id (what the backend stores). The master create/edit
-  forms keep the compact VSelect (utils/practiceOptions TIMEZONE_OPTIONS); this
-  richer picker is used on the profile + onboarding timezone screens.
+  v-model is the IANA zone id (what the backend stores). Used by the profile's
+  timezone screen; the practice forms have no zone field (the master's own zone
+  applies).
 -->
 
 <template>

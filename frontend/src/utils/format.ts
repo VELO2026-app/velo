@@ -197,22 +197,6 @@ export function formatShortDate(isoString: string, timezone = 'UTC'): string {
 }
 
 /**
- * Whether the given ISO datetime falls on the current calendar day in the
- * target timezone. Used e.g. on the dashboard: a practice today shows its time,
- * any other day shows the date.
- */
-export function isToday(isoString: string, timezone = 'UTC'): boolean {
-  const calendarDay = (d: Date) =>
-    dateTimeFormat('en-CA', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      timeZone: timezone,
-    }).format(d)
-  return calendarDay(new Date(isoString)) === calendarDay(new Date())
-}
-
-/**
  * Calendar-day key 'YYYY-MM-DD' in the target timezone — the day boundary used
  * to tell whether two datetimes fall on the same calendar day. Single source of
  * truth for the diary day-grouping and the today/yesterday relative labels.

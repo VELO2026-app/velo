@@ -68,63 +68,10 @@ export function audienceOptions(
   ]
 }
 
-// -- Timezone options (iOS-style world list, 2026-05-29) ----------------------
-// One reference city per unique world UTC offset, from UTC-11 to UTC+14,
-// including the half-hour and 45-minute offsets (India, Nepal, Iran,
-// Afghanistan, Chatham, etc). 37 entries.
-//
-// Storage stays IANA: `value` is the IANA zone id, exactly as before. Only the
-// label changes -- it is rendered as `${City} UTC${offset}` (iOS style), with
-// the offset computed dynamically from the IANA zone at module-load time (see
-// buildTimezoneLabel / formatUtcOffset below). That means a DST zone shows its
-// CURRENT offset (e.g. Berlin UTC+2 in summer, UTC+1 in winter); the label is
-// computed once per page load, which is acceptable -- it can only drift by an
-// hour across a DST boundary within a single session, never the stored value.
-//
-// The exported TIMEZONE_OPTIONS keeps the same { label, value }[] shape the
-// master create/edit forms already consume, so those forms need no change.
-
-// Reference city per offset. Order here is irrelevant -- TIMEZONE_OPTIONS is
-// sorted by the real computed offset below.
-const TIMEZONE_CITIES: { iana: string; city: string }[] = [
-  { iana: 'Pacific/Pago_Pago', city: 'Pago Pago' }, // -11:00
-  { iana: 'Pacific/Honolulu', city: 'Honolulu' }, // -10:00
-  { iana: 'Pacific/Marquesas', city: 'Marquesas' }, // -09:30
-  { iana: 'America/Anchorage', city: 'Anchorage' }, // -09:00
-  { iana: 'America/Los_Angeles', city: 'Los Angeles' }, // -08:00
-  { iana: 'America/Denver', city: 'Denver' }, // -07:00
-  { iana: 'America/Chicago', city: 'Chicago' }, // -06:00
-  { iana: 'America/New_York', city: 'New York' }, // -05:00
-  { iana: 'America/Halifax', city: 'Halifax' }, // -04:00
-  { iana: 'America/St_Johns', city: "St. John's" }, // -03:30
-  { iana: 'America/Sao_Paulo', city: 'Sao Paulo' }, // -03:00
-  { iana: 'America/Noronha', city: 'Fernando de Noronha' }, // -02:00
-  { iana: 'Atlantic/Azores', city: 'Azores' }, // -01:00
-  { iana: 'Europe/London', city: 'London' }, // +00:00
-  { iana: 'Europe/Berlin', city: 'Berlin' }, // +01:00
-  { iana: 'Europe/Kyiv', city: 'Kyiv' }, // +02:00
-  { iana: 'Europe/Moscow', city: 'Moscow' }, // +03:00
-  { iana: 'Asia/Tehran', city: 'Tehran' }, // +03:30
-  { iana: 'Asia/Dubai', city: 'Dubai' }, // +04:00
-  { iana: 'Asia/Kabul', city: 'Kabul' }, // +04:30
-  { iana: 'Asia/Karachi', city: 'Karachi' }, // +05:00
-  { iana: 'Asia/Kolkata', city: 'Mumbai' }, // +05:30
-  { iana: 'Asia/Kathmandu', city: 'Kathmandu' }, // +05:45
-  { iana: 'Asia/Almaty', city: 'Almaty' }, // +06:00
-  { iana: 'Asia/Yangon', city: 'Yangon' }, // +06:30
-  { iana: 'Asia/Bangkok', city: 'Bangkok' }, // +07:00
-  { iana: 'Asia/Shanghai', city: 'Shanghai' }, // +08:00
-  { iana: 'Australia/Eucla', city: 'Eucla' }, // +08:45
-  { iana: 'Asia/Tokyo', city: 'Tokyo' }, // +09:00
-  { iana: 'Australia/Darwin', city: 'Darwin' }, // +09:30
-  { iana: 'Australia/Sydney', city: 'Sydney' }, // +10:00
-  { iana: 'Australia/Lord_Howe', city: 'Lord Howe' }, // +10:30
-  { iana: 'Pacific/Guadalcanal', city: 'Honiara' }, // +11:00
-  { iana: 'Pacific/Auckland', city: 'Auckland' }, // +12:00
-  { iana: 'Pacific/Chatham', city: 'Chatham' }, // +12:45
-  { iana: 'Pacific/Tongatapu', city: "Nuku'alofa" }, // +13:00
-  { iana: 'Pacific/Kiritimati', city: 'Kiritimati' }, // +14:00
-]
+// -- UTC offset label ----------------------------------------------------------
+// `UTC+3` beside a city of the timezone picker. It is computed from the IANA
+// zone at call time, so a DST zone shows its current offset; what is stored
+// stays the IANA id.
 
 /**
  * Current UTC offset of an IANA zone, in minutes (east of UTC positive).
@@ -174,48 +121,6 @@ export function formatUtcOffset(iana: string, at: Date = new Date()): string {
   const mm = minutes > 0 ? `:${String(minutes).padStart(2, '0')}` : ''
   return `UTC${sign}${hours}${mm}`
 }
-
-/** Build the iOS-style label "City UTC+offset" for a known city entry. */
-function buildTimezoneLabel(iana: string, city: string, at: Date = new Date()): string {
-  return `${city} ${formatUtcOffset(iana, at)}`
-}
-
-// Curated options, computed once at module load, sorted by real offset
-// (UTC-11 -> UTC+14). Same { label, value }[] shape as before.
-/** Curated timezone options of the profile picker, sorted by real UTC offset. */
-export const TIMEZONE_OPTIONS: { label: string; value: string }[] = TIMEZONE_CITIES.map((z) => ({
-  label: buildTimezoneLabel(z.iana, z.city),
-  value: z.iana,
-  _offset: getOffsetMinutes(z.iana) ?? 0,
-}))
-  .sort((a, b) => a._offset - b._offset)
-  .map(({ label, value }) => ({ label, value }))
-
-// -- Difficulty -----------------------------------------------------------------
-// difficulty is a required Practice field (data.taxonomy on the backend) with a
-// fixed backend scale, unlike direction / style below.
-
-/** Difficulty options shared by the practice forms and the Calendar filter. */
-export const DIFFICULTY_OPTIONS: { label: string; value: string }[] = [
-  {
-    value: 'beginner',
-    get label(): string {
-      return t('display.difficulty.beginner')
-    },
-  },
-  {
-    value: 'medium',
-    get label(): string {
-      return t('display.difficulty.medium')
-    },
-  },
-  {
-    value: 'high',
-    get label(): string {
-      return t('display.difficulty.high')
-    },
-  },
-]
 
 // -- Direction / style options from the server catalog -------------------------
 
