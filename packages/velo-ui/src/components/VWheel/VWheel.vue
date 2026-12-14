@@ -5,7 +5,9 @@
   the selection; neighbours dim by distance (1 -> .5, 2 -> .2). Used by the date
   (month/year) and time (hours/minutes) picker sheets. The DS had no wheel.
 
-  - Snap settles on an item; the centered value is emitted (debounced).
+  - Snap settles on an item; the centered value is emitted (debounced). `flush()` emits it at once:
+    an owner that reads the value on a button calls it first, or a press right after a fling takes
+    the value from before the scroll.
   - Tapping an item scrolls it to the centre.
   - Top/bottom spacers let the first/last item reach the centre.
   - Every swipe on the column is its own: inside a VBottomSheet it never drags or closes the
@@ -90,11 +92,24 @@ function onScroll(): void {
   centerIndex.value = Math.max(0, Math.min(props.options.length - 1, idx))
   // Debounce: emit the centred value once the snap settles.
   if (settleTimer) clearTimeout(settleTimer)
-  settleTimer = setTimeout(() => {
-    const v = props.options[centerIndex.value]?.value
-    if (v !== undefined && v !== props.modelValue) emit('update:modelValue', v)
-  }, 140)
+  settleTimer = setTimeout(report, 140)
 }
+
+/** Emit the centred value; no scroll is left unreported after it. */
+function report(): void {
+  if (settleTimer) clearTimeout(settleTimer)
+  settleTimer = null
+  const v = props.options[centerIndex.value]?.value
+  if (v !== undefined && v !== props.modelValue) emit('update:modelValue', v)
+}
+
+/** Emit now the value of a scroll that has not settled yet. Without one there is nothing to say:
+ *  a value outside the options also centres the first row, and it is not the user's choice. */
+function flush(): void {
+  if (settleTimer) report()
+}
+
+defineExpose({ flush })
 
 // External value change -> recentre (skips if already centred, avoids loops).
 watch(

@@ -111,6 +111,7 @@ afterEach(() => {
   app = null
   host = null
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('VBottomSheet (swipe from anywhere on the sheet)', () => {
@@ -323,7 +324,7 @@ describe('VBottomSheet (own-drag controls)', () => {
   // FE-449: the birth date sheet opens with the month and day wheels on their
   // first value, so a swipe down on them found nothing scrolled and closed it.
   it('a wheel column at its first value keeps a downward swipe', async () => {
-    Element.prototype.scrollTo = () => {}
+    vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(() => {})
     mountSheet({}, () => h(VWheel, { modelValue: '1', options: [{ value: '1', label: '1' }] }))
     await flush()
     const item = need('.v-wheel__item', panel())
@@ -336,7 +337,6 @@ describe('VBottomSheet (own-drag controls)', () => {
     expect(move.defaultPrevented).toBe(false)
     expect(panel().style.transform).toBe('')
     expect(closed).not.toHaveBeenCalled()
-    delete (Element.prototype as { scrollTo?: unknown }).scrollTo
   })
 })
 
