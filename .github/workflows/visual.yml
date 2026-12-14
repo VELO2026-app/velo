@@ -170,6 +170,10 @@ jobs:
         # BE-295: the instance's currency has no default; the app runs here
         # without /config.json, so the build carries it.
           VITE_CURRENCY: eur
+          # FE-440: the app loads a text overlay only for the instance's
+          # languages, and the recorded users read English: without /config.json
+          # the list would be `ru` alone.
+          VITE_LOCALES: ru,en,uk
         # FE-440: the instance serves the package's text overlay at /texts/ui
         # (nginx); the preview serves dist, so the overlay goes there, and a
         # skin's own words are on its screenshots. A package without one (gold)
@@ -186,6 +190,7 @@ jobs:
           SKIN: ${{ matrix.skin }}
           # BE-295: the same currency as head, so the two builds agree.
           VITE_CURRENCY: eur
+          VITE_LOCALES: ru,en,uk
         run: |
           node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands-base/$SKIN/skin"
           pnpm -C frontend exec vite build
