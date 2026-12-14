@@ -307,6 +307,7 @@ describe('ADMIN_INVALIDATES', () => {
 describe('writePrice', () => {
   const priced: PricedResponse = {
     currency: 'PLN',
+    today: '2026-12-14',
     current: {
       amount_cents: 5,
       effective_from: '2026-11-20',

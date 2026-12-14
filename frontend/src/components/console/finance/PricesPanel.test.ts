@@ -44,6 +44,7 @@ function priced(cents: number, from = '2026-06-01'): PricedResponse {
   }
   return {
     currency: 'PLN',
+    today: '2026-12-14',
     current,
     history: [
       current,
@@ -396,7 +397,12 @@ describe('PriceEditor', () => {
   })
 
   it('asks for a day where there is no period yet', async () => {
-    data.default_practice_price = { currency: 'PLN', current: null, history: [] }
+    data.default_practice_price = {
+      currency: 'PLN',
+      today: '2026-12-14',
+      current: null,
+      history: [],
+    }
     await mount()
 
     expect(text(card('prices-b2c').querySelector('[data-testid="price-current"]'))).toBe(

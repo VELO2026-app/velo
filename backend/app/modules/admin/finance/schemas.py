@@ -42,6 +42,10 @@ class PricedResponse(BaseModel):
 
     # ISO 4217 code of every amount: the instance's currency.
     currency: str
+    # The instance's day this answer was counted on (BE-329): `current` is
+    # the value holding on it, and a form's "from" starts on it -- not on
+    # the viewer's day, which in another zone is another date.
+    today: date
     # The value holding today (the instance's day); null -- none yet, or
     # only a coming one.
     current: PricePeriodResponse | None

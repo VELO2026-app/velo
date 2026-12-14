@@ -93,9 +93,12 @@ function periodsOf(target: PriceTarget): PricePeriodResponse[] {
 /** The value that holds today, with the whole history. */
 export function demoPriced(target: PriceTarget): PricedResponse {
   const periods = periodsOf(target)
-  const current = periods.find((p) => p.effective_from <= today())
+  // One read of the day: `today` and `current` come from it (BE-329).
+  const day = today()
+  const current = periods.find((p) => p.effective_from <= day)
   return {
     currency: INSTANCE.currency,
+    today: day,
     current: current ? { ...current } : null,
     history: periods.map((p) => ({ ...p })),
   }

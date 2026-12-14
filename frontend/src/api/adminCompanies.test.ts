@@ -40,8 +40,8 @@ function school(id: string, over: Partial<AdminSchoolListItem> = {}): AdminSchoo
 
 const PRICES: FinancePricesResponse = {
   currency: 'UAH',
-  default_practice_price: { currency: 'UAH', current: null, history: [] },
-  default_master_rate: { currency: 'UAH', current: null, history: [] },
+  default_practice_price: { currency: 'UAH', today: '2026-12-14', current: null, history: [] },
+  default_master_rate: { currency: 'UAH', today: '2026-12-14', current: null, history: [] },
   rate_distribution: [],
   masters_without_rate: 0,
   companies: [
@@ -235,7 +235,7 @@ describe('the change of the type', () => {
 })
 
 describe("a company's price", () => {
-  const PRICED = { currency: 'UAH', current: null, history: [] }
+  const PRICED = { currency: 'UAH', today: '2026-12-14', current: null, history: [] }
 
   it('is read from its own address', async () => {
     vi.mocked(api.get).mockResolvedValue(PRICED)

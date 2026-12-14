@@ -1893,6 +1893,7 @@ export interface PricePeriodResponse {
 /** A price or a rate with its history. */
 export interface PricedResponse {
   currency: string
+  today: string
   current: PricePeriodResponse | null
   history: PricePeriodResponse[]
 }

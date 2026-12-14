@@ -229,10 +229,10 @@ beforeEach(() => {
     })
   vi.mocked(pricesApi.getCompanyPrice)
     .mockReset()
-    .mockResolvedValue({ currency: 'PLN', current: null, history: [] })
+    .mockResolvedValue({ currency: 'PLN', today: '2026-12-14', current: null, history: [] })
   vi.mocked(pricesApi.setPrice)
     .mockReset()
-    .mockResolvedValue({ currency: 'PLN', current: null, history: [] })
+    .mockResolvedValue({ currency: 'PLN', today: '2026-12-14', current: null, history: [] })
 })
 
 afterEach(() => {
@@ -606,6 +606,7 @@ describe('CompanyMoney', () => {
   it('shows the saved price when reading it back fails', async () => {
     vi.mocked(pricesApi.setPrice).mockResolvedValue({
       currency: 'PLN',
+      today: '2026-12-14',
       current: {
         amount_cents: 1_600_00,
         effective_from: '2026-11-20',

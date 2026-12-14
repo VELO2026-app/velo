@@ -763,7 +763,7 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
   beforeEach(() => {
     vi.mocked(pricesApi.getMasterRate)
       .mockReset()
-      .mockResolvedValue({ currency: 'PLN', current: null, history: [] })
+      .mockResolvedValue({ currency: 'PLN', today: '2026-12-14', current: null, history: [] })
     // A demo build asks for the role's levels. Answered here: loading the demo
     // behind them inside a wait for the card would time out on a busy machine.
     mockRoleLevels()
@@ -792,6 +792,7 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
     vi.mocked(pricesApi.setPrice).mockResolvedValue({
       currency: 'PLN',
+      today: '2026-12-14',
       current: {
         amount_cents: 1_100_00,
         effective_from: '2026-11-20',

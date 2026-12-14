@@ -165,8 +165,8 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({
       currency: 'uah',
-      default_practice_price: { currency: 'uah', current: null, history: [] },
-      default_master_rate: { currency: 'uah', current: null, history: [] },
+      default_practice_price: { currency: 'uah', today: '2026-12-14', current: null, history: [] },
+      default_master_rate: { currency: 'uah', today: '2026-12-14', current: null, history: [] },
       rate_distribution: [],
       masters_without_rate: 0,
       companies: [],

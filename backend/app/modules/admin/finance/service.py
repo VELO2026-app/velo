@@ -18,7 +18,10 @@
 #     always there.
 #
 # "TODAY" is the instance's day (core/instance_time.py): the period
-# answered as `current` is the one holding on it.
+# answered as `current` is the one holding on it. Each answer reads it once
+# and says which it was (PricedResponse.today, BE-329): the form starts its
+# "from" there, so a value set on an untouched day holds from the day the
+# screen showed as current -- not from the admin's browser day.
 # =============================================================================
 
 from datetime import date
@@ -91,6 +94,7 @@ def _priced(
     current = current_period(periods, today)
     return PricedResponse(
         currency=settings.currency,
+        today=today,
         current=_period(current, names) if current is not None else None,
         history=[_period(p, names) for p in periods],
     )
