@@ -3533,6 +3533,15 @@ describe('CreatePracticeView: service kind', () => {
     expect(sentBodyAt(0).max_participants).toBe(2)
   })
 
+  async function useTemplate(title: string): Promise<void> {
+    host?.querySelector<HTMLElement>('.use-template__head')?.click()
+    await flush()
+    Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card') ?? [])
+      .find((c) => c.textContent?.includes(title))
+      ?.click()
+    await flush()
+  }
+
   it('a template without a number takes 1 for a one-to-one kind; a saved number is copied', async () => {
     kindsState.kinds = [serviceKind('consultation', 'Консультация')]
     masterState.practices = [
@@ -3551,18 +3560,82 @@ describe('CreatePracticeView: service kind', () => {
     ]
     mount()
     await flush()
-    const useTemplate = async (title: string): Promise<void> => {
-      host?.querySelector<HTMLElement>('.use-template__head')?.click()
-      await flush()
-      Array.from(host?.querySelectorAll<HTMLElement>('.use-template__card') ?? [])
-        .find((c) => c.textContent?.includes(title))
-        ?.click()
-      await flush()
-    }
 
     await useTemplate('Без числа')
     expect(places()?.value).toBe('1')
     await useTemplate('Пара')
     expect(places()?.value).toBe('2')
+  })
+
+  it('a 1 saved in a template stays on an event, also over the default 1', async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация'), event]
+    masterState.practices = [
+      practice({
+        id: 'a',
+        title: 'Один',
+        service_kind: 'consultation',
+        max_participants: 1,
+      }),
+    ]
+    mount()
+    await flush()
+    choose(field(), 'consultation')
+    await flush()
+
+    await useTemplate('Один')
+    choose(field(), 'webinar')
+    await flush()
+
+    expect(places()?.value).toBe('1')
+  })
+
+  it("a restored draft's 1 stays on an event, also over the default 1", async () => {
+    kindsState.kinds = [serviceKind('consultation', 'Консультация'), event]
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        title: 'Черновик',
+        service_kind: 'consultation',
+        max_participants_raw: '1',
+      }),
+    )
+    mount()
+    await flush()
+    choose(field(), 'consultation')
+    await flush()
+
+    button('Восстановить')?.click()
+    await flush()
+    choose(field(), 'webinar')
+    await flush()
+
+    expect(places()?.value).toBe('1')
+  })
+
+  it('a template applied before the kinds are read gets 1 once they are, and saves no draft', async () => {
+    vi.useFakeTimers()
+    // By this title only: an earlier case's debounced save may still land.
+    const stored = vi.spyOn(localStorage, 'setItem')
+    kindsState.kinds = null
+    masterState.practices = [
+      practice({
+        id: 'a',
+        title: 'Без числа',
+        service_kind: 'consultation',
+        max_participants: null,
+      }),
+    ]
+    mount()
+    await flush()
+    await useTemplate('Без числа')
+    expect(places()?.value).toBe('')
+
+    kindsState.kinds = [serviceKind('consultation', 'Консультация')]
+    await flush()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(places()?.value).toBe('1')
+    expect(stored.mock.calls.filter(([, value]) => value.includes('Без числа'))).toEqual([])
+    stored.mockRestore()
   })
 })

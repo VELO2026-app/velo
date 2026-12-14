@@ -20,8 +20,10 @@
 // FE-457: on create the kind also sets the default number of places. A kind
 // billed per participant (a consultation) is a one-to-one session and starts
 // with 1; a kind billed as a whole event (BE-323: a webinar, group therapy, a
-// training) has no default. The catalog is the instance's own data, so an
-// instance without kinds keeps the empty field. Edit never writes the places.
+// training) has no default. Only the 1 written here is ever taken back: a
+// typed or copied number stays, a 1 included. The catalog is the instance's
+// own data, so an instance without kinds keeps the empty field. Edit never
+// writes the places.
 // =============================================================================
 
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
@@ -55,16 +57,16 @@ export interface PracticeServiceKindField {
   refusal: Ref<string>
   /** Ask for the kinds again. */
   reload: () => Promise<unknown>
+  /** The master picked a kind. On create the default places move with it. */
+  onPicked: () => void
   /**
-   * The master picked a kind; `previous` is the one the field held before. On
-   * create it moves the default number of places with the kind.
+   * The screen filled the form from a template: an empty places field takes the
+   * default of the kind, now or once the kinds are read, unless the field is
+   * written first. `quietly` runs that late write outside the draft autosave.
    */
-  onPicked: (previous: string) => void
-  /**
-   * Give an empty places field the default of the kind in the form, for a kind
-   * the screen set itself (a template). Does nothing on edit.
-   */
-  fillDefaultPlaces: () => void
+  onTemplateApplied: (quietly: (write: () => void) => void) => void
+  /** The screen is about to restore the places: a 1 it brings is not the default. */
+  releasePlaces: () => void
   /** Forget the refusal before a new submit. */
   clearRefusal: () => void
   /**
@@ -81,9 +83,7 @@ export interface PracticeServiceKindField {
  *
  * @remarks A pick the active kinds do not hold is cleared once they are known
  * (a restored draft, a kind switched off meanwhile); on edit it falls back to
- * the stored kind instead, so that clearing never reads as removing it. On
- * create a number of places other than the default 1 is the master's own and
- * stays.
+ * the stored kind instead, so that clearing never reads as removing it.
  * @param form - The form whose `service_kind` the picker drives.
  * @param stored - The kind the practice record holds ('' for none); omitted on create.
  */
@@ -134,19 +134,42 @@ export function usePracticeServiceKind(
   const isOneToOne = (value: string): boolean =>
     (kinds.value ?? []).some((k) => k.value === value && !k.billed_per_event)
 
+  // Whether the 1 in the field was written here. Any other write drops the
+  // mark; the watcher is sync so that the mark set after our own write holds.
+  let defaulted = false
+  // The default a template still waits for: the kinds were not read yet.
+  let owed: (() => void) | null = null
+
+  function releasePlaces(): void {
+    defaulted = false
+    owed = null
+  }
+  watch(() => form.max_participants_raw, releasePlaces, { flush: 'sync' })
+
   function fillDefaultPlaces(): void {
     if (stored !== undefined || form.max_participants_raw !== '') return
-    if (isOneToOne(form.service_kind)) form.max_participants_raw = '1'
+    if (!isOneToOne(form.service_kind)) return
+    form.max_participants_raw = '1'
+    defaulted = true
   }
 
-  function onPicked(previous: string): void {
+  function onTemplateApplied(quietly: (write: () => void) => void): void {
+    releasePlaces()
+    if (kinds.value === null) owed = () => quietly(fillDefaultPlaces)
+    else fillDefaultPlaces()
+  }
+
+  watch(kinds, () => {
+    const write = owed
+    owed = null
+    write?.()
+  })
+
+  function onPicked(): void {
     refusal.value = ''
-    if (stored !== undefined) return
     if (isOneToOne(form.service_kind)) fillDefaultPlaces()
-    // The 1 of a one-to-one kind leaves with it: an event must not keep it.
-    else if (form.max_participants_raw === '1' && isOneToOne(previous)) {
-      form.max_participants_raw = ''
-    }
+    // An event must not keep the 1 of a one-to-one kind.
+    else if (defaulted) form.max_participants_raw = ''
   }
 
   function clearRefusal(): void {
@@ -170,7 +193,8 @@ export function usePracticeServiceKind(
     refusal,
     reload,
     onPicked,
-    fillDefaultPlaces,
+    onTemplateApplied,
+    releasePlaces,
     clearRefusal,
     takeRefusal,
   }

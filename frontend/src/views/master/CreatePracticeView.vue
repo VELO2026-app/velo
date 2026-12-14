@@ -63,7 +63,7 @@
             {{ t('masterScreens.createPractice.draft.resumeText') }}
           </p>
           <div class="create-practice__draft-actions">
-            <VButton variant="secondary" size="sm" @click="restoreDraft">{{
+            <VButton variant="secondary" size="sm" @click="onRestoreDraft">{{
               t('masterScreens.createPractice.draft.restore')
             }}</VButton>
             <VButton variant="ghost" size="sm" @click="discardDraft">{{
@@ -587,7 +587,8 @@ const {
   refusal: serviceKindRefusal,
   reload: reloadServiceKinds,
   onPicked: onServiceKindPicked,
-  fillDefaultPlaces,
+  onTemplateApplied,
+  releasePlaces,
   clearRefusal: clearServiceKindRefusal,
   takeRefusal: takeServiceKindRefusal,
 } = usePracticeServiceKind(formValues)
@@ -978,6 +979,12 @@ const {
   isMeaningful: isMeaningfulPracticeDraft,
 })
 
+// FE-457: the places of a draft are the master's, not a default to take back.
+function onRestoreDraft(): void {
+  releasePlaces()
+  restoreDraft()
+}
+
 // The settings a template copies; date & time intentionally NOT (a template
 // must not schedule a practice in the past, operator Q1=A). Direction and
 // style are copied separately, through the confirmed-methods filter.
@@ -1012,7 +1019,7 @@ function applyTemplate(p: PracticeResponse): void {
     // drops one the active kinds no longer hold, in this same flush.
     form.service_kind = values.service_kind
     // FE-457: a template that holds no number takes the default of its kind.
-    fillDefaultPlaces()
+    onTemplateApplied(withoutAutosave)
     // Free or paid as the template was: repeating a paid practice must not
     // publish it free. A free template leaves the price field alone, so
     // "paid" still starts from the default. Without the option `payments` the

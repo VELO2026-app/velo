@@ -170,7 +170,7 @@ describe('usePracticeServiceKind', () => {
     expect(field.takeRefusal(badRequest('service_kind_not_active'))).toBe(true)
     expect(field.refusal.value).toBe('Этот вид услуги больше недоступен. Выберите другой.')
 
-    field.onPicked('')
+    field.onPicked()
     expect(field.refusal.value).toBe('')
 
     reload.mockClear()
@@ -187,12 +187,12 @@ describe('usePracticeServiceKind: the default places', () => {
     const ctx = setup(stored)
     kinds.value = [CONSULTATION, WEBINAR, GROUP_THERAPY]
     const pick = (value: string): void => {
-      const previous = ctx.form.service_kind
       ctx.form.service_kind = value
-      ctx.field.onPicked(previous)
+      ctx.field.onPicked()
     }
     return { ...ctx, pick }
   }
+  const quietly = vi.fn((write: () => void) => write())
 
   it('create: a kind billed per participant starts with 1, a kind billed as an event with no limit', () => {
     const { form, pick } = onForm()
@@ -217,8 +217,20 @@ describe('usePracticeServiceKind: the default places', () => {
     expect(form.max_participants_raw).toBe('5')
   })
 
-  it('create: a 1 typed before any kind is picked stays on an event', () => {
+  it('create: a 1 the master typed before any kind stays through a one-to-one kind and an event', () => {
     const { form, pick } = onForm()
+    form.max_participants_raw = '1'
+
+    pick('consultation')
+    pick('group')
+
+    expect(form.max_participants_raw).toBe('1')
+  })
+
+  it('create: a 1 the master typed back over the default stays on an event', () => {
+    const { form, pick } = onForm()
+    pick('consultation')
+    form.max_participants_raw = '3'
     form.max_participants_raw = '1'
 
     pick('group')
@@ -226,23 +238,79 @@ describe('usePracticeServiceKind: the default places', () => {
     expect(form.max_participants_raw).toBe('1')
   })
 
-  it('create: a kind the screen set itself fills an empty field only', () => {
-    const { form, field } = onForm()
-    form.service_kind = 'consultation'
-    form.max_participants_raw = '3'
-    field.fillDefaultPlaces()
-    expect(form.max_participants_raw).toBe('3')
+  it('create: a released 1 (a restored draft brings it) stays on an event', () => {
+    const { form, field, pick } = onForm()
+    pick('consultation')
+    field.releasePlaces()
 
-    form.max_participants_raw = ''
-    field.fillDefaultPlaces()
+    pick('group')
+
     expect(form.max_participants_raw).toBe('1')
   })
 
-  it('edit: neither a pick nor a fill writes the places', () => {
+  it('create: a template fills an empty field only, and its 1 stays on an event', () => {
+    const { form, field, pick } = onForm()
+    pick('consultation')
+    // The template holds the same 1 the default wrote: no write tells them apart.
+    field.onTemplateApplied(quietly)
+    pick('group')
+    expect(form.max_participants_raw).toBe('1')
+
+    form.service_kind = 'consultation'
+    form.max_participants_raw = ''
+    field.onTemplateApplied(quietly)
+    expect(form.max_participants_raw).toBe('1')
+    // A default the template took is a default: an event drops it.
+    pick('group')
+    expect(form.max_participants_raw).toBe('')
+  })
+
+  it('create: a template that came before the kinds gets the default when they are read, once', async () => {
+    const { form, field } = setup(undefined, 'consultation')
+    quietly.mockClear()
+    field.onTemplateApplied(quietly)
+    expect(form.max_participants_raw).toBe('')
+
+    kinds.value = [CONSULTATION]
+    await nextTick()
+    expect(form.max_participants_raw).toBe('1')
+
+    form.max_participants_raw = ''
+    kinds.value = [CONSULTATION, WEBINAR]
+    await nextTick()
+    expect(form.max_participants_raw).toBe('')
+    expect(quietly).toHaveBeenCalledTimes(1)
+  })
+
+  it('create: the first read of the kinds settles what a template was owed', async () => {
+    const { form, field } = setup(undefined, 'consultation')
+    field.onTemplateApplied(quietly)
+    kinds.value = [{ ...CONSULTATION, billed_per_event: true }]
+    await nextTick()
+
+    kinds.value = [CONSULTATION]
+    await nextTick()
+
+    expect(form.max_participants_raw).toBe('')
+  })
+
+  it('create: a field written while the kinds were read is not filled, even when emptied again', async () => {
+    const { form, field } = setup(undefined, 'consultation')
+    field.onTemplateApplied(quietly)
+    form.max_participants_raw = '4'
+    form.max_participants_raw = ''
+
+    kinds.value = [CONSULTATION]
+    await nextTick()
+
+    expect(form.max_participants_raw).toBe('')
+  })
+
+  it('edit: neither a pick nor a template writes the places', () => {
     const { form, field, pick } = onForm(() => '')
 
     pick('consultation')
-    field.fillDefaultPlaces()
+    field.onTemplateApplied(quietly)
     expect(form.max_participants_raw).toBe('')
 
     form.max_participants_raw = '1'

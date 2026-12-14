@@ -40,7 +40,7 @@ import { VFieldError, VSelect } from '@/components/ui'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import type { ServiceKindFieldState, ServiceKindOption } from '@/composables/usePracticeServiceKind'
 
-const props = defineProps<{
+defineProps<{
   /** The picked kind's value ('' for none). */
   modelValue: string
   /** Show the name as a label above the field instead of an in-field placeholder. */
@@ -57,15 +57,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
-  /** The master picked a kind; follows its `update:modelValue`, with the kind held before. */
-  picked: [previous: string]
+  /** The master picked a kind; follows its `update:modelValue`. */
+  picked: []
   retry: []
 }>()
 
 function pick(value: string): void {
-  const previous = props.modelValue
   emit('update:modelValue', value)
-  emit('picked', previous)
+  emit('picked')
 }
 </script>
 
