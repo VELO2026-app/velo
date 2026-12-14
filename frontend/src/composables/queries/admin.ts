@@ -167,11 +167,11 @@ import {
   getSupportTabCounts,
   listAdminTickets,
   type AdminSupportTicket,
+  type AdminSupportTicketDetail,
   type AdminSupportTicketList,
   type AdminTicketQuery,
   type SupportCountsQuery,
   type SupportMessage,
-  type SupportOpenerContext,
 } from '@/api/support'
 import { getFullTaxonomy } from '@/api/taxonomy'
 import { getAdminServiceKinds } from '@/api/serviceKinds'
@@ -562,14 +562,14 @@ export const ADMIN_INVALIDATES = {
   /**
    * A support ticket closed with a status or reopened: every ticket list
    * and the tab totals (their status), the support stats (they count
-   * statuses, spam and who resolved) and the side panels (the person's
-   * appeals are counted without spam). Not the ticket itself: the screen
-   * writes the answer into it.
+   * statuses, spam and who resolved) and the tickets themselves (the answer
+   * is written first; the read brings the person's appeals, which are counted
+   * without spam).
    */
   changeTicketStatus: [
     adminKeys.supportTicketsAll(),
     adminKeys.supportStatsAll(),
-    adminKeys.supportOpenerContextAll(),
+    adminKeys.supportTicketAll(),
     adminKeys.openTickets(),
   ],
   /**
@@ -1870,23 +1870,24 @@ export const adminSupportTicketsQuery = defineInfiniteQueryOptions((query: Admin
 }))
 
 /**
- * Query options for one support ticket (`GET /admin/support/tickets/{id}`).
- * The default staleness window: the list hands its row (seeded into the
- * entry), and the screen reads the ticket again itself where it must (a
- * conflict, the take). Its read carries `opener_context`, and writes it into the
- * side panel's entry (adminSupportOpenerContextQuery), so a card opened by a
- * link reads the ticket once.
+ * Query options for one support ticket (`GET /admin/support/tickets/{id}`):
+ * one entry for the card and for the person's panel, whose `opener_context`
+ * the same read carries. Read on every visit (staleTime 0): one request, and
+ * what the person did and paid is as fresh as the ticket. The list hands its
+ * row (seeded into the entry), so the card shows before the answer.
  */
-export const adminSupportTicketQuery = defineQueryOptions(
-  ({ ticketId, queryCache }: { ticketId: string; queryCache: QueryCache }) => ({
-    key: adminKeys.supportTicket(ticketId),
-    query: async () => {
-      const ticket = await getAdminTicket(ticketId)
-      queryCache.setQueryData(adminKeys.supportOpenerContext(ticketId), ticket.opener_context)
-      return ticket
-    },
-  }),
-)
+export const adminSupportTicketQuery = defineQueryOptions((ticketId: string) => ({
+  key: adminKeys.supportTicket(ticketId),
+  query: (): Promise<HeldTicket> => getAdminTicket(ticketId),
+  staleTime: 0,
+}))
+
+/**
+ * A ticket as its entry holds it: the one-ticket read, or the list's row with
+ * `opener_context` not read yet (undefined; null -- the account is gone).
+ */
+export type HeldTicket = AdminSupportTicket &
+  Partial<Pick<AdminSupportTicketDetail, 'opener_context'>>
 
 /** The API's largest page of a thread feed (`limit` le=100, support/router.py). */
 const SUPPORT_FEED_PAGE_SIZE = 100
@@ -2043,20 +2044,6 @@ export const adminSupportTabCountsQuery = defineQueryOptions((filters: SupportCo
   staleTime: 0,
 }))
 
-/**
- * Query options for the side panel of one ticket: what the person who wrote
- * is, did and paid -- the `opener_context` of `GET /support/tickets/{id}`.
- * null -- the person's account is gone. An entry of its own, not the ticket's:
- * that one is written from the list's rows and the answers of the ticket's
- * writes, which carry no `opener_context`. The default staleness window: the
- * ticket's own read fills it (adminSupportTicketQuery).
- */
-export const adminSupportOpenerContextQuery = defineQueryOptions((ticketId: string) => ({
-  key: adminKeys.supportOpenerContext(ticketId),
-  query: async (): Promise<SupportOpenerContext | null> =>
-    (await getAdminTicket(ticketId)).opener_context,
-}))
-
 /** Query options for the answer times of one window of appeals (demo builds only). */
 export const adminSupportResponseQuery = defineQueryOptions(
   ({ createdFrom, createdTo }: { createdFrom: string; createdTo: string }) => ({
@@ -2067,12 +2054,16 @@ export const adminSupportResponseQuery = defineQueryOptions(
 )
 
 /**
- * Write a ticket into its entry: the row the list handed (the card paints
- * at once, no request within the staleness window), or the answer of a
- * ticket mutation.
+ * Write a ticket into its entry: the row the list handed (the card paints at
+ * once), or the answer of a ticket mutation. Neither carries `opener_context`:
+ * the entry keeps the one it has.
  */
 export function setSupportTicket(queryCache: QueryCache, ticket: AdminSupportTicket): void {
-  queryCache.setQueryData(adminKeys.supportTicket(ticket.id), ticket)
+  queryCache.setQueryData(adminKeys.supportTicket(ticket.id), (held?: HeldTicket) =>
+    held?.opener_context === undefined
+      ? ticket
+      : { ...ticket, opener_context: held.opener_context },
+  )
 }
 
 /** Whether a ticket's entry holds an answer. */

@@ -4,16 +4,19 @@
   What the support console knows about the person who wrote: role, practices
   attended, the next booking, payments (only with the payments option, and only
   for a role that may see money) and the number of appeals. All of it is the
-  `opener_context` of the ticket's own read (GET /support/tickets/{id}).
+  `opener_context` of the ticket's own read (GET /support/tickets/{id}), which
+  the card makes (useTicketSession).
 -->
 
 <template>
   <section class="user-context" data-testid="ticket-user-context">
     <div v-if="loading" class="user-context__center"><VLoader size="sm" /></div>
 
-    <div v-else-if="error" class="user-context__failed" data-testid="context-failed">
+    <div v-else-if="failed" class="user-context__failed" data-testid="context-failed">
       <p class="user-context__error">{{ t('console.support.user.loadFailed') }}</p>
-      <VButton size="sm" variant="outline" @click="retry">{{ t('common.retry') }}</VButton>
+      <VButton size="sm" variant="outline" @click="emit('retry')">
+        {{ t('common.retry') }}
+      </VButton>
     </div>
 
     <dl v-else-if="context" class="user-context__facts">
@@ -28,35 +31,27 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed } from 'vue'
-import { useQuery } from '@pinia/colada'
 import { VButton, VLoader } from '@/components/ui'
+import type { SupportOpenerContext } from '@/api/support'
 import type { UserRole } from '@/api/types'
-import { adminFigures, adminSupportOpenerContextQuery } from '@/composables/queries/admin'
-import { extractApiError } from '@/composables/useApiError'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { consoleHasPayments } from '@/utils/console/options'
 import { formatDate, formatMoney } from '@/utils/format'
 
 const props = defineProps<{
-  /** The ticket whose opener the panel is about (its comms thread id). */
-  ticketId: string
+  /** What is known about the person; null -- the account is gone; undefined -- not read. */
+  context: SupportOpenerContext | null | undefined
+  /** Nothing to show yet and the read is on its way. */
+  loading: boolean
+  /** Nothing to show and the read failed. */
+  failed: boolean
 }>()
 
-const toast = useToast()
+const emit = defineEmits<{ retry: [] }>()
+
 const viewerTz = useViewerTimezone()
 const { maySeeMoney } = useConsoleAccess()
-
-const {
-  data: context,
-  loading,
-  error,
-  retry,
-} = adminFigures(
-  useQuery(() => adminSupportOpenerContextQuery(props.ticketId)),
-  (e) => toast.error(extractApiError(e, t('console.support.user.loadFailed'))),
-)
 
 function roleName(role: UserRole): string {
   if (role === 'admin') return t('adminScreens.adminUsers.roleAdmin')
@@ -66,7 +61,7 @@ function roleName(role: UserRole): string {
 }
 
 const facts = computed(() => {
-  const person = context.value
+  const person = props.context
   if (!person) return []
   const rows = [
     { key: 'role', value: roleName(person.role) },

@@ -41,6 +41,17 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('moneyCell', () => {
+  it.each([
+    ['two decimals with a rest', 1_050, 'EUR', 10.5, '"€"#,##0.00'],
+    ['two decimals, a round amount', 1_000, 'EUR', 10, '"€"#,##0'],
+    ['no minor unit (yen)', 1_500, 'JPY', 1500, '"¥"#,##0'],
+    ['three decimals (Kuwaiti dinar)', 1_500, 'KWD', 1.5, '"KWD"#,##0.000'],
+  ])('writes %s', (_name, cents, currency, value, format) => {
+    expect(moneyCell(cents, currency, 'en')).toEqual({ value, format })
+  })
+})
+
 describe('saveExcel', () => {
   it('downloads an .xlsx with figures as numbers and text that stays text', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })

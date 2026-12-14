@@ -19,8 +19,9 @@
 //                             (FE-162): styles, tokens, velo-ui, public
 //                             assets, components and views (.vue, FE-234),
 //                             the stylesheets next to them (.css under src,
-//                             FE-429), the loading of the catalogs, the route
-//                             tables and the build config (FE-440), the
+//                             FE-429), the loading of the catalogs and of the
+//                             instance's words, the route tables and the build
+//                             config (FE-440), the
 //                             lockfile, the brand pins -- or the comparison
 //                             itself (FE-212)
 //
@@ -112,11 +113,13 @@ const VISUAL = [
   // what every master screen looks like, yet touches no .vue and no styles/.
   /^frontend\/src\/.*\.css$/,
   // FE-440: the code that decides what a screen is drawn with, though no
-  // template changes: which catalogs load and how (locales/index.ts), which
-  // screen and shell a path opens and which zone it loads (router/routes),
-  // and what the build puts into the page (vite.config.ts: the skin's slots,
-  // chunking). Not the catalogs' words themselves.
+  // template changes: which catalogs load and how (locales/index.ts), how the
+  // instance's words come over them (platform/texts.ts), which screen and
+  // shell a path opens and which zone it loads (router/routes), and what the
+  // build puts into the page (vite.config.ts: the skin's slots, chunking).
+  // Not the catalogs' words themselves.
   /^frontend\/src\/locales\/index\.ts$/,
+  /^frontend\/src\/platform\/texts\.ts$/,
   /^frontend\/src\/router\/routes\/[^/]+\.ts$/,
   /^frontend\/vite\.config\.ts$/,
   // FE-429: the page the app starts in. Its skin slots (theme color, font and

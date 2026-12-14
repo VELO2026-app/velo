@@ -36,6 +36,11 @@ const MINOR_DIGITS: Record<string, number> = {
   UYW: 4,
 }
 
+/** The decimals of a currency's minor unit (ISO 4217), for the screens and the files. */
+export function minorDigits(currency: string): number {
+  return MINOR_DIGITS[currency.toUpperCase()] ?? 2
+}
+
 /**
  * An amount in minor units with its currency sign: whole when there are no
  * minor units ("736 800 ₴"), with the currency's decimals when there are. A
@@ -49,7 +54,7 @@ export function formatReportMoney(
   currency: string,
   locale: string = getLocale(),
 ): string {
-  const decimals = MINOR_DIGITS[currency.toUpperCase()] ?? 2
+  const decimals = minorDigits(currency)
   const unit = 10 ** decimals
   const digits = cents % unit === 0 ? 0 : decimals
   return new Intl.NumberFormat(locale, {

@@ -207,7 +207,14 @@
     </ConsoleCard>
 
     <ConsoleCard class="ticket-detail__aside">
-      <TicketAside :ticket="ticket" :my-id="myId" />
+      <TicketAside
+        :ticket="ticket"
+        :my-id="myId"
+        :opener="opener"
+        :loading-opener="loadingOpener"
+        :opener-failed="openerFailed"
+        @retry="fetchTicket"
+      />
     </ConsoleCard>
 
     <!-- Close: the four closing statuses of an open ticket. -->
@@ -294,6 +301,9 @@ const {
   loadingTicket,
   ticketError,
   fetchTicket,
+  opener,
+  loadingOpener,
+  openerFailed,
   messages,
   loadingMessages,
   messagesError,

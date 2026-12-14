@@ -270,6 +270,7 @@ test('pull request: a stylesheet outside src/ -> no visual', () => {
 // FE-440: the code that decides what a screen is drawn with, with no template touched.
 for (const file of [
   'frontend/src/locales/index.ts',
+  'frontend/src/platform/texts.ts',
   'frontend/src/router/routes/master.ts',
   'frontend/vite.config.ts',
 ]) {
