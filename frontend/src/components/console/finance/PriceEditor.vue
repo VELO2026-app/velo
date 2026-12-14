@@ -6,9 +6,11 @@
   a master's rate and a company's session price.
 
   The day may be any, a past one too: which days can no longer change is the
-  server's to say (409), told, and the values are read again. The value already
-  in force on the chosen day is not a change. The answer of a save goes into the
-  cache at once, so a failed read after it does not bring the old value back.
+  server's to say (409), told, and the values are read again. The form opens on
+  the instance's day (`today` of the answer), never on the browser's or the
+  profile's. The value already in force on the chosen day is not a change. The
+  answer of a save goes into the cache at once, so a failed read after it does
+  not bring the old value back.
   An untouched form follows a background refetch; a typed one keeps what was
   typed.
 -->
@@ -59,7 +61,7 @@ import { computed, ref, watch } from 'vue'
 import { useQueryCache } from '@pinia/colada'
 import { VButton, VInput } from '@/components/ui'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
-import { formatDay, todayIn } from '@/components/console/finance/financeFormat'
+import { formatDay } from '@/components/console/finance/financeFormat'
 import { MAX_PRICE_CENTS, amountText, parseAmount } from '@/utils/priceInput'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { currencySign } from '@/utils/currency'
@@ -70,7 +72,6 @@ import { ADMIN_INVALIDATES, useAdminMutation, writePrice } from '@/composables/q
 import { invalidateKeys } from '@/composables/queries/invalidation'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import { useViewerTimezone } from '@/composables/useViewerTimezone'
 
 const props = defineProps<{
   /** The value with its history. */
@@ -85,7 +86,6 @@ const props = defineProps<{
 
 const toast = useToast()
 const queryCache = useQueryCache()
-const zone = useViewerTimezone()
 
 const amount = ref('')
 const from = ref('')
@@ -101,7 +101,9 @@ const date = (day: string): string => formatDay(day, 'UTC')
 function takeServerValues(priced: PricedResponse = props.priced): void {
   const current = priced.current
   amount.value = current ? amountText(current.amount_cents) : ''
-  from.value = todayIn(zone.value)
+  // The instance's day, from the answer: the server counts days there, not where
+  // the admin is (BE-329).
+  from.value = priced.today
   amountProblem.value = null
   fromError.value = ''
   touched.value = false
