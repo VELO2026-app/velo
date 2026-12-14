@@ -95,6 +95,7 @@ import {
   type AdminPromoTypeFilter,
   type UserResponse,
 } from '@/api/admin'
+import { getUserPackages } from '@/api/adminPackages'
 import { getAdminSettings } from '@/api/adminSettings'
 import {
   getFinanceAccruals,
@@ -385,6 +386,12 @@ export const ADMIN_INVALIDATES = {
   inviteMaster: [adminKeys.masterInvitesAll()],
   /** An invite link switched off (demo builds only): the list of the links. */
   revokeInvite: [adminKeys.masterInvitesAll()],
+  /**
+   * `POST /admin/packages/{id}/refund-remainder` (BE-307): the unbooked
+   * sessions of a package go back to the person's balance -- that person's
+   * packages.
+   */
+  refundPackage: [adminKeys.userPackagesAll()],
   /**
    * `POST /admin/users/{id}/make-master`: the user turns master with a
    * verified profile (whatever its status was) -- their role in the users
@@ -1559,6 +1566,16 @@ export const consoleUsersCountQuery = defineQueryOptions(
     query: async () =>
       (await getUsersList(tab === 'all' ? undefined : tab, 1, 0, activityParam(activity))).total,
     staleTime: 0,
+  }),
+)
+
+/** Query options for one person's packages of sessions, newest first as the server lists them. */
+export const adminUserPackagesQuery = defineQueryOptions(
+  ({ userId, enabled }: { userId: string; enabled: boolean }) => ({
+    key: adminKeys.userPackages(userId),
+    query: () => getUserPackages(userId),
+    staleTime: 0,
+    enabled,
   }),
 )
 

@@ -11,6 +11,10 @@
   role that only views Users (FE-371; roles exist in a demo build only) gets
   no button.
 
+  With payments on every row also carries "Packages": that person's packages
+  of sessions and the return of a remainder (FE-437, UserPackagesModal). It
+  only reads, so a role that only views Users has it too.
+
   DATA IS REAL: GET /admin/users?role=&is_active= one page at a time; the
   totals are one-row requests of the same endpoint. Not on the backend yet,
   so not here: the practice count column. Search and the registration-date
@@ -73,14 +77,25 @@
           {{ row.user.last_login_at ? formatRelative(row.user.last_login_at) : DASH }}
         </template>
         <template #cell-action="{ row }">
-          <VButton
-            v-if="row.user.role === 'user'"
-            variant="secondary"
-            size="sm"
-            @click="askMakeMaster(row.user)"
-          >
-            {{ t('adminScreens.adminUsers.makeMaster') }}
-          </VButton>
+          <div class="users-actions">
+            <VButton
+              v-if="packagesOn"
+              variant="ghost"
+              size="sm"
+              data-testid="user-packages"
+              @click="openPackages(row.user)"
+            >
+              {{ t('console.packages.open') }}
+            </VButton>
+            <VButton
+              v-if="canManage && row.user.role === 'user'"
+              variant="secondary"
+              size="sm"
+              @click="askMakeMaster(row.user)"
+            >
+              {{ t('adminScreens.adminUsers.makeMaster') }}
+            </VButton>
+          </div>
         </template>
         <template #empty>{{ emptyText }}</template>
       </ConsoleTable>
@@ -92,6 +107,14 @@
         @update:page="setPage"
       />
     </PeopleListCard>
+
+    <UserPackagesModal
+      v-if="packagesOn"
+      :user-id="packagesFor?.id ?? ''"
+      :name="packagesFor ? nameOf(packagesFor) : ''"
+      :open="packagesOpen"
+      @close="packagesOpen = false"
+    />
 
     <VConfirmDialog
       :open="target !== null"
@@ -116,6 +139,7 @@ import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import ConsolePager from '@/components/console/ConsolePager.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
+import UserPackagesModal from '@/components/console/people/UserPackagesModal.vue'
 import {
   DASH,
   accountLines,
@@ -136,10 +160,12 @@ import {
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
+import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatRelative } from '@/utils/adminHelpers'
+import { consoleHasPayments } from '@/utils/console/options'
 import { useUserSearch } from '@/components/console/demo/useUserSearch'
 
 const route = useRoute()
@@ -147,6 +173,15 @@ const toast = useToast()
 // A role that only views Users (demo builds) reads the table and changes nothing.
 const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('users'))
+// FE-437: packages of sessions exist on an instance with payments on.
+const packagesOn = consoleHasPayments()
+const packagesFor = ref<UserResponse | null>(null)
+const packagesOpen = ref(false)
+
+function openPackages(user: UserResponse): void {
+  packagesFor.value = user
+  packagesOpen.value = true
+}
 
 const TABS = ['all', 'user', 'master', 'admin'] as const satisfies readonly ConsoleUsersTab[]
 const ACTIVITIES = ['all', 'active', 'inactive'] as const satisfies readonly ConsoleUsersActivity[]
@@ -203,12 +238,39 @@ const tabOptions = computed(() =>
   ),
 )
 
+// With "Packages" beside "Make a master" the action column is wider: the other
+// fixed columns give up their spare room so the person's column keeps its own.
+// Below the breakpoint of the icon menu the two buttons stack instead.
+const { narrow } = useConsoleWidth()
+const widths = computed(() =>
+  packagesOn
+    ? {
+        role: narrow.value ? 160 : 130,
+        registered: 130,
+        lastSeen: 140,
+        action: narrow.value ? 200 : 290,
+      }
+    : { role: 160, registered: 150, lastSeen: 170, action: 180 },
+)
+
 const columns = computed<ConsoleTableColumn[]>(() => [
   { key: 'user', label: t('console.users.columns.user') },
-  { key: 'role', label: t('console.users.columns.role'), width: 160 },
-  { key: 'registered', label: t('console.users.columns.registered'), width: 150, secondary: true },
-  { key: 'lastSeen', label: t('console.users.columns.lastSeen'), width: 170, secondary: true },
-  ...(canManage.value ? [{ key: 'action', label: '', width: 180, align: 'end' as const }] : []),
+  { key: 'role', label: t('console.users.columns.role'), width: widths.value.role },
+  {
+    key: 'registered',
+    label: t('console.users.columns.registered'),
+    width: widths.value.registered,
+    secondary: true,
+  },
+  {
+    key: 'lastSeen',
+    label: t('console.users.columns.lastSeen'),
+    width: widths.value.lastSeen,
+    secondary: true,
+  },
+  ...(canManage.value || packagesOn
+    ? [{ key: 'action', label: '', width: widths.value.action, align: 'end' as const }]
+    : []),
 ])
 
 function nameOf(u: UserResponse): string {
@@ -258,5 +320,12 @@ async function doMakeMaster(): Promise<void> {
 <style scoped>
 .users-filter {
   width: 200px;
+}
+
+.users-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 </style>
