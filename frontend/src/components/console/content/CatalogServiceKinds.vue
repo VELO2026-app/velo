@@ -373,6 +373,12 @@ async function setActive(row: KindRow, active: boolean): Promise<void> {
   padding: var(--space-2) var(--space-3);
 }
 
+.catalog-service-kinds :deep(.console-table__cell > .v-input) {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 .catalog-service-kinds__off {
   color: var(--velo-text-secondary);
 }

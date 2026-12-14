@@ -22,6 +22,7 @@ import type { AdminMasterListItem } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/composables/useApiError'
 import { setLocale } from '@/locales'
+import { platform } from '@/platform'
 
 vi.mock('@/api/admin')
 
@@ -410,6 +411,15 @@ describe('ConsoleMastersView', () => {
     beforeEach(() => {
       writeText.mockReset()
       Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    })
+
+    it('offers no share at a computer, even where the browser has one', async () => {
+      const canShare = vi.spyOn(platform, 'canShare').mockReturnValue(true)
+      await openWithLink()
+
+      expect(document.body.querySelector('[data-testid="master-invite-link"]')).not.toBeNull()
+      expect(document.body.querySelector('[data-testid="master-invite-share"]')).toBeNull()
+      canShare.mockRestore()
     })
 
     it('copies the link and says so', async () => {
