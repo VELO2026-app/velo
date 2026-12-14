@@ -8,8 +8,10 @@
 // practice id is a route param), a real Pinia and Colada. The clock is frozen: dates in the fixtures sit far from
 // "today", so no relative day label can appear.
 //
-// The booking outcomes (FE-358) come with the practice answer; the correction
-// of one is the third request (@/api/admin correctBookingOutcome).
+// The booking outcomes (FE-358) come with the practice answer, counted there
+// (BE-339) as the tiles show them, with the late-cancel threshold of the
+// payment rule; the correction of one is the third request (@/api/admin
+// correctBookingOutcome).
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -452,6 +454,8 @@ describe('ConsolePracticeDetailView', () => {
         status: 'attended',
         outcome: 'attended',
         outcome_decided_by: 'system',
+        billable: true,
+        segment: 'b2c',
       }),
       entry({
         booking_id: 'b_late',
@@ -461,8 +465,27 @@ describe('ConsolePracticeDetailView', () => {
         outcome: 'late_cancel',
         outcome_decided_by: 'admin',
         outcome_reason: 'Отменил за три часа',
+        billable: true,
+        segment: 'b2b',
+        company_name: 'Северный ветер',
+        cancelled_at: '2026-03-02T04:00:00Z',
       }),
     ]
+    /** The roster above as the server counts it (BE-339). */
+    const COUNTS = { attended: 1, late_cancel: 1, no_show: 0, not_billable: 0, billable: 2 }
+    const decided = (over: Partial<AdminPracticeDetailResponse> = {}) =>
+      detail({ booked: 1, attended: 1, roster: DECIDED, outcome_counts: COUNTS, ...over })
+    const COUNT_TILES = {
+      Проведена: '1',
+      'Поздняя отмена': '1',
+      Неявка: '0',
+      'Не оплачивается': '0',
+      Оплачиваемых: '2',
+    }
+    const rule = () =>
+      Array.from(host?.querySelectorAll('.payment-rule p') ?? []).map((el) =>
+        el.textContent?.trim(),
+      )
     const demoBadge = () => host?.querySelector('[data-testid="practice-demo-badge"]') ?? null
     const viewOnly = () => host?.querySelector('[data-testid="practice-view-only"]') ?? null
     const outcomeColumn = () =>
@@ -486,26 +509,88 @@ describe('ConsolePracticeDetailView', () => {
     })
 
     it('join the participants with the cancelled bookings, in a normal build, as real data', async () => {
-      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
-        detail({ booked: 1, attended: 1, roster: DECIDED }),
-      )
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(decided())
       await mount()
 
       expect(outcomeColumn()).toBe(true)
       expect(tableRows('Участники практики')).toEqual([
-        ['Ксения Морозова', 'Был', 'Проведена', ''],
         // The lines of a stacked cell have no space between them in the markup.
+        ['Ксения Морозова', 'ЧастныйB2C', 'ПроведенаОплачивается', '—', ''],
         [
           'Павел Волков',
-          'Отменена',
-          'Поздняя отменаИсправлено администратором: Отменил за три часа',
+          'Северный ветерB2B',
+          'Поздняя отменаОплачиваетсяИсправлено администратором: Отменил за три часа',
+          // The time of the cancellation, in the practice's time zone (Moscow).
+          '2 марта, 07:00',
           '',
         ],
       ])
-      // The tab counts the rows, the figure counts the live bookings.
       expect(tabLabels()[0]).toBe('Участники · 2')
-      expect(statValues()).toEqual({ Записано: '1', Был: '1', 'Не пришёл': '0' })
       expect(demoBadge()).toBeNull()
+    })
+
+    it('are counted on the tiles, which take the place of a finished practice’s booking figures', async () => {
+      // Figures the server counted, not the two rows: the screen shows them as they came.
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        decided({
+          outcome_counts: {
+            attended: 11,
+            late_cancel: 2,
+            no_show: 1,
+            not_billable: 3,
+            billable: 14,
+          },
+        }),
+      )
+      await mount()
+
+      expect(statValues()).toEqual({
+        Проведена: '11',
+        'Поздняя отмена': '2',
+        Неявка: '1',
+        'Не оплачивается': '3',
+        Оплачиваемых: '14',
+      })
+    })
+
+    it('tell the payment rule with the threshold of the answer', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        decided({ late_cancel_threshold_hours: 12 }),
+      )
+      await mount()
+
+      expect(rule()).toEqual([
+        'Оплачиваются сессии с итогом «Проведена», «Поздняя отмена» или «Неявка».',
+        'Поздняя отмена — за 12 ч до начала и позже. Это действующая настройка.',
+        'Итог ставит система, администратор может его исправить.',
+      ])
+    })
+
+    it('are paid as a whole on an event for a company: no billable tile, no filter, the rule says so', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        decided({
+          company_event: true,
+          roster: DECIDED.map((e) => ({ ...e, billable: null })),
+          outcome_counts: { ...COUNTS, billable: null },
+        }),
+      )
+      await mount()
+
+      const { Оплачиваемых: _, ...outcomes } = COUNT_TILES
+      expect(statValues()).toEqual(outcomes)
+      expect(host?.querySelector('[aria-label="Каких участников показать"]')).toBeNull()
+      expect(rule()[0]).toContain('мероприятие для компании')
+    })
+
+    it('can be narrowed to the billable ones on a practice of clients', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(decided())
+      await mount()
+
+      expect(
+        Array.from(
+          host?.querySelectorAll('[aria-label="Каких участников показать"] [role="tab"]') ?? [],
+        ).map((el) => el.textContent?.trim()),
+      ).toEqual(['Все', 'Оплачиваемые', 'Не оплачиваются'])
     })
 
     it('are on a practice still ahead too, where its bookings were cancelled', async () => {
@@ -522,47 +607,62 @@ describe('ConsolePracticeDetailView', () => {
               status: 'cancelled',
               outcome: 'not_billable',
               outcome_decided_by: 'system',
+              billable: false,
+              segment: 'b2c',
+              cancelled_at: '2026-02-20T07:00:00Z',
             }),
           ],
+          outcome_counts: {
+            attended: 0,
+            late_cancel: 0,
+            no_show: 0,
+            not_billable: 1,
+            billable: 0,
+          },
         }),
       )
       await mount()
 
-      expect(statValues()).toEqual({ Записано: '1', Свободно: '14' })
+      // Ahead: the booked and free seats stay, the counts of the decided join them.
+      expect(statValues()).toEqual({
+        Записано: '1',
+        Свободно: '14',
+        Проведена: '0',
+        'Поздняя отмена': '0',
+        Неявка: '0',
+        'Не оплачивается': '1',
+        Оплачиваемых: '0',
+      })
       expect(tableRows('Участники практики')).toEqual([
-        ['Юлия Титова', 'Записан', '—', ''],
-        ['Роман Акулов', 'Отменена', 'Не оплачивается', ''],
+        ['Юлия Титова', '—', 'ЗаписанИтога ещё нет', '—', ''],
+        ['Роман Акулов', 'ЧастныйB2C', 'Не оплачивается', '20 февраля, 10:00', ''],
       ])
     })
 
-    it('leave the Zoom tab as it is', async () => {
-      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
-        detail({ booked: 1, attended: 1, roster: DECIDED }),
-      )
+    it('leave the Zoom tab as it is, under the same tiles', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(decided())
       await mount()
       await openZoomTab()
 
       expect(outcomeColumn()).toBe(false)
-      expect(statValues()).toEqual({ Записано: '1', Был: '1', 'Не пришёл': '0' })
+      expect(statValues()).toEqual(COUNT_TILES)
     })
 
     it('a correction is sent for the booking and read back: the new outcome is on the card', async () => {
-      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
-        detail({ booked: 1, attended: 1, roster: DECIDED }),
-      )
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(decided())
       vi.mocked(adminApi.correctBookingOutcome).mockImplementation(async () => {
         vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
-          detail({
-            booked: 1,
-            attended: 1,
+          decided({
             roster: [
               DECIDED[0] as AdminRosterEntry,
               {
                 ...(DECIDED[1] as AdminRosterEntry),
                 outcome: 'not_billable',
                 outcome_reason: 'Предупредил заранее',
+                billable: false,
               },
             ],
+            outcome_counts: { ...COUNTS, late_cancel: 0, not_billable: 1, billable: 1 },
           }),
         )
         return {
@@ -597,6 +697,13 @@ describe('ConsolePracticeDetailView', () => {
       expect(tableRows('Участники практики')[1]?.[2]).toBe(
         'Не оплачиваетсяИсправлено администратором: Предупредил заранее',
       )
+      // The tiles are the fresh answer's too.
+      expect(statValues()).toEqual({
+        ...COUNT_TILES,
+        'Поздняя отмена': '0',
+        'Не оплачивается': '1',
+        Оплачиваемых: '1',
+      })
     })
   })
 
@@ -1003,8 +1110,8 @@ describe('ConsolePracticeDetailView: service kind', () => {
     // The booking still ahead has no outcome and so no kind; no column was added for it.
     expect(snapshotKinds()).toEqual(['Вид услуги на момент итога: Консультация'])
     expect(tableRows('Участники практики')).toEqual([
-      ['Ксения Морозова', 'Был', 'ПроведенаВид услуги на момент итога: Консультация', ''],
-      ['Юлия Титова', 'Записан', '—', ''],
+      ['Ксения Морозова', '—', 'ПроведенаВид услуги на момент итога: Консультация', '—', ''],
+      ['Юлия Титова', '—', 'ЗаписанИтога ещё нет', '—', ''],
     ])
     expect(host?.querySelector('[data-testid="roster-snapshot-note"]')?.textContent).toContain(
       'записан на момент итога сессии',

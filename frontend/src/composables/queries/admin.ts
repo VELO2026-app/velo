@@ -357,13 +357,16 @@ export const ADMIN_INVALIDATES = {
    * `PATCH /admin/bookings/{id}/outcome` (BE-245): an administrator's
    * correction of one booking's outcome -- the practice's roster carries the
    * outcomes, and the company invoices, the accruals and the month report count
-   * them.
+   * them. A correction to "not billable" can refund the purchase (BE-336): the
+   * masters' balances move with it.
    */
   correctOutcome: [
     adminKeys.practiceAll(),
     adminKeys.financeInvoicesAll(),
     adminKeys.financeAccrualsAll(),
     adminKeys.financeReportAll(),
+    adminKeys.masters(),
+    adminKeys.masterAll(),
   ],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
