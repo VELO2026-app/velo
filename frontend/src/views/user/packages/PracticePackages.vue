@@ -6,9 +6,11 @@
 
   A package pays paid sessions of its master at its price (BE-307), so only
   such packages are listed. The purchase is offered where the server takes it:
-  a scheduled or live practice that has not started, never one's own. Company
-  payers and the rest of the refusals are the server's to tell, in the window.
-  Instances without the payments option have neither (the routes answer 404).
+  a scheduled or live practice that has not started, never one's own, and not
+  where a company pays the client's booking (FE-459, useSelfPays). The rest of
+  the refusals -- and a company that started paying since the page asked --
+  are the server's to tell, in the window. Instances without the payments
+  option have neither (the routes answer 404).
 
   A failed read is an error with Retry, never an empty block that reads as "no
   packages" and invites a second purchase (FE-242); a failed refresh over a
@@ -17,9 +19,10 @@
 
 <template>
   <div
-    v-if="offered && (failed || refreshFailed || mine.length > 0 || buyable)"
+    v-if="offered && (failed || refreshFailed || mine.length > 0 || offerable || open)"
     class="practice-packages"
   >
+    <!-- `open` above: an answer that hides the offer must not take the open window with it. -->
     <VCard
       v-if="failed || refreshFailed"
       class="practice-packages__failed"
@@ -55,7 +58,7 @@
     </VCard>
 
     <VButton
-      v-if="buyable"
+      v-if="offerable"
       variant="secondary"
       size="lg"
       block
@@ -78,7 +81,7 @@
 import { computed, ref } from 'vue'
 import { VButton, VCard } from '@/components/ui'
 import type { PracticeResponse } from '@/api/types'
-import { useMyPackages } from '@/composables/queries/packages'
+import { useMyPackages, useSelfPays } from '@/composables/queries/packages'
 import { useNow } from '@/composables/useNow'
 import { t } from '@/locales'
 import { isOptionEnabled } from '@/platform/instance'
@@ -119,6 +122,12 @@ const buyable = computed(
     (props.practice.status === 'scheduled' || props.practice.status === 'live') &&
     new Date(props.practice.scheduled_at).getTime() > now.value,
 )
+
+const selfPays = useSelfPays(
+  () => props.practice.id,
+  () => offered.value && buyable.value,
+)
+const offerable = computed(() => buyable.value && selfPays.value)
 </script>
 
 <style scoped>
