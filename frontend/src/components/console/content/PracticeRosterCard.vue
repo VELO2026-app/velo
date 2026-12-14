@@ -15,10 +15,9 @@
 
   The outcome, who decided it and why, the client, the billable mark, the time
   of a cancellation and the Telegram name come from the practice answer as they
-  are (`GET /admin/practices/{id}`). The card works out only the wording of how
-  long before the start a booking was cancelled. An event for a company is paid
-  as a whole (BE-323): its bookings carry no billable mark, so there is nothing
-  to narrow by.
+  are (`GET /admin/practices/{id}`): the card works nothing out. An event for a
+  company is paid as a whole (BE-323): its bookings carry no billable mark, so
+  there is nothing to show or to narrow by.
 
   The service kind (FE-396, BE-318): an outcome carries the kind of service the
   practice had when the outcome was decided. It is shown under the outcome, by the
@@ -64,7 +63,9 @@
           <span v-if="row.segment == null" class="roster__none">—</span>
           <span v-else class="roster__stack" data-testid="roster-client">
             <span class="roster__client">{{ clientName(row.segment, row.company_name) }}</span>
-            <span class="roster__sub">{{ row.segment.toUpperCase() }}</span>
+            <span class="roster__sub">{{
+              t(`console.practices.detail.outcomes.segment.${row.segment}`)
+            }}</span>
           </span>
         </template>
         <template #cell-outcome="{ row }">
@@ -79,6 +80,13 @@
               <ConsoleBadge :tone="outcomeTone(row.outcome)" data-testid="outcome-badge">{{
                 outcomeLabel(row.outcome)
               }}</ConsoleBadge>
+              <!-- Not charged for is what the outcome "not billable" already says. -->
+              <span
+                v-if="row.billable === true"
+                class="roster__sub"
+                data-testid="outcome-billable"
+                >{{ t('console.practices.detail.outcomes.billableMark') }}</span
+              >
               <span
                 v-if="row.outcome_decided_by === 'admin'"
                 class="roster__sub"
@@ -99,20 +107,18 @@
             <!-- A folded menu leaves no room for the column: it sits under the outcome. -->
             <span v-if="narrow && row.cancelled_at" class="roster__sub" data-testid="roster-cancel">
               {{
-                t('console.practices.detail.outcomes.notice.folded', {
-                  notice: noticeText(row.cancelled_at),
+                t('console.practices.detail.outcomes.cancelledOn', {
+                  when: formatWhen(row.cancelled_at, timezone),
                 })
               }}
-              · {{ formatWhen(row.cancelled_at, timezone) }}
             </span>
           </span>
         </template>
         <template #cell-cancel="{ row }">
           <span v-if="!row.cancelled_at" class="roster__none">—</span>
-          <span v-else class="roster__stack" data-testid="roster-cancel">
-            <span>{{ noticeText(row.cancelled_at) }}</span>
-            <span class="roster__sub">{{ formatWhen(row.cancelled_at, timezone) }}</span>
-          </span>
+          <span v-else data-testid="roster-cancel">{{
+            formatWhen(row.cancelled_at, timezone)
+          }}</span>
         </template>
         <template #cell-actions="{ row }">
           <button
@@ -162,12 +168,7 @@ import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { useToast } from '@/composables/useToast'
 import { formatWhen } from '@/utils/console/date'
 import { labelOrRaw } from '@/utils/console/labelOrRaw'
-import {
-  OUTCOME_TONES,
-  cancelNotice,
-  isSessionOutcome,
-  rosterHasOutcomes,
-} from '@/utils/console/sessionOutcome'
+import { OUTCOME_TONES, isSessionOutcome, rosterHasOutcomes } from '@/utils/console/sessionOutcome'
 import type { ConsoleTone } from '@/utils/console/tone'
 
 const props = defineProps<{
@@ -175,8 +176,6 @@ const props = defineProps<{
   roster: AdminRosterEntry[]
   /** The name of a service kind, from the catalog the screen has read. */
   kindName: (value: string) => string
-  /** When the practice starts, ISO 8601: a cancellation is worded against it. */
-  startsAt: string
   /** The practice's time zone, for the time of a cancellation. */
   timezone: string
   /** The practice is an event for a company now: its bookings carry no billable mark. */
@@ -252,12 +251,6 @@ const columns = computed<ConsoleTableColumn[]>(() => {
 /** The company of a company's booking, else the word for who booked. */
 function clientName(segment: 'b2b' | 'b2c', company: string | null): string {
   return company ?? t(`console.practices.detail.outcomes.client.${segment}`)
-}
-
-/** "3 h before the start": how long before the start a booking was cancelled. */
-function noticeText(cancelledAt: string): string {
-  const notice = cancelNotice(cancelledAt, props.startsAt)
-  return t(`console.practices.detail.outcomes.notice.${notice.kind}`, { ...notice })
 }
 
 /** The word of an outcome the screen knows, else the outcome as it came. */

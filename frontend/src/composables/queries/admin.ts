@@ -355,14 +355,13 @@ export const ADMIN_INVALIDATES = {
    * correction of one booking's outcome -- the practice's roster carries the
    * outcomes, and the company invoices, the accruals and the month report count
    * them. A correction to "not billable" can refund the purchase (BE-336): the
-   * masters' balances and money (under the prices) move with it.
+   * masters' balances move with it.
    */
   correctOutcome: [
     adminKeys.practiceAll(),
     adminKeys.financeInvoicesAll(),
     adminKeys.financeAccrualsAll(),
     adminKeys.financeReportAll(),
-    adminKeys.financePricesAll(),
     adminKeys.masters(),
     adminKeys.masterAll(),
   ],

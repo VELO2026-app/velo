@@ -515,13 +515,13 @@ describe('ConsolePracticeDetailView', () => {
       expect(outcomeColumn()).toBe(true)
       expect(tableRows('Участники практики')).toEqual([
         // The lines of a stacked cell have no space between them in the markup.
-        ['Ксения Морозова', 'ЧастныйB2C', 'Проведена', '—', ''],
+        ['Ксения Морозова', 'ЧастныйB2C', 'ПроведенаОплачивается', '—', ''],
         [
           'Павел Волков',
           'Северный ветерB2B',
-          'Поздняя отменаИсправлено администратором: Отменил за три часа',
-          // The practice starts 10:00 in Moscow: three hours after the cancellation.
-          'за 3 ч до начала2 марта, 07:00',
+          'Поздняя отменаОплачиваетсяИсправлено администратором: Отменил за три часа',
+          // The time of the cancellation, in the practice's time zone (Moscow).
+          '2 марта, 07:00',
           '',
         ],
       ])
@@ -635,13 +635,7 @@ describe('ConsolePracticeDetailView', () => {
       })
       expect(tableRows('Участники практики')).toEqual([
         ['Юлия Титова', '—', 'ЗаписанИтога ещё нет', '—', ''],
-        [
-          'Роман Акулов',
-          'ЧастныйB2C',
-          'Не оплачивается',
-          'за 10 дн. до начала20 февраля, 10:00',
-          '',
-        ],
+        ['Роман Акулов', 'ЧастныйB2C', 'Не оплачивается', '20 февраля, 10:00', ''],
       ])
     })
 

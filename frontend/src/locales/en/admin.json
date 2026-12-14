@@ -652,6 +652,10 @@
             "b2b": "Company",
             "b2c": "Private"
           },
+          "segment": {
+            "b2b": "B2B",
+            "b2c": "B2C"
+          },
           "undecided": "No outcome yet",
           "stats": {
             "billable": "Billable"
@@ -663,14 +667,8 @@
             "free": "Not billable",
             "empty": "Nobody has this mark"
           },
-          "notice": {
-            "minutes": "{m} min before the start",
-            "hours": "{h} h before the start",
-            "hoursMinutes": "{h} h {m} min before the start",
-            "days": "{n} d before the start",
-            "after": "after the start",
-            "folded": "Cancelled {notice}"
-          },
+          "cancelledOn": "Cancelled: {when}",
+          "billableMark": "Billable",
           "rule": {
             "title": "Payment rule",
             "billable": "A session is billable when its outcome is Attended, Late cancellation or No-show.",

@@ -3,9 +3,10 @@
 // =============================================================================
 //
 // The card over a roster as the practice answer sends it: what a row says
-// (client, outcome, who corrected it and why, when it was cancelled), which
-// columns and controls exist, the filter by the billable mark, and the
-// correction window with its refund warning and refusals. Where the card sits
+// (client, outcome, billable mark, who corrected it and why, when it was
+// cancelled), which columns and controls exist, the filter by the billable mark,
+// and the correction window with its refund warning (only with the payments
+// option) and refusals. Where the card sits
 // and what follows a correction (the practice is read again) is the screen's
 // (ConsolePracticeDetailView.test.ts); a role that only views the practices is
 // consolePracticeCardDemo.test.ts.
@@ -33,6 +34,10 @@ vi.mock('@/composables/useConsoleWidth', async () => {
   const { ref } = await import('vue')
   return { useConsoleWidth: () => ({ narrow: ref(width.narrow), medium: ref(false) }) }
 })
+
+// The instance options (utils/console/options.ts): payments on unless a test says.
+const options = vi.hoisted(() => ({ payments: true }))
+vi.mock('@/utils/console/options', () => ({ consoleHasPayments: () => options.payments }))
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -100,9 +105,6 @@ const ROSTER: AdminRosterEntry[] = [
   }),
 ]
 
-/** The start of the practice the rosters here belong to, 10:00 in Moscow. */
-const STARTS_AT = '2026-03-02T07:00:00Z'
-
 const ANSWER: CorrectOutcomeResponse = {
   booking_id: 'b_late',
   outcome: 'attended',
@@ -127,7 +129,7 @@ async function mount(
   setActivePinia(pinia)
   wrapper = vtuMount(PracticeRosterCard, {
     attachTo: host,
-    props: { roster, kindName, startsAt: STARTS_AT, timezone: 'Europe/Moscow', companyEvent },
+    props: { roster, kindName, timezone: 'Europe/Moscow', companyEvent },
     global: { plugins: [createTestI18n(), pinia, [PiniaColada, coladaOptions]] },
   })
   await flush()
@@ -221,6 +223,7 @@ function asking(): boolean {
 
 beforeEach(() => {
   width.narrow = false
+  options.payments = true
   vi.mocked(adminApi.correctBookingOutcome).mockReset().mockResolvedValue(ANSWER)
   toastError.mockReset()
   toastSuccess.mockReset()
@@ -240,23 +243,21 @@ describe('PracticeRosterCard', () => {
 
     expect(headers()).toEqual(['Участник', 'Клиент', 'Итог сессии', 'Отмена', ''])
     expect(tableRows().map((cells) => cells.slice(0, 4))).toEqual([
-      ['Ксения Морозова', 'Частный | B2C', 'Проведена', '—'],
-      [
-        'Павел Волков',
-        'Северный ветер | B2B',
-        'Поздняя отмена',
-        'за 3 ч до начала | 2 марта, 07:00',
-      ],
-      [
-        'Роман Акулов',
-        'Частный | B2C',
-        'Не оплачивается',
-        'за 2 дн. до начала | 28 февраля, 10:00',
-      ],
-      ['Никита Белов', 'Частный | B2C', 'Неявка', '—'],
+      ['Ксения Морозова', 'Частный | B2C', 'Проведена | Оплачивается', '—'],
+      ['Павел Волков', 'Северный ветер | B2B', 'Поздняя отмена | Оплачивается', '2 марта, 07:00'],
+      // Not charged for: the outcome says so itself.
+      ['Роман Акулов', 'Частный | B2C', 'Не оплачивается', '28 февраля, 10:00'],
+      ['Никита Белов', 'Частный | B2C', 'Неявка | Оплачивается', '—'],
       // Not decided yet: its status stands where the outcome will.
       ['Юлия Титова', '—', 'Записан | Итога ещё нет', '—'],
     ])
+  })
+
+  it('marks no booking the answer has no billable mark for (an event for a company)', async () => {
+    await mount([entry({ billable: null, segment: 'b2b' })], { companyEvent: true })
+
+    expect(tableRows()[0]?.[2]).toBe('Проведена')
+    expect(host?.querySelector('[data-testid="outcome-billable"]')).toBeNull()
   })
 
   it('names a company the answer no longer names as a company', async () => {
@@ -280,9 +281,9 @@ describe('PracticeRosterCard', () => {
     await mount()
 
     expect(headers()).toEqual(['Участник', 'Клиент', 'Итог сессии', ''])
-    expect(tableRows()[1]?.[2]).toBe('Поздняя отмена | Отмена за 3 ч до начала · 2 марта, 07:00')
+    expect(tableRows()[1]?.[2]).toBe('Поздняя отмена | Оплачивается | Отмена: 2 марта, 07:00')
     // Nothing was cancelled there: no line.
-    expect(tableRows()[0]?.[2]).toBe('Проведена')
+    expect(tableRows()[0]?.[2]).toBe('Проведена | Оплачивается')
   })
 
   it('tells an outcome an administrator corrected, with the reason; the system’s own says nothing', async () => {
@@ -298,9 +299,9 @@ describe('PracticeRosterCard', () => {
     ])
 
     expect(tableRows().map((cells) => cells[2])).toEqual([
-      'Проведена | Исправлено администратором: Был, но без камеры',
-      'Проведена | Исправлено администратором',
-      'Проведена',
+      'Проведена | Оплачивается | Исправлено администратором: Был, но без камеры',
+      'Проведена | Оплачивается | Исправлено администратором',
+      'Проведена | Оплачивается',
     ])
     expect(host?.querySelectorAll('[data-testid="outcome-override"]')).toHaveLength(2)
   })
@@ -308,7 +309,7 @@ describe('PracticeRosterCard', () => {
   it('shows an outcome it has no word for as it came, and still lets it be corrected', async () => {
     await mount([entry({ outcome: 'refund_pending' })])
 
-    expect(tableRows()[0]?.[2]).toBe('refund_pending')
+    expect(tableRows()[0]?.[2]).toBe('refund_pending | Оплачивается')
     await openRow('Участник')
     // The window starts from the first outcome it offers; the reason is still asked.
     expect(dialog().querySelector('select')?.value).toBe('attended')
@@ -321,11 +322,15 @@ describe('PracticeRosterCard', () => {
         user_id: 'u_same',
         status: 'cancelled',
         outcome: 'not_billable',
+        billable: false,
       }),
       entry({ booking_id: 'b_new', user_id: 'u_same' }),
     ])
 
-    expect(tableRows().map((cells) => cells[2])).toEqual(['Не оплачивается', 'Проведена'])
+    expect(tableRows().map((cells) => cells[2])).toEqual([
+      'Не оплачивается',
+      'Проведена | Оплачивается',
+    ])
   })
 
   it('has no outcome column and no button while no outcome is decided', async () => {
@@ -367,8 +372,8 @@ describe('PracticeRosterCard', () => {
     ])
 
     expect(tableRows().map((cells) => cells[2])).toEqual([
-      'Проведена | Вид услуги на момент итога: kind:webinar',
-      'Проведена',
+      'Проведена | Оплачивается | Вид услуги на момент итога: kind:webinar',
+      'Проведена | Оплачивается',
     ])
     expect(words(host?.querySelector('[data-testid="roster-snapshot-note"]'))).toContain(
       'записан на момент итога сессии',
@@ -457,6 +462,17 @@ describe('PracticeRosterCard', () => {
       expect(warning()).toBeNull()
       await pick('not_billable')
       expect(words(warning())).toContain('деньги вернутся на его баланс')
+    })
+
+    it('says nothing of a balance on an instance without payments', async () => {
+      options.payments = false
+      await mount()
+      await openRow('Ксения Морозова')
+      await pick('not_billable')
+
+      expect(warning()).toBeNull()
+      // The correction itself is offered as ever.
+      expect(button('Сохранить', dialog()).disabled).toBe(false)
     })
 
     it('does not warn over a session that is not billable already', async () => {

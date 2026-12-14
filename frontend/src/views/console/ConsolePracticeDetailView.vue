@@ -29,9 +29,8 @@
 
   A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): for a
   role that may see money the price among the practice's data, and a "reviews"
-  tab on a finished practice. The B2B mark it proposes for a practice is not
-  shown here: the client is a booking's (BE-339), and the roster has it. A role
-  that only views the practices cannot correct an outcome, and the title says so.
+  tab on a finished practice. A role that only views the practices cannot
+  correct an outcome, and the title says so.
 
   An event for a company (FE-388, BE-323): for a practice of a kind billed per
   event an admin who may see money gets the card of its terms under "About" --
@@ -139,7 +138,6 @@
           v-if="tab === 'participants'"
           :roster="practice.roster"
           :kind-name="kindName"
-          :starts-at="practice.scheduled_at"
           :timezone="practice.timezone"
           :company-event="practice.company_event"
         />

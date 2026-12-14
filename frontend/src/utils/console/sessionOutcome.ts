@@ -28,35 +28,6 @@ export const OUTCOME_TONES = {
 export const SESSION_OUTCOMES = Object.keys(OUTCOME_TONES) as SessionOutcome[]
 
 /**
- * How long before the start a booking was cancelled, in the largest units
- * that lose nothing the late-cancel rule reads: minutes under an hour, hours
- * and minutes under two days, then whole days. `after` -- not before the start.
- */
-export type CancelNotice =
-  | { kind: 'minutes'; m: number }
-  | { kind: 'hours'; h: number }
-  | { kind: 'hoursMinutes'; h: number; m: number }
-  | { kind: 'days'; n: number }
-  | { kind: 'after' }
-
-/**
- * The notice of one cancellation. It is read against the practice's start as it
- * stands now: the roster carries no start as it was at the cancellation.
- *
- * @param cancelledAt - when the booking was cancelled, ISO 8601
- * @param startsAt - when the practice starts, ISO 8601
- */
-export function cancelNotice(cancelledAt: string, startsAt: string): CancelNotice {
-  const total = Math.floor((Date.parse(startsAt) - Date.parse(cancelledAt)) / 60_000)
-  if (total <= 0) return { kind: 'after' }
-  if (total < 60) return { kind: 'minutes', m: total }
-  if (total >= 48 * 60) return { kind: 'days', n: Math.floor(total / (24 * 60)) }
-  const h = Math.floor(total / 60)
-  const m = total % 60
-  return m === 0 ? { kind: 'hours', h } : { kind: 'hoursMinutes', h, m }
-}
-
-/**
  * Whether the screen has a word for an outcome the API sent (a newer backend
  * can send one it has not).
  *
