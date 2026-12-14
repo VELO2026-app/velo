@@ -20,8 +20,8 @@
 //
 // A demo build (VITE_FINANCE_DEMO=true at build time) answers from invented
 // figures instead, from a lazy module a normal build does not contain: its
-// companies are the ones of the demo's own company screens, which have no
-// source yet. A change in the demo lives in memory and a reload forgets it.
+// companies are the ones of the invoice demo. A change in the demo lives in
+// memory and a reload forgets it.
 // =============================================================================
 
 import { api } from '@/api/client'

@@ -1,15 +1,19 @@
 <!--
   VELO Frontend -- CompanyInvoicesCard (FE-357)
 
-  The invoices of a company by half-months, on its card. A row and the "all
-  invoices" link lead to the Finance screen with this company open. It exists
-  only in a build that has the invoices (utils/console/companyCapabilities.ts):
-  the query is asked when this card is mounted. A background refetch keeps what
-  is shown; a failed one is told once.
+  The invoices of a company of the last three months, a half-month each, on its
+  card: what each is made of (the server's counts and sums, as words) and its
+  status. A row and the "all invoices" link lead to the Finance screen with
+  this company open. A background refetch keeps what is shown; a failed one is
+  told once.
 -->
 
 <template>
-  <ConsoleCard :title="t('console.companies.card.invoices')" data-testid="company-invoices">
+  <ConsoleCard
+    :title="t('console.companies.card.invoices')"
+    :note="t('console.companies.card.invoicesSpan')"
+    data-testid="company-invoices"
+  >
     <template #header-right>
       <ConsoleCardLink
         :to="{ name: 'console-finance', query: { tab: 'invoices', company: companyId } }"
@@ -56,6 +60,7 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleCardLink from '@/components/console/ConsoleCardLink.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
+import { invoiceFormula } from '@/components/console/finance/financeRows'
 import { formatPeriod, formatReportMoney } from '@/components/console/finance/reportFormat'
 import { INVOICE_STATUS_TONES } from '@/components/console/finance/invoiceStatus'
 import type { FinanceInvoiceStatus } from '@/api/financeReports'
@@ -89,7 +94,7 @@ interface InvoiceRow extends Record<string, unknown> {
   month: string
   half: number
   period: string
-  sessions: number
+  breakdown: string
   amount: string
   status: FinanceInvoiceStatus
 }
@@ -100,7 +105,8 @@ const rows = computed<InvoiceRow[]>(() =>
     month: item.month,
     half: item.half,
     period: formatPeriod(item.period_start, item.period_end),
-    sessions: item.sessions,
+    // "events" among them: an invoice of company events alone has no session.
+    breakdown: invoiceFormula(item),
     amount:
       item.amount_cents === null
         ? t('console.finance.unit.missing')
@@ -112,9 +118,9 @@ const rows = computed<InvoiceRow[]>(() =>
 const columns = computed<ConsoleTableColumn[]>(() => {
   const label = (key: string): string => t(`console.companies.card.columns.${key}`)
   return [
-    { key: 'period', label: label('period') },
-    { key: 'sessions', label: label('sessions'), width: 80, align: 'end', secondary: true },
-    { key: 'amount', label: label('amount'), width: 110, align: 'end' },
+    { key: 'period', label: label('period'), width: 140 },
+    { key: 'breakdown', label: label('breakdown') },
+    { key: 'amount', label: label('amount'), width: 100, align: 'end' },
     // Wide enough for the longest status badge.
     { key: 'status', label: label('status'), width: 144 },
   ]

@@ -27,7 +27,7 @@ import type {
 
 // The second and the fourth company get the same number of sessions, so their
 // prices, one under and one over the others', cancel out in the month's sum.
-// The prices and companies demo (financeCompaniesDemo.ts) seeds from this list.
+// The prices demo (financeCompaniesDemo.ts) seeds from this list.
 export const DEMO_COMPANIES = [
   { id: 'demo-company-1', name: 'Northwind', price: 1600 },
   { id: 'demo-company-2', name: 'Lab 42', price: 1400 },

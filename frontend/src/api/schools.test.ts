@@ -42,7 +42,6 @@ import {
   acceptSchoolTransfer,
   declineSchoolTransfer,
   getSchoolJournal,
-  getAdminSchools,
 } from '@/api/schools'
 import { api } from '@/api/client'
 
@@ -116,11 +115,14 @@ describe.each([
 
     const mock = vi.mocked(api[method])
     expect(mock).toHaveBeenCalledTimes(1)
-    expect(mock.mock.calls[0]![0]).toBe(url)
+    expect(mock.mock.calls[0]?.[0]).toBe(url)
   })
 })
 
 // -- Body construction ---------------------------------------------------------
+
+/** The body of the first PATCH sent. */
+const patchedBody = (): unknown => vi.mocked(api.patch).mock.calls[0]?.[1]
 
 describe('createSchool body', () => {
   it('omits the description key entirely when not provided', async () => {
@@ -149,7 +151,7 @@ describe('updateSchool body -- the three-state description', () => {
   it('undefined: key ABSENT (rename only, description column untouched)', async () => {
     await updateSchool('g1', 'Новое имя')
 
-    const [, body] = vi.mocked(api.patch).mock.calls[0]!
+    const body = patchedBody()
     expect(body).toEqual({ name: 'Новое имя' })
     // The distinction that matters: not `description: undefined`, but NO key.
     expect(Object.keys(body as object)).not.toContain('description')
@@ -158,14 +160,14 @@ describe('updateSchool body -- the three-state description', () => {
   it('null: key present as null (clear the description column)', async () => {
     await updateSchool('g1', 'Новое имя', null)
 
-    const [, body] = vi.mocked(api.patch).mock.calls[0]!
+    const body = patchedBody()
     expect(body).toEqual({ name: 'Новое имя', description: null })
   })
 
   it('string: key present with the value', async () => {
     await updateSchool('g1', 'Новое имя', 'Новое описание')
 
-    const [, body] = vi.mocked(api.patch).mock.calls[0]!
+    const body = patchedBody()
     expect(body).toEqual({ name: 'Новое имя', description: 'Новое описание' })
   })
 })
@@ -177,7 +179,7 @@ describe('updateSchool -- avatar_url three-state (BE-20)', () => {
   it('undefined: key ABSENT (a plain rename leaves the picture alone)', async () => {
     await updateSchool('g1', 'Новое имя', 'Новое описание')
 
-    const [, body] = vi.mocked(api.patch).mock.calls[0]!
+    const body = patchedBody()
     expect(body).toEqual({ name: 'Новое имя', description: 'Новое описание' })
     expect(Object.keys(body as object)).not.toContain('avatar_url')
   })
@@ -185,14 +187,14 @@ describe('updateSchool -- avatar_url three-state (BE-20)', () => {
   it('null: key present as null (remove the avatar)', async () => {
     await updateSchool('g1', 'Новое имя', null, null)
 
-    const [, body] = vi.mocked(api.patch).mock.calls[0]!
+    const body = patchedBody()
     expect(body).toEqual({ name: 'Новое имя', description: null, avatar_url: null })
   })
 
   it('string: key present with the value', async () => {
     await updateSchool('g1', 'Новое имя', undefined, 'https://cdn.example.com/a.png')
 
-    const [, body] = vi.mocked(api.patch).mock.calls[0]!
+    const body = patchedBody()
     expect(body).toEqual({ name: 'Новое имя', avatar_url: 'https://cdn.example.com/a.png' })
     expect(Object.keys(body as object)).not.toContain('description')
   })
@@ -278,12 +280,6 @@ describe('paginated listings default to limit=20&offset=0', () => {
     expect(api.get).toHaveBeenCalledWith(`${M}/g1/practices?limit=20&offset=0`)
   })
 
-  it('getAdminSchools', async () => {
-    await getAdminSchools()
-
-    expect(api.get).toHaveBeenCalledWith(`/api/v1/admin/schools?limit=20&offset=0`)
-  })
-
   it('getSchoolJournal rides the CURATOR prefix (BE-19, curator-only feed)', async () => {
     await getSchoolJournal('g1')
 
@@ -293,13 +289,11 @@ describe('paginated listings default to limit=20&offset=0', () => {
   it('explicit pagination is forwarded', async () => {
     await getSchoolMasters('g1', 5, 20)
     await getSchoolPractices('g1', 5, 20)
-    await getAdminSchools(5, 20)
     await getSchoolJournal('g1', 5, 20)
 
     expect(api.get).toHaveBeenNthCalledWith(1, `${M}/g1/masters?limit=5&offset=20`)
     expect(api.get).toHaveBeenNthCalledWith(2, `${M}/g1/practices?limit=5&offset=20`)
-    expect(api.get).toHaveBeenNthCalledWith(3, `/api/v1/admin/schools?limit=5&offset=20`)
-    expect(api.get).toHaveBeenNthCalledWith(4, `${G}/g1/journal?limit=5&offset=20`)
+    expect(api.get).toHaveBeenNthCalledWith(3, `${G}/g1/journal?limit=5&offset=20`)
   })
 })
 

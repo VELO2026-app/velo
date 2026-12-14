@@ -1,15 +1,14 @@
 // =============================================================================
-// VELO Frontend -- the data layer of prices and companies (FE-356, FE-357)
+// VELO Frontend -- the data layer of prices (FE-356) and the company demo (FE-357)
 // =============================================================================
 //
 // A normal build asks the API for prices and rates (BE-246): the table below
 // pins the request each function sends against the backend's router
 // (backend/app/modules/admin/finance/router.py), because the screens mock this
-// module whole and a wrong path or method would pass every screen test. A
-// normal build has no source of what the backend lacks (the requisites, the
-// employees, the invoices); only a demo build answers for them, and for prices
-// too, with invented ones. A company's table and type are real:
-// api/adminCompanies.test.ts. The demo stands in for the backend, so what the
+// module whole and a wrong path or method would pass every screen test. Only a
+// demo build answers with invented prices, and keeps a company's requisites,
+// which no endpoint keeps; companies themselves are the API's in every build
+// (api/adminCompanies.test.ts). The demo stands in for the backend, so what the
 // screens rely on must hold in it: a new price keeps the values set before it,
 // a past day is taken unless it is settled, a change is seen by every read, the
 // refusals a screen words are the ones it answers with, and the price screen
@@ -26,25 +25,12 @@ import {
   setPrice,
   type PriceTarget,
 } from '@/api/financePrices'
-import {
-  addCompanyEmployee,
-  createCompany,
-  getCompanyCandidates,
-  getCompanyEmployees,
-  getCompanyInvoiceHistory,
-  getConsoleSchool,
-  getConsoleSchools,
-  removeCompanyEmployee,
-  updateConsoleSchool,
-  type CompanyDraft,
-} from '@/api/adminCompanies'
+import { getConsoleSchool, updateConsoleSchool } from '@/api/adminCompanies'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
   return { ...actual, api: { get: vi.fn(), post: vi.fn() } }
 })
-
-const page = { limit: 50, offset: 0 }
 
 beforeEach(() => {
   vi.mocked(api.get).mockReset()
@@ -56,14 +42,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
-})
-
-const draft = (name: string, curator: string): CompanyDraft => ({
-  name,
-  curator_user_id: curator,
-  contact_email: null,
-  contract_number: null,
-  contract_date: null,
 })
 
 describe('prices and rates in a normal build', () => {
@@ -125,22 +103,6 @@ describe('prices and rates in a normal build', () => {
     vi.mocked(api.post).mockRejectedValue(refusal)
 
     await expect(setPrice({ kind: 'master', id: 'm1' }, change)).rejects.toBe(refusal)
-  })
-})
-
-describe('companies in a normal build', () => {
-  it('have nothing to give and nothing to take', async () => {
-    const calls = [
-      createCompany(draft('x', 'p1')),
-      updateConsoleSchool('c1', { contact_email: 'a@b.test' }),
-      getCompanyEmployees('c1', 20, 0),
-      addCompanyEmployee('c1', 'p1'),
-      removeCompanyEmployee('c1', 'p1'),
-      getCompanyCandidates(),
-      getCompanyInvoiceHistory('c1'),
-    ]
-
-    for (const call of calls) await expect(call).rejects.toThrow('no data source')
   })
 })
 
@@ -233,18 +195,19 @@ describe('the demo', () => {
     expect(after.history.at(-1)).toMatchObject({ amount_cents: 1_00, effective_from: '2020-01-01' })
   })
 
-  it('shows a company price wherever the company is shown', async () => {
-    const [company] = (await getConsoleSchools({ ...page, kind: 'company' })).items
+  it('shows a company price wherever the company is priced', async () => {
+    const [company] = (await getFinancePrices()).companies
     if (!company) throw new Error('no demo company')
 
     await setPrice(
-      { kind: 'company', id: company.id },
+      { kind: 'company', id: company.company_id },
       { amount_cents: 77_00, effective_from: '2026-11-20' },
     )
 
-    expect((await getConsoleSchool(company.id)).session_price_cents).toBe(77_00)
-    expect((await getCompanyPrice(company.id)).current?.amount_cents).toBe(77_00)
-    const listed = (await getFinancePrices()).companies.find((c) => c.company_id === company.id)
+    expect((await getCompanyPrice(company.company_id)).current?.amount_cents).toBe(77_00)
+    const listed = (await getFinancePrices()).companies.find(
+      (c) => c.company_id === company.company_id,
+    )
     expect(listed?.current?.amount_cents).toBe(77_00)
   })
 
@@ -262,81 +225,23 @@ describe('the demo', () => {
     expect(screen.masters_without_rate).toBeGreaterThan(0)
   })
 
-  it('filters the table by type, state and search, and counts the tabs apart from them', async () => {
-    const all = await getConsoleSchools(page)
-    const companies = await getConsoleSchools({ ...page, kind: 'company' })
-    const frozen = await getConsoleSchools({ ...page, is_active: false })
-    const name = all.items[0]?.name ?? ''
-    const curator = all.items[1]?.curator.display_name ?? ''
-
-    expect(companies.items.every((s) => s.kind === 'company')).toBe(true)
-    expect(companies.total).toBe(all.counts.company)
-    expect(frozen.items.map((s) => s.is_active)).toEqual([false])
-    expect(companies.counts).toEqual(all.counts)
-    expect((await getConsoleSchools({ ...page, search: name.toUpperCase() })).items[0]?.name).toBe(
-      name,
-    )
-    expect((await getConsoleSchools({ ...page, search: curator })).total).toBe(1)
-    expect((await getConsoleSchools({ limit: 2, offset: 2 })).items).toEqual(all.items.slice(2, 4))
-  })
-
-  it('writes a new company down once, and refuses a taken name', async () => {
-    const [person] = await getCompanyCandidates()
-    if (!person) throw new Error('no demo candidate')
-
-    const made = await createCompany(draft('  Fresh Firm  ', person.user_id))
-
-    expect(made).toMatchObject({ name: 'Fresh Firm', kind: 'company', employees_count: 0 })
-    expect((await getConsoleSchools(page)).items[0]?.id).toBe(made.id)
-    await expect(createCompany(draft('fresh firm', person.user_id))).rejects.toMatchObject({
-      status: 409,
-      code: 'name_taken',
+  it('keeps the requisites a card writes down, over what the API says', async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      id: 'real-1',
+      name: 'Harbour',
+      curator: { user_id: 'u1', display_name: 'Anna', telegram_username: null },
+      masters_count: 0,
+      students_count: 1,
+      is_active: true,
+      is_closed: true,
+      created_at: '2026-11-01T00:00:00Z',
     })
-    await expect(createCompany(draft('Another', 'nobody'))).rejects.toMatchObject({ status: 404 })
-  })
+    const before = await getConsoleSchool('real-1')
 
-  it('changes what the patch names and leaves the rest', async () => {
-    const [company] = (await getConsoleSchools({ ...page, kind: 'company' })).items
-    if (!company) throw new Error('no demo company')
-    const before = await getConsoleSchool(company.id)
+    const after = await updateConsoleSchool('real-1', { contact_email: 'a@b.test' })
 
-    const after = await updateConsoleSchool(company.id, { contact_email: null })
-
-    expect(after).toEqual({ ...before, contact_email: null })
-    expect((await updateConsoleSchool(company.id, { kind: 'school' })).kind).toBe('school')
-    await updateConsoleSchool(company.id, { kind: 'company' })
-  })
-
-  it('adds a person once and takes them out again', async () => {
-    const [company] = (await getConsoleSchools({ ...page, kind: 'company' })).items
-    const person = (await getCompanyCandidates())[1]
-    if (!company || !person) throw new Error('no demo company or candidate')
-    const before = await getCompanyEmployees(company.id, 100, 0)
-
-    await addCompanyEmployee(company.id, person.user_id)
-
-    expect((await getCompanyCandidates()).map((c) => c.user_id)).not.toContain(person.user_id)
-    expect((await getCompanyEmployees(company.id, 1, 0)).items[0]?.user_id).toBe(person.user_id)
-    await expect(addCompanyEmployee(company.id, person.user_id)).rejects.toMatchObject({
-      status: 409,
-    })
-    await expect(addCompanyEmployee(company.id, 'nobody')).rejects.toMatchObject({ status: 404 })
-    await removeCompanyEmployee(company.id, person.user_id)
-    expect(await getCompanyEmployees(company.id, 100, 0)).toEqual(before)
-    expect((await getCompanyCandidates()).map((c) => c.user_id)).toContain(person.user_id)
-  })
-
-  it('lists the invoices of one company, the latest first', async () => {
-    const { items } = await getCompanyInvoiceHistory('demo-company-1')
-
-    expect(items.length).toBeGreaterThan(0)
-    const starts = items.map((item) => item.period_start)
-    expect(starts).toEqual([...starts].sort().reverse())
-  })
-
-  it('answers 404 for a school it does not have', async () => {
-    for (const call of [getConsoleSchool('nope'), getCompanyInvoiceHistory('nope')]) {
-      await expect(call).rejects.toMatchObject({ status: 404 })
-    }
+    expect(after).toEqual({ ...before, contact_email: 'a@b.test' })
+    expect(await getConsoleSchool('real-1')).toEqual(after)
+    expect(api.post).not.toHaveBeenCalled()
   })
 })

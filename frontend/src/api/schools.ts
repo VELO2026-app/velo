@@ -54,8 +54,8 @@
 //   POST   /{id}/master-offer/decline            -- refuse it (204 even if
 //                                                  not yours)
 //
-// ADMIN:
-//   GET    /api/v1/admin/schools          -- ALL schools incl. frozen
+// The admin's schools and companies screens have their own data layer
+// (adminCompanies.ts).
 // =============================================================================
 
 import { api } from '@/api/client'
@@ -76,7 +76,6 @@ import type {
   SchoolTransferRef,
   JoinSchoolResponse,
   OfferSchoolTransferRequest,
-  PaginatedAdminSchoolsResponse,
   PaginatedSchoolCheckinsResponse,
   PaginatedSchoolEventsResponse,
   PaginatedSchoolMastersResponse,
@@ -611,20 +610,4 @@ export function acceptSchoolMasterOffer(id: string): Promise<void> {
  *  somebody else's verification status. */
 export function declineSchoolMasterOffer(id: string): Promise<void> {
   return api.post(path`${raw(MEMBER_BASE)}/${id}/master-offer/decline`)
-}
-
-// =============================================================================
-// Admin surface (read-only -- the ONE moderation lever for schools is the
-// existing master verification revoke, which freezes all of a curator's
-// schools at once; there is intentionally no admin delete/edit here)
-// =============================================================================
-
-/** GET /admin/schools -- EVERY school, including frozen ones (the only
- *  place in the system where an inactive school is visible at all: for its
- *  own members it is indistinguishable from a deleted one). is_active is a
- *  FIELD, not a filter, on purpose -- the admin is the person being asked
- *  "why has my school gone quiet". */
-export function getAdminSchools(limit = 20, offset = 0): Promise<PaginatedAdminSchoolsResponse> {
-  const qs = buildQuery({ limit, offset })
-  return api.get<PaginatedAdminSchoolsResponse>(`/api/v1/admin/schools${qs}`)
 }
