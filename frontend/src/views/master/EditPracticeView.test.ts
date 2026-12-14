@@ -2659,6 +2659,19 @@ describe('EditPracticeView: service kind', () => {
     expect(sentBody()).toEqual({ service_kind: 'consultation' })
   })
 
+  it('picking a one-to-one kind leaves the stored places alone (FE-457)', async () => {
+    kindsState.kinds = [{ ...WEBINAR, billed_per_event: true }, CONSULTATION]
+    mountCached(practice({ service_kind: 'webinar', max_participants: null }))
+    await flush()
+
+    choose(field(), 'consultation')
+    await flush()
+    button('Сохранить')?.click()
+    await flush()
+
+    expect(sentBody()).toEqual({ service_kind: 'consultation' })
+  })
+
   it('a practice stored without a kind stays editable: nothing is required, nothing is sent', async () => {
     kindsState.kinds = [WEBINAR]
     mountCached(practice({ service_kind: null }))
