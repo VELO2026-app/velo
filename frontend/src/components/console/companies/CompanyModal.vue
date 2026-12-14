@@ -1,11 +1,10 @@
 <!--
   VELO Frontend -- CompanyModal (FE-357)
 
-  The form of a company: a new one (name, curator and requisites), or the
-  requisites of one that exists (`company` given). The curator is picked from
-  the people the data layer offers. A taken name (409) is told next to the
-  name; any other refusal is one toast and the form stays as it was. Leaving a
-  changed form asks first.
+  The requisites of a company: contact address and contract. No endpoint keeps
+  them, so the form exists only in a demo build
+  (utils/console/companyCapabilities.ts). A refusal is one toast and the form
+  stays as it was. Leaving a changed form asks first.
 -->
 
 <template>
@@ -16,28 +15,7 @@
     @close="onClose"
   >
     <form class="company-form" novalidate @submit.prevent="submit">
-      <h2 class="company-form__title">
-        {{
-          company ? t('console.companies.form.editTitle') : t('console.companies.form.createTitle')
-        }}
-      </h2>
-      <template v-if="!company">
-        <VInput
-          v-model="form.name"
-          :label="t('console.companies.form.name')"
-          :error="errors.name"
-          required
-          autocomplete="off"
-        />
-        <VSelect
-          v-model="form.curator"
-          :label="t('console.companies.form.curator')"
-          :placeholder="t('console.companies.form.curatorPlaceholder')"
-          :options="curatorOptions"
-          :error="errors.curator"
-          required
-        />
-      </template>
+      <h2 class="company-form__title">{{ t('console.companies.form.editTitle') }}</h2>
       <VInput
         v-model="form.email"
         type="email"
@@ -62,7 +40,7 @@
           {{ t('console.companies.form.cancel') }}
         </VButton>
         <VButton type="submit" variant="primary" :loading="saving">
-          {{ company ? t('console.companies.form.save') : t('console.companies.form.create') }}
+          {{ t('console.companies.form.save') }}
         </VButton>
       </div>
     </form>
@@ -77,62 +55,50 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, reactive, ref, watch } from 'vue'
-import { useQuery } from '@pinia/colada'
-import { VButton, VInput, VModal, VSelect } from '@/components/ui'
+import { reactive, ref, watch } from 'vue'
+import { VButton, VInput, VModal } from '@/components/ui'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import {
-  createCompany,
   updateConsoleSchool,
   type ConsoleSchoolDetail,
   type SchoolRequisites,
 } from '@/api/adminCompanies'
-import { ApiResponseError } from '@/api/client'
-import { consoleCompanyCandidatesQuery, useAdminMutation } from '@/composables/queries/admin'
+import { useAdminMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
   open: boolean
-  /** The company whose requisites are edited; none -- a new company. */
-  company?: ConsoleSchoolDetail | undefined
+  /** The company whose requisites are edited. */
+  company: ConsoleSchoolDetail
 }>()
 
 const emit = defineEmits<{
-  /** The company was written down or changed; its id. */
-  saved: [id: string]
+  /** The requisites were written down. */
+  saved: []
   close: []
 }>()
 
 const toast = useToast()
 
-const candidates = useQuery(() => consoleCompanyCandidatesQuery(props.open && !props.company))
-const curatorOptions = computed(() =>
-  (candidates.data.value ?? []).map((p) => ({ value: p.user_id, label: p.display_name })),
-)
-
 interface Form {
-  name: string
-  curator: string
   email: string
   contractNumber: string
   contractDate: string
 }
 
-/** The form as it opens: empty for a new company, else its requisites. */
+/** The form as it opens: the company's requisites. */
 function opening(): Form {
   return {
-    name: '',
-    curator: '',
-    email: props.company?.contact_email ?? '',
-    contractNumber: props.company?.contract_number ?? '',
-    contractDate: props.company?.contract_date ?? '',
+    email: props.company.contact_email ?? '',
+    contractNumber: props.company.contract_number ?? '',
+    contractDate: props.company.contract_date ?? '',
   }
 }
 
 const form = reactive<Form>(opening())
-const errors = reactive({ name: '', curator: '', email: '' })
+const errors = reactive({ email: '' })
 // What the form opened with: a background refetch of the card does not count as typing.
 const initial = ref<Form>(opening())
 const saving = ref(false)
@@ -143,18 +109,10 @@ watch(
     if (!open) return
     initial.value = opening()
     Object.assign(form, initial.value)
-    Object.assign(errors, { name: '', curator: '', email: '' })
+    errors.email = ''
   },
 )
 
-watch(
-  () => form.name,
-  () => (errors.name = ''),
-)
-watch(
-  () => form.curator,
-  () => (errors.curator = ''),
-)
 watch(
   () => form.email,
   () => (errors.email = ''),
@@ -184,43 +142,27 @@ function requisites(): SchoolRequisites {
 }
 
 const mutation = useAdminMutation('changeCompany', () =>
-  props.company
-    ? updateConsoleSchool(props.company.id, requisites())
-    : createCompany({
-        name: form.name.trim(),
-        curator_user_id: form.curator,
-        ...requisites(),
-      }),
+  updateConsoleSchool(props.company.id, requisites()),
 )
 
-/** Whether the form can be sent; the reasons go next to their fields. */
+/** Whether the form can be sent; the reason goes next to the field. */
 function check(): boolean {
-  if (!props.company) {
-    if (!form.name.trim()) errors.name = t('console.companies.form.noName')
-    if (!form.curator) errors.curator = t('console.companies.form.noCurator')
-  }
   const email = form.email.trim()
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     errors.email = t('console.companies.form.badEmail')
   }
-  return !errors.name && !errors.curator && !errors.email
+  return !errors.email
 }
 
 async function submit(): Promise<void> {
-  // Before the checks: a second press while the first is in flight sends nothing.
+  // Before the check: a second press while the first is in flight sends nothing.
   if (saving.value || !check()) return
   saving.value = true
   try {
-    const saved = await mutation.mutateAsync()
-    toast.success(
-      props.company ? t('console.companies.form.saved') : t('console.companies.form.created'),
-    )
-    emit('saved', saved.id)
+    await mutation.mutateAsync()
+    toast.success(t('console.companies.form.saved'))
+    emit('saved')
   } catch (e) {
-    if (e instanceof ApiResponseError && e.status === 409) {
-      errors.name = t('console.companies.form.nameTaken')
-      return
-    }
     toast.error(extractApiError(e, t('console.companies.form.failed')))
   } finally {
     saving.value = false

@@ -1,13 +1,13 @@
 // =============================================================================
-// VELO Frontend -- ConsoleCompaniesView and CompanyModal tests (FE-357)
+// VELO Frontend -- ConsoleCompaniesView tests (FE-357)
 // =============================================================================
 //
-// What the schools and companies table of a demo build owns: it writes the
-// rows of the data layer, shows a price only to an admin who may see money,
-// keeps the tab, the search and the page in the URL and asks for exactly that,
-// keeps its rows when a background refetch fails, opens a card, and writes a new
-// company down. The seam mocked is
-// @/api/adminCompanies; the demo itself is api/financePrices.test.ts.
+// What the schools and companies table owns: it writes the rows of the data
+// layer and the numbers on its tabs, shows a price only to an admin who may see
+// money, keeps the tab, the search and the page in the URL and asks for exactly
+// that, keeps its rows when a background refetch fails, and opens a card. The
+// seam mocked is @/api/adminCompanies; the requests behind it are
+// api/adminCompanies.test.ts.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -18,17 +18,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleCompaniesView from '@/views/console/people/ConsoleCompaniesView.vue'
-import { ApiResponseError } from '@/api/client'
 import * as companiesApi from '@/api/adminCompanies'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
-import type { ConsoleSchoolDetail, ConsoleSchoolRow } from '@/api/adminCompanies'
+import type { ConsoleSchoolRow } from '@/api/adminCompanies'
 
 vi.mock('@/api/adminCompanies')
 
-// The table runs with every part of a demo build unless a test says it is a
-// normal build: there the table is real and a new company has no form yet.
-const ALL_PARTS = { demo: true, requisites: true, employees: true, invoices: true }
-const caps = vi.hoisted(() => ({ demo: true, requisites: true, employees: true, invoices: true }))
+const caps = vi.hoisted(() => ({ requisites: false }))
 vi.mock('@/utils/console/companyCapabilities', () => ({ companyCapabilities: () => caps }))
 
 const toastError = vi.fn()
@@ -42,7 +38,7 @@ function row(id: string, over: Partial<ConsoleSchoolRow> = {}): ConsoleSchoolRow
     id,
     name: `School ${id}`,
     kind: 'school',
-    curator: { user_id: `u_${id}`, display_name: `Curator ${id}`, title: 'master' },
+    curator: { user_id: `u_${id}`, display_name: `Curator ${id}`, telegram_username: null },
     masters_count: 3,
     students_count: 40,
     session_price_cents: null,
@@ -139,41 +135,12 @@ async function type(input: HTMLInputElement, value: string): Promise<void> {
 }
 const asked = () => vi.mocked(companiesApi.getConsoleSchools).mock.calls.map(([query]) => query)
 
-// -- the form of a new company (teleported to the body) -------------------------
-const forms = () => Array.from(document.body.querySelectorAll<HTMLFormElement>('.company-form'))
-function form(): HTMLFormElement {
-  const found = forms().pop()
-  if (!found) throw new Error('no company form')
-  return found
-}
-function formField(label: string): HTMLInputElement {
-  const box = Array.from(form().querySelectorAll('.v-input')).find((el) =>
-    text(el.querySelector('label')).startsWith(label),
-  )
-  const input = box?.querySelector('input')
-  if (!input) throw new Error(`no field ${label}`)
-  return input
-}
-async function pickCurator(id: string): Promise<void> {
-  const select = form().querySelector('select')
-  if (!select) throw new Error('no curator select')
-  select.value = id
-  select.dispatchEvent(new Event('change', { bubbles: true }))
-  await flush()
-}
-async function submit(): Promise<void> {
-  form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  await flush()
-}
-const formErrors = () =>
-  Array.from(form().querySelectorAll('.v-field-error--open')).map((el) => text(el))
-
 beforeEach(() => {
   vi.useFakeTimers()
   rows = [
     row('1', {
       kind: 'company',
-      curator: { user_id: 'u_1', display_name: 'Curator 1', title: 'HR' },
+      curator: { user_id: 'u_1', display_name: 'Curator 1', telegram_username: 'anna_hr' },
       session_price_cents: 1_500_00,
     }),
     row('2', { is_active: false }),
@@ -183,22 +150,14 @@ beforeEach(() => {
   toastSuccess.mockReset()
   vi.mocked(companiesApi.getConsoleSchools)
     .mockReset()
-    .mockImplementation(async () => ({
-      items: rows,
-      total,
-      currency: 'PLN',
-      counts: { all: 12, school: 8, company: 4, frozen: 0 },
-    }))
-  vi.mocked(companiesApi.getCompanyCandidates)
+    .mockImplementation(async () => ({ items: rows, total, currency: 'PLN' }))
+  vi.mocked(companiesApi.getConsoleSchoolCounts)
     .mockReset()
-    .mockResolvedValue([{ user_id: 'p1', display_name: 'Person One' }])
-  vi.mocked(companiesApi.createCompany)
-    .mockReset()
-    .mockResolvedValue({ id: 'new' } as ConsoleSchoolDetail)
+    .mockResolvedValue({ all: 12, school: 8, company: 4, frozen: 0 })
 })
 
 afterEach(() => {
-  Object.assign(caps, ALL_PARTS)
+  caps.requisites = false
   vi.restoreAllMocks()
   app?.unmount()
   host?.remove()
@@ -210,15 +169,35 @@ afterEach(() => {
 })
 
 describe('ConsoleCompaniesView', () => {
-  it('writes schools and companies, marked as demo data', async () => {
+  it('writes schools and companies, each curator with their Telegram', async () => {
     await mount()
 
-    expect(text(host?.querySelector('.console-page__title-row'))).toContain('Демо-данные')
     expect(tabs()).toEqual(['Все · 12', 'Школы · 8', 'Компании · 4', 'Замороженные'])
     expect(table()).toEqual([
-      ['School 1 компания · B2B', 'Curator 1 HR', '3', '40', '1 500 zł', 'Активна'],
-      ['School 2 школа', 'Curator 2 master', '3', '40', '—', 'Заморожена'],
+      ['School 1 компания · B2B', 'Curator 1 @anna_hr', '3', '40', '1 500 zł', 'Активна'],
+      ['School 2 школа', 'Curator 2', '3', '40', '—', 'Заморожена'],
     ])
+    expect(text(host?.querySelector('.companies-note'))).toBe(
+      'Компания — закрытая школа: её участники видят и записываются только на практики своей школы.',
+    )
+    expect(searchField().maxLength).toBe(100)
+  })
+
+  it('names what a company is in a build that keeps its requisites', async () => {
+    caps.requisites = true
+    await mount()
+
+    expect(text(host?.querySelector('.companies-note'))).toBe(
+      'Компания — это школа с реквизитами, сотрудниками, ценой сессии и счетами.',
+    )
+  })
+
+  it('keeps the table when the numbers of the tabs cannot be read', async () => {
+    vi.mocked(companiesApi.getConsoleSchoolCounts).mockRejectedValue(new Error('down'))
+    await mount()
+
+    expect(tabs()).toEqual(['Все', 'Школы', 'Компании', 'Замороженные'])
+    expect(table()).toHaveLength(2)
   })
 
   it('has no price column for a role without Finance', async () => {
@@ -322,137 +301,11 @@ describe('ConsoleCompaniesView', () => {
   })
 })
 
-describe('CompanyModal: a new company', () => {
-  async function openForm(): Promise<void> {
-    await mount()
-    button(host, 'Добавить компанию').click()
-    await flush()
-  }
-
-  it('asks for the people only once it is opened', async () => {
-    await mount()
-    expect(companiesApi.getCompanyCandidates).not.toHaveBeenCalled()
-
-    button(host, 'Добавить компанию').click()
-    await flush()
-
-    expect(companiesApi.getCompanyCandidates).toHaveBeenCalledTimes(1)
-  })
-
-  it('names what is missing and sends nothing', async () => {
-    await openForm()
-
-    await type(formField('Контактная почта'), 'not-an-address')
-    await submit()
-
-    expect(formErrors()).toEqual(['Укажите название', 'Выберите куратора', 'Проверьте адрес почты'])
-    expect(companiesApi.createCompany).not.toHaveBeenCalled()
-
-    await type(formField('Название'), 'Firm')
-    await pickCurator('p1')
-    await type(formField('Контактная почта'), '')
-    expect(formErrors()).toEqual([])
-  })
-
-  it('writes the company down and opens its card', async () => {
-    await openForm()
-    await type(formField('Название'), '  Firm  ')
-    await pickCurator('p1')
-    await type(formField('Номер договора'), ' 7/2026 ')
-
-    await submit()
-
-    expect(vi.mocked(companiesApi.createCompany).mock.calls).toEqual([
-      [
-        {
-          name: 'Firm',
-          curator_user_id: 'p1',
-          contact_email: null,
-          contract_number: '7/2026',
-          contract_date: null,
-        },
-      ],
-    ])
-    expect(toastSuccess).toHaveBeenCalledWith('Компания добавлена')
-    expect(router.currentRoute.value.fullPath).toBe('/admin/schools/new')
-  })
-
-  it('tells a taken name next to the name and keeps the form', async () => {
-    vi.mocked(companiesApi.createCompany).mockRejectedValue(
-      new ApiResponseError(409, 'taken', 'name_taken'),
-    )
-    await openForm()
-    await type(formField('Название'), 'Firm')
-    await pickCurator('p1')
-
-    await submit()
-
-    expect(formErrors()).toEqual(['Такое название уже занято'])
-    expect(toastError).not.toHaveBeenCalled()
-    expect(formField('Название').value).toBe('Firm')
-  })
-
-  it('says that another refusal did not save', async () => {
-    vi.mocked(companiesApi.createCompany).mockRejectedValue(new Error('down'))
-    await openForm()
-    await type(formField('Название'), 'Firm')
-    await pickCurator('p1')
-
-    await submit()
-
-    expect(toastError).toHaveBeenCalledWith('Не удалось сохранить')
-    expect(forms()).toHaveLength(1)
-  })
-
-  it('sends one company for two presses, and stays open while it is in flight', async () => {
-    let answer = (): void => {}
-    vi.mocked(companiesApi.createCompany).mockImplementation(
-      () => new Promise((resolve) => (answer = () => resolve({ id: 'new' } as never))),
-    )
-    await openForm()
-    await type(formField('Название'), 'Firm')
-    await pickCurator('p1')
-
-    await submit()
-    await submit()
-    button(form(), 'Отмена').click()
-    await flush()
-    // Long enough for a closing window to be gone.
-    await vi.advanceTimersByTimeAsync(500)
-
-    expect(forms()).toHaveLength(1)
-    expect(text(document.body)).not.toContain('Сбросить изменения?')
-    expect(companiesApi.createCompany).toHaveBeenCalledTimes(1)
-    answer()
-    await flush()
-  })
-
-  it('asks before dropping what was typed, and closes a clean form at once', async () => {
-    await openForm()
-    await type(formField('Название'), 'Firm')
-
-    button(form(), 'Отмена').click()
-    await flush()
-    expect(text(document.body)).toContain('Сбросить изменения?')
-    button(document.body, 'Сбросить').click()
-    await flush()
-    await vi.advanceTimersByTimeAsync(500)
-
-    button(host, 'Добавить компанию').click()
-    await flush()
-    expect(formField('Название').value).toBe('')
-    button(form(), 'Отмена').click()
-    await vi.advanceTimersByTimeAsync(500)
-    await flush()
-    expect(forms()).toHaveLength(0)
-  })
-})
-
-// FE-371: a role that only views the schools adds no company.
+// FE-371: a role that only views the schools is told so.
 describe.each(['manage', 'view'] as const)('the schools list at the level "%s"', (level) => {
   const may = level === 'manage'
 
-  it(`offers a new company: ${may}`, async () => {
+  it(`says it only views: ${!may}`, async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
     mockRoleLevels({ schools: level })
     await mount()
@@ -461,41 +314,5 @@ describe.each(['manage', 'view'] as const)('the schools list at the level "%s"',
 
     expect(table().length).toBeGreaterThan(0)
     expect(host?.querySelector('[data-testid="view-only"]') !== null).toBe(!may)
-    const add = Array.from(host?.querySelectorAll('.console-page button') ?? []).filter((b) =>
-      text(b).startsWith('Добавить'),
-    )
-    expect(add.length > 0).toBe(may)
-  })
-})
-
-describe('the schools list in a normal build', () => {
-  beforeEach(() => {
-    Object.assign(caps, { demo: false, requisites: false, employees: false, invoices: false })
-  })
-
-  it('writes the real table: no demo mark, no form of a new company, its own note', async () => {
-    await mount()
-
-    expect(text(host?.querySelector('.console-page__title-row'))).not.toContain('Демо-данные')
-    expect(text(host)).not.toContain('Добавить компанию')
-    expect(text(host?.querySelector('.companies-note'))).toBe(
-      'Компания — закрытая школа: её участники видят и записываются только на практики своей школы.',
-    )
-    expect(tabs()).toEqual(['Все · 12', 'Школы · 8', 'Компании · 4', 'Замороженные'])
-    expect(table()).toEqual([
-      ['School 1 компания · B2B', 'Curator 1 HR', '3', '40', '1 500 zł', 'Активна'],
-      ['School 2 школа', 'Curator 2 master', '3', '40', '—', 'Заморожена'],
-    ])
-    expect(companiesApi.getCompanyCandidates).not.toHaveBeenCalled()
-  })
-
-  it('opens the card of a row, a school or a company', async () => {
-    await mount()
-
-    const [, second] = Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? [])
-    ;(second as HTMLElement).click()
-    await flush()
-
-    expect(router.currentRoute.value.fullPath).toBe('/admin/schools/2')
   })
 })
