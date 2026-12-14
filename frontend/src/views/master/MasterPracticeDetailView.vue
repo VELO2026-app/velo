@@ -634,7 +634,12 @@ const recurrenceLabel = computed((): string | null => {
 // PracticeWithSharedLink interface that used to stand here is gone -- the
 // field is native in generated.ts after the T-35 regen, exactly as that
 // interface's own comment asked of the first person to touch this file.
-const publicLink = computed((): string | null => practice.value?.zoom_public_link ?? null)
+// FE-454: none for a draft (its link answers 404) and none for a past or
+// cancelled practice (nothing to invite to).
+const publicLink = computed((): string | null => {
+  if (isDraft.value || isPast.value) return null
+  return practice.value?.zoom_public_link ?? null
+})
 const copyingShared = ref(false)
 // FE-454: the clipboard gets a message that says what the link is, not the bare link.
 async function onCopySharedLink(): Promise<void> {
@@ -646,7 +651,7 @@ async function onCopySharedLink(): Promise<void> {
     await navigator.clipboard.writeText(practiceShareMessage(practice.value, publicLink.value))
     toast.success(t('masterScreens.shareMessage.copied'))
   } catch (e) {
-    toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.linkCopyFailed')))
+    toast.error(extractApiError(e, t('masterScreens.shareMessage.copyFailed')))
   } finally {
     copyingShared.value = false
   }

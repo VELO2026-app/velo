@@ -340,7 +340,7 @@ const props = defineProps<{
   ratingPcts: Record<MoodScaleKey, number> | null
   reviews: PracticeDetailReviews
   zoom: PracticeDetailZoom
-  /** OUR public link of the practice (T-35); null when the API gives none. */
+  /** OUR public link of the practice (T-35); null when there is none to offer. */
   publicLink: string | null
   /** The link is being copied. */
   copying: boolean

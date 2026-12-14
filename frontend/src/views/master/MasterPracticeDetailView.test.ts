@@ -695,6 +695,17 @@ describe('MasterPracticeDetailView', () => {
       expect(toastError).not.toHaveBeenCalled()
     })
 
+    it('FE-454: a draft offers no link to copy -- the link of a draft answers 404', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        withPublicLink(practice({ status: 'draft' }), 'https://velo.link/z/EREREStERERM0RETURVVVQ'),
+      )
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.hero-card')).not.toBeNull()
+      expect(host?.querySelector('.pd-shared-link')).toBeNull()
+    })
+
     it('a REJECTED clipboard write surfaces the error toast, not a silent no-op', async () => {
       writeText.mockRejectedValue(new Error('clipboard denied'))
       vi.mocked(practicesApi.getPractice).mockResolvedValue(
@@ -709,7 +720,7 @@ describe('MasterPracticeDetailView', () => {
       copyBtn?.click()
       await flush()
 
-      expect(toastError).toHaveBeenCalledWith('Не удалось скопировать ссылку')
+      expect(toastError).toHaveBeenCalledWith('Не удалось скопировать сообщение')
       expect(toastSuccess).not.toHaveBeenCalled()
     })
   })
@@ -1864,6 +1875,19 @@ describe('MasterPracticeDetailView at the computer workplace (FE-433)', () => {
       expect(practicesApi.deletePractice).toHaveBeenCalledExactlyOnceWith('p1')
       expect(practicesApi.cancelPractice).not.toHaveBeenCalled()
     })
+
+    it.each(['draft', 'completed', 'cancelled'] as const)(
+      'FE-454: offers no link to copy for a %s practice',
+      async (status) => {
+        vi.mocked(practicesApi.getPractice).mockResolvedValue(
+          withPublicLink(practice({ status }), 'https://velo.example/z/Ab12'),
+        )
+        await mountWeb()
+
+        expect(host?.querySelector('[data-testid="master-web-practice-about"]')).not.toBeNull()
+        expect(host?.querySelector('[data-testid="master-web-practice-link"]')).toBeNull()
+      },
+    )
 
     it('copies the message with OUR public link, and offers none when the API gave none', async () => {
       vi.mocked(practicesApi.getPractice).mockResolvedValue(
