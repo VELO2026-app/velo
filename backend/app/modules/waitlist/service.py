@@ -500,7 +500,9 @@ async def confirm_waitlist(
         ) from None
 
     # Double-entry purchase (always, Semaphore 1.1).
-    # Load user for balance check inside create_purchase_for_booking.
+    # The buyer in this session, for create_registrant_for_booking below
+    # (and as create_purchase_for_booking's user, which takes only its id:
+    # the purchase locks and re-reads the row itself).
     user_obj = await session.get(User, user.id)
     purchase = await create_purchase_for_booking(
         booking=booking,

@@ -5,7 +5,8 @@
 # Double-entry purchase logic for booking flow.
 #
 # CREATE PURCHASE (called from create_booking + confirm_waitlist):
-#   1. FOR UPDATE on user (balance check, P-07)
+#   1. FOR UPDATE on user (balance check, P-07), the object refreshed from
+#      the locked row (populate_existing, BE-362)
 #   1b. Who pays -- WHO PAYS below: the company, a package of the buyer
 #      (BE-307), or the buyer's wallet.
 #   2. Calculate discount if promo applied; the balance check (the wallet
@@ -274,7 +275,16 @@ async def create_purchase_for_booking(
         ConflictError: If promo usage race condition occurs.
     """
     # FOR UPDATE on user row -- serialize concurrent purchases (P-07).
-    user_locked = await session.get(User, user.id, with_for_update=True)
+    # populate_existing (BE-362): the balance checked below must be the row
+    # as it stands under the lock. A locking get of an object this session
+    # already holds takes the lock and keeps the attributes as first loaded
+    # -- confirm_waitlist loads the buyer before it calls here -- and a
+    # balance another purchase spent in between would pass the check and
+    # take the wallet below zero. The session autoflushes before the SELECT,
+    # so nothing of the object not yet written is lost to the refresh.
+    user_locked = await session.get(
+        User, user.id, with_for_update=True, populate_existing=True,
+    )
 
     # WHO PAYS (BE-317, company_limits/service.py) -- under the buyer's row:
     # two bookings of one employee are decided one after the other, and the

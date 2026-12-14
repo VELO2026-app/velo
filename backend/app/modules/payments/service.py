@@ -92,8 +92,17 @@ async def record_user_ledger(
     # block_student (its master_student upsert holds KEY SHARE on the
     # student's row while it waits for a practice a refunding cancellation
     # holds): see PRACTICE ROW ORDER in practices/service.py.
+    #
+    # populate_existing (BE-362): the object is refreshed from the locked
+    # row. SQLAlchemy writes a column only when the new value differs from
+    # the object's -- an object this session held from before another
+    # transaction moved the balance, whose new sum happens to equal its old
+    # value, would send no UPDATE and leave that other value in the cache.
+    # The session autoflushes before the SELECT (the flush above, besides),
+    # so nothing of the object not yet written is lost to the refresh.
     user = await session.get(
         User, user_id, with_for_update={"key_share": True},
+        populate_existing=True,
     )
     balance = await _sum_user_balance(user_id, session)
     # Set via normal assignment so SQLAlchemy tracks the change.
@@ -254,9 +263,13 @@ async def refresh_master_balances(
     amount_cents and reason name the write that needed the refresh, for the
     log of a missing profile; None when the refresh is not a write's.
     """
-    # Recalculate both cached fields with row lock (P-07).
+    # Recalculate both cached fields with row lock (P-07), the object
+    # refreshed from the locked row (populate_existing, BE-362): each of the
+    # two columns is written only when its new value differs from the
+    # object's, so a profile held from before another writer moved it must
+    # not decide that (record_user_ledger above says the same of the wallet).
     profile = await session.get(
-        MasterProfile, user_id, with_for_update=True,
+        MasterProfile, user_id, with_for_update=True, populate_existing=True,
     )
 
     # CRITICAL-3: Raise if MasterProfile is missing.

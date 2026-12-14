@@ -97,9 +97,14 @@ async def create_withdrawal(
     # and waits for his profile among the owners (purchase.py LOCKS): 40P01.
     # lock_ledger_owners takes the row, then the profile, as the purchase
     # does; the get below takes the profile again and reads the balance.
+    # populate_existing (BE-362): the balance checked below is the row as it
+    # stands under the lock, also when this session already held the
+    # profile -- a locking get of a held object keeps its old attributes.
+    # No path loads it before this today (the profile argument comes from
+    # get_current_master's own session); the read does not depend on that.
     await lock_ledger_owners(user_ids={user.id}, session=session)
     locked_profile = await session.get(
-        MasterProfile, user.id, with_for_update=True,
+        MasterProfile, user.id, with_for_update=True, populate_existing=True,
     )
     if not locked_profile:
         raise BadRequestError("Master profile not found")
