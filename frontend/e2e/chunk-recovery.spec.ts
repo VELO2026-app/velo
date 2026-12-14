@@ -14,7 +14,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
 import type { CrashAllowance } from './support/allowance'
 import { mockApi } from './support/api'
-import { makeUser, mockSignedIn, seedSession } from './support/fixtures'
+import { makeUser, mockSignedIn, paged, seedSession } from './support/fixtures'
 import { settle, trackApi } from './support/settle'
 
 const DIARY_CHUNK = /\/assets\/DiaryFeedView-[^/]+\.js$/
@@ -146,10 +146,24 @@ test('both files of a zone are lost: the screen being left is not reloaded', asy
   crashes,
 }) => {
   crashes.allow({ reason: 'the spec expects the "try again" screen', screen: ['screen-error'] })
-  // An admin who is a verified master: stays in the user zone and may enter the master's.
+  // An admin who is a verified master: starts in the admin zone and may enter the master's.
   const api = await mockApi(page)
   mockSignedIn(api, makeUser({ role: 'admin' }))
   api.on('GET', '/api/v1/masters/me', { status: 'verified', display_name: 'Ann', methods: [] })
+  // The window is a phone's: the admin starts on its home (FE-450), which counts the queues.
+  api.on('GET', '/api/v1/admin/stats', {
+    users_count: 1,
+    masters_count: 1,
+    practices_count: 0,
+    pending_verifications: 0,
+    pending_method_changes: 0,
+  })
+  api.on('GET', '/api/v1/admin/reports', paged([]))
+  api.on('GET', '/api/v1/support/tickets', {
+    tickets: [],
+    next_cursor: null,
+    counts: { open: 0, mine: 0, closed: 0 },
+  })
   await seedSession(page)
   await loseChunk(page, MASTER_ZONE)
   const documents: string[] = []
