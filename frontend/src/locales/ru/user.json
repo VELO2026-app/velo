@@ -248,6 +248,7 @@
         "optionUnavailable": "Опция временно недоступна",
         "validationSummary": "Проверьте правильность заполнения полей",
         "title": "Редактировать профиль",
+        "clearBirthDate": "Очистить дату",
         "changePhoto": "Изменить фото",
         "fields": {
           "firstName": "Имя",

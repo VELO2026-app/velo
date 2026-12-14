@@ -105,6 +105,20 @@ export function formatDate(
 }
 
 /**
+ * A calendar date ('YYYY-MM-DD', no time, no zone) in the long form with its
+ * year, e.g. "14 October 2001": a birth date. Read and written in UTC, so the
+ * day never slides with the device's zone.
+ */
+export function formatLongDate(isoDate: string, locale: string = getLocale()): string {
+  return dateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${isoDate}T12:00:00Z`))
+}
+
+/**
  * Format an ISO datetime string into a short date for section headers.
  *
  * @returns Relative labels for today/tomorrow, otherwise "28 <month>".

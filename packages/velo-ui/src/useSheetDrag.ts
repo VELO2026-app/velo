@@ -11,7 +11,9 @@
 //    finger is scrolled away from its top. (iOS cannot cancel a touchmove
 //    once native scrolling has begun, so the owner can never change mid-way
 //    to the sheet.) A claimable gesture is claimed by the first downward move
-//    and handed to the content for good by a move up past the start.
+//    and handed to the content for good by a move up past the start. A part
+//    with a gesture of its own is never claimed, whatever its scroll position:
+//    a range input, `touch-action: none`, or `data-velo-own-drag` (VWheel).
 //
 // While the finger drags, the panel follows 1:1 downward and with rubber-band
 // resistance upward. On release: past a quarter of the panel (capped) or
@@ -36,8 +38,10 @@ const RUBBER_LIMIT_PX = 72
 /** Vertical travel before a touch gesture is classified, px. */
 const TOUCH_SLOP_PX = 4
 const GRAB_ZONE = '.v-sheet__handle, .v-sheet__title'
-/** A native range input runs its own drag. */
-const RANGE_INPUT = 'input[type="range"]'
+/** A native range input runs its own drag; `data-velo-own-drag` is the opt-out of a part that
+ *  must keep every swipe: a wheel column at its first value has nothing above it to scroll, yet a
+ *  swipe down on it is still the wheel's, not a dismissal (FE-449). */
+const OWN_DRAG = 'input[type="range"], [data-velo-own-drag]'
 
 /** Options of `useSheetDrag`. */
 export interface SheetDragOptions {
@@ -90,7 +94,7 @@ function atScrollTop(from: EventTarget | null, panel: HTMLElement): boolean {
 
 /** True when `from` or an ancestor below `panel` runs its own drag. */
 function runsOwnDrag(from: Element, panel: HTMLElement): boolean {
-  if (from.closest(RANGE_INPUT)) return true
+  if (from.closest(OWN_DRAG)) return true
   for (let el: Element | null = from; el && el !== panel; el = el.parentElement) {
     if (hasOwnTouchGesture(el)) return true
   }

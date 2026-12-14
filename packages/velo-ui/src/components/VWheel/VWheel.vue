@@ -8,13 +8,21 @@
   - Snap settles on an item; the centered value is emitted (debounced).
   - Tapping an item scrolls it to the centre.
   - Top/bottom spacers let the first/last item reach the centre.
+  - Every swipe on the column is its own: inside a VBottomSheet it never drags or closes the
+    sheet (`data-velo-own-drag`, src/useSheetDrag.ts).
 
   Usage:
     <VWheel v-model="hour" :options="hourOptions" />
 -->
 
 <template>
-  <div ref="scrollEl" class="v-wheel" :style="{ '--ih': itemHeight + 'px' }" @scroll="onScroll">
+  <div
+    ref="scrollEl"
+    class="v-wheel"
+    :style="{ '--ih': itemHeight + 'px' }"
+    data-velo-own-drag
+    @scroll="onScroll"
+  >
     <div class="v-wheel__pad" aria-hidden="true" />
     <button
       v-for="(opt, i) in options"

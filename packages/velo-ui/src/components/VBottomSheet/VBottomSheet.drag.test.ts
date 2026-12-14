@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref, type App } from 'vue'
 import VBottomSheet from './VBottomSheet.vue'
+import VWheel from '../VWheel/VWheel.vue'
 
 vi.mock('../../useBodyScrollLock', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../useBodyScrollLock')>()),
@@ -51,10 +52,23 @@ function mountSheet(props: Record<string, unknown> = {}, body = () => h('p', 'bo
 
 // A sheet closed in happy-dom parks mid-leave: queries skip that corpse.
 const LIVE = '.v-sheet__overlay:not(.v-sheet-leave-active)'
-const panel = (): HTMLElement => document.body.querySelector(`${LIVE} .v-sheet__panel`)!
-const handle = (): HTMLElement => document.body.querySelector(`${LIVE} .v-sheet__handle`)!
-const title = (): HTMLElement => document.body.querySelector(`${LIVE} .v-sheet__title`)!
-const overlay = (): HTMLElement => document.body.querySelector(LIVE)!
+/** The element `selector` finds under `root`; the test stops here when there is none. */
+function need(selector: string, root: ParentNode = document.body): HTMLElement {
+  const el = root.querySelector<HTMLElement>(selector)
+  if (!el) throw new Error(`no element «${selector}»`)
+  return el
+}
+const panel = (): HTMLElement => need(`${LIVE} .v-sheet__panel`)
+const handle = (): HTMLElement => need(`${LIVE} .v-sheet__handle`)
+const title = (): HTMLElement => need(`${LIVE} .v-sheet__title`)
+const overlay = (): HTMLElement => need(LIVE)
+
+/** Run the next animation frame the code under test asked for. */
+function runFrame(now: number): void {
+  const frame = frames.shift()
+  if (!frame) throw new Error('no animation frame was requested')
+  frame(now)
+}
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 3; i++) await nextTick()
@@ -103,7 +117,7 @@ describe('VBottomSheet (swipe from anywhere on the sheet)', () => {
   it('a downward swipe on the body, content at its top, drags the sheet and closes on release', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
 
     touch('touchstart', body, 100, 0)
     touch('touchmove', body, 110, 16)
@@ -118,7 +132,7 @@ describe('VBottomSheet (swipe from anywhere on the sheet)', () => {
   it('a swipe over content scrolled away from the top belongs to the content', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
     panel().scrollTop = 120
 
     touch('touchstart', body, 100, 0)
@@ -134,8 +148,8 @@ describe('VBottomSheet (swipe from anywhere on the sheet)', () => {
   it('a nested scroller that is scrolled keeps the swipe even when the panel is at its top', async () => {
     mountSheet({}, () => h('ul', { class: 'inner' }, [h('li', 'row')]))
     await flush()
-    const row = panel().querySelector('li')!
-    panel().querySelector<HTMLElement>('.inner')!.scrollTop = 40
+    const row = need('li', panel())
+    need('.inner', panel()).scrollTop = 40
 
     touch('touchstart', row, 100, 0)
     touch('touchmove', row, 110, 16)
@@ -148,7 +162,7 @@ describe('VBottomSheet (swipe from anywhere on the sheet)', () => {
   it('a mostly sideways swipe is not the sheet’s', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
 
     touch('touchstart', body, 100, 0, 0)
     const move = touch('touchmove', body, 112, 16, 60)
@@ -161,7 +175,7 @@ describe('VBottomSheet (swipe from anywhere on the sheet)', () => {
   it('an own-gesture control (range slider) keeps its drag', async () => {
     mountSheet({}, () => h('input', { type: 'range' }))
     await flush()
-    const slider = panel().querySelector('input')!
+    const slider = need('input', panel())
 
     touch('touchstart', slider, 100, 0)
     const move = touch('touchmove', slider, 200, 16)
@@ -199,7 +213,7 @@ describe('VBottomSheet (spring return)', () => {
     let now = 0
     while (frames.length > 0 && now < 5000) {
       now += 16
-      frames.shift()!(now)
+      runFrame(now)
     }
     expect(panel().style.transform).toBe('')
   })
@@ -209,7 +223,7 @@ describe('VBottomSheet (who owns the gesture)', () => {
   it('is decided at touchstart: content that scrolls to its top mid-gesture does not hand it over', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
     panel().scrollTop = 50
 
     touch('touchstart', body, 100, 0)
@@ -224,7 +238,7 @@ describe('VBottomSheet (who owns the gesture)', () => {
   it('a finger that first goes up leaves the gesture to the content for good', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
 
     touch('touchstart', body, 200, 0)
     touch('touchmove', body, 180, 16)
@@ -238,7 +252,7 @@ describe('VBottomSheet (who owns the gesture)', () => {
   it('pulled back up past the start, a scrollable panel gives the swipe to its content', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
     Object.defineProperty(panel(), 'scrollHeight', { value: 900, configurable: true })
     Object.defineProperty(panel(), 'clientHeight', { value: 500, configurable: true })
 
@@ -256,7 +270,7 @@ describe('VBottomSheet (who owns the gesture)', () => {
   it('a second finger never starts a sheet drag', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
 
     touch('touchstart', body, 100, 0, 0, 2)
     const move = touch('touchmove', body, 200, 16)
@@ -279,7 +293,7 @@ describe('VBottomSheet (who owns the gesture)', () => {
   it('touchcancel springs the panel back without closing', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
     Object.defineProperty(panel(), 'offsetHeight', { value: 600, configurable: true })
 
     touch('touchstart', body, 100, 0)
@@ -296,7 +310,7 @@ describe('VBottomSheet (own-drag controls)', () => {
   it('an element with touch-action: none keeps its own drag', async () => {
     mountSheet({}, () => h('div', { class: 'stage', style: 'touch-action: none' }, [h('i', 'x')]))
     await flush()
-    const inner = panel().querySelector('i')!
+    const inner = need('i', panel())
 
     touch('touchstart', inner, 100, 0)
     touch('touchmove', inner, 110, 16)
@@ -305,13 +319,32 @@ describe('VBottomSheet (own-drag controls)', () => {
     expect(move.defaultPrevented).toBe(false)
     expect(closed).not.toHaveBeenCalled()
   })
+
+  // FE-449: the birth date sheet opens with the month and day wheels on their
+  // first value, so a swipe down on them found nothing scrolled and closed it.
+  it('a wheel column at its first value keeps a downward swipe', async () => {
+    Element.prototype.scrollTo = () => {}
+    mountSheet({}, () => h(VWheel, { modelValue: '1', options: [{ value: '1', label: '1' }] }))
+    await flush()
+    const item = need('.v-wheel__item', panel())
+
+    touch('touchstart', item, 100, 0)
+    touch('touchmove', item, 110, 16)
+    const move = touch('touchmove', item, 200, 32)
+    touch('touchend', item, 200, 48)
+
+    expect(move.defaultPrevented).toBe(false)
+    expect(panel().style.transform).toBe('')
+    expect(closed).not.toHaveBeenCalled()
+    delete (Element.prototype as { scrollTo?: unknown }).scrollTo
+  })
 })
 
 describe('VBottomSheet (position after a gesture)', () => {
   it('a sheet closed by swipe reopens at rest: a 1 px handle move does not close it', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
     touch('touchstart', body, 100, 0)
     touch('touchmove', body, 110, 16)
     touch('touchmove', body, 300, 32)
@@ -333,13 +366,13 @@ describe('VBottomSheet (position after a gesture)', () => {
   it('a tap on the body during the spring does not stop it', async () => {
     mountSheet()
     await flush()
-    const body = panel().querySelector('p')!
+    const body = need('p', panel())
     Object.defineProperty(panel(), 'offsetHeight', { value: 2000, configurable: true })
     touch('touchstart', body, 100, 0)
     touch('touchmove', body, 110, 16)
     touch('touchmove', body, 140, 200)
     touch('touchend', body, 140, 400)
-    frames.shift()!(1000)
+    runFrame(1000)
 
     touch('touchstart', body, 300, 1100)
     touch('touchend', body, 300, 1150)
@@ -348,7 +381,7 @@ describe('VBottomSheet (position after a gesture)', () => {
     let now = 1200
     while (frames.length > 0 && now < 6000) {
       now += 16
-      frames.shift()!(now)
+      runFrame(now)
     }
     expect(panel().style.transform).toBe('')
   })
@@ -360,8 +393,8 @@ describe('VBottomSheet (position after a gesture)', () => {
     pointer('pointerdown', handle(), 400, 0)
     pointer('pointermove', handle(), 300, 400)
     pointer('pointerup', handle(), 300, 800)
-    frames.shift()!(1000)
-    frames.shift()!(1016)
+    runFrame(1000)
+    runFrame(1016)
     const shown = (): number => Number(/-?[\d.]+(?=px)/.exec(panel().style.transform)?.[0] ?? 0)
     const before = shown()
     expect(before).toBeLessThan(0)
@@ -427,10 +460,7 @@ describe('VBottomSheet (dismissible=false)', () => {
       },
     ],
     ['Escape', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],
-    [
-      'the cancel button',
-      () => document.body.querySelector<HTMLElement>('.v-sheet__cancel')!.click(),
-    ],
+    ['the cancel button', () => need('.v-sheet__cancel').click()],
   ]
 
   it.each(triggers)('%s asks instead of closing', async (_name, trigger) => {

@@ -208,6 +208,16 @@ function save(): void {
   min-width: 58px;
 }
 
+/* A wheel is as wide as its text, and two digits left the day wheel about 30px: a finger beside it
+   scrolled nothing and a downward swipe there moved the sheet. It takes the whole column (FE-449). */
+.bds__col--day :deep(.v-wheel) {
+  align-self: stretch;
+}
+
+.bds__col--day :deep(.v-wheel__item) {
+  width: 100%;
+}
+
 .bds__col--year {
   min-width: 78px;
 }

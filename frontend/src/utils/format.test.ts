@@ -7,6 +7,7 @@ import {
   formatMoney,
   formatDuration,
   formatDateShort,
+  formatLongDate,
   formatShortDate,
   formatTime,
   formatDayMonth,
@@ -211,6 +212,13 @@ describe('formatDateShort', () => {
 // -----------------------------------------------------------------------
 // dayLabelOf
 // -----------------------------------------------------------------------
+describe('formatLongDate', () => {
+  it('spells a calendar date with its year in the given locale', () => {
+    expect(formatLongDate('2001-10-14', 'en')).toBe('October 14, 2001')
+    expect(formatLongDate('2001-01-01', 'ru')).toBe('1 января 2001 г.')
+  })
+})
+
 describe('dayLabelOf', () => {
   beforeAll(() => {
     vi.useFakeTimers()

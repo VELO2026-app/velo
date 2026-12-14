@@ -24,7 +24,7 @@
     <button type="button" class="ob-date__field" @click="sheetOpen = true">
       <IconCalendar class="ob-date__icon" :size="20" />
       <span class="ob-date__value" :class="{ 'ob-date__value--empty': !modelValue }">
-        {{ modelValue ? formatted : t('auth.onboarding.birth.choose') }}
+        {{ modelValue ? formatLongDate(modelValue) : t('auth.onboarding.birth.choose') }}
       </span>
     </button>
 
@@ -38,16 +38,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue'
-import { getLocale, t } from '@/locales'
+import { ref, defineAsyncComponent } from 'vue'
+import { t } from '@/locales'
 import { IconCalendar } from '@/components/icons'
+import { formatLongDate } from '@/utils/format'
 
 // The sheet pulls in luxon (utils/calendarMath), which must stay out of the
 // startup chunk: its chunk loads when this step mounts (the sheet renders
 // closed), so it is usually in by the time the field is tapped.
 const BirthDateSheet = defineAsyncComponent(() => import('@/components/shared/BirthDateSheet.vue'))
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     /** ISO 'YYYY-MM-DD', '' = not chosen yet. */
     modelValue?: string
@@ -60,20 +61,6 @@ const emit = defineEmits<{
 }>()
 
 const sheetOpen = ref(false)
-
-// A long ICU date ("14 October 2001" style in ru, with the Russian month
-// name and trailing year marker), straight from ICU -- the app's single date
-// spelling authority (utils/format.ts uses the same composer). Noon anchor:
-// the ISO date is parsed in the RUNNER's zone, and a midnight anchor can
-// slide to the previous day in a zone behind UTC. Called WITHOUT `new`
-// (Intl constructors are legacy-callable; keeps the test Intl spy happy).
-const formatted = computed(() =>
-  Intl.DateTimeFormat(getLocale(), {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date(`${props.modelValue}T12:00:00`)),
-)
 
 function onPick(value: string): void {
   emit('update:modelValue', value)
