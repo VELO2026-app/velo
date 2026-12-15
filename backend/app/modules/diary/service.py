@@ -488,6 +488,12 @@ async def _validate_practice_link(
     practice = await session.get(Practice, practice_id)
     if practice is None:
         raise NotFoundError("Practice not found")
+    # BE-368: a «Личная» does not exist for whoever is not among its few --
+    # its 404 before the answer about a booking, which would tell it does.
+    from app.modules.practices.one_on_one_service import (
+        assert_one_on_one_reader,
+    )
+    await assert_one_on_one_reader(practice, user_id, session)
 
     booking_stmt = (
         select(func.count(Booking.id))

@@ -52,10 +52,25 @@ SCHOOL_INVITE = "school__"
 # 43 = 53).
 STUDENT_INVITE = "students__"
 PRACTICE_ZOOM = "zoom__"
-KINDS = (MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE, STUDENT_INVITE, PRACTICE_ZOOM)
+# BE-368: the one-time link of a «Личная» (one_on_one) practice
+# ("personal__" + 43 = 53). Spent by the first signed-in person who opens
+# it in the app (practices/one_on_one_service.py open_link) -- never by
+# this page, which reads nothing (header): a messenger's preview fetches
+# the page and spends nothing.
+PERSONAL_INVITE = "personal__"
+KINDS = (
+    MASTER_INVITE,
+    GROUP_INVITE,
+    SCHOOL_INVITE,
+    STUDENT_INVITE,
+    PRACTICE_ZOOM,
+    PERSONAL_INVITE,
+)
 
 # The kinds the /i/ page opens.
-INVITE_KINDS = (MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE, STUDENT_INVITE)
+INVITE_KINDS = (
+    MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE, STUDENT_INVITE, PERSONAL_INVITE,
+)
 
 # The invite page, mounted at the root like /z/ (main.py).
 INVITE_PAGE = "/i/"

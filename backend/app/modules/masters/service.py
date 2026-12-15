@@ -56,7 +56,7 @@ from app.core.redis import get_redis
 from app.modules.diary.models import Feedback
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import MasterApplyRequest, MasterPublicResponse
-from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.users.models import User, UserRole
 from app.modules.users.service import lock_user_row
 
@@ -694,9 +694,12 @@ async def get_public_master_profile(
     # true and the count is what it always was.
     from app.modules.practices.audience_service import closed_school_clause
 
+    # BE-368: a «Личная» is nobody's to see but its few -- not in the
+    # public count of anyone (its review not in reviews_count either).
     practices_count_stmt = select(func.count(Practice.id)).where(
         Practice.master_id == user_id,
         Practice.status.notin_(_NON_COUNTABLE_PRACTICE_STATUSES),
+        Practice.practice_type != PracticeType.ONE_ON_ONE.value,
         closed_school_clause(viewer_id),
     )
     practices_count = (
@@ -712,7 +715,10 @@ async def get_public_master_profile(
     reviews_count_stmt = (
         select(func.count(Feedback.id))
         .join(Practice, Feedback.practice_id == Practice.id)
-        .where(Practice.master_id == user_id)
+        .where(
+            Practice.master_id == user_id,
+            Practice.practice_type != PracticeType.ONE_ON_ONE.value,
+        )
     )
     reviews_count = (
         await session.execute(reviews_count_stmt)

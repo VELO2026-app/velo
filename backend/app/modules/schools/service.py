@@ -230,6 +230,7 @@ from app.modules.practices.audience_service import (
 from app.modules.practices.models import (
     Practice,
     PracticeStatus,
+    PracticeType,
 )
 from app.modules.schools.models import (
     EVENT_DATA_ACTOR_NAME,
@@ -1645,6 +1646,16 @@ async def _close_school_practices_to(
             ).scalars().all()
         )
     )
+    # BE-368: the school's «Личная» where he has an open request -- in the
+    # same one statement; the requests are declined under them (below).
+    from app.modules.practices.one_on_one_service import (
+        decline_requests_of,
+        open_request_practice_ids,
+    )
+    request_practice_ids = await open_request_practice_ids(
+        user_id, session, school_id=school_id,
+    )
+    practice_ids = sorted(set(practice_ids) | request_practice_ids)
     if not practice_ids:
         return
 
@@ -1685,6 +1696,12 @@ async def _close_school_practices_to(
     from app.modules.payments.refund import lock_refund_owners, refund_booking
     from app.modules.zoom.service import cancel_registrant_for_booking
 
+    # BE-368: his users row before any owner's -- the hold of his declined
+    # requests goes back to his wallet; lock_refund_owners takes nothing
+    # when no booking is refunded.
+    if request_practice_ids:
+        from app.modules.payments.service import lock_people
+        await lock_people(user_ids={user_id}, session=session)
     # BE-302, BE-353: the student's users row, then the ledgers' owners of
     # every refund below -- the masters of the school's practices and the
     # curators of the purchases -- in one order, before the first
@@ -1722,6 +1739,11 @@ async def _close_school_practices_to(
         await revoke_booking_state(session, booking_id=str(booking.id))
         await cancel_registrant_for_booking(booking, session)
         touched_practice_ids.add(practice.id)
+    # BE-368 (gate В4): his open requests on the school's «Личная» end
+    # declined -- the hold back, he is told. Re-read under the locks above.
+    await decline_requests_of(
+        user_id, request_practice_ids & set(practice_ids), session,
+    )
     # Id order, as the practices were locked; the rows are already held.
     for practice_id in sorted(touched_practice_ids):
         await recalculate_participants(practice_id, session)
@@ -2694,6 +2716,8 @@ async def _practices_counts(
             .where(
                 Practice.master_id.in_(master_ids),
                 Practice.status.notin_(_NON_COUNTABLE_PRACTICE_STATUSES),
+                # BE-368: as GET /masters/{id} -- a «Личная» is not counted.
+                Practice.practice_type != PracticeType.ONE_ON_ONE.value,
             )
             .group_by(Practice.master_id)
         )
@@ -4914,6 +4938,11 @@ async def announce_published_practice(
             )
         ).scalars().all()
     )
+    # BE-368: a «Личная» exists for none of the members -- the curator
+    # alone hears of it (he manages it); the journal line stays, as for any
+    # practice of the school.
+    if practice.practice_type == PracticeType.ONE_ON_ONE.value:
+        member_ids = set()
     recipients = member_ids | {school.curator_user_id}
     recipients.discard(actor.id)
 

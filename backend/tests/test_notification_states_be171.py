@@ -214,7 +214,10 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
     admin created a master's practice; a cancellation makes an
     undelivered "a practice was created for you" stale as it does the
     curator's own, so the set names it, and the admin's act is held apart
-    from the curator's four (ADMIN_ACT_TYPES)."""
+    from the curator's four (ADMIN_ACT_TYPES). BE-368 added the word to a
+    «Личная»'s addressee (practice.one_on_one_assigned): the set without it
+    was right while no practice had an addressee; a cancellation makes an
+    undelivered "this practice is for you" stale, so the set names it."""
     declared = set(yaml.safe_load((_PROFILE / "types.yaml").read_text())["types"])
     for types in (BOOKING_STATE_TYPES, CANCELLATION_REVOKES, PRACTICE_STATE_TYPES):
         assert set(types) <= declared
@@ -244,6 +247,7 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
         *acts,
         "practice.price_set_by_admin",
         "practice.created_by_admin",
+        "practice.one_on_one_assigned",
     }
 
 

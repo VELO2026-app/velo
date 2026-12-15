@@ -94,6 +94,40 @@ async def _needs_attention_map(
     }
 
 
+def my_students_select(master_id: UUID):
+    """THE definition of «Мои ученики» (№609 + owner's ruling 54): the ids
+    of the people who attended a practice of this master, and of those who
+    joined by his link into his students -- one row each (UNION).
+
+    Read by the list below and by the one other reader of the same
+    question, the choice of the addressee of a «Личная» (BE-368,
+    practices/one_on_one_service.py, owner's ruling 54: the addressee is
+    chosen from this list) -- one definition, no second copy."""
+    return union(
+        select(Booking.user_id.label("user_id"))
+        .join(Practice, Booking.practice_id == Practice.id)
+        .where(
+            Practice.master_id == master_id,
+            Booking.status == BookingStatus.ATTENDED.value,
+        ),
+        select(MasterStudentJoin.student_user_id).where(
+            MasterStudentJoin.master_id == master_id,
+        ),
+    )
+
+
+async def is_my_student(
+    master_id: UUID, user_id: UUID, session: AsyncSession,
+) -> bool:
+    """Is `user_id` on this master's «Мои ученики» (my_students_select)."""
+    people = my_students_select(master_id).subquery()
+    return (
+        await session.execute(
+            select(people.c.user_id).where(people.c.user_id == user_id).limit(1)
+        )
+    ).first() is not None
+
+
 async def list_master_students(
     master_id: UUID,
     session: AsyncSession,
@@ -117,13 +151,9 @@ async def list_master_students(
         .group_by(Booking.user_id)
     ).subquery()
     # The people: the attended ones and the joined ones, one row each (the
-    # UNION dedups); the count comes from `attended` alone.
-    people = union(
-        select(attended.c.user_id),
-        select(MasterStudentJoin.student_user_id).where(
-            MasterStudentJoin.master_id == master_id,
-        ),
-    ).subquery()
+    # UNION dedups, my_students_select); the count comes from `attended`
+    # alone.
+    people = my_students_select(master_id).subquery()
     practices_count = func.coalesce(attended.c.n, 0)
     base = (
         select(User, practices_count.label("practices_count"))

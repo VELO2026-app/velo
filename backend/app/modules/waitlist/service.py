@@ -77,7 +77,7 @@ from app.modules.practices.audience_service import (
     assert_viewer_can_access_practice,
     lock_school_member_key_share,
 )
-from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.users.models import User
 from app.modules.waitlist.models import (
     ACTIVE_STATUSES,
@@ -137,6 +137,15 @@ async def join_waitlist(
 
     if not practice:
         raise NotFoundError("Practice not found")
+
+    # BE-368: a «Личная» has one seat and one person -- no queue. Whoever
+    # it does not exist for gets its 404 first (the audience gate), before
+    # any answer that would tell its status; whoever sees it, 409.
+    if practice.practice_type == PracticeType.ONE_ON_ONE.value:
+        await assert_viewer_can_access_practice(user.id, practice, session)
+        raise ConflictError(
+            "A one_on_one practice has no waitlist", code="no_waitlist",
+        )
 
     if practice.status != PracticeStatus.SCHEDULED.value:
         raise BadRequestError("Can only join waitlist for scheduled practices")

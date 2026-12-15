@@ -23,7 +23,7 @@ from app.modules.practices.enrichment_service import (
     series_meta_for_practices,
     series_meta_kwargs,
 )
-from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.schemas import PaginatedPracticesResponse
 from app.modules.practices.service import (
     master_full_name,
@@ -298,6 +298,7 @@ async def list_public_practices(
         "scheduled_at", "price_cents",
     ] = "scheduled_at",
     sort_order: Literal["asc", "desc"] = "asc",
+    include_one_on_one: bool = True,
 ) -> PaginatedPracticesResponse:
     """List practices visible in the public feed (Calendar feed).
 
@@ -336,6 +337,11 @@ async def list_public_practices(
     filters.append(
         or_(Practice.master_id == user.id, viewer_audience_clause(user.id))
     )
+    # BE-368: include_one_on_one=False (internal, the MCP search): a
+    # «Личная» is never shown to an agent, its own person's included --
+    # the agent books nothing of it (mcp/server.py).
+    if not include_one_on_one:
+        filters.append(Practice.practice_type != PracticeType.ONE_ON_ONE.value)
 
     if status is not None:
         # Explicit status request (e.g. internal/master tooling): exact match,

@@ -95,6 +95,11 @@ def booking_correlation(booking_id: str) -> str:
     return f"booking:{booking_id}"
 
 
+def one_on_one_request_correlation(request_id: str) -> str:
+    """The envelope correlation of one «Личная» request (BE-368)."""
+    return f"one_on_one_request:{request_id}"
+
+
 def practice_correlation(practice_id: str) -> str:
     """The envelope correlation of a practice's master reminder."""
     return f"practice:{practice_id}"
@@ -459,6 +464,17 @@ PRICE_SET_REVOKES = ["practice.price_set_by_admin"]
 # (BE-373): the practice's birth, once. Carries the practice's correlation.
 ADMIN_ACT_TYPES = ["practice.created_by_admin"]
 
+# What a «Личная» (one_on_one, BE-368) tells its addressee: "this practice
+# is for you" (path 1 of ruling 49, and a request accepted with no booking
+# yet, ruling 57). Carries the practice's correlation: a new addressee, or
+# the practice's cancellation, makes it stale.
+ONE_ON_ONE_ADDRESSEE_TYPES = ["practice.one_on_one_assigned"]
+
+# What a «Личная» tells its master: "a request came by the link" (BE-368).
+# Carries the REQUEST's correlation (one_on_one_request_correlation): its
+# decision, expiry or cancellation makes it stale.
+ONE_ON_ONE_REQUEST_TYPES = ["practice.one_on_one_requested"]
+
 # A cancellation makes everything about the practice going ahead stale --
 # per practice; the bookings' own states go per booking
 # (revoke_booking_state).
@@ -469,6 +485,7 @@ CANCELLATION_REVOKES = [
     *CURATOR_ACT_TYPES,
     *PRICE_SET_REVOKES,
     *ADMIN_ACT_TYPES,
+    *ONE_ON_ONE_ADDRESSEE_TYPES,
 ]
 
 # Every type that carries the practice's correlation since BE-171 (besides

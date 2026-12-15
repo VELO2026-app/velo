@@ -15,8 +15,8 @@ export type AdminEmployeeStatus = 'member' | 'excluded'
 /** The kind filter of GET /admin/schools (BE-331). A company is a closed school (BE-247, School.is_closed): the screen asks for a school or a company, and that a company is a closed school stays the backend's rule. */
 export type AdminSchoolKind = 'school' | 'company'
 
-/** Who can see/book a practice (Master GROUPS P5, PROMPT №594). PUBLIC: everyone (default -- matches every practice's behavior before this column existed, see the migration's backfill). STUDENTS: anyone with >= 1 non-cancelled booking on this master's practices (the same "derived «Ученики»" rule groups_service.py already uses). GROUPS: members of at least one of the practice's target CUSTOM groups (practice_audience_group). SCHOOLS: the curator and every member of the school the practice BELONGS TO (Practice.school_id, BE-74) -- AND only while the master still belongs to that school. That second half has no counterpart in the three kinds above and is the point of this one: a school's audience is lent to a teacher, not given. A master who leaves or is removed stops broadcasting to a room that is no longer theirs, without anyone editing the practice. Requires an owning school: a practice without one cannot carry this kind. A blocked student is EXCLUDED from all four -- see practices/audience_service.py, the single shared predicate every enforcement point reuses. */
-export type AudienceKind = 'public' | 'students' | 'groups' | 'schools'
+/** Who can see/book a practice (Master GROUPS P5, PROMPT №594). PUBLIC: everyone (default -- matches every practice's behavior before this column existed, see the migration's backfill). STUDENTS: anyone with >= 1 non-cancelled booking on this master's practices (the same "derived «Ученики»" rule groups_service.py already uses). GROUPS: members of at least one of the practice's target CUSTOM groups (practice_audience_group). SCHOOLS: the curator and every member of the school the practice BELONGS TO (Practice.school_id, BE-74) -- AND only while the master still belongs to that school. That second half has no counterpart in the three kinds above and is the point of this one: a school's audience is lent to a teacher, not given. A master who leaves or is removed stops broadcasting to a room that is no longer theirs, without anyone editing the practice. Requires an owning school: a practice without one cannot carry this kind. A blocked student is EXCLUDED from all of them -- see practices/audience_service.py, the single shared predicate every enforcement point reuses. */
+export type AudienceKind = 'public' | 'students' | 'groups' | 'schools' | 'addressee'
 
 /** joined -- a student now; already_member -- was one, nothing written; restored -- was excluded, the block lifted and the membership back as it was. */
 export type BindOutcome = 'joined' | 'already_member' | 'restored'
@@ -156,6 +156,7 @@ export interface AdminCreatePracticeRequest {
   group_ids?: string[]
   school_id?: string | null
   master_id: string
+  addressee_user_id?: string | null
 }
 
 /** One fact velo did not apply and keeps for a person to sort out. */
@@ -946,6 +947,7 @@ export interface CreatePracticeRequest {
   group_ids?: string[]
   school_id?: string | null
   master_id?: string | null
+  addressee_user_id?: string | null
 }
 
 /** User submits a new report. */
@@ -1506,6 +1508,40 @@ export interface OfferSchoolTransferRequest {
   to_user_id: string
 }
 
+/** The accepted request and the booking made for the person. awaiting_payment: True when no booking could be made -- nothing held (the company or a package was to pay) and nothing to pay with now (owner's ruling 57): the person is the addressee and books himself, a top-up first; booking_id is then null. */
+export interface OneOnOneAcceptResponse {
+  request: OneOnOneRequestResponse
+  booking_id: string | null
+  awaiting_payment: boolean
+}
+
+/** A new one-time link: shown once, the server keeps no usable copy. */
+export interface OneOnOneLinkResponse {
+  url: string
+}
+
+/** The token of a one-time link, as the app got it from the startapp `personal__<token>`. */
+export interface OneOnOneOpenRequest {
+  token: string
+}
+
+/** The practice the link leads to -- the app opens it next. */
+export interface OneOnOneOpenResponse {
+  practice_id: string
+}
+
+/** A request of a «Личная». held_cents: the money held from the person's wallet while it is open, given back at its end (at the acceptance the booking's purchase pays instead). */
+export interface OneOnOneRequestResponse {
+  id: string
+  practice_id: string
+  user_id: string
+  user_name: string
+  status: string
+  held_cents: number
+  created_at: string
+  decided_at: string | null
+}
+
 /** A package of `sessions` sessions from the page of `practice_id`; the greatest number is the instance's settings' package_max_sessions, checked at the purchase (400 package_sessions_over_limit). */
 export interface PackagePurchaseRequest {
   practice_id: string
@@ -1934,6 +1970,8 @@ export interface PracticeResponse {
   school_id?: string | null
   school_name?: string | null
   audience_unavailable?: boolean
+  addressee_user_id?: string | null
+  addressee_name?: string | null
   recurrence_days?: number[] | null
   total_sessions?: number | null
   completed_sessions?: number | null
@@ -2906,6 +2944,7 @@ export interface UpdatePracticeRequest {
   audience_kind?: AudienceKind | null
   group_ids?: string[] | null
   school_id?: string | null
+  addressee_user_id?: string | null
 }
 
 /** User edits their own pending report (reason only). */
