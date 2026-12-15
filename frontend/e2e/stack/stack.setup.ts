@@ -206,6 +206,12 @@ setup('sessions and route parameters', async () => {
     'group_invite',
   )
 
+  // Mira's link into her students (FE-443): reusable, one per master.
+  p.studentInviteToken = tokenFrom(
+    (await master<{ invite_url: string }>('POST', '/api/v1/masters/me/students/invite')).invite_url,
+    'students',
+  )
+
   // A master invite is single-use (the screen claims it): a fresh one per
   // project that runs after this setup (FE-188, PROJECT_PARAM_KEYS) --
   // sweep and sweep-webkit open the screen in parallel.

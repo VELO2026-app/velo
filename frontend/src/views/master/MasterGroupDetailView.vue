@@ -33,6 +33,9 @@
   MasterStudentProfileView.vue) -- a row's only remaining trailing content
   is its tag chip, read-only. The header's own group-level «⋯» menu above
   (invite/rename/delete) is untouched -- a SEPARATE menu, one level up.
+
+  FE-443: the system students group carries the invite into the master's
+  students (StudentInvite) -- on a phone this is where the master sees them.
 -->
 
 <template>
@@ -67,6 +70,8 @@
            header title above). No description -> renders nothing, no
            reserved space (v-if on a falsy empty string). -->
       <p v-if="groupDescription" class="group-detail__description">{{ groupDescription }}</p>
+
+      <StudentInvite v-if="kind === 'students'" class="group-detail__invite" />
 
       <div class="group-detail__search">
         <div class="group-detail__search-field">
@@ -213,6 +218,7 @@ import {
 } from '@/components/ui'
 import { IconShare, IconPen } from '@/components/icons'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
+import StudentInvite from '@/components/shared/StudentInvite.vue'
 // IconTrash is not re-exported from the icons barrel (same pattern as
 // EntryView.vue's delete action) -- import the component file directly.
 import { IconTrash } from '@/components/icons'
@@ -276,11 +282,12 @@ const groupDescription = computed(() =>
   groupMeta.value ? (groupMeta.value.description ?? '') : String(route.query.description ?? ''),
 )
 
-const emptyDescription = computed(() =>
-  kind.value === 'deleted'
-    ? t('masterScreens.masterGroupDetail.empty.deletedEmpty')
-    : t('masterScreens.masterGroupDetail.empty.addFirst'),
-)
+/** The students group fills by itself and by the invite; only a custom one is filled by hand. */
+const emptyDescription = computed(() => {
+  if (kind.value === 'deleted') return t('masterScreens.masterGroupDetail.empty.deletedEmpty')
+  if (kind.value === 'students') return t('masterScreens.masterStudents.empty.hint')
+  return t('masterScreens.masterGroupDetail.empty.addFirst')
+})
 
 const search = ref('')
 
@@ -527,6 +534,11 @@ async function onDeleteConfirm(): Promise<void> {
   display: flex;
   justify-content: center;
   padding: var(--space-6) 0;
+}
+
+/* The invite stands apart from the search and the list below it. */
+.group-detail__invite {
+  margin-bottom: var(--velo-gap-15);
 }
 
 /* Search: same DS pattern as MasterStudentsView (VInput glass pill). G4

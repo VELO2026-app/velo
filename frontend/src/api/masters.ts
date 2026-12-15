@@ -34,6 +34,8 @@ import type {
   WithdrawalResponse,
   PaginatedStudentsResponse,
   StudentDetailResponse,
+  StudentInviteResponse,
+  JoinStudentInviteResponse,
   IncomeResponse,
   PaginatedTransactionsResponse,
   MasterStatsResponse,
@@ -198,6 +200,30 @@ export function getStudents(
   return signal
     ? api.request<PaginatedStudentsResponse>('GET', url, { signal })
     : api.get<PaginatedStudentsResponse>(url)
+}
+
+/** `POST /api/v1/masters/me/students/invite` (BE-370) -- the master's one
+ *  reusable link into his students: made on the first call, the same url after. */
+export function getStudentInvite(): Promise<StudentInviteResponse> {
+  return api.post<StudentInviteResponse>('/api/v1/masters/me/students/invite')
+}
+
+/** `POST /api/v1/masters/me/students/invite/reset` (BE-370) -- a new link; the
+ *  old one stops working, people who already came by it stay. */
+export function resetStudentInvite(): Promise<StudentInviteResponse> {
+  return api.post<StudentInviteResponse>('/api/v1/masters/me/students/invite/reset')
+}
+
+/**
+ * `POST /api/v1/masters/students/join` (BE-370) -- become a student of the
+ * master whose link carries `token`. Any signed-in person; the same answer on a
+ * repeat.
+ *
+ * @throws ApiResponseError -- 404 for a link that does not work, 403 when the
+ *   master has restricted the person, 409 `own_invite` for the master himself.
+ */
+export function joinStudentInvite(token: string): Promise<JoinStudentInviteResponse> {
+  return api.post<JoinStudentInviteResponse>('/api/v1/masters/students/join', { token })
 }
 
 /**

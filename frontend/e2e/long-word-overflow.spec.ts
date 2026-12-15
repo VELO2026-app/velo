@@ -77,6 +77,10 @@ const REVIEW = {
 async function openStudents(page: Page, width: number): Promise<void> {
   const api = await signedIn(page, width, 'master')
   api.on('GET', '/api/v1/masters/me/students', paged([STUDENT]))
+  // FE-443: the invite above the list reads the master's link as it opens.
+  api.on('POST', '/api/v1/masters/me/students/invite', {
+    invite_url: 'https://example.invalid/i/students__00000000000000000000000000000000',
+  })
   await page.goto('/master/students')
 }
 

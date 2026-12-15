@@ -14,8 +14,8 @@
 // (utils/masterWeb.ts, isComputer): narrowing the window does not open the app.
 //
 // Open to anyone signed in, so that no way to the role and no link dies here:
-// the master invitation and application, the school and group invitations, and
-// the web console (its own guard decides who is in).
+// the master invitation and application, the school, group and students
+// invitations, and the web console (its own guard decides who is in).
 //
 // While login_email is on, an account with neither role is not stubbed: one made
 // by e-mail has no other way into the app from a browser (owner 1.12,
@@ -39,6 +39,7 @@ const OPEN_TO_ALL: ReadonlySet<unknown> = new Set([
   'school-join',
   'school-master-offer',
   'group-join',
+  'student-join',
 ])
 
 /**

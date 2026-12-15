@@ -144,11 +144,13 @@ describe('MasterStudentsView', () => {
       expect(text()).not.toContain('Не удалось загрузить учеников')
     })
 
-    it('empty: no students at all', async () => {
+    it('empty: no students at all, with the invite above', async () => {
       mount()
       await flush()
 
       expect(text()).toContain('Учеников пока нет')
+      expect(text()).toContain('Здесь будут те, кто перешёл по вашей ссылке или уже был у вас')
+      expect(text()).toContain('Пригласить по ссылке')
     })
 
     it('content: renders each student with its practice count', async () => {

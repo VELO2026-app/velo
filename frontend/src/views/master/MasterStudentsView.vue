@@ -11,6 +11,8 @@
   Every page is read (useAllPages, FE-260) and the search filters them
   client-side; past the read cap a line says how many of the total show. The message action opens the
   shared send-message sheet, which posts into the eternal DM (T3 chat).
+  On top: the invite into the master's students (StudentInvite, FE-443). A
+  person who came by it is listed with no practices yet.
 -->
 
 <template>
@@ -38,6 +40,8 @@
       </VEmptyState>
 
       <template v-else>
+        <StudentInvite class="students__invite" />
+
         <!-- Search: DS pattern — VInput glass pill + magnifier, uniform with the
              user/diary search (DiarySearchModal). Static glass fill (no live
              backdrop-filter) → no keyboard-focus flicker. Live client-side filter. -->
@@ -99,7 +103,7 @@
           v-if="students.length === 0"
           icon="group"
           :title="t('masterScreens.masterStudents.empty.title')"
-          :description="t('masterScreens.masterStudents.empty.text')"
+          :description="t('masterScreens.masterStudents.empty.hint')"
         />
         <VEmptyState
           v-else-if="filtered.length === 0"
@@ -127,6 +131,7 @@ import { VHeader } from '@/components/layout'
 import { VAvatar, VEmptyState, VLoader, VButton, VInput } from '@/components/ui'
 import { IconSearch, IconWarning, IconMessages } from '@/components/icons'
 import SendMessageModal from '@/components/shared/SendMessageModal.vue'
+import StudentInvite from '@/components/shared/StudentInvite.vue'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import { getStudents } from '@/api/masters'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
@@ -212,6 +217,11 @@ function openMessage(id: string, name: string): void {
   display: flex;
   justify-content: center;
   padding: var(--space-6) 0;
+}
+
+/* The invite stands apart from the search and the list below it. */
+.students__invite {
+  margin-bottom: var(--velo-gap-15);
 }
 
 /* -- Search: DS VInput glass pill + magnifier, uniform with the user/diary

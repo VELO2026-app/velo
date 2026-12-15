@@ -52,6 +52,7 @@ const NAMES = [
   'school-join',
   'school-master-offer',
   'group-join',
+  'student-join',
 ]
 
 type Account = {
@@ -133,6 +134,7 @@ describe('where the stub never reaches', () => {
     'school-join',
     'school-master-offer',
     'group-join',
+    'student-join',
   ])('a student opens %s', async (route) => {
     expect(await stubbed({ role: 'user' }, route)).toBe(false)
   })

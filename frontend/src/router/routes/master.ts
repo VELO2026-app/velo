@@ -332,6 +332,16 @@ export function masterRoutes(): RouteRecordRaw[] {
       component: () => import('@/views/master/GroupJoinView.vue'),
     },
     {
+      // FE-443: landing for the master's link into his students
+      // (startapp=students__<token>). Standalone like group-join, no guard: any
+      // signed-in person may join. A new person gets here after onboarding --
+      // App.vue mounts the RouterView only then, so the join waits for it.
+      path: '/students/join/:token',
+      name: 'student-join',
+      meta: { catalogs: ['master', 'user'] },
+      component: () => import('@/views/master/StudentJoinView.vue'),
+    },
+    {
       // FE-18 (GT P3): landing for a SCHOOL's reusable invite deeplink
       // (startapp=school__<token>). Standalone like group-join,
       // no beforeEnter guard: any authenticated user may open the preview,

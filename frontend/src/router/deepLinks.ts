@@ -122,6 +122,7 @@ const START_HOME = 'home'
  *   `zoom__{code}                -> { name: 'practice-live', params: { practiceId } }` (T-35)
  *   `master_onboarding__{token}  -> { name: 'master-invite', params: { token } }`
  *   `group_invite__{token}       -> { name: 'group-join', params: { token } }` (P4, PROMPT №593)
+ *   `students__{token}           -> { name: 'student-join', params: { token } }` (FE-443)
  *   `school__{token}             -> { name: 'school-join', params: { token } }` (FE-18, Links)
  *   `open_thread__{uuid}         -> { name: 'user-chat' | 'master-chat', params: { id } }`
  *                                  (FE-103: Telegram twin of the bell's msg.* buttons)
@@ -207,6 +208,14 @@ function interpretStartParam(
   const groupInviteMatch = startParam.match(/^group_invite__([A-Za-z0-9_-]{16,128})$/)
   if (groupInviteMatch?.[1]) {
     return { name: 'group-join', params: { token: groupInviteMatch[1] } }
+  }
+
+  // The master's link into his students (FE-443, BE-370): reusable like a
+  // group's, the same token_urlsafe(32) charset and bounds
+  // (JoinStudentInviteRequest.token, 16..128).
+  const studentInviteMatch = startParam.match(/^students__([A-Za-z0-9_-]{16,128})$/)
+  if (studentInviteMatch?.[1]) {
+    return { name: 'student-join', params: { token: studentInviteMatch[1] } }
   }
 
   // School invite (FE-18): a school's reusable link. ONE kind

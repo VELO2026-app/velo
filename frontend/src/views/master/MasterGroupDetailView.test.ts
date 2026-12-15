@@ -27,6 +27,8 @@ import { ApiResponseError } from '@/api/client'
 import type { GroupMemberItem, GroupListItem } from '@/api/groups'
 
 vi.mock('@/api/groups')
+// The students group mounts the invite (FE-443), which reads its link.
+vi.mock('@/api/masters')
 
 const push = vi.fn()
 const back = vi.fn()
@@ -630,6 +632,21 @@ describe('MasterGroupDetailView', () => {
 
       expect(writeText).not.toHaveBeenCalled()
       expect(toastError).toHaveBeenCalledWith('Не удалось создать ссылку')
+    })
+  })
+
+  describe('FE-443: the invite into the students, on the system students group only', () => {
+    it.each([
+      { id: 'students', invite: true, empty: 'перешёл по вашей ссылке' },
+      { id: 'g1', invite: false, empty: 'Добавьте первого ученика' },
+      { id: 'deleted', invite: false, empty: 'Никого не заблокировали' },
+    ])('$id: invite = $invite', async ({ id, invite, empty }) => {
+      routeParams.id = id
+      mount()
+      await flush()
+
+      expect(text().includes('Пригласить по ссылке')).toBe(invite)
+      expect(text()).toContain(empty)
     })
   })
 
