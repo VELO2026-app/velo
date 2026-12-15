@@ -182,6 +182,9 @@ export type {
   PracticeAnalyticsSummary,
   PracticeAnalyticsReview,
   PaginatedStudentsResponse,
+  // BE-370: the master's reusable link into his students.
+  StudentInviteResponse,
+  JoinStudentInviteResponse,
   PaginatedTransactionsResponse,
   PaginatedUserReportsResponse,
   PaginatedUsersResponse,

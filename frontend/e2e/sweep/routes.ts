@@ -38,6 +38,7 @@ export const PARAM_KEYS = [
   'waitlistId',
   'groupId',
   'groupInviteToken',
+  'studentInviteToken',
   'masterInviteToken',
 ] as const
 
@@ -317,6 +318,12 @@ export const SWEEP: Record<string, SweepRow> = {
     roles: S,
     params: { token: 'groupInviteToken' },
     lands: /\/user\/dashboard$/,
+  },
+  // Joins on mount (idempotent) and stays: whose student the person is now.
+  'student-join': {
+    path: '/students/join/:token',
+    roles: S,
+    params: { token: 'studentInviteToken' },
   },
   'school-join': {
     path: '/schools/join/:token',

@@ -271,6 +271,32 @@
       },
       "title": "Edit"
     },
+    "studentInvite": {
+      "cta": "Invite by link",
+      "hint": "Send the link to your chat or group — everyone who follows it becomes your student",
+      "reset": "Reset the link",
+      "resetConfirm": "Reset the link? The old one will stop working. Those who have already followed it stay your students.",
+      "resetConfirmLabel": "Reset",
+      "resetDone": "The old link no longer works",
+      "copyFailed": "Failed to copy the link",
+      "resetFailed": "Failed to reset the link"
+    },
+    "studentJoin": {
+      "title": "You are now a student of",
+      "schedule": "Master's schedule",
+      "restricted": {
+        "title": "The master has restricted your access",
+        "text": "You cannot become this master's student."
+      },
+      "invalid": {
+        "title": "The link is invalid",
+        "text": "The link may have been reset or copied incompletely."
+      },
+      "own": {
+        "title": "This is your own link",
+        "text": "Send it to the people you want to invite as students."
+      }
+    },
     "groupJoin": {
       "restrictedByMaster": "The master has restricted your access",
       "cannotJoin": "You will not be able to join this group.",
@@ -885,7 +911,7 @@
       "moreStudents": "{count} more student | {count} more students",
       "empty": {
         "title": "No students yet",
-        "text": "They will appear after the first practices"
+        "hint": "People who follow your link or have already been with you show here"
       },
       "title": "My students",
       "needsAttention": "Needs attention"

@@ -29,8 +29,11 @@ import {
   getMyWithdrawals,
   getPublicMaster,
   getStudent,
+  getStudentInvite,
   getStudents,
   getTransactions,
+  joinStudentInvite,
+  resetStudentInvite,
   submitMethodChangeRequest,
   updateMasterLanguages,
   updatePayoutDetails,
@@ -79,6 +82,8 @@ describe.each([
   ['getMasterStats', () => getMasterStats('month'), 'get', `${B}/me/stats?period=month`],
   ['withdrawMasterApplication', () => withdrawMasterApplication(), 'delete', `${B}/me/application`],
   ['deletePayout', () => deletePayout(), 'delete', `${B}/me/payout`],
+  ['getStudentInvite', () => getStudentInvite(), 'post', `${B}/me/students/invite`],
+  ['resetStudentInvite', () => resetStudentInvite(), 'post', `${B}/me/students/invite/reset`],
   [
     'getDefaultPracticePrice',
     () => getDefaultPracticePrice(),
@@ -97,6 +102,11 @@ describe('bodies', () => {
     const body = { methods: ['yoga'] } as unknown as MasterApplyRequest
     await applyMaster(body)
     expect(api.post).toHaveBeenCalledWith(`${B}/apply`, body)
+  })
+
+  it('joinStudentInvite wraps the token', async () => {
+    await joinStudentInvite('tok')
+    expect(api.post).toHaveBeenCalledWith(`${B}/students/join`, { token: 'tok' })
   })
 
   it('claimMasterInvite wraps the token', async () => {
