@@ -27,11 +27,12 @@
   margin-bottom: var(--velo-gap-6);
 }
 
-/* Description section: the textareas are spaced by the section gap alone — drop
-   their own margin-bottom so the description / contraindications /
-   what-to-bring fields sit
-   tight (one step, not the doubled gap + margin) (operator CP-A1). */
-.create-practice__section--desc :deep(.v-textarea) {
+/* Description section: the textareas are spaced by the section gap plus one
+   small step of their own margin, so the description / contraindications /
+   what-to-bring fields sit tight (operator CP-A1). Each screen resets the DS
+   margin of its textareas, and this sheet reaches the page in an earlier CSS
+   chunk than that reset: the doubled class outweighs it whatever the order. */
+.create-practice__section.create-practice__section--desc :deep(.v-textarea) {
   margin-bottom: var(--space-2);
 }
 

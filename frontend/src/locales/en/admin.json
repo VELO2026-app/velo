@@ -1140,7 +1140,7 @@
         "allSchools": "All active ones are listed. If the master does not belong to the chosen one, nothing is created.",
         "timezone": "Time zone",
         "changeTimezone": "Change",
-        "timezoneNote": "The date and time above are in this zone. The admin does not see the master’s own zone.",
+        "timezoneNote": "By default this is your own time zone. Check the master’s zone: the date and time above are in the one chosen here.",
         "draftExists": "The master already has the same one as a draft: it is not published.",
         "refusal": {
           "occurrence": "An occurrence cannot be added to another master’s existing series.",
