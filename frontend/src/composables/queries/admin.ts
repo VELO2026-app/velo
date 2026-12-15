@@ -1255,7 +1255,7 @@ export const adminPracticeCancellationsQuery = defineQueryOptions((practiceId: s
   staleTime: 0,
 }))
 
-/** Query options for a practice's price, format and client (demo builds only). */
+/** Query options for a practice's price (demo builds only). */
 export const adminPracticeExtrasQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceExtras(practiceId),
   query: () => getPracticeExtras(practiceId),
