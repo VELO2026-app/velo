@@ -71,6 +71,7 @@ from app.modules.users.router import router as users_router
 from app.modules.reports.router import router as reports_router
 from app.modules.practices.router import public_router as practices_public_router
 from app.modules.practices.router import router as practices_router
+from app.modules.practices.one_on_one_router import router as one_on_one_router
 from app.modules.practices.taxonomy_router import router as taxonomy_router  # R5 stage 3a
 from app.modules.practices.service_kind_router import (  # BE-318
     router as service_kinds_router,
@@ -405,6 +406,7 @@ app.include_router(practices_router)
 # mounted the same way) are the ONLY routers here serving HTML to an
 # anonymous browser rather than JSON to our client.
 app.include_router(practices_public_router)       # T-35
+app.include_router(one_on_one_router)             # BE-368 (the format «Личная»)
 app.include_router(invite_links_router)           # BE-267: /i/{startapp}
 app.include_router(taxonomy_router)               # R5 stage 3a
 app.include_router(service_kinds_router)          # BE-318

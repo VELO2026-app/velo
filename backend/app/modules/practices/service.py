@@ -146,6 +146,7 @@ from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.groups_models import MasterGroup
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.service import lock_people
+from app.modules.practices import one_on_one_service
 from app.modules.practices.audience_service import (
     count_stranded_active_bookings,
     school_audience_is_dark,
@@ -1341,6 +1342,15 @@ async def resolve_price_change(
         raise BadRequestError(
             "Cannot change price with active bookings"
         )
+    # BE-368 (gate R7): a «Личная»'s open request holds its price -- the
+    # same rule as for a booking, for the master's edit and the admin's.
+    if pricing_changed and await one_on_one_service.has_open_request(
+        practice.id, session,
+    ):
+        raise BadRequestError(
+            "Cannot change price while a request is open",
+            code="request_open",
+        )
 
     final_is_free = update.get("is_free", practice.is_free)
     final_price = update.get("price_cents", practice.price_cents)
@@ -1777,6 +1787,7 @@ def practice_to_response(
     audience_group_names: list[str] | None = None,
     school_name: str | None = None,
     audience_unavailable: bool | None = None,
+    addressee_name: str | None = None,
 ) -> PracticeResponse:
     """Build PracticeResponse from ORM object with master_name and master_methods.
 
@@ -1824,7 +1835,13 @@ def practice_to_response(
     # practice.id, so there is nothing to look up and nothing to keep in step
     # after a reschedule. Owner-only (zoom_public_link_visible); see the
     # schema field for why that gate is NOT a security boundary.
-    if zoom_public_link_visible:
+    # BE-368: a «Личная» has no public link -- the /z/ page is anonymous,
+    # and the practice is nobody's to see but its few (the page answers
+    # "not a link" for it too, practices/router.py).
+    if (
+        zoom_public_link_visible
+        and practice.practice_type != PracticeType.ONE_ON_ONE.value
+    ):
         # Lazy, like every other zoom/service call in this module (that module
         # reaches back into this one).
         from app.modules.zoom.service import build_public_practice_link
@@ -1859,6 +1876,9 @@ def practice_to_response(
         resp.school_name = school_name
     if audience_unavailable is not None:
         resp.audience_unavailable = audience_unavailable
+    # BE-368: the name of a «Личная»'s addressee -- resolved by the caller
+    # for those who manage the practice only.
+    resp.addressee_name = addressee_name
 
     return resp
 
@@ -2373,6 +2393,19 @@ async def create_practice(
         # prepared to handle.
         raise
 
+    # BE-368: the addressee of a «Личная» (path 1) -- one of the master's
+    # «Мои ученики», reachable by his practices. After the INSERT, before
+    # the column is written: the personal reach is read against the
+    # practice's own row (its school), and an id naming nobody is refused
+    # by the rule (addressee_not_student), not by the column's FK. A
+    # refusal rolls the whole creation back (get_db_session).
+    if body.addressee_user_id is not None:
+        await one_on_one_service.check_addressee(
+            practice, body.addressee_user_id, session,
+        )
+        practice.addressee_user_id = body.addressee_user_id
+        await session.flush()
+
     if inherited_group_source_id is not None and effective_audience_kind == AudienceKind.GROUPS.value:
         # Copy the PARENT's target groups, not body.group_ids -- silence
         # inherits the whole restriction, and body.group_ids is empty here
@@ -2552,11 +2585,11 @@ async def get_practice_detail(
 
     # BE-63: the curator of the practice's school passes too -- they
     # manage it, whatever its audience (a draft has no audience yet).
-    if (
-        practice.master_id != user.id
-        and not holds_access_booking
-        and await _curated_school_of(practice, user, session) is None
-    ):
+    is_manager = (
+        practice.master_id == user.id
+        or await _curated_school_of(practice, user, session) is not None
+    )
+    if not is_manager and not holds_access_booking:
         from app.core.exceptions import ForbiddenError
         from app.modules.practices.audience_service import (
             assert_viewer_can_access_practice,
@@ -2602,6 +2635,15 @@ async def get_practice_detail(
     audience_unavailable = await school_audience_is_dark(
         practice, session,
     )
+    # BE-368: who a «Личная» is for -- shown to those who manage it.
+    addressee_name = None
+    if is_manager and practice.addressee_user_id is not None:
+        from app.modules.users.helpers import display_name
+        addressee = await session.get(User, practice.addressee_user_id)
+        if addressee is not None:
+            addressee_name = display_name(
+                addressee.first_name, addressee.last_name,
+            )
     return practice_to_response(
         practice,
         master_name,
@@ -2614,6 +2656,7 @@ async def get_practice_detail(
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
+        addressee_name=addressee_name,
         **series_meta_kwargs(series_meta.get(practice.id)),
         **attendance_counts_kwargs(attendance.get(practice.id)),
     )
@@ -2718,6 +2761,9 @@ async def _after_publish(
             announce_published_practice,
         )
         await announce_published_practice(practice, author, session)
+    # BE-368: a «Личная» with its addressee tells him at its publication --
+    # "this practice is for you" (path 1 of ruling 49).
+    await one_on_one_service.tell_addressee(practice, session)
 
 
 async def update_practice(
@@ -2822,6 +2868,14 @@ async def update_practice(
         raise BadRequestError("Cannot edit a deleted practice")
 
     update_data = body.model_dump(exclude_unset=True)
+
+    # BE-368: the format «Личная» first -- its refusals before anything is
+    # applied, update_data brought to its final audience and capacity (the
+    # audience rules below then see them), the addressee taken out for
+    # finish_update.
+    addressee_edit = await one_on_one_service.prepare_update(
+        practice, update_data, session,
+    )
 
     # S-a: a CHILD occurrence has no audience of its own to edit.
     #
@@ -3029,6 +3083,11 @@ async def update_practice(
     # Apply only provided column fields.
     for field, value in update_data.items():
         setattr(practice, field, value)
+
+    # BE-368: the addressee, on the practice as it now stands.
+    await one_on_one_service.finish_update(
+        practice, addressee_edit, old_status, session,
+    )
 
     if group_ids_sent and not groups_unchanged:
         await _set_practice_audience_groups(practice.id, group_ids_value, session)

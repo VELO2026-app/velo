@@ -64,6 +64,14 @@ function entry(overrides: Partial<AdminRosterEntry>): AdminRosterEntry {
   }
 }
 
+/** A booking nobody has decided yet has none of the outcome's facts (BE-339). */
+const UNDECIDED = {
+  outcome: null,
+  outcome_decided_by: null,
+  billable: null,
+  segment: null,
+} as const
+
 const ROSTER: AdminRosterEntry[] = [
   entry({ booking_id: 'b_att', user_id: 'u_att', name: 'Ксения Морозова' }),
   entry({
@@ -272,7 +280,7 @@ describe('PracticeRosterCard', () => {
     wrapper?.unmount()
     host?.remove()
 
-    await mount([entry({ outcome: null, telegram_username: 'ksenia_m' })])
+    await mount([entry({ ...UNDECIDED, telegram_username: 'ksenia_m' })])
     expect(tableRows()[0]?.[0]).toBe('Участник | @ksenia_m')
   })
 
@@ -335,7 +343,7 @@ describe('PracticeRosterCard', () => {
 
   it('has no outcome column and no button while no outcome is decided', async () => {
     await mount(
-      ROSTER.map((e) => ({ ...e, outcome: null, outcome_decided_by: null, status: 'confirmed' })),
+      ROSTER.map((e) => ({ ...e, ...UNDECIDED, company_name: null, status: 'confirmed' })),
     )
 
     expect(headers()).toEqual(['Участник', 'Статус'])
@@ -426,7 +434,7 @@ describe('PracticeRosterCard', () => {
     })
 
     it('is not offered before any outcome', async () => {
-      await mount([entry({ outcome: null, billable: null, segment: null })])
+      await mount([entry(UNDECIDED)])
 
       expect(host?.querySelector('[role="tablist"]')).toBeNull()
     })
@@ -436,7 +444,10 @@ describe('PracticeRosterCard', () => {
       await narrowBy('Не оплачиваются')
 
       // The server says the practice is an event now: its bookings carry no mark.
-      await wrapper?.setProps({ companyEvent: true })
+      await wrapper?.setProps({
+        companyEvent: true,
+        roster: ROSTER.map((e) => ({ ...e, billable: null })),
+      })
       await flush()
 
       expect(host?.querySelector('[role="tablist"]')).toBeNull()

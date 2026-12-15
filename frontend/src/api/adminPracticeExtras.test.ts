@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- price, client and reviews of a practice (FE-370)
+// VELO Frontend -- price and reviews of a practice (FE-370)
 // =============================================================================
 //
 // api/adminPracticeExtras.ts has a source only in a demo build: a normal build
@@ -49,17 +49,11 @@ describe('a demo build', () => {
     applyInstanceConfig(null)
   })
 
-  it('invents the same facts for a practice each time, a company session never free', async () => {
+  it('invents the same price for a practice each time, free among them', async () => {
     const facts = await Promise.all(IDS.map((id) => getPracticeExtras(id)))
 
     expect(await Promise.all(IDS.map((id) => getPracticeExtras(id)))).toEqual(facts)
-    expect(new Set(facts.map((f) => f.segment))).toEqual(new Set(['b2b', 'b2c']))
-    expect(new Set(facts.filter((f) => f.segment === 'b2c').map((f) => f.price_cents))).toEqual(
-      new Set([0, 10_000, 20_000, 30_000]),
-    )
-    expect(new Set(facts.filter((f) => f.segment === 'b2b').map((f) => f.price_cents))).toEqual(
-      new Set([50_000]),
-    )
+    expect(new Set(facts.map((f) => f.price_cents))).toEqual(new Set([0, 10_000, 20_000, 30_000]))
     expect(facts.every((f) => f.currency === 'uah')).toBe(true)
   })
 

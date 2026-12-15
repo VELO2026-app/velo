@@ -95,6 +95,13 @@ class CompanyLedgerType(enum.StrEnum):
     WITHDRAWAL_FEE: fixed fee charged on master withdrawals.
     TOPUP:          money a person paid in through velpay, owed to them
                     (-N against the user's +N; velpay/facts.py, BE-311).
+    REQUEST_HOLD:   the money of a one_on_one request (BE-368), held from
+                    the person's wallet while the master decides: +N at
+                    the request against the user's -N, -N when it is given
+                    back -- at the acceptance (the purchase then pays as
+                    any booking does), the decline, the expiry, the
+                    cancellation, a block (practices/one_on_one_service.py
+                    header). The platform's only while it is held.
     PACKAGE:        a package of sessions paid in advance (BE-307), the
                     platform's until each session: +N x price at its
                     purchase, -price at each session it pays (to the
@@ -109,6 +116,7 @@ class CompanyLedgerType(enum.StrEnum):
     WITHDRAWAL_FEE = "withdrawal_fee"
     TOPUP = "topup"
     PACKAGE = "package"
+    REQUEST_HOLD = "request_hold"
 
 
 class PurchaseStatus(enum.StrEnum):

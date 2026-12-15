@@ -81,12 +81,13 @@ from app.modules.auth.dependencies import (
 )
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.service import get_master_display_name
+from app.modules.practices import one_on_one_service
 from app.modules.practices.audience_service import (
     school_audience_is_dark,
 )
 from app.modules.practices.cancel_service import cancel_practice
 from app.modules.practices.listing_service import list_public_practices
-from app.modules.practices.models import Practice
+from app.modules.practices.models import Practice, PracticeType
 from app.modules.practices.schemas import (
     AudiencePreviewRequest,
     AudiencePreviewResponse,
@@ -395,6 +396,8 @@ async def resolve_zoom_entry_endpoint(
     ).scalar_one_or_none()
     if practice is None or not is_publicly_resolvable(practice):
         raise NotFoundError("Practice not found")
+    # BE-368: a «Личная» does not exist for whoever is not among its few.
+    await one_on_one_service.assert_one_on_one_reader(practice, user.id, session)
 
     resolution = await resolve_zoom_entry(practice, user, session)
     return ZoomEntryResolveResponse(kind=resolution.kind.value)
@@ -461,6 +464,8 @@ async def zoom_sdk_join_endpoint(
     ).scalar_one_or_none()
     if practice is None or not is_publicly_resolvable(practice):
         raise NotFoundError("Practice not found")
+    # BE-368: as resolve above.
+    await one_on_one_service.assert_one_on_one_reader(practice, user.id, session)
 
     join = await build_sdk_join(practice, user, session)
     # A credential-bearing body: no cache anywhere between here and the
@@ -770,6 +775,11 @@ async def _load_public_practice(
         await session.execute(select(Practice).where(Practice.id == practice_id))
     ).scalar_one_or_none()
     if practice is None or not is_publicly_resolvable(practice):
+        return None
+    # BE-368: a «Личная» has no public page -- the page is anonymous, and
+    # the practice is nobody's to see but its few: "not a link", the
+    # answer of a code naming nothing (the landing and the guest page).
+    if practice.practice_type == PracticeType.ONE_ON_ONE.value:
         return None
     return practice
 

@@ -88,7 +88,7 @@ from app.modules.practices.audience_service import (
     assert_viewer_can_access_practice,
     lock_school_member_key_share,
 )
-from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.promos.models import Promo
 from app.modules.users.models import User
 
@@ -256,6 +256,21 @@ async def create_booking(
 
     if not practice:
         raise NotFoundError("Practice not found")
+
+    # BE-368: a «Личная» -- whoever it does not exist for gets its 404
+    # FIRST, before any answer that would tell its status or its time;
+    # whoever sees it and is not its addressee (the holder of its link,
+    # before the master's decision) asks, never books: 409 not_addressee.
+    if (
+        practice.practice_type == PracticeType.ONE_ON_ONE.value
+        and practice.master_id != user.id
+    ):
+        await assert_viewer_can_access_practice(user.id, practice, session)
+        if practice.addressee_user_id != user.id:
+            raise ConflictError(
+                "Only its addressee books a one_on_one practice",
+                code="not_addressee",
+            )
 
     if practice.status not in _JOINABLE_PRACTICE_STATUSES:
         raise BadRequestError("Practice is not available for booking")
@@ -990,10 +1005,25 @@ async def _finalize_practice_core(
     # buyer's row FOR UPDATE, then the profile: purchase.py LOCKS): 40P01.
     # Exactly the outcomes: a booking deferred to Zoom's report is not
     # written here. They are the buyers of the purchases completed below.
+    # BE-368: the person of a «Личная»'s request still open -- the worker
+    # skipped its start step -- is in the same sorted set: the request
+    # expires right below, its hold back to his wallet, before the owners.
+    from app.modules.practices import one_on_one_service
+    requester_id = await one_on_one_service.open_requester_id(practice, session)
     await lock_people(
-        user_ids={user_id for user_id, _booking_id, _status in outcomes},
+        user_ids={
+            *(user_id for user_id, _booking_id, _status in outcomes),
+            *((requester_id,) if requester_id is not None else ()),
+        },
         session=session,
     )
+    if requester_id is not None:
+        from app.modules.practices.one_on_one_models import (
+            OneOnOneRequestStatus,
+        )
+        await one_on_one_service.end_open_requests(
+            practice, OneOnOneRequestStatus.EXPIRED, session,
+        )
 
     # Finalize all purchases: unfreeze + commission (double-entry).
     finalized = await finalize_purchases(
@@ -1132,6 +1162,13 @@ async def auto_start_practice(
         raise BadRequestError("Practice start time has not passed yet")
 
     practice.status = PracticeStatus.LIVE.value
+    # BE-368: a «Личная»'s request the master did not decide before the
+    # start expires -- the hold back, the person told -- under this lock.
+    from app.modules.practices import one_on_one_service
+    from app.modules.practices.one_on_one_models import OneOnOneRequestStatus
+    await one_on_one_service.end_open_requests(
+        practice, OneOnOneRequestStatus.EXPIRED, session,
+    )
     return practice
 
 

@@ -64,7 +64,7 @@ from app.modules.diary.schemas import PracticeAnalyticsViewerRole
 from app.modules.practices.audience_service import (
     master_broadcasts_to_school_clause,
 )
-from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.service import master_full_name
 from app.modules.schools.models import (
     School,
@@ -111,6 +111,14 @@ async def _load_readable_practice(
                 if curator_user_id == user.id
                 else PracticeAnalyticsViewerRole.SCHOOL_MASTER
             )
+        # BE-368: the school's other masters read the school's practices --
+        # not a «Личная», which exists only for its few (its master, the
+        # curator, its person).
+        if (
+            role == PracticeAnalyticsViewerRole.SCHOOL_MASTER
+            and practice.practice_type == PracticeType.ONE_ON_ONE.value
+        ):
+            role = None
     if role is None:
         raise NotFoundError("Practice not found")
     if practice.status != PracticeStatus.COMPLETED.value:

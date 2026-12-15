@@ -404,15 +404,36 @@ async def test_the_master_id_is_required(client: AsyncClient, w: _W) -> None:
 # ---------------------------------------------------------------------------
 
 
+# BE-368: a «Личная» (one_on_one) is for one person -- its audience is
+# 'addressee' and its one seat; the body's public audience and 20 seats
+# are refused for it (422), so its cell sends the format's own.
+_TYPE_BODIES = {
+    "live": {},
+    "one_on_one": {"audience_kind": "addressee", "max_participants": 1},
+    "replay": {},
+}
+
+
 @pytest.mark.parametrize("practice_type", ["live", "one_on_one", "replay"])
 async def test_each_type_of_practice(
     client: AsyncClient, w: _W, practice_type: str,
 ) -> None:
+    """Each type is created. BE-368: the one_on_one cell sent the body's
+    public audience and 20 seats, right while the format was a plain one;
+    BE-368 made it one person's (owner's ruling 49), so the cell sends
+    its audience and its seat, and says it got them."""
     data = _ok(
-        await _admin_post(client, w.admin, w.target, practice_type=practice_type)
+        await _admin_post(
+            client, w.admin, w.target,
+            practice_type=practice_type, **_TYPE_BODIES[practice_type],
+        )
     )
     [practice] = await _practices_of(w.target)
     assert (practice.practice_type, data["status"]) == (practice_type, "scheduled")
+    if practice_type == "one_on_one":
+        assert (practice.audience_kind, practice.max_participants) == (
+            "addressee", 1,
+        )
 
 
 async def test_a_series_root_is_born_published_and_opened(
@@ -654,9 +675,19 @@ async def _curator_post(client: AsyncClient, w: _W, **over):
 async def test_the_curator_creates_each_type(
     client: AsyncClient, w: _W, practice_type: str,
 ) -> None:
-    data = _ok(await _curator_post(client, w, practice_type=practice_type))
+    """As test_each_type_of_practice, for the curator -- the one_on_one
+    cell changed by BE-368 for the same reason."""
+    data = _ok(
+        await _curator_post(
+            client, w, practice_type=practice_type, **_TYPE_BODIES[practice_type],
+        )
+    )
     [practice] = await _practices_of(w.school_master)
     assert (practice.practice_type, data["status"]) == (practice_type, "scheduled")
+    if practice_type == "one_on_one":
+        assert (practice.audience_kind, practice.max_participants) == (
+            "addressee", 1,
+        )
     # The curator's own message, not the admin's.
     assert len(await _notices(w.school_master, CURATOR_TYPE)) == 1
     assert await _notices(w.school_master) == []

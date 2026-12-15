@@ -45,9 +45,11 @@ logger = structlog.get_logger()
 async def _validate_target(
     target_type: str,
     target_id: UUID,
+    reporter_id: UUID,
     session: AsyncSession,
 ) -> None:
-    """Validate that the report target exists in the database.
+    """Validate that the report target exists in the database -- for the
+    reporter: a «Личная» (BE-368) exists only for its few.
 
     Raises BadRequestError if target_type is invalid.
     Raises NotFoundError if target does not exist.
@@ -71,11 +73,20 @@ async def _validate_target(
             raise NotFoundError("Target master not found")
 
     elif tt == ReportTargetType.PRACTICE:
-        result = await session.execute(
-            select(Practice.id).where(Practice.id == target_id)
-        )
-        if not result.scalar_one_or_none():
+        practice = (
+            await session.execute(
+                select(Practice).where(Practice.id == target_id)
+            )
+        ).scalar_one_or_none()
+        if practice is None:
             raise NotFoundError("Target practice not found")
+        from app.modules.practices.one_on_one_service import (
+            assert_one_on_one_reader,
+        )
+        try:
+            await assert_one_on_one_reader(practice, reporter_id, session)
+        except NotFoundError:
+            raise NotFoundError("Target practice not found") from None
 
 
 async def create_report(
@@ -92,7 +103,7 @@ async def create_report(
         None   -- if a duplicate exists (caller should return the existing one).
     """
     # -- Validate target exists --
-    await _validate_target(target_type, target_id, session)
+    await _validate_target(target_type, target_id, user.id, session)
 
     # -- Prevent self-reporting --
     # For "user" target_type, target_id is user.id directly.

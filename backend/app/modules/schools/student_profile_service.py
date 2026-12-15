@@ -39,7 +39,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -48,7 +48,7 @@ from app.modules.diary.models import Checkin, CheckType, Feedback
 from app.modules.practices.audience_service import (
     practice_in_school_feedback_clause,
 )
-from app.modules.practices.models import Practice
+from app.modules.practices.models import Practice, PracticeType
 from app.modules.schools.models import (
     SchoolMember,
     SchoolMemberKind,
@@ -145,6 +145,18 @@ async def get_school_student_profile(
     if is_student is None:
         raise NotFoundError("Student not found")
 
+    # BE-368: a master of the school reads the school's practices -- not
+    # another master's «Личная», which exists only for its few: neither its
+    # rows nor its share of the counts. The curator reads them all (he
+    # manages them).
+    if relation == CURATOR_RELATION:
+        readable = true()
+    else:
+        readable = or_(
+            Practice.practice_type != PracticeType.ONE_ON_ONE.value,
+            Practice.master_id == viewer_id,
+        )
+
     # Both aggregates in one pass. COUNT and COALESCE(SUM) over zero
     # matching rows still return one row of zeros, so a student who has
     # attended nothing gets 0/0 and a 200 -- never an empty result set and
@@ -160,6 +172,7 @@ async def get_school_student_profile(
                 Booking.user_id == student_id,
                 Booking.status == BookingStatus.ATTENDED.value,
                 practice_in_school_feedback_clause(school.id),
+                readable,
             )
         )
     ).one()
@@ -174,6 +187,7 @@ async def get_school_student_profile(
                 Checkin.check_type == CheckType.PRE.value,
                 Booking.status != BookingStatus.CANCELLED.value,
                 practice_in_school_feedback_clause(school.id),
+                readable,
             )
             .order_by(Checkin.created_at.desc(), Checkin.id.desc())
             .limit(_RECENT_LIMIT)
@@ -187,6 +201,7 @@ async def get_school_student_profile(
             .where(
                 Feedback.user_id == student_id,
                 practice_in_school_feedback_clause(school.id),
+                readable,
             )
             .order_by(Feedback.created_at.desc(), Feedback.id.desc())
             .limit(_RECENT_LIMIT)

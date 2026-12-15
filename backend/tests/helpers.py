@@ -77,6 +77,10 @@ from app.modules.payments.models import (
     UserLedger,
 )
 from app.modules.practices.models import Practice, PracticeAudienceGroup
+from app.modules.practices.one_on_one_models import (
+    OneOnOneLink,
+    OneOnOneRequest,
+)
 from app.modules.promos.models import Promo
 from app.modules.reports.models import Report
 from app.modules.users.models import User, UserRole
@@ -395,6 +399,15 @@ async def full_cleanup_range(
         )
     )
 
+    # BE-368: a «Личная»'s requests -- by a person of the range or on a
+    # practice of the range; a hold names its request in company_ledger.
+    one_on_one_request_ids_subq = select(OneOnOneRequest.id).where(
+        or_(
+            OneOnOneRequest.user_id.in_(user_ids_subq),
+            OneOnOneRequest.practice_id.in_(practice_ids_subq),
+        )
+    )
+
     # String-cast subqueries for JSONB / text-value comparisons.
     user_ids_str_subq = select(cast(User.id, String)).where(tid_clause)
     practice_ids_str_subq = select(cast(Practice.id, String)).where(
@@ -477,6 +490,7 @@ async def full_cleanup_range(
                 CompanyLedger.reference_id.in_(withdrawal_ids_subq),
                 CompanyLedger.reference_id.in_(topup_ids_subq),
                 CompanyLedger.reference_id.in_(package_ids_subq),
+                CompanyLedger.reference_id.in_(one_on_one_request_ids_subq),
             )
         )
     )
@@ -529,6 +543,24 @@ async def full_cleanup_range(
     #      would otherwise reach the next test of the same band.
     # ADD NEW TABLES HERE (domain tables that FK -> users / practices)
     # -----------------------------------------------------------------------
+    # 10b. one_on_one_request FK -> users.id, practices.id,
+    #      one_on_one_link.id (all RESTRICT); one_on_one_link FK ->
+    #      practices.id, users.id (spent_by, both CASCADE). BE-368; the
+    #      requests first (RESTRICT on the link), after company_ledger
+    #      (whose rows name a request).
+    await session.execute(
+        delete(OneOnOneRequest).where(
+            OneOnOneRequest.id.in_(one_on_one_request_ids_subq)
+        )
+    )
+    await session.execute(
+        delete(OneOnOneLink).where(
+            or_(
+                OneOnOneLink.practice_id.in_(practice_ids_subq),
+                OneOnOneLink.spent_by_user_id.in_(user_ids_subq),
+            )
+        )
+    )
     await session.execute(
         delete(Waitlist).where(Waitlist.user_id.in_(user_ids_subq))
     )

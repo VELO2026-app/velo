@@ -139,6 +139,7 @@ from app.modules.schools.service import (  # noqa: E402
 # typo -- the demo curator would simply have no right, and the only symptom
 # would be a dead button on the stand.
 _PROFILE_FIELD_CAN_CREATE_SCHOOLS = "can_create_schools"
+import seed_package  # noqa: E402
 from seed_package import SYNTH_MAX, SYNTH_MIN  # noqa: E402
 
 from app.modules.diary.models import Checkin, CheckType, Feedback  # noqa: E402
@@ -147,6 +148,7 @@ from app.modules.practices.models import (  # noqa: E402
     AudienceKind,
     Practice,
     PracticeStatus,
+    PracticeType,
 )
 from app.modules.practices.schemas import (  # noqa: E402
     CreatePracticeRequest,
@@ -541,6 +543,14 @@ async def ensure_practice(
             # it; 'schools' then means that school's students.
             "school_id": school.id,
         }
+        # BE-368: a «Личная» belongs to the school too, but its audience is
+        # its addressee and is never chosen (the schema refuses another).
+        if spec.get("practice_type") == PracticeType.ONE_ON_ONE.value:
+            audience_kwargs = {"school_id": school.id}
+    # BE-368: the addressee of a «Личная» -- checked against the profile
+    # before anything is written (check_one_on_one_specs), resolved here.
+    if spec.get("practice_type") == PracticeType.ONE_ON_ONE.value:
+        audience_kwargs["addressee_user_id"] = spec["addressee_user"].id
 
     body = CreatePracticeRequest(
         practice_type=spec.get("practice_type", "live"),
@@ -881,6 +891,18 @@ async def ensure_school(
 # ---------------------------------------------------------------------------
 
 
+def check_one_on_one_specs(profile: dict) -> None:
+    """BE-368: stop before a row is written when a «Личная» of the profile
+    has no addressee of the set's «Мои ученики» -- the rule of the package
+    check (seed_package.one_on_one_problems, its one copy): the service
+    would refuse the addressee halfway through."""
+    problems = seed_package.one_on_one_problems(
+        profile.get("title_prefix", "profile"), profile,
+    )
+    if problems:
+        raise SystemExit("Profile error: " + "; ".join(problems))
+
+
 async def seed_profile(
     session: AsyncSession, profile: dict, *, dry_run: bool
 ) -> dict:
@@ -895,6 +917,7 @@ async def seed_profile(
         "schools": 0,
     }
     prefix = profile.get("title_prefix", "[seed]")
+    check_one_on_one_specs(profile)
 
     if dry_run:
         info("DRY RUN -- nothing is written")
@@ -966,9 +989,18 @@ async def seed_profile(
         ok(f"school   {spec['name']}")
 
     # -- practices, and everything hanging off them --
-    for spec in profile.get("practices", []):
+    # BE-368: every «Личная» after the rest -- its addressee must already be
+    # on the master's «Мои ученики» (an attended booking of a completed
+    # practice of his, seeded above it), which the service checks.
+    ordered = sorted(
+        profile.get("practices", []),
+        key=lambda p: p.get("practice_type") == PracticeType.ONE_ON_ONE.value,
+    )
+    for spec in ordered:
         master = masters[spec["master"]]
         spec = {**spec, "title": f"{prefix} {spec['title']}"}
+        if spec.get("practice_type") == PracticeType.ONE_ON_ONE.value:
+            spec["addressee_user"] = students[spec["addressee"]]
         practice = await ensure_practice(session, master, spec, schools)
         if practice is None:
             continue

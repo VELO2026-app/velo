@@ -81,7 +81,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.database import get_session_factory
-from app.core.exceptions import ConflictError, UnauthorizedError, VeloError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    UnauthorizedError,
+    VeloError,
+)
 from app.core.instance_settings import read_instance_settings
 from app.core.ratelimit import count_in_window
 from app.core.redis import get_redis
@@ -743,6 +748,8 @@ def _register_tools(server: MCPServer) -> None:
                 date_to=date_to,
                 sort_by=sort_by,
                 sort_order=sort_order,
+                # BE-368: never a «Личная» to an agent.
+                include_one_on_one=False,
             )
             return {
                 "timezone": user.timezone,
@@ -767,11 +774,16 @@ def _register_tools(server: MCPServer) -> None:
         structured_output=False,
     )
     async def get_practice(ctx: Context, practice_id: UUID) -> CallToolResult:
+        from app.modules.practices.models import PracticeType
         from app.modules.practices.service import get_practice_detail
 
         async def body(user: User, session: AsyncSession) -> dict:
             zone = _zone(user)
             p = await get_practice_detail(practice_id, user, session)
+            # BE-368: a «Личная» does not exist for an agent -- the same 404
+            # as a practice the student cannot see.
+            if p.practice_type == PracticeType.ONE_ON_ONE.value:
+                raise NotFoundError("Practice not found")
             return {
                 "timezone": user.timezone,
                 "practice": _practice_core(p, zone),
@@ -1061,7 +1073,7 @@ def _register_write_tools(server: MCPServer) -> None:
         from app.modules.practices.audience_service import (
             assert_viewer_can_access_practice,
         )
-        from app.modules.practices.models import Practice
+        from app.modules.practices.models import Practice, PracticeType
 
         def paid_refusal() -> VeloError:
             # Owner ruling (BE-140 gate P1): an agent does not spend the
@@ -1077,6 +1089,13 @@ def _register_write_tools(server: MCPServer) -> None:
             one the student can see: a missing or hidden practice is left to
             create_booking, so it answers exactly as REST does."""
             practice = await session.get(Practice, practice_id)
+            # BE-368: a «Личная» is not booked by an agent -- it does not
+            # exist for one (get_practice, search_practices).
+            if (
+                practice is not None
+                and practice.practice_type == PracticeType.ONE_ON_ONE.value
+            ):
+                raise NotFoundError("Practice not found")
             if practice is None or (practice.is_free and not practice.price_cents):
                 return
             try:

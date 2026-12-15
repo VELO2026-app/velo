@@ -458,6 +458,41 @@ types:
     channels: [in_app, telegram, email]
     delivery: first_with_address
 
+  # -- BE-368: the format «Личная» (owner, 15.12: one practice for one
+  #    person). Four types, each to the one person it concerns:
+  #    one_on_one_assigned -- "this practice is for you", to its addressee
+  #      (named by the master, or his request accepted with nothing to pay
+  #      with yet); one_on_one_requested -- to the MASTER, a person asks
+  #      for his «Личная» by its one-time link. No category for these two,
+  #      the reason of practice.created_by_admin: a word silenced leaves a
+  #      seat nobody books or a request nobody decides -- the one party who
+  #      must know would not. BE-171: the assigned is revoked, undelivered,
+  #      by the practice's cancellation and by a change of its addressee;
+  #      the requested by the request's end (correlation
+  #      one_on_one_request:<id>).
+  #    one_on_one_declined / one_on_one_expired -- to the person: the
+  #      master declined (or blocked him), the practice started undecided;
+  #      the money held comes back. `bookings`, the category of
+  #      practice.cancelled, their sibling: an end of what he asked for. --
+
+  practice.one_on_one_assigned:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
+  practice.one_on_one_requested:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
+  practice.one_on_one_declined:
+    category: bookings
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
+  practice.one_on_one_expired:
+    category: bookings
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
   # ===========================================================================
   # CURATOR GROUPS -- school notifications (BE-25). Four of the five carry NO
   # category, and the fifth is why the `schools` category exists.

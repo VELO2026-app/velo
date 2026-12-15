@@ -23,6 +23,7 @@ from app.modules.practices.models import (
     Practice,
     PracticeStatus,
 )
+from app.modules.practices.one_on_one_models import OneOnOneRequestStatus
 from app.modules.practices.service import (
     _manager_of_practice_or_404,
     master_full_name,
@@ -130,6 +131,20 @@ async def _cancel_one(
         ).scalars().all()
         if uid not in set(affected_user_ids)
     ]
+
+    # BE-368: a «Личная»'s open request ends with the practice -- its
+    # person's users row is taken with the refunded buyers', in one sorted
+    # lock_people, before refund_all_bookings_for_practice takes the
+    # owners' profiles: the hold goes back to that wallet after them
+    # (one_on_one_service.end_open_requests, below).
+    from app.modules.practices import one_on_one_service
+    requester_id = await one_on_one_service.open_requester_id(practice, session)
+    if requester_id is not None:
+        from app.modules.payments.service import lock_people
+        await lock_people(
+            user_ids={requester_id, *(uid for _bid, uid in reminder_rows)},
+            session=session,
+        )
 
     # Refund all active bookings + clear waitlist.
     refunded_count = await refund_all_bookings_for_practice(
@@ -280,6 +295,13 @@ async def _cancel_one(
             for bid, uid in reminder_rows
         ],
     )
+    # BE-368: the open request of a «Личная» ends cancelled -- the hold
+    # back, its person told by the same practice.cancelled, after the
+    # revocations above (the outbox ids keep the order to comms).
+    if requester_id is not None:
+        await one_on_one_service.end_open_requests(
+            practice, OneOnOneRequestStatus.CANCELLED, session,
+        )
 
     # BE-21: what only a CURATOR cancellation produces PER OCCURRENCE --
     # the school's journal row. The master's notification is once per
