@@ -285,7 +285,6 @@ export type {
   PaginatedGroupSearchResponse,
   StudentGroupItem,
   StudentGroupsResponse,
-  StudentInviteResponse,
   StudentTagResponse,
   AudiencePreviewRequest,
   AudiencePreviewResponse,
