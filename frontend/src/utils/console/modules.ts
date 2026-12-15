@@ -130,6 +130,7 @@ export function consoleModuleVisible(
 export type ConsoleRouteName =
   | `console-${ConsoleModuleKey}`
   | 'console-masters-detail'
+  | 'console-masters-new-practice'
   | 'console-practices-detail'
   | 'console-schools-detail'
   | 'console-no-access'

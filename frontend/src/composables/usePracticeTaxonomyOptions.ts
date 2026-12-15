@@ -17,7 +17,7 @@
 import { computed, reactive, watch, type ComputedRef } from 'vue'
 import { ApiResponseError } from '@/api/client'
 import { useMasterProfile } from '@/composables/queries/master'
-import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
+import { useTaxonomyCatalog, type TaxonomyCatalog } from '@/composables/queries/taxonomy'
 import { t } from '@/locales'
 import {
   catalogDirectionOptions,
@@ -129,20 +129,25 @@ export interface PracticeTaxonomyOptions {
  * @param form - The form whose `direction` / `style` the pickers drive.
  * @param methods - The confirmed method strings of the practice's master.
  * @param stored - The pair the practice record holds (edit only).
+ * @param source - Another catalog to offer and to read the methods against
+ * (FE-451: the admin's form for a master offers the whole catalog, the master's
+ * private rows included). The caller's own profile is then not waited for: the
+ * methods are not the caller's.
  */
 export function usePracticeTaxonomyOptions(
   form: TaxonomyFields,
   methods: () => string[] | null | undefined,
   stored: () => TaxonomyFields | null = () => null,
+  source?: TaxonomyCatalog,
 ): PracticeTaxonomyOptions {
   // Read-only: the screen loads the profile (or masterStatusGuard did).
-  const { loaded: profileLoaded } = useMasterProfile(false)
-  const { catalog, loading, failed, reload } = useTaxonomyCatalog()
+  const profileLoaded = source ? computed(() => true) : useMasterProfile(false).loaded
+  const { catalog, loading, failed, reload } = source ?? useTaxonomyCatalog()
 
   const confirmedMethods = computed(() => {
     const list = methods()
     if (!list || !profileLoaded.value || !catalog.value) return null
-    return parseMethods(list, { acceptValues: true })
+    return parseMethods(list, { acceptValues: true, ...(source && { catalog: catalog.value }) })
   })
 
   /** The stored value stays on offer even when the lists no longer hold it. */

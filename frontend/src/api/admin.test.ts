@@ -266,6 +266,16 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
     () => admin.deactivateAdminPromo('pr1'),
     ['patch', '/api/v1/admin/promos/pr1/deactivate'],
   ],
+  [
+    'create a practice for a master',
+    () => admin.createPracticeForMaster({ master_id: 'm1', title: 'Morning' } as never),
+    ['post', '/api/v1/admin/practices', { master_id: 'm1', title: 'Morning' }],
+  ],
+  [
+    "a master's link into their students",
+    () => admin.getMasterStudentsLink('m1'),
+    ['post', '/api/v1/admin/masters/m1/students-invite'],
+  ],
 ]
 
 describe('api/admin.ts requests', () => {
@@ -285,5 +295,36 @@ describe('api/admin.ts requests', () => {
     await admin.createCompanyPromo(promo)
 
     expect(vi.mocked(api.post).mock.calls).toEqual([['/api/v1/admin/promos', promo]])
+  })
+})
+
+describe('getActiveSchools (FE-451)', () => {
+  const page = (ids: string[], total: number) => ({ items: ids.map((id) => ({ id })), total })
+
+  beforeEach(() => {
+    vi.mocked(api.get).mockReset()
+  })
+
+  it('reads page after page until it holds the total', async () => {
+    vi.mocked(api.get)
+      .mockResolvedValueOnce(page(['s1', 's2'], 3))
+      .mockResolvedValueOnce(page(['s3'], 3))
+
+    const schools = await admin.getActiveSchools()
+
+    expect(schools.map((s) => s.id)).toEqual(['s1', 's2', 's3'])
+    expect(vi.mocked(api.get).mock.calls).toEqual([
+      ['/api/v1/admin/schools?is_active=true&limit=100&offset=0'],
+      ['/api/v1/admin/schools?is_active=true&limit=100&offset=2'],
+    ])
+  })
+
+  it('stops on an empty page though the total says more', async () => {
+    vi.mocked(api.get)
+      .mockResolvedValueOnce(page(['s1'], 5))
+      .mockResolvedValueOnce(page([], 5))
+
+    expect(await admin.getActiveSchools()).toHaveLength(1)
+    expect(api.get).toHaveBeenCalledTimes(2)
   })
 })

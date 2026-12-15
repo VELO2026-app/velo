@@ -35,6 +35,11 @@
   direction/style pickers in usePracticeTaxonomyOptions.ts; the draft in
   useFormDraft.ts; the date/time plates are PracticeSchedulePicker.
 
+  FE-451: the fields from the title to the description are
+  PracticeFormFields with the model of usePracticeCreateFields, shared with
+  the admin's create form for a master (console); this screen keeps who the
+  practice is for, the audience, the send and the draft.
+
   Timezone handling:
     The date + time inputs are wall-clock values in the timezone the master
     selects (form.timezone). They are converted to a UTC instant with luxon
@@ -146,298 +151,31 @@
           />
         </div>
 
-        <!-- ================================================================
-           Basics (Q2=A: 3 fields — direction / style / difficulty;
-           practice_type is not shown, it is derived from the recurrence
-           toggle)
-           ================================================================ -->
-        <div class="create-practice__section">
-          <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.sections.basics') }}<span class="cp-req">*</span>
-          </h2>
-
-          <VInput
-            v-model="form.title"
-            :placeholder="t('masterScreens.createPractice.titlePlaceholder')"
-            :error="errors.title"
-          />
-
-          <!-- Direction = discipline, style = its practice style, both from the
-             server catalog, filtered to the confirmed methods. -->
-          <PracticeTaxonomyFields
-            v-model:direction="form.direction"
-            v-model:style="form.style"
-            :direction-name="t('masterScreens.createPractice.fields.direction')"
-            :style-name="t('masterScreens.createPractice.stylePlaceholder')"
-            :direction-options="directionOptions"
-            :style-options="styleOptions"
-            :direction-error="errors.direction || refusals.direction"
-            :style-error="refusals.style"
-            :direction-hint="directionHint"
-            :style-hint="styleHint"
-            :loading="catalogLoading"
-            :failed="pickersFailed"
-            @direction-picked="onDirectionChange"
-            @style-picked="onStyleChange"
-            @retry="retryPickers"
-          />
-
-          <!-- The service kind (BE-318): the instance's own list; no list, no field. -->
-          <PracticeServiceKindField
-            v-model="form.service_kind"
-            :name="t('masterScreens.createPractice.fields.serviceKind')"
-            :state="serviceKindState"
-            :options="serviceKindOptions"
-            :error="errors.service_kind || serviceKindRefusal"
-            :hint="serviceKindHint"
-            @picked="onServiceKindPicked"
-            @retry="reloadServiceKinds"
-          />
-
-          <!-- Difficulty = difficulty (local masculine-gender labels, Q1=B). -->
-          <VSelect
-            v-model="form.difficulty"
-            :placeholder="t('masterScreens.createPractice.fields.difficulty')"
-            :options="DIFFICULTY_OPTIONS_CREATE"
-            :error="errors.difficulty"
-          />
-        </div>
-
-        <!-- ================================================================
-           Schedule
-           ================================================================ -->
-        <div class="create-practice__section">
-          <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.sections.schedule') }}<span class="cp-req">*</span>
-          </h2>
-
-          <!-- Date (i18n:ui.pickerDate) and time (i18n:ui.pickerTime, 24h):
-             the field name is the in-field placeholder. -->
-          <PracticeSchedulePicker
-            v-model="form.date"
-            kind="date"
-            :placeholder="t('ui.pickerDate')"
-            :error="errors.date"
-            error-id="err-date"
-          />
-          <PracticeSchedulePicker
-            v-model="form.time"
-            kind="time"
-            :placeholder="t('ui.pickerTime')"
-            :error="errors.time"
-            error-id="err-time"
-          />
-
-          <VSelect
-            v-model="form.duration_minutes"
-            :placeholder="t('masterScreens.createPractice.fields.duration')"
-            :options="durationChoices"
-            :error="errors.duration_minutes"
-          />
-          <!-- Timezone removed: taken from the master's profile (form.timezone),
-             the schedule is set in the master's own timezone (operator
-             2026-06-18). -->
-        </div>
-
-        <!-- ================================================================
-           Recurrence (Q1=A: the full section — period + weekdays + finish
-           + count. Only the series/live checkbox gate is REAL; period/days/
-           end-condition/count are captured-only (no backend yet), see
-           master-ds-zod-roadmap. Required seals — Q2=V: on the recurrence
-           fields while the recurring toggle (i18n:masterScreens.createPractice.recurring.toggle)
-           is on.)
-           ================================================================ -->
-        <div class="create-practice__section">
-          <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.sections.recurrence') }}
-          </h2>
-
-          <div>
-            <VCard class="create-practice__repeat" padding="none">
-              <VCheckbox
-                v-model="form.is_recurring"
-                :label="t('masterScreens.createPractice.recurring.toggle')"
-              />
-            </VCard>
-          </div>
-
-          <template v-if="form.is_recurring">
-            <!-- Repeat period (always selected → no required seal). -->
-            <div class="create-practice__seal-row">
-              <VCard class="create-practice__repeat create-practice__grow" padding="none">
-                <div class="create-practice__repeat-title">
-                  {{ t('masterScreens.createPractice.labels.repeat') }}
-                </div>
-                <VRadioGroup v-model="form.recurrence" :options="RECURRENCE_OPTIONS" />
-              </VCard>
-            </div>
-
-            <!-- Weekdays — ONLY for weekly/biweekly. The every-day (daily)
-               option uses no weekdays, so the picker is not rendered at all
-               (operator NP-10). Validation already lets daily through. -->
-            <template v-if="form.recurrence !== 'daily'">
-              <div class="create-practice__seal-row">
-                <div class="create-practice__days create-practice__grow">
-                  <VDayPicker
-                    v-model="form.recurrence_days"
-                    :aria-label="t('masterScreens.createPractice.recurring.daysAria')"
-                  />
-                </div>
-              </div>
-              <VFieldError id="err-days" :message="errors.recurrence_days" />
-            </template>
-
-            <!-- Finish -->
-            <div class="create-practice__seal-row">
-              <VCard class="create-practice__repeat create-practice__grow" padding="none">
-                <div class="create-practice__repeat-title">
-                  {{ t('masterScreens.createPractice.labels.finish') }}
-                </div>
-                <VRadioGroup v-model="form.recurrence_end" :options="RECURRENCE_END_OPTIONS" />
-
-                <!-- Pick a date: the series end date (#10), never before the
-                   start date (today while no start is picked). -->
-                <PracticeSchedulePicker
-                  v-if="form.recurrence_end === 'until_date'"
-                  v-model="form.recurrence_end_date"
-                  kind="date"
-                  class="create-practice__end-control"
-                  outlined
-                  :min="form.date"
-                  :placeholder="t('masterScreens.createPractice.pickers.endDate')"
-                  :title="t('masterScreens.createPractice.fields.endDate')"
-                />
-
-                <!-- After N repeats: manual count input (#11). -->
-                <input
-                  v-else-if="form.recurrence_end === 'after_count'"
-                  v-model.number="form.recurrence_count"
-                  type="number"
-                  v-bind="inputKindAttrs('numeric')"
-                  min="1"
-                  :max="appSettings.practice_series_max_occurrences"
-                  class="create-practice__end-control create-practice__count-input"
-                  :placeholder="t('masterScreens.createPractice.fields.repeatCount')"
-                  :aria-label="t('masterScreens.createPractice.fields.repeatCount')"
-                  @focus="onFieldFocus"
-                />
-              </VCard>
-            </div>
-            <!-- Both completion modes keep a (0px-closed) VFieldError row: the
-               inactive one simply never opens (owner TZ 2026-11-01). -->
-            <VFieldError id="err-end-date" :message="errors.recurrence_end_date" />
-            <VFieldError id="err-count" :message="errors.recurrence_count" />
+        <PracticeFormFields
+          :fields="fields"
+          :pickers-failed="pickersFailed"
+          @retry-pickers="retryPickers"
+        >
+          <!-- Audience (P5, PROMPT №594): this screen's groups and schools. -->
+          <template #audience>
+            <PracticeAudiencePicker
+              v-model:kind="form.audience_kind"
+              v-model:group-ids="form.audience_group_ids"
+              v-model:school-id="form.audience_school_id"
+              :groups="customGroups"
+              :schools="audienceSchools"
+              :groups-failed="customGroupsFailed"
+              :groups-loading="customGroupsLoading"
+              :schools-failed="eligibleSchoolsFailed && !targetsForeignMaster"
+              :schools-loading="eligibleSchoolsRetrying && !targetsForeignMaster"
+              :allowed-kinds="contextSchoolId ? SCHOOL_AUDIENCE_KINDS : undefined"
+              :error="errors.audience_group_ids"
+              :students-label="t('masterScreens.createPractice.audience.allMyStudents')"
+              @retry-groups="reloadCustomGroups"
+              @retry-schools="retryEligibleSchools"
+            />
           </template>
-        </div>
-
-        <!-- ================================================================
-           Participants (optional → no seal; the field name is the placeholder)
-           ================================================================ -->
-        <div class="create-practice__section">
-          <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.sections.participants') }}
-          </h2>
-
-          <div>
-            <VInput
-              v-model="form.max_participants_raw"
-              type="number"
-              :placeholder="t('masterScreens.createPractice.fields.maxParticipants')"
-              :error="errors.max_participants"
-            />
-          </div>
-        </div>
-
-        <!-- ================================================================
-           Audience (P5, PROMPT №594; FE-24: the shared
-           PracticeAudiencePicker -- kinds radio + target chips for BOTH
-           targeted kinds): student groups and schools. No SVG mock exists --
-           MINIMAL DS-language design.
-           ================================================================ -->
-        <div class="create-practice__section">
-          <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.fields.audience') }}
-          </h2>
-
-          <div>
-            <VCard class="create-practice__repeat" padding="none">
-              <PracticeAudiencePicker
-                v-model:kind="form.audience_kind"
-                v-model:group-ids="form.audience_group_ids"
-                v-model:school-id="form.audience_school_id"
-                :groups="customGroups"
-                :schools="audienceSchools"
-                :groups-failed="customGroupsFailed"
-                :groups-loading="customGroupsLoading"
-                :schools-failed="eligibleSchoolsFailed && !targetsForeignMaster"
-                :schools-loading="eligibleSchoolsRetrying && !targetsForeignMaster"
-                :allowed-kinds="contextSchoolId ? SCHOOL_AUDIENCE_KINDS : undefined"
-                :error="errors.audience_group_ids"
-                :students-label="t('masterScreens.createPractice.audience.allMyStudents')"
-                @retry-groups="reloadCustomGroups"
-                @retry-schools="retryEligibleSchools"
-              />
-            </VCard>
-          </div>
-        </div>
-
-        <!-- ================================================================
-           Payment: free or paid (back by the owner, 10.12 -- FE-420; it was
-           removed on 2026-06-18). The price is required for a paid practice,
-           hence the star then.
-           ================================================================ -->
-        <div class="create-practice__section">
-          <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.sections.payment')
-            }}<span v-if="!form.is_free" class="cp-req">*</span>
-          </h2>
-
-          <PracticePaymentFields
-            v-model:is-free="form.is_free"
-            v-model:price="form.price_raw"
-            :name="t('masterScreens.createPractice.sections.payment')"
-            :paid-offered="paidOffered"
-            :error="errors.price"
-          />
-        </div>
-
-        <!-- ================================================================
-           Description (textarea + 2 single-line ones; optional → no seal)
-           ================================================================ -->
-        <div class="create-practice__section create-practice__section--desc">
-          <h2 class="velo-section-title">
-            {{ t('masterScreens.createPractice.fields.description') }}
-          </h2>
-
-          <div>
-            <VTextarea
-              v-model="form.description"
-              :placeholder="t('masterScreens.createPractice.fields.about')"
-              :rows="4"
-              autogrow
-            />
-          </div>
-
-          <!-- 1-row start (rows=1) = the VInput height these were before; auto-grow
-             past one line per the create-screen SVG (operator Q1=A). -->
-          <div>
-            <VTextarea
-              v-model="form.contraindications"
-              :placeholder="t('masterScreens.createPractice.fields.contraindications')"
-              :rows="1"
-              autogrow
-            />
-          </div>
-
-          <div>
-            <VTextarea
-              v-model="form.what_to_prepare"
-              :placeholder="t('masterScreens.createPractice.fields.whatToBring')"
-              :rows="1"
-              autogrow
-            />
-          </div>
-        </div>
+        </PracticeFormFields>
       </div>
 
       <!-- FE-202: the create POST succeeded but the publish PATCH failed. The
@@ -486,22 +224,10 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { historyHasBack } from '@/platform/history'
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { VHeader } from '@/components/layout'
-import {
-  VButton,
-  VFieldError,
-  VInput,
-  VTextarea,
-  VSelect,
-  VCard,
-  VCheckbox,
-  VLoader,
-  VRadioGroup,
-  VDayPicker,
-  inputKindAttrs,
-} from '@/components/ui'
+import { VButton, VCard, VLoader, VRadioGroup } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { myPracticesChanged, useMasterProfile, useMyPractices } from '@/composables/queries/master'
@@ -511,26 +237,16 @@ import { getMySchools, getSchoolMembers } from '@/api/schools'
 import { getPublicMaster } from '@/api/masters'
 import type { SchoolMemberItem } from '@/api/types'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
-import PracticeSchedulePicker from '@/components/shared/PracticeSchedulePicker.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import UseTemplateBlock from '@/components/shared/UseTemplateBlock.vue'
 import Banner from '@/components/shared/Banner.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
-import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
-import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
-import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
-import { useAppSettings } from '@/composables/queries/appSettings'
-import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
+import PracticeFormFields from '@/components/shared/PracticeFormFields.vue'
 import { useFormDraft } from '@/composables/useFormDraft'
-import {
-  keepConfirmedPick,
-  usePracticeTaxonomyOptions,
-} from '@/composables/usePracticeTaxonomyOptions'
-import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
-import { usePracticePrice } from '@/composables/usePracticePrice'
+import { keepConfirmedPick } from '@/composables/usePracticeTaxonomyOptions'
+import { usePracticeCreateFields } from '@/composables/usePracticeCreateFields'
 import {
   SCHOOL_AUDIENCE_KINDS,
-  emptyPracticeForm,
   invalidScheduleText,
   isMeaningfulPracticeDraft,
   practiceSaveErrorText,
@@ -538,9 +254,6 @@ import {
   revealFirstFieldError,
   toCreatePayload,
   usePracticeCustomGroups,
-  usePracticeForm,
-  durationOptions,
-  practiceLimits,
 } from '@/composables/usePracticeForm'
 import type { PracticeResponse } from '@/api/types'
 import { isOptionEnabled } from '@/platform/instance'
@@ -568,43 +281,6 @@ function retryTemplates(): void {
 // T21-6 (PROMPT №546): the direction/style pickers filter by this master's
 // OWN confirmed methods (one answer per session; loaded by the guard).
 const { profile: masterProfile, failed: profileFailed, reload: reloadProfile } = useMasterProfile()
-
-// -- Form state, validation, request body: the shared practice-form model
-// (usePracticeForm). The timezone is the master's profile zone (the field
-// was removed from the form, operator 2026-06-18); create always requires a
-// start in the future.
-//
-// FE-396 (BE-318): the service-kind picker needs the form's values and the form's
-// rules need the picker (the kind is required while the instance has kinds).
-// The values are made reactive first: usePracticeForm keeps an already
-// reactive object as it is.
-const formValues = reactive(emptyPracticeForm(authStore.user?.timezone))
-const {
-  state: serviceKindState,
-  options: serviceKindOptions,
-  required: serviceKindRequired,
-  hint: serviceKindHint,
-  refusal: serviceKindRefusal,
-  reload: reloadServiceKinds,
-  onPicked: onServiceKindPicked,
-  onTemplateApplied,
-  releasePlaces,
-  clearRefusal: clearServiceKindRefusal,
-  takeRefusal: takeServiceKindRefusal,
-} = usePracticeServiceKind(formValues)
-// FE-436: the bounds of the duration, the places and a series are the
-// instance's settings.
-const appSettings = useAppSettings()
-const { form, errors, validate } = usePracticeForm(formValues, () => ({
-  checkFuture: true,
-  serviceKindRequired: serviceKindRequired.value,
-  limits: practiceLimits(appSettings.value),
-}))
-const durationChoices = computed(() =>
-  durationOptions(practiceLimits(appSettings.value).duration, form.duration_minutes),
-)
-// FE-420: whether "paid" is on offer, and the starting price of the field.
-const { paidOffered } = usePracticePrice(form)
 
 // §1.6 delegation: whose practice is being created. `masterId` in the query
 // (the master's public page CTA) names the master; `schoolId` (the school
@@ -659,6 +335,37 @@ const targetMasterId = computed(() => delegatedMaster.value?.id ?? (selectedMast
 const targetsForeignMaster = computed(
   () => contextSchoolId.value !== '' && targetMasterId.value !== null,
 )
+
+// -- Form state, validation, request body: the shared practice-form model
+// (usePracticeForm, through usePracticeCreateFields -- the model of the
+// fields PracticeFormFields draws). The timezone is the master's profile zone
+// (the field was removed from the form, operator 2026-06-18); create always
+// requires a start in the future.
+//
+// T21-6 (PROMPT №546) / FE-92: the pickers offer the confirmed methods of
+// WHOEVER the practice is for -- the caller's own profile methods, or, while
+// a foreign master is targeted, HIS (delegatedMethods; null until loaded ->
+// no options). Offering the caller's set for another master is the
+// submit-time 400 (direction_not_confirmed / style_not_confirmed) the
+// filter exists to prevent, and hiding a direction the master himself holds
+// would block a create the backend would accept. A pick the set no longer
+// allows (the target changed, a draft was restored) is cleared by the
+// composable. The catalog it reads carries the CALLER's private rows only, so
+// another master's own direction is not offered.
+const fields = usePracticeCreateFields({
+  timezone: authStore.user?.timezone,
+  methods: () =>
+    targetsForeignMaster.value ? delegatedMethods.value : masterProfile.value?.methods,
+})
+const { form, errors, validate } = fields
+const {
+  onTemplateApplied,
+  releasePlaces,
+  clearRefusal: clearServiceKindRefusal,
+  takeRefusal: takeServiceKindRefusal,
+} = fields.serviceKind
+const { confirmedMethods, catalogFailed, reloadCatalog, clearRefusals, takeRefusal } =
+  fields.taxonomy
 
 // The school list the picker offers: while targeting a foreign master, ONLY
 // the context school (the practice belongs to it); otherwise every eligible.
@@ -781,34 +488,6 @@ watch(selectedMasterId, (id) => {
   else delegatedMethodsLoadId.value += 1 // drop any in-flight reply
 })
 
-// T21-6 (PROMPT №546) / FE-92: the pickers offer the confirmed methods of
-// WHOEVER the practice is for -- the caller's own profile methods, or, while
-// a foreign master is targeted, HIS (delegatedMethods; null until loaded ->
-// no options). Offering the caller's set for another master is the
-// submit-time 400 (direction_not_confirmed / style_not_confirmed) the
-// filter exists to prevent, and hiding a direction the master himself holds
-// would block a create the backend would accept. A pick the set no longer
-// allows (the target changed, a draft was restored) is cleared by the
-// composable. The catalog it reads carries the CALLER's private rows only, so
-// another master's own direction is not offered.
-const {
-  confirmedMethods,
-  directionOptions,
-  styleOptions,
-  directionHint,
-  styleHint,
-  refusals,
-  catalogLoading,
-  catalogFailed,
-  reloadCatalog,
-  onDirectionChange,
-  onStyleChange,
-  clearRefusals,
-  takeRefusal,
-} = usePracticeTaxonomyOptions(form, () =>
-  targetsForeignMaster.value ? delegatedMethods.value : masterProfile.value?.methods,
-)
-
 // FE-256: what the pickers wait for -- the catalog, and whose methods (the
 // caller's own profile, or the targeted master's) -- and the read that retries
 // exactly what failed.
@@ -829,10 +508,6 @@ function retryPickers(): void {
 // T24-24 (PROMPT №639): the students audience reads
 // t('masterScreens.createPractice.audience.allMyStudents') on THIS screen
 // ONLY -- passed to the shared PracticeAudiencePicker as `students-label`.
-
-// Lift the focused field above the soft keyboard once it settles (shared M5
-// composable — replaces the bespoke 300ms scrollFieldIntoView, K3).
-const { onFieldFocus } = useKeyboardFieldScroll()
 
 // Back/cancel: return to the real origin. Create opens from BOTH the dashboard
 // empty-state CTA and the practices screen's "+" (goNew) — router.back() lands
@@ -896,31 +571,6 @@ onMounted(() => {
 })
 
 const submitting = ref(false)
-
-// -- Recurrence period options. The on/off toggle drives
-// practice_type (series/live); when on, period/days/end build a RecurrenceSpec
-// sent to the series engine (E3). --
-const RECURRENCE_OPTIONS = [
-  { label: t('masterScreens.createPractice.recurrence.daily'), value: 'daily' },
-  { label: t('masterScreens.createPractice.recurrence.weekly'), value: 'weekly' },
-  { label: t('masterScreens.createPractice.recurrence.biweekly'), value: 'biweekly' },
-]
-
-// Series end condition: never / until_date / after_count → RecurrenceSpec.end.
-const RECURRENCE_END_OPTIONS = [
-  { label: t('masterScreens.createPractice.recurrence.never'), value: 'never' },
-  { label: t('masterScreens.createPractice.picker.date'), value: 'until_date' },
-  { label: t('masterScreens.createPractice.recurrence.afterCount'), value: 'after_count' },
-]
-
-// Difficulty — local masculine-gender labels agreeing with the word "level"
-// (Q1=B); the global DIFFICULTY_LABEL (feminine, agreeing with "practice")
-// stays untouched.
-const DIFFICULTY_OPTIONS_CREATE = [
-  { value: 'beginner', label: t('masterScreens.createPractice.difficulty.beginner') },
-  { value: 'medium', label: t('masterScreens.createPractice.difficulty.medium') },
-  { value: 'high', label: t('masterScreens.createPractice.difficulty.high') },
-]
 
 // Use-template (i18n:masterScreens.createPractice.useTemplate) source: all
 // the master's practices, newest-created
@@ -1212,6 +862,9 @@ function openUnpublishedDraft(): void {
 }
 </script>
 
+<!-- The section layout, shared with PracticeFormFields. -->
+<style scoped src="../../components/shared/practiceFormSections.css"></style>
+
 <style scoped>
 .create-practice {
   min-height: 100%;
@@ -1235,13 +888,6 @@ function openUnpublishedDraft(): void {
    rest (the class is absent). */
 html.is-keyboard-open .create-practice {
   min-height: var(--velo-frozen-vh, 100lvh);
-}
-
-/* Section-title required marker (owner 2026-10-01): sections holding
-   required fields carry a red * in their heading; the per-field rosettes
-   are gone from this screen (the DS components keep them elsewhere). */
-.cp-req {
-  color: var(--velo-error);
 }
 
 /* DS components carry margin-bottom: 16px on their roots (their own form
@@ -1280,29 +926,6 @@ html.is-keyboard-open .create-practice {
   opacity: 0.5;
 }
 
-/* -- Section -- */
-.create-practice__section {
-  display: flex;
-  flex-direction: column;
-  /* Minimal input-to-input distance (owner 2026-10-01): the error slot
-     (17px) + 2px IS the whole gap between consecutive inputs. Everything
-     that is not an input (headings, banners, card stacks) compensates with
-     its own margin below. */
-  gap: var(--velo-gap-2);
-}
-
-.create-practice__section > .velo-section-title {
-  margin-bottom: var(--velo-gap-6);
-}
-
-/* Description section: the textareas are spaced by the section gap alone — drop
-   their own margin-bottom so the description / contraindications /
-   what-to-bring fields sit
-   tight (one step, not the doubled gap + margin) (operator CP-A1). */
-.create-practice__section--desc :deep(.v-textarea) {
-  margin-bottom: var(--space-2);
-}
-
 /* Required-fields legend banner (DS, Phase-3) — pink glass plate, rose seal. */
 .create-practice__legend {
   display: flex;
@@ -1335,77 +958,5 @@ html.is-keyboard-open .create-practice {
   display: flex;
   gap: var(--space-2);
   margin-top: var(--space-2);
-}
-
-/* Recurrence cards (white plates). */
-.create-practice__repeat {
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.create-practice__repeat-title {
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-18);
-  color: var(--velo-text-primary);
-}
-
-/* Error lines are VFieldError rows (owner TZ 2026-11-01): 0px while closed,
-   expanding smoothly on appear; VInput/VSelect keep their red borders via
-   their own :error props. The date/time plates are PracticeSchedulePicker. */
-
-/* -- Recurrence: rows of cards (the card/days take the full width). -- */
-.create-practice__seal-row {
-  display: flex;
-  align-items: flex-start;
-}
-
-/* Stacked plates (repeat card / days / end) need breathing the 2px section
-   gap cannot give them. */
-.create-practice__seal-row + .create-practice__seal-row {
-  margin-top: var(--velo-gap-6);
-}
-
-.create-practice__grow {
-  flex: 1;
-  min-width: 0;
-}
-
-/* -- Weekdays: a wrapper card for the DS primitive VDayPicker. -- */
-.create-practice__days {
-  background: var(--velo-bg-card-solid);
-  border-radius: var(--radius-md);
-  padding: var(--velo-card-padding-y) var(--space-3);
-}
-
-/* The finish sub-control (end-date picker / repeat-count input) — sits below
-   the radios in the flex-COLUMN card; flex:0 0 auto keeps its natural height
-   (the outlined end-date plate gives it a visible edge on the white card). */
-.create-practice__end-control {
-  margin-top: var(--space-3);
-  flex: 0 0 auto;
-}
-
-.create-practice__count-input {
-  width: 160px;
-  height: var(--velo-size-40);
-  padding: 0 var(--space-4);
-  font-family: var(--font-body);
-  font-size: var(--velo-fs-18);
-  color: var(--velo-text-primary);
-  background: var(--velo-bg-card-solid);
-  border: 2px solid var(--velo-border);
-  border-radius: var(--velo-radius-badge);
-}
-
-.create-practice__count-input:focus {
-  outline: none;
-  border-color: var(--velo-border-input-focus);
-}
-
-/* [FE-25] Readable placeholder token (same contract as VInput/VTextarea). */
-.create-practice__count-input::placeholder {
-  color: var(--velo-text-placeholder);
 }
 </style>

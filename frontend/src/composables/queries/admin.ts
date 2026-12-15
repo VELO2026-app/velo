@@ -86,6 +86,7 @@ import {
   getReturnMetric,
   getRevokePreview,
   getUsersList,
+  getActiveSchools,
   getAdminWithdrawals,
   getReportById,
   type AdminMasterDetail,
@@ -379,6 +380,17 @@ export const ADMIN_INVALIDATES = {
     adminKeys.masters(),
     adminKeys.masterAll(),
   ],
+  /**
+   * `POST /admin/practices` (BE-373): a practice born published for a master
+   * -- the masters list and the master's detail (their practice count) and the
+   * platform's practice list.
+   */
+  createMasterPractice: [adminKeys.masters(), adminKeys.masterAll(), adminKeys.practicesAll()],
+  /**
+   * `POST /admin/masters/{id}/students-invite` (BE-373): the master's own link,
+   * answered to the caller; nothing the console shows holds it.
+   */
+  masterStudentsLink: [],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
    * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
@@ -1401,6 +1413,17 @@ export const consoleMastersSearchQuery = defineQueryOptions(
     staleTime: 0,
   }),
 )
+
+/**
+ * Query options for every active school (FE-451: the audience of a created
+ * practice); `enabled` false while the instance has no schools.
+ */
+export const adminActiveSchoolsQuery = defineQueryOptions((enabled: boolean) => ({
+  key: adminKeys.activeSchools(),
+  query: () => getActiveSchools(),
+  staleTime: 0,
+  enabled,
+}))
 
 /** Query options for the schools the masters filter offers (demo builds only). */
 export const consoleSchoolChoicesQuery = defineQueryOptions(() => ({

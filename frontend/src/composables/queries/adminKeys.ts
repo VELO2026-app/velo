@@ -96,6 +96,8 @@ export const adminKeys = {
   serviceKinds: () => ['admin', 'serviceKinds'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
   schools: () => ['admin', 'schools'] as const,
+  /** Every active school, for the audience of a practice created for a master (FE-451). Under the schools prefix. */
+  activeSchools: () => ['admin', 'schools', 'active'] as const,
   /** One filtered page of the console's schools and companies table (api/adminCompanies.ts, FE-357). */
   consoleSchools: (tab: string, search: string, page: number) =>
     ['admin', 'schools', 'console', { tab, search, page }] as const,

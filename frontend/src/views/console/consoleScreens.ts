@@ -23,6 +23,8 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-analytics': () => import('@/views/console/ConsoleAnalyticsView.vue'),
   'console-masters': () => import('@/views/console/people/ConsoleMastersView.vue'),
   'console-masters-detail': () => import('@/views/console/people/ConsoleMasterDetailView.vue'),
+  'console-masters-new-practice': () =>
+    import('@/views/console/people/ConsoleMasterPracticeNewView.vue'),
   'console-users': () => import('@/views/console/people/ConsoleUsersView.vue'),
   // Schools and companies in one table, and the card of either: the type and
   // the price are real, the rest of a company shows in a demo build only

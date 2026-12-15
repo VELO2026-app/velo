@@ -27,6 +27,10 @@
 //                                              unmatched bucket (T21-1, PROMPT №541)
 //   PATCH /api/v1/admin/bookings/{id}/outcome -- an admin's correction of a
 //                                              session's outcome (BE-245)
+//   POST /api/v1/admin/practices             -- a practice for a verified
+//                                              master (BE-373, FE-451)
+//   POST /api/v1/admin/masters/{id}/students-invite -- the master's link into
+//                                              his students (BE-373)
 // =============================================================================
 
 import { api } from '@/api/client'
@@ -56,6 +60,11 @@ import type {
   PaginatedUsersResponse,
   AdminMasterDetail,
   AdminMasterProfileUpdate,
+  AdminCreatePracticeRequest,
+  AdminSchoolListItem,
+  PaginatedAdminSchoolsResponse,
+  PracticeResponse,
+  StudentInviteResponse,
   MasterSchoolRightResponse,
   RevokeMasterAdvisory,
   PromoResponse,
@@ -85,6 +94,11 @@ export type {
   AdminMasterListItem,
   AdminMasterDetail,
   AdminMasterProfileUpdate,
+  AdminCreatePracticeRequest,
+  AdminSchoolListItem,
+  PaginatedAdminSchoolsResponse,
+  PracticeResponse,
+  StudentInviteResponse,
   PaginatedMastersResponse,
   AdminMasterActionResponse,
   RevokeMasterAdvisory,
@@ -279,6 +293,48 @@ export function revokeMaster(userId: string): Promise<RevokeMasterAdvisory> {
  */
 export function inviteMaster(): Promise<InviteMasterResponse> {
   return api.post<InviteMasterResponse>('/api/v1/admin/masters/invite', {})
+}
+
+/**
+ * Create a practice for a master (BE-373): the master's own create body plus
+ * `master_id`; born published, one message to the master. A repeat within the
+ * dedup window returns that practice with `deduplicated: true` -- a draft of
+ * the master's included.
+ *
+ * @throws ApiResponseError 400 `admin_own_practice`,
+ *   `curator_cannot_add_occurrence`, `master_not_verified`,
+ *   `school_not_usable`, `master_not_in_school`
+ */
+export function createPracticeForMaster(
+  body: AdminCreatePracticeRequest,
+): Promise<PracticeResponse> {
+  return api.post<PracticeResponse>('/api/v1/admin/practices', body)
+}
+
+/**
+ * The master's link into his students (BE-373), the one the master gets
+ * himself: made if there is none, the same address on a repeat.
+ *
+ * @throws ApiResponseError 404 `master_not_found` (not a verified master),
+ *   503 `bot_url_not_configured`
+ */
+export function getMasterStudentsLink(masterId: string): Promise<StudentInviteResponse> {
+  return api.post<StudentInviteResponse>(path`/api/v1/admin/masters/${masterId}/students-invite`)
+}
+
+/**
+ * Every active school and company of the platform, page by page. The API names
+ * no school a given master belongs to (FE-451): the create form offers all of
+ * them and the server refuses one that is not his.
+ */
+export async function getActiveSchools(): Promise<AdminSchoolListItem[]> {
+  const items: AdminSchoolListItem[] = []
+  for (;;) {
+    const query = buildQuery({ is_active: true, limit: 100, offset: items.length })
+    const page = await api.get<PaginatedAdminSchoolsResponse>(`/api/v1/admin/schools${query}`)
+    items.push(...page.items)
+    if (page.items.length === 0 || items.length >= page.total) return items
+  }
 }
 
 // ============================================================================

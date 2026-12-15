@@ -117,6 +117,13 @@ export const taxonomyCatalogVersion = ref(0)
 export function applyTaxonomyCatalog(catalog: TaxonomyListResponse): void {
   const rows = JSON.stringify(catalog.directions)
   if (rows === appliedRows) return
+  appliedRows = rows
+  catalogIndex.value = indexCatalog(catalog)
+  taxonomyCatalogVersion.value++
+}
+
+/** The lookups of a catalog, by label and by value. */
+function indexCatalog(catalog: TaxonomyListResponse): CatalogIndex {
   const directionValueByLabel = new Map<string, string>()
   const directionLabelByValue = new Map<string, string>()
   const styleValueByLabel = new Map<string, ReadonlyMap<string, string>>()
@@ -128,14 +135,7 @@ export function applyTaxonomyCatalog(catalog: TaxonomyListResponse): void {
     styleValueByLabel.set(dir.value, new Map(styles.map((s) => [s.label, s.value])))
     styleLabelByValue.set(dir.value, new Map(styles.map((s) => [s.value, s.label])))
   }
-  appliedRows = rows
-  catalogIndex.value = {
-    directionValueByLabel,
-    directionLabelByValue,
-    styleValueByLabel,
-    styleLabelByValue,
-  }
-  taxonomyCatalogVersion.value++
+  return { directionValueByLabel, directionLabelByValue, styleValueByLabel, styleLabelByValue }
 }
 
 /**
@@ -273,6 +273,8 @@ export interface ParseMethodsOptions {
    * may this master hold a practice in".
    */
   acceptValues?: boolean
+  /** Read the strings against this catalog instead of the applied one (FE-451). */
+  catalog?: TaxonomyListResponse
 }
 
 /**
@@ -288,7 +290,7 @@ export function parseMethods(
   methods: string[],
   options: ParseMethodsOptions = {},
 ): MethodSelection {
-  const index = catalogIndex.value
+  const index = options.catalog ? indexCatalog(options.catalog) : catalogIndex.value
   const directions: string[] = []
   const styles: Record<string, string[]> = {}
   const unmatched: string[] = []

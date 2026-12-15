@@ -1122,6 +1122,34 @@
         "failed": "Could not revoke the link",
         "loadFailed": "Could not load the invitations",
         "empty": "No invitations have been issued"
+      },
+      "actions": {
+        "title": "For the master",
+        "copyStudentsLink": "Copy the “My students” link",
+        "copyFailed": "Could not copy. Select the link on the card.",
+        "linkFailed": "Could not get the link",
+        "masterNotFound": "The master was not found or is not verified",
+        "ownProfile": "This is your own master profile: create your own in master mode."
+      },
+      "newPractice": {
+        "back": "Back to the master",
+        "viewOnly": "Your role can only view this section.",
+        "students": "All of the master’s students",
+        "about": "What participants can expect",
+        "noGroups": "The master’s separate student groups cannot be picked in the admin yet.",
+        "allSchools": "All active ones are listed. If the master does not belong to the chosen one, nothing is created.",
+        "timezone": "Time zone",
+        "changeTimezone": "Change",
+        "timezoneNote": "By default this is your own time zone. Check the master’s zone: the date and time above are in the one chosen here.",
+        "draftExists": "The master already has the same one as a draft: it is not published.",
+        "refusal": {
+          "occurrence": "An occurrence cannot be added to another master’s existing series.",
+          "notVerified": "The master is not verified, so nothing can be created for them.",
+          "schoolNotUsable": "The master cannot create for the chosen audience: it is switched off, inactive or the master does not belong to it.",
+          "direction": "This direction is not confirmed for the master.",
+          "style": "This style is not confirmed for the master.",
+          "otherSchool": "The master already has the same one at this time for another audience. Change the title or the time."
+        }
       }
     },
     "users": {

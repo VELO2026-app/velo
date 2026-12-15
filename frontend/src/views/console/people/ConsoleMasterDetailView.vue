@@ -16,6 +16,10 @@
   from the list). Not on the backend yet, so not here: rating, writing to the
   master and documents.
 
+  A verified master has the actions card (FE-451): create a practice for them
+  and copy their link into their students (BE-373), for a role that manages
+  Masters.
+
   The rate per session of a verified master is real (FE-356; BE-246). A demo
   build has, on invented data and marked so: the figures on top of the
   overview and the tabs practices, finance, rights and history (FE-369; the
@@ -127,6 +131,7 @@
             }}<strong>{{ masterStatusLabel(master.master_status) }}</strong>
           </p>
         </ConsoleCard>
+        <MasterActionsCard v-if="isVerified && canManage" :master-id="master.id" />
         <MasterProfileForm :master="master" :readonly="!canManage" />
         <MasterRateCard
           v-if="isVerified && maySeeMoney()"
@@ -166,6 +171,7 @@ import { useQuery } from '@pinia/colada'
 import { VAvatar, VButton, VEmptyState, VLoader, VSegment } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
+import MasterActionsCard from '@/components/console/people/MasterActionsCard.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'

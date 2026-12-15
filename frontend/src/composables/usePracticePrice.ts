@@ -27,12 +27,17 @@ import { amountText, MIN_PRACTICE_PRICE_CENTS } from '@/utils/priceInput'
  *
  * @param form - The form the payment block edits.
  * @param storedPaid - Whether the practice record is paid; omitted on create.
+ * @param loadDefault - Where the default price is read from: the master's route
+ * by default; the admin's console reads it from its own prices (FE-451), the
+ * master's route being closed to an admin.
  * @returns `paidOffered`: whether the form may say "paid". While it may not,
  * the form is held free (a draft saved before the option went off).
  */
 export function usePracticePrice(
   form: { is_free: boolean; price_raw: string },
   storedPaid?: () => boolean,
+  loadDefault: () => Promise<number | null> = async () =>
+    (await getDefaultPracticePrice()).amount_cents,
 ): { paidOffered: ComputedRef<boolean> } {
   const paymentsOn = isOptionEnabled('payments')
   const paidOffered = computed(() => paymentsOn || (storedPaid?.() ?? false))
@@ -42,7 +47,7 @@ export function usePracticePrice(
     // The route is closed with the option (404).
     if (!paymentsOn) return
     try {
-      defaultCents.value = (await getDefaultPracticePrice()).amount_cents
+      defaultCents.value = await loadDefault()
     } catch {
       // A starting value only: without it the master types the price.
     }
