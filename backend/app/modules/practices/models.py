@@ -101,7 +101,7 @@ class AudienceKind(enum.StrEnum):
               anyone editing the practice. Requires an owning school: a
               practice without one cannot carry this kind.
 
-    A blocked student is EXCLUDED from all four -- see
+    A blocked student is EXCLUDED from all of them -- see
     practices/audience_service.py, the single shared predicate every
     enforcement point reuses.
     """
@@ -110,6 +110,15 @@ class AudienceKind(enum.StrEnum):
     STUDENTS = "students"
     GROUPS = "groups"
     SCHOOLS = "schools"
+    # BE-368 (owner's rulings 49, 56): the audience of the format
+    # «Личная» (PracticeType.ONE_ON_ONE) and of nothing else -- one person,
+    # Practice.addressee_user_id, or the holder of the practice's one-time
+    # link before the master's decision (practices/one_on_one_models.py).
+    # NEVER CHOSEN: the server sets it from the format (CHECK
+    # ck_practices_one_on_one_audience below, and the schemas); for anyone
+    # else the practice does not exist -- 404, the answer of a practice
+    # that is not there (practices/audience_service.py).
+    ADDRESSEE = "addressee"
 
 
 class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
@@ -146,6 +155,22 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         CheckConstraint(
             "audience_kind <> 'schools' OR school_id IS NOT NULL",
             name="ck_practices_school_audience_has_school",
+        ),
+        # BE-368: the format «Личная» and its audience go together, both
+        # ways -- the audience is never chosen, it follows the format.
+        CheckConstraint(
+            "(practice_type = 'one_on_one') = (audience_kind = 'addressee')",
+            name="ck_practices_one_on_one_audience",
+        ),
+        # BE-368: one person, one seat, one session -- never a series.
+        CheckConstraint(
+            "practice_type <> 'one_on_one' OR "
+            "(max_participants = 1 AND parent_practice_id IS NULL)",
+            name="ck_practices_one_on_one_single",
+        ),
+        CheckConstraint(
+            "addressee_user_id IS NULL OR practice_type = 'one_on_one'",
+            name="ck_practices_addressee_one_on_one",
         ),
     )
 
@@ -243,6 +268,26 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
             "school.id",
             ondelete="SET NULL",
             name="fk_practices_school_id_school",
+        ),
+        default=None,
+        index=True,
+    )
+
+    # -- Addressee (BE-368) --
+    # The ONE person a «Личная» (one_on_one) practice is for (owner's
+    # ruling 49): chosen at creation from the master's «Мои ученики» (path
+    # 1), or the holder of its one-time link once the master accepts his
+    # request (paths 2 and 3). NULL: nobody yet -- the practice waits for
+    # its link. Only a one_on_one practice carries it (CHECK above).
+    # Writers: create_practice and update_practice (path 1, the change of
+    # the addressee while he holds no live booking and no request is open)
+    # and accept_request (practices/one_on_one_service.py). ON DELETE SET
+    # NULL: a person who is gone leaves the practice without an addressee.
+    addressee_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            name="fk_practices_addressee_user_id_users",
         ),
         default=None,
         index=True,

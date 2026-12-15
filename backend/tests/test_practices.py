@@ -1264,6 +1264,12 @@ async def test_list_practices_filter_type(
 
     Scoped to this test's master via master_id filter to stay
     independent of seed data present in the database.
+
+    BE-368: the other practice was a one_on_one, right while that format
+    was a plain one anyone saw. BE-368 made it a secret one person's: the
+    viewer would not see it with the filter broken either, so the test
+    would prove nothing -- the other practice is a 'replay', which he does
+    see.
     """
     auth = await _make_verified_master(client, db_session)
     master_id = auth["user"]["id"]
@@ -1273,8 +1279,8 @@ async def test_list_practices_filter_type(
     )
     await _create_and_publish(
         client, auth,
-        practice_type="one_on_one",
-        title="OneOnOne",
+        practice_type="replay",
+        title="Replay",
     )
 
     user_auth = await login_user(

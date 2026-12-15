@@ -105,6 +105,10 @@ from app.modules.velpay.models import (  # noqa: F401  # BE-311
 from app.modules.practices.service_kind_models import PracticeServiceKind  # noqa: F401  # BE-318
 from app.core.instance_settings import InstanceSettings  # noqa: F401  # BE-360
 from app.modules.packages.models import SessionPackage  # noqa: F401  # BE-307
+from app.modules.practices.one_on_one_models import (  # noqa: F401  # BE-368
+    OneOnOneLink,
+    OneOnOneRequest,
+)
 
 # ---------------------------------------------------------------------------
 # Alembic Config object — provides access to alembic.ini values.

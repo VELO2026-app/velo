@@ -89,7 +89,54 @@ from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 SCHOOL_PRACTICE_AUDIENCES = frozenset({
     AudienceKind.PUBLIC.value,
     AudienceKind.SCHOOLS.value,
+    # BE-368: a «Личная» of a school -- the audience follows the format
+    # (check_one_on_one below), the curator of the school sees it.
+    AudienceKind.ADDRESSEE.value,
 })
+
+
+def check_one_on_one(
+    practice_type: str,
+    audience_kind: str,
+    *,
+    audience_sent: bool,
+    addressee_user_id: UUID | None,
+    max_participants: int | None,
+    parent_practice_id: UUID | None,
+) -> tuple[str, int | None]:
+    """THE rule of the format «Личная» (BE-368, owner's rulings 49, 56) for
+    a practice being created: (the audience, the capacity) to store, or
+    ValueError.
+
+    one_on_one -- the audience is 'addressee', set here, never chosen: an
+    audience SENT and not 'addressee' is refused; one seat -- 1, set here,
+    any other number refused; never a series -- a series parent refused
+    (a recurrence is refused for any type but 'series' already,
+    _check_recurrence_requires_series).
+    Any other format -- neither an addressee nor the audience 'addressee'.
+
+    Raises ValueError (the schema validator turns it into a 422).
+    """
+    if practice_type == PracticeType.ONE_ON_ONE.value:
+        if audience_sent and audience_kind != AudienceKind.ADDRESSEE.value:
+            raise ValueError(
+                "a one_on_one practice's audience is its addressee and is "
+                "not chosen: omit audience_kind"
+            )
+        if max_participants not in (None, 1):
+            raise ValueError("a one_on_one practice has exactly one seat")
+        if parent_practice_id is not None:
+            raise ValueError("a one_on_one practice cannot be a series")
+        return AudienceKind.ADDRESSEE.value, 1
+    if addressee_user_id is not None:
+        raise ValueError(
+            "addressee_user_id is only allowed on a one_on_one practice"
+        )
+    if audience_kind == AudienceKind.ADDRESSEE.value:
+        raise ValueError(
+            "audience_kind='addressee' belongs to a one_on_one practice"
+        )
+    return audience_kind, max_participants
 
 
 def check_school_audience(
@@ -275,6 +322,13 @@ class CreatePracticeRequest(BaseModel):
     # service (_effective_master_id_or_4xx), not in a validator here.
     master_id: UUID | None = None
 
+    # BE-368: the ONE person a one_on_one practice is for (path 1 of
+    # ruling 49) -- one of the master's «Мои ученики»; omitted or null: the
+    # practice waits for its one-time link (paths 2, 3). Refused on any
+    # other format (check_one_on_one); whether this person may be the
+    # addressee is the service's question (one_on_one_service.py).
+    addressee_user_id: UUID | None = None
+
     @field_validator("audience_kind")
     @classmethod
     def audience_kind_must_be_valid(cls, v: str) -> str:
@@ -285,6 +339,20 @@ class CreatePracticeRequest(BaseModel):
                 f"audience_kind must be one of {sorted(allowed)}, got '{v}'"
             )
         return v
+
+    @model_validator(mode="after")
+    def _check_one_on_one(self) -> "CreatePracticeRequest":
+        """BE-368: the format «Личная» -- check_one_on_one. Runs before the
+        audience checks below, which then see the audience it sets."""
+        self.audience_kind, self.max_participants = check_one_on_one(
+            self.practice_type,
+            self.audience_kind,
+            audience_sent="audience_kind" in self.model_fields_set,
+            addressee_user_id=self.addressee_user_id,
+            max_participants=self.max_participants,
+            parent_practice_id=self.parent_practice_id,
+        )
+        return self
 
     @model_validator(mode="after")
     def _check_group_ids_match_audience_kind(self) -> "CreatePracticeRequest":
@@ -458,6 +526,12 @@ class UpdatePracticeRequest(BaseModel):
     # extra="ignore", because ignoring it would answer 200 to "move this
     # practice to another school" and leave it where it was.
     school_id: UUID | None = None
+    # BE-368: the addressee of a one_on_one practice, changed or removed
+    # (null: the practice goes back to waiting for its link). Not sent:
+    # unchanged. The rules are the service's (update_practice ->
+    # one_on_one_service.change_addressee): one_on_one only, and not while
+    # the addressee holds a live booking or a request is open.
+    addressee_user_id: UUID | None = None
 
     @field_validator("audience_kind")
     @classmethod
@@ -731,6 +805,17 @@ class PracticeResponse(BaseModel):
     school_id: UUID | None = None
     school_name: str | None = None
     audience_unavailable: bool = False
+
+    # -- Addressee (BE-368) --
+    # addressee_user_id: the one person of a one_on_one practice, or null
+    # (any other format; a one_on_one practice still waiting for its
+    # link). From the column. Everyone who reads a one_on_one practice may
+    # see it: its master, its curator, the addressee himself, the holder of
+    # its link -- the practice is nobody else's to read (404).
+    # addressee_name: his name -- filled by the detail endpoint for the
+    # practice's master and the curator of its school; null otherwise.
+    addressee_user_id: UUID | None = None
+    addressee_name: str | None = None
 
     # -- Series meta (E3 batch 2; computed by the service for series roots) --
     # Populated only for a `series` practice whose ROOT carries a recurrence

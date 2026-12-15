@@ -46,6 +46,20 @@
 # deletes the join (block_student), and the block clause below refuses a
 # blocked viewer first anyway.
 #
+# BE-368 (owner's rulings 49, 56, 57) -- THE FIFTH KIND, 'addressee', the
+# audience of the format «Личная» (one_on_one) and of nothing else. Its
+# viewers: the practice's addressee (Practice.addressee_user_id) and the
+# holder of its one-time link until the master's decision
+# (_addressee_clause). The master passes everywhere as the owner; the
+# curator of the practice's school reads it through his own paths (the
+# detail's curator pass, the school's screens) and an admin through the
+# console (ruling 57) -- neither passes this predicate. For everyone else
+# the practice DOES NOT EXIST: assert_viewer_can_access_practice answers
+# 404 "Practice not found", the very answer of an id no practice has, and
+# never one of the codes below -- a code would tell a stranger there is a
+# practice he may not see (gate BE-368, R2). The blocks and the closed
+# school are checked as for every kind, inside the same 404.
+#
 # The three _*_clause() functions are the single source of truth for each
 # condition -- both viewer_audience_clause (composes all three into one SQL
 # WHERE-clause boolean, correlated to the module-level Practice table) and
@@ -56,12 +70,21 @@
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, false, or_, select, true
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    exists,
+    false,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.config import settings
-from app.core.exceptions import ForbiddenError
+from app.core.exceptions import ForbiddenError, NotFoundError
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.masters.groups_models import (
     MasterGroupMembership,
@@ -74,6 +97,11 @@ from app.modules.practices.models import (
     Practice,
     PracticeAudienceGroup,
     PracticeStatus,
+)
+from app.modules.practices.one_on_one_models import (
+    OneOnOneLink,
+    OneOnOneRequest,
+    OneOnOneRequestStatus,
 )
 from app.modules.schools.models import (
     School,
@@ -140,6 +168,35 @@ def _blocked_clause(user_id: UUID) -> ColumnElement[bool]:
         )
         .exists()
     )
+
+
+def _addressee_clause(user_id: UUID) -> ColumnElement[bool]:
+    """True iff `user_id` may see the (correlated) «Личная» practice by
+    the audience 'addressee' (BE-368, module header): he is its addressee,
+    or he holds its one-time link -- spent by him, not revoked by a newer
+    link -- and that link has no request that ended (declined, expired,
+    cancelled; an accepted one made him the addressee). So the holder sees
+    the practice from the moment he opens the link until the master's
+    decision, and not a moment after a refusal."""
+    ended_request = (
+        select(OneOnOneRequest.id)
+        .where(
+            OneOnOneRequest.link_id == OneOnOneLink.id,
+            OneOnOneRequest.status != OneOnOneRequestStatus.OPEN.value,
+        )
+        .correlate(OneOnOneLink)
+    )
+    holds_link = (
+        select(OneOnOneLink.id)
+        .where(
+            OneOnOneLink.practice_id == Practice.id,
+            OneOnOneLink.spent_by_user_id == user_id,
+            OneOnOneLink.revoked_at.is_(None),
+            ~exists(ended_request),
+        )
+        .correlate(Practice)
+    )
+    return or_(Practice.addressee_user_id == user_id, exists(holds_link))
 
 
 def _school_blocked_clause(user_id: UUID) -> ColumnElement[bool]:
@@ -549,6 +606,27 @@ def practice_in_school_feedback_clause(school_id: UUID) -> ColumnElement[bool]:
     )
 
 
+def reachable_clause(user_id: UUID) -> ColumnElement[bool]:
+    """True iff nothing PERSONAL keeps `user_id` from the (correlated)
+    Practice whatever its audience: not blocked by its master, not blocked
+    in its school, not isolated away from it by a closed school -- the
+    three first conditions of viewer_audience_clause, the same clauses.
+    BE-368: the check of a «Личная»'s addressee before he is named
+    (practices/one_on_one_service.py) and of a link's opener."""
+    return and_(
+        ~_blocked_clause(user_id),
+        ~_school_blocked_clause(user_id),
+        closed_school_clause(user_id),
+    )
+
+
+async def clause_true_for(
+    practice_id: UUID, clause: ColumnElement[bool], session: AsyncSession,
+) -> bool:
+    """_clause_true_for, for the modules beside this one (BE-368)."""
+    return await _clause_true_for(practice_id, clause, session)
+
+
 def viewer_audience_clause(user_id: UUID) -> ColumnElement[bool]:
     """SQL boolean expression correlated to the module-level Practice table
     -- the caller's query MUST select FROM Practice (directly, or via a
@@ -569,13 +647,12 @@ def viewer_audience_clause(user_id: UUID) -> ColumnElement[bool]:
             Practice.audience_kind == AudienceKind.SCHOOLS.value,
             _is_school_audience_clause(user_id),
         ),
+        and_(
+            Practice.audience_kind == AudienceKind.ADDRESSEE.value,
+            _addressee_clause(user_id),
+        ),
     )
-    return and_(
-        ~_blocked_clause(user_id),
-        ~_school_blocked_clause(user_id),
-        closed_school_clause(user_id),
-        audience_ok,
-    )
+    return and_(reachable_clause(user_id), audience_ok)
 
 
 async def _clause_true_for(
@@ -715,6 +792,15 @@ async def assert_viewer_can_access_practice(
     if practice.master_id == user_id:
         return
 
+    # BE-368: a «Личная» -- the whole predicate in one probe, and one
+    # answer for every refusal: the practice is not there (module header).
+    if practice.audience_kind == AudienceKind.ADDRESSEE.value:
+        if not await _clause_true_for(
+            practice.id, viewer_audience_clause(user_id), session,
+        ):
+            raise NotFoundError("Practice not found")
+        return
+
     if await _clause_true_for(practice.id, _blocked_clause(user_id), session):
         raise ForbiddenError(
             "You are blocked by this practice's master", code="blocked_by_master",
@@ -785,6 +871,7 @@ async def assert_viewer_can_access_practice(
     # GT-11: the 4th value this guard was written for has now ARRIVED and
     # has its own branch above. The guard stays. It was never about that
     # particular missing value -- it is about there always being one.
+    # BE-368: so did a 5th ('addressee'), answered at the top as a 404.
     raise ForbiddenError(
         "Unrecognized audience_kind", code="not_in_audience",
     )

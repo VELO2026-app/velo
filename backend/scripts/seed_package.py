@@ -205,6 +205,46 @@ def check_set(name: str, data: Any) -> list[str]:
                 or "rating" not in att["feedback"]
             ):
                 problems.append(f"{at}.feedback: `rating` is required")
+    problems.extend(one_on_one_problems(name, data))
+    return problems
+
+
+def one_on_one_problems(name: str, data: dict) -> list[str]:
+    """BE-368: every «Личная» of a set (`practice_type` "one_on_one")
+    names its addressee -- `addressee`, a key of `students` -- and he is on
+    its master's «Мои ученики» in the SAME set: an attendee with
+    booking_status "attended" of a "completed" practice of that master (the
+    list's definition, owner's ruling 54). The service refuses any other
+    addressee, so a set that breaks this would stop halfway through its
+    seed. The one copy of the rule: seed.py's seed_profile reads it too."""
+    practices = [p for p in data.get("practices") or [] if isinstance(p, dict)]
+    students = {
+        s.get("key") for s in data.get("students") or [] if isinstance(s, dict)
+    }
+    attended = {
+        (p.get("master"), a.get("student"))
+        for p in practices
+        if p.get("state") == "completed"
+        for a in p.get("attendees") or []
+        if isinstance(a, dict) and a.get("booking_status") == "attended"
+    }
+    problems: list[str] = []
+    for i, p in enumerate(data.get("practices") or []):
+        if not isinstance(p, dict) or p.get("practice_type") != "one_on_one":
+            continue
+        where = f"{name}: practices[{i}] '{p.get('title')}'"
+        addressee = p.get("addressee")
+        if addressee not in students:
+            problems.append(
+                f"{where}: one_on_one needs `addressee`, a key of students "
+                f"(got {addressee!r})"
+            )
+        elif (p.get("master"), addressee) not in attended:
+            problems.append(
+                f"{where}: one_on_one for `{addressee}`, who is not on the "
+                f"master's «Мои ученики» in this set -- no attended booking "
+                f"of a completed practice of `{p.get('master')}`"
+            )
     return problems
 
 

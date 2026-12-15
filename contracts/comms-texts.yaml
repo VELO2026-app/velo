@@ -200,6 +200,22 @@ types:
     words: core
     variables: [practice_title, scheduled_at]
     from_comms: {email: [open_link, button_text]}
+  practice.one_on_one_assigned:
+    words: core
+    variables: [master_name, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
+  practice.one_on_one_requested:
+    words: core
+    variables: [practice_title, requester_name, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
+  practice.one_on_one_declined:
+    words: core
+    variables: [master_name, practice_title]
+    from_comms: {email: [open_link, button_text]}
+  practice.one_on_one_expired:
+    words: core
+    variables: [master_name, practice_title]
+    from_comms: {email: [open_link, button_text]}
   school.transfer_offered:
     words: core
     variables: [actor_name, school_name]
