@@ -54,8 +54,11 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: toastSuccess, info: toastInfo }),
 }))
 
-const ADMIN_ID = 'admin1'
-const DRAFT_KEY = `velo:admin-create-practice-draft:${ADMIN_ID}:m1`
+// A new admin for every test: the draft's debounced save outlives the unmounted
+// screen, and on a shared key it would write into the next test.
+let testNo = 0
+let adminId = ''
+const draftKey = (master = 'm1') => `velo:admin-create-practice-draft:${adminId}:${master}`
 
 function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
   return {
@@ -153,7 +156,7 @@ async function mount(expectForm = true): Promise<void> {
   await router.push('/admin/masters/m1/practice-new')
   const pinia = createPinia()
   setActivePinia(pinia)
-  useAuthStore().user = { id: ADMIN_ID, timezone: 'Europe/Berlin', role: 'admin' } as never
+  useAuthStore().user = { id: adminId, timezone: 'Europe/Berlin', role: 'admin' } as never
   root = document.createElement('div')
   document.body.appendChild(root)
   app = createApp({ template: '<RouterView />' })
@@ -239,6 +242,8 @@ async function restoreAndSubmit(): Promise<void> {
 }
 
 beforeEach(async () => {
+  testNo += 1
+  adminId = `admin${testNo}`
   await setLocale('ru')
   localStorage.clear()
   options.payments = true
@@ -319,8 +324,8 @@ describe('what the form offers is the chosen master’s', () => {
   })
 
   it('offers its own draft, not the admin’s own nor another master’s', async () => {
-    localStorage.setItem(`velo:create-practice-draft:${ADMIN_ID}`, draft())
-    localStorage.setItem(`velo:admin-create-practice-draft:${ADMIN_ID}:m2`, draft())
+    localStorage.setItem(`velo:create-practice-draft:${adminId}`, draft())
+    localStorage.setItem(draftKey('m2'), draft())
     await mount()
     expect(button('Восстановить')).toBeUndefined()
   })
@@ -347,7 +352,7 @@ describe('what the form offers is the chosen master’s', () => {
 
 describe('the send', () => {
   it('posts the master’s create body with master_id in the admin’s zone and opens the card', async () => {
-    localStorage.setItem(DRAFT_KEY, draft({ audience_kind: 'students' }))
+    localStorage.setItem(draftKey(), draft({ audience_kind: 'students' }))
     await mount()
     await restoreAndSubmit()
 
@@ -362,11 +367,11 @@ describe('the send', () => {
     })
     expect(toastSuccess).toHaveBeenCalledWith('Практика опубликована — мастер получит уведомление')
     expect(router.currentRoute.value.fullPath).toBe('/admin/practices/p9')
-    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    expect(localStorage.getItem(draftKey())).toBeNull()
   })
 
   it('sends the school of a school audience', async () => {
-    localStorage.setItem(DRAFT_KEY, draft({ audience_kind: 'schools', audience_school_id: 's2' }))
+    localStorage.setItem(draftKey(), draft({ audience_kind: 'schools', audience_school_id: 's2' }))
     await mount()
     await restoreAndSubmit()
     expect(sentBody()).toMatchObject({
@@ -376,7 +381,7 @@ describe('the send', () => {
   })
 
   it('sends the zone the admin picked', async () => {
-    localStorage.setItem(DRAFT_KEY, draft())
+    localStorage.setItem(draftKey(), draft())
     await mount()
     button('Восстановить')?.click()
     await flush()
@@ -395,7 +400,7 @@ describe('the send', () => {
   })
 
   it('sends nothing while a required field is empty', async () => {
-    localStorage.setItem(DRAFT_KEY, draft({ title: '' }))
+    localStorage.setItem(draftKey(), draft({ title: '' }))
     await mount()
     await restoreAndSubmit()
     expect(adminApi.createPracticeForMaster).not.toHaveBeenCalled()
@@ -403,7 +408,7 @@ describe('the send', () => {
   })
 
   it('sends once for two presses before the button is redrawn', async () => {
-    localStorage.setItem(DRAFT_KEY, draft())
+    localStorage.setItem(draftKey(), draft())
     await mount()
     button('Восстановить')?.click()
     await flush()
@@ -416,7 +421,7 @@ describe('the send', () => {
 
   it('tells a repeat and opens that practice', async () => {
     vi.mocked(adminApi.createPracticeForMaster).mockResolvedValue(created({ deduplicated: true }))
-    localStorage.setItem(DRAFT_KEY, draft())
+    localStorage.setItem(draftKey(), draft())
     await mount()
     await restoreAndSubmit()
     expect(toastInfo).toHaveBeenCalledWith('Такая практика уже есть у мастера')
@@ -428,7 +433,7 @@ describe('the send', () => {
     vi.mocked(adminApi.createPracticeForMaster).mockResolvedValue(
       created({ deduplicated: true, status: 'draft' }),
     )
-    localStorage.setItem(DRAFT_KEY, draft())
+    localStorage.setItem(draftKey(), draft())
     await mount()
     await restoreAndSubmit()
     expect(toastInfo).toHaveBeenCalledWith(
@@ -463,20 +468,20 @@ describe('the send', () => {
     vi.mocked(adminApi.createPracticeForMaster).mockRejectedValue(
       new ApiResponseError(status, 'raw detail', code),
     )
-    localStorage.setItem(DRAFT_KEY, draft())
+    localStorage.setItem(draftKey(), draft())
     await mount()
     await restoreAndSubmit()
     expect(toastError).toHaveBeenCalledWith(words)
     expect(router.currentRoute.value.name).toBe('console-masters-new-practice')
     expect(button('Создать практику')).toBeDefined()
-    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull()
+    expect(localStorage.getItem(draftKey())).not.toBeNull()
   })
 
   it('reads the master again when a refusal says the card is out of date', async () => {
     vi.mocked(adminApi.createPracticeForMaster).mockRejectedValue(
       new ApiResponseError(400, 'raw detail', 'master_not_verified'),
     )
-    localStorage.setItem(DRAFT_KEY, draft())
+    localStorage.setItem(draftKey(), draft())
     await mount()
     vi.mocked(adminApi.getMasterById).mockResolvedValue(master({ master_status: 'suspended' }))
     await restoreAndSubmit()
@@ -492,7 +497,7 @@ describe('the send', () => {
     vi.mocked(adminApi.createPracticeForMaster).mockRejectedValue(
       new ApiResponseError(400, 'raw detail', 'service_kind_not_active'),
     )
-    localStorage.setItem(DRAFT_KEY, draft({ service_kind: 'talk' }))
+    localStorage.setItem(draftKey(), draft({ service_kind: 'talk' }))
     await mount()
     await restoreAndSubmit()
     expect(toastError).not.toHaveBeenCalled()
@@ -503,7 +508,7 @@ describe('the send', () => {
     vi.mocked(adminApi.createPracticeForMaster).mockRejectedValue(
       new ApiResponseError(400, "direction 'own_way' is not an active direction", 'bad_request'),
     )
-    localStorage.setItem(DRAFT_KEY, draft())
+    localStorage.setItem(draftKey(), draft())
     await mount()
     await restoreAndSubmit()
     expect(toastError).not.toHaveBeenCalled()
@@ -520,7 +525,7 @@ describe('no form', () => {
   })
 
   it('for the admin’s own card', async () => {
-    vi.mocked(adminApi.getMasterById).mockResolvedValue(master({ id: ADMIN_ID }))
+    vi.mocked(adminApi.getMasterById).mockResolvedValue(master({ id: adminId }))
     await mount(false)
     expect(text()).toContain('Это ваш профиль мастера')
     expect(button('Создать практику')).toBeUndefined()
