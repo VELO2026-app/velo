@@ -1215,6 +1215,17 @@ export interface JoinSchoolResponse {
   already_member: boolean
 }
 
+/** POST /masters/students/join (BE-370): the token from the students__{token} link. The bounds of JoinGroupRequest.token -- both are secrets.token_urlsafe(32) outputs. */
+export interface JoinStudentInviteRequest {
+  token: string
+}
+
+/** POST /masters/students/join (BE-370): whose student the person is now -- the same answer on a repeat. */
+export interface JoinStudentInviteResponse {
+  master_id: string
+  master_name: string
+}
+
 /** One service kind of the B2C segment (BE-318). */
 export interface KindFigures {
   service_kind: string | null
@@ -2681,7 +2692,12 @@ export interface StudentGroupsResponse {
   groups: StudentGroupItem[]
 }
 
-/** One student in the master's students list. needs_attention is True when the student's MOST RECENT feedback on this master's practices needs attention (rating 1-4, zones bad and low -- BE-77) -- the same signal that feeds the dashboard "needs attention" block (consistent with the reviews projection). */
+/** POST /masters/me/students/invite and /invite/reset (BE-370): the master's one link into his students -- the same url on every get, a new one after a reset. */
+export interface StudentInviteResponse {
+  invite_url: string
+}
+
+/** One student in the master's students list. practices_count is the number of his practices the student attended -- 0 for one who is on the list by a join by the master's link only. needs_attention is True when the student's MOST RECENT feedback on this master's practices needs attention (rating 1-4, zones bad and low -- BE-77) -- the same signal that feeds the dashboard "needs attention" block (consistent with the reviews projection). */
 export interface StudentListItem {
   id: string
   name: string

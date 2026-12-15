@@ -17,8 +17,10 @@
 #
 # LOCK ORDER (the module's one record of it; every writer here follows it):
 #
-#   master_student (the (master, student) row) -> Practice (by id)
-#     -> Booking -> users (the student's row) -> master_profiles
+#   master_student (the (master, student) row)
+#     -> master_student_invite (the master's link row, BE-370)
+#     -> Practice (by id) -> Booking -> users (the student's row)
+#     -> master_profiles
 #
 #   master_student is taken FIRST and by an upsert (_take_master_student),
 #   never by read-then-insert: two writers of the same pair meet on the
@@ -27,6 +29,24 @@
 #   path that holds a Practice or Booking lock touches master_student --
 #   booking and audience code only read it, unlocked -- so taking it first
 #   cannot close a cycle.
+#
+#   master_student_invite (BE-370) is the meeting point of everyone who
+#   writes or removes a join by the master's link (master_student_join):
+#   join_student_invite holds it FOR SHARE from its token lookup to its
+#   INSERT, block_student takes it FOR UPDATE right after master_student
+#   and only then deletes the joins, reset_student_invite UPDATEs its token.
+#   So a join and a block meet on one row in either order -- the block
+#   waits and then deletes the committed join (its DELETE is a new
+#   statement), or the join waits and then reads the committed block (403)
+#   -- and a join that waited for a reset re-checks the row's new token and
+#   finds none (404). Here because a join takes nothing before it and
+#   nothing after it but its own INSERT (whose FK takes KEY SHARE on two
+#   users rows -- no conflict with the NO KEY UPDATE a block takes later),
+#   and no path holding a Practice, Booking, users or master_profiles lock
+#   takes it. ITS REACH: it serializes the block only with writers of
+#   master_student_join that come through the link. A writer of that table
+#   by another way finds its own meeting point with block_student; this
+#   row does not cover it.
 #
 #   "Practice (by id)" is the order recorded once for every writer of
 #   several practices in practices/service.py (PRACTICE ROW ORDER).
@@ -54,7 +74,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.app_links import GROUP_INVITE, invite_url
+from app.core.app_links import GROUP_INVITE, STUDENT_INVITE, invite_url
 from app.core.config import settings
 from app.core.exceptions import (
     BadRequestError,
@@ -71,7 +91,10 @@ from app.modules.masters.groups_models import (
     MasterGroup,
     MasterGroupMembership,
     MasterStudent,
+    MasterStudentInvite,
+    MasterStudentJoin,
 )
+from app.modules.masters.service import is_master_verified
 from app.modules.payments.refund import lock_refund_owners, refund_booking
 from app.modules.practices.models import Practice, PracticeAudienceGroup, PracticeStatus
 from app.modules.schools.models import (
@@ -153,7 +176,11 @@ def master_link_clause(
         MasterGroupMembership.group_id == MasterGroup.id,
         MasterGroup.master_id == master_id,
     )
-    sources = [booking, waitlist, membership]
+    joined = exists().where(
+        MasterStudentJoin.master_id == master_id,
+        MasterStudentJoin.student_user_id == person_id,
+    )
+    sources = [booking, waitlist, membership, joined]
 
     if action in (MasterLinkAction.INTERNAL, MasterLinkAction.OPEN_CHAT):
         sources.append(
@@ -223,7 +250,12 @@ async def has_master_link(
       - membership of ANY of this master's custom groups -- the invite-link
         join is stored ONLY as this row (no source column on
         master_group_membership, no joiner on group_invite), so "came by
-        the master's invite" reads as "is in one of his groups".
+        the master's invite" reads as "is in one of his groups";
+      - a join by the master's link into his students (master_student_join,
+        BE-370, owner's ruling 50) -- the person opened the master's link
+        and joined: his own act, so it counts for GRANT_ACCESS too (the
+        master may pick him for a one-to-one practice, BE-368). A block
+        deletes the row (block_student); an unblock does not bring it back.
 
     INTERNAL and OPEN_CHAT also accept an existing conversation of the pair
     with this master as its master: a chat_threads row with the person as
@@ -263,9 +295,10 @@ async def has_master_link(
 
     Reads only, unlocked. A booking or waitlist row is never deleted (no
     code path does; their FKs cascade only from a hard delete of a user or
-    a practice, which nothing performs). A membership, a conversation or a
-    school row can be removed concurrently; the caller then acts as if it
-    had run just before that removal -- one of the two serial orders.
+    a practice, which nothing performs). A membership, a join by the link,
+    a conversation or a school row can be removed concurrently; the caller
+    then acts as if it had run just before that removal -- one of the two
+    serial orders.
     """
     clause = master_link_clause(master_id, person_id, action=action)
     return bool(await session.scalar(select(clause)))
@@ -280,7 +313,7 @@ def _derived_students_base(master_id: UUID):
     """"Ученики" is a CONTACT LIST (T-37, owner-ruled 2026-08-13/14; CANCELLED
     amendment owner-ruled 2026-08-14, PROMPT №707): the UNION of everyone who
     has made contact with this master, minus anyone MasterStudent.blocked_at'd.
-    Four sources, each deduped-by-user_id via a SQL UNION (not UNION ALL --
+    Five sources, each deduped-by-user_id via a SQL UNION (not UNION ALL --
     the dedup IS the union, no extra DISTINCT needed):
       - bookings: ANY booking status at all on one of this master's
         practices, INCLUDING CANCELLED -- owner-ruled 2026-08-14 (amendment):
@@ -304,12 +337,17 @@ def _derived_students_base(master_id: UUID):
         hand-adding someone, so both count. Consequence stated and accepted:
         a hand-added member now also appears in the general "Ученики" list,
         not only their custom group.
+      - a join by the master's link into his students (MasterStudentJoin,
+        BE-370, owner's ruling 50): the person joined by his own act. A
+        block deletes the row, so a blocked person is out of this source
+        as well as out of the list.
 
     NOT the entitlement predicate (practices/audience_service.py
     STUDENT_ENTITLEMENT_STATUSES, untouched by this amendment -- CANCELLED
     stays excluded from the RIGHT to enter a students-only practice) and NOT
-    students_service.list_master_students (the ATTENDED-only "Мои ученики"
-    CRM count, owner-ruled №609, deliberately NOT unified with this) --
+    students_service.list_master_students ("Мои ученики", owner-ruled №609:
+    those who attended a practice of this master, plus -- owner's ruling 54
+    -- those who joined by his link; deliberately NOT unified with this) --
     three different questions, kept separate on purpose; see
     audience_service.py's own header.
 
@@ -368,8 +406,12 @@ def _derived_students_base(master_id: UUID):
         .join(MasterGroup, MasterGroup.id == MasterGroupMembership.group_id)
         .where(MasterGroup.master_id == master_id)
     )
+    join_contacts = select(MasterStudentJoin.student_user_id.label("user_id")).where(
+        MasterStudentJoin.master_id == master_id,
+    )
     contact_ids = union(
         booking_contacts, chat_contacts, waitlist_contacts, group_contacts,
+        join_contacts,
     ).subquery()
 
     return (
@@ -1160,10 +1202,11 @@ async def set_student_tag(
 async def block_student(
     master_id: UUID, student_user_id: UUID, session: AsyncSession,
 ) -> dict:
-    """Block a student: set blocked_at, drop them from every custom group,
-    cancel+refund their FUTURE confirmed bookings on this master's
-    practices, and remove their ACTIVE waitlist entries for this master's
-    practices (owner Q13, PROMPT №613).
+    """Block a student: set blocked_at, drop them from every custom group
+    and their join by the master's link (BE-370), cancel+refund their
+    FUTURE confirmed bookings on this master's practices, and remove their
+    ACTIVE waitlist entries for this master's practices (owner Q13, PROMPT
+    №613).
 
     Money movement REUSES refund_booking() (payments/refund.py) exactly as
     refund_all_bookings_for_practice() already does for a master-initiated
@@ -1209,6 +1252,17 @@ async def block_student(
     await _take_master_student(
         master_id, student_user_id, session,
         blocked_at=now, blocked_with_link=True,
+    )
+    # BE-370: the join by the master's link goes, as the memberships below
+    # do; an unblock does not bring it back. The link row first -- the
+    # meeting point with a join in flight (LOCK ORDER, module header): a
+    # join that holds it commits before this DELETE, which then sees it.
+    await _lock_student_invite_of(master_id, session)
+    await session.execute(
+        delete(MasterStudentJoin).where(
+            MasterStudentJoin.master_id == master_id,
+            MasterStudentJoin.student_user_id == student_user_id,
+        )
     )
 
     # Drop from ALL this master's custom groups.
@@ -1612,3 +1666,169 @@ async def join_group_by_token(
         "group_name": group.name,
         "master_name": display_name(master.first_name, master.last_name),
     }
+
+
+# ===========================================================================
+# BE-370: the master's reusable link into his students
+# ===========================================================================
+
+
+def _student_invite_url(token: str) -> str:
+    return invite_url(STUDENT_INVITE, token)
+
+
+def _require_bot_url() -> None:
+    """503 bot_url_not_configured without telegram_bot_url -- the guard of
+    get_or_create_group_invite: the /i/ page's one button leads into the
+    bot, and a link to an unconfigured bot would be broken."""
+    if not settings.telegram_bot_url:
+        raise VeloError(
+            message="telegram_bot_url is not configured",
+            code="bot_url_not_configured",
+            status_code=503,
+        )
+
+
+async def get_or_create_student_invite(
+    master_id: UUID, session: AsyncSession,
+) -> str:
+    """The master's link into his students -- created on the first call,
+    the SAME url on every later one (owner's ruling 50: one constant link,
+    shared anywhere). Returns the full url (the /i/ page).
+
+    Whether `master_id` is a verified master is the caller's question: the
+    master's own route asks it through get_current_master, an admin route
+    (BE-373) for its own target. 503 bot_url_not_configured without
+    telegram_bot_url. Two first calls at once: one INSERT wins on the
+    unique master_id, the other inserts nothing and reads the winner's
+    token. No commit (P-01).
+    """
+    _require_bot_url()
+    await session.execute(
+        pg_insert(MasterStudentInvite)
+        .values(master_id=master_id, token=secrets.token_urlsafe(32))
+        .on_conflict_do_nothing(index_elements=[MasterStudentInvite.master_id])
+    )
+    return _student_invite_url(await _student_invite_token(master_id, session))
+
+
+async def _student_invite_token(master_id: UUID, session: AsyncSession) -> str:
+    """The token of the master's link -- his own row's, or the winner's of a
+    concurrent first call (its INSERT waited for that one and did nothing)."""
+    return await session.scalar(
+        select(MasterStudentInvite.token).where(
+            MasterStudentInvite.master_id == master_id,
+        )
+    )
+
+
+async def reset_student_invite(master_id: UUID, session: AsyncSession) -> str:
+    """A new token for the master's link: the old url stops resolving (404
+    on a join), everyone who already came by it stays a student (their
+    joins do not reference the token). Without a link yet -- one is made.
+    Returns the new full url.
+
+    One upsert of the master's row: the token is changed IN PLACE, so the
+    row stays the meeting point a join and a block lock (LOCK ORDER, module
+    header); a join holding it FOR SHARE makes this wait, and a join that
+    waited for this finds the new token and not its own. No commit (P-01).
+    """
+    _require_bot_url()
+    token = secrets.token_urlsafe(32)
+    await session.execute(
+        pg_insert(MasterStudentInvite)
+        .values(master_id=master_id, token=token)
+        .on_conflict_do_update(
+            index_elements=[MasterStudentInvite.master_id],
+            set_={"token": token},
+        )
+    )
+    return _student_invite_url(token)
+
+
+async def _lock_student_invite_of(master_id: UUID, session: AsyncSession) -> None:
+    """block_student's step of LOCK ORDER (module header): the master's
+    link row FOR UPDATE, when he has one. Without one there is nothing to
+    meet -- no join can be in flight without the row."""
+    await session.execute(
+        select(MasterStudentInvite.id)
+        .where(MasterStudentInvite.master_id == master_id)
+        .with_for_update()
+    )
+
+
+async def _lock_student_invite(token: str, session: AsyncSession) -> UUID | None:
+    """join_student_invite's step of LOCK ORDER: the link row of `token`
+    FOR SHARE, held to the join's INSERT; its master, or None for a token
+    no link has (never had, or a reset replaced). A reset committed while
+    this waited leaves the row with another token: the locking read
+    re-checks the condition on the new row version and returns None."""
+    return await session.scalar(
+        select(MasterStudentInvite.master_id)
+        .where(MasterStudentInvite.token == token)
+        .with_for_update(read=True)
+    )
+
+
+async def join_student_invite(
+    joiner_id: UUID, token: str, session: AsyncSession,
+) -> dict:
+    """The person comes by the master's link and becomes his student
+    (owner's ruling 50): a master_student_join row, read by the four rules
+    of "who is his student" -- master_link_clause (every action),
+    _derived_students_base («Ученики»), the right to his students-only
+    practices (practices/audience_service.py) and «Мои ученики»
+    (students_service.list_master_students, owner's ruling 54).
+
+    Answers {master_id, master_name}, the same on a repeat -- a second join
+    changes nothing (one row per pair) and is no error. A person already a
+    student otherwise (a booking, a group) gets the row too.
+
+    Refusals:
+      404 -- a token no link has (unknown, or replaced by a reset), and the
+            link of someone who is no longer a verified master (by his
+            profile's status, not by the role he browses in): the same
+            answer, as for a group invite;
+      403 -- the master has blocked this person: a link does not bring
+            anyone back from «Удалённые»;
+      409 own_invite -- the master by his own link; no row is written.
+
+    The link row is held FOR SHARE from the lookup to the INSERT (LOCK
+    ORDER, module header), so a block or a reset of this master meets this
+    join on it in either order. No commit (P-01).
+    """
+    master_id = await _lock_student_invite(token, session)
+    if master_id is None or not await is_master_verified(master_id, session):
+        raise NotFoundError("Invite not found")
+    if master_id == joiner_id:
+        raise ConflictError(
+            "This is your own link", code="own_invite",
+        )
+    blocked = await session.scalar(
+        select(MasterStudent.blocked_at).where(
+            MasterStudent.master_id == master_id,
+            MasterStudent.student_user_id == joiner_id,
+            MasterStudent.blocked_at.is_not(None),
+        )
+    )
+    if blocked is not None:
+        raise ForbiddenError("This master has restricted your access")
+    await session.execute(
+        pg_insert(MasterStudentJoin)
+        .values(master_id=master_id, student_user_id=joiner_id)
+        .on_conflict_do_nothing(
+            index_elements=[
+                MasterStudentJoin.master_id, MasterStudentJoin.student_user_id,
+            ],
+        )
+    )
+    return {
+        "master_id": master_id,
+        "master_name": await _master_name(master_id, session),
+    }
+
+
+async def _master_name(master_id: UUID, session: AsyncSession) -> str:
+    """The joiner's answer names the master ("Вы теперь ученик <имя>")."""
+    master = await session.get(User, master_id)
+    return display_name(master.first_name, master.last_name)

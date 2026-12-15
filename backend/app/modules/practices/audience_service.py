@@ -21,9 +21,10 @@
 # blocked_at) AND NOT blocked in the school the practice belongs to
 # (school_block, BE-79) AND NOT isolated away from it by a closed school
 # (BE-247, closed_school_clause) AND (audience=public) OR (audience=students
-# AND viewer holds >=1 booking in STUDENT_ENTITLEMENT_STATUSES on that
-# master's practices) OR (audience=groups AND viewer is a member of >=1 of
-# the practice's target groups).
+# AND (viewer holds >=1 booking in STUDENT_ENTITLEMENT_STATUSES on that
+# master's practices OR joined by that master's link, BE-370)) OR
+# (audience=groups AND viewer is a member of >=1 of the practice's target
+# groups).
 #
 # T-20 (owner ruling 2026-08-13): "student" names TWO things and they are
 # SPLIT here, not reconciled. DISPLAY (what a master sees in their students
@@ -33,6 +34,17 @@
 # STUDENT_ENTITLEMENT_STATUSES below. This module used to borrow the
 # display rule verbatim (`status != CANCELLED`); it no longer does. Widening
 # the DISPLAY sources is T-37 and is NOT part of this file's job.
+#
+# BE-370 (owner's ruling 50, 15.12) -- A DELIBERATE WIDENING OF THE RIGHT:
+# besides a booking in STUDENT_ENTITLEMENT_STATUSES, a join by the master's
+# link into his students (masters/groups_models.py MasterStudentJoin) now
+# gives the right to enter his students-only practices. The owner ruled
+# that whoever comes by the master's link IS his student and sees those
+# practices; until now only a booking gave the right. Nothing else was
+# added: a conversation, a waitlist entry, a cancelled booking and a group
+# membership still give no right to a students-only practice. A block
+# deletes the join (block_student), and the block clause below refuses a
+# blocked viewer first anyway.
 #
 # The three _*_clause() functions are the single source of truth for each
 # condition -- both viewer_audience_clause (composes all three into one SQL
@@ -51,7 +63,11 @@ from sqlalchemy.orm import aliased
 from app.core.config import settings
 from app.core.exceptions import ForbiddenError
 from app.modules.bookings.models import Booking, BookingStatus
-from app.modules.masters.groups_models import MasterGroupMembership, MasterStudent
+from app.modules.masters.groups_models import (
+    MasterGroupMembership,
+    MasterStudent,
+    MasterStudentJoin,
+)
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import (
     AudienceKind,
@@ -152,7 +168,9 @@ def _school_blocked_clause(user_id: UUID) -> ColumnElement[bool]:
 
 def _has_student_entitlement_clause(user_id: UUID) -> ColumnElement[bool]:
     """True iff `user_id` holds >= 1 booking in STUDENT_ENTITLEMENT_STATUSES
-    on ANY practice by the (correlated) Practice's master.
+    on ANY practice by the (correlated) Practice's master, OR joined by that
+    master's link into his students (BE-370 -- the module header says why
+    the right was widened, and by that source only).
 
     T-20 rename (was `_is_student_clause`): the old name claimed to answer
     "is this person a student", which is ALSO what the master's students
@@ -166,7 +184,7 @@ def _has_student_entitlement_clause(user_id: UUID) -> ColumnElement[bool]:
     its own reference to avoid colliding with the outer one.
     """
     master_practice = aliased(Practice)
-    return (
+    booked = (
         select(Booking.id)
         .join(master_practice, Booking.practice_id == master_practice.id)
         .where(
@@ -176,6 +194,15 @@ def _has_student_entitlement_clause(user_id: UUID) -> ColumnElement[bool]:
         )
         .exists()
     )
+    joined = (
+        select(MasterStudentJoin.id)
+        .where(
+            MasterStudentJoin.master_id == Practice.master_id,
+            MasterStudentJoin.student_user_id == user_id,
+        )
+        .exists()
+    )
+    return or_(booked, joined)
 
 
 def _is_group_member_clause(user_id: UUID) -> ColumnElement[bool]:

@@ -5,7 +5,8 @@
 # A link velo builds for a person is a page on the public API host, and the
 # page leads into the app through Telegram:
 #
-#   - an invite (master, group, school) is https://<domains.api>/i/<startapp>:
+#   - an invite (master, group, school, students) is
+#     https://<domains.api>/i/<startapp>:
 #     a page with one button, "Открыть в Telegram" (the bot with that
 #     startapp, the Mini App as before);
 #   - a practice's /z/{code} pages (practices/router.py) carry the same button
@@ -47,11 +48,14 @@ _START_PARAM_ALPHABET = re.compile(r"^[A-Za-z0-9_-]+$")
 MASTER_INVITE = "master_onboarding__"
 GROUP_INVITE = "group_invite__"
 SCHOOL_INVITE = "school__"
+# BE-370: the master's one reusable link into his students ("students__" +
+# 43 = 53).
+STUDENT_INVITE = "students__"
 PRACTICE_ZOOM = "zoom__"
-KINDS = (MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE, PRACTICE_ZOOM)
+KINDS = (MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE, STUDENT_INVITE, PRACTICE_ZOOM)
 
 # The kinds the /i/ page opens.
-INVITE_KINDS = (MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE)
+INVITE_KINDS = (MASTER_INVITE, GROUP_INVITE, SCHOOL_INVITE, STUDENT_INVITE)
 
 # The invite page, mounted at the root like /z/ (main.py).
 INVITE_PAGE = "/i/"

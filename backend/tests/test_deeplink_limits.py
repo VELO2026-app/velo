@@ -47,6 +47,7 @@ TOKEN_LEN = len(secrets.token_urlsafe(32))  # 43
 KINDS: dict[str, int] = {
     "school__": TOKEN_LEN,  # school invite (schools)
     "group_invite__": TOKEN_LEN,  # master's group invite (masters)
+    "students__": TOKEN_LEN,  # master's link into his students (BE-370)
     "master_onboarding__": TOKEN_LEN,  # admin master invite (admin/masters)
     "zoom__": len(encode_practice_code(uuid4())),  # public practice page
 }

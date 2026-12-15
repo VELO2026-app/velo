@@ -5,11 +5,15 @@
 # Read-only CRM aggregate over bookings + practices + diary.
 #
 # LIST (GET /masters/me/students) -- "Мои ученики": a "student" here is a
-# user with >= 1 ATTENDED booking on a practice owned by this master, and
-# ONLY that (owner-ruled, PROMPT №609: kept deliberately narrow, NOT
-# unified with DETAIL below -- the two lists mean different things on
-# purpose). Group attended bookings on the master's practices by user.
-# practices_count = number of attended practices. needs_attention = the
+# user with >= 1 ATTENDED booking on a practice owned by this master
+# (owner-ruled, PROMPT №609: kept deliberately narrow, NOT unified with
+# DETAIL below -- the two lists mean different things on purpose), PLUS --
+# owner's ruling 54, 15.12 -- a user who joined by this master's link into
+# his students (MasterStudentJoin, BE-370): he is on the list with 0
+# practices. Nothing else of №609 moved: a cancelled booking, a
+# conversation, a waitlist entry still put nobody here. Each person is one
+# row whichever source or both; practices_count = number of attended
+# practices (0 for a join without any). needs_attention = the
 # student's MOST RECENT feedback on this master's practices is in the
 # attention zones (rating <= ATTENTION_RATING_MAX, i.e. 1-4 -- BE-77),
 # computed for the current page only via
@@ -36,7 +40,7 @@
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, select, union
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +48,7 @@ from app.core.exceptions import NotFoundError
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.insights_service import ATTENTION_RATING_MAX
 from app.modules.diary.models import Checkin, Feedback
-from app.modules.masters.groups_models import MasterStudent
+from app.modules.masters.groups_models import MasterStudent, MasterStudentJoin
 from app.modules.masters.groups_service import MasterLinkAction, has_master_link
 from app.modules.practices.models import Practice
 from app.modules.users.helpers import display_name
@@ -98,19 +102,34 @@ async def list_master_students(
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[dict], int]:
-    """List the master's students (attended-booking aggregate).
+    """List the master's students: those who attended a practice of his,
+    plus those who joined by his link (owner's ruling 54, module header).
 
     Returns (items, total). Each item is a dict ready for StudentListItem.
     """
-    base = (
-        select(User, func.count(Booking.id).label("practices_count"))
-        .join(Booking, Booking.user_id == User.id)
+    attended = (
+        select(Booking.user_id.label("user_id"), func.count(Booking.id).label("n"))
         .join(Practice, Booking.practice_id == Practice.id)
         .where(
             Practice.master_id == master_id,
             Booking.status == BookingStatus.ATTENDED.value,
         )
-        .group_by(User.id)
+        .group_by(Booking.user_id)
+    ).subquery()
+    # The people: the attended ones and the joined ones, one row each (the
+    # UNION dedups); the count comes from `attended` alone.
+    people = union(
+        select(attended.c.user_id),
+        select(MasterStudentJoin.student_user_id).where(
+            MasterStudentJoin.master_id == master_id,
+        ),
+    ).subquery()
+    practices_count = func.coalesce(attended.c.n, 0)
+    base = (
+        select(User, practices_count.label("practices_count"))
+        .select_from(people)
+        .join(User, User.id == people.c.user_id)
+        .outerjoin(attended, attended.c.user_id == User.id)
     )
 
     if search:
@@ -131,7 +150,7 @@ async def list_master_students(
     # Most practices first, then a stable tiebreaker.
     rows = (
         await session.execute(
-            base.order_by(func.count(Booking.id).desc(), User.id)
+            base.order_by(practices_count.desc(), User.id)
             .limit(limit)
             .offset(offset)
         )

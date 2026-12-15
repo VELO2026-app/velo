@@ -3,8 +3,13 @@
 # =============================================================================
 #
 # Master-facing "my students" CRM aggregate, projected from bookings +
-# practices + diary (checkins / feedbacks). No new entity -- a "student" is
-# any user with at least one ATTENDED booking on this master's practices.
+# practices + diary (checkins / feedbacks). A "student" on the list is any
+# user with at least one ATTENDED booking on this master's practices, or
+# one who joined by his link into his students (BE-370, owner's ruling 54 --
+# students_service.py header).
+#
+# StudentInviteResponse:      the master's link into his students (BE-370).
+# JoinStudentInviteRequest / JoinStudentInviteResponse: a join by it.
 #
 # StudentListItem:            one student row (GET /masters/me/students).
 # PaginatedStudentsResponse:  paginated + searchable list.
@@ -16,11 +21,14 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StudentListItem(BaseModel):
     """One student in the master's students list.
+
+    practices_count is the number of his practices the student attended --
+    0 for one who is on the list by a join by the master's link only.
 
     needs_attention is True when the student's MOST RECENT feedback on this
     master's practices needs attention (rating 1-4, zones bad and low --
@@ -105,3 +113,27 @@ class StudentDetailResponse(BaseModel):
     feedbacks: list[StudentFeedbackItem]
     blocked: bool
     can_add_to_group: bool
+
+
+class StudentInviteResponse(BaseModel):
+    """POST /masters/me/students/invite and /invite/reset (BE-370): the
+    master's one link into his students -- the same url on every get, a new
+    one after a reset."""
+
+    invite_url: str
+
+
+class JoinStudentInviteRequest(BaseModel):
+    """POST /masters/students/join (BE-370): the token from the
+    students__{token} link. The bounds of JoinGroupRequest.token -- both are
+    secrets.token_urlsafe(32) outputs."""
+
+    token: str = Field(..., min_length=16, max_length=128)
+
+
+class JoinStudentInviteResponse(BaseModel):
+    """POST /masters/students/join (BE-370): whose student the person is
+    now -- the same answer on a repeat."""
+
+    master_id: UUID
+    master_name: str

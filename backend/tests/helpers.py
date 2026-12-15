@@ -65,6 +65,8 @@ from app.modules.masters.groups_models import (
     MasterGroup,
     MasterGroupMembership,
     MasterStudent,
+    MasterStudentInvite,
+    MasterStudentJoin,
 )
 from app.modules.masters.models import MasterProfile
 from app.modules.packages.models import SessionPackage
@@ -607,6 +609,21 @@ async def full_cleanup_range(
             or_(
                 MasterStudent.master_id.in_(user_ids_subq),
                 MasterStudent.student_user_id.in_(user_ids_subq),
+            )
+        )
+    )
+    # BE-370: the master's link into his students and the joins by it --
+    # FK -> users.id only (CASCADE), no ordering dependency.
+    await session.execute(
+        delete(MasterStudentInvite).where(
+            MasterStudentInvite.master_id.in_(user_ids_subq)
+        )
+    )
+    await session.execute(
+        delete(MasterStudentJoin).where(
+            or_(
+                MasterStudentJoin.master_id.in_(user_ids_subq),
+                MasterStudentJoin.student_user_id.in_(user_ids_subq),
             )
         )
     )

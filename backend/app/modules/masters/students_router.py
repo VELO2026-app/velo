@@ -14,6 +14,11 @@
 #   DELETE /api/v1/masters/me/students/{id}/block      -- unblock
 #   GET    /api/v1/masters/me/tags                     -- P3: distinct tag palette
 #   GET    /api/v1/masters/me/students/{id}/groups     -- P3: this student's groups
+#   POST   /api/v1/masters/me/students/invite          -- BE-370: the link into
+#                                                         my students (get/create)
+#   POST   /api/v1/masters/me/students/invite/reset    -- BE-370: a new link
+#   POST   /api/v1/masters/students/join               -- BE-370: a person joins
+#                                                         by a master's link
 #
 # Mounted as a SEPARATE router (like finance) so the dynamic /{user_id} route
 # on the main masters router (single-segment) never shadows these two-segment
@@ -23,7 +28,14 @@
 # FastAPI on path+method). /me/tags is its own top-level static path, no
 # collision with anything.
 #
-# AUTH: get_current_master on all endpoints (verified master only).
+# The two /me/students/invite paths are static and declared before the
+# dynamic /me/students/{student_id}; no route on {student_id} takes POST at
+# one segment, and /invite/reset is not .../block (FastAPI matches the
+# literal). /students/join is two segments under the prefix, no /me: the
+# main masters router's dynamic route is GET /{user_id}, one segment.
+#
+# AUTH: get_current_master on all endpoints (verified master only), except
+# POST /students/join -- get_current_user: any signed-in person may join.
 # SESSION: get_db_reader for every GET (read-only), get_db_session for the
 # tag/block mutations (P-01 -- router flushes, service never commits).
 # =============================================================================
@@ -35,7 +47,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
-from app.modules.auth.dependencies import get_current_master
+from app.modules.auth.dependencies import get_current_master, get_current_user
 from app.modules.masters.groups_schemas import (
     BlockStudentResponse,
     DistinctTagsResponse,
@@ -46,15 +58,21 @@ from app.modules.masters.groups_schemas import (
 )
 from app.modules.masters.groups_service import (
     block_student,
+    get_or_create_student_invite,
+    join_student_invite,
     list_distinct_tags,
     list_student_custom_groups,
+    reset_student_invite,
     set_student_tag,
     unblock_student,
 )
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.students_schemas import (
+    JoinStudentInviteRequest,
+    JoinStudentInviteResponse,
     PaginatedStudentsResponse,
     StudentDetailResponse,
+    StudentInviteResponse,
     StudentListItem,
 )
 from app.modules.masters.students_service import (
@@ -76,9 +94,9 @@ async def list_my_students_endpoint(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedStudentsResponse:
-    """List my students (users with >= 1 attended booking on my practices).
-
-    Optional case-insensitive name search; most-attended first.
+    """List my students: users with >= 1 attended booking on my practices,
+    and those who joined by my link (BE-370, with 0 practices). Optional
+    case-insensitive name search; most-attended first.
     """
     user, _profile = master_tuple
     items, total = await list_master_students(
@@ -90,6 +108,53 @@ async def list_my_students_endpoint(
         limit=limit,
         offset=offset,
     )
+
+
+@router.post("/me/students/invite", response_model=StudentInviteResponse)
+async def get_student_invite_endpoint(
+    master_tuple: tuple[User, MasterProfile] = Depends(get_current_master),
+    session: AsyncSession = Depends(get_db_session),
+) -> StudentInviteResponse:
+    """My one link into my students (BE-370): created on the first call,
+    the same url on every later one. 503 bot_url_not_configured without
+    telegram_bot_url.
+    """
+    user, _profile = master_tuple
+    url = await get_or_create_student_invite(user.id, session)
+    await session.flush()
+    return StudentInviteResponse(invite_url=url)
+
+
+@router.post("/me/students/invite/reset", response_model=StudentInviteResponse)
+async def reset_student_invite_endpoint(
+    master_tuple: tuple[User, MasterProfile] = Depends(get_current_master),
+    session: AsyncSession = Depends(get_db_session),
+) -> StudentInviteResponse:
+    """A new link into my students (BE-370): the old one stops working,
+    who already came by it stays. Made if there was none. 503
+    bot_url_not_configured without telegram_bot_url.
+    """
+    user, _profile = master_tuple
+    url = await reset_student_invite(user.id, session)
+    await session.flush()
+    return StudentInviteResponse(invite_url=url)
+
+
+@router.post("/students/join", response_model=JoinStudentInviteResponse)
+async def join_student_invite_endpoint(
+    body: JoinStudentInviteRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> JoinStudentInviteResponse:
+    """Join by a master's link into his students (BE-370): the person is
+    now his student; the same answer on a repeat. 404 for a token no link
+    has and for the link of someone no longer a verified master; 403 when
+    the master has blocked the person; 409 own_invite for the master
+    himself.
+    """
+    result = await join_student_invite(user.id, body.token, session)
+    await session.flush()
+    return JoinStudentInviteResponse(**result)
 
 
 @router.get("/me/students/{student_id}", response_model=StudentDetailResponse)

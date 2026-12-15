@@ -12,6 +12,10 @@
 # MasterStudent is the per-(master, student) annotation (tag and/or block) --
 # a row exists ONLY when the master has tagged or blocked that student.
 #
+# BE-370: MasterStudentInvite (the master's one reusable link into his
+# students) and MasterStudentJoin (a person came by it) -- see their
+# docstrings below.
+#
 # Mirrors the master-scope FK pattern already proven by
 # TaxonomyDirection.master_id (practices/taxonomy_models.py:42).
 # =============================================================================
@@ -213,4 +217,88 @@ class MasterStudent(UUIDMixin, Base):
             f"<MasterStudent master_id={self.master_id} "
             f"student_user_id={self.student_user_id} "
             f"blocked={self.blocked_at is not None}>"
+        )
+
+
+class MasterStudentInvite(UUIDMixin, Base):
+    """The master's one reusable link into his students (BE-370, owner's
+    ruling 50).
+
+    ONE ROW PER MASTER (UNIQUE master_id), as group_invite is one per group:
+    the master shares it anywhere -- a Telegram group of his people -- and
+    asks for it again expecting the same link. A reset changes the token IN
+    PLACE (groups_service.reset_student_invite): the old token stops
+    resolving, the row and everyone who already came by it stay. The raw
+    token is stored, as group_invite's is: it grants a link to this master,
+    which he can take back by a block.
+
+    THE ROW IS ALSO THE MEETING POINT of the writers it serves (LOCK ORDER,
+    groups_service.py header): a join holds it FOR SHARE, a block FOR
+    UPDATE, a reset updates it.
+    """
+
+    __tablename__ = "master_student_invite"
+    __table_args__ = (
+        Index("uq_master_student_invite_master", "master_id", unique=True),
+        Index("uq_master_student_invite_token", "token", unique=True),
+    )
+
+    master_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    token: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+    def __repr__(self) -> str:
+        return f"<MasterStudentInvite id={self.id} master_id={self.master_id}>"
+
+
+class MasterStudentJoin(UUIDMixin, Base):
+    """A person became this master's student by his own act (BE-370).
+
+    Written when the person comes by the master's link (MasterStudentInvite):
+    owner's rule 31.10 -- a link to a master is what the PERSON did toward
+    him. NOT on MasterStudent: a master_student row exists only for a tag
+    or a block (its docstring above), and this is neither.
+
+    One row per pair (UNIQUE): a second join by the same person is the
+    same row. No reference to the invite: a reset changes the token, not
+    who came by it. A block deletes the row (block_student), an unblock does
+    not bring it back -- only a new join does.
+    """
+
+    __tablename__ = "master_student_join"
+    __table_args__ = (
+        Index(
+            "uq_master_student_join_pair",
+            "master_id", "student_user_id",
+            unique=True,
+        ),
+        CheckConstraint(
+            "master_id <> student_user_id",
+            name="ck_master_student_join_not_self",
+        ),
+    )
+
+    master_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    student_user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<MasterStudentJoin master_id={self.master_id} "
+            f"student_user_id={self.student_user_id}>"
         )
