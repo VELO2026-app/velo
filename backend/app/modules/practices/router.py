@@ -100,6 +100,7 @@ from app.modules.practices.schemas import (
 )
 from app.modules.practices.service import (
     create_practice,
+    created_practice_response,
     delete_practice,
     get_practice_detail,
     group_names_for_practice,
@@ -265,45 +266,10 @@ async def create_practice_endpoint(
     # race-lost path, A4 V7) instead of creating a new one -- see that
     # function's own docstring.
     practice, deduplicated = await create_practice(user, body, session)
-    await session.flush()
-    await session.refresh(practice)
-    # F1 (№263): the owner-only Zoom field (the public link) goes to the
-    # practice's OWNER -- consistent with the owner-always-sees rule on the
-    # detail and the master list (Z-6).
-    # BE-102: the caller is no longer always the owner -- a curator creating
-    # a practice for a master of their school is not. Same answer as the
-    # cancel endpoint gives a curator (BE-21): no public link, and the
-    # OWNER's name as master_name. Decided by the returned practice's
-    # master_id, which also covers a dedup return of the master's existing,
-    # possibly published, practice.
-    is_owner = practice.master_id == user.id
-    from app.modules.zoom.service import get_zoom_meeting_status
-    # A4 V2 (PROMPT №572): a freshly created practice has no ZoomMeeting yet
-    # (that happens on publish) -- fetched anyway, because this is also the
-    # endpoint V6's deduplicated-practice response flows through, where the
-    # returned practice IS already published and DOES have a real status.
-    zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    audience_group_names = await group_names_for_practice(practice, session)
-    school_name = await school_name_for_practice(
-        practice, session,
-    )
-    audience_unavailable = await school_audience_is_dark(
-        practice, session,
-    )
-    # The master's row exists: practices.master_id is a FK, read in the
-    # transaction that just wrote or matched the practice.
-    master_first_name = (
-        user.first_name if is_owner
-        else (await session.get(User, practice.master_id)).first_name
-    )
-    return practice_to_response(
-        practice, master_first_name,
-        zoom_public_link_visible=is_owner,
-        zoom_meeting_status=zoom_meeting_status,
-        deduplicated=deduplicated,
-        audience_group_names=audience_group_names,
-        school_name=school_name,
-        audience_unavailable=audience_unavailable,
+    # The answer -- one body with the admin's create (BE-373): who sees the
+    # Zoom link, whose name, created_practice_response says.
+    return await created_practice_response(
+        practice, user, deduplicated, session,
     )
 
 

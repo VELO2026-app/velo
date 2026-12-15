@@ -455,6 +455,10 @@ RESCHEDULE_REVOKES = ["practice.rescheduled"]
 # practice's correlation.
 PRICE_SET_REVOKES = ["practice.price_set_by_admin"]
 
+# What an admin tells a master about a practice the admin created for him
+# (BE-373): the practice's birth, once. Carries the practice's correlation.
+ADMIN_ACT_TYPES = ["practice.created_by_admin"]
+
 # A cancellation makes everything about the practice going ahead stale --
 # per practice; the bookings' own states go per booking
 # (revoke_booking_state).
@@ -464,6 +468,7 @@ CANCELLATION_REVOKES = [
     "school.practice_published",
     *CURATOR_ACT_TYPES,
     *PRICE_SET_REVOKES,
+    *ADMIN_ACT_TYPES,
 ]
 
 # Every type that carries the practice's correlation since BE-171 (besides

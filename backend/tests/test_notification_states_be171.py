@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.models import OutboxEvent
 from app.core.events.reminders import (
+    ADMIN_ACT_TYPES,
     BOOKING_REMINDER_TYPES,
     BOOKING_STATE_TYPES,
     CANCELLATION_REVOKES,
@@ -207,7 +208,13 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
     nobody but a curator told a master about the master's own practice.
     BE-346 added the admin's price change (practice.price_set_by_admin,
     owner's gate ruling): a cancellation makes an undelivered "the price
-    changed" stale as it does a curator's act, so the set names it too."""
+    changed" stale as it does a curator's act, so the set names it too.
+    BE-373 added the admin's creation of a practice for a master
+    (practice.created_by_admin): the set without it was right while no
+    admin created a master's practice; a cancellation makes an
+    undelivered "a practice was created for you" stale as it does the
+    curator's own, so the set names it, and the admin's act is held apart
+    from the curator's four (ADMIN_ACT_TYPES)."""
     declared = set(yaml.safe_load((_PROFILE / "types.yaml").read_text())["types"])
     for types in (BOOKING_STATE_TYPES, CANCELLATION_REVOKES, PRACTICE_STATE_TYPES):
         assert set(types) <= declared
@@ -218,6 +225,10 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
         practices_service._CURATOR_DELETED.type,
     }
     assert set(CURATOR_ACT_TYPES) == acts
+    assert ADMIN_ACT_TYPES == [practices_service._ADMIN_CREATED.type] == [
+        "practice.created_by_admin"
+    ]
+    assert not practices_service._ADMIN_CREATED.by_curator
     # The lists, written out -- the transitions' tests compare events with
     # these very constants, so what is IN them is held here.
     # A move does not revoke what a booking or an announcement says.
@@ -232,6 +243,7 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
         "school.practice_published",
         *acts,
         "practice.price_set_by_admin",
+        "practice.created_by_admin",
     }
 
 
@@ -406,7 +418,7 @@ async def test_a_curator_act_revokes_the_earlier_act_first(
     practice = await db_session.get(Practice, UUID(practice_id))
     practice.school_id = school.id
     await db_session.commit()
-    await practices_service._tell_master_of_curator_act(
+    await practices_service._tell_master_of_act(
         curator,
         practice,
         practices_service._CURATOR_EDITED,

@@ -8,6 +8,8 @@
 #   PATCH /api/v1/admin/practices/{practice_id}/service-kind -- its service
 #                                                    kind (BE-318)
 #   PATCH /api/v1/admin/practices/{practice_id}/price -- its price (BE-346)
+#   POST /api/v1/admin/practices                     -- a practice for any
+#                                                    verified master (BE-373)
 #
 # ROUTE ORDER: static /practices before dynamic /practices/{id}.
 # AUTH: get_current_admin. SESSION: get_db_reader for a GET, get_db_session
@@ -17,11 +19,12 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
 from app.modules.admin.practices.schemas import (
+    AdminCreatePracticeRequest,
     AdminPracticeDetailResponse,
     AdminZoomAttendanceResponse,
     CorrectOutcomeRequest,
@@ -42,6 +45,11 @@ from app.modules.admin.practices.service import (
 from app.modules.auth.dependencies import get_current_admin
 from app.modules.bookings.outcome_models import SessionOutcome
 from app.modules.bookings.outcome_service import correct_session_outcome
+from app.modules.practices.schemas import PracticeResponse
+from app.modules.practices.service import (
+    create_practice,
+    created_practice_response,
+)
 from app.modules.users.models import User
 
 router = APIRouter()
@@ -58,6 +66,33 @@ async def list_practices_endpoint(
     """List all platform practices (except draft/deleted), newest first."""
     return await list_admin_practices(
         session, scope=scope, limit=limit, offset=offset,
+    )
+
+
+@router.post(
+    "/practices",
+    response_model=PracticeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_practice_for_master_endpoint(
+    body: AdminCreatePracticeRequest,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> PracticeResponse:
+    """Create a practice for any verified master (BE-373; owner 15.12:
+    «Админ -- вообще везде»).
+
+    The master's own create (practices/service.py create_practice) with
+    the admin as the one who acted: the same rules, born published, one
+    audit row and one message to the master -- _admin_target_or_4xx says
+    for whom and its refusals. A duplicate in the master's window returns
+    his existing practice, deduplicated, and tells nobody.
+    """
+    practice, deduplicated = await create_practice(
+        admin, body, session, as_admin=True,
+    )
+    return await created_practice_response(
+        practice, admin, deduplicated, session,
     )
 
 

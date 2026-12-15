@@ -196,6 +196,10 @@ types:
     words: core
     variables: [practice_title, scheduled_at]
     from_comms: {email: [open_link, button_text]}
+  practice.created_by_admin:
+    words: core
+    variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   school.transfer_offered:
     words: core
     variables: [actor_name, school_name]

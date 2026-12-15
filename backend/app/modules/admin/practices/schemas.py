@@ -14,6 +14,9 @@
 #                                  (BE-318).
 # SetPracticePriceRequest /
 # PracticePriceResponse:           PATCH /admin/practices/{id}/price (BE-346).
+# AdminCreatePracticeRequest:      POST /admin/practices -- the master's
+#                                  create body, master_id required (BE-373);
+#                                  the answer is the master's PracticeResponse.
 #
 # status is a temporal split ("upcoming" if scheduled_at >= now, else "past").
 # Times are raw (scheduled_at + duration_minutes); the frontend formats them.
@@ -28,6 +31,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.practices.schemas import CreatePracticeRequest
 from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 
 
@@ -255,3 +259,13 @@ class AdminZoomAttendanceResponse(BaseModel):
     # this project has no error-translation layer (B8) and this is a
     # trusted admin-only surface, not a user-facing one.
     last_sync_error: str | None
+
+
+class AdminCreatePracticeRequest(CreatePracticeRequest):
+    """POST /admin/practices -- the master's own create body, the same
+    rules (BE-373, owner 15.12: what a master may create, an admin may
+    create for any master), and the master it is for, required."""
+
+    # The verified master the practice is for -- never the admin himself
+    # (400 admin_own_practice: his own goes by the master's path).
+    master_id: UUID

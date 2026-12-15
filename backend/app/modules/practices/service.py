@@ -435,9 +435,19 @@ _MASTER_NOT_IN_SCHOOL = "master_id must be a verified master of this school"
 
 
 async def _effective_master_id_or_4xx(
-    user: User, body: CreatePracticeRequest, session: AsyncSession,
+    user: User,
+    body: CreatePracticeRequest,
+    session: AsyncSession,
+    *,
+    as_admin: bool = False,
 ) -> UUID:
     """Return who leads the practice being created (BE-102).
+
+    as_admin (BE-373): the caller is an admin on the admin's route, and the
+    target is _admin_target_or_4xx's -- the rules below are the curator's,
+    and an admin is no curator: decided by the route, not by master_id
+    differing from the caller, or an admin would land in the curator's
+    branch and be refused for having no school.
 
     FOR ANOTHER MASTER ONLY A STANDALONE PRACTICE OR A SERIES ROOT (owner,
     3 October): both are born published. Adding an occurrence to an
@@ -504,6 +514,8 @@ async def _effective_master_id_or_4xx(
     the target's existing practice, and returning it to a caller who has
     not passed the checks above would hand out another master's practice.
     """
+    if as_admin:
+        return await _admin_target_or_4xx(user, body, session)
     if body.master_id is None or body.master_id == user.id:
         return user.id
     if body.parent_practice_id is not None:
@@ -540,6 +552,120 @@ async def _effective_master_id_or_4xx(
     if not await _lock_school_as_owner(user.id, school_id, session):
         raise ForbiddenError(_CURATOR_ONLY, code="curator_only")
     return target_id
+
+
+_MASTER_NOT_VERIFIED = "master_id must be a verified master"
+
+
+async def _admin_target_or_4xx(
+    admin: User, body: CreatePracticeRequest, session: AsyncSession,
+) -> UUID:
+    """The master an admin creates a practice for, checked and taken
+    (BE-373).
+
+    WHAT A MASTER MAY CREATE, AN ADMIN MAY CREATE FOR ANY MASTER (owner,
+    15.12, ruling 51: «Админ -- вообще везде»): the target is the master
+    who could have created the practice himself, and every rule of his own
+    path applies to him, not to the admin.
+
+    Refusals, in this order:
+      - 400 admin_own_practice: master_id is the admin. One act, one path:
+        an admin who is a master creates his own on the master's path, in
+        his master mode (users/service.py switch_user_role) -- nothing was
+        read;
+      - 400 curator_cannot_add_occurrence: parent_practice_id names a
+        series -- the owner's rule of 3 October holds for an admin as for
+        a curator (an occurrence born published could outlive a
+        cancellation waiting on its root); one fact, one code -- nothing
+        was read;
+      - no school: 400 master_not_verified -- no such user, no master
+        profile, not verified, verification taken away: one code, as the
+        admin learns nothing from a split he could not read elsewhere;
+      - a school: 400 school_not_usable when the master could not create
+        in it himself (_usable_school_or_400 on the MASTER: schools on,
+        the school active, the master its curator or a kind='master'
+        member); then 400 master_not_in_school when the member row or the
+        verified profile is gone by the time they are taken
+        (_lock_school_master_or_400, the curator's own); and for the
+        school's curator, 400 school_not_usable when the school changed
+        hands before its row was taken -- the same fact as "not his".
+
+    The target is checked by the master profile, NOT by users.role (the
+    mode he browses in), as the curator's target is.
+
+    THE TARGET'S ROWS ARE TAKEN, NOT READ, in the schools module order
+    (member -> users -> master profile -> ... -> school), before the
+    INSERT -- what _lock_school_master_or_400's docstring says of a
+    curator's target holds here: a verification taken away, a removal from
+    the school, a transfer of it either commits first, and the predicates
+    re-read under the lock refuse, or wait for this commit:
+      - a kind='master' member: _lock_school_master_or_400;
+      - the school's curator (no member row, I-2): users -> profile, then
+        the school's row as its owner (_lock_school_as_owner);
+      - no school: users -> profile.
+    """
+    target_id = body.master_id
+    if target_id == admin.id:
+        raise BadRequestError(
+            "an admin creates his own practice on the master's path",
+            code="admin_own_practice",
+        )
+    if body.parent_practice_id is not None:
+        raise BadRequestError(
+            _CURATOR_CANNOT_ADD_OCCURRENCE,
+            code="curator_cannot_add_occurrence",
+        )
+    school_id = body.school_id
+    if school_id is None:
+        await _lock_verified_master_or_400(target_id, session)
+        return target_id
+    await _usable_school_or_400(target_id, school_id, session)
+    curator_id = (
+        await session.execute(
+            select(School.curator_user_id).where(School.id == school_id)
+        )
+    ).scalar_one_or_none()
+    if curator_id != target_id:
+        await _lock_school_master_or_400(school_id, target_id, session)
+        return target_id
+    await _lock_verified_master_or_400(target_id, session)
+    if not await _lock_school_as_owner(target_id, school_id, session):
+        raise BadRequestError(_SCHOOL_NOT_USABLE, code=_SCHOOL_NOT_USABLE_CODE)
+    return target_id
+
+
+async def _lock_verified_master_or_400(
+    master_id: UUID, session: AsyncSession,
+) -> None:
+    """Take a verified master's rows: users (lock_people), then the master
+    profile verified NOW, FOR SHARE (users -> master_profiles,
+    users/service.py ORDER) -- or refuse with one 400 master_not_verified
+    (BE-373).
+
+    WHAT MAKES A VERIFICATION TAKEN AWAY WAIT is the users row: the one
+    writer that takes it away, revoke_master (admin/masters/service.py),
+    takes the master's users row FOR NO KEY UPDATE before his profile, so
+    it waits on the row lock_people holds here -- or commits first, and
+    the profile read here, after it, finds him no longer verified. The
+    profile's FOR SHARE holds the very row the check reads, against a
+    writer of the status that would take its locks in another order: the
+    check stays right whatever that order. The curator's target takes the
+    same pair (_lock_school_master_or_400) -- one form of the target's
+    lock for both."""
+    await lock_people(user_ids={master_id}, session=session)
+    verified = (
+        await session.execute(
+            select(MasterProfile.user_id)
+            .where(
+                MasterProfile.user_id == master_id,
+                MasterProfile.data["account"]["status"].as_string()
+                == "verified",
+            )
+            .with_for_update(read=True)
+        )
+    ).scalar_one_or_none()
+    if verified is None:
+        raise BadRequestError(_MASTER_NOT_VERIFIED, code="master_not_verified")
 
 
 async def _lock_school_master_or_400(
@@ -836,15 +962,23 @@ async def _refuse_unheld_children_or_409(
 
 
 @dataclass(frozen=True)
-class _CuratorAct:
-    """One kind of thing a curator does to a master's practice (BE-102,
-    BE-63): its audit event, its notification type, how its notification
-    is keyed. Its words are the brands' templates (BE-269 part 2)."""
+class _MasterPracticeAct:
+    """One kind of thing somebody else does to a master's practice: a
+    curator (BE-102, BE-63) or an admin (BE-373). Its audit event, its
+    notification type, how its notification is keyed. Its words are the
+    brands' templates (BE-269 part 2).
+
+    by_curator: the act's right came from a school -- its message names
+    the school and the curator, its audit row the school, and it is one of
+    the curator's acts (CURATOR_ACT_TYPES) that revoke each other. An
+    admin's act needs no school: a practice an admin creates may have none
+    (owner, 15.12: «Админ -- вообще везде»)."""
 
     event: str
     type: str
     key: str
     per_act: bool
+    by_curator: bool = True
 
 
 # The idempotency key is the identity of the FACT. Creation, publication
@@ -857,29 +991,40 @@ class _CuratorAct:
 # published"), with no «check and publish» left for the master to do. The
 # type keeps its name; master_practice_published stays the curator's
 # publication of a master's own draft by edit.
-_CURATOR_CREATED = _CuratorAct(
+_CURATOR_CREATED = _MasterPracticeAct(
     event="practice_created_by_curator",
     type="school.practice_created_for_master",
     key="practice-created-by-curator",
     per_act=False,
 )
-_CURATOR_PUBLISHED = _CuratorAct(
+_CURATOR_PUBLISHED = _MasterPracticeAct(
     event="practice_published_by_curator",
     type="school.master_practice_published",
     key="practice-published-by-curator",
     per_act=False,
 )
-_CURATOR_EDITED = _CuratorAct(
+_CURATOR_EDITED = _MasterPracticeAct(
     event="practice_updated_by_curator",
     type="school.master_practice_edited",
     key="practice-edited-by-curator",
     per_act=True,
 )
-_CURATOR_DELETED = _CuratorAct(
+_CURATOR_DELETED = _MasterPracticeAct(
     event="practice_deleted_by_curator",
     type="school.master_practice_deleted",
     key="practice-deleted-by-curator",
     per_act=False,
+)
+# BE-373: an admin creates a practice for a master -- born published, as a
+# curator's (owner, 3 October), so «created» is the whole message. Its own
+# type, not school.practice_created_for_master: that one's words name the
+# school, and an admin's practice may have none.
+_ADMIN_CREATED = _MasterPracticeAct(
+    event="practice_created_by_admin",
+    type="practice.created_by_admin",
+    key="practice-created-by-admin",
+    per_act=False,
+    by_curator=False,
 )
 
 
@@ -895,23 +1040,34 @@ def _practice_snapshot(practice: Practice) -> dict:
     }
 
 
-async def _tell_master_of_curator_act(
-    curator: User, practice: Practice, act: _CuratorAct, session: AsyncSession,
+async def _tell_master_of_act(
+    actor: User,
+    practice: Practice,
+    act: _MasterPracticeAct,
+    session: AsyncSession,
 ) -> None:
-    """Audit a curator's act on a master's practice and tell the master.
+    """Audit an act of a curator or an admin on a master's practice and
+    tell the master.
 
     Called only when the act really happened to somebody else's practice
-    -- never on a dedup return, never when the curator is the practice's
+    -- never on a dedup return, never when the actor is the practice's
     own master. Both writes are in the request's transaction: an audit row
     or a notification about something a rollback undid would record and
     announce what did not happen.
 
     The audit is a distinct EVENT per act, like
     practice_cancelled_by_curator (cancel_service.py): actor_id is the
-    curator, master_id the practice's master, group_id the school the
-    right came from. The notification has ONE addressee, the master -- a
-    party to the fact -- and opens the practice (the deleted draft is
-    gone, so that one opens nothing and carries no practice id).
+    actor, master_id the practice's master, school_id the school the
+    curator's right came from (an admin's practice: its school, or none).
+    The notification has ONE addressee, the master -- a party to the fact
+    -- and opens the practice (the deleted draft is gone, so that one
+    opens nothing and carries no practice id).
+
+    A curator's act names the school and the curator, and revokes the
+    curator's earlier undelivered act first (BE-171). An admin's act
+    (BE-373) names neither -- the practice may have no school, and the
+    master is told what happened to it, as by the admin's price change
+    (BE-346) -- and revokes nothing: its one act is the practice's birth.
     """
     from app.core.audit import record_audit
     from app.core.events.notify import emit_notification
@@ -925,24 +1081,20 @@ async def _tell_master_of_curator_act(
 
     await record_audit(
         event=act.event,
-        actor_id=curator.id,
-        actor_type="user",
+        actor_id=actor.id,
+        actor_type="user" if act.by_curator else "admin",
         target_type="practice",
         target_id=practice.id,
         data={
-            "school_id": str(practice.school_id),
+            "school_id": (
+                str(practice.school_id)
+                if practice.school_id is not None
+                else None
+            ),
             "master_id": str(practice.master_id),
         },
         session=session,
     )
-    school_name = (
-        await session.execute(
-            select(School.name).where(
-                School.id == practice.school_id,
-            )
-        )
-    ).scalar_one()
-    actor_name = display_name(curator.first_name, curator.last_name)
     # The reader is the master -> the practice's zone (BE-102 notification time).
     when_text = format_event_time(practice.scheduled_at, practice.timezone)
     key = f"{act.key}:{practice.id}"
@@ -953,12 +1105,26 @@ async def _tell_master_of_curator_act(
         if act is not _CURATOR_DELETED
         else {"action": "open_master_practices", "params": {}}
     )
-    # BE-171: each act is the practice's current state for its master --
-    # an earlier act not yet delivered (an edit before the delete, say) is
-    # revoked first, so the master is not told a superseded state last.
-    await revoke_practice_state(
-        session, practice_id=str(practice.id), types=CURATOR_ACT_TYPES,
-    )
+    words: dict = {
+        "practice_title": practice.title,
+        "scheduled_at": when_text,
+    }
+    if act.by_curator:
+        words["school_name"] = (
+            await session.execute(
+                select(School.name).where(
+                    School.id == practice.school_id,
+                )
+            )
+        ).scalar_one()
+        words["actor_name"] = display_name(actor.first_name, actor.last_name)
+        # BE-171: each act is the practice's current state for its master
+        # -- an earlier act not yet delivered (an edit before the delete,
+        # say) is revoked first, so the master is not told a superseded
+        # state last.
+        await revoke_practice_state(
+            session, practice_id=str(practice.id), types=CURATOR_ACT_TYPES,
+        )
     await emit_notification(
         session,
         idempotency_key=key,
@@ -966,13 +1132,7 @@ async def _tell_master_of_curator_act(
         correlation=practice_correlation(str(practice.id)),
         target_type="user",
         target_value=str(practice.master_id),
-        action_data={
-            **action,
-            "practice_title": practice.title,
-            "scheduled_at": when_text,
-            "school_name": school_name,
-            "actor_name": actor_name,
-        },
+        action_data={**action, **words},
     )
 
 
@@ -1879,10 +2039,62 @@ async def _find_recent_duplicate_practice(
     return await _find_duplicate_practice(user_id, body, session, since=window_start)
 
 
+async def created_practice_response(
+    practice: Practice,
+    caller: User,
+    deduplicated: bool,
+    session: AsyncSession,
+) -> PracticeResponse:
+    """The answer to a create -- the master's (POST /practices) and the
+    admin's (POST /admin/practices, BE-373): one body, so the two cannot
+    drift.
+
+    F1 (№263): the owner-only Zoom field (the public link) goes to the
+    practice's OWNER -- consistent with the owner-always-sees rule on the
+    detail and the master list (Z-6). BE-102: the caller is not always the
+    owner -- a curator creating for a master of their school, an admin
+    creating for any master (BE-373), is not: no public link, and the
+    OWNER's name as master_name. Decided by the returned practice's
+    master_id, which also covers a dedup return of the master's existing,
+    possibly published, practice.
+
+    A4 V2 (PROMPT №572): a freshly created practice has no ZoomMeeting yet
+    (that happens on publish) -- fetched anyway, because a dedup return and
+    a practice born published (another master's, BE-102 / BE-373) do have
+    one.
+    """
+    from app.modules.zoom.service import get_zoom_meeting_status
+
+    await session.flush()
+    await session.refresh(practice)
+    is_owner = practice.master_id == caller.id
+    zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
+    audience_group_names = await group_names_for_practice(practice, session)
+    school_name = await school_name_for_practice(practice, session)
+    audience_unavailable = await school_audience_is_dark(practice, session)
+    # The master's row exists: practices.master_id is a FK, read in the
+    # transaction that just wrote or matched the practice.
+    master_first_name = (
+        caller.first_name if is_owner
+        else (await session.get(User, practice.master_id)).first_name
+    )
+    return practice_to_response(
+        practice, master_first_name,
+        zoom_public_link_visible=is_owner,
+        zoom_meeting_status=zoom_meeting_status,
+        deduplicated=deduplicated,
+        audience_group_names=audience_group_names,
+        school_name=school_name,
+        audience_unavailable=audience_unavailable,
+    )
+
+
 async def create_practice(
     user: User,
     body: CreatePracticeRequest,
     session: AsyncSession,
+    *,
+    as_admin: bool = False,
 ) -> tuple[Practice, bool]:
     """Create a new practice in draft status.
 
@@ -1939,7 +2151,13 @@ async def create_practice(
     master_id. The CALLER stays the one who acted: the logs' actor_id, the
     school check of _usable_school_or_400, and the audit row plus
     the master's notification written when a practice was really created
-    for somebody else (_tell_master_of_curator_act).
+    for somebody else (_tell_master_of_act).
+
+    BE-373: as_admin -- an admin creates it for any master (the admin's
+    route, POST /admin/practices; _admin_target_or_4xx says for whom).
+    Everything after the target is the curator's path for another master:
+    born published, the publication's effects, one message to the master
+    -- the admin's own (_ADMIN_CREATED).
     """
     # BE-360: the bounds of the settings first, where the schema checked
     # them before -- ahead of the dedup and of every other check.
@@ -1955,7 +2173,9 @@ async def create_practice(
     )
     # BE-102: before the dedup, which would otherwise hand the target's
     # existing practice to a caller who has not passed the checks.
-    master_id = await _effective_master_id_or_4xx(user, body, session)
+    master_id = await _effective_master_id_or_4xx(
+        user, body, session, as_admin=as_admin,
+    )
     for_another_master = master_id != user.id
     duplicate = await _find_recent_duplicate_practice(master_id, body, session)
     if duplicate is not None:
@@ -2194,8 +2414,11 @@ async def create_practice(
         # ONE message to the master for the act -- «created and published»,
         # not a «created» plus a «published» (owner). A dedup returned
         # above, before the INSERT: a repeat sends nothing.
-        await _tell_master_of_curator_act(
-            user, practice, _CURATOR_CREATED, session,
+        await _tell_master_of_act(
+            user,
+            practice,
+            _ADMIN_CREATED if as_admin else _CURATOR_CREATED,
+            session,
         )
 
     logger.info(
@@ -3163,11 +3386,11 @@ async def update_practice(
             old_status == PracticeStatus.DRAFT.value
             and practice.status == PracticeStatus.SCHEDULED.value
         ):
-            await _tell_master_of_curator_act(
+            await _tell_master_of_act(
                 user, practice, _CURATOR_PUBLISHED, session,
             )
         elif _practice_snapshot(practice) != before:
-            await _tell_master_of_curator_act(
+            await _tell_master_of_act(
                 user, practice, _CURATOR_EDITED, session,
             )
 
@@ -3286,7 +3509,7 @@ async def delete_practice(
     practice.status = PracticeStatus.DELETED.value
 
     if managing_school is not None:
-        await _tell_master_of_curator_act(
+        await _tell_master_of_act(
             user, practice, _CURATOR_DELETED, session,
         )
 

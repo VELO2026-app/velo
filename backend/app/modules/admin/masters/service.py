@@ -66,6 +66,7 @@ from app.modules.admin.masters.schemas import (
     PaginatedMethodChangeRequestsResponse,
     RevokeMasterAdvisory,
 )
+from app.modules.masters.groups_service import get_or_create_student_invite
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.service import (
     emit_master_rejected,
@@ -1092,3 +1093,23 @@ async def issue_master_invite(admin: User) -> tuple[str, datetime]:
 
     # BE-267: the /i/ page (core/app_links.py) -- Telegram or the browser.
     return invite_url(MASTER_INVITE, token), issued_at
+
+
+async def student_invite_for_master(master_id: UUID, session: AsyncSession) -> str:
+    """The master's link into his students, for an admin (BE-373; owner
+    15.12: the admin acts for any master) -- the very url the master gets
+    himself (POST /masters/me/students/invite, BE-370), made on the first
+    call. The master is a verified master by his profile, not by
+    users.role (the mode he browses in); anybody else -- no such user, no
+    profile, not verified -- is one 404 master_not_found: the admin learns
+    nothing a split would add. 503 bot_url_not_configured without
+    telegram_bot_url (get_or_create_student_invite). No commit (P-01)."""
+    verified = await session.scalar(
+        select(MasterProfile.user_id).where(
+            MasterProfile.user_id == master_id,
+            MasterProfile.data["account"]["status"].as_string() == "verified",
+        )
+    )
+    if verified is None:
+        raise NotFoundError("Master not found", code="master_not_found")
+    return await get_or_create_student_invite(master_id, session)

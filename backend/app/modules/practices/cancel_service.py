@@ -145,7 +145,7 @@ async def _cancel_one(
     # AuditLog.event is String(100) with no CHECK, so a new value costs no
     # migration. school_id carries WHICH school the right came from.
     # BE-64: master_id beside school_id, as on every curator act of BE-63
-    # (_tell_master_of_curator_act): actor_id is the curator, master_id the
+    # (_tell_master_of_act): actor_id is the curator, master_id the
     # practice's owner -- two people, and the audit row must name both.
     audit_data: dict[str, object] = {"refunded_bookings": refunded_count}
     if acting_as_curator:

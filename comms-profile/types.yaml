@@ -444,6 +444,20 @@ types:
     channels: [in_app, telegram, email]
     delivery: first_with_address
 
+  # -- BE-373: an admin created a practice for the MASTER (owner, 15.12:
+  #    «Админ -- вообще везде»). Same addressee and same reason for no
+  #    category as the curator's practice_created_for_master: somebody else
+  #    acted on what carries the master's name, and the master is the one
+  #    party who must know. Its own type, as the curator's names the school
+  #    and an admin's practice may have none. Never sent when the admin is
+  #    the master (the admin's route refuses that), nor on a duplicate
+  #    returned. BE-171: the practice's cancellation revokes it if it is
+  #    undelivered. --
+
+  practice.created_by_admin:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
   # ===========================================================================
   # CURATOR GROUPS -- school notifications (BE-25). Four of the five carry NO
   # category, and the fifth is why the `schools` category exists.

@@ -133,6 +133,31 @@ export interface AdminCompanyEmployee {
   excluded_at: string | null
 }
 
+/** POST /admin/practices -- the master's own create body, the same rules (BE-373, owner 15.12: what a master may create, an admin may create for any master), and the master it is for, required. */
+export interface AdminCreatePracticeRequest {
+  practice_type: string
+  title: string
+  description?: string | null
+  what_to_prepare?: string | null
+  contraindications?: string | null
+  scheduled_at: string
+  duration_minutes: number
+  timezone: string
+  max_participants?: number | null
+  parent_practice_id?: string | null
+  is_free?: boolean
+  price_cents?: number
+  direction: string
+  difficulty: string
+  style?: string | null
+  service_kind?: string | null
+  recurrence?: RecurrenceSpec | null
+  audience_kind?: AudienceKind
+  group_ids?: string[]
+  school_id?: string | null
+  master_id: string
+}
+
 /** One fact velo did not apply and keeps for a person to sort out. */
 export interface AdminHeldFact {
   id: string

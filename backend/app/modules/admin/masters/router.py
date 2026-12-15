@@ -5,6 +5,8 @@
 # ENDPOINTS:
 #   POST /api/v1/admin/masters/{user_id}/verify -- approve application
 #   POST /api/v1/admin/masters/{user_id}/reject -- reject application
+#   POST /api/v1/admin/masters/{master_id}/students-invite -- the master's
+#        link into his students, the url he gets himself (BE-370, BE-373)
 #
 # AUTH: get_current_admin on every endpoint.
 # SESSION: flush() + refresh(), no commit (P-01).
@@ -43,9 +45,11 @@ from app.modules.admin.masters.service import (
     reject_method_change,
     revoke_master,
     set_master_school_right,
+    student_invite_for_master,
     verify_master,
 )
 from app.modules.auth.dependencies import get_current_admin
+from app.modules.masters.students_schemas import StudentInviteResponse
 from app.modules.schools.service import master_can_create_schools
 from app.modules.users.models import User
 
@@ -315,3 +319,19 @@ async def reject_method_change_endpoint(
     await session.flush()
 
     return MethodChangeActionResponse(user_id=user_id, status="rejected")
+
+
+@router.post(
+    "/{master_id}/students-invite", response_model=StudentInviteResponse,
+)
+async def master_student_invite_endpoint(
+    master_id: UUID,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> StudentInviteResponse:
+    """The master's link into his students, for the admin to pass on
+    (BE-373): the same url the master gets himself, made if he has none.
+    404 master_not_found -- no verified master by that id."""
+    invite_url = await student_invite_for_master(master_id, session)
+    await session.flush()
+    return StudentInviteResponse(invite_url=invite_url)
