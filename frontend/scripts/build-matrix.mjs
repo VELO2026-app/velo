@@ -129,10 +129,10 @@ export const EXTRAS_DEMO_MARKER = 'demo-extra-'
  *  (src/components/console/settings/adminAccessDemo.ts, FE-270). */
 export const ADMIN_DEMO_MARKER = 'demo-admin-'
 
-/** The same probe for the invented price, B2B mark and reviews of a practice and
- *  the pieces that show them (src/components/console/content/
- *  practiceExtrasDemo.ts, PracticesCalendar.vue, PracticeReviewsPanel.vue,
- *  PracticeB2bMark.vue; FE-370). */
+/** The same probe for the invented price and reviews of a practice and the
+ *  pieces that show them (src/components/console/content/
+ *  practiceExtrasDemo.ts, PracticesCalendar.vue, PracticeReviewsPanel.vue;
+ *  FE-370). */
 export const PRACTICE_DEMO_MARKER = 'demo-practice:'
 
 /** The same probe for the invented held payment facts of the finance demo

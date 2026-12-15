@@ -310,18 +310,16 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     expect(demo).toContain(ADMIN_DEMO_MARKER)
   })
 
-  it.each([
-    'practiceExtrasDemo.ts',
-    'PracticesCalendar.vue',
-    'PracticeReviewsPanel.vue',
-    'PracticeB2bMark.vue',
-  ])('the practice demo still carries the string its probe looks for in %s (FE-370)', (file) => {
-    const source = readFileSync(
-      resolve(process.cwd(), 'src/components/console/content', file),
-      'utf8',
-    )
-    expect(source).toContain(PRACTICE_DEMO_MARKER)
-  })
+  it.each(['practiceExtrasDemo.ts', 'PracticesCalendar.vue', 'PracticeReviewsPanel.vue'])(
+    'the practice demo still carries the string its probe looks for in %s (FE-370)',
+    (file) => {
+      const source = readFileSync(
+        resolve(process.cwd(), 'src/components/console/content', file),
+        'utf8',
+      )
+      expect(source).toContain(PRACTICE_DEMO_MARKER)
+    },
+  )
 
   it('core carrying an ai chunk fails, named (c)', () => {
     const fails = withFact('golden/core', { chunks: { ai: ['AiConnectionsView-9f.js'] } })

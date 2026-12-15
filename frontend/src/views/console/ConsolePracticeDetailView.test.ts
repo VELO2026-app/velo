@@ -1063,20 +1063,25 @@ describe('ConsolePracticeDetailView: service kind', () => {
     expect(kindLine()?.textContent?.trim()).toBe('Тренинг')
   })
 
+  /** An attended booking of a private person, as the server marks it (BE-339). */
+  const ATTENDED = {
+    user_id: 'u_att',
+    name: 'Ксения Морозова',
+    status: 'attended',
+    outcome: 'attended',
+    outcome_decided_by: 'system',
+    billable: true,
+    segment: 'b2c',
+  } as const
+  const ONE_ATTENDED = { attended: 1, late_cancel: 0, no_show: 0, not_billable: 0, billable: 1 }
+
   it('a catalog that cannot be read names no kind (a machine code is no name) and offers no control', async () => {
     vi.mocked(kindsApi.getAdminServiceKinds).mockRejectedValue(new Error('offline'))
     vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
       detail({
         service_kind: 'custom_1f2e3d4c',
-        roster: [
-          entry({
-            user_id: 'u_att',
-            name: 'Ксения Морозова',
-            status: 'attended',
-            outcome: 'attended',
-            outcome_service_kind: 'custom_1f2e3d4c',
-          }),
-        ],
+        roster: [entry({ ...ATTENDED, outcome_service_kind: 'custom_1f2e3d4c' })],
+        outcome_counts: ONE_ATTENDED,
       }),
     )
     await mount()
@@ -1093,16 +1098,10 @@ describe('ConsolePracticeDetailView: service kind', () => {
       detail({
         service_kind: 'webinar',
         roster: [
-          entry({
-            user_id: 'u_att',
-            name: 'Ксения Морозова',
-            status: 'attended',
-            outcome: 'attended',
-            outcome_decided_by: 'system',
-            outcome_service_kind: 'consultation',
-          }),
+          entry({ ...ATTENDED, outcome_service_kind: 'consultation' }),
           entry({ user_id: 'u_conf', name: 'Юлия Титова', status: 'confirmed' }),
         ],
+        outcome_counts: ONE_ATTENDED,
       }),
     )
     await mount()
@@ -1110,7 +1109,13 @@ describe('ConsolePracticeDetailView: service kind', () => {
     // The booking still ahead has no outcome and so no kind; no column was added for it.
     expect(snapshotKinds()).toEqual(['Вид услуги на момент итога: Консультация'])
     expect(tableRows('Участники практики')).toEqual([
-      ['Ксения Морозова', '—', 'ПроведенаВид услуги на момент итога: Консультация', '—', ''],
+      [
+        'Ксения Морозова',
+        'ЧастныйB2C',
+        'ПроведенаОплачиваетсяВид услуги на момент итога: Консультация',
+        '—',
+        '',
+      ],
       ['Юлия Титова', '—', 'ЗаписанИтога ещё нет', '—', ''],
     ])
     expect(host?.querySelector('[data-testid="roster-snapshot-note"]')?.textContent).toContain(
@@ -1121,17 +1126,7 @@ describe('ConsolePracticeDetailView: service kind', () => {
   it('no outcome carries a kind: no kind under an outcome, no note', async () => {
     serveKinds(CONSULTATION)
     vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
-      detail({
-        roster: [
-          entry({
-            user_id: 'u_att',
-            name: 'Ксения Морозова',
-            status: 'attended',
-            outcome: 'attended',
-            outcome_decided_by: 'system',
-          }),
-        ],
-      }),
+      detail({ roster: [entry(ATTENDED)], outcome_counts: ONE_ATTENDED }),
     )
     await mount()
 

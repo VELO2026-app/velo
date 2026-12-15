@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- invented price, client and reviews of a practice (FE-370)
+// VELO Frontend -- invented price and reviews of a practice (FE-370)
 // =============================================================================
 //
 // DEMO ONLY. Reached from api/adminPracticeExtras.ts and from the list search
@@ -19,23 +19,17 @@ import { pageOf, seedOf } from '@/components/console/demo/demoData'
 /** Starts every seed and id invented here; the build matrix looks for it. */
 export const DEMO_PRACTICE = 'demo-practice:'
 
-/** What a place costs a private client; 0 -- a free practice. */
+/** What a place costs; 0 -- a free practice. */
 const PRICES = [0, 10_000, 20_000, 30_000] as const
-/** What a company's session costs: never free. */
-const COMPANY_PRICE = 50_000
 
 /** A number that stays the same for one fact of one practice. */
 const seed = (fact: string, practiceId: string): number =>
   seedOf(`${DEMO_PRACTICE}${fact}:${practiceId}`)
 
-/** The invented price and client of a practice. */
+/** The invented price of a practice. */
 export function demoPracticeExtras(practiceId: string): PracticeExtras {
-  const company = seed('segment', practiceId) % 5 === 0
   return {
-    segment: company ? 'b2b' : 'b2c',
-    price_cents: company
-      ? COMPANY_PRICE
-      : (PRICES[seed('price', practiceId) % PRICES.length] as number),
+    price_cents: PRICES[seed('price', practiceId) % PRICES.length] as number,
     currency: INSTANCE.currency,
   }
 }

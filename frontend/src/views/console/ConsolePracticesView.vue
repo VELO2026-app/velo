@@ -13,9 +13,9 @@
   no search, filter by direction / master / date, or price: the table shows
   what the answer carries. A demo build (api/adminListSearch.ts, FE-271) adds
   the search and the filters, names each practice's type and counts every tab.
-  It also has what the API lacks (FE-370, api/adminPracticeExtras.ts): the B2B
-  mark under the title of a company's session, the price for a role that may
-  see money, and a "calendar" view of one week instead of the table (`?view=`).
+  It also has what the API lacks (FE-370, api/adminPracticeExtras.ts): the
+  price for a role that may see money, and a "calendar" view of one week
+  instead of the table (`?view=`).
 -->
 
 <template>
@@ -80,7 +80,6 @@
             <span class="console-practices__stack">
               <span class="console-practices__title">{{ row.title }}</span>
               <span v-if="subline(row)" class="console-practices__sub">{{ subline(row) }}</span>
-              <component :is="search.b2bMark" v-if="search && row.segment === 'b2b'" />
             </span>
           </template>
           <template #cell-price="{ row }">{{ priceOf(row) }}</template>
@@ -231,7 +230,7 @@ function retry(): void {
 }
 
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
-// Only a searched row names the type, the client and the price.
+// Only a searched row names the type and the price.
 const rows = computed(() => {
   const items: (AdminPracticeListItem &
     Partial<PracticeExtras> & { practice_type?: PracticeFormat })[] =
