@@ -81,7 +81,6 @@ const detail = (over: Partial<AdminPracticeDetailResponse> = {}): AdminPracticeD
 })
 
 const FACTS: extrasApi.PracticeExtras = {
-  segment: 'b2b',
   price_cents: 50_000,
   currency: 'UAH',
 }
@@ -238,14 +237,6 @@ describe('a demo build', () => {
       expect(text(testid('about-price'))).toContain('500,00')
       expect(text(testid('about-demo-badge'))).toBe('Демо-данные')
       expect(extrasApi.getPracticeExtras).toHaveBeenCalledWith('p_1')
-    })
-
-    it('takes no client from the invented facts: the client is a booking’s (BE-339)', async () => {
-      await mount()
-
-      await price()
-      expect(all('.practice-detail__side dt').map((el) => text(el))).not.toContain('Клиент')
-      expect(text(host?.querySelector('.practice-detail__side'))).not.toContain('B2B')
     })
 
     it('keeps the price from a role without Finance, and calls nothing demo data', async () => {

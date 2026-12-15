@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- B2B mark, price and calendar of the practices (FE-370)
+// VELO Frontend -- price and calendar of the practices (FE-370)
 // =============================================================================
 //
 // The practices screen of a demo build, and that a normal build shows none of
@@ -28,7 +28,6 @@ import type { AdminPracticeListItem } from '@/api/types'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
 import '@/components/console/demo/PracticeFilterBar.vue'
-import '@/components/console/content/PracticeB2bMark.vue'
 import '@/components/console/content/PracticesCalendar.vue'
 import '@/components/console/people/listSearchDemo'
 
@@ -57,7 +56,6 @@ vi.mock('@/composables/useConsoleWidth', async () => {
 const invented = vi.hoisted(() => ({ of: {} as Record<string, Partial<PracticeExtras>> }))
 vi.mock('@/components/console/content/practiceExtrasDemo', () => ({
   demoPracticeExtras: (id: string): PracticeExtras => ({
-    segment: 'b2c',
     price_cents: 15_000,
     currency: 'UAH',
     ...invented.of[id],
@@ -223,22 +221,21 @@ describe('a demo build', () => {
     beforeEach(() => {
       serve(PRACTICES.slice(3, 5))
       invented.of = {
-        late: { segment: 'b2b', price_cents: 50_000 },
+        late: { price_cents: 50_000 },
         early: { price_cents: 0 },
       }
     })
 
-    /** The row's practice cell once the demo's facts are in it. */
-    const marked = () => vi.waitFor(() => expect(text(cell(0, 'Практика'))).toContain('B2B'))
+    /** The rows, which the demo search answers with their facts in them. */
+    const served = () => vi.waitFor(() => expect(rows()).toHaveLength(2))
 
-    it('marks a company session under its title and prices each practice', async () => {
+    it('prices each practice', async () => {
       await mount('/admin/practices?scope=all')
 
       await vi.waitFor(() =>
         expect(headers()).toEqual(['Когда', 'Практика', 'Мастер', 'Записано', 'Цена']),
       )
-      await marked()
-      expect(text(cell(1, 'Практика'))).not.toContain('B2B')
+      await served()
       expect(text(cell(0, 'Цена'))).toContain('500,00')
       expect(text(cell(1, 'Цена'))).toBe('Бесплатно')
     })
@@ -246,12 +243,12 @@ describe('a demo build', () => {
     it.each([
       ['a wide window', false, ['0 0 180px', '0 0 220px', '0 0 160px', '0 0 96px']],
       ['a window under 1200 px', true, ['0 0 150px', '0 0 120px', '0 0 96px']],
-    ])('sizes the columns for %s, the mark still there', async (_name, narrow, expected) => {
+    ])('sizes the columns for %s', async (_name, narrow, expected) => {
       width.narrow = narrow
 
       await mount('/admin/practices?scope=all')
 
-      await marked()
+      await served()
       await vi.waitFor(() => expect(headers()).toContain('Цена'))
       expect(
         all('[role="columnheader"]')
@@ -278,7 +275,7 @@ describe('a demo build', () => {
       await mount('/admin/practices?scope=all')
       await roleLevelsReceived()
 
-      await marked()
+      await served()
       expect(headers()).not.toContain('Цена')
       expect(text(root)).not.toContain('500,00')
     })
@@ -288,7 +285,7 @@ describe('a demo build', () => {
 
       await mount('/admin/practices?scope=all')
 
-      await marked()
+      await served()
       expect(headers()).not.toContain('Цена')
     })
   })
@@ -327,8 +324,6 @@ describe('a demo build', () => {
 
   describe('the calendar', () => {
     it('puts each practice on its own day in its own time zone, in time order', async () => {
-      invented.of.early = { segment: 'b2b' }
-
       await mount('/admin/practices?view=calendar')
 
       await vi.waitFor(() => expect(week()).toEqual(CURRENT))
@@ -336,8 +331,6 @@ describe('a demo build', () => {
       const first = text(testid('calendar-practice'))
       expect(first).toContain('07:00 · 3/∞')
       expect(first).toContain('Boris Orlov')
-      expect(first).toContain('B2B')
-      expect(all('[data-testid="practice-b2b"]')).toHaveLength(1)
       const today = all('[data-testid="calendar-day"] h3[aria-current="date"]')
       expect(today.map((el) => text(el))).toEqual([expect.stringMatching(/ср.*9/)])
       expect(testid('calendar-today')).toBeNull()
@@ -448,7 +441,7 @@ describe('a demo build', () => {
     })
 
     it('says when it shows only a part of the week', async () => {
-      const row = { ...PRACTICES[4], segment: 'b2c' } as searchApi.SearchedPractice
+      const row = PRACTICES[4] as searchApi.SearchedPractice
       vi.spyOn(searchApi, 'searchPractices')
         .mockResolvedValueOnce({ items: [row], total: 7, limit: 100, offset: 0 })
         .mockResolvedValueOnce({ items: [], total: 7, limit: 100, offset: 1 })
