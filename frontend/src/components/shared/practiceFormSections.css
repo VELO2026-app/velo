@@ -1,0 +1,108 @@
+/*
+ * The section layout of the create-practice form, shared by the screens that
+ * build it (CreatePracticeView, the console's form for a master) and the
+ * fields component (PracticeFormFields). Each of them includes it scoped
+ * (`<style scoped src>`), so a rule reaches only that component's own markup.
+ */
+
+/* Section-title required marker (owner 2026-10-01): sections holding
+   required fields carry a red * in their heading; the per-field rosettes
+   are gone from this screen (the DS components keep them elsewhere). */
+.cp-req {
+  color: var(--velo-error);
+}
+
+/* -- Section -- */
+.create-practice__section {
+  display: flex;
+  flex-direction: column;
+  /* Minimal input-to-input distance (owner 2026-10-01): the error slot
+     (17px) + 2px IS the whole gap between consecutive inputs. Everything
+     that is not an input (headings, banners, card stacks) compensates with
+     its own margin below. */
+  gap: var(--velo-gap-2);
+}
+
+.create-practice__section > .velo-section-title {
+  margin-bottom: var(--velo-gap-6);
+}
+
+/* Description section: the textareas are spaced by the section gap alone — drop
+   their own margin-bottom so the description / contraindications /
+   what-to-bring fields sit
+   tight (one step, not the doubled gap + margin) (operator CP-A1). */
+.create-practice__section--desc :deep(.v-textarea) {
+  margin-bottom: var(--space-2);
+}
+
+/* Recurrence cards (white plates). */
+.create-practice__repeat {
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.create-practice__repeat-title {
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-18);
+  color: var(--velo-text-primary);
+}
+
+/* Error lines are VFieldError rows (owner TZ 2026-11-01): 0px while closed,
+   expanding smoothly on appear; VInput/VSelect keep their red borders via
+   their own :error props. The date/time plates are PracticeSchedulePicker. */
+
+/* -- Recurrence: rows of cards (the card/days take the full width). -- */
+.create-practice__seal-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* Stacked plates (repeat card / days / end) need breathing the 2px section
+   gap cannot give them. */
+.create-practice__seal-row + .create-practice__seal-row {
+  margin-top: var(--velo-gap-6);
+}
+
+.create-practice__grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* -- Weekdays: a wrapper card for the DS primitive VDayPicker. -- */
+.create-practice__days {
+  background: var(--velo-bg-card-solid);
+  border-radius: var(--radius-md);
+  padding: var(--velo-card-padding-y) var(--space-3);
+}
+
+/* The finish sub-control (end-date picker / repeat-count input) — sits below
+   the radios in the flex-COLUMN card; flex:0 0 auto keeps its natural height
+   (the outlined end-date plate gives it a visible edge on the white card). */
+.create-practice__end-control {
+  margin-top: var(--space-3);
+  flex: 0 0 auto;
+}
+
+.create-practice__count-input {
+  width: 160px;
+  height: var(--velo-size-40);
+  padding: 0 var(--space-4);
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-18);
+  color: var(--velo-text-primary);
+  background: var(--velo-bg-card-solid);
+  border: 2px solid var(--velo-border);
+  border-radius: var(--velo-radius-badge);
+}
+
+.create-practice__count-input:focus {
+  outline: none;
+  border-color: var(--velo-border-input-focus);
+}
+
+/* [FE-25] Readable placeholder token (same contract as VInput/VTextarea). */
+.create-practice__count-input::placeholder {
+  color: var(--velo-text-placeholder);
+}

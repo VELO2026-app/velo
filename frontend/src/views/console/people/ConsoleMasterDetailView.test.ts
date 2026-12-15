@@ -14,7 +14,7 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, type App } from 'vue'
+import { createApp, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
@@ -27,6 +27,7 @@ import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useCon
 import * as taxonomyApi from '@/api/taxonomy'
 import { ensureTaxonomyKnown } from '@/utils/methodTaxonomy'
 import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
+import { useAuthStore } from '@/stores/auth'
 import * as pricesApi from '@/api/financePrices'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
@@ -121,6 +122,11 @@ async function mount(expectCard = true): Promise<HTMLElement> {
         component: ConsoleMasterDetailView,
       },
       { path: '/admin/masters', name: 'console-masters', component: { render: () => null } },
+      {
+        path: '/admin/masters/:id/practice-new',
+        name: 'console-masters-new-practice',
+        component: { render: () => null },
+      },
     ],
   })
   await router.push('/admin/masters/m1')
@@ -905,5 +911,117 @@ describe('ConsoleMasterDetailView: the rate of a session (FE-356)', () => {
     inside(rateCard() ?? undefined, 'Повторить')?.click()
 
     await vi.waitFor(() => expect(editor()).toBeTruthy())
+  })
+})
+
+describe('ConsoleMasterDetailView: what an admin does for the master (FE-451)', () => {
+  const LINK = 'https://t.me/demo_bot?startapp=students_abc'
+  const writeText = vi.fn()
+
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    vi.mocked(adminApi.getMasterStudentsLink).mockReset().mockResolvedValue({ invite_url: LINK })
+  })
+
+  const createButton = (): HTMLButtonElement | null =>
+    root?.querySelector('[data-testid="master-create-practice"]') ?? null
+  const linkButton = (): HTMLButtonElement | null =>
+    root?.querySelector('[data-testid="master-students-link-copy"]') ?? null
+  const shownLink = (): string | undefined =>
+    root?.querySelector('[data-testid="master-students-link"]')?.textContent?.trim()
+
+  async function mountVerified(): Promise<void> {
+    serve(master({ master_status: 'verified' }))
+    await mount()
+  }
+
+  it('opens the create form of this master', async () => {
+    await mountVerified()
+    createButton()?.click()
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/admin/masters/m1/practice-new'),
+    )
+  })
+
+  it('reads the link on the press, copies it and leaves it on the card', async () => {
+    await mountVerified()
+    // Opening the card makes no link: the endpoint creates one if there is none.
+    expect(adminApi.getMasterStudentsLink).not.toHaveBeenCalled()
+
+    linkButton()?.click()
+
+    await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Ссылка скопирована'))
+    expect(adminApi.getMasterStudentsLink).toHaveBeenCalledWith('m1')
+    expect(writeText).toHaveBeenCalledWith(LINK)
+    expect(shownLink()).toBe(LINK)
+  })
+
+  it('asks once for two presses before the button is redrawn', async () => {
+    await mountVerified()
+    linkButton()?.click()
+    linkButton()?.click()
+    await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+    expect(adminApi.getMasterStudentsLink).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the link to select when the browser refuses the copy', async () => {
+    writeText.mockRejectedValue(new Error('NotAllowedError'))
+    await mountVerified()
+    linkButton()?.click()
+
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        'Не получилось скопировать. Выделите ссылку на карточке.',
+      ),
+    )
+    expect(shownLink()).toBe(LINK)
+    expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [404, 'master_not_found', 'Мастер не найден или не верифицирован'],
+    [
+      503,
+      'bot_url_not_configured',
+      'Ссылки для приглашений временно недоступны. Сообщите в поддержку.',
+    ],
+    [500, 'no_such_code', 'Не удалось получить ссылку'],
+  ])('says %i %s in words', async (status, code, words) => {
+    vi.mocked(adminApi.getMasterStudentsLink).mockRejectedValue(
+      new ApiResponseError(status, 'raw detail', code),
+    )
+    await mountVerified()
+    linkButton()?.click()
+
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith(words))
+    expect(writeText).not.toHaveBeenCalled()
+    expect(shownLink()).toBeUndefined()
+  })
+
+  it('offers only the link on the admin’s own card', async () => {
+    await mountVerified()
+    useAuthStore().user = { id: 'm1', role: 'admin' } as never
+    await nextTick()
+
+    expect(createButton()).toBeNull()
+    expect(linkButton()).toBeTruthy()
+    expect(root?.textContent).toContain('Это ваш профиль мастера')
+  })
+
+  it('is not on the card of a master who is not verified', async () => {
+    await mount()
+    expect(createButton()).toBeNull()
+    expect(linkButton()).toBeNull()
+  })
+
+  it('is not there for a role that only views Masters', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ masters: 'view' })
+    await mountVerified()
+    await roleLevelsReceived()
+
+    expect(createButton()).toBeNull()
+    expect(linkButton()).toBeNull()
   })
 })

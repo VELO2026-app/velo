@@ -196,6 +196,8 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   correctOutcome: ['adminPractice', 'adminFinanceReport', 'adminMasters', 'adminMaster', ...SUMS],
   createPromo: ['adminPromosPage'],
   deactivatePromo: ['adminPromosPage'],
+  createMasterPractice: ['adminMasters', 'adminMaster', 'adminPractices'],
+  masterStudentsLink: [],
   inviteMaster: ['adminMasterInvites'],
   revokeInvite: ['adminMasterInvites'],
   refundPackage: ['adminUserPackages'],

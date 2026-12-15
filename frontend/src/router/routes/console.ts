@@ -107,7 +107,16 @@ export function consoleRoutes(): RouteRecordRaw[] {
         {
           path: 'masters/:id',
           name: 'console-masters-detail',
+          // The actions card reads the master catalog's labels (FE-451).
+          meta: { catalogs: ['master'] },
           component: screen('console-masters-detail'),
+        },
+        // FE-451: a practice for the master; its fields read the master catalog.
+        {
+          path: 'masters/:id/practice-new',
+          name: 'console-masters-new-practice',
+          meta: { catalogs: ['master'] },
+          component: screen('console-masters-new-practice'),
         },
         {
           path: 'practices/:id',

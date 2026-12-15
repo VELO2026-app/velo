@@ -63,6 +63,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
   {
     rule: 'color-contrast',
     routes: [
+      'console-masters-new-practice',
       'master-analytics',
       'master-attendance',
       'master-dashboard',
@@ -174,6 +175,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
       'console-catalog',
       'console-finance',
       'console-masters',
+      'console-masters-detail',
       'console-moderation',
       'console-schools',
       'console-schools-detail',
@@ -274,6 +276,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
       'console-finance',
       'console-masters',
       'console-masters-detail',
+      'console-masters-new-practice',
       'console-moderation',
       'console-practices',
       'console-practices-detail',
