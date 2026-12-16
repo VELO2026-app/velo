@@ -325,6 +325,20 @@ export const SWEEP: Record<string, SweepRow> = {
     roles: S,
     params: { token: 'studentInviteToken' },
   },
+  // Opens a one-time link on mount (FE-446). A link that works is spent by the
+  // first person who opens it, so the sweep brings a token that is no link:
+  // the screen says so.
+  'personal-link': {
+    path: '/one-on-one/:token',
+    roles: S,
+    params: { token: '=no_such_one_on_one_link' },
+    allow: () => [
+      {
+        reason: 'the token is no link: the open answers 404, which is what the screen shows',
+        api: [{ method: 'POST', path: /^\/api\/v1\/one-on-one\/open$/, status: 404 }],
+      },
+    ],
+  },
   'school-join': {
     path: '/schools/join/:token',
     roles: ['cara'],
