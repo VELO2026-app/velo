@@ -17,6 +17,12 @@ import VelpayWindow from '@/components/shared/VelpayWindow.vue'
 const openLink = vi.fn()
 vi.mock('@/platform', () => ({ platform: { openLink: (url: string) => openLink(url) } }))
 
+const releaseKeyboardLayout = vi.fn()
+const holdKeyboardLayout = vi.fn(() => releaseKeyboardLayout)
+vi.mock('@/composables/useViewportGeometry', () => ({
+  holdKeyboardLayout: () => holdKeyboardLayout(),
+}))
+
 const PAGE = 'https://pay.example.com/#signed.token'
 const ORIGIN = 'https://pay.example.com'
 
@@ -71,6 +77,8 @@ beforeEach(() => {
   props.externalHosts = ['pay.agent.example']
   openLink.mockClear()
   closed.mockClear()
+  holdKeyboardLayout.mockClear()
+  releaseKeyboardLayout.mockClear()
 })
 
 afterEach(() => {
@@ -110,6 +118,41 @@ describe('the window', () => {
     await flush()
 
     expect(frame()).toBeNull()
+  })
+})
+
+describe('the keyboard layout (FE-465)', () => {
+  it('is held while the window is shown and let go when it closes', async () => {
+    mount()
+    await flush()
+    expect(holdKeyboardLayout).toHaveBeenCalledTimes(1)
+    expect(releaseKeyboardLayout).not.toHaveBeenCalled()
+
+    props.open = false
+    await flush()
+    expect(releaseKeyboardLayout).toHaveBeenCalledTimes(1)
+  })
+
+  it('is let go when the component goes away with the window open', async () => {
+    mount()
+    await flush()
+
+    app?.unmount()
+    app = null
+
+    expect(releaseKeyboardLayout).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { name: 'closed', open: false, url: PAGE },
+    { name: 'given an address it may not show', open: true, url: 'http://pay.example.com/#t' },
+  ])('is not held by a window that is $name', async (row) => {
+    props.open = row.open
+    props.url = row.url
+    mount()
+    await flush()
+
+    expect(holdKeyboardLayout).not.toHaveBeenCalled()
   })
 })
 
