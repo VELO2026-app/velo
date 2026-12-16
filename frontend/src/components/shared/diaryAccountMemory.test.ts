@@ -22,7 +22,6 @@ import { useAuthStore } from '@/stores/auth'
 import { api, ApiResponseError } from '@/api/client'
 import * as diaryApi from '@/api/diary'
 import * as usersApi from '@/api/users'
-import { setDiaryOwner } from '@/composables/diaryDeviceMemory'
 import type { AuthResponse, UserResponse } from '@/api/types'
 
 vi.mock('@/api/client', async (importOriginal) => {
@@ -124,16 +123,17 @@ function storedValues(): string {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
-  // The owner is module state, like a fresh page's: nobody signed in yet.
-  setDiaryOwner(null)
   pinia = createPinia()
   setActivePinia(pinia)
   vi.mocked(api.post).mockReset()
   vi.mocked(diaryApi.listDiaryFeed).mockResolvedValue({ items: [], next_cursor: null })
 })
 
-afterEach(() => {
+afterEach(async () => {
   unmount()
+  // The diary's owner is module state: end this test's session through the
+  // store, so the next test starts like a fresh page, with nobody signed in.
+  await useAuthStore().discardSession()
 })
 
 describe('diary device memory -- one account only (FE-473)', () => {
