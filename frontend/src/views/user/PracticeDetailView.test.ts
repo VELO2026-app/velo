@@ -36,6 +36,7 @@ import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, shallowReactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
+import * as chatsApi from '@/api/chats'
 import PracticeDetailView from '@/views/user/PracticeDetailView.vue'
 import type { BookingWithPracticeResponse, SchoolMineItem, PracticeResponse } from '@/api/types'
 import { ApiResponseError } from '@/api/client'
@@ -174,6 +175,8 @@ vi.mock('@/api/packages', () => ({
   getMyPackages: vi.fn(() => Promise.resolve([])),
   buyPackage: vi.fn(),
 }))
+
+vi.mock('@/api/chats')
 
 const openLink = vi.fn()
 vi.mock('@/platform', () => ({
@@ -588,6 +591,69 @@ describe('PracticeDetailView', () => {
       await flush()
 
       expect(button('Забронировать')).toBeDefined()
+    })
+  })
+
+  describe('write to the master (FE-468)', () => {
+    it.each([
+      ['before booking', []],
+      ['after booking', [booking({ status: 'confirmed' })]],
+    ])('%s: the composer writes to the master of this practice', async (_name, bookings) => {
+      vi.mocked(chatsApi.newIdempotencyKey).mockReturnValue('key-1')
+      vi.mocked(chatsApi.openChat).mockResolvedValue({
+        id: 'thread-1',
+        channel: 'chat',
+        created_at: NOW.toISOString(),
+        last_message: null,
+      })
+      bookingsState.bookings = bookings
+      practicesState.selected = practice({ master_id: 'master_1' })
+      mount()
+      await flush()
+      button('Написать сообщение')?.click()
+      await flush()
+
+      // The last one: a previous case's teleported composer may still be leaving.
+      const composer = Array.from(document.body.querySelectorAll('.send-msg')).at(-1)
+      const field = composer?.querySelector('textarea')
+      if (!field) throw new Error('the composer did not open')
+      field.value = 'Привет'
+      field.dispatchEvent(new Event('input'))
+      await flush()
+      Array.from(composer?.querySelectorAll('button') ?? [])
+        .find((b) => b.textContent?.trim() === 'Отправить')
+        ?.click()
+      await flush()
+
+      expect(chatsApi.openChat).toHaveBeenCalledWith('master_1')
+    })
+
+    it.each([
+      ['Book is on the screen', {}, [], 'secondary'],
+      ['full, Book is disabled', { current_participants: 10, max_participants: 10 }, [], 'primary'],
+      ['booked, no window open', {}, [booking({ status: 'confirmed' })], 'primary'],
+      [
+        'started, nothing to book',
+        { scheduled_at: new Date(NOW_MS - HOUR).toISOString() },
+        [],
+        'primary',
+      ],
+    ])('%s: the write-message button', async (_name, overrides, bookings, variant) => {
+      bookingsState.bookings = bookings
+      practicesState.selected = practice(overrides)
+      mount()
+      await flush()
+
+      expect(button('Написать сообщение')?.classList).toContain(`v-btn--${variant}`)
+    })
+
+    it('the master of the practice gets no button to write to themselves', async () => {
+      authState.user = { id: 'master_1' }
+      practicesState.selected = practice({ master_id: 'master_1' })
+      mount()
+      await flush()
+
+      expect(button('Написать сообщение')).toBeUndefined()
     })
   })
 

@@ -67,6 +67,8 @@ import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { useAuthStore } from '@/stores/auth'
+import type { UserResponse } from '@/api/types'
 import MasterPublicView from '@/views/user/MasterPublicView.vue'
 import * as mastersApi from '@/api/masters'
 import * as practicesApi from '@/api/practices'
@@ -234,6 +236,8 @@ function pillTexts(): string[] {
 beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
+  // Signed in as somebody else: a button that hides for any signed-in viewer must fail.
+  useAuthStore().user = { id: 'u1' } as UserResponse
 
   vi.mocked(mastersApi.getPublicMaster).mockReset()
   vi.mocked(practicesApi.getPractices).mockReset()
@@ -295,17 +299,17 @@ describe('MasterPublicView', () => {
       return flush()
     }
 
-    it('no ?schoolId: the menu carries only «Написать сообщение» -- no curator actions', async () => {
+    it('no ?schoolId: the write-to-master button stands on the page and there is no «⋯» menu', async () => {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
       mount()
       await flush()
-      await openMenu()
 
-      expect(menuItem('Написать сообщение')).toBeTruthy()
-      expect(menuItem('Изменить роль')).toBeUndefined()
-      expect(menuItem('Заблокировать')).toBeUndefined()
+      expect(bodyButton('Написать сообщение')).toBeTruthy()
+      expect(menuButton()).toBeUndefined()
     })
 
-    it('with ?schoolId the «⋯» menu carries the three curator actions', async () => {
+    it('with ?schoolId the «⋯» menu carries the curator actions only; writing stays a button', async () => {
       routeQuery.schoolId = 'g1'
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
       vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
@@ -313,9 +317,33 @@ describe('MasterPublicView', () => {
       await flush()
       await openMenu()
 
-      expect(menuItem('Написать сообщение')).toBeTruthy()
+      expect(bodyButton('Написать сообщение')).toBeTruthy()
       expect(menuItem('Изменить роль')).toBeTruthy()
       expect(menuItem('Заблокировать')).toBeTruthy()
+    })
+
+    it("the viewer's own profile has no write-message button", async () => {
+      useAuthStore().user = { id: 'm1' } as UserResponse
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+
+      expect(content()).not.toBeNull()
+      expect(bodyButton('Написать сообщение')).toBeUndefined()
+    })
+
+    it.each([
+      ['', 'primary'],
+      ['g1', 'secondary'],
+    ])('schoolId "%s": the write-message button is %s', async (schoolId, variant) => {
+      routeQuery.schoolId = schoolId
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+
+      expect(bodyButton('Написать сообщение')?.classList).toContain(`v-btn--${variant}`)
     })
 
     // Step 3 of the school rename, the twin axes of the curator marker: both
@@ -333,7 +361,7 @@ describe('MasterPublicView', () => {
       await flush()
       await openMenu()
 
-      expect(menuItem('Написать сообщение')).toBeTruthy()
+      expect(bodyButton('Написать сообщение')).toBeTruthy()
       expect(Boolean(menuItem('Заблокировать'))).toBe(curator)
     })
 
@@ -356,9 +384,7 @@ describe('MasterPublicView', () => {
       })
       mount()
       await flush()
-      await openMenu()
-
-      menuItem('Написать сообщение')?.click()
+      bodyButton('Написать сообщение')?.click()
       await flush()
 
       // The composer: recipient chip + textarea + pills.
@@ -955,18 +981,11 @@ describe('MasterPublicView', () => {
   })
 
   // ===========================================================================
-  describe('ask-master (REAL since T2 / H-T2-UI: «Написать сообщение» in the ⋯ menu)', () => {
-    function openActionsMenu(): Promise<void> {
-      const trigger = Array.from(
-        document.body.querySelectorAll<HTMLButtonElement>('button') ?? [],
-      ).find((b) => b.getAttribute('aria-label') === 'Действия с мастером')
-      trigger?.click()
-      return flush()
-    }
-    function messageItem(): HTMLButtonElement | undefined {
-      return Array.from(
-        document.body.querySelectorAll<HTMLButtonElement>('.v-menu-item') ?? [],
-      ).find((b) => b.getAttribute('aria-label') === 'Написать сообщение')
+  describe('ask-master (REAL since T2 / H-T2-UI: the «Написать сообщение» button, FE-468)', () => {
+    function messageButton(): HTMLButtonElement | undefined {
+      return Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Написать сообщение',
+      )
     }
     function liveModal(): HTMLElement | undefined {
       const containers = Array.from(
@@ -998,9 +1017,7 @@ describe('MasterPublicView', () => {
       })
       mount()
       await flush()
-      await openActionsMenu()
-
-      messageItem()?.click()
+      messageButton()?.click()
       await flush()
 
       const field = liveModal()?.querySelector<HTMLTextAreaElement>('.send-msg textarea')
@@ -1025,9 +1042,7 @@ describe('MasterPublicView', () => {
       )
       mount()
       await flush()
-      await openActionsMenu()
-
-      messageItem()?.click()
+      messageButton()?.click()
       await flush()
 
       const field = liveModal()?.querySelector<HTMLTextAreaElement>('.send-msg textarea')

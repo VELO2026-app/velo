@@ -29,10 +29,11 @@
       feed has no school param); the upcoming-practices nav row
       (i18n:user.screens.masterPublic.sections.upcoming) hands ?schoolId to
       the master calendar for the same filter.
-    - The «⋯» menu: write message (i18n:common.writeMessage) -> ask-master
-      flow (T2); in the curator's school context it also carries change role
+    - The write-to-master button (i18n:common.writeMessage, owner 2026-12-16,
+      FE-468) after the nearest practices -> the message composer.
+    - The «⋯» menu, in the curator's school context only: change role
       (i18n:user.screens.masterPublic.role.switchCta, BE-59) and block
-      (i18n:common.block, BE-79 (2)) (owner, 2026-09-30).
+      (i18n:common.block, BE-79 (2)).
 
   Backend: GET /api/v1/masters/:id (MasterPublicResponse). Only verified
   masters resolve; 404 otherwise -> the not-found title
@@ -49,28 +50,20 @@
 <template>
   <div class="master-public">
     <VHeader :title="t('user.screens.masterPublic.title')" show-back @back="router.back()">
-      <!-- The ⋯ menu: the write-message item (i18n:common.writeMessage) for
-           EVERY visitor (owner 2026-09-30 -- replaced the old ask-a-question
-           button). In the curator's school context (the roster's master rows
-           navigate here with ?schoolId=) it also carries the curator's
-           actions: change role (i18n:user.screens.masterPublic.role.switchCta,
-           BE-59 demote) and block (i18n:common.block, BE-79 (2) block). -->
-      <template #action>
+      <!-- The ⋯ menu holds only the curator's actions, so it exists only in the
+           school context (the roster's master rows navigate here with
+           ?schoolId=): change role
+           (i18n:user.screens.masterPublic.role.switchCta, BE-59 demote) and
+           block (i18n:common.block, BE-79 (2) block). -->
+      <template v-if="schoolContext" #action>
         <VMenu :aria-label="t('user.screens.masterPublic.actionsAria')">
           <template #default="{ close }">
             <VMenuItem
-              :icon="IconMessages"
-              :ariaLabel="t('common.writeMessage')"
-              @click="onMessageClick(close)"
-            />
-            <VMenuItem
-              v-if="schoolContext"
               :icon="IconPen"
               :ariaLabel="t('user.screens.masterPublic.role.switchCta')"
               @click="onRoleClick(close)"
             />
             <VMenuItem
-              v-if="schoolContext"
               :icon="IconLock"
               :ariaLabel="t('common.block')"
               danger
@@ -229,11 +222,14 @@
         </p>
       </section>
 
-      <!-- Write message (i18n:common.writeMessage, the ⋯ menu) replaced the
-         old ask-a-question
-         button: opens/joins the eternal DM with this master (POST
-         /api/v1/chats is create-or-get, so tapping twice lands in the same
-         thread) and navigates in. -->
+      <!-- In the place of the old ask-a-question button (FE-468). Secondary
+           in the school context: the create-practice CTA is the primary
+           action there. -->
+      <WriteToMasterButton
+        :master-id="masterId"
+        :name="displayName"
+        :variant="schoolContext ? 'secondary' : 'primary'"
+      />
     </div>
 
     <!-- Create practice (i18n:user.screens.masterPublic.createPractice,
@@ -245,17 +241,6 @@
         {{ t('user.screens.masterPublic.createPractice') }}
       </VButton>
     </div>
-
-    <!-- Write message (i18n:common.writeMessage; owner 2026-09-30 --
-           replaced the old ask-a-question
-           button): the composer opens the eternal DM with this
-           master and posts the text; success toasts and closes. -->
-    <SendMessageModal
-      :open="composerOpen"
-      :master-id="masterId"
-      :name="displayName"
-      @close="composerOpen = false"
-    />
 
     <!-- Change role (i18n:user.screens.masterPublic.role.switchCta) for a
          SCHOOL MASTER (owner ruling 2026-09-30). The
@@ -369,10 +354,10 @@ import {
   VRadioGroup,
 } from '@/components/ui'
 import { VHeader } from '@/components/layout'
-import { IconChevronRight, IconLock, IconMessages, IconPen } from '@/components/icons'
+import { IconChevronRight, IconLock, IconPen } from '@/components/icons'
 import CalendarPracticeCard from '@/components/shared/CalendarPracticeCard.vue'
 import ReportUserSheet from '@/components/shared/ReportUserSheet.vue'
-import SendMessageModal from '@/components/shared/SendMessageModal.vue'
+import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
 import TargetUserCard from '@/components/shared/TargetUserCard.vue'
 import { blockSchoolMember, demoteSchoolMaster } from '@/api/schools'
 import { ApiResponseError } from '@/api/client'
@@ -507,7 +492,6 @@ async function onRoleConfirm(): Promise<void> {
   }
 }
 
-const composerOpen = ref(false)
 const blockConfirmOpen = ref(false)
 
 const blockCopy = t('user.screens.masterPublic.block.warning')
@@ -560,11 +544,6 @@ function onReportOfferAccept(): void {
 function onReportClose(): void {
   reportOpen.value = false
   router.back()
-}
-
-function onMessageClick(close: () => void): void {
-  close()
-  composerOpen.value = true
 }
 
 // The method strings are recognized against the catalog; reading it here

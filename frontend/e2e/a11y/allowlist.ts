@@ -253,7 +253,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
   },
   {
     rule: 'color-contrast',
-    routes: ['master-security', 'user-security'],
+    routes: ['master-security', 'user-master-public', 'user-security'],
     detail: '#ffffff on #627a9c',
     skins: ['gold'],
     reason: REASON.GOLD_PRIMARY,
