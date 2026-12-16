@@ -26,7 +26,11 @@
     </div>
 
     <div v-else-if="notFound" class="chat__center">
-      <VHeader :title="t('masterScreens.masterChat.title')" show-back @back="router.back()" />
+      <VHeader
+        :title="t('masterScreens.masterChat.title')"
+        show-back
+        @back="backOrHome(router, 'master-dashboard')"
+      />
       <VEmptyState
         :title="t('masterScreens.masterChat.gone')"
         :description="t('masterScreens.masterChat.goneHint')"
@@ -35,7 +39,9 @@
           <IconMessages :size="48" />
         </template>
       </VEmptyState>
-      <VButton size="sm" @click="router.back()">{{ t('ui.back') }}</VButton>
+      <VButton size="sm" @click="backOrHome(router, 'master-dashboard')">{{
+        t('ui.back')
+      }}</VButton>
     </div>
 
     <ChatThreadScreen
@@ -44,7 +50,7 @@
       :peer="peer"
       :peer-fallback="peerFallback"
       :support="isSupport"
-      @back="router.back()"
+      @back="backOrHome(router, 'master-dashboard')"
     />
 
     <!-- FE-107: the master's support row asks for a rating
@@ -55,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

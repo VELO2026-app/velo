@@ -43,8 +43,9 @@ import MasterNotificationsView from '@/views/master/MasterNotificationsView.vue'
 import { setLocale } from '@/locales'
 
 const back = vi.fn()
+const replace = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back, push: vi.fn() }),
+  useRouter: () => ({ back, replace, push: vi.fn() }),
 }))
 
 // The comms proxy seam. GET resolves the profile's five categories all-on
@@ -650,4 +651,22 @@ describe('MasterNotificationsView -- the outside channels (FE-286)', () => {
     expect(prefsPut).toHaveBeenCalledWith({ channels: { telegram: false } })
     expect(channelSwitch('telegram')?.getAttribute('aria-checked')).toBe('false')
   })
+})
+
+// FE-467: a notification button opens the app on this screen, with nothing behind it.
+it.each([
+  ['nothing behind it, leads home', null, 'home'],
+  ['a screen behind it, goes there', { back: '/x' }, 'back'],
+] as const)('back: %s', async (_what, state, goes) => {
+  window.history.replaceState(state, '')
+  mount()
+  await flush()
+  back.mockClear()
+  replace.mockClear()
+
+  document.querySelector<HTMLButtonElement>('.v-back')?.click()
+
+  expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
+  expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+  window.history.replaceState(null, '')
 })

@@ -226,7 +226,30 @@ it.each([
     { back: '/x' },
     'back',
   ],
-  ['not alone, is router.back()', 'dm_1', '.thread-stub', false, null, 'back'],
+  [
+    'a thread not alone, nothing behind it, leads home (FE-467)',
+    'dm_1',
+    '.thread-stub',
+    false,
+    null,
+    'home',
+  ],
+  [
+    'a gone thread not alone, nothing behind it, leads home (FE-467)',
+    'gone',
+    '.v-back',
+    false,
+    null,
+    'home',
+  ],
+  [
+    'not alone with a screen behind it, goes there',
+    'dm_1',
+    '.thread-stub',
+    false,
+    { back: '/x' },
+    'back',
+  ],
 ] as const)('back: %s', async (_what, id, control, alone, state, goes) => {
   window.history.replaceState(state, '')
   current.value.meta = { alone }
