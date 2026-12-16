@@ -644,6 +644,36 @@ describe('FeedbackView', () => {
     })
   })
 
+  describe('a booking beyond the first page of the list (FE-472)', () => {
+    /** 25 bookings, 20 per page; this practice's one is the oldest. */
+    function serve(mine: Partial<BookingWithPracticeResponse>, secondPage?: () => Promise<never>) {
+      const others = Array.from({ length: 24 }, (_, i) =>
+        booking({ id: `o${i}`, practice_id: `p-other-${i}` }),
+      )
+      const all = [...others, booking(mine)]
+      getMyBookingsMock.mockImplementation((_status, limit = 20, offset = 0) =>
+        offset > 0 && secondPage
+          ? secondPage()
+          : Promise.resolve({ items: all.slice(offset, offset + limit), total: 25, limit, offset }),
+      )
+    }
+
+    it('its existing feedback is found: the success screen, not the form again', async () => {
+      serve({ has_feedback: true })
+      mount()
+
+      await vi.waitFor(() => expect(host?.querySelector('.result-screen__title')).not.toBeNull())
+    })
+
+    it('a page that FAILED is a load error with «Повторить», not the form', async () => {
+      serve({ has_feedback: true }, () => Promise.reject(new ApiResponseError(500, 'boom')))
+      mount()
+
+      await vi.waitFor(() => expect(host?.textContent).toContain('Повторить'))
+      expect(host?.querySelector('textarea')).toBeNull()
+    })
+  })
+
   describe('submitting the feedback', () => {
     it('sends the DEFAULT rating and a null comment, and shows the success screen', async () => {
       // ratingScore defaults to the EXACT 5, the neutral mood label

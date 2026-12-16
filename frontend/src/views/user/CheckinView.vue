@@ -19,7 +19,7 @@
     :question-title="t('user.screens.checkin.question.title')"
     :question-subtitle="t('user.screens.checkin.question.subtitle')"
     :submitting="diaryStore.checkinSubmitting"
-    :submit-disabled="windowClosed || bookingsLoading"
+    :submit-disabled="windowClosed || bookingsLoading || bookingSearch.searching.value"
     :disabled-hint="practice && windowClosed ? t('user.screens.checkin.windowClosedHint') : ''"
     :submit-label="t('common.submitSend')"
     :show-skip="true"
@@ -84,6 +84,7 @@ import { routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useBookingsStore } from '@/stores/bookings'
 import { useMyBookings, useSkipCheckin } from '@/composables/queries/bookings'
+import { useBookingSearch } from '@/composables/queries/bookingSearch'
 import { useDiaryStore } from '@/stores/diary'
 import { useToast } from '@/composables/useToast'
 import { platform } from '@/platform'
@@ -101,17 +102,16 @@ const route = useRoute()
 const router = useRouter()
 const practicesStore = usePracticesStore()
 const bookingsStore = useBookingsStore()
-const {
-  bookings,
-  loading: bookingsLoading,
-  failed: bookingsFailed,
-  refetch: refetchBookings,
-} = useMyBookings()
+const myBookings = useMyBookings()
+const { bookings, loading: bookingsLoading, failed: bookingsFailed } = myBookings
 const skipCheckin = useSkipCheckin()
 const diaryStore = useDiaryStore()
 const toast = useToast()
 
 const practiceId = routeParam(route, 'practiceId')
+
+// FE-472: `has_checkin` is on the practice's booking, which may be older than the loaded pages.
+const bookingSearch = useBookingSearch(myBookings, () => practiceId)
 
 // Voice dictation in the comment (FE-305). The `alt` layout of this screen draws the mic
 // inside the comment plate; the classic one (the neutral core, and any skin that names none) keeps the plain field --
@@ -130,7 +130,9 @@ const practiceLoading = computed(() => practicesStore.selectedLoading)
 // a check-in that may already exist, and the upsert would overwrite its mood and
 // comment (FE-242).
 const screenError = computed(
-  () => practicesStore.selectedError ?? (bookingsFailed.value ? t('common.loadError') : null),
+  () =>
+    practicesStore.selectedError ??
+    (bookingsFailed.value || bookingSearch.unresolved.value ? t('common.loadError') : null),
 )
 
 // Slider score 1..10. Default is the EXACT 5, the neutral mood label (i18n:mood.neutral,
@@ -187,6 +189,8 @@ async function onSubmit(): Promise<void> {
     diaryStore.checkinSubmitting ||
     windowClosed.value ||
     bookingsLoading.value ||
+    bookingSearch.searching.value ||
+    bookingSearch.unresolved.value ||
     alreadyCheckedIn.value
   )
     return
@@ -239,15 +243,18 @@ function onSkip(): void {
   // session, so navigation feels immediate.
   bookingsStore.dismissCheckin(practiceId)
   // Persist the skip (B2) so the prompt stays hidden across sessions/devices.
-  // Fire-and-forget: the booking is in the list (loaded for has_checkin); if
-  // it is missing or the request fails, the session dismiss above still hides
+  // Fire-and-forget: the search finishes loading up to the booking first; if
+  // it is missing or a request fails, the session dismiss above still hides
   // the banner this session.
-  const booking = bookings.value.find((b) => b.practice_id === practiceId)
-  if (booking) {
-    skipCheckin.mutateAsync(booking.id).catch(() => undefined)
-  }
+  void persistSkip()
   toast.info(t('user.screens.checkin.toast.skipped'))
   void router.push({ name: 'user-dashboard' })
+}
+
+async function persistSkip(): Promise<void> {
+  await bookingSearch.ensure()
+  const booking = bookings.value.find((b) => b.practice_id === practiceId)
+  if (booking) await skipCheckin.mutateAsync(booking.id).catch(() => undefined)
 }
 
 function onBack(): void {
@@ -284,7 +291,8 @@ watch(
 // means the last attempt FAILED, so there is nothing cached to skip for.
 function reload(): void {
   void practicesStore.fetchPractice(practiceId)
-  if (bookingsFailed.value) void refetchBookings()
+  if (bookingsFailed.value) void myBookings.refetch()
+  else void bookingSearch.ensure()
 }
 
 onMounted(() => {

@@ -110,6 +110,9 @@ const bookingsState = shallowReactive<{ bookings: BookingWithPracticeResponse[] 
   bookings: [],
 })
 const refetchMyBookings = vi.fn()
+// The next page of the list: a test sets the two to put a booking beyond the first page.
+const bookingPages = shallowReactive({ hasMore: false })
+const loadMoreBookings = vi.fn()
 const cancelBooking = vi.fn()
 vi.mock('@/composables/queries/bookings', async () => {
   const { computed, ref } = await import('vue')
@@ -117,6 +120,9 @@ vi.mock('@/composables/queries/bookings', async () => {
     useMyBookings: () => ({
       bookings: computed(() => bookingsState.bookings),
       fetching: ref(false),
+      settled: ref(true),
+      hasMore: computed(() => bookingPages.hasMore),
+      loadMore: loadMoreBookings,
       refetch: refetchMyBookings,
     }),
     useCancelBooking: () => ({ mutateAsync: cancelBooking }),
@@ -327,6 +333,8 @@ beforeEach(() => {
   practicesState.selectedError = null
   practicesState.selectedGone = false
   bookingsState.bookings = []
+  bookingPages.hasMore = false
+  loadMoreBookings.mockReset()
   authState.user = { id: 'user_1' }
   authState.role = 'user'
   schoolsHubState.mine = []
@@ -752,6 +760,52 @@ describe('PracticeDetailView', () => {
       // B30 (PROMPT №746, owner wording): was the old no-show label.
       expect(text()).toContain('Вы не пришли')
       expect(text()).not.toContain('Отменена')
+    })
+  })
+
+  describe('a booking beyond the first page of the list (FE-472)', () => {
+    it('loads further pages for a booked practice and offers the cancel', async () => {
+      practicesState.selected = practice({ is_booked: true })
+      bookingsState.bookings = [booking({ id: 'b_other', practice_id: 'p_other' })]
+      bookingPages.hasMore = true
+      loadMoreBookings.mockImplementation(async () => {
+        bookingsState.bookings = [...bookingsState.bookings, booking({ id: 'b_old' })]
+        bookingPages.hasMore = false
+      })
+      mount()
+      await flush()
+      await flush()
+
+      expect(loadMoreBookings).toHaveBeenCalledTimes(1)
+      expect(button('Отменить')).toBeDefined()
+    })
+
+    it('while the booking is not loaded, is_booked alone hides the book button', async () => {
+      practicesState.selected = practice({ is_booked: true })
+      bookingPages.hasMore = true
+      loadMoreBookings.mockReturnValue(new Promise(() => {}))
+      mount()
+      await flush()
+
+      expect(button('Забронировать')).toBeUndefined()
+    })
+
+    it('a cancelled row outranks a stale is_booked: the book button is back', async () => {
+      practicesState.selected = practice({ is_booked: true })
+      bookingsState.bookings = [booking({ status: 'cancelled' })]
+      mount()
+      await flush()
+
+      expect(button('Забронировать')).toBeDefined()
+    })
+
+    it('a practice the server calls not booked requests no further pages', async () => {
+      practicesState.selected = practice({ is_booked: false })
+      bookingPages.hasMore = true
+      mount()
+      await flush()
+
+      expect(loadMoreBookings).not.toHaveBeenCalled()
     })
   })
 

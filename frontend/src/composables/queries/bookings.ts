@@ -112,7 +112,12 @@ export function useMyBookings() {
     /** Any request of the list in flight (first page, next page, refetch). */
     fetching: computed(() => query.asyncStatus.value === 'loading'),
     hasMore: query.hasNextPage,
-    loadMore: () => query.loadNextPage({ throwOnError: true }),
+    /**
+     * `cancelRefetch: false` waits for a refetch already in flight instead of
+     * cancelling it, and then brings no new page.
+     */
+    loadMore: (options?: { cancelRefetch?: boolean }) =>
+      query.loadNextPage({ ...options, throwOnError: true }),
     /** Refetch now, keeping the list on screen (a status may have moved with time). */
     refetch: () => query.refetch(),
   }

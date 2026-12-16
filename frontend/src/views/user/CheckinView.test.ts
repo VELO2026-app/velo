@@ -745,6 +745,46 @@ describe('CheckinView', () => {
   // ===========================================================================
   // GATE 3 -- checkinSubmitting (.vue:137). Re-entry.
   // ===========================================================================
+  describe('a booking beyond the first page of the list (FE-472)', () => {
+    /** 25 bookings, 20 per page; this practice's one is the oldest. */
+    function serve(mine: Partial<BookingWithPracticeResponse>, secondPage?: () => Promise<never>) {
+      const others = Array.from({ length: 24 }, (_, i) =>
+        booking({ id: `o${i}`, practice_id: `p-other-${i}` }),
+      )
+      const all = [...others, booking(mine)]
+      getMyBookingsMock.mockImplementation((_status, limit = 20, offset = 0) =>
+        offset > 0 && secondPage
+          ? secondPage()
+          : Promise.resolve({ items: all.slice(offset, offset + limit), total: 25, limit, offset }),
+      )
+    }
+
+    it('its existing check-in is found: the success screen, not the form again', async () => {
+      serve({ has_checkin: true })
+      mount()
+
+      await vi.waitFor(() => expect(host?.querySelector('.result-screen__title')).not.toBeNull())
+    })
+
+    it('a page that FAILED leaves the question open: the error rung, not a form', async () => {
+      serve({ has_checkin: true }, () => Promise.reject(new ApiResponseError(500, 'boom')))
+      mount()
+
+      await vi.waitFor(() => expect(text()).toContain('Повторить'))
+      expect(host?.querySelector('.mood-slider, textarea')).toBeNull()
+    })
+
+    it('the skip is persisted against it', async () => {
+      serve({ id: 'b-old' })
+      mount()
+      await flush()
+      await flush()
+      button('Пропустить')?.click()
+
+      await vi.waitFor(() => expect(skipCheckinMock).toHaveBeenCalledWith('b-old'))
+    })
+  })
+
   describe('re-entry', () => {
     it('two taps with NO repaint between them still send exactly ONE check-in', async () => {
       // SC-17: no `await` between the clicks. With one, VButton's

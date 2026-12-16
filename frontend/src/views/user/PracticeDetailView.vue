@@ -367,6 +367,7 @@ import { backOrHome } from '@/router/backOrHome'
 import { optionalRouteParam, routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useMyBookings } from '@/composables/queries/bookings'
+import { useBookingSearch } from '@/composables/queries/bookingSearch'
 import {
   VSkeleton,
   VEmptyState,
@@ -416,6 +417,8 @@ const myBookings = useMyBookings()
 const bookings = myBookings.bookings
 
 const practice = computed(() => store.selected)
+// FE-472: the booking the server says exists may be older than the loaded pages.
+useBookingSearch(myBookings, () => (practice.value?.is_booked ? practice.value.id : null))
 
 /** Retry after a transient load failure (a gone practice offers only Back). */
 function retryLoad(): void {
@@ -490,11 +493,12 @@ const justPurchased = ref(false)
 const booked = computed(() => {
   if (justPurchased.value) return true
   if (!practice.value) return false
-  const practiceId = practice.value.id
-  return bookings.value.some(
-    (b) =>
-      b.practice_id === practiceId &&
-      (b.status === 'confirmed' || b.status === 'pending' || b.status === 'attended'),
+  const mine = bookings.value.filter((b) => b.practice_id === practice.value?.id)
+  // No row loaded for the practice: the server's flag answers (FE-472). A
+  // loaded row outranks it -- the flag is stale right after a cancellation.
+  if (mine.length === 0) return !!practice.value.is_booked
+  return mine.some(
+    (b) => b.status === 'confirmed' || b.status === 'pending' || b.status === 'attended',
   )
 })
 

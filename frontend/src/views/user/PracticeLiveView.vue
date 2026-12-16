@@ -225,6 +225,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useJoinBooking, useMyBookings } from '@/composables/queries/bookings'
+import { useBookingSearch } from '@/composables/queries/bookingSearch'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { platform } from '@/platform'
@@ -250,7 +251,8 @@ const route = useRoute()
 const router = useRouter()
 const practicesStore = usePracticesStore()
 // The user's booking for this practice: its id for the join, joined_at, has_checkin.
-const { bookings } = useMyBookings()
+const myBookings = useMyBookings()
+const bookings = myBookings.bookings
 const joinBooking = useJoinBooking()
 const toast = useToast()
 
@@ -329,6 +331,14 @@ const resolveGone = ref(false)
 const resolving = ref(false)
 /** F4: sdk-join answered zoom_sdk_not_configured -- no SDK keys here. */
 const sdkNotConfigured = ref(false)
+
+// FE-472: the booking may be older than the loaded pages. Looked for only when
+// the server says there is one -- a personal entry, or the practice's own flag.
+const bookingSearch = useBookingSearch(myBookings, () =>
+  !isMasterZone && (zoomEntry.value?.kind === 'personal' || practice.value?.is_booked)
+    ? practiceId
+    : null,
+)
 
 /** The join button (i18n:user.screens.practiceLive.join) is enabled only
  * for 'personal' -- the one answer that carries an entry for this
@@ -421,7 +431,9 @@ async function onEnter(): Promise<void> {
   if (!canJoin.value || entering.value) return
   entering.value = true
   try {
+    await bookingSearch.ensure()
     const booking = myBooking.value
+    if (bookingSearch.unresolved.value) toast.error(t('storeErrors.bookings.join'))
     if (booking && booking.joined_at === null) {
       try {
         await joinBooking.mutateAsync(booking.id)
