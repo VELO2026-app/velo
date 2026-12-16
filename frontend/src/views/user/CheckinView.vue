@@ -110,8 +110,12 @@ const toast = useToast()
 
 const practiceId = routeParam(route, 'practiceId')
 
-// FE-472: `has_checkin` is on the practice's booking, which may be older than the loaded pages.
-const bookingSearch = useBookingSearch(myBookings, () => practiceId)
+// FE-472: `has_checkin` is on the practice's booking, which may be older than the
+// loaded pages. A loaded practice that is not booked has none to look for.
+const bookingSearch = useBookingSearch(myBookings, () => {
+  const loaded = practicesStore.selected
+  return loaded?.id === practiceId && !loaded.is_booked ? null : practiceId
+})
 
 // Voice dictation in the comment (FE-305). The `alt` layout of this screen draws the mic
 // inside the comment plate; the classic one (the neutral core, and any skin that names none) keeps the plain field --

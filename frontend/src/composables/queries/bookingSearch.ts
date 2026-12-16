@@ -66,8 +66,10 @@ export function useBookingSearch(list: BookingList, target: () => string | null)
     return running
   }
 
-  // From `onMounted`: a screen that refetches the list on open registers its
-  // own hook first, and the search then waits for that refetch.
+  // Started from `onMounted`, and hooks run in registration order: a screen
+  // that refetches the list on open calls this AFTER its own `onMounted`, so
+  // the search joins that refetch. Called before it, the search's request is
+  // the one in flight and such a screen may skip its refetch.
   onMounted(() => {
     watch(
       canGoOn,

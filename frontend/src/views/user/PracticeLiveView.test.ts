@@ -813,7 +813,7 @@ describe('PracticeLiveView', () => {
     it('a page that FAILED says the entry was not marked and still enters', async () => {
       practicesState.selected = practice()
       bookingPages.hasMore = true
-      loadMoreBookings.mockRejectedValue(new TypeError('offline'))
+      loadMoreBookings.mockImplementation(() => Promise.reject(new TypeError('offline')))
       mount()
       await flush()
 

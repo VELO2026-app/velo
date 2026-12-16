@@ -752,6 +752,7 @@ describe('CheckinView', () => {
         booking({ id: `o${i}`, practice_id: `p-other-${i}` }),
       )
       const all = [...others, booking(mine)]
+      getPracticeMock.mockResolvedValue(practice({ is_booked: true }))
       getMyBookingsMock.mockImplementation((_status, limit = 20, offset = 0) =>
         offset > 0 && secondPage
           ? secondPage()
@@ -772,6 +773,16 @@ describe('CheckinView', () => {
 
       await vi.waitFor(() => expect(text()).toContain('Повторить'))
       expect(host?.querySelector('.mood-slider, textarea')).toBeNull()
+    })
+
+    it('a loaded practice that is not booked requests no further pages', async () => {
+      serve({})
+      usePracticesStore().selected = practice({ is_booked: false })
+      mount()
+      await flush()
+      await flush()
+
+      expect(getMyBookingsMock).toHaveBeenCalledTimes(1)
     })
 
     it('the skip is persisted against it', async () => {

@@ -817,6 +817,37 @@ describe('PracticeDetailView', () => {
       expect(button('Отменить')).toBeDefined()
     })
 
+    it('a page that FAILED shows the error with a retry, and the retry brings the cancel', async () => {
+      practicesState.selected = practice({ is_booked: true })
+      bookingPages.hasMore = true
+      loadMoreBookings.mockImplementation(() => Promise.reject(new TypeError('offline')))
+      mount()
+
+      await vi.waitFor(() => expect(button('Повторить')).toBeDefined())
+      expect(button('Отменить')).toBeUndefined()
+
+      loadMoreBookings.mockImplementation(async () => {
+        bookingsState.bookings = [booking({ id: 'b_old' })]
+        bookingPages.hasMore = false
+      })
+      button('Повторить')?.click()
+
+      await vi.waitFor(() => expect(button('Отменить')).toBeDefined())
+      expect(button('Повторить')).toBeUndefined()
+    })
+
+    it('the refetch on open starts before the search asks for a page', async () => {
+      practicesState.selected = practice({ is_booked: true })
+      bookingPages.hasMore = true
+      loadMoreBookings.mockReturnValue(new Promise(() => {}))
+      mount()
+      await flush()
+
+      expect(refetchMyBookings.mock.invocationCallOrder[0]).toBeLessThan(
+        loadMoreBookings.mock.invocationCallOrder[0] ?? 0,
+      )
+    })
+
     it('while the booking is not loaded, is_booked alone hides the book button', async () => {
       practicesState.selected = practice({ is_booked: true })
       bookingPages.hasMore = true
