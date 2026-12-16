@@ -271,6 +271,16 @@
       },
       "title": "Edit"
     },
+    "personal": {
+      "format": "Format",
+      "toggle": "Personal",
+      "hint": "For one student, one place. Your other students won’t see it.",
+      "forWhom": "For whom",
+      "choose": "Pick a student",
+      "noStudents": "You have no students yet. Send your invite link: whoever opens it will appear in this list.",
+      "locked": "The student is already booked or the start time has passed, so they can’t be changed.",
+      "nobody": "No student picked"
+    },
     "studentInvite": {
       "cta": "Invite by link",
       "hint": "Send the link to your chat or group — everyone who follows it becomes your student",

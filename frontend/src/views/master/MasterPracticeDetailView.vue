@@ -119,6 +119,7 @@
         :reviews="webReviews"
         :zoom="webZoom"
         :public-link="publicLink"
+        :addressee-label="addresseeLabel"
         :copying="copyingShared"
         :destructive-label="destructiveLabel"
         @zoom="onWebZoom"
@@ -171,6 +172,11 @@
           :difficulty-dots="difficultyDots"
           :difficulty-label="difficultyLabel"
         />
+
+        <p v-if="addresseeLabel" class="pd-addressee" data-testid="practice-addressee">
+          <span class="pd-addressee__label">{{ t('masterScreens.personal.forWhom') }}</span>
+          <span class="pd-addressee__name">{{ addresseeLabel }}</span>
+        </p>
 
         <!-- FE-445: the one-time link and the request by it. Right under the hero: a
              notification about a request opens this screen for these buttons. -->
@@ -381,6 +387,11 @@
             <VRatingBadges size="lg" :pcts="ratingPcts" />
           </template>
         </PracticeHeroCard>
+
+        <p v-if="addresseeLabel" class="pd-addressee" data-testid="practice-addressee">
+          <span class="pd-addressee__label">{{ t('masterScreens.personal.forWhom') }}</span>
+          <span class="pd-addressee__name">{{ addresseeLabel }}</span>
+        </p>
 
         <!-- Stats -->
         <div class="practice-detail__stats">
@@ -685,7 +696,14 @@ const recurrenceLabel = computed((): string | null => {
 // cancelled practice (nothing to invite to).
 const publicLink = computed((): string | null => {
   if (isDraft.value || isPast.value) return null
+  // FE-444: a personal practice is secret and is never shared.
+  if (practice.value?.practice_type === 'one_on_one') return null
   return practice.value?.zoom_public_link ?? null
+})
+/** Who a personal practice is for (FE-444); empty for the other formats. */
+const addresseeLabel = computed((): string => {
+  if (practice.value?.practice_type !== 'one_on_one') return ''
+  return practice.value.addressee_name || t('masterScreens.personal.nobody')
 })
 const copyingShared = ref(false)
 // FE-454: the clipboard gets a message that says what the link is, not the bare link.
@@ -996,6 +1014,27 @@ onMounted(load)
    Upcoming keeps the default spacing. */
 .practice-detail__content--past {
   padding-top: 0;
+}
+
+/* ===== FE-444: who a personal practice is for ===== */
+.pd-addressee {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--velo-bg-card);
+  border-radius: var(--velo-radius-12);
+}
+
+.pd-addressee__label {
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+}
+
+.pd-addressee__name {
+  font-size: var(--velo-fs-16);
+  overflow-wrap: anywhere;
 }
 
 /* ===== T24-38 (PROMPT №642): shared guest link ===== */

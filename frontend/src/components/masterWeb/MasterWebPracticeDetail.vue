@@ -238,6 +238,10 @@
               <dt>{{ t('masterScreens.masterPracticeDetail.web.about.recurrence') }}</dt>
               <dd>{{ recurrenceLabel }}</dd>
             </div>
+            <div v-if="addresseeLabel" class="master-web-practice__fact">
+              <dt>{{ t('masterScreens.personal.forWhom') }}</dt>
+              <dd data-testid="master-web-practice-addressee">{{ addresseeLabel }}</dd>
+            </div>
             <div class="master-web-practice__fact">
               <dt>{{ t('masterScreens.masterPracticeDetail.stats.capacity') }}</dt>
               <dd>{{ practice.max_participants ?? '∞' }}</dd>
@@ -344,6 +348,8 @@ const props = defineProps<{
   zoom: PracticeDetailZoom
   /** OUR public link of the practice (T-35); null when there is none to offer. */
   publicLink: string | null
+  /** Who a personal practice is for (FE-444); '' or absent for the other formats. */
+  addresseeLabel?: string
   /** The link is being copied. */
   copying: boolean
   /** The word of the destructive button: «Delete» for a draft, «Cancel the practice» otherwise. */

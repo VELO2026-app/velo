@@ -154,8 +154,12 @@
         <PracticeFormFields
           :fields="fields"
           :pickers-failed="pickersFailed"
+          :personal-offered="personalOffered"
           @retry-pickers="retryPickers"
         >
+          <template #addressee>
+            <PracticeAddresseePicker v-model="form.addressee_user_id" :error="errors.addressee" />
+          </template>
           <!-- Audience (P5, PROMPT №594): this screen's groups and schools. -->
           <template #audience>
             <PracticeAudiencePicker
@@ -236,6 +240,7 @@ import { createPractice, getPractice, updatePractice } from '@/api/practices'
 import { getMySchools, getSchoolMembers } from '@/api/schools'
 import { getPublicMaster } from '@/api/masters'
 import type { SchoolMemberItem } from '@/api/types'
+import PracticeAddresseePicker from '@/components/shared/PracticeAddresseePicker.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import UseTemplateBlock from '@/components/shared/UseTemplateBlock.vue'
@@ -302,6 +307,9 @@ const { profile: masterProfile, failed: profileFailed, reload: reloadProfile } =
 // groups (i18n:practice.audience.groups)) are offered only by a no-context
 // create.
 const contextSchoolId = computed(() => queryParam('schoolId'))
+// FE-444: a personal practice is for one of the CALLER's students. From a school
+// entry the practice belongs to the school or to another master: not offered.
+const personalOffered = computed(() => contextSchoolId.value === '')
 const delegatedMaster = ref<{ id: string; name: string } | null>(null)
 const schoolMasterOptions = ref<{ label: string; value: string }[]>([])
 /** The school's masters could not be read (FE-256): the Master section says so with Retry. */
@@ -608,7 +616,12 @@ const templatePractices = computed((): PracticeResponse[] => {
       bestForGroup.set(groupKey, p)
     }
   }
-  return [...bestForGroup.values()].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  return (
+    [...bestForGroup.values()]
+      // A secret practice must not come back as the template of a public one.
+      .filter((p) => personalOffered.value || p.practice_type !== 'one_on_one')
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+  )
 })
 
 // -- Draft autosave (L1 / B2, useFormDraft) -----------------------------------
@@ -633,6 +646,7 @@ const {
 function onRestoreDraft(): void {
   releasePlaces()
   restoreDraft()
+  if (!personalOffered.value) form.is_personal = false
 }
 
 // The settings a template copies; date & time intentionally NOT (a template
@@ -659,6 +673,10 @@ function applyTemplate(p: PracticeResponse): void {
   // subsequent edits are autosaved.
   withoutAutosave(() => {
     for (const key of TEMPLATE_FIELDS) form[key] = values[key]
+    // A personal template stays personal: its title and description must not go
+    // out to everyone because the format was left behind (FE-444).
+    form.is_personal = values.is_personal
+    form.addressee_user_id = values.addressee_user_id
     // PROMPT №556 (OWNER-2, MEASURED root cause): a template's direction/style
     // were confirmed when IT was created, and the master's confirmed methods
     // may have narrowed since. This assignment bypasses the filtered pickers,

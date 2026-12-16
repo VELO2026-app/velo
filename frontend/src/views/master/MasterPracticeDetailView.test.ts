@@ -753,6 +753,48 @@ describe('MasterPracticeDetailView', () => {
     })
   })
 
+  describe('a personal practice (FE-444)', () => {
+    const personal = (over: Partial<PracticeResponse> = {}): PracticeResponse =>
+      withPublicLink(
+        practice({ practice_type: 'one_on_one', addressee_name: 'Анна Пример', ...over }),
+        'https://example.test/z/abc',
+      )
+
+    it.each(['scheduled', 'completed'] as const)('says who it is for when %s', async (status) => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ status }))
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="practice-addressee"]')?.textContent).toContain(
+        'Анна Пример',
+      )
+    })
+
+    it('says nobody is picked when there is no student', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ addressee_name: null }))
+      mount()
+      await flush()
+
+      expect(text()).toContain('Ученик не выбран')
+    })
+
+    it('has no link to share, even if one came with the record', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ status: 'scheduled' }))
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.pd-shared-link')).toBeNull()
+    })
+
+    it('a live-format practice says nothing about a student', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'scheduled' }))
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="practice-addressee"]')).toBeNull()
+    })
+  })
+
   describe('upcoming hub: the roster (Записались)', () => {
     it('renders the display names the API returned', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(
