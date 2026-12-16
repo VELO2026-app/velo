@@ -351,6 +351,20 @@
       @sold-out="onSoldOut"
     />
 
+    <!-- FE-470: the cancel question. A paid booking hears the refund rule
+         before the cancel (a late cancel keeps the money with the master). -->
+    <VConfirmDialog
+      :open="confirmingCancel"
+      :title="t('user.screens.practiceDetail.cancelConfirm.title')"
+      :message="cancelConfirmMessage"
+      :confirm-label="t('user.screens.practiceDetail.cancelBooking')"
+      :cancel-label="t('user.screens.practiceDetail.cancelConfirm.keep')"
+      danger
+      :loading="cancelling"
+      @confirm="onConfirmCancel"
+      @cancel="confirmingCancel = false"
+    />
+
     <!-- Full-screen sold-out state (i18n:shared.soldOut.title; the race:
          the spots filled up while the user was reading/booking). Overlays
          the frame, like .form-shell-success. -->
@@ -376,6 +390,7 @@ import {
   VCard,
   VMenu,
   VMenuItem,
+  VConfirmDialog,
 } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 import { useAuthStore } from '@/stores/auth'
@@ -816,6 +831,19 @@ const bookButtonText = computed(() => {
 // =========================================================================
 
 const cancelling = ref(false)
+/** FE-470: the cancel question is open. */
+const confirmingCancel = ref(false)
+
+/** The question's text: the refund rule when the booking may have been paid
+ *  (i18n:user.screens.practiceDetail.cancelConfirm.messagePaid). Not by the
+ *  `payments` option: a booking paid before the option went off stays paid.
+ *  A booking a company paid (`company_school_id`) gets the neutral text. The
+ *  deadline itself is not sent to the client, so the rule names no hours. */
+const cancelConfirmMessage = computed(() =>
+  practice.value?.is_free === false && !myBooking.value?.company_school_id
+    ? t('user.screens.practiceDetail.cancelConfirm.messagePaid')
+    : t('user.screens.practiceDetail.cancelConfirm.messageFree'),
+)
 
 /**
  * Booking is cancellable when status is confirmed or pending AND the practice
@@ -894,8 +922,19 @@ function onReflect(): void {
 // bookings list above holds the cancelled status.
 const cancelBooking = useCancelBooking()
 
-async function onCancelBooking(): Promise<void> {
-  if (!myBooking.value || cancelling.value) return
+/** The red button only asks (FE-470): a stray tap must not cancel. */
+function onCancelBooking(): void {
+  confirmingCancel.value = true
+}
+
+async function onConfirmCancel(): Promise<void> {
+  if (cancelling.value) return
+  // The booking left or stopped being cancellable while the question was
+  // open (a background refetch): close the question, send nothing.
+  if (!myBooking.value || !canCancel.value) {
+    confirmingCancel.value = false
+    return
+  }
   cancelling.value = true
   try {
     await cancelBooking.mutateAsync({
@@ -909,6 +948,7 @@ async function onCancelBooking(): Promise<void> {
     return
   } finally {
     cancelling.value = false
+    confirmingCancel.value = false
   }
   toast.success(t('user.screens.practiceDetail.cancelledToast'))
   justPurchased.value = false

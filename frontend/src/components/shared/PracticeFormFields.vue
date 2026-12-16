@@ -11,7 +11,11 @@
   column spaces them the same.
 
   Slots: `audience` (the audience picker: its groups and schools are the
-  screen's), `schedule-extra` (a row under the duration).
+  screen's), `addressee` (who a personal practice is for; drawn instead of
+  `audience`), `schedule-extra` (a row under the duration).
+
+  `personalOffered` adds the personal format (FE-444). A personal practice has
+  no recurrence, no places field and no audience to choose.
 -->
 
 <template>
@@ -110,6 +114,17 @@
     <slot name="schedule-extra" />
   </div>
 
+  <div v-if="personalOffered" class="create-practice__section" data-testid="personal-format">
+    <h2 class="velo-section-title">{{ t('masterScreens.personal.format') }}</h2>
+
+    <div>
+      <VCard class="create-practice__repeat" padding="none">
+        <VCheckbox v-model="form.is_personal" :label="t('masterScreens.personal.toggle')" />
+        <p class="create-practice__format-hint">{{ t('masterScreens.personal.hint') }}</p>
+      </VCard>
+    </div>
+  </div>
+
   <!-- ================================================================
        Recurrence (Q1=A: the full section — period + weekdays + finish
        + count. Only the series/live checkbox gate is REAL; period/days/
@@ -118,7 +133,7 @@
        fields while the recurring toggle (i18n:masterScreens.createPractice.recurring.toggle)
        is on.)
        ================================================================ -->
-  <div class="create-practice__section">
+  <div v-if="!form.is_personal" class="create-practice__section">
     <h2 class="velo-section-title">
       {{ t('masterScreens.createPractice.sections.recurrence') }}
     </h2>
@@ -204,7 +219,7 @@
   <!-- ================================================================
        Participants (optional → no seal; the field name is the placeholder)
        ================================================================ -->
-  <div class="create-practice__section">
+  <div v-if="!form.is_personal" class="create-practice__section">
     <h2 class="velo-section-title">
       {{ t('masterScreens.createPractice.sections.participants') }}
     </h2>
@@ -225,7 +240,18 @@
        targeted kinds): student groups and schools. No SVG mock exists --
        MINIMAL DS-language design.
        ================================================================ -->
-  <div class="create-practice__section">
+  <div v-if="form.is_personal" class="create-practice__section">
+    <h2 class="velo-section-title">
+      {{ t('masterScreens.personal.forWhom') }}<span class="cp-req">*</span>
+    </h2>
+
+    <div>
+      <VCard class="create-practice__repeat" padding="none">
+        <slot name="addressee" />
+      </VCard>
+    </div>
+  </div>
+  <div v-else class="create-practice__section">
     <h2 class="velo-section-title">
       {{ t('masterScreens.createPractice.fields.audience') }}
     </h2>
@@ -323,6 +349,8 @@ const props = defineProps<{
   pickersFailed: boolean
   /** The description placeholder, when the reader is not the practice's master. */
   aboutPlaceholder?: string
+  /** The personal format is on offer: the master's own practice, outside a school. */
+  personalOffered?: boolean
 }>()
 
 const emit = defineEmits<{ retryPickers: [] }>()

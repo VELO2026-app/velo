@@ -29,7 +29,7 @@
       text returns to the (still empty) field and the error toasts -- the
       consumer shows the message as sending/failed itself (see onSend).
   (b) `draftKey` is OPTIONAL. Set -> localStorage-persisted draft (diary's
-      existing behaviour, unchanged in shape: `velo:diary:draft:${entryType}`
+      behaviour; the per-account key, composables/diaryDeviceMemory.ts,
       lives in the DiaryComposer wrapper, not here). Unset -> no persistence
       at all -- chat drafts are NOT persisted, a deliberate decision, not an
       oversight (see the DONE report for why).

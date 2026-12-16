@@ -107,3 +107,11 @@
 .create-practice__count-input::placeholder {
   color: var(--velo-text-placeholder);
 }
+
+.create-practice__format-hint {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+  line-height: 1.4;
+}
