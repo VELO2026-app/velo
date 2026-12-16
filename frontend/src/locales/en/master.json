@@ -288,7 +288,6 @@
       "resetConfirm": "Reset the link? The old one will stop working. Those who have already followed it stay your students.",
       "resetConfirmLabel": "Reset",
       "resetDone": "The old link no longer works",
-      "copyFailed": "Failed to copy the link",
       "resetFailed": "Failed to reset the link"
     },
     "studentJoin": {
@@ -972,6 +971,8 @@
     },
     "shareMessage": {
       "practice": "{title}\n{date}, {time} ({zone})\n{link}",
+      "students": "{name} invites you to become their student\n{link}",
+      "studentsUnnamed": "You are invited to become a student\n{link}",
       "copied": "Message copied",
       "copyFailed": "Failed to copy the message"
     },

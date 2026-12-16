@@ -21,8 +21,17 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: toastSuccess, error: toastError, info: vi.fn() }),
 }))
 
+const authState = vi.hoisted(() => ({
+  user: { first_name: 'Мира', last_name: 'Тестова' } as {
+    first_name: string | null
+    last_name: string | null
+  },
+}))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => authState }))
+
 const OLD = 'https://api.example/i/students__old'
 const NEW = 'https://api.example/i/students__new'
+const message = (link: string): string => `Мира Тестова приглашает вас в свои ученики\n${link}`
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -60,6 +69,7 @@ async function askReset(): Promise<HTMLButtonElement> {
 beforeEach(() => {
   vi.mocked(mastersApi.getStudentInvite).mockReset().mockResolvedValue({ invite_url: OLD })
   vi.mocked(mastersApi.resetStudentInvite).mockReset().mockResolvedValue({ invite_url: NEW })
+  authState.user = { first_name: 'Мира', last_name: 'Тестова' }
   toastSuccess.mockReset()
   toastError.mockReset()
   writeText = vi.fn().mockResolvedValue(undefined)
@@ -85,17 +95,29 @@ describe('StudentInvite', () => {
     expect(host?.textContent).toContain('все, кто перейдёт, станут вашими учениками')
   })
 
-  it('writes the link read on mount inside the tap, with no request in between', async () => {
+  it.each([
+    ['Мира', null, `Мира приглашает вас в свои ученики\n${OLD}`],
+    [null, null, `Приглашение в ученики\n${OLD}`],
+  ])('names the master by the parts the account has: %s %s', async (first, last, copied) => {
+    authState.user = { first_name: first, last_name: last }
+    await mount()
+
+    copyButton().click()
+
+    expect(writeText).toHaveBeenCalledWith(copied)
+  })
+
+  it('writes the message with the link read on mount inside the tap, with no request between', async () => {
     await mount()
     expect(writeText).not.toHaveBeenCalled()
 
     copyButton().click()
 
     // No await: the clipboard is written in the same task as the tap.
-    expect(writeText).toHaveBeenCalledWith(OLD)
+    expect(writeText).toHaveBeenCalledWith(message(OLD))
     await flush()
     expect(mastersApi.getStudentInvite).toHaveBeenCalledTimes(1)
-    expect(toastSuccess).toHaveBeenCalledWith('Ссылка скопирована')
+    expect(toastSuccess).toHaveBeenCalledWith('Сообщение скопировано')
   })
 
   it('after a failed read the tap asks again, once however fast it is tapped', async () => {
@@ -109,7 +131,7 @@ describe('StudentInvite', () => {
 
     expect(mastersApi.getStudentInvite).toHaveBeenCalledTimes(2)
     expect(writeText).toHaveBeenCalledTimes(1)
-    expect(writeText).toHaveBeenCalledWith(OLD)
+    expect(writeText).toHaveBeenCalledWith(message(OLD))
   })
 
   it('a tap that gets no link says so and copies nothing', async () => {
@@ -122,7 +144,7 @@ describe('StudentInvite', () => {
     await flush()
 
     expect(writeText).not.toHaveBeenCalled()
-    expect(toastError).toHaveBeenCalledWith('Не удалось скопировать ссылку')
+    expect(toastError).toHaveBeenCalledWith('Не удалось скопировать сообщение')
     expect(toastSuccess).not.toHaveBeenCalled()
   })
 
@@ -140,7 +162,7 @@ describe('StudentInvite', () => {
     expect(mastersApi.resetStudentInvite).toHaveBeenCalledTimes(1)
     expect(toastSuccess).toHaveBeenCalledWith('Старая ссылка больше не работает')
     copyButton().click()
-    expect(writeText).toHaveBeenCalledWith(NEW)
+    expect(writeText).toHaveBeenCalledWith(message(NEW))
   })
 
   it('cancel leaves the link as it was', async () => {
@@ -152,7 +174,7 @@ describe('StudentInvite', () => {
 
     expect(mastersApi.resetStudentInvite).not.toHaveBeenCalled()
     copyButton().click()
-    expect(writeText).toHaveBeenCalledWith(OLD)
+    expect(writeText).toHaveBeenCalledWith(message(OLD))
   })
 
   it('a read that lands after a reset does not bring the old link back', async () => {
@@ -170,7 +192,7 @@ describe('StudentInvite', () => {
     await flush()
 
     copyButton().click()
-    expect(writeText).toHaveBeenCalledWith(NEW)
+    expect(writeText).toHaveBeenCalledWith(message(NEW))
   })
 
   it('a failed reset says so and reads the link again: the held one may be dead', async () => {
@@ -185,6 +207,6 @@ describe('StudentInvite', () => {
 
     expect(toastError).toHaveBeenCalledWith('Не удалось сбросить ссылку')
     copyButton().click()
-    expect(writeText).toHaveBeenCalledWith(NEW)
+    expect(writeText).toHaveBeenCalledWith(message(NEW))
   })
 })
