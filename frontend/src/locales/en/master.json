@@ -279,7 +279,9 @@
       "choose": "Pick a student",
       "noStudents": "You have no students yet. Send your invite link: whoever opens it will appear in this list.",
       "locked": "The student is already booked or the start time has passed, so they can’t be changed.",
-      "nobody": "No student picked"
+      "nobody": "No student picked",
+      "heroFor": "Personal practice for {name}",
+      "heroNobody": "Personal practice · no student picked"
     },
     "studentInvite": {
       "cta": "Invite by link",

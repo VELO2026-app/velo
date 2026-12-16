@@ -171,12 +171,12 @@
           :direction="practice.direction"
           :difficulty-dots="difficultyDots"
           :difficulty-label="difficultyLabel"
-        />
-
-        <p v-if="addresseeLabel" class="pd-addressee" data-testid="practice-addressee">
-          <span class="pd-addressee__label">{{ t('masterScreens.personal.forWhom') }}</span>
-          <span class="pd-addressee__name">{{ addresseeLabel }}</span>
-        </p>
+        >
+          <!-- FE-478: who a personal practice is for. -->
+          <template v-if="personalLine" #extra>
+            <p class="pd-personal" data-testid="practice-addressee">{{ personalLine }}</p>
+          </template>
+        </PracticeHeroCard>
 
         <!-- FE-445: the one-time link and the request by it. Right under the hero: a
              notification about a request opens this screen for these buttons. -->
@@ -383,15 +383,15 @@
           :duration="durationLabel"
           :direction="practice.direction"
         >
-          <template v-if="ratingPcts" #extra>
-            <VRatingBadges size="lg" :pcts="ratingPcts" />
+          <template v-if="personalLine || ratingPcts" #extra>
+            <div class="pd-hero-extra">
+              <p v-if="personalLine" class="pd-personal" data-testid="practice-addressee">
+                {{ personalLine }}
+              </p>
+              <VRatingBadges v-if="ratingPcts" size="lg" :pcts="ratingPcts" />
+            </div>
           </template>
         </PracticeHeroCard>
-
-        <p v-if="addresseeLabel" class="pd-addressee" data-testid="practice-addressee">
-          <span class="pd-addressee__label">{{ t('masterScreens.personal.forWhom') }}</span>
-          <span class="pd-addressee__name">{{ addresseeLabel }}</span>
-        </p>
 
         <!-- Stats -->
         <div class="practice-detail__stats">
@@ -703,6 +703,14 @@ const publicLink = computed((): string | null => {
 const addresseeLabel = computed((): string => {
   if (practice.value?.practice_type !== 'one_on_one') return ''
   return practice.value.addressee_name || t('masterScreens.personal.nobody')
+})
+/** The line under the date in the hero card (FE-478); empty for the other formats. */
+const personalLine = computed((): string => {
+  if (practice.value?.practice_type !== 'one_on_one') return ''
+  const name = practice.value.addressee_name
+  return name
+    ? t('masterScreens.personal.heroFor', { name })
+    : t('masterScreens.personal.heroNobody')
 })
 const copyingShared = ref(false)
 // FE-454: the clipboard gets a message that says what the link is, not the bare link.
@@ -1017,25 +1025,24 @@ onMounted(load)
   padding-top: 0;
 }
 
-/* ===== FE-444: who a personal practice is for ===== */
-.pd-addressee {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/* ===== FE-478: who a personal practice is for, a line of the hero card ===== */
+.pd-personal {
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  background: var(--velo-bg-card);
-  border-radius: var(--velo-radius-12);
-}
-
-.pd-addressee__label {
+  font-family: var(--font-body);
   font-size: var(--velo-fs-14);
   color: var(--velo-text-secondary);
+  overflow-wrap: anywhere;
 }
 
-.pd-addressee__name {
-  font-size: var(--velo-fs-16);
-  overflow-wrap: anywhere;
+.pd-hero-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ===== T24-38 (PROMPT №642): shared guest link ===== */
