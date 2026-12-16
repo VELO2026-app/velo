@@ -169,6 +169,7 @@
             <PracticeAddresseePicker
               v-if="!form.personal_by_link"
               v-model="form.addressee_user_id"
+              drop-unknown
               :error="errors.addressee"
             />
           </template>

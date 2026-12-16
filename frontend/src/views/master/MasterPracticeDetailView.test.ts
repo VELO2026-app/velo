@@ -770,6 +770,17 @@ describe('MasterPracticeDetailView', () => {
       )
     })
 
+    it('opened from the list, reads the practice itself: a list row carries no name', async () => {
+      masterState.practices = [personal({ addressee_name: null })]
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(personal())
+      mount()
+      await flush()
+
+      expect(practicesApi.getPractice).toHaveBeenCalledWith('p1')
+      expect(text()).toContain('Анна Пример')
+      expect(text()).not.toContain('Ученик не выбран')
+    })
+
     it('says nobody is picked when there is no student', async () => {
       vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ addressee_name: null }))
       mount()
@@ -1901,16 +1912,6 @@ describe('MasterPracticeDetailView -- a personal practice (FE-445)', () => {
     expect(stub()?.textContent).toBe('p1|1')
   })
 
-  it('asks for a fresh copy of a personal practice opened from a list', async () => {
-    masterState.practices = [personal({ title: 'Из списка' })]
-    vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ title: 'С сервера' }))
-    mount()
-    await flush()
-
-    expect(practicesApi.getPractice).toHaveBeenCalledTimes(1)
-    expect(text()).toContain('С сервера')
-  })
-
   it('takes another format from the list as it is', async () => {
     masterState.practices = [practice()]
     mount()
@@ -1919,13 +1920,16 @@ describe('MasterPracticeDetailView -- a personal practice (FE-445)', () => {
     expect(practicesApi.getPractice).not.toHaveBeenCalled()
   })
 
-  it('keeps what is on screen when the fresh copy does not come', async () => {
-    masterState.practices = [personal({ title: 'Из списка' })]
-    vi.mocked(practicesApi.getPractice).mockRejectedValue(new Error('offline'))
-    mount()
+  it('keeps what is on screen when the read after a change does not come', async () => {
+    await mountWith(personal({ title: 'Как было' }))
+    vi.mocked(practicesApi.getPractice).mockClear().mockRejectedValue(new Error('offline'))
+
+    personalPanel.changed()
     await flush()
 
-    expect(text()).toContain('Из списка')
+    expect(practicesApi.getPractice).toHaveBeenCalledTimes(1)
+    expect(text()).toContain('Как было')
+    expect(stub()).not.toBeNull()
   })
 })
 
@@ -1968,6 +1972,18 @@ describe('MasterPracticeDetailView at the computer workplace (FE-433)', () => {
   }
 
   describe('an upcoming practice', () => {
+    it('a personal practice opened from the list says who it is for (FE-444)', async () => {
+      masterState.practices = [practice({ practice_type: 'one_on_one', addressee_name: null })]
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ practice_type: 'one_on_one', addressee_name: 'Анна Пример' }),
+      )
+      await mountWeb()
+
+      expect(
+        host?.querySelector('[data-testid="master-web-practice-addressee"]')?.textContent,
+      ).toContain('Анна Пример')
+    })
+
     it("names the screen by the practice and draws the console's blocks, not the phone's", async () => {
       await mountWeb()
 

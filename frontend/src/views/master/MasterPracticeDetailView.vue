@@ -638,9 +638,8 @@ async function refreshZoomStatus(): Promise<void> {
 
 // -- A personal practice (FE-445) --
 
-/** Re-reads a personal practice: its addressee changes under this screen (a request is
- *  approved) and a list's cached copy may predate that. Never rejects: the screen keeps
- *  what it has. */
+/** Re-reads a personal practice: its addressee changes under this screen when a request is
+ *  answered. Never rejects: the screen keeps what it has. */
 async function refreshPersonal(): Promise<void> {
   const epoch = loadEpoch
   try {
@@ -958,7 +957,10 @@ async function load(): Promise<void> {
   // screen-level error.
   const attendanceDone = loadAttendance()
   try {
-    const cached = cachedMyPractice(queryCache, practiceId)
+    // A personal practice is read itself: only that answer names its addressee
+    // (a list row carries null there, FE-444).
+    const row = cachedMyPractice(queryCache, practiceId)
+    const cached = row?.practice_type === 'one_on_one' ? undefined : row
     const loaded = cached ?? (await getPractice(practiceId))
     if (epoch !== loadEpoch) return
     practice.value = loaded
@@ -966,7 +968,6 @@ async function load(): Promise<void> {
     // A cached copy may predate the meeting's creation (series children get
     // theirs in the background): ask again rather than hold «Zoom» disabled.
     if (cached?.zoom_meeting_status === 'pending_creation') void refreshZoomStatus()
-    if (cached?.practice_type === 'one_on_one') void refreshPersonal()
 
     // Insights (anonymous rating distribution) only feed the PAST hero badges
     // -- load them lazily there.

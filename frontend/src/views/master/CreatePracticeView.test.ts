@@ -1766,6 +1766,30 @@ describe('CreatePracticeView', () => {
       expect(button('Пригласить по ссылке')).toBeDefined()
     })
 
+    it.each([
+      ['with other students the list is offered', students],
+      ['with no students left the hint is shown', []],
+    ])('a draft for a person no longer on the list drops the pick: %s', async (_, items) => {
+      serveStudents(items)
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ title: 'Разбор', is_personal: true, addressee_user_id: 'gone' }),
+      )
+      mount()
+      await flush()
+
+      button('Восстановить')?.click()
+      await flush()
+      await flush()
+
+      if (items.length) expect(studentRows()).toEqual(['Анна Пример', 'Борис Образец'])
+      else expect(text()).toContain('У вас пока нет учеников')
+      submitForm()
+      await flush()
+      expect(text()).toContain('Выберите ученика')
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+    })
+
     it('is not offered from a school entry', async () => {
       routeQuery.schoolId = 's1'
       mount()

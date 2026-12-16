@@ -2687,6 +2687,7 @@ describe('EditPracticeView: a personal practice (FE-444)', () => {
   it.each([
     ['the student is booked', { current_participants: 1 }],
     ['the practice is live', { status: 'live' as const }],
+    ['the start of a scheduled practice has passed', { scheduled_at: '2020-01-01T10:00:00Z' }],
   ])('the student cannot be changed once %s, and the screen says why', async (_, over) => {
     await open(personal(over))
 
