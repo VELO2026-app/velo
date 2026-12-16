@@ -303,6 +303,29 @@ function button(label: string): HTMLButtonElement | undefined {
   )
 }
 
+// FE-470: the cancel question is a VConfirmDialog, teleported to <body>. A
+// closing one lingers with Transition leave classes, so it does not count.
+function dialog(): HTMLElement | null {
+  const overlay = Array.from(document.body.querySelectorAll('.v-modal__overlay')).find(
+    (o) => !o.className.includes('leave'),
+  )
+  return overlay?.querySelector<HTMLElement>('[role="dialog"]') ?? null
+}
+
+function dialogButton(label: string): HTMLButtonElement | undefined {
+  return Array.from(dialog()?.querySelectorAll('button') ?? []).find(
+    (b) => b.textContent?.trim() === label,
+  )
+}
+
+/** Tap the red button, then confirm in the question. */
+async function confirmCancel(): Promise<void> {
+  button('Отменить бронирование')?.click()
+  await flush()
+  dialogButton('Отменить бронирование')?.click()
+  await flush()
+}
+
 // Icon-only controls (VMenu trigger, VMenuItem) carry no text -- match by
 // their aria-label, same as the master-zone detail tests.
 function byAria(label: string): HTMLButtonElement | null {
@@ -1086,16 +1109,117 @@ describe('PracticeDetailView', () => {
       expect(button('Отменить бронирование')).toBeUndefined()
     })
 
-    it('cancels through the cancel mutation and reports success', async () => {
-      bookingsState.bookings = [booking({ id: 'b7', status: 'confirmed' })]
+    // FE-470: the red button only asks. The request leaves after the person
+    // confirms in the dialog (teleported to <body>, so it is queried there).
+    it('the cancel button asks first and sends nothing', async () => {
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
       mount()
       await flush()
 
       button('Отменить бронирование')?.click()
       await flush()
 
+      expect(dialog()?.textContent).toContain('Отменить бронирование?')
+      expect(cancelBooking).not.toHaveBeenCalled()
+    })
+
+    it('a paid booking: the question names the refund rule before the cancel', async () => {
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('При поздней отмене оплата не вернётся')
+    })
+
+    it('a free booking: the question says nothing about money', async () => {
+      practicesState.selected = practice({ is_free: true, price_cents: 0 })
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('Место освободится для других')
+      expect(dialog()?.textContent).not.toContain('оплат')
+    })
+
+    it('payments off: a paid booking still hears the refund rule (paid before the switch)', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+      practicesState.selected = practice({ is_free: false, price_cents: 2500 })
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('При поздней отмене оплата не вернётся')
+    })
+
+    it('a booking a company paid: the question names no payment', async () => {
+      practicesState.selected = practice({ is_free: false, price_cents: 2500 })
+      bookingsState.bookings = [booking({ status: 'confirmed', company_school_id: 's1' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('Место освободится для других')
+      expect(dialog()?.textContent).not.toContain('оплат')
+    })
+
+    it.each([
+      ['left the list', (): BookingWithPracticeResponse[] => []],
+      ['is cancelled already', () => [booking({ status: 'cancelled' })]],
+    ])(
+      'the booking %s while the question was open: the confirm closes it, sends nothing',
+      async (_, after) => {
+        bookingsState.bookings = [booking({ status: 'confirmed' })]
+        mount()
+        await flush()
+
+        button('Отменить бронирование')?.click()
+        await flush()
+        bookingsState.bookings = after()
+        await flush()
+        dialogButton('Отменить бронирование')?.click()
+        await flush()
+
+        expect(cancelBooking).not.toHaveBeenCalled()
+        expect(dialog()).toBeNull()
+      },
+    )
+
+    it('«Не отменять» closes the question and keeps the booking', async () => {
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+      dialogButton('Не отменять')?.click()
+      await flush()
+
+      expect(dialog()).toBeNull()
+      expect(cancelBooking).not.toHaveBeenCalled()
+    })
+
+    it('cancels through the cancel mutation after the confirm and reports success', async () => {
+      bookingsState.bookings = [booking({ id: 'b7', status: 'confirmed' })]
+      mount()
+      await flush()
+
+      await confirmCancel()
+
       expect(cancelBooking).toHaveBeenCalledWith({ bookingId: 'b7', practiceId: 'p1' })
       expect(toastSuccess).toHaveBeenCalledWith('Бронирование отменено')
+      expect(dialog()).toBeNull()
     })
 
     it("surfaces the server's REAL error and does NOT claim success", async () => {
@@ -1110,13 +1234,13 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      button('Отменить бронирование')?.click()
-      await flush()
+      await confirmCancel()
 
       expect(toastError).toHaveBeenCalledWith(
         'Эта практика уже завершена — отменить бронирование нельзя',
       )
       expect(toastSuccess).not.toHaveBeenCalled()
+      expect(dialog()).toBeNull()
     })
 
     it('an unmapped error code falls back to the generic cancel message', async () => {
@@ -1130,8 +1254,7 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      button('Отменить бронирование')?.click()
-      await flush()
+      await confirmCancel()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось отменить бронирование')
       expect(toastSuccess).not.toHaveBeenCalled()
@@ -1143,14 +1266,13 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      button('Отменить бронирование')?.click()
-      await flush()
+      await confirmCancel()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось отменить бронирование')
       expect(toastSuccess).not.toHaveBeenCalled()
     })
 
-    it('does NOT double-cancel when the button is hit twice in flight', async () => {
+    it('does NOT double-cancel when the confirm is hit twice in flight', async () => {
       let resolve!: (v: undefined) => void
       cancelBooking.mockReturnValue(
         new Promise((r) => {
@@ -1162,8 +1284,10 @@ describe('PracticeDetailView', () => {
       await flush()
 
       button('Отменить бронирование')?.click()
+      await flush()
+      dialogButton('Отменить бронирование')?.click()
       await nextTick()
-      button('Отменить бронирование')?.click()
+      dialogButton('Отменить бронирование')?.click()
       await nextTick()
 
       expect(cancelBooking).toHaveBeenCalledTimes(1)
