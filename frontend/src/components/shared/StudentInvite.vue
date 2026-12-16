@@ -7,8 +7,9 @@
   or reset it behind a confirm: the old one stops working, whoever already came
   by it stays.
 
-  The raw URL is not displayed (as in SchoolInviteField): the clipboard gets
-  it, the toast confirms. It is read on mount because WebKit lets the clipboard
+  The raw URL is not displayed (as in SchoolInviteField): the clipboard gets a
+  message with who invites and the link (FE-454), the toast confirms. The link
+  is read on mount because WebKit lets the clipboard
   be written only inside the tap -- a request between the two loses the right.
   A failed read says nothing: the next tap asks again and words the failure.
 -->
@@ -45,8 +46,11 @@ import { useToast } from '@/composables/useToast'
 import { VButton, VConfirmDialog } from '@/components/ui'
 import { IconShare } from '@/components/icons'
 import { masterWebFrame } from '@/utils/masterWeb'
+import { studentShareMessage } from '@/utils/shareMessage'
+import { useAuthStore } from '@/stores/auth'
 
 const toast = useToast()
+const authStore = useAuthStore()
 const web = masterWebFrame
 
 const inviteUrl = ref<string | null>(null)
@@ -72,10 +76,10 @@ async function onCopy(): Promise<void> {
   try {
     // No await before the clipboard when the link is already here.
     if (inviteUrl.value === null) inviteUrl.value = (await getStudentInvite()).invite_url
-    await navigator.clipboard.writeText(inviteUrl.value)
-    toast.success(t('common.linkCopied'))
+    await navigator.clipboard.writeText(studentShareMessage(authStore.user, inviteUrl.value))
+    toast.success(t('masterScreens.shareMessage.copied'))
   } catch (e) {
-    toast.error(extractApiError(e, t('masterScreens.studentInvite.copyFailed')))
+    toast.error(extractApiError(e, t('masterScreens.shareMessage.copyFailed')))
   } finally {
     copying.value = false
   }
