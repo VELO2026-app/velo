@@ -774,9 +774,9 @@ describe('MasterPracticeDetailView', () => {
       mount()
       await flush()
 
-      expect(host?.querySelector('[data-testid="practice-addressee"]')?.textContent).toContain(
-        'Анна Пример',
-      )
+      const line = host?.querySelector('.hero-card [data-testid="practice-addressee"]')
+      expect(line?.textContent?.trim()).toBe('Личная практика для Анна Пример')
+      expect(text()).not.toContain('Для кого')
     })
 
     it('opened from the list, reads the practice itself: a list row carries no name', async () => {
@@ -787,16 +787,23 @@ describe('MasterPracticeDetailView', () => {
 
       expect(practicesApi.getPractice).toHaveBeenCalledWith('p1')
       expect(text()).toContain('Анна Пример')
-      expect(text()).not.toContain('Ученик не выбран')
+      expect(text()).not.toContain('ученик не выбран')
     })
 
-    it('says nobody is picked when there is no student', async () => {
-      vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ addressee_name: null }))
-      mount()
-      await flush()
+    it.each(['scheduled', 'completed'] as const)(
+      'says nobody is picked when there is no student, %s',
+      async (status) => {
+        vi.mocked(practicesApi.getPractice).mockResolvedValue(
+          personal({ status, addressee_name: null }),
+        )
+        mount()
+        await flush()
 
-      expect(text()).toContain('Ученик не выбран')
-    })
+        expect(
+          host?.querySelector('.hero-card [data-testid="practice-addressee"]')?.textContent?.trim(),
+        ).toBe('Личная практика · ученик не выбран')
+      },
+    )
 
     it('has no link to share, even if one came with the record', async () => {
       vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ status: 'scheduled' }))
@@ -806,13 +813,17 @@ describe('MasterPracticeDetailView', () => {
       expect(host?.querySelector('.pd-shared-link')).toBeNull()
     })
 
-    it('a live-format practice says nothing about a student', async () => {
-      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'scheduled' }))
-      mount()
-      await flush()
+    it.each(['scheduled', 'completed'] as const)(
+      'a live-format practice says nothing about a student, %s',
+      async (status) => {
+        vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status }))
+        mount()
+        await flush()
 
-      expect(host?.querySelector('[data-testid="practice-addressee"]')).toBeNull()
-    })
+        expect(host?.querySelector('.hero-card')).not.toBeNull()
+        expect(host?.querySelector('[data-testid="practice-addressee"]')).toBeNull()
+      },
+    )
   })
 
   describe('upcoming hub: the roster (Записались)', () => {

@@ -495,7 +495,7 @@ async function onDecline(): Promise<void> {
 .personal-link__url {
   margin: 0;
   padding: var(--space-3);
-  background: var(--velo-bg-card);
+  background: var(--velo-bg-card-solid);
   border: 1px solid var(--velo-border-light);
   border-radius: var(--velo-radius-12);
   font-family: var(--font-body);
