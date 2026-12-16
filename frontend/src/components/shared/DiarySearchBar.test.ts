@@ -19,8 +19,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, h, nextTick, ref, type App } from 'vue'
 import DiarySearchBar from '@/components/shared/DiarySearchBar.vue'
 import { VModal } from '@/components/ui'
+import { setDiaryOwner } from '@/composables/diaryDeviceMemory'
 
 const DEBOUNCE_MS = 300
+// Recents are kept per signed-in account (FE-473); every test signs in as one.
+const RECENTS_KEY = 'velo:diary:user_1:recent-searches'
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -68,6 +71,7 @@ function input(): HTMLInputElement {
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
+  setDiaryOwner('user_1')
   events.live = []
   events.close = []
   events.cancel = []
@@ -116,11 +120,11 @@ describe('DiarySearchBar', () => {
     await advanceDebounce()
 
     expect(events.live).toEqual(['сон']) // flushed by Enter, not dropped
-    expect(JSON.parse(localStorage.getItem('velo:diary:recent-searches') ?? '[]')).toEqual(['сон'])
+    expect(JSON.parse(localStorage.getItem(RECENTS_KEY) ?? '[]')).toEqual(['сон'])
   })
 
   it('a recent tap applies the query immediately (no debounce) and re-records it first', async () => {
-    localStorage.setItem('velo:diary:recent-searches', JSON.stringify(['сон', 'море']))
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(['сон', 'море']))
     mount()
     await flush()
 
@@ -131,7 +135,7 @@ describe('DiarySearchBar', () => {
 
     expect(events.live).toEqual(['море'])
     expect(input().value).toBe('море')
-    const recents: string[] = JSON.parse(localStorage.getItem('velo:diary:recent-searches') ?? '[]')
+    const recents: string[] = JSON.parse(localStorage.getItem(RECENTS_KEY) ?? '[]')
     expect(recents[0]).toBe('море')
   })
 
@@ -224,7 +228,7 @@ describe('DiarySearchBar -- recents keyboard navigation', () => {
   }
 
   it('ArrowDown + Enter applies the highlighted recent immediately', async () => {
-    localStorage.setItem('velo:diary:recent-searches', JSON.stringify(['сон', 'море']))
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(['сон', 'море']))
     mount()
     await flush()
 
@@ -241,7 +245,7 @@ describe('DiarySearchBar -- recents keyboard navigation', () => {
   })
 
   it('Enter with no highlight still commits the typed query', async () => {
-    localStorage.setItem('velo:diary:recent-searches', JSON.stringify(['сон']))
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(['сон']))
     mount()
     await flush()
     typeInto(input(), 'лес')
@@ -251,7 +255,7 @@ describe('DiarySearchBar -- recents keyboard navigation', () => {
   })
 
   it('arrows do nothing once the field has text (the recents are gone)', async () => {
-    localStorage.setItem('velo:diary:recent-searches', JSON.stringify(['сон']))
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(['сон']))
     mount()
     await flush()
     typeInto(input(), 'лес')
@@ -263,7 +267,7 @@ describe('DiarySearchBar -- recents keyboard navigation', () => {
   })
 
   it('the heading sits outside the listbox and names it', async () => {
-    localStorage.setItem('velo:diary:recent-searches', JSON.stringify(['сон']))
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(['сон']))
     mount()
     await flush()
     const list = host?.querySelector('[role="listbox"]')
@@ -275,7 +279,7 @@ describe('DiarySearchBar -- recents keyboard navigation', () => {
   })
 
   it('the highlight does not survive the recents closing and reopening', async () => {
-    localStorage.setItem('velo:diary:recent-searches', JSON.stringify(['сон', 'море']))
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(['сон', 'море']))
     mount()
     await flush()
     press('ArrowDown')
