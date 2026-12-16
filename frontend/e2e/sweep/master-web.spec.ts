@@ -164,7 +164,10 @@ for (const size of CONSOLE_SIZES) {
         await expect(page.getByTestId('master-web-sidebar')).toHaveCount(name === NO_MENU ? 0 : 1)
         await expect(page.locator('.v-tabbar')).toHaveCount(0)
         await expect(page.locator('main').first(), 'the screen rendered').toBeVisible()
-        await expect(page).toHaveURL((url) => url.pathname === path)
+        // The screen's own address, or the row's by-design redirect.
+        const lands =
+          typeof entry.lands === 'function' ? entry.lands('master', 'browser') : entry.lands
+        await expect(page).toHaveURL(lands ?? ((url: URL) => url.pathname === path))
         await checkLayout(page, crashes, name, WEB_WINDOW)
       })
     }
