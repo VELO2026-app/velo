@@ -1016,7 +1016,10 @@
           "confirmFailed": "Failed to confirm the spot"
         },
         "title": "A spot in the practice",
-        "leadLine": "A spot opened up. Confirm your attendance by"
+        "leadLine": "A spot opened up. Confirm your attendance by",
+        "short": "Your balance is short for this spot. Top it up and confirm the spot before the deadline above.",
+        "shortNoTopup": "Your balance is short for this spot.",
+        "topup": "Top up your balance"
       },
       "packages": {
         "loadFailed": "Could not load the packages",
