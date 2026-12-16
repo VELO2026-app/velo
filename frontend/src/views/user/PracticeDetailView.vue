@@ -9,8 +9,7 @@
       prepare (i18n:user.screens.practiceDetail.prepareSection,
       what_to_prepare)
     - Master card: avatar + name + check + methods tags (VTag) + arrow
-      (B44: the write-to-master button removed 2026-08-15 -- the master's
-      public profile ask-a-question control is the one contact path now)
+      and under it the write-to-master button (FE-468, owner 2026-12-16)
     - Contraindications banner (if practice.contraindications)
     - Sticky footer: price + action button + cancel booking
 
@@ -170,6 +169,11 @@
           :methods="practice.master_methods"
           :avatar-url="practice.master_avatar_url"
           :master-id="practice.master_id"
+        />
+        <WriteToMasterButton
+          class="detail__write"
+          :master-id="practice.master_id"
+          :name="practice.master_name ?? t('booking.masterFallback')"
         />
       </section>
 
@@ -383,6 +387,7 @@ import BookingPopup from '@/components/shared/BookingPopup.vue'
 import PracticeSoldOut from '@/components/shared/PracticeSoldOut.vue'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import MasterCard from '@/components/shared/MasterCard.vue'
+import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
 import PracticePackages from '@/views/user/packages/PracticePackages.vue'
 import Banner from '@/components/shared/Banner.vue'
 import { formatDate, formatDuration, formatMoney, formatParticipants, isFull } from '@/utils/format'
@@ -1030,6 +1035,10 @@ function goBack(): void {
 .detail__section {
   display: flex;
   flex-direction: column;
+}
+
+.detail__write {
+  margin-top: var(--space-3);
 }
 
 .detail__section-title {

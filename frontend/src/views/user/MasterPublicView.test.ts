@@ -295,17 +295,17 @@ describe('MasterPublicView', () => {
       return flush()
     }
 
-    it('no ?schoolId: the menu carries only «Написать сообщение» -- no curator actions', async () => {
+    it('no ?schoolId: the write-to-master button stands on the page and there is no «⋯» menu', async () => {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
       mount()
       await flush()
-      await openMenu()
 
-      expect(menuItem('Написать сообщение')).toBeTruthy()
-      expect(menuItem('Изменить роль')).toBeUndefined()
-      expect(menuItem('Заблокировать')).toBeUndefined()
+      expect(bodyButton('Написать мастеру')).toBeTruthy()
+      expect(menuButton()).toBeUndefined()
     })
 
-    it('with ?schoolId the «⋯» menu carries the three curator actions', async () => {
+    it('with ?schoolId the «⋯» menu carries the curator actions only; writing stays a button', async () => {
       routeQuery.schoolId = 'g1'
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
       vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
@@ -313,7 +313,8 @@ describe('MasterPublicView', () => {
       await flush()
       await openMenu()
 
-      expect(menuItem('Написать сообщение')).toBeTruthy()
+      expect(bodyButton('Написать мастеру')).toBeTruthy()
+      expect(menuItem('Написать сообщение')).toBeUndefined()
       expect(menuItem('Изменить роль')).toBeTruthy()
       expect(menuItem('Заблокировать')).toBeTruthy()
     })
@@ -333,11 +334,11 @@ describe('MasterPublicView', () => {
       await flush()
       await openMenu()
 
-      expect(menuItem('Написать сообщение')).toBeTruthy()
+      expect(bodyButton('Написать мастеру')).toBeTruthy()
       expect(Boolean(menuItem('Заблокировать'))).toBe(curator)
     })
 
-    it('«Написать сообщение» opens the composer; sending opens the DM, posts the text and closes', async () => {
+    it('«Написать мастеру» opens the composer; sending opens the DM, posts the text and closes', async () => {
       routeQuery.schoolId = 'g1'
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
       vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
@@ -356,9 +357,7 @@ describe('MasterPublicView', () => {
       })
       mount()
       await flush()
-      await openMenu()
-
-      menuItem('Написать сообщение')?.click()
+      bodyButton('Написать мастеру')?.click()
       await flush()
 
       // The composer: recipient chip + textarea + pills.
@@ -955,18 +954,11 @@ describe('MasterPublicView', () => {
   })
 
   // ===========================================================================
-  describe('ask-master (REAL since T2 / H-T2-UI: «Написать сообщение» in the ⋯ menu)', () => {
-    function openActionsMenu(): Promise<void> {
-      const trigger = Array.from(
-        document.body.querySelectorAll<HTMLButtonElement>('button') ?? [],
-      ).find((b) => b.getAttribute('aria-label') === 'Действия с мастером')
-      trigger?.click()
-      return flush()
-    }
-    function messageItem(): HTMLButtonElement | undefined {
-      return Array.from(
-        document.body.querySelectorAll<HTMLButtonElement>('.v-menu-item') ?? [],
-      ).find((b) => b.getAttribute('aria-label') === 'Написать сообщение')
+  describe('ask-master (REAL since T2 / H-T2-UI: the «Написать мастеру» button, FE-468)', () => {
+    function messageButton(): HTMLButtonElement | undefined {
+      return Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Написать мастеру',
+      )
     }
     function liveModal(): HTMLElement | undefined {
       const containers = Array.from(
@@ -998,9 +990,7 @@ describe('MasterPublicView', () => {
       })
       mount()
       await flush()
-      await openActionsMenu()
-
-      messageItem()?.click()
+      messageButton()?.click()
       await flush()
 
       const field = liveModal()?.querySelector<HTMLTextAreaElement>('.send-msg textarea')
@@ -1025,9 +1015,7 @@ describe('MasterPublicView', () => {
       )
       mount()
       await flush()
-      await openActionsMenu()
-
-      messageItem()?.click()
+      messageButton()?.click()
       await flush()
 
       const field = liveModal()?.querySelector<HTMLTextAreaElement>('.send-msg textarea')

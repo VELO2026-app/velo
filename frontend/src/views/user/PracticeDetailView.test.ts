@@ -589,6 +589,33 @@ describe('PracticeDetailView', () => {
     })
   })
 
+  describe('write to the master (FE-468)', () => {
+    it.each([
+      ['before booking', []],
+      ['after booking', [booking({ status: 'confirmed' })]],
+    ])('%s: the button opens the composer for this master', async (_name, bookings) => {
+      bookingsState.bookings = bookings
+      practicesState.selected = practice({ master_id: 'master_1' })
+      mount()
+      await flush()
+      expect(document.body.querySelector('.send-msg')).toBeNull()
+
+      button('Написать мастеру')?.click()
+      await flush()
+
+      expect(document.body.querySelector('.send-msg')).not.toBeNull()
+    })
+
+    it('the master of the practice gets no button to write to themselves', async () => {
+      authState.user = { id: 'master_1' }
+      practicesState.selected = practice({ master_id: 'master_1' })
+      mount()
+      await flush()
+
+      expect(button('Написать мастеру')).toBeUndefined()
+    })
+  })
+
   describe('booked state', () => {
     it('an active booking shows the status row and NO book button', async () => {
       bookingsState.bookings = [booking({ status: 'confirmed' })]
