@@ -110,7 +110,7 @@ describe('session end -> composables', () => {
     vi.mocked(api.post).mockRejectedValue(new Error('refused'))
 
     // A failed sign-in ends the session without a logout.
-    await expect(useAuthStore().loginViaTelegram('bad')).resolves.toBe(false)
+    await expect(useAuthStore().loginViaTelegram('bad')).resolves.toBe('refused')
 
     expect(pollTicks()).toBe(false)
     expect(useAuth().isLoggingOut.value).toBe(false)

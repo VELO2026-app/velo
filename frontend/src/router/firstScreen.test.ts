@@ -28,7 +28,8 @@ vi.mock('@/composables/queries/schools', () => ({
 }))
 vi.mock('@/platform/telegram-sdk', () => ({ viewportSettled: () => Promise.resolve() }))
 
-const { firstScreenReady, FIRST_SCREEN_DATA_CAP_MS } = await import('@/router/firstScreen')
+const { firstScreenReady, firstScreenStalled, FIRST_SCREEN_DATA_CAP_MS, FIRST_SCREEN_STALL_MS } =
+  await import('@/router/firstScreen')
 
 const Blank = defineComponent({ render: () => h('div') })
 
@@ -48,6 +49,7 @@ beforeEach(() => {
   warm.resolve = null
   warm.calls = 0
   shell.calls = 0
+  firstScreenStalled.value = false
 })
 afterEach(() => vi.useRealTimers())
 
@@ -76,6 +78,63 @@ describe('firstScreenReady', () => {
     expect(done).toBe(false)
     await vi.advanceTimersByTimeAsync(100)
     expect(done).toBe(true)
+  })
+
+  // FE-474: a first screen whose code hangs has no screen to hand over to.
+  describe('the code of the first screen', () => {
+    function makeSlowRouter() {
+      const chunk = { arrive: (): void => undefined, fail: (): void => undefined }
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          {
+            path: '/user/other',
+            component: () =>
+              new Promise<typeof Blank>((resolve, reject) => {
+                chunk.arrive = () => resolve(Blank)
+                chunk.fail = () => reject(new Error('chunk lost'))
+              }),
+          },
+        ],
+      })
+      router.onError(() => undefined)
+      router.push('/user/other').catch(() => undefined)
+      return { router, chunk }
+    }
+
+    it('hangs: stalled after FIRST_SCREEN_STALL_MS, not a moment before', async () => {
+      const { router } = makeSlowRouter()
+      void firstScreenReady(router)
+
+      await vi.advanceTimersByTimeAsync(FIRST_SCREEN_STALL_MS - 1)
+      expect(firstScreenStalled.value).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(firstScreenStalled.value).toBe(true)
+    })
+
+    it('arrives late: no longer stalled, and the gate hands over', async () => {
+      const { router, chunk } = makeSlowRouter()
+      let done = false
+      void firstScreenReady(router).then(() => (done = true))
+      await vi.advanceTimersByTimeAsync(FIRST_SCREEN_STALL_MS)
+
+      chunk.arrive()
+      await vi.advanceTimersByTimeAsync(5)
+
+      expect(firstScreenStalled.value).toBe(false)
+      expect(done).toBe(true)
+    })
+
+    it('arrives in time: the stall timer is gone with it', async () => {
+      const { router, chunk } = makeSlowRouter()
+      void firstScreenReady(router)
+      await vi.advanceTimersByTimeAsync(100)
+
+      chunk.arrive()
+      await vi.advanceTimersByTimeAsync(FIRST_SCREEN_STALL_MS)
+
+      expect(firstScreenStalled.value).toBe(false)
+    })
   })
 
   it('a screen without a warmer: only the route (and the dock) is waited for', async () => {

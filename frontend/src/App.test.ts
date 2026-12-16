@@ -37,6 +37,7 @@ import { clearLocaleHint, getLocale, readLocaleHint, setLocale, t } from '@/loca
 import { loginDestination, loginNotice } from '@/composables/useAuth'
 import { applyInstanceConfig } from '@/platform/instance'
 import { firstScreenFailed, unreachableNavigations } from '@/router/chunkRecovery'
+import { firstScreenStalled } from '@/router/firstScreen'
 import type { UserResponse } from '@/api/types'
 import { phoneWindow } from '@/platform/testing'
 
@@ -73,6 +74,9 @@ const initAuth = vi.fn()
 // dereferences it at call time, like mockRole in the join-screen tests.
 let schoolInviteStartParam = false
 let platformName: 'telegram' | 'standalone' = 'standalone'
+// FE-474: whether Telegram launched the page (platform/launch.ts decides it before the app).
+let telegramLaunch = false
+vi.mock('@/platform/launch', () => ({ launchedByTelegram: () => telegramLaunch }))
 
 // FE-233: the native Back button the app root drives while an overlay is open.
 const backButton = vi.hoisted(() => ({ show: vi.fn(), hide: vi.fn() }))
@@ -111,11 +115,13 @@ vi.mock('@/composables/useAuth', async () => {
   }
 })
 
-// FE-362: the error screen's retry reloads the page; the test only watches it.
+// FE-362: the error screen's retry reloads the page, once the server answers (FE-474);
+// the test only watches it.
 const reloadFresh = vi.hoisted(() => vi.fn<() => Promise<void>>())
 vi.mock('@/platform/chunk-reload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/chunk-reload')>()),
   reloadFresh,
+  serverAnswersWithin: () => Promise.resolve(true),
 }))
 
 // The first-screen gate delegates to the real one unless a test makes it throw.
@@ -200,10 +206,12 @@ beforeEach(() => {
   restoreUnreachable.value = false
   botAccessHint.value = false
   platformName = 'standalone'
+  telegramLaunch = false
   initAuth.mockReset()
   schoolInviteStartParam = false
   firstScreenError = null
   firstScreenFailed.value = false
+  firstScreenStalled.value = false
   unreachableNavigations.value = 0
   reloadFresh.mockClear()
   // Default: a clean auth init -- the promise resolves AFTER flipping
@@ -310,6 +318,43 @@ describe('App entry gate (FE-39)', () => {
     expect(w.find('.stub').exists()).toBe(true)
     expect(w.find('.login').exists()).toBe(false)
     expect(w.find('.route-stub').exists()).toBe(false)
+  })
+
+  // FE-474: a Telegram launch without initData (a reply-keyboard button) starts as
+  // standalone. The browser sign-in does not work inside a Mini App (BE-382).
+  describe('FE-474: Telegram launched the page, but gave no initData', () => {
+    beforeEach(() => {
+      telegramLaunch = true
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it.each([
+      ['login_email on: not the sign-in screen', 'true'],
+      ['login_email off: not the web stub', 'false'],
+    ])('%s -- the way back to the bot', async (_name, loginEmail) => {
+      phoneWindow()
+      applyInstanceConfig({ options: { login_email: loginEmail } })
+      useAuthStore().token = null
+      const w = await mountGate()
+      await vi.dynamicImportSettled()
+      await flushPromises()
+
+      expect(w.find('.stub').exists()).toBe(true)
+      expect(w.find('.login').exists()).toBe(false)
+      expect(w.find('[data-testid="web-stub"]').exists()).toBe(false)
+    })
+
+    it('a session this device already holds still opens the app', async () => {
+      setAuthUser({ onboarding_completed: true })
+      const w = await mountGate()
+      await flushPromises()
+
+      expect(w.find('.route-stub').exists()).toBe(true)
+      expect(w.find('.stub').exists()).toBe(false)
+    })
   })
 
   // FE-293: with login_email off, a browser visitor with no session gets the
@@ -531,6 +576,24 @@ describe('App entry gate (FE-39)', () => {
     expect(w.find('.login').exists()).toBe(false)
   })
 
+  it('FE-474: the first screen does not come: "try again" over the splash, until it arrives', async () => {
+    initAuth.mockImplementation(() => {
+      ready.value = true
+      return new Promise<void>(() => {})
+    })
+    setAuthUser()
+    const w = await mountGate()
+    expect(w.find('.auth-error').exists()).toBe(false)
+
+    firstScreenStalled.value = true
+    await flushPromises()
+    expect(w.find('.auth-error').exists()).toBe(true)
+
+    firstScreenStalled.value = false
+    await flushPromises()
+    expect(w.find('.loading').exists()).toBe(true)
+  })
+
   it('FE-362: the first screen did not load: "try again" over the splash, and Retry reloads', async () => {
     // The gate still waiting for a navigation that already failed: no stage yet.
     initAuth.mockImplementation(() => {
@@ -546,6 +609,7 @@ describe('App entry gate (FE-39)', () => {
     const retry = w.find('.auth-error button')
     expect(retry.exists()).toBe(true)
     await retry.trigger('click')
+    await flushPromises()
 
     expect(reloadFresh).toHaveBeenCalledTimes(1)
     expect(retry.attributes('disabled')).toBeDefined()

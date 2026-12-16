@@ -205,9 +205,9 @@ function refreshHostFiles(): Promise<void> {
 }
 
 /** Reload this page so that it really asks for its files again. */
-export async function reloadFresh(): Promise<void> {
+export async function reloadFresh(stillWanted: () => boolean = () => true): Promise<void> {
   await refreshHostFiles()
-  window.location.reload()
+  if (stillWanted()) window.location.reload()
 }
 
 /** What a recovery may do to the page (router/chunkRecovery.ts). */
@@ -237,6 +237,25 @@ export async function serverAnswers(
   } catch {
     return false
   }
+}
+
+/** How long a person's Retry waits to learn whether the server answers. */
+export const RETRY_ANSWER_TIMEOUT_MS = 5_000
+
+/**
+ * `serverAnswers` for a Retry the person waits on: a request that hangs counts
+ * as no answer after `timeoutMs`. A reload towards a server that does
+ * not answer trades the screen with Retry for the engine's own error page
+ * (FE-474).
+ */
+export function serverAnswersWithin(
+  href: string,
+  timeoutMs: number = RETRY_ANSWER_TIMEOUT_MS,
+): Promise<boolean> {
+  return Promise.race([
+    serverAnswers(href),
+    new Promise<boolean>((resolve) => setTimeout(resolve, timeoutMs, false)),
+  ])
 }
 
 /** The real window's side of a recovery. */

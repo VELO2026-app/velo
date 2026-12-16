@@ -131,7 +131,8 @@ describe('the account-scope contract: $reset restores every state field', () => 
   for (const id of ids) {
     it(`${id}`, () => {
       const { pinia, stores } = installAllStores()
-      const store = stores.get(id)!
+      const store = stores.get(id)
+      if (!store) throw new Error(`no store ${id}`)
       const initial = snapshot(store.$state)
 
       dirtyStore(store)
@@ -179,7 +180,7 @@ describe('the end of a session leaves every store in its initial state', () => {
     const initial = new Map(
       accountStores(stores).map((store) => [store.$id, snapshot(store.$state)] as const),
     )
-    await expect(useAuthStore().loginViaTelegram('init-data')).resolves.toBe(true)
+    await expect(useAuthStore().loginViaTelegram('init-data')).resolves.toBe('signed-in')
     return { stores, initial }
   }
 

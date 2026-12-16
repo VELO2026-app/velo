@@ -62,6 +62,179 @@
     <div id="app-bg" aria-hidden="true"></div>
     <!-- Vue mounts here. Like FastAPI's app = FastAPI(). -->
     <div id="app"></div>
+
+    <!-- FE-474: the start's own screen, until the app is mounted: a spinner
+         after a second, or what went wrong and a retry
+         (src/platform/boot-screen.ts switches it and removes it). Markup,
+         styles and wording are here, outside #app and with no token or
+         catalog behind them: they must draw when nothing else has loaded. -->
+    <div id="velo-boot" data-state="waiting">
+      <div class="velo-boot__spinner" aria-hidden="true"></div>
+      <div class="velo-boot__card" data-boot="card" role="alert">
+        <h1 class="velo-boot__title" data-boot="title">
+          <span data-for="network">
+            <span lang="ru">Не удалось загрузить</span>
+            <span lang="uk">Не вдалося завантажити</span>
+            <span lang="en">Failed to load</span>
+          </span>
+          <span data-for="slow">
+            <span lang="ru">Загрузка идёт дольше обычного</span>
+            <span lang="uk">Завантаження триває довше, ніж зазвичай</span>
+            <span lang="en">Loading is taking longer than usual</span>
+          </span>
+          <span data-for="telegram">
+            <span lang="ru">Telegram не отвечает</span>
+            <span lang="uk">Telegram не відповідає</span>
+            <span lang="en">Telegram is not responding</span>
+          </span>
+        </h1>
+        <p class="velo-boot__text" data-boot="text">
+          <span data-for="network">
+            <span lang="ru">Проверьте интернет и попробуйте ещё раз.</span>
+            <span lang="uk">Перевірте інтернет і спробуйте ще раз.</span>
+            <span lang="en">Check your internet and try again.</span>
+          </span>
+          <span data-for="slow">
+            <span lang="ru">Проверьте интернет. Можно подождать или попробовать ещё раз.</span>
+            <span lang="uk">Перевірте інтернет. Можна зачекати або спробувати ще раз.</span>
+            <span lang="en">Check your internet. You can wait or try again.</span>
+          </span>
+          <span data-for="telegram">
+            <span lang="ru">Попробуйте ещё раз. Если не поможет, вернитесь в бот и откройте приложение заново.</span>
+            <span lang="uk">Спробуйте ще раз. Якщо не допоможе, поверніться в бот і відкрийте застосунок знову.</span>
+            <span lang="en">Try again. If that does not help, go back to the bot and open the app again.</span>
+          </span>
+        </p>
+        <button class="velo-boot__button" data-boot="retry" type="button">
+          <span lang="ru">Повторить</span>
+          <span lang="uk">Повторити</span>
+          <span lang="en">Retry</span>
+        </button>
+        <a class="velo-boot__link" data-boot="bot" rel="noopener" hidden>
+          <span lang="ru">Вернуться в бот</span>
+          <span lang="uk">Повернутися в бот</span>
+          <span lang="en">Back to the bot</span>
+        </a>
+      </div>
+    </div>
+    <style>
+      #velo-boot {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        box-sizing: border-box;
+        pointer-events: none;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      #velo-boot .velo-boot__spinner {
+        box-sizing: border-box;
+        width: 28px;
+        height: 28px;
+        border: 2px solid rgba(128, 128, 128, 0.25);
+        border-top-color: rgba(128, 128, 128, 0.85);
+        border-radius: 50%;
+        opacity: 0;
+        animation:
+          velo-boot-spin 0.8s linear infinite,
+          velo-boot-show 0.2s ease 1s forwards;
+      }
+      #velo-boot .velo-boot__card {
+        display: none;
+      }
+      /* One sentence of all: the problem (data-problem) and the language (data-lang). */
+      #velo-boot [data-for],
+      #velo-boot [lang] {
+        display: none;
+      }
+      #velo-boot[data-problem='network'] [data-for='network'],
+      #velo-boot[data-problem='slow'] [data-for='slow'],
+      #velo-boot[data-problem='telegram'] [data-for='telegram'],
+      #velo-boot[data-lang='ru'] [lang='ru'],
+      #velo-boot[data-lang='uk'] [lang='uk'],
+      #velo-boot[data-lang='en'] [lang='en'] {
+        display: inline;
+      }
+      #velo-boot[data-state='asking'] {
+        pointer-events: auto;
+        overflow-y: auto;
+      }
+      #velo-boot[data-state='asking'] .velo-boot__spinner {
+        display: none;
+      }
+      #velo-boot[data-state='asking'] .velo-boot__card {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 320px;
+        margin: auto 0;
+        padding: 28px 24px;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        border-radius: 20px;
+        background: #ffffff;
+        color: #1f2328;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
+        text-align: center;
+      }
+      #velo-boot .velo-boot__title {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      #velo-boot .velo-boot__text {
+        margin: 0;
+        font-size: 16px;
+        line-height: 1.45;
+        color: #4b5157;
+      }
+      #velo-boot .velo-boot__button,
+      #velo-boot .velo-boot__link {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 48px;
+        padding: 12px 16px;
+        border: 1px solid #1f2328;
+        border-radius: 999px;
+        font: inherit;
+        font-size: 16px;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      #velo-boot .velo-boot__button {
+        background: #1f2328;
+        color: #ffffff;
+      }
+      #velo-boot .velo-boot__link {
+        background: transparent;
+        color: #1f2328;
+      }
+      #velo-boot .velo-boot__link[hidden] {
+        display: none;
+      }
+      @keyframes velo-boot-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes velo-boot-show {
+        to {
+          opacity: 1;
+        }
+      }
+    </style>
     <!-- Vite injects the <script> tag during build. -->
     <script type="module" src="/src/main.ts"></script>
   </body>

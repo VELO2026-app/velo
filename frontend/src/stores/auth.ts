@@ -44,7 +44,14 @@
 import { defineStore, getActivePinia } from 'pinia'
 import { replaceEqualDeep } from '@/utils/structuralShare'
 import { ref, computed } from 'vue'
-import { api, setAuthToken, setOnUnauthorized, ApiResponseError } from '@/api/client'
+import {
+  api,
+  setAuthToken,
+  setOnUnauthorized,
+  ApiNetworkError,
+  ApiResponseError,
+  ApiTimeoutError,
+} from '@/api/client'
 import { heldTelegramFrom, type HeldTelegram } from '@/api/telegramPending'
 import {
   completeEmail as apiCompleteEmail,
@@ -92,6 +99,25 @@ import type {
  *                  throw away a 30-day sign-in.
  */
 export type RestoreOutcome = 'restored' | 'none' | 'rejected' | 'unreachable'
+
+/**
+ * How a Mini App sign-in with initData ended (FE-474).
+ *   signed-in   -- the session is set;
+ *   held        -- the instance does not know this Telegram (FE-283), it is in
+ *                  `heldTelegram`;
+ *   refused     -- the server answered no: the session is cleared;
+ *   unreachable -- no answer (network, timeout, 5xx, 408, 429), or a refusal
+ *                  while a saved session is still unchecked: nothing is
+ *                  cleared, another attempt may sign in.
+ */
+export type TelegramSignInOutcome = 'signed-in' | 'held' | 'refused' | 'unreachable'
+
+/** Whether the failure says nothing about the person: ask again later. */
+function isNoAnswer(error: unknown): boolean {
+  if (error instanceof ApiNetworkError || error instanceof ApiTimeoutError) return true
+  if (!(error instanceof ApiResponseError)) return false
+  return error.status >= 500 || error.status === 408 || error.status === 429
+}
 
 /** Id of the session owner store: the account-scope reset skips it, `_clearSession` clears it. */
 const AUTH_STORE_ID = 'auth'
@@ -177,7 +203,18 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   // FIX 10.2: register callback so API client delegates 401 handling here.
   setOnUnauthorized(() => _clearSession())
 
-  async function loginViaTelegram(initData: string): Promise<boolean> {
+  /**
+   * Sign in with the Mini App's initData.
+   *
+   * @param savedTokenUnchecked - Whether this run holds a saved session the
+   *   server did not answer about (`restoreSession` said `unreachable`). Such a
+   *   session is not thrown away for a refusal here: initData is accepted for
+   *   300 s only, the session outlives it, and the next attempt may restore it.
+   */
+  async function loginViaTelegram(
+    initData: string,
+    savedTokenUnchecked = false,
+  ): Promise<TelegramSignInOutcome> {
     loading.value = true
     try {
       const response = await api.post<AuthResponse>('/api/v1/auth/telegram', {
@@ -186,15 +223,19 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
       _setToken(response.session_token)
       _setUser(response.user)
       heldTelegram.value = null
-      return true
+      return 'signed-in'
     } catch (error) {
       // NEW-8: no console.error -- auth failure is a normal flow in production
-      // (expired initData, banned user). Caller gets false and handles it.
-      _clearSession()
+      // (expired initData, banned user). Caller gets the outcome and handles it.
       // FE-283: a Telegram the instance does not know is not a failure to
       // word: the person is asked who they are (heldTelegram).
-      heldTelegram.value = heldTelegramFrom(error)
-      return false
+      const held = heldTelegramFrom(error)
+      // FE-474: no answer is not a refusal. Nothing is cleared, a saved token
+      // least of all: App.vue offers "try again".
+      if (!held && (savedTokenUnchecked || isNoAnswer(error))) return 'unreachable'
+      _clearSession()
+      heldTelegram.value = held
+      return held ? 'held' : 'refused'
     } finally {
       loading.value = false
     }

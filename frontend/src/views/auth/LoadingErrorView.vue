@@ -8,7 +8,9 @@
   The user sees a recoverable error with a retry button (full reload)
   instead of landing on /user/dashboard with null role and broken state.
 
-  App.vue shows it too when the first screen's code did not load (FE-362).
+  App.vue shows it too when the start got no answer (saved session, Mini App
+  sign-in, FE-474) and when the first screen's code did not load (FE-362) or
+  does not come (FE-474).
 
   Route: /auth-error (name: 'auth-error')
   No auth guard -- must be reachable before auth completes.
@@ -33,12 +35,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { t } from '@/locales'
-import { reloadFresh } from '@/platform/chunk-reload'
+import { reloadFresh, serverAnswersWithin } from '@/platform/chunk-reload'
+import { host } from '@/platform/host'
+import { useToast } from '@/composables/useToast'
 import { VButton } from '@/components/ui'
 
+/** The address of this screen as a route: where a start that took too long was sent. */
+const AUTH_ERROR_PATH = '/auth-error'
+
 const retrying = ref(false)
+const toast = useToast()
+
+// The screen can go by itself (a first route that hung arrives, FE-474). A
+// retry still on its way must not reload the app the screen gave way to.
+let shown = true
+onBeforeUnmount(() => {
+  shown = false
+})
 
 /**
  * Full page reload re-runs initAuth() from scratch.
@@ -46,10 +61,22 @@ const retrying = ref(false)
  * because the platform SDK state may be partially initialized.
  * The build's files are asked for again first (FE-362): WebKit would
  * otherwise answer the new page with the failure it remembers.
+ *
+ * FE-474: only towards a server that answers -- a reload without network
+ * trades this button for the engine's error page. And never of this screen's
+ * own address: the new page would open it again, signed in or not.
  */
-function onRetry(): void {
+async function onRetry(): Promise<void> {
   retrying.value = true
-  void reloadFresh()
+  const answers = await serverAnswersWithin(host.location.href)
+  if (!shown) return
+  if (!answers) {
+    retrying.value = false
+    toast.error(t('common.connProblem'))
+    return
+  }
+  if (host.location.pathname === AUTH_ERROR_PATH) host.history.replaceState(null, '', '/')
+  void reloadFresh(() => shown)
 }
 </script>
 
