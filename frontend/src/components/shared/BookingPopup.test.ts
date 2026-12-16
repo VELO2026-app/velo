@@ -20,6 +20,7 @@ import { createApp, h, nextTick, ref, type App } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import BookingPopup from '@/components/shared/BookingPopup.vue'
 import { applyInstanceConfig } from '@/platform/instance'
+import { ApiResponseError } from '@/api/client'
 import type { PracticeResponse } from '@/api/types'
 
 // Mutable harness state the mocked factories close over -- reset per test in
@@ -30,6 +31,8 @@ const harness = vi.hoisted(() => ({
   balanceCents: 0,
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
+  toastError: vi.fn(),
+  createRequest: vi.fn<(practiceId: string) => Promise<unknown>>(),
   purchasePractice: vi.fn<(practiceId: string, promoCode?: string) => Promise<unknown>>(() =>
     Promise.resolve({}),
   ),
@@ -50,6 +53,10 @@ function quote(overrides: Record<string, unknown> = {}): Record<string, unknown>
     ...overrides,
   }
 }
+
+vi.mock('@/api/oneOnOne', () => ({
+  createOneOnOneRequest: harness.createRequest,
+}))
 
 vi.mock('@/api/bookings', () => ({
   purchasePractice: harness.purchasePractice,
@@ -82,7 +89,11 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: vi.fn(), success: harness.toastSuccess, info: harness.toastInfo }),
+  useToast: () => ({
+    error: harness.toastError,
+    success: harness.toastSuccess,
+    info: harness.toastInfo,
+  }),
 }))
 
 vi.mock('@/stores/balance', () => ({
@@ -421,5 +432,230 @@ describe('BookingPopup · who pays (FE-437)', () => {
     mountPopup(practice())
     await flush()
     expect(harness.previewPurchase).not.toHaveBeenCalled()
+  })
+})
+
+describe('BookingPopup · a request for a one-on-one session (FE-446)', () => {
+  const paid = { is_free: false, price_cents: 5000 }
+  const sent = { id: 'r1', practice_id: 'p1', status: 'open', held_cents: 5000 }
+  const emitted = { requested: vi.fn(), stale: vi.fn(), close: vi.fn() }
+
+  function mountRequest(p: PracticeResponse): void {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({
+      render: () =>
+        h(BookingPopup, {
+          practice: p,
+          open: true,
+          request: true,
+          onRequested: emitted.requested,
+          onStale: emitted.stale,
+          onClose: emitted.close,
+        }),
+    }).use(createTestI18n())
+    if (pinia === null) throw new Error('pinia is not set up')
+    app.use(pinia)
+    app.mount(host)
+  }
+
+  async function press(label: string): Promise<void> {
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => (b.textContent ?? '').trim() === label,
+    )
+    expect(button, label).toBeDefined()
+    button?.click()
+    await flush()
+  }
+
+  function text(): string {
+    return document.body.textContent ?? ''
+  }
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    viewerZone = 'Europe/Berlin'
+    harness.routerPush.mockClear()
+    harness.purchasePractice.mockClear()
+    harness.createBooking.mockClear()
+    harness.toastError.mockClear()
+    harness.hasEnough = true
+    harness.balanceCents = 0
+    harness.previewPurchase.mockReset().mockResolvedValue(quote())
+    harness.createRequest.mockReset().mockResolvedValue(sent)
+    emitted.requested.mockClear()
+    emitted.stale.mockClear()
+    emitted.close.mockClear()
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+    harness.balanceCents = 0
+  })
+
+  it('sends a request instead of booking and hands the answer to the screen', async () => {
+    mountRequest(practice(paid))
+    await flush()
+    expect(text()).toContain('Запрос на запись')
+
+    await press('Отправить запрос')
+
+    expect(harness.createRequest).toHaveBeenCalledExactlyOnceWith('p1')
+    expect(harness.purchasePractice).not.toHaveBeenCalled()
+    expect(harness.createBooking).not.toHaveBeenCalled()
+    expect(emitted.requested).toHaveBeenCalledExactlyOnceWith(sent)
+    expect(emitted.stale).not.toHaveBeenCalled()
+  })
+
+  it('says the balance is charged now when the balance pays', async () => {
+    mountRequest(practice(paid))
+    await flush()
+
+    expect(text()).toContain(
+      'Деньги спишутся сейчас. Если запрос отклонят, они вернутся на баланс.',
+    )
+  })
+
+  it.each([
+    ['a free session', {}, quote()],
+    ['a package pays', paid, quote({ package_id: 'pkg1' })],
+    ['the company pays', paid, quote({ company_school_id: 's1' })],
+  ])('%s: nothing is said about a charge', async (_who, overrides, answer) => {
+    harness.previewPurchase.mockResolvedValue(answer)
+    mountRequest(practice(overrides))
+    await flush()
+
+    expect(text()).toContain('Место станет вашим, когда мастер подтвердит запись.')
+    expect(text()).not.toContain('Деньги спишутся сейчас')
+    expect(text()).toContain('Отправить запрос')
+  })
+
+  it('a short balance: the ordinary top-up, no request and no word of a charge', async () => {
+    harness.hasEnough = false
+    harness.balanceCents = 1800
+    mountRequest(practice(paid))
+    await flush()
+    expect(text()).not.toContain('Деньги спишутся сейчас')
+
+    await press('Пополнить баланс')
+
+    expect(harness.routerPush).toHaveBeenCalledWith({
+      name: 'user-topup',
+      query: { amount_cents: '3200' },
+    })
+    expect(harness.createRequest).not.toHaveBeenCalled()
+  })
+
+  it('a balance the server finds short: to the top-up with what is missing', async () => {
+    harness.balanceCents = 1800
+    harness.createRequest.mockRejectedValue(
+      new ApiResponseError(400, 'short', 'insufficient_balance'),
+    )
+    mountRequest(practice(paid))
+    await flush()
+
+    await press('Отправить запрос')
+
+    expect(harness.routerPush).toHaveBeenCalledWith({
+      name: 'user-topup',
+      query: { amount_cents: '3200' },
+    })
+    expect(emitted.close).toHaveBeenCalled()
+    expect(emitted.requested).not.toHaveBeenCalled()
+  })
+
+  it('the server finds it short but the balance covers the list price: no amount is named', async () => {
+    harness.balanceCents = 9000
+    harness.createRequest.mockRejectedValue(
+      new ApiResponseError(400, 'short', 'insufficient_balance'),
+    )
+    mountRequest(practice(paid))
+    await flush()
+
+    await press('Отправить запрос')
+
+    expect(harness.routerPush).toHaveBeenCalledWith({ name: 'user-topup' })
+  })
+
+  it('a short balance on an instance without payments: the refusal is shown, no redirect', async () => {
+    applyInstanceConfig({ options: { payments: 'false' } })
+    onTestFinished(() => applyInstanceConfig(null))
+    harness.createRequest.mockRejectedValue(
+      new ApiResponseError(400, 'short', 'insufficient_balance'),
+    )
+    mountRequest(practice(paid))
+    await flush()
+
+    await press('Отправить запрос')
+
+    expect(harness.routerPush).not.toHaveBeenCalled()
+    expect(harness.toastError).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['the session closed for requests', new ApiResponseError(409, 'closed', 'practice_not_open')],
+    ['the session is no longer there', new ApiResponseError(404, 'gone', 'not_found')],
+  ])('%s: says so, closes and asks the screen to read again', async (_what, refusal) => {
+    harness.createRequest.mockRejectedValue(refusal)
+    mountRequest(practice(paid))
+    await flush()
+
+    await press('Отправить запрос')
+
+    expect(harness.toastError).toHaveBeenCalledExactlyOnceWith('Запись уже закрыта')
+    expect(emitted.close).toHaveBeenCalled()
+    expect(emitted.stale).toHaveBeenCalledTimes(1)
+    expect(emitted.requested).not.toHaveBeenCalled()
+  })
+
+  it('any other failure: an error, the popup stays and reads who pays again', async () => {
+    harness.createRequest.mockRejectedValue(new Error('offline'))
+    mountRequest(practice(paid))
+    await flush()
+    expect(harness.previewPurchase).toHaveBeenCalledTimes(1)
+
+    await press('Отправить запрос')
+
+    expect(harness.toastError).toHaveBeenCalledTimes(1)
+    expect(harness.previewPurchase).toHaveBeenCalledTimes(2)
+    expect(emitted.close).not.toHaveBeenCalled()
+    expect(emitted.stale).not.toHaveBeenCalled()
+    expect(text()).toContain('Отправить запрос')
+  })
+
+  it('a second tap while the request is on its way sends nothing', async () => {
+    let answer: (value: unknown) => void = () => {}
+    harness.createRequest.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    mountRequest(practice(paid))
+    await flush()
+
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => (b.textContent ?? '').trim() === 'Отправить запрос',
+    )
+    button?.click()
+    button?.click()
+    await flush()
+
+    expect(harness.createRequest).toHaveBeenCalledTimes(1)
+    answer(sent)
+    await flush()
+    expect(emitted.requested).toHaveBeenCalledTimes(1)
+  })
+
+  it('without the flag the popup is the booking window it was', async () => {
+    mountPopup(practice(paid))
+    await flush()
+
+    expect(text()).toContain('Оплатить')
+    expect(document.querySelector('[data-testid="booking-request"]')).toBeNull()
+    expect(text()).not.toContain('Запрос на запись')
   })
 })

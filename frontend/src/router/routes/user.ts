@@ -305,5 +305,16 @@ export function userRoutes(modules: UserModuleRoutes): RouteRecordRaw[] {
         },
       ],
     },
+    {
+      // FE-446: landing for the one-time link of a one-on-one session
+      // (startapp=personal__<token>). Standalone like student-join, no guard:
+      // any signed-in person may open it. A new person gets here after
+      // onboarding -- App.vue mounts the RouterView only then, so the link is
+      // not spent before.
+      path: '/one-on-one/:token',
+      name: 'personal-link',
+      meta: { catalogs: ['user'] },
+      component: () => import('@/views/user/PersonalLinkView.vue'),
+    },
   ]
 }

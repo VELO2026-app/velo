@@ -50,7 +50,7 @@
        held for a visible minimum (useLoadingHold) and the page then fades in
        (.velo-reveal); no grid crossfade here -- both branches teleport a
        VHeader into the island, two at once would stack. -->
-  <div v-if="detailSkeleton" class="detail__loader">
+  <div v-if="detailSkeleton || oneOnOne.checkingEnding.value" class="detail__loader">
     <VHeader :title="t('user.screens.practiceDetail.titlePlain')" show-back @back="goBack" />
     <!-- 172px = PracticeHeroCard's catalog height (icon + title + meta + dots). -->
     <VSkeleton class="detail__hero" shape="rect" height="172px" />
@@ -58,6 +58,17 @@
       <VSkeleton v-for="i in 3" :key="i" shape="pill" />
     </div>
   </div>
+
+  <!-- FE-446: closed because the person's request by a one-time link ended
+       without a booking -- the request says how. -->
+  <VEmptyState
+    v-else-if="endedRequest"
+    icon="calendar"
+    :title="endedRequest.title"
+    :description="endedRequest.description"
+  >
+    <VButton size="sm" variant="secondary" @click="goBack">{{ t('ui.back') }}</VButton>
+  </VEmptyState>
 
   <!-- Unavailable (FE-447): closed to this viewer, or gone -- the server
        answers both with one 404 (BE-374), so the text names neither for sure
@@ -302,20 +313,34 @@
            button was
            dead weight and ate vertical space (operator, 2026-06-04). -->
 
+      <!-- FE-446: a person who came by a one-time link asks the master first. -->
+      <PracticeRequestActions
+        v-else-if="requestStage"
+        :stage="requestStage"
+        :master-name="practice.master_name ?? t('booking.masterFallback')"
+        :held="oneOnOne.held.value"
+        :refresh-failed="oneOnOne.refreshFailed.value"
+        @book="onBook"
+        @retry="oneOnOne.retry"
+      />
+
       <!-- Not booked: book button. Hidden for the practice owner, for a
-           finished booking (attended/no_show — no re-booking), and once the
+           finished booking (attended/no_show — no re-booking), for a
+           one-on-one session that is somebody else's (FE-446), and once the
            practice has started (practiceStarted) — a started practice can no
            longer be booked (backend enforces the same). A cancelled booking
            on a not-yet-started practice still may re-book. When hidden for a
            started practice we simply show no CTA. -->
       <p
-        v-else-if="bookingClosedByPayments && !isMaster && !isPastBooking && !practiceStarted"
+        v-else-if="
+          bookingClosedByPayments && !isMaster && !onlooker && !isPastBooking && !practiceStarted
+        "
         class="detail__booking-closed"
       >
         {{ t('user.screens.practiceDetail.state.bookingUnavailable') }}
       </p>
       <VButton
-        v-else-if="!booked && !isMaster && !isPastBooking && !practiceStarted"
+        v-else-if="!booked && !isMaster && !onlooker && !isPastBooking && !practiceStarted"
         variant="primary"
         size="lg"
         block
@@ -338,17 +363,26 @@
         {{ t('user.screens.practiceDetail.cancelBooking') }}
       </VButton>
 
-      <!-- FE-437: what a package of this master covers, and buying one. -->
-      <PracticePackages :key="practice.id" :practice="practice" />
+      <!-- FE-437: what a package of this master covers, and buying one. Not for
+           the holder of a one-time link until the master decides (FE-446): the
+           money would stay in a package of a master who may decline. -->
+      <PracticePackages
+        v-if="oneOnOne.role.value !== 'holder'"
+        :key="practice.id"
+        :practice="practice"
+      />
     </div>
 
-    <!-- Booking popup -->
+    <!-- Booking popup; for a person who came by a one-time link it sends a request -->
     <BookingPopup
       :practice="practice"
       :open="showBookingPopup"
+      :request="oneOnOne.role.value === 'holder'"
       @close="showBookingPopup = false"
       @purchased="onPurchased"
       @sold-out="onSoldOut"
+      @requested="onRequested"
+      @stale="onRequestStale"
     />
 
     <!-- FE-470: the cancel question. A paid booking hears the refund rule
@@ -401,6 +435,8 @@ import { useCancelBooking } from '@/composables/queries/bookings'
 import { extractApiError } from '@/composables/useApiError'
 import { useLoadingHold } from '@/composables/useLoadingHold'
 import BookingPopup from '@/components/shared/BookingPopup.vue'
+import PracticeRequestActions from '@/components/shared/PracticeRequestActions.vue'
+import { usePracticeRequest, type RequestStage } from '@/composables/queries/oneOnOne'
 import PracticeSoldOut from '@/components/shared/PracticeSoldOut.vue'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import MasterCard from '@/components/shared/MasterCard.vue'
@@ -418,7 +454,12 @@ import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { platform } from '@/platform'
 import { isOptionEnabled } from '@/platform/instance'
 import { getBookingRecording } from '@/api/bookings'
-import type { BookingStatus, BookingWithPracticeResponse, PracticeDifficulty } from '@/api/types'
+import type {
+  BookingStatus,
+  BookingWithPracticeResponse,
+  OneOnOneRequestResponse,
+  PracticeDifficulty,
+} from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -590,6 +631,58 @@ const isPastBooking = computed((): boolean => {
 const practiceStarted = computed((): boolean => {
   if (!practice.value) return false
   return new Date(practice.value.scheduled_at).getTime() <= now.value
+})
+
+// -- A one-on-one session and the request by its one-time link (FE-446) --
+// Below everything it reads: its stage is evaluated at once.
+const oneOnOne = usePracticeRequest({
+  practiceId: () => optionalRouteParam(route, 'id') ?? '',
+  practice: () => practice.value,
+  gone: () => store.selectedGone,
+  viewerId: () => authStore.user?.id,
+  manages: () => isMaster.value || isCuratorOfSchool.value,
+  booked: () => booked.value,
+  started: () => practiceStarted.value,
+  onDecided: () => {
+    void myBookings.refetch()
+    return store.fetchPractice(routeParam(route, 'id'))
+  },
+})
+
+/** A one-on-one session that is neither for the viewer nor theirs to ask for. */
+const onlooker = computed((): boolean => oneOnOne.role.value === 'onlooker')
+
+/** What the actions show for a person who came by the link, or null. With
+ *  payments off a paid session takes no new request: the closed note below. */
+const requestStage = computed((): RequestStage | null => {
+  const stage = oneOnOne.stage.value
+  return stage === 'available' && bookingClosedByPayments.value ? null : stage
+})
+
+/** The words for a session closed because the person's request ended, or null. */
+const endedRequest = computed((): { title: string; description: string } | null => {
+  const ending = oneOnOne.ending.value
+  if (!ending) return null
+  const words = {
+    declined: {
+      title: t('user.screens.practiceRequest.declined.title'),
+      text: t('user.screens.practiceRequest.declined.text'),
+    },
+    expired: {
+      title: t('user.screens.practiceRequest.expired.title'),
+      text: t('user.screens.practiceRequest.expired.text'),
+    },
+    cancelled: {
+      title: t('user.screens.practiceRequest.cancelled.title'),
+      text: t('user.screens.practiceRequest.cancelled.text'),
+    },
+  }[ending.reason]
+  return {
+    title: words.title,
+    description: ending.refunded
+      ? `${words.text} ${t('user.screens.practiceRequest.refunded')}`
+      : words.text,
+  }
 })
 
 // -- Status row (ported from BookingDetailView; driven by myAnyBooking) --
@@ -807,17 +900,20 @@ const bookingClosedByPayments = computed(
 )
 
 /** True while the actions below render a primary button: check-in, feedback, recording or book. */
-const hasPrimaryAction = computed(
-  () =>
-    (booked.value && (inCheckinWindow.value || inFeedbackWindow.value)) ||
-    !!recordingUrl.value ||
-    (!booked.value &&
-      !full.value &&
-      !bookingClosedByPayments.value &&
-      !isMaster.value &&
-      !isPastBooking.value &&
-      !practiceStarted.value),
-)
+const hasPrimaryAction = computed(() => {
+  if (booked.value && (inCheckinWindow.value || inFeedbackWindow.value)) return true
+  if (recordingUrl.value) return true
+  if (requestStage.value) return ['loading', 'settling', 'available'].includes(requestStage.value)
+  return (
+    !booked.value &&
+    !full.value &&
+    !bookingClosedByPayments.value &&
+    !isMaster.value &&
+    !onlooker.value &&
+    !isPastBooking.value &&
+    !practiceStarted.value
+  )
+})
 
 const full = computed(() => {
   if (!practice.value) return false
@@ -884,6 +980,17 @@ function onPurchased(): void {
   // correct on return.
   // Frame 5: go to the dedicated booking-confirmed screen.
   void router.push({ name: 'user-booking-confirmed', params: { practiceId: id } })
+}
+
+function onRequested(request: OneOnOneRequestResponse): void {
+  showBookingPopup.value = false
+  oneOnOne.sent(request)
+}
+
+/** The server refused the request as no longer possible: show what it says now. */
+function onRequestStale(): void {
+  void store.fetchPractice(routeParam(route, 'id'))
+  void oneOnOne.retry()
 }
 
 /**

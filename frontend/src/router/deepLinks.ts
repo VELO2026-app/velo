@@ -123,6 +123,7 @@ const START_HOME = 'home'
  *   `master_onboarding__{token}  -> { name: 'master-invite', params: { token } }`
  *   `group_invite__{token}       -> { name: 'group-join', params: { token } }` (P4, PROMPT №593)
  *   `students__{token}           -> { name: 'student-join', params: { token } }` (FE-443)
+ *   `personal__{token}           -> { name: 'personal-link', params: { token } }` (FE-446)
  *   `school__{token}             -> { name: 'school-join', params: { token } }` (FE-18, Links)
  *   `open_thread__{uuid}         -> { name: 'user-chat' | 'master-chat', params: { id } }`
  *                                  (FE-103: Telegram twin of the bell's msg.* buttons)
@@ -216,6 +217,14 @@ function interpretStartParam(
   const studentInviteMatch = startParam.match(/^students__([A-Za-z0-9_-]{16,128})$/)
   if (studentInviteMatch?.[1]) {
     return { name: 'student-join', params: { token: studentInviteMatch[1] } }
+  }
+
+  // The one-time link of a one-on-one session (FE-446, BE-368). The first
+  // signed-in person who opens it spends it, so the landing screen asks the
+  // server, not this parser. 64 is the server's bound (OneOnOneOpenRequest.token).
+  const personalLinkMatch = startParam.match(/^personal__([A-Za-z0-9_-]{16,64})$/)
+  if (personalLinkMatch?.[1]) {
+    return { name: 'personal-link', params: { token: personalLinkMatch[1] } }
   }
 
   // School invite (FE-18): a school's reusable link. ONE kind
