@@ -46,8 +46,9 @@ vi.mock('@/api/notifications', () => ({
 }))
 
 const back = vi.fn()
+const replace = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back }),
+  useRouter: () => ({ back, replace }),
 }))
 
 const toastError = vi.fn()
@@ -534,4 +535,22 @@ describe('NotificationsView -- the outside channels (FE-286)', () => {
     expect(isOn(LABEL.master)).toBe(true)
     expect(isOn(LABEL.bookings)).toBe(true)
   })
+})
+
+// FE-467: a notification button opens the app on this screen, with nothing behind it.
+it.each([
+  ['nothing behind it, leads home', null, 'home'],
+  ['a screen behind it, goes there', { back: '/x' }, 'back'],
+] as const)('back: %s', async (_what, state, goes) => {
+  window.history.replaceState(state, '')
+  mount()
+  await flush()
+  back.mockClear()
+  replace.mockClear()
+
+  document.querySelector<HTMLButtonElement>('.v-back')?.click()
+
+  expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'user-dashboard' }]] : [])
+  expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+  window.history.replaceState(null, '')
 })

@@ -37,7 +37,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import MasterSupportView from '@/views/master/MasterSupportView.vue'
 
@@ -53,9 +53,10 @@ vi.mock('@/utils/constants', async (importOriginal) => {
 })
 
 const back = vi.fn()
+const replace = vi.fn()
 const push = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back, push }),
+  useRouter: () => ({ back, push, replace }),
 }))
 
 const createTicket = vi.fn()
@@ -458,7 +459,22 @@ describe('MasterSupportView', () => {
       expect(push).toHaveBeenCalledWith({ name: 'master-dashboard' })
     })
 
+    it('the back button on the FORM with nothing behind it leads home (FE-467)', async () => {
+      window.history.replaceState(null, '')
+      replace.mockClear()
+      mount()
+      await flush()
+
+      host?.querySelector<HTMLButtonElement>('[aria-label="Назад"]')?.click()
+      await flush()
+
+      expect(replace.mock.calls).toEqual([[{ name: 'master-dashboard' }]])
+      expect(back).not.toHaveBeenCalled()
+    })
+
     it('the back button on the FORM routes back, not to the dashboard', async () => {
+      window.history.replaceState({ back: '/x' }, '')
+      onTestFinished(() => window.history.replaceState(null, ''))
       mount()
       await flush()
 

@@ -272,7 +272,8 @@ describe('WaitlistConfirmView', () => {
 it.each([
   ['alone with nothing behind it, leads home', true, null, 'home'],
   ['alone with a screen behind it, goes there', true, { back: '/x' }, 'back'],
-  ['not alone, is router.back()', false, null, 'back'],
+  ['not alone with nothing behind it, leads home (FE-467)', false, null, 'home'],
+  ['not alone with a screen behind it, goes there', false, { back: '/x' }, 'back'],
 ] as const)('back: %s', async (_what, alone, state, goes) => {
   window.history.replaceState(state, '')
   current.value.meta = { alone }

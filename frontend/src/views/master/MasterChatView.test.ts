@@ -22,9 +22,10 @@ import type { ChatThread } from '@/api/chats'
 import { SKIN_BRAND } from 'virtual:skin-brand'
 
 const back = vi.fn()
+const replace = vi.fn()
 const routeParams: { id: string } = { id: '' }
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back }),
+  useRouter: () => ({ back, replace }),
   useRoute: () => ({ params: routeParams, query: {} }),
 }))
 
@@ -42,9 +43,11 @@ vi.mock('@/components/shared/ChatThreadScreen.vue', () => ({
       peerFallback: { type: String, default: '' },
       peer: { type: Object, default: null },
     },
-    setup(props) {
+    emits: ['back'],
+    setup(props, { emit }) {
       return () =>
         h('div', {
+          onClick: () => emit('back'),
           class: 'thread-stub',
           'data-thread-id': props.threadId,
           'data-support': String(props.support),
@@ -188,4 +191,26 @@ describe('MasterChatView -- which row a route id opens', () => {
 
     expect(notFound()).toBe(true)
   })
+})
+
+// FE-467: a notification button opens the app on this screen, with nothing behind it.
+it.each([
+  ['the thread, nothing behind it, leads home', 'dm_1', '.thread-stub', null, 'home'],
+  ['a gone thread, the arrow leads home', 'gone', '.v-back', null, 'home'],
+  ['a gone thread, the button leads home', 'gone', '.v-btn', null, 'home'],
+  ['a screen behind it, goes there', 'dm_1', '.thread-stub', { back: '/x' }, 'back'],
+] as const)('back: %s', async (_what, id, control, state, goes) => {
+  window.history.replaceState(state, '')
+  mount(id)
+  await flush()
+  back.mockClear()
+  replace.mockClear()
+
+  const el = document.querySelector<HTMLElement>(control)
+  expect(el).not.toBeNull()
+  el?.click()
+
+  expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
+  expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+  window.history.replaceState(null, '')
 })

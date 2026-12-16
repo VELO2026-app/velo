@@ -93,9 +93,10 @@ vi.mock('@/api/practices')
 
 const push = vi.fn()
 const back = vi.fn()
+const replace = vi.fn()
 const routeParams: { id: string } = { id: 'p1' }
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, back }),
+  useRouter: () => ({ push, back, replace }),
   useRoute: () => ({ params: routeParams }),
 }))
 
@@ -1298,22 +1299,33 @@ describe('MasterPracticeDetailView', () => {
       expect(document.body.querySelectorAll('.v-modal__overlay [role="radio"]')).toHaveLength(0)
     })
 
-    it('on success: toasts, refreshes the master cache, and leaves the screen', async () => {
-      // myPracticesChangedSpy matters: the cache this very screen reads through
-      // (.vue:575) would otherwise keep serving the practice as `scheduled`
-      // after it was cancelled.
-      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'scheduled' }))
-      mount()
-      await flush()
-      await openDestructive()
+    it.each([
+      ['nothing behind it, leads home (FE-467)', null, 'home'],
+      ['a screen behind it, goes there', { back: '/x' }, 'back'],
+    ] as const)(
+      'on success: toasts, refreshes the master cache, and leaves: %s',
+      async (_what, state, goes) => {
+        window.history.replaceState(state, '')
+        onTestFinished(() => window.history.replaceState(null, ''))
+        back.mockClear()
+        replace.mockClear()
+        // myPracticesChangedSpy matters: the cache this very screen reads through
+        // (.vue:575) would otherwise keep serving the practice as `scheduled`
+        // after it was cancelled.
+        vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'scheduled' }))
+        mount()
+        await flush()
+        await openDestructive()
 
-      dialogButton('Отменить')?.click()
-      await flush()
+        dialogButton('Отменить')?.click()
+        await flush()
 
-      expect(toastSuccess).toHaveBeenCalledWith('Практика отменена')
-      expect(myPracticesChangedSpy).toHaveBeenCalled()
-      expect(back).toHaveBeenCalled()
-    })
+        expect(toastSuccess).toHaveBeenCalledWith('Практика отменена')
+        expect(myPracticesChangedSpy).toHaveBeenCalled()
+        expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
+        expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+      },
+    )
 
     it('«Не отменять» closes the dialog and calls NOTHING', async () => {
       vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'scheduled' }))
@@ -1426,19 +1438,30 @@ describe('MasterPracticeDetailView', () => {
       expect(practicesApi.cancelPractice).not.toHaveBeenCalled()
     })
 
-    it('on success: toasts, refreshes the master cache, and leaves the screen', async () => {
-      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'draft' }))
-      mount()
-      await flush()
-      await openDestructive()
+    it.each([
+      ['nothing behind it, leads home (FE-467)', null, 'home'],
+      ['a screen behind it, goes there', { back: '/x' }, 'back'],
+    ] as const)(
+      'on success: toasts, refreshes the master cache, and leaves: %s',
+      async (_what, state, goes) => {
+        window.history.replaceState(state, '')
+        onTestFinished(() => window.history.replaceState(null, ''))
+        back.mockClear()
+        replace.mockClear()
+        vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'draft' }))
+        mount()
+        await flush()
+        await openDestructive()
 
-      dialogButton('Удалить')?.click()
-      await flush()
+        dialogButton('Удалить')?.click()
+        await flush()
 
-      expect(toastSuccess).toHaveBeenCalledWith('Черновик удалён')
-      expect(myPracticesChangedSpy).toHaveBeenCalled()
-      expect(back).toHaveBeenCalled()
-    })
+        expect(toastSuccess).toHaveBeenCalledWith('Черновик удалён')
+        expect(myPracticesChangedSpy).toHaveBeenCalled()
+        expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
+        expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+      },
+    )
 
     it('«Отмена» closes the confirm and calls NOTHING', async () => {
       vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'draft' }))
@@ -1555,14 +1578,22 @@ describe('MasterPracticeDetailView', () => {
       })
     })
 
-    it('the header back button goes back', async () => {
+    // FE-467: a reminder opens the app on this screen, with nothing behind it.
+    it.each([
+      ['nothing behind it, leads home (FE-467)', null, 'home'],
+      ['a screen behind it, goes there', { back: '/x' }, 'back'],
+    ] as const)('the header back button: %s', async (_what, state, goes) => {
+      window.history.replaceState(state, '')
+      onTestFinished(() => window.history.replaceState(null, ''))
+      replace.mockClear()
       mount()
       await flush()
 
       byAria('Назад')?.click()
       await flush()
 
-      expect(back).toHaveBeenCalled()
+      expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
+      expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
     })
   })
 

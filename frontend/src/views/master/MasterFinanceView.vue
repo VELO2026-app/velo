@@ -32,7 +32,11 @@
 
 <template>
   <div class="finance-view">
-    <VHeader :title="t('masterScreens.masterFinance.title')" show-back @back="router.back()" />
+    <VHeader
+      :title="t('masterScreens.masterFinance.title')"
+      show-back
+      @back="backOrHome(router, 'master-dashboard')"
+    />
 
     <!-- The profile holds the balance and the payout method: unread, a "0,00" and
          "add a method first" would be a lie, and a withdrawal against it a guess
@@ -284,6 +288,7 @@
 </template>
 
 <script setup lang="ts">
+import { backOrHome } from '@/router/backOrHome'
 import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
 import { ref, computed, reactive, onMounted, type Component } from 'vue'

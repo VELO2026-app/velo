@@ -92,7 +92,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import MasterApplyView from '@/views/master/MasterApplyView.vue'
@@ -111,9 +111,10 @@ vi.mock('@/api/masters')
 vi.mock('@/api/taxonomy')
 
 const back = vi.fn()
+const replace = vi.fn()
 const push = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back, push }),
+  useRouter: () => ({ back, push, replace }),
 }))
 
 const toastError = vi.fn()
@@ -549,14 +550,21 @@ describe('MasterApplyView', () => {
       expect(inputByLabel('Имя Фамилия').value).toBe('Борис Кузнецов')
     })
 
-    it('at step 1, back calls router.back() instead of decrementing (there is no step 0)', async () => {
+    it.each([
+      ['nothing behind it, leads home (FE-467)', null, 'home'],
+      ['a screen behind it, goes there', { back: '/x' }, 'back'],
+    ] as const)('at step 1, back does not decrement: %s', async (_what, state, goes) => {
+      window.history.replaceState(state, '')
+      onTestFinished(() => window.history.replaceState(null, ''))
+      replace.mockClear()
       mount()
       await flush()
 
       headerBackBtn().click()
       await flush()
 
-      expect(back).toHaveBeenCalledTimes(1)
+      expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'user-dashboard' }]] : [])
+      expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
       expect(stepTitle()).toBe('Шаг 1: Профиль *')
     })
 
@@ -1005,6 +1013,8 @@ describe('MasterApplyView: back from step 1 at a computer (FE-411)', () => {
       toConsole: false,
     },
   ])('$who: console = $toConsole', async ({ built, allowed, toConsole }) => {
+    window.history.replaceState({ back: '/x' }, '')
+    onTestFinished(() => window.history.replaceState(null, ''))
     vi.stubGlobal('__MASTER_WEB__', built)
     const auth = useAuthStore()
     auth.user = user({

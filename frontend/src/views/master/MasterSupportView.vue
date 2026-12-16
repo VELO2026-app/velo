@@ -43,7 +43,7 @@
       v-if="!submitted"
       :title="t('masterScreens.masterSupport.title')"
       show-back
-      @back="router.back()"
+      @back="backOrHome(router, 'master-dashboard')"
     />
 
     <!-- ===================== TERMINAL (delivery HAS happened) ================
@@ -150,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'

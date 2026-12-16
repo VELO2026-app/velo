@@ -30,7 +30,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { computed, createApp, nextTick, reactive, type App } from 'vue'
 import MasterFinanceView from '@/views/master/MasterFinanceView.vue'
 import * as mastersApi from '@/api/masters'
@@ -40,8 +40,9 @@ import type { WithdrawalResponse, PayoutDetails } from '@/api/types'
 vi.mock('@/api/masters')
 
 const back = vi.fn()
+const replace = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), back }),
+  useRouter: () => ({ push: vi.fn(), back, replace }),
 }))
 
 const toastError = vi.fn()
@@ -821,7 +822,13 @@ describe('MasterFinanceView', () => {
   })
 
   describe('navigation', () => {
-    it('the header back arrow goes back', async () => {
+    it.each([
+      ['nothing behind it, leads home (FE-467)', null, 'home'],
+      ['a screen behind it, goes there', { back: '/x' }, 'back'],
+    ] as const)('the header back arrow: %s', async (_what, state, goes) => {
+      window.history.replaceState(state, '')
+      onTestFinished(() => window.history.replaceState(null, ''))
+      replace.mockClear()
       mount()
       await flush()
 
@@ -831,7 +838,8 @@ describe('MasterFinanceView', () => {
       backBtn?.click()
       await flush()
 
-      expect(back).toHaveBeenCalled()
+      expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
+      expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
     })
   })
 })

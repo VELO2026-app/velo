@@ -47,7 +47,7 @@
     <VHeader
       :title="t('masterScreens.masterNotifications.title')"
       show-back
-      @back="router.back()"
+      @back="backOrHome(router, 'master-dashboard')"
     />
 
     <div class="master-notifications__content">
@@ -121,6 +121,7 @@
 </template>
 
 <script setup lang="ts">
+import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'

@@ -11,13 +11,18 @@
 
 <template>
   <div class="notifications">
-    <VHeader :title="t('user.screens.notifications.title')" show-back @back="router.back()" />
+    <VHeader
+      :title="t('user.screens.notifications.title')"
+      show-back
+      @back="backOrHome(router, 'user-dashboard')"
+    />
 
     <NotificationSettings class="notifications__content" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'

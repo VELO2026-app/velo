@@ -93,7 +93,7 @@
 import { t } from '@/locales'
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { historyHasBack } from '@/platform/history'
+import { backOrHome } from '@/router/backOrHome'
 import { VHeader } from '@/components/layout'
 import SupportEmailLink from '@/components/shared/SupportEmailLink.vue'
 import { VButton, VRadioGroup, VTextarea } from '@/components/ui'
@@ -180,12 +180,8 @@ function goHome(): void {
   void router.push({ name: 'user-dashboard' })
 }
 
-// FE-425: opened alone at a computer (router/alone.ts) the screen has
-// no tab bar: with nothing behind it, "back" leads home.
 function goBack(): void {
-  if (router.currentRoute.value.meta.alone && !historyHasBack()) {
-    void router.replace({ name: 'user-dashboard' })
-  } else router.back()
+  backOrHome(router, 'user-dashboard')
 }
 </script>
 
