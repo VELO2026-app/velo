@@ -127,6 +127,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useMyBookings } from '@/composables/queries/bookings'
+import { useBookingSearch } from '@/composables/queries/bookingSearch'
 import { useDiaryStore } from '@/stores/diary'
 import { useToast } from '@/composables/useToast'
 import { platform } from '@/platform'
@@ -141,17 +142,21 @@ import { MOOD_SCALE_DEFAULT_SCORE } from '@/utils/moodScale'
 const route = useRoute()
 const router = useRouter()
 const practicesStore = usePracticesStore()
+const myBookings = useMyBookings()
 const {
   bookings,
   settled: bookingsSettled,
   loading: bookingsLoading,
   failed: bookingsFailed,
-  refetch: refetchBookings,
-} = useMyBookings()
+} = myBookings
 const diaryStore = useDiaryStore()
 const toast = useToast()
 
 const practiceId = routeParam(route, 'practiceId')
+
+// FE-472: the verdict and `has_feedback` are on the practice's booking, which
+// may be older than the loaded pages.
+const bookingSearch = useBookingSearch(myBookings, () => practiceId)
 
 const practice = computed(() => practicesStore.selected)
 const practiceLoading = computed(() => practicesStore.selectedLoading)
@@ -184,11 +189,11 @@ const alreadyGaveFeedback = computed<boolean>(() =>
 
 /**
  * F4: whether this screen may offer the form right now -- see the header.
- * Keys on this practice's booking in the loaded list: a live one (not
- * cancelled) decides; only a cancelled one means none is left. Absent from
- * `the list -> 'open'`: the list is a single page, and the server, not a
- * guess, then says whether the feedback lands. A list that FAILED is none of
- * those: with no list there is no verdict and no one-feedback guard, so the
+ * Keys on this practice's booking in the list, read page by page until it is
+ * found: a live one (not cancelled) decides; only a cancelled one means none
+ * is left. Absent from the whole `list -> 'open'`: the server, not a guess,
+ * then says whether the feedback lands. A list (or a page of it) that FAILED
+ * is none of those: with no list there is no verdict and no one-feedback guard, so the
  * gate is 'error' (a retry in flight is 'loading' again).
  */
 type FeedbackGate = 'loading' | 'error' | 'open' | 'waiting' | 'not_attended' | 'cancelled'
@@ -196,8 +201,9 @@ const feedbackGate = computed<FeedbackGate>(() => {
   // Until the booking list answered, the gate cannot know: neither a form nor
   // a verdict. `bookingsLoading` also covers a retry after a failed first load
   // (the query stays in its error status while the retry runs).
-  if (bookingsLoading.value || !bookingsSettled.value) return 'loading'
-  if (bookingsFailed.value) return 'error'
+  if (bookingsLoading.value || !bookingsSettled.value || bookingSearch.searching.value)
+    return 'loading'
+  if (bookingsFailed.value || bookingSearch.unresolved.value) return 'error'
   const ofPractice = bookings.value.filter((b) => b.practice_id === practiceId)
   const live = ofPractice.find((b) => b.status !== 'cancelled')
   if (live) {
@@ -252,7 +258,8 @@ function goToDashboard(): void {
 
 // Retry of the failed booking list (the load-error state of the gate).
 function retryBookings(): void {
-  void refetchBookings()
+  if (bookingsFailed.value) void myBookings.refetch()
+  else void bookingSearch.ensure()
 }
 
 // Named so the error rung's retry button (i18n:common.retry) can re-run exactly what onMounted ran.

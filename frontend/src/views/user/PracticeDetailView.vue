@@ -349,6 +349,10 @@
       >
         {{ bookButtonText }}
       </VButton>
+      <!-- FE-472: booked by the server's flag, but the booking itself could not
+           be read: without it there is no cancel, so say so and offer a retry. -->
+      <LoadErrorState v-if="booked && bookingSearch.unresolved.value" @retry="retryBookingSearch" />
+
       <!-- Cancel booking button (visible when booked and cancellable).
            Per Figma booked-practice.svg — solid pink (#F795A2 = velo-pink-300),
            that's `variant="danger"` (already exists in VButton). -->
@@ -415,6 +419,7 @@ import { backOrHome } from '@/router/backOrHome'
 import { optionalRouteParam, routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useMyBookings } from '@/composables/queries/bookings'
+import { useBookingSearch } from '@/composables/queries/bookingSearch'
 import {
   VSkeleton,
   VEmptyState,
@@ -434,6 +439,7 @@ import { useCancelBooking } from '@/composables/queries/bookings'
 import { extractApiError } from '@/composables/useApiError'
 import { useLoadingHold } from '@/composables/useLoadingHold'
 import BookingPopup from '@/components/shared/BookingPopup.vue'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import PracticeRequestActions from '@/components/shared/PracticeRequestActions.vue'
 import { usePracticeRequest, type RequestStage } from '@/composables/queries/oneOnOne'
 import PracticeSoldOut from '@/components/shared/PracticeSoldOut.vue'
@@ -472,6 +478,10 @@ const myBookings = useMyBookings()
 const bookings = myBookings.bookings
 
 const practice = computed(() => store.selected)
+
+function retryBookingSearch(): void {
+  void bookingSearch.ensure()
+}
 
 /** Retry after a transient load failure (a gone practice offers only Back). */
 function retryLoad(): void {
@@ -546,11 +556,12 @@ const justPurchased = ref(false)
 const booked = computed(() => {
   if (justPurchased.value) return true
   if (!practice.value) return false
-  const practiceId = practice.value.id
-  return bookings.value.some(
-    (b) =>
-      b.practice_id === practiceId &&
-      (b.status === 'confirmed' || b.status === 'pending' || b.status === 'attended'),
+  const mine = bookings.value.filter((b) => b.practice_id === practice.value?.id)
+  // No row loaded for the practice: the server's flag answers (FE-472). A
+  // loaded row outranks it -- the flag is stale right after a cancellation.
+  if (mine.length === 0) return !!practice.value.is_booked
+  return mine.some(
+    (b) => b.status === 'confirmed' || b.status === 'pending' || b.status === 'attended',
   )
 })
 
@@ -1076,6 +1087,12 @@ onMounted(() => {
   // load) is that refetch.
   if (!myBookings.fetching.value) void myBookings.refetch()
 })
+
+// FE-472: the booking the server says exists may be older than the loaded pages.
+// Below the hook above on purpose: the search joins that hook's refetch.
+const bookingSearch = useBookingSearch(myBookings, () =>
+  practice.value?.is_booked ? practice.value.id : null,
+)
 
 // F-01: Vue Router may reuse this component instance when navigating between
 // practices (e.g. from search results). onMounted won't fire again, so watch

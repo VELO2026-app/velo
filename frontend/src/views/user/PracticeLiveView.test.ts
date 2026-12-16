@@ -82,7 +82,7 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createApp, nextTick, ref, type App } from 'vue'
+import { createApp, nextTick, reactive, ref, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import PracticeLiveView from '@/views/user/PracticeLiveView.vue'
 import type { BookingWithPracticeResponse, PracticeResponse } from '@/api/types'
@@ -206,15 +206,23 @@ vi.mock('@/stores/practices', () => ({
 //    stands for mutateAsync: it resolves on success and rejects with the raw
 //    API error. FE-49: there is no leave mutation -- the screen no longer
 //    consumes one (the leave button is deleted). --
-const bookingsState: { bookings: BookingWithPracticeResponse[] } = { bookings: [] }
+const bookingsState = reactive<{ bookings: BookingWithPracticeResponse[] }>({ bookings: [] })
 const useMyBookings = vi.fn()
+// The next page of the list: a test sets the two to put a booking beyond the first page.
+const bookingPages = reactive({ hasMore: false })
+const loadMoreBookings = vi.fn()
 const joinBooking = vi.fn()
 vi.mock('@/composables/queries/bookings', async () => {
   const { computed } = await import('vue')
   return {
     useMyBookings: () => {
       useMyBookings()
-      return { bookings: computed(() => bookingsState.bookings) }
+      return {
+        bookings: computed(() => bookingsState.bookings),
+        settled: computed(() => true),
+        hasMore: computed(() => bookingPages.hasMore),
+        loadMore: loadMoreBookings,
+      }
     },
     useJoinBooking: () => ({ mutateAsync: joinBooking }),
   }
@@ -340,6 +348,8 @@ beforeEach(() => {
   practicesState.selected = null
   practicesState.selectedGone = false
   bookingsState.bookings = []
+  bookingPages.hasMore = false
+  loadMoreBookings.mockReset()
   fetchPractice.mockReset()
   useMyBookings.mockReset()
   joinBooking.mockReset()
@@ -767,6 +777,66 @@ describe('PracticeLiveView', () => {
   // (2026-07-20) is already in the past, so every positive case here names a
   // far-future start and every hidden-because-started case a far-past one --
   // clock-independent, like every date in this file.
+  describe('a booking beyond the first page of the list (FE-472)', () => {
+    it('Войти waits for the page that holds the booking, then marks the attendance', async () => {
+      practicesState.selected = practice()
+      bookingsState.bookings = [booking({ id: 'b_other', practice_id: 'p_other' })]
+      bookingPages.hasMore = true
+      let answer = (): void => {}
+      loadMoreBookings.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            answer = () => {
+              bookingsState.bookings = [
+                ...bookingsState.bookings,
+                booking({ id: 'b_old', joined_at: null }),
+              ]
+              bookingPages.hasMore = false
+              resolve()
+            }
+          }),
+      )
+      joinBooking.mockResolvedValue({ id: 'b_old' })
+      mount()
+      await flush()
+
+      enterBtn()?.click()
+      await flush()
+      expect(enterZoomMeeting).not.toHaveBeenCalled()
+
+      answer()
+
+      await vi.waitFor(() => expect(enterZoomMeeting).toHaveBeenCalledTimes(1))
+      expect(joinBooking).toHaveBeenCalledWith('b_old')
+    })
+
+    it('a page that FAILED says the entry was not marked and still enters', async () => {
+      practicesState.selected = practice()
+      bookingPages.hasMore = true
+      loadMoreBookings.mockImplementation(() => Promise.reject(new TypeError('offline')))
+      mount()
+      await flush()
+
+      enterBtn()?.click()
+      await flush()
+
+      expect(joinBooking).not.toHaveBeenCalled()
+      expect(toastError).toHaveBeenCalledWith('Не удалось войти в практику')
+      expect(enterZoomMeeting).toHaveBeenCalledTimes(1)
+    })
+
+    it('the master zone requests no further pages', async () => {
+      routeState.name = 'master-practice-live'
+      practicesState.selected = practice()
+      resolveZoomEntry.mockResolvedValue({ kind: 'host' })
+      bookingPages.hasMore = true
+      mount()
+      await flush()
+
+      expect(loadMoreBookings).not.toHaveBeenCalled()
+    })
+  })
+
   describe('check-in (FE-49: hidden, not locked)', () => {
     it('before the practice and not yet checked in: the button is there and navigates to the check-in route', () => {
       practicesState.selected = practice({ scheduled_at: '2100-01-01T10:00:00Z' })
