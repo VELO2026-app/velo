@@ -114,4 +114,14 @@ test('the payment window keeps its place while the keyboard opens, changes and c
 
   await setKeyboard(page, 0)
   expect.soft(await dialogBox(page), 'the keyboard closed').toEqual(rest)
+
+  // With the window gone the screen is the app's again: the next keyboard shrinks it.
+  await page.locator('.v-modal__close').click()
+  await expect(overlay).toHaveCount(0)
+  await setKeyboard(page, TALL_KEYBOARD)
+  await expect(page.locator('html')).toHaveClass(/is-keyboard-open/)
+  await expect(page.locator('#app')).toHaveCSS(
+    'height',
+    `${page.viewportSize()!.height - TALL_KEYBOARD}px`,
+  )
 })
