@@ -433,6 +433,7 @@ import PracticeSchedulePicker from '@/components/shared/PracticeSchedulePicker.v
 import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import { useToast } from '@/composables/useToast'
+import { useNow } from '@/composables/useNow'
 import { useAuthStore } from '@/stores/auth'
 import {
   cachedMyPractice,
@@ -479,6 +480,7 @@ const router = useRouter()
 const toast = useToast()
 const queryCache = useQueryCache()
 const authStore = useAuthStore()
+const now = useNow(60_000)
 const { profile: masterProfile, failed: profileFailed, reload: reloadProfile } = useMasterProfile()
 
 const practiceId = routeParam(route, 'id')
@@ -666,13 +668,16 @@ function retryPickers(): void {
 // "paid" even without the option `payments`.
 const { paidOffered } = usePracticePrice(form, () => practice.value?.is_free === false)
 // FE-444: the person of a personal practice. The backend refuses a change once
-// they are booked or the practice has left draft / scheduled (addressee_locked);
-// the list to pick from is the caller's students, so only the master picks.
+// they are booked, the practice has left draft / scheduled, or a scheduled one
+// has reached its start (addressee_locked). The list to pick from is the
+// caller's students, so only the master picks.
 const ownPractice = computed(() => practice.value?.master_id === authStore.user?.id)
 const addresseeLocked = computed(
   () =>
     (practice.value?.status !== 'draft' && practice.value?.status !== 'scheduled') ||
-    (practice.value?.current_participants ?? 0) > 0,
+    (practice.value.status === 'scheduled' &&
+      Date.parse(practice.value.scheduled_at) <= now.value) ||
+    (practice.value.current_participants ?? 0) > 0,
 )
 // The backend refuses a change of price while somebody is booked (400).
 const priceLocked = computed(

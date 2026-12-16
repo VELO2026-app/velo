@@ -158,7 +158,11 @@
           @retry-pickers="retryPickers"
         >
           <template #addressee>
-            <PracticeAddresseePicker v-model="form.addressee_user_id" :error="errors.addressee" />
+            <PracticeAddresseePicker
+              v-model="form.addressee_user_id"
+              drop-unknown
+              :error="errors.addressee"
+            />
           </template>
           <!-- Audience (P5, PROMPT №594): this screen's groups and schools. -->
           <template #audience>

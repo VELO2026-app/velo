@@ -917,7 +917,10 @@ async function load(): Promise<void> {
   // screen-level error.
   const attendanceDone = loadAttendance()
   try {
-    const cached = cachedMyPractice(queryCache, practiceId)
+    // A personal practice is read itself: only that answer names its addressee
+    // (a list row carries null there, FE-444).
+    const row = cachedMyPractice(queryCache, practiceId)
+    const cached = row?.practice_type === 'one_on_one' ? undefined : row
     const loaded = cached ?? (await getPractice(practiceId))
     if (epoch !== loadEpoch) return
     practice.value = loaded

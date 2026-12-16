@@ -78,6 +78,12 @@ const props = defineProps<{
   locked?: boolean | undefined
   /** Why, when the reason is worth saying. */
   lockedHint?: string | undefined
+  /**
+   * Drop a picked person the whole list does not hold (a draft or a template
+   * may name a former student). Create only: on edit the stored person must
+   * survive, or the save would remove them.
+   */
+  dropUnknown?: boolean | undefined
 }>()
 
 /** The picked person's user id; '' while nobody is picked. */
@@ -101,6 +107,12 @@ watch(
     if (!locked) void load()
   },
 )
+
+watch([model, loading], () => {
+  if (!props.dropUnknown || !model.value) return
+  if (loading.value || failed.value || !complete.value) return
+  if (!students.value.some((s) => s.id === model.value)) model.value = ''
+})
 
 const query = ref('')
 const matches = computed((): StudentListItem[] => {
