@@ -157,6 +157,14 @@ export const ERROR_CODES = [
   'idempotency_key_invalid',
   'idempotency_conflict',
   'topup_invoice_not_found',
+  // BE-368: the addressee of a personal practice. 400 on a pick the server does
+  // not take, 409 on a change once the addressee is booked or the practice has
+  // started, 409 on a change of format to or from personal outside a draft.
+  'addressee_is_master',
+  'addressee_not_student',
+  'addressee_unavailable',
+  'addressee_locked',
+  'one_on_one_type_locked',
   'unauthorized',
   'not_found',
   'forbidden',

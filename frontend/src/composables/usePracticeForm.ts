@@ -60,8 +60,15 @@ export interface PracticeFormValues {
    * instance's catalog may be empty: then the field is hidden and stays ''.
    */
   service_kind: string
-  /** Drives practice_type: series when on, live when off. */
+  /** Drives practice_type: series when on, live when off (and not personal). */
   is_recurring: boolean
+  /**
+   * The third format (BE-368): practice_type `one_on_one`, a secret practice for
+   * one person with one place. The server derives its audience and its places.
+   */
+  is_personal: boolean
+  /** The person a personal practice is for; '' while nobody is picked. */
+  addressee_user_id: string
   recurrence: RecurrenceSpec['period']
   /** VDayPicker codes ('mon'..'sun'), mapped to ISO weekdays on submit. */
   recurrence_days: string[]
@@ -117,6 +124,8 @@ export function emptyPracticeForm(timezone?: string | null): PracticeFormValues 
     style: '',
     service_kind: '',
     is_recurring: false,
+    is_personal: false,
+    addressee_user_id: '',
     recurrence: 'weekly',
     recurrence_days: [],
     recurrence_end: 'never',
@@ -156,6 +165,8 @@ export function practiceToForm(p: PracticeResponse): PracticeFormValues {
     difficulty: p.difficulty ?? '',
     style: p.style ?? '',
     service_kind: p.service_kind ?? '',
+    is_personal: p.practice_type === 'one_on_one',
+    addressee_user_id: p.addressee_user_id ?? '',
     date: start.toFormat('yyyy-MM-dd'),
     time: start.toFormat('HH:mm'),
     duration_minutes: String(p.duration_minutes),
@@ -252,6 +263,7 @@ export const PRACTICE_FORM_ERROR_KEYS = [
   'recurrence_end_date',
   'recurrence_count',
   'audience_group_ids',
+  'addressee',
 ] as const
 
 /** One error message per slot of `PRACTICE_FORM_ERROR_KEYS`. */
@@ -329,6 +341,11 @@ export interface PracticeFormRules {
    * below the minimum price stays editable, and the PATCH carries no price then.
    */
   priceUntouched?: boolean
+  /**
+   * A personal practice stored without an addressee (removed, or made for a
+   * one-time link). Edit sets it, so the rest of the record saves.
+   */
+  addresseeOptional?: boolean
   /** The instance's bounds (FE-436); the server refuses a value outside them. */
   limits?: PracticeFormLimits
 }
@@ -395,7 +412,11 @@ export function validatePracticeForm(
   } else if (duration && (minutes < duration.min || minutes > duration.max)) {
     e.duration_minutes = t('masterScreens.createPractice.validation.durationRange', duration)
   }
-  if (v.max_participants_raw) {
+  if (v.is_personal && !v.addressee_user_id && !rules.addresseeOptional) {
+    e.addressee = t('masterScreens.personal.choose')
+  }
+  // A personal practice has one place, set by the server: the field is not drawn.
+  if (v.max_participants_raw && !v.is_personal) {
     const n = parseInt(v.max_participants_raw, 10)
     if (isNaN(n) || n < 1) {
       e.max_participants = t('masterScreens.createPractice.validation.positiveNumber')
@@ -406,15 +427,17 @@ export function validatePracticeForm(
     }
   }
   if (!v.is_free && !rules.priceUntouched) e.price = priceError(v.price_raw)
+  // A personal practice is never a series, whatever the hidden toggle holds.
+  const recurring = v.is_recurring && !v.is_personal
   // Weekly / biweekly series need at least one weekday; daily ignores days.
-  if (v.is_recurring && v.recurrence !== 'daily' && v.recurrence_days.length === 0) {
+  if (recurring && v.recurrence !== 'daily' && v.recurrence_days.length === 0) {
     e.recurrence_days = t('masterScreens.createPractice.validation.chooseWeekday')
   }
   // Without these two the backend answers a 422 the master cannot read.
-  if (v.is_recurring && v.recurrence_end === 'until_date' && !v.recurrence_end_date) {
+  if (recurring && v.recurrence_end === 'until_date' && !v.recurrence_end_date) {
     e.recurrence_end_date = t('masterScreens.createPractice.validation.chooseEndDate')
   }
-  if (v.is_recurring && v.recurrence_end === 'after_count') {
+  if (recurring && v.recurrence_end === 'after_count') {
     if (!v.recurrence_count || v.recurrence_count < 1) {
       e.recurrence_count = t('masterScreens.createPractice.validation.repeatMin1')
     } else if (maxRepeats !== undefined && v.recurrence_count > maxRepeats) {
@@ -425,6 +448,8 @@ export function validatePracticeForm(
   }
   // The backend's own checks: group_ids non-empty for 'groups', school_id
   // set for 'schools'.
+  // The audience of a personal practice is the server's (`addressee`).
+  if (v.is_personal) return e
   if (v.audience_kind === 'groups' && v.audience_group_ids.length === 0 && !rules.groupsUnread) {
     e.audience_group_ids = t('masterScreens.createPractice.validation.chooseGroup')
   }
@@ -498,7 +523,9 @@ export function usePracticeForm(
 /**
  * The POST /practices body of a validated form.
  *
- * @remarks practice_type follows the recurrence toggle (series / live);
+ * @remarks practice_type follows the personal toggle (one_on_one), then the
+ * recurrence toggle (series / live). A personal practice carries no audience
+ * and no school: the server sets its audience and refuses any other (BE-368).
  * group_ids ships empty and school_id null for any kind that does not read
  * them. Delegation fields (master_id, a curator's school) are the caller's.
  * @returns Null when the date and time do not form an instant.
@@ -506,8 +533,34 @@ export function usePracticeForm(
 export function toCreatePayload(v: PracticeFormValues): CreatePracticeRequest | null {
   const scheduledAt = toScheduledAt(v)
   if (!scheduledAt) return null
+  const format: Pick<
+    CreatePracticeRequest,
+    | 'practice_type'
+    | 'max_participants'
+    | 'recurrence'
+    | 'audience_kind'
+    | 'group_ids'
+    | 'school_id'
+    | 'addressee_user_id'
+  > = v.is_personal
+    ? {
+        practice_type: 'one_on_one',
+        addressee_user_id: v.addressee_user_id || null,
+        max_participants: 1,
+        recurrence: null,
+        group_ids: [],
+        school_id: null,
+      }
+    : {
+        practice_type: v.is_recurring ? 'series' : 'live',
+        max_participants: maxParticipantsOf(v),
+        recurrence: v.is_recurring ? toRecurrenceSpec(v) : null,
+        audience_kind: v.audience_kind,
+        group_ids: v.audience_kind === 'groups' ? [...v.audience_group_ids] : [],
+        school_id: v.audience_kind === 'schools' ? v.audience_school_id : null,
+      }
   return {
-    practice_type: v.is_recurring ? 'series' : 'live',
+    ...format,
     direction: v.direction,
     difficulty: v.difficulty,
     style: optionalText(v.style),
@@ -520,13 +573,8 @@ export function toCreatePayload(v: PracticeFormValues): CreatePracticeRequest | 
     scheduled_at: scheduledAt,
     duration_minutes: parseInt(v.duration_minutes, 10),
     timezone: v.timezone,
-    max_participants: maxParticipantsOf(v),
     is_free: v.is_free,
     price_cents: priceCentsOf(v),
-    recurrence: v.is_recurring ? toRecurrenceSpec(v) : null,
-    audience_kind: v.audience_kind,
-    group_ids: v.audience_kind === 'groups' ? [...v.audience_group_ids] : [],
-    school_id: v.audience_kind === 'schools' ? v.audience_school_id : null,
   }
 }
 
@@ -592,6 +640,10 @@ export function toPracticePatch(
     body.is_free = v.is_free
     body.price_cents = priceCentsOf(v)
   }
+  // Sent only when it changed: the backend refuses it once the addressee is booked.
+  if (v.addressee_user_id !== base.addressee_user_id) {
+    body.addressee_user_id = v.addressee_user_id || null
+  }
   // P5 port (PROMPT №606): group_ids only means something for kind 'groups'.
   if (audienceChanged) {
     body.audience_kind = v.audience_kind
@@ -640,6 +692,7 @@ export function isMeaningfulPracticeDraft(d: Record<string, unknown>): boolean {
     s(d.what_to_prepare) ||
     s(d.contraindications) ||
     d.is_recurring ||
+    d.is_personal ||
     d.is_free === false,
   )
 }

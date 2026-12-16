@@ -203,6 +203,35 @@ export const keyboardSignal = readonly(_signal)
 /** The self-captured "rest" baseline restBaselineDelta measures against -- for diagnostics (PROMPT №663). */
 export const keyboardRestHeight = readonly(_restHeight)
 
+/** [FE-465] How many owners hold the keyboard layout off (holdKeyboardLayout). */
+const _layoutHolds = ref(0)
+
+/**
+ * [FE-465] Stop laying the app out for the keyboard until the returned release is called.
+ *
+ * For a dialog whose fields live in a cross-origin iframe (the payment window). The app cannot
+ * see a move from one such field to the next, and their keyboards differ in height, so a shorter
+ * one reads as a close: the dialog jumps up on the first field and back down on the second,
+ * under the finger. While held there is no `is-keyboard-open`, no close hold and no root-pan
+ * undo (that pan is the browser bringing the focused field into view). `keyboardOpen` keeps
+ * following the keyboard.
+ *
+ * @returns The release. A second call does nothing.
+ */
+export function holdKeyboardLayout(): () => void {
+  _layoutHolds.value += 1
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    _layoutHolds.value -= 1
+  }
+}
+
+function isLayoutHeld(): boolean {
+  return _layoutHolds.value > 0
+}
+
 /**
  * FE-339: the visual viewport's pinch zoom. Unit-test mocks (and any engine
  * exposing a vv object without `scale`) read as 1, so the screen-px math never
@@ -257,6 +286,8 @@ function publish(vv: VisualViewport): void {
       KEYBOARD_VIEWPORT_THRESHOLD,
       scale,
     )
+  // [FE-465] Everything below lays the app out for the keyboard.
+  if (isLayoutHeld()) return
 
   // [VV-PAN] Clamp the pan to the physically-possible range while the
   // keyboard is open: the visual viewport can slide at most by the height
@@ -352,6 +383,11 @@ export function useViewportGeometry(): void {
   function setShift(): void {
     rafId = 0
     if (!vv) return
+    // [FE-465] Held: read the keyboard and nothing else -- no cap, no close hold.
+    if (isLayoutHeld()) {
+      publish(vv)
+      return
+    }
     if (Date.now() < suppressUntil) {
       resetState()
       return
@@ -447,6 +483,7 @@ export function useViewportGeometry(): void {
    * see global.css) long enough to also swallow iOS's LATE focus-scroll
    * restore, and re-check truth after everything settles. */
   function beginCloseHold(): void {
+    if (isLayoutHeld()) return
     suppressUntil = Date.now() + NAV_SUPPRESS_MS
     resetState()
     pinRootDuringClose()
@@ -505,6 +542,7 @@ export function useViewportGeometry(): void {
   let touching = false
 
   function keepRootUnpanned(): void {
+    if (isLayoutHeld()) return
     if (host.scrollY !== 0) {
       host.scrollTo(0, 0)
       // [VV-PAN] When the undo DOES work (pre-311821 iOS), the visual
@@ -513,6 +551,26 @@ export function useViewportGeometry(): void {
       schedule()
     }
   }
+
+  // [FE-465] sync: the dialog's first frame must already be free of the keyboard cap.
+  watch(
+    () => isLayoutHeld(),
+    (held) => {
+      if (held) {
+        // A field of the screen underneath may still hold the keyboard up: drop its cap and
+        // its pan now, nothing will do it later.
+        removeRootClass('is-keyboard-closing')
+        resetKeyboardViewportState()
+        setRootStyleProperty('--velo-vv-offset', '')
+        if (host.scrollY !== 0) host.scrollTo(0, 0)
+        return
+      }
+      // The dialog leaves with its fields, so a keyboard that is up is about to fold.
+      if (_keyboardOpen.value) beginCloseHold()
+      else keepRootUnpanned()
+    },
+    { flush: 'sync' },
+  )
 
   function onRootScroll(): void {
     if (!touching) keepRootUnpanned()

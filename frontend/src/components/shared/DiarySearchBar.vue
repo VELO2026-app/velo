@@ -15,7 +15,8 @@
   resets everything and returns the header row. Esc emits `close` while the
   search mode is up (`active`).
 
-  Recent queries persist in localStorage, capped at MAX_RECENTS,
+  Recent queries persist in localStorage per account (FE-473,
+  composables/diaryDeviceMemory.ts), capped at MAX_RECENTS,
   most-recent-first, de-duplicated case-insensitively (carried over from the
   modal verbatim). The recents panel shows only while the field is empty.
 
@@ -134,6 +135,7 @@
 import { t } from '@/locales'
 import { useEscapeLayer, inputKindAttrs } from '@/components/ui'
 import { useListboxNav } from '@/composables/useListboxNav'
+import { diaryRecentsKey } from '@/composables/diaryDeviceMemory'
 import { ref, computed, watch, onBeforeUnmount, useId } from 'vue'
 
 const props = defineProps<{
@@ -158,7 +160,6 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const RECENTS_KEY = 'velo:diary:recent-searches'
 const MAX_RECENTS = 6
 const LIVE_DEBOUNCE_MS = 300
 
@@ -168,9 +169,15 @@ const inputEl = ref<HTMLInputElement | null>(null)
 
 const recentsVisible = computed(() => query.value.trim() === '' && recents.value.length > 0)
 
+// Per account (FE-473): null while nobody is signed in -- no recents then.
+const recentsKey = computed(() => diaryRecentsKey())
+
 function loadRecents(): void {
+  recents.value = []
+  const key = recentsKey.value
+  if (key === null) return
   try {
-    const raw = localStorage.getItem(RECENTS_KEY)
+    const raw = localStorage.getItem(key)
     const parsed: unknown = raw ? JSON.parse(raw) : []
     recents.value = Array.isArray(parsed)
       ? parsed.filter((x): x is string => typeof x === 'string')
@@ -181,8 +188,10 @@ function loadRecents(): void {
 }
 
 function saveRecents(): void {
+  const key = recentsKey.value
+  if (key === null) return
   try {
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(recents.value))
+    localStorage.setItem(key, JSON.stringify(recents.value))
   } catch {
     // Storage unavailable -- recents simply won't survive the session.
   }
@@ -197,7 +206,8 @@ function recordRecent(t: string): void {
   saveRecents()
 }
 
-loadRecents()
+// Another account signed in while the bar is mounted: show its recents only.
+watch(recentsKey, loadRecents, { immediate: true })
 
 // Arrow keys walk the recents while the field is empty; Enter on a highlighted
 // one applies it (aria-activedescendant, focus stays in the field).

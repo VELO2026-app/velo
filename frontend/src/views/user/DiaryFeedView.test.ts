@@ -58,7 +58,7 @@
 //    is pinned and every fixture is a literal
 //    against it. Timezone is forced to UTC through the mocked auth store, so
 //    the runner's local zone cannot drift the day keys.
-//  - localStorage: DiaryComposer mirrors its draft to `velo:diary:draft:*` on
+//  - localStorage: DiaryComposer mirrors its draft to `velo:diary:<user>:draft:*` on
 //    every keystroke and reads it back in onMounted; DiarySearchBar persists
 //    recents. Both LEAK across tests -- cleared in beforeEach.
 //
