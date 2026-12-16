@@ -158,7 +158,19 @@
           @retry-pickers="retryPickers"
         >
           <template #addressee>
-            <PracticeAddresseePicker v-model="form.addressee_user_id" :error="errors.addressee" />
+            <!-- FE-445: a student from the list, or a one-time link for somebody who is not
+                 one yet. -->
+            <div class="create-practice__personal-path">
+              <VRadioGroup v-model="personalPath" :options="personalPathOptions" />
+              <p v-if="form.personal_by_link" class="create-practice__personal-hint">
+                {{ t('masterScreens.personalLink.create.hint') }}
+              </p>
+            </div>
+            <PracticeAddresseePicker
+              v-if="!form.personal_by_link"
+              v-model="form.addressee_user_id"
+              :error="errors.addressee"
+            />
           </template>
           <!-- Audience (P5, PROMPT №594): this screen's groups and schools. -->
           <template #audience>
@@ -310,6 +322,17 @@ const contextSchoolId = computed(() => queryParam('schoolId'))
 // FE-444: a personal practice is for one of the CALLER's students. From a school
 // entry the practice belongs to the school or to another master: not offered.
 const personalOffered = computed(() => contextSchoolId.value === '')
+// FE-445: the two ways to say who a personal practice is for.
+const personalPath = computed({
+  get: (): string => (form.personal_by_link ? 'link' : 'student'),
+  set: (value: string) => {
+    form.personal_by_link = value === 'link'
+  },
+})
+const personalPathOptions = computed(() => [
+  { label: t('masterScreens.personalLink.create.student'), value: 'student' },
+  { label: t('masterScreens.personalLink.create.link'), value: 'link' },
+])
 const delegatedMaster = ref<{ id: string; name: string } | null>(null)
 const schoolMasterOptions = ref<{ label: string; value: string }[]>([])
 /** The school's masters could not be read (FE-256): the Master section says so with Retry. */
@@ -677,6 +700,7 @@ function applyTemplate(p: PracticeResponse): void {
     // out to everyone because the format was left behind (FE-444).
     form.is_personal = values.is_personal
     form.addressee_user_id = values.addressee_user_id
+    form.personal_by_link = values.is_personal && !values.addressee_user_id
     // PROMPT №556 (OWNER-2, MEASURED root cause): a template's direction/style
     // were confirmed when IT was created, and the master's confirmed methods
     // may have narrowed since. This assignment bypasses the filtered pickers,
@@ -793,7 +817,7 @@ async function submit(): Promise<void> {
     // publish-failed banner (FE-202, see publishCreated).
     if (created.status !== 'scheduled' && !(await publishCreated(created.id))) return
 
-    leaveAfterPublish()
+    leaveAfterPublish(created.id)
   } finally {
     submitting.value = false
   }
@@ -836,7 +860,10 @@ async function publishCreated(id: string): Promise<boolean> {
 }
 
 /** The success exit, once the practice is created AND published. */
-function leaveAfterPublish(): void {
+function leaveAfterPublish(id: string): void {
+  // FE-445: a personal practice offered by a link opens on its own screen, which issues the
+  // link and shows it with Copy.
+  const byLink = form.is_personal && form.personal_by_link
   // Draft fulfilled — drop it (and block any late debounced save) so it can't
   // resurrect on the next create. A failed publish has already dropped it
   // (publishCreated); a second finish is a no-op.
@@ -851,7 +878,11 @@ function leaveAfterPublish(): void {
   // BEFORE the refresh so a failing refresh can never strand the user on the
   // form still showing the created toast copy
   // (i18n:masterScreens.createPractice.toast.created) (G1).
-  void router.replace({ name: 'master-practices' })
+  void router.replace(
+    byLink
+      ? { name: 'master-practice-detail', params: { id }, query: { link: 'new' } }
+      : { name: 'master-practices' },
+  )
   // Invalidate the cached list so it reloads with the new practice. Fire-and-
   // forget + swallow: master-practices loads its own list on mount, so a missed
   // refresh is harmless and must not turn a successful create into an error path.
@@ -864,7 +895,7 @@ async function retryPublish(): Promise<void> {
   if (!id || submitting.value) return
   submitting.value = true
   try {
-    if (await publishCreated(id)) leaveAfterPublish()
+    if (await publishCreated(id)) leaveAfterPublish(id)
   } finally {
     submitting.value = false
   }
@@ -929,6 +960,17 @@ html.is-keyboard-open .create-practice {
   /* Minimal acceptable section rhythm (owner 2026-10-01: the gaps were
      huge) -- 16px between sections. */
   gap: var(--space-4);
+}
+
+.create-practice__personal-path {
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.create-practice__personal-hint {
+  margin: var(--space-2) 0 var(--space-3);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+  line-height: 1.4;
 }
 
 /* The field sections, wrapped so a failed publish can make them inert

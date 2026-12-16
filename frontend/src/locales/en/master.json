@@ -927,6 +927,11 @@
       "needsAttention": "Needs attention"
     },
     "personalLink": {
+      "create": {
+        "student": "From my students",
+        "link": "By personal link",
+        "hint": "For someone who isn't one of your students yet. You'll get the link after you create it."
+      },
       "loadFailed": "Couldn't load the requests by the personal link",
       "refreshFailed": "Couldn't refresh",
       "draft": "You can get the personal link after publishing",
