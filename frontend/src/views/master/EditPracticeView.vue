@@ -198,6 +198,7 @@
           />
 
           <VInput
+            v-if="!form.is_personal"
             v-model="form.max_participants_raw"
             :label="t('masterScreens.editPractice.fields.maxParticipants')"
             type="number"
@@ -211,7 +212,20 @@
                layout keeps its own field label (no velo-section-title
                sections here, decision V above).
                ================================================================ -->
-          <div class="edit-practice__field edit-practice__audience">
+          <div v-if="form.is_personal" class="edit-practice__field">
+            <span class="edit-practice__field-label">{{
+              t('masterScreens.personal.forWhom')
+            }}</span>
+            <PracticeAddresseePicker
+              v-model="form.addressee_user_id"
+              :current-name="practice.addressee_name"
+              :locked="addresseeLocked || !ownPractice"
+              :locked-hint="ownPractice && !isTerminal ? t('masterScreens.personal.locked') : ''"
+              :error="errors.addressee"
+            />
+          </div>
+
+          <div v-else class="edit-practice__field edit-practice__audience">
             <label class="edit-practice__field-label">{{
               t('masterScreens.editPractice.fields.audience')
             }}</label>
@@ -411,6 +425,7 @@ import {
   VConfirmDialog,
 } from '@/components/ui'
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
+import PracticeAddresseePicker from '@/components/shared/PracticeAddresseePicker.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
 import PracticeServiceKindField from '@/components/shared/PracticeServiceKindField.vue'
@@ -418,6 +433,7 @@ import PracticeSchedulePicker from '@/components/shared/PracticeSchedulePicker.v
 import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
 import {
   cachedMyPractice,
   myPracticesChanged,
@@ -462,6 +478,7 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const queryCache = useQueryCache()
+const authStore = useAuthStore()
 const { profile: masterProfile, failed: profileFailed, reload: reloadProfile } = useMasterProfile()
 
 const practiceId = routeParam(route, 'id')
@@ -556,6 +573,7 @@ const { form, errors, validate } = usePracticeForm(emptyPracticeForm(), (v) => (
     (customGroupsFailed.value || customGroupsLoading.value) &&
     v.audience_kind === (practice.value?.audience_kind ?? 'public'),
   directionOptional: !practice.value?.direction,
+  addresseeOptional: !practice.value?.addressee_user_id,
   priceUntouched: baseline !== null && !priceChanged(v, baseline),
 }))
 const durationChoices = computed(() =>
@@ -647,6 +665,15 @@ function retryPickers(): void {
 // FE-420: free or paid and the price, as on create. A practice stored paid keeps
 // "paid" even without the option `payments`.
 const { paidOffered } = usePracticePrice(form, () => practice.value?.is_free === false)
+// FE-444: the person of a personal practice. The backend refuses a change once
+// they are booked or the practice has left draft / scheduled (addressee_locked);
+// the list to pick from is the caller's students, so only the master picks.
+const ownPractice = computed(() => practice.value?.master_id === authStore.user?.id)
+const addresseeLocked = computed(
+  () =>
+    (practice.value?.status !== 'draft' && practice.value?.status !== 'scheduled') ||
+    (practice.value?.current_participants ?? 0) > 0,
+)
 // The backend refuses a change of price while somebody is booked (400).
 const priceLocked = computed(
   () => !isTerminal.value && (practice.value?.current_participants ?? 0) > 0,

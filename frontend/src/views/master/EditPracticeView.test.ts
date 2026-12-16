@@ -80,6 +80,7 @@ import * as practicesApi from '@/api/practices'
 import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
 import * as mastersApi from '@/api/masters'
+import { t } from '@/locales'
 import { ApiResponseError } from '@/api/client'
 import { applyInstanceConfig } from '@/platform/instance'
 import type { TaxonomyListResponse } from '@/api/taxonomy'
@@ -215,6 +216,7 @@ vi.mock('@/composables/queries/master', () => ({
 }))
 // No Pinia here: the screen only hands the query cache to the functions above.
 vi.mock('@pinia/colada', () => ({ useQueryCache: () => ({}) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 'm1' } }) }))
 
 const NOW = new Date('2026-07-20T12:00:00Z')
 
@@ -2620,6 +2622,134 @@ describe('EditPracticeView -- «Школы» audience (FE-24 / GT P5; BE-74, FE-
 })
 
 // FE-396 (BE-318): the service kind of a stored practice.
+describe('EditPracticeView: a personal practice (FE-444)', () => {
+  const personal = (overrides: Partial<PracticeResponse> = {}): PracticeResponse =>
+    practice({
+      master_id: 'm1',
+      practice_type: 'one_on_one',
+      audience_kind: 'addressee',
+      addressee_user_id: 'u1',
+      addressee_name: 'Анна Пример',
+      max_participants: 1,
+      current_participants: 0,
+      ...overrides,
+    })
+
+  async function open(p: PracticeResponse): Promise<void> {
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(p)
+    vi.mocked(practicesApi.updatePractice).mockResolvedValue(p)
+    vi.mocked(mastersApi.getStudents)
+      .mockReset()
+      .mockResolvedValue({
+        items: [
+          { id: 'u1', name: 'Анна Пример' },
+          { id: 'u2', name: 'Борис Образец' },
+        ],
+        total: 2,
+        limit: 100,
+        offset: 0,
+      } as never)
+    mount()
+    await flush()
+    await flush()
+  }
+
+  it('shows the student picker in place of the audience and the places', async () => {
+    await open(personal())
+
+    expect(text()).toContain('Борис Образец')
+    expect(host?.querySelector('.pap')).toBeNull()
+    expect(text()).not.toContain(t('masterScreens.editPractice.fields.maxParticipants'))
+  })
+
+  it('a change of the student is the only thing sent, with no audience preview', async () => {
+    await open(personal())
+    button('Борис Образец')?.click()
+    await flush()
+
+    button(t('ui.save'))?.click()
+    await flush()
+
+    expect(sentBody()).toEqual({ addressee_user_id: 'u2' })
+    expect(practicesApi.previewAudienceChange).not.toHaveBeenCalled()
+  })
+
+  it('a personal practice stored without a student still saves its other fields', async () => {
+    await open(personal({ addressee_user_id: null, addressee_name: null }))
+    await editTitle()
+
+    button(t('ui.save'))?.click()
+    await flush()
+
+    expect(sentBody()).toEqual({ title: 'Новое имя' })
+  })
+
+  it.each([
+    ['the student is booked', { current_participants: 1 }],
+    ['the practice is live', { status: 'live' as const }],
+  ])('the student cannot be changed once %s, and the screen says why', async (_, over) => {
+    await open(personal(over))
+
+    expect(host?.querySelector('[data-testid="addressee-locked-name"]')?.textContent).toContain(
+      'Анна Пример',
+    )
+    expect(text()).toContain(t('masterScreens.personal.locked'))
+    expect(mastersApi.getStudents).not.toHaveBeenCalled()
+  })
+
+  it('the picker reads the students once the fresh record unlocks it', async () => {
+    let answer: (p: PracticeResponse) => void = () => undefined
+    masterState.practices = [personal({ current_participants: 1 })]
+    routeParams.id = 'p1'
+    vi.mocked(practicesApi.getPractice).mockReturnValue(
+      new Promise<PracticeResponse>((resolve) => {
+        answer = resolve
+      }),
+    )
+    vi.mocked(mastersApi.getStudents)
+      .mockReset()
+      .mockResolvedValue({
+        items: [{ id: 'u2', name: 'Борис Образец' }],
+        total: 1,
+        limit: 100,
+        offset: 0,
+      } as never)
+    mount()
+    await flush()
+    expect(mastersApi.getStudents).not.toHaveBeenCalled()
+
+    answer(personal())
+    await flush()
+    await flush()
+
+    expect(text()).toContain('Борис Образец')
+  })
+
+  it('another manager (a curator) sees the name and is not offered their own students', async () => {
+    await open(personal({ master_id: 'someone_else' }))
+
+    expect(host?.querySelector('[data-testid="addressee-locked-name"]')?.textContent).toContain(
+      'Анна Пример',
+    )
+    expect(text()).not.toContain('Борис Образец')
+    expect(text()).not.toContain(t('masterScreens.personal.locked'))
+  })
+
+  it('a booking that landed meanwhile reads as the server refusal in words', async () => {
+    await open(personal())
+    vi.mocked(practicesApi.updatePractice).mockRejectedValue(
+      new ApiResponseError(409, 'raw', 'addressee_locked'),
+    )
+    button('Борис Образец')?.click()
+    await flush()
+
+    button(t('ui.save'))?.click()
+    await flush()
+
+    expect(toastError).toHaveBeenCalledWith(t('errors.addressee_locked'))
+  })
+})
+
 describe('EditPracticeView: service kind', () => {
   const field = (): HTMLSelectElement | undefined => selectByLabel('Вид услуги')
   const WEBINAR = serviceKind('webinar', 'Вебинар')
