@@ -39,6 +39,7 @@ import {
   amountText,
   parseAmount,
 } from '@/utils/priceInput'
+import { HIDDEN_FIELD_DIFFICULTY, isDifficultyShown } from '@/utils/sessionDifficulty'
 import type {
   AppSettings,
   CreatePracticeRequest,
@@ -401,7 +402,8 @@ export function validatePracticeForm(
   if (rules.serviceKindRequired && !v.service_kind) {
     e.service_kind = t('masterScreens.createPractice.validation.chooseServiceKind')
   }
-  if (!v.difficulty) e.difficulty = t('masterScreens.createPractice.validation.chooseDifficulty')
+  if (!v.difficulty && isDifficultyShown())
+    e.difficulty = t('masterScreens.createPractice.validation.chooseDifficulty')
   if (!v.date) e.date = t('masterScreens.createPractice.validation.chooseDate')
   if (!v.time) e.time = t('masterScreens.createPractice.validation.chooseTime')
   // Interpreted in the form's zone, not the browser's: a master scheduling
@@ -569,7 +571,8 @@ export function toCreatePayload(v: PracticeFormValues): CreatePracticeRequest | 
   return {
     ...format,
     direction: v.direction,
-    difficulty: v.difficulty,
+    // Without the field nobody saw what a draft or a template put here.
+    difficulty: isDifficultyShown() ? v.difficulty : HIDDEN_FIELD_DIFFICULTY,
     style: optionalText(v.style),
     // An empty catalog: no kind is sent (the backend refuses any value then).
     ...(v.service_kind ? { service_kind: v.service_kind } : {}),

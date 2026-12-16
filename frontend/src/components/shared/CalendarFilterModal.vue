@@ -98,7 +98,7 @@
       </section>
 
       <!-- Difficulty -->
-      <section class="cal-filter__group">
+      <section v-if="difficultyShown" class="cal-filter__group">
         <h3 class="cal-filter__label">{{ t('filters.difficulty') }}</h3>
         <div class="cal-filter__chips">
           <VChip
@@ -183,6 +183,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDifficultyShown } from '@/utils/sessionDifficulty'
 import { t } from '@/locales'
 import { reactive, watch, computed } from 'vue'
 import { VModal, VButton, VChip, VLoader } from '@/components/ui'
@@ -216,6 +217,8 @@ const {
   failed: catalogFailed,
   reload: reloadCatalog,
 } = useTaxonomyCatalog()
+
+const difficultyShown = isDifficultyShown()
 
 const DIFFICULTY_CHIPS: { value: PracticeDifficulty; label: string }[] = (
   ['beginner', 'medium', 'high'] satisfies PracticeDifficulty[]
@@ -313,7 +316,7 @@ watch(
 function buildFilters(): CalendarFacetFilters {
   return {
     direction: draft.direction.length ? [...draft.direction] : undefined,
-    difficulty: draft.difficulty.length ? [...draft.difficulty] : undefined,
+    difficulty: difficultyShown && draft.difficulty.length ? [...draft.difficulty] : undefined,
     style: draft.style.length ? [...draft.style] : undefined,
     duration_bucket: draft.duration_bucket,
     time_of_day: draft.time_of_day,

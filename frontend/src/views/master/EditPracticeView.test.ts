@@ -466,6 +466,16 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/sessionDifficulty')>()),
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
+
 describe('EditPracticeView', () => {
   describe('the state ladder', () => {
     it('shows the loader while the practice is in flight', async () => {
@@ -523,6 +533,21 @@ describe('EditPracticeView', () => {
 
       expect(sentBody()).toEqual({ title: 'Моя правка' })
     })
+
+    it.each(['high', null])(
+      'without the field a save keeps the stored difficulty (%s) out of the PATCH (FE-476)',
+      async (stored) => {
+        difficulty.shown = false
+        vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ difficulty: stored }))
+        mount()
+        await flush()
+        await editTitle('Моя правка')
+        button('Сохранить')?.click()
+        await flush()
+
+        expect(sentBody()).toEqual({ title: 'Моя правка' })
+      },
+    )
 
     it('a failed refresh behind a placeholder drops the form instead of leaving stale data to save', async () => {
       masterState.practices = [practice()]

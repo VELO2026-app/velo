@@ -442,6 +442,15 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', () => ({
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
+
 describe('MasterPracticeDetailView', () => {
   describe('state ladder', () => {
     it('shows the loader while the practice is in flight', async () => {
@@ -963,6 +972,16 @@ describe('MasterPracticeDetailView', () => {
       await flush()
 
       expect(host?.querySelectorAll('.hero-card__difficulty-dot--on')).toHaveLength(expected)
+    })
+
+    it('a build that hides the difficulty draws no dots for a stored one (FE-476)', async () => {
+      difficulty.shown = false
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ difficulty: 'high' }))
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.hero-card')).not.toBeNull()
+      expect(host?.querySelector('.hero-card__difficulty')).toBeNull()
     })
 
     it('no difficulty hides the block entirely (0 dots, not 3 empty ones)', async () => {

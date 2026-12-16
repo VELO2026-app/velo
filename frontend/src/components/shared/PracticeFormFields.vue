@@ -69,6 +69,7 @@
 
     <!-- Difficulty = difficulty (local masculine-gender labels, Q1=B). -->
     <VSelect
+      v-if="difficultyShown"
       v-model="form.difficulty"
       :placeholder="t('masterScreens.createPractice.fields.difficulty')"
       :options="DIFFICULTY_OPTIONS_CREATE"
@@ -323,6 +324,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDifficultyShown } from '@/utils/sessionDifficulty'
 import { t } from '@/locales'
 import {
   VCard,
@@ -398,6 +400,8 @@ const RECURRENCE_END_OPTIONS = [
 // Difficulty — local masculine-gender labels agreeing with the word "level"
 // (Q1=B); the global DIFFICULTY_LABEL (feminine, agreeing with "practice")
 // stays untouched.
+const difficultyShown = isDifficultyShown()
+
 const DIFFICULTY_OPTIONS_CREATE = [
   { value: 'beginner', label: t('masterScreens.createPractice.difficulty.beginner') },
   { value: 'medium', label: t('masterScreens.createPractice.difficulty.medium') },

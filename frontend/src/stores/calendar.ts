@@ -45,6 +45,7 @@ import { defineStore } from 'pinia'
 import { DateTime } from 'luxon'
 import { ref, reactive, computed } from 'vue'
 import type { PracticeFilters, PracticeResponse } from '@/api/types'
+import { isDifficultyShown } from '@/utils/sessionDifficulty'
 
 // Calendar-specific facet filters (excludes pagination/sort/date-range,
 // which the store manages itself). Mirrors the facet subset of
@@ -268,7 +269,8 @@ export const useCalendarStore = defineStore('calendar', () => {
     return {
       from: from.toISOString(),
       to: to.toISOString(),
-      filters: { ...filters },
+      // A facet the build does not draw must not narrow the week (FE-476).
+      filters: { ...filters, difficulty: isDifficultyShown() ? filters.difficulty : undefined },
       master: masterScope.value,
       schoolFilter: masterSchoolFilter.value,
       school: schoolScope.value,

@@ -16,7 +16,7 @@
 // Instants are pinned through rules.now, so no fake timers are needed.
 // =============================================================================
 
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { effectScope, nextTick, type EffectScope } from 'vue'
 import { t } from '@/locales'
 import {
@@ -35,6 +35,16 @@ import {
 } from '@/composables/usePracticeForm'
 import type { PracticeResponse } from '@/api/types'
 import { APP_SETTINGS_START } from '@/utils/appSettings'
+
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/sessionDifficulty')>()),
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
 
 // 2026-07-20 12:00Z == 15:00 in Europe/Moscow (UTC+3, no DST).
 const NOW = Date.parse('2026-07-20T12:00:00Z')
@@ -389,5 +399,23 @@ describe("the instance's bounds", () => {
 
   it('keeps the duration the form holds, in its place', () => {
     expect(values(45, 60, '90')).toEqual(['45', '50', '60', '90'])
+  })
+})
+
+describe('difficulty hidden (FE-476)', () => {
+  it('an empty difficulty is refused with the field and passes without it', () => {
+    const v = filled({ difficulty: '' })
+    expect(validatePracticeForm(v, { checkFuture: false }).difficulty).not.toBe('')
+    difficulty.shown = false
+    expect(validatePracticeForm(v, { checkFuture: false }).difficulty).toBe('')
+  })
+
+  it.each(['', 'high'])('a create sends the default whatever the form holds (%j)', (held) => {
+    difficulty.shown = false
+    expect(toCreatePayload(filled({ difficulty: held }))?.difficulty).toBe('beginner')
+  })
+
+  it('a create with the field sends the picked value', () => {
+    expect(toCreatePayload(filled({ difficulty: 'high' }))?.difficulty).toBe('high')
   })
 })

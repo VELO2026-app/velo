@@ -230,7 +230,7 @@
               <dt>{{ t('masterScreens.masterPracticeDetail.web.about.direction') }}</dt>
               <dd>{{ directionName }}</dd>
             </div>
-            <div v-if="difficultyLabel" class="master-web-practice__fact">
+            <div v-if="difficultyShown && difficultyLabel" class="master-web-practice__fact">
               <dt>{{ t('masterScreens.masterPracticeDetail.web.about.difficulty') }}</dt>
               <dd>{{ difficultyLabel }}</dd>
             </div>
@@ -279,6 +279,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDifficultyShown } from '@/utils/sessionDifficulty'
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { VButton, VRatingBadges } from '@/components/ui'
@@ -323,6 +324,8 @@ export interface PracticeDetailReviews {
   failed: boolean
   more: 'expand' | 'next' | null
 }
+
+const difficultyShown = isDifficultyShown()
 
 const props = defineProps<{
   practice: PracticeResponse

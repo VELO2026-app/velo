@@ -34,6 +34,16 @@ vi.mock('@/api/taxonomy', async () => {
   return { ...actual, getActiveTaxonomy: vi.fn() }
 })
 
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/sessionDifficulty')>()),
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
+
 const CATALOG = catalogOf(['therapy', 'Терапия', [['grounding', 'Заземление']]])
 
 let app: App | null = null
@@ -170,5 +180,35 @@ describe('CalendarFilterModal -- direction and style chips', () => {
       expect.objectContaining({ direction: undefined, style: undefined }),
     )
     expect(findChip('Другое направление')).toBeUndefined()
+  })
+})
+
+describe('CalendarFilterModal -- difficulty hidden (FE-476)', () => {
+  it('draws no difficulty group', () => {
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
+    mount()
+    expect(body()).toContain('Сложность')
+
+    app?.unmount()
+    host?.remove()
+    document.body.innerHTML = ''
+    difficulty.shown = false
+    mount()
+    expect(body()).not.toContain('Сложность')
+    expect(findChip('Начальная')).toBeUndefined()
+  })
+
+  it('a difficulty held from before is not applied again with another facet', async () => {
+    difficulty.shown = false
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
+    mount({ difficulty: ['high'] })
+    await vi.waitFor(() => expect(findChip('Терапия')).toBeDefined())
+
+    findChip('Терапия')?.click()
+    await nextTick()
+
+    expect(applied).toHaveBeenLastCalledWith(
+      expect.objectContaining({ direction: ['therapy'], difficulty: undefined }),
+    )
   })
 })

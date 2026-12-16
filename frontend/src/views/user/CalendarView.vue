@@ -224,6 +224,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDifficultyShown } from '@/utils/sessionDifficulty'
 import { t } from '@/locales'
 import { ref, computed, onUnmounted, onActivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -405,7 +406,7 @@ const activeChips = computed<ActiveChip[]>(() => {
   for (const v of f.direction ?? []) {
     chips.push({ key: `dir:${v}`, kind: 'direction', value: v, label: directionLabel(v) })
   }
-  for (const v of f.difficulty ?? []) {
+  for (const v of (isDifficultyShown() && f.difficulty) || []) {
     chips.push({ key: `dif:${v}`, kind: 'difficulty', value: v, label: DIFFICULTY_LABEL[v] })
   }
   for (const v of f.practice_type ?? []) {
