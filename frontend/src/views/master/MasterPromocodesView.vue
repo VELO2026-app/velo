@@ -6,14 +6,15 @@
   Shows the master's ACTIVE promo codes, out of every page of the list
   (useAllPages, FE-260); the delete CTA (i18n:ui.delete)
   soft-deactivates (backend has no hard delete), which drops it from the
-  active list. Create still routes to the create form; copy writes to the
-  clipboard.
+  active list. The "+" and the empty state's CTA route to the create form
+  while promo codes are on (PROMO_ENABLED, FE-475); off, the screen only lists
+  and deactivates. Copy writes to the clipboard.
 -->
 
 <template>
   <div class="promo">
     <VHeader :title="t('masterScreens.masterPromocodes.title')" show-back @back="router.back()">
-      <template #action>
+      <template v-if="PROMO_ENABLED" #action>
         <button
           type="button"
           class="promo__add"
@@ -44,11 +45,13 @@
       v-else-if="activePromos.length === 0"
       icon="list"
       :title="t('masterScreens.masterPromocodes.empty.title')"
-      :description="t('masterScreens.masterPromocodes.empty.text')"
+      :description="PROMO_ENABLED ? t('masterScreens.masterPromocodes.empty.text') : undefined"
     >
-      <VButton size="sm" variant="outline" @click="onNew">{{
-        t('masterScreens.masterPromocodes.createCta')
-      }}</VButton>
+      <template v-if="PROMO_ENABLED" #default>
+        <VButton size="sm" variant="outline" @click="onNew">{{
+          t('masterScreens.masterPromocodes.createCta')
+        }}</VButton>
+      </template>
     </VEmptyState>
 
     <!-- List -->
@@ -104,6 +107,7 @@ import { useToast } from '@/composables/useToast'
 import { useAllPages } from '@/composables/useAllPages'
 import { getMyPromos, deactivatePromo } from '@/api/promos'
 import { formatShortDate } from '@/utils/format'
+import { PROMO_ENABLED } from '@/utils/promoFlag'
 import type { PromoResponse } from '@/api/types'
 
 const router = useRouter()

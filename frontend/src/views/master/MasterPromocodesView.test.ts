@@ -33,6 +33,15 @@ import type { PromoResponse } from '@/api/types'
 
 vi.mock('@/api/promos')
 
+// FE-475: promo codes are off in the shipped app; a test of the creation
+// entries switches them on.
+const flag = vi.hoisted(() => ({ on: false }))
+vi.mock('@/utils/promoFlag', () => ({
+  get PROMO_ENABLED() {
+    return flag.on
+  },
+}))
+
 const push = vi.fn()
 const back = vi.fn()
 vi.mock('vue-router', () => ({
@@ -114,6 +123,7 @@ function button(label: string): HTMLButtonElement | undefined {
 }
 
 beforeEach(() => {
+  flag.on = false
   vi.mocked(promosApi.getMyPromos).mockReset().mockResolvedValue(page([]))
   vi.mocked(promosApi.deactivatePromo).mockReset()
   push.mockReset()
@@ -399,8 +409,45 @@ describe('MasterPromocodesView', () => {
     })
   })
 
+  describe('promo codes off (FE-475)', () => {
+    it('the header has no + button, with codes in the list or without', async () => {
+      vi.mocked(promosApi.getMyPromos).mockResolvedValue(page([promo('p1', { code: 'LIVE' })]))
+      mount()
+      await flush()
+
+      expect(codes()).toEqual(['LIVE'])
+      expect(host?.querySelector('.promo__add')).toBeNull()
+    })
+
+    it('the empty state has no create CTA', async () => {
+      mount()
+      await flush()
+
+      expect(text()).toContain('Промокодов пока нет')
+      expect(button('Создать')).toBeUndefined()
+      expect(host?.querySelector('.v-empty__action')).toBeNull()
+    })
+
+    it('the empty state does not ask to create the first code', async () => {
+      mount()
+      await flush()
+
+      expect(text()).toContain('Промокодов пока нет')
+      expect(text()).not.toContain('Создайте первый промокод')
+    })
+  })
+
   describe('navigation', () => {
+    it('with promo codes on, the empty state asks to create the first code', async () => {
+      flag.on = true
+      mount()
+      await flush()
+
+      expect(text()).toContain('Создайте первый промокод для участников')
+    })
+
     it('the header + button opens the create form', async () => {
+      flag.on = true
       mount()
       await flush()
 
@@ -411,6 +458,7 @@ describe('MasterPromocodesView', () => {
     })
 
     it('the empty state «Создать» opens the same create form', async () => {
+      flag.on = true
       mount()
       await flush()
 
