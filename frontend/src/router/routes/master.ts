@@ -24,6 +24,7 @@
 
 import type { RouteRecordRaw } from 'vue-router'
 import { masterPendingGuard, masterApplyGuard } from '@/router/guards'
+import { PROMO_ENABLED } from '@/utils/promoFlag'
 
 /**
  * The «payments» option's master surface: the finance screen (FE-112).
@@ -200,6 +201,8 @@ export function masterRoutes(): RouteRecordRaw[] {
           path: 'promocodes/new',
           name: 'master-promocode-new',
           meta: { option: 'payments', hideTabBar: true },
+          // FE-475: with promo codes off the form's address opens the list.
+          beforeEnter: () => PROMO_ENABLED || { name: 'master-promocodes' },
           component: () => import('@/views/master/MasterNewPromocodeView.vue'),
         },
         // FE-112, FE-151: the finance screen is the payments option's

@@ -270,7 +270,13 @@ export const SWEEP: Record<string, SweepRow> = {
   'master-messages': { path: '/master/messages', roles: M },
   'master-chat': { path: '/master/messages/:id', roles: M, params: { id: 'chatThreadId' } },
   'master-promocodes': { path: '/master/promocodes', roles: M },
-  'master-promocode-new': { path: '/master/promocodes/new', roles: M },
+  // FE-475: promo codes are off (utils/promoFlag.ts), so the form's address
+  // opens the list. Drop `lands` when they are switched on.
+  'master-promocode-new': {
+    path: '/master/promocodes/new',
+    roles: M,
+    lands: /\/master\/promocodes$/,
+  },
   'master-finance': { path: '/master/finance', roles: M },
   'master-students': { path: '/master/students', roles: M },
   'master-student-profile': {
