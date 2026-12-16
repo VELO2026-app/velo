@@ -793,6 +793,7 @@ const hasPrimaryAction = computed(
     (booked.value && (inCheckinWindow.value || inFeedbackWindow.value)) ||
     !!recordingUrl.value ||
     (!booked.value &&
+      !full.value &&
       !bookingClosedByPayments.value &&
       !isMaster.value &&
       !isPastBooking.value &&

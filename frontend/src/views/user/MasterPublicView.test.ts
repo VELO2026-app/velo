@@ -236,6 +236,8 @@ function pillTexts(): string[] {
 beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
+  // Signed in as somebody else: a button that hides for any signed-in viewer must fail.
+  useAuthStore().user = { id: 'u1' } as UserResponse
 
   vi.mocked(mastersApi.getPublicMaster).mockReset()
   vi.mocked(practicesApi.getPractices).mockReset()

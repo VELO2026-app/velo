@@ -628,6 +628,7 @@ describe('PracticeDetailView', () => {
 
     it.each([
       ['Book is on the screen', {}, [], 'secondary'],
+      ['full, Book is disabled', { current_participants: 10, max_participants: 10 }, [], 'primary'],
       ['booked, no window open', {}, [booking({ status: 'confirmed' })], 'primary'],
       [
         'started, nothing to book',
