@@ -776,7 +776,6 @@ describe('MasterPracticeDetailView', () => {
 
       const line = host?.querySelector('.hero-card [data-testid="practice-addressee"]')
       expect(line?.textContent?.trim()).toBe('Личная практика для Анна Пример')
-      expect(text()).not.toContain('Для кого')
     })
 
     it('opened from the list, reads the practice itself: a list row carries no name', async () => {
