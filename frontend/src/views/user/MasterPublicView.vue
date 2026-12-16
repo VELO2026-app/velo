@@ -29,7 +29,7 @@
       feed has no school param); the upcoming-practices nav row
       (i18n:user.screens.masterPublic.sections.upcoming) hands ?schoolId to
       the master calendar for the same filter.
-    - The write-to-master button (i18n:common.writeToMaster, owner 2026-12-16,
+    - The write-to-master button (i18n:common.writeMessage, owner 2026-12-16,
       FE-468) under the upcoming-practices nav row -> the message composer.
     - The «⋯» menu, in the curator's school context only: change role
       (i18n:user.screens.masterPublic.role.switchCta, BE-59) and block

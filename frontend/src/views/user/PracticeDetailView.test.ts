@@ -600,7 +600,7 @@ describe('PracticeDetailView', () => {
       await flush()
       expect(document.body.querySelector('.send-msg')).toBeNull()
 
-      button('Написать мастеру')?.click()
+      button('Написать сообщение')?.click()
       await flush()
 
       expect(document.body.querySelector('.send-msg')).not.toBeNull()
@@ -612,7 +612,7 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      expect(button('Написать мастеру')).toBeUndefined()
+      expect(button('Написать сообщение')).toBeUndefined()
     })
   })
 

@@ -301,7 +301,7 @@ describe('MasterPublicView', () => {
       mount()
       await flush()
 
-      expect(bodyButton('Написать мастеру')).toBeTruthy()
+      expect(bodyButton('Написать сообщение')).toBeTruthy()
       expect(menuButton()).toBeUndefined()
     })
 
@@ -313,7 +313,7 @@ describe('MasterPublicView', () => {
       await flush()
       await openMenu()
 
-      expect(bodyButton('Написать мастеру')).toBeTruthy()
+      expect(bodyButton('Написать сообщение')).toBeTruthy()
       expect(menuItem('Написать сообщение')).toBeUndefined()
       expect(menuItem('Изменить роль')).toBeTruthy()
       expect(menuItem('Заблокировать')).toBeTruthy()
@@ -334,11 +334,11 @@ describe('MasterPublicView', () => {
       await flush()
       await openMenu()
 
-      expect(bodyButton('Написать мастеру')).toBeTruthy()
+      expect(bodyButton('Написать сообщение')).toBeTruthy()
       expect(Boolean(menuItem('Заблокировать'))).toBe(curator)
     })
 
-    it('«Написать мастеру» opens the composer; sending opens the DM, posts the text and closes', async () => {
+    it('«Написать сообщение» opens the composer; sending opens the DM, posts the text and closes', async () => {
       routeQuery.schoolId = 'g1'
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
       vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
@@ -357,7 +357,7 @@ describe('MasterPublicView', () => {
       })
       mount()
       await flush()
-      bodyButton('Написать мастеру')?.click()
+      bodyButton('Написать сообщение')?.click()
       await flush()
 
       // The composer: recipient chip + textarea + pills.
@@ -954,10 +954,10 @@ describe('MasterPublicView', () => {
   })
 
   // ===========================================================================
-  describe('ask-master (REAL since T2 / H-T2-UI: the «Написать мастеру» button, FE-468)', () => {
+  describe('ask-master (REAL since T2 / H-T2-UI: the «Написать сообщение» button, FE-468)', () => {
     function messageButton(): HTMLButtonElement | undefined {
       return Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
-        (b) => b.textContent?.trim() === 'Написать мастеру',
+        (b) => b.textContent?.trim() === 'Написать сообщение',
       )
     }
     function liveModal(): HTMLElement | undefined {

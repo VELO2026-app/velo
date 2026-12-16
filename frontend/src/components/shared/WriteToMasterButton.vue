@@ -1,8 +1,9 @@
 <!--
   VELO Frontend -- WriteToMasterButton (FE-468, owner 2026-12-16)
 
-  The write-to-master button (i18n:common.writeToMaster) of the public master
-  profile and the practice detail screen. It opens SendMessageModal for that
+  The write-message button (i18n:common.writeMessage) of the public master
+  profile and the practice detail screen. The label names no profession on
+  purpose. It opens SendMessageModal for that
   master: the text goes into the eternal DM with them.
 
   Renders nothing without a master id and on the viewer's own profile or
@@ -13,7 +14,7 @@
   <div v-if="masterId && masterId !== auth.user?.id">
     <VButton variant="secondary" size="lg" block @click="composerOpen = true">
       <IconMessages :size="20" aria-hidden="true" />
-      {{ t('common.writeToMaster') }}
+      {{ t('common.writeMessage') }}
     </VButton>
     <SendMessageModal
       :open="composerOpen"
