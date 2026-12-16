@@ -834,12 +834,13 @@ const cancelling = ref(false)
 /** FE-470: the cancel question is open. */
 const confirmingCancel = ref(false)
 
-/** The question's text: the refund rule for a practice paid in the app
- *  (i18n:user.screens.practiceDetail.cancelConfirm.messagePaid). With payments
- *  off nobody paid in the app, so the text names no money. The deadline itself
- *  is not sent to the client, so the rule names no hours. */
+/** The question's text: the refund rule when the booking may have been paid
+ *  (i18n:user.screens.practiceDetail.cancelConfirm.messagePaid). Not by the
+ *  `payments` option: a booking paid before the option went off stays paid.
+ *  A booking a company paid (`company_school_id`) gets the neutral text. The
+ *  deadline itself is not sent to the client, so the rule names no hours. */
 const cancelConfirmMessage = computed(() =>
-  isOptionEnabled('payments') && practice.value?.is_free === false
+  practice.value?.is_free === false && !myBooking.value?.company_school_id
     ? t('user.screens.practiceDetail.cancelConfirm.messagePaid')
     : t('user.screens.practiceDetail.cancelConfirm.messageFree'),
 )
@@ -927,7 +928,13 @@ function onCancelBooking(): void {
 }
 
 async function onConfirmCancel(): Promise<void> {
-  if (!myBooking.value || cancelling.value) return
+  if (cancelling.value) return
+  // The booking left or stopped being cancellable while the question was
+  // open (a background refetch): close the question, send nothing.
+  if (!myBooking.value || !canCancel.value) {
+    confirmingCancel.value = false
+    return
+  }
   cancelling.value = true
   try {
     await cancelBooking.mutateAsync({

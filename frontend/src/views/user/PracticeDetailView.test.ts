@@ -1077,7 +1077,7 @@ describe('PracticeDetailView', () => {
       button('Отменить бронирование')?.click()
       await flush()
 
-      expect(dialog()?.textContent).toContain('При поздней отмене деньги не вернутся')
+      expect(dialog()?.textContent).toContain('При поздней отмене оплата не вернётся')
     })
 
     it('a free booking: the question says nothing about money', async () => {
@@ -1090,10 +1090,10 @@ describe('PracticeDetailView', () => {
       await flush()
 
       expect(dialog()?.textContent).toContain('Место освободится для других')
-      expect(dialog()?.textContent).not.toContain('деньги')
+      expect(dialog()?.textContent).not.toContain('оплат')
     })
 
-    it('payments off: a paid practice gets no money words (nobody paid in the app)', async () => {
+    it('payments off: a paid booking still hears the refund rule (paid before the switch)', async () => {
       applyInstanceConfig({ options: { payments: 'false' } })
       onTestFinished(() => applyInstanceConfig(null))
       practicesState.selected = practice({ is_free: false, price_cents: 2500 })
@@ -1104,9 +1104,43 @@ describe('PracticeDetailView', () => {
       button('Отменить бронирование')?.click()
       await flush()
 
-      expect(dialog()?.textContent).toContain('Место освободится для других')
-      expect(dialog()?.textContent).not.toContain('деньги')
+      expect(dialog()?.textContent).toContain('При поздней отмене оплата не вернётся')
     })
+
+    it('a booking a company paid: the question names no payment', async () => {
+      practicesState.selected = practice({ is_free: false, price_cents: 2500 })
+      bookingsState.bookings = [booking({ status: 'confirmed', company_school_id: 's1' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('Место освободится для других')
+      expect(dialog()?.textContent).not.toContain('оплат')
+    })
+
+    it.each([
+      ['left the list', (): BookingWithPracticeResponse[] => []],
+      ['is cancelled already', () => [booking({ status: 'cancelled' })]],
+    ])(
+      'the booking %s while the question was open: the confirm closes it, sends nothing',
+      async (_, after) => {
+        bookingsState.bookings = [booking({ status: 'confirmed' })]
+        mount()
+        await flush()
+
+        button('Отменить бронирование')?.click()
+        await flush()
+        bookingsState.bookings = after()
+        await flush()
+        dialogButton('Отменить бронирование')?.click()
+        await flush()
+
+        expect(cancelBooking).not.toHaveBeenCalled()
+        expect(dialog()).toBeNull()
+      },
+    )
 
     it('«Не отменять» closes the question and keeps the booking', async () => {
       bookingsState.bookings = [booking({ status: 'confirmed' })]

@@ -476,7 +476,7 @@
         "cancelBooking": "Cancel the booking",
         "cancelConfirm": {
           "title": "Cancel the booking?",
-          "messagePaid": "Cancel early and the money comes back. With a late cancellation the money does not come back.",
+          "messagePaid": "If you paid for the booking: cancel in time and the payment goes back to your balance, or as a session to your package. With a late cancellation the payment does not come back.",
           "messageFree": "The place becomes free for others.",
           "keep": "Keep the booking"
         }
