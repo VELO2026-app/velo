@@ -289,6 +289,6 @@ onMounted(load)
 }
 .waitlist-confirm__short {
   margin: 0;
-  color: var(--velo-error);
+  color: var(--velo-error-text);
 }
 </style>
