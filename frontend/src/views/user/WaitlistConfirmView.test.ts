@@ -114,6 +114,8 @@ let host: HTMLElement | null = null
 
 /** The viewer's profile timezone (useViewerTimezone); null -- no signed-in user. */
 let viewerTz: string | null = null
+/** The viewer's balance (the profile's balance_cents); null -- no signed-in user. */
+let balanceCents: number | null = null
 
 function mount(): void {
   host = document.createElement('div')
@@ -122,7 +124,13 @@ function mount(): void {
   const pinia = createPinia()
   app.use(pinia)
   setActivePinia(pinia)
-  if (viewerTz) useAuthStore().user = { id: 'u1', timezone: viewerTz } as never
+  if (viewerTz !== null || balanceCents !== null) {
+    useAuthStore().user = {
+      id: 'u1',
+      timezone: viewerTz ?? 'UTC',
+      balance_cents: balanceCents ?? 0,
+    } as never
+  }
   app.mount(host)
 }
 
@@ -142,6 +150,7 @@ function buttonWith(label: string): HTMLButtonElement | undefined {
 
 beforeEach(() => {
   viewerTz = null
+  balanceCents = null
   push.mockReset()
   back.mockReset()
   toastError.mockReset()
@@ -262,7 +271,9 @@ describe('WaitlistConfirmView', () => {
     expect(toastError).not.toHaveBeenCalled()
   })
 
-  it('confirm 400 insufficient_balance -> says the balance is short and leads to the top-up (FE-471)', async () => {
+  it('confirm 400 insufficient_balance -> says the balance is short and leads to the top-up with the shortfall (FE-471)', async () => {
+    // The quote says 15 € from the balance; the balance holds 5 €.
+    balanceCents = 500
     vi.mocked(waitlistApi.confirmWaitlist).mockRejectedValueOnce(
       new ApiResponseError(400, 'Insufficient balance', 'insufficient_balance'),
     )
@@ -280,10 +291,34 @@ describe('WaitlistConfirmView', () => {
     expect(push).not.toHaveBeenCalled()
 
     buttonWith('Пополнить баланс')?.click()
+    expect(push).toHaveBeenCalledWith({ name: 'user-topup', query: { amount_cents: '1000' } })
+  })
+
+  it.each([
+    [
+      'no quote came',
+      () => vi.mocked(bookingsApi.previewPurchase).mockRejectedValue(new Error('x')),
+    ],
+    [
+      'the quote says a package pays',
+      () => vi.mocked(bookingsApi.previewPurchase).mockResolvedValue(quote({ package_id: 'k1' })),
+    ],
+  ])('insufficient_balance when %s: the top-up opens with no amount', async (_what, arrange) => {
+    balanceCents = 500
+    arrange()
+    vi.mocked(waitlistApi.confirmWaitlist).mockRejectedValueOnce(
+      new ApiResponseError(400, 'Insufficient balance', 'insufficient_balance'),
+    )
+    mount()
+    await flush()
+    buttonWith('Подтвердить место')?.click()
+    await flush()
+
+    buttonWith('Пополнить баланс')?.click()
     expect(push).toHaveBeenCalledWith({ name: 'user-topup' })
   })
 
-  it('insufficient_balance with the payments option off: the words, no top-up button', async () => {
+  it('insufficient_balance with the payments option off: the words without a call to top up, no button', async () => {
     applyInstanceConfig({ options: { payments: 'false' } })
     onTestFinished(() => applyInstanceConfig(null))
     vi.mocked(waitlistApi.confirmWaitlist).mockRejectedValueOnce(
@@ -294,7 +329,9 @@ describe('WaitlistConfirmView', () => {
     buttonWith('Подтвердить место')?.click()
     await flush()
 
-    expect(host?.querySelector('[data-testid="waitlist-short"]')).not.toBeNull()
+    const alert = host?.querySelector('[data-testid="waitlist-short"]')?.textContent ?? ''
+    expect(alert).toContain('не хватает денег')
+    expect(alert).not.toContain('Пополните')
     expect(buttonWith('Пополнить баланс')).toBeUndefined()
   })
 

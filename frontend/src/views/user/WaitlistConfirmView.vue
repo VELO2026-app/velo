@@ -25,9 +25,12 @@
     not found -> i18n:user.screens.waitlistConfirm.notFound.title (no
                  practice to link: back to the app)
   A 400 on confirm: `insufficient_balance` (FE-471) means the hold is still
-  the person's but the wallet is short -- the screen says so
-  (i18n:user.screens.waitlistConfirm.short) and, with payments on, offers the
-  top-up; the top-up screen goes back here, and the button stays. Any other
+  the person's but the wallet is short -- the screen says so and, with
+  payments on (i18n:user.screens.waitlistConfirm.short), offers the top-up
+  with the shortfall as BookingPopup does: the quote's paid_cents minus the
+  balance (?amount_cents=); with payments off it only says so
+  (i18n:user.screens.waitlistConfirm.shortNoTopup). The top-up screen goes
+  back here, and the button stays. Any other
   400 does not say which case it was (expired / spot taken / not notified)
   -- the screen re-reads the entry and shows its state; a 404 is «not
   found»; anything else is the error toast, the button stays.
@@ -86,7 +89,11 @@
           role="alert"
           data-testid="waitlist-short"
         >
-          {{ t('user.screens.waitlistConfirm.short') }}
+          {{
+            topupAvailable
+              ? t('user.screens.waitlistConfirm.short')
+              : t('user.screens.waitlistConfirm.shortNoTopup')
+          }}
         </p>
         <VButton v-if="shortOfMoney && topupAvailable" block variant="secondary" @click="goTopup">{{
           t('user.screens.waitlistConfirm.topup')
@@ -116,13 +123,19 @@ import { getMyWaitlist } from '@/api/waitlist'
 import { useConfirmWaitlist } from '@/composables/queries/bookings'
 import { ApiResponseError } from '@/api/client'
 import { previewPurchase } from '@/api/bookings'
-import type { PracticeSummary, WaitlistStatus, WaitlistWithPracticeResponse } from '@/api/types'
+import type {
+  PracticeSummary,
+  PreviewPurchaseResponse,
+  WaitlistStatus,
+  WaitlistWithPracticeResponse,
+} from '@/api/types'
 import { isOptionEnabled } from '@/platform/instance'
 import { VButton, VCard, VEmptyState, VLoader } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
+import { useBalanceStore } from '@/stores/balance'
 import { formatFeedDateTime, formatMoney } from '@/utils/format'
 
 type State = 'open' | 'expired' | 'converted' | 'waiting' | 'gone'
@@ -140,6 +153,7 @@ const toast = useToast()
 const confirmSpot = useConfirmWaitlist()
 const waitlistId = computed(() => routeParam(route, 'id'))
 const viewerTz = useViewerTimezone()
+const balanceStore = useBalanceStore()
 /** The top-up screen exists only with the payments option on (FE-151). */
 const topupAvailable = isOptionEnabled('payments')
 
@@ -150,6 +164,8 @@ const loadFailed = ref(false)
 const confirming = ref(false)
 /** Who pays the confirmation, as a sentence; '' while unknown or nothing to pay. */
 const payerNote = ref('')
+/** The last quote (FE-437); null while unknown. Its paid_cents gives the shortfall. */
+const quote = ref<PreviewPurchaseResponse | null>(null)
 /** The last confirm was refused with `insufficient_balance`; cleared by the next press. */
 const shortOfMoney = ref(false)
 
@@ -195,15 +211,17 @@ async function load(): Promise<void> {
  *  does not wait for the sentence beside it. */
 async function readPayer(practice: PracticeSummary): Promise<void> {
   payerNote.value = ''
+  quote.value = null
   if (!isOptionEnabled('payments') || practice.is_free) return
   try {
-    const quote = await previewPurchase(practice.id)
-    if (quote.package_id) payerNote.value = t('user.screens.packages.booking.pays')
-    else if (quote.company_school_id) {
+    const answer = await previewPurchase(practice.id)
+    quote.value = answer
+    if (answer.package_id) payerNote.value = t('user.screens.packages.booking.pays')
+    else if (answer.company_school_id) {
       payerNote.value = t('user.screens.packages.booking.company')
     } else {
       payerNote.value = t('user.screens.packages.booking.balance', {
-        price: formatMoney(quote.paid_cents, quote.currency),
+        price: formatMoney(answer.paid_cents, answer.currency),
       })
     }
   } catch {
@@ -223,6 +241,8 @@ async function onConfirm(): Promise<void> {
     if (e instanceof ApiResponseError && e.code === 'insufficient_balance') {
       // The hold is unchanged: no re-read, the button stays for after the top-up.
       shortOfMoney.value = true
+      // The shown balance may be stale; the shortfall is read from it.
+      void balanceStore.refresh()
       return
     }
     if (e instanceof ApiResponseError && e.status === 400) {
@@ -244,8 +264,23 @@ function openPractice(): void {
   void router.push({ name: 'practice-detail', params: { id: entry.value.practice_id } })
 }
 
+/** The wallet's shortfall for this confirmation (BookingPopup's rule: the
+ *  quote's paid_cents minus the balance), or null when it is unknown -- no
+ *  quote, or the quote says a package or a company pays. */
+const shortfallCents = computed((): number | null => {
+  const q = quote.value
+  if (!q || q.package_id || q.company_school_id) return null
+  const short = q.paid_cents - balanceStore.balanceCents
+  return short > 0 ? short : null
+})
+
 function goTopup(): void {
-  void router.push({ name: 'user-topup' })
+  const short = shortfallCents.value
+  void router.push(
+    short === null
+      ? { name: 'user-topup' }
+      : { name: 'user-topup', query: { amount_cents: String(short) } },
+  )
 }
 
 function goHome(): void {
