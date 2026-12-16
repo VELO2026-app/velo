@@ -1507,9 +1507,227 @@ describe('CreatePracticeView', () => {
     })
   })
 
+  describe('the personal format (FE-444)', () => {
+    const students = [
+      { id: 'u1', name: 'Анна Пример', practices_count: 2 },
+      { id: 'u2', name: 'Борис Образец', practices_count: 0 },
+    ]
+
+    function serveStudents(items: typeof students): void {
+      vi.mocked(mastersApi.getStudents)
+        .mockReset()
+        .mockResolvedValue({ items, total: items.length, limit: 100, offset: 0 } as never)
+    }
+
+    function personalBox(): HTMLButtonElement | null {
+      return (
+        host?.querySelector<HTMLButtonElement>(
+          '[data-testid="personal-format"] button[role="checkbox"]',
+        ) ?? null
+      )
+    }
+
+    async function makePersonal(): Promise<void> {
+      personalBox()?.click()
+      await flush()
+      await flush()
+    }
+
+    function studentRows(): string[] {
+      return Array.from(host?.querySelectorAll('.pad__list button[role="radio"]') ?? []).map(
+        (b) => b.textContent?.trim() ?? '',
+      )
+    }
+
+    it('posts one_on_one with the picked student, one place and no audience', async () => {
+      serveStudents(students)
+      mount()
+      await flush()
+      await fillMinimalForm()
+      typeInto(inputByPlaceholder('Максимум мест'), '12')
+      await makePersonal()
+      button('Борис Образец')?.click()
+      await flush()
+
+      submitForm()
+      await flush()
+
+      const body = sentBody()
+      expect(body).toMatchObject({
+        practice_type: 'one_on_one',
+        addressee_user_id: 'u2',
+        max_participants: 1,
+        recurrence: null,
+        group_ids: [],
+        school_id: null,
+      })
+      expect(body).not.toHaveProperty('audience_kind')
+    })
+
+    it('takes the recurrence, the places and the audience off the form', async () => {
+      serveStudents(students)
+      mount()
+      await flush()
+      expect(inputByPlaceholder('Максимум мест')).not.toBeNull()
+      expect(host?.querySelector('.pap')).not.toBeNull()
+
+      await makePersonal()
+
+      expect(inputByPlaceholder('Максимум мест')).toBeNull()
+      expect(host?.querySelector('.pap')).toBeNull()
+      expect(text()).not.toContain('Повторение')
+    })
+
+    it('does not post until somebody is picked', async () => {
+      serveStudents(students)
+      mount()
+      await flush()
+      await fillMinimalForm()
+      await makePersonal()
+
+      submitForm()
+      await flush()
+
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+      expect(text()).toContain('Выберите ученика')
+    })
+
+    it('search narrows the list by name and keeps the picked student on it', async () => {
+      serveStudents(students)
+      mount()
+      await flush()
+      await makePersonal()
+      expect(studentRows()).toEqual(['Анна Пример', 'Борис Образец'])
+
+      const search = inputByPlaceholder('Искать…')
+      typeInto(search, 'борис')
+      await flush()
+      expect(studentRows()).toEqual(['Борис Образец'])
+
+      button('Борис Образец')?.click()
+      typeInto(search, 'анна')
+      await flush()
+      expect(studentRows()).toEqual(['Борис Образец', 'Анна Пример'])
+
+      typeInto(search, 'нет такого')
+      await flush()
+      expect(text()).toContain('Никого не найдено')
+    })
+
+    it('a failed read of the students is an error with Retry, not an empty list', async () => {
+      vi.mocked(mastersApi.getStudents).mockReset().mockRejectedValue(new Error('down'))
+      mount()
+      await flush()
+      await makePersonal()
+
+      expect(text()).not.toContain('У вас пока нет учеников')
+      expect(text()).toContain('Повторить')
+
+      serveStudents(students)
+      button('Повторить')?.click()
+      await flush()
+      await flush()
+      expect(studentRows()).toEqual(['Анна Пример', 'Борис Образец'])
+    })
+
+    it('a master with no students gets the hint and the invite link', async () => {
+      serveStudents([])
+      mount()
+      await flush()
+      await makePersonal()
+
+      expect(text()).toContain('У вас пока нет учеников')
+      expect(button('Пригласить по ссылке')).toBeDefined()
+    })
+
+    it.each([
+      ['with other students the list is offered', students],
+      ['with no students left the hint is shown', []],
+    ])('a draft for a person no longer on the list drops the pick: %s', async (_, items) => {
+      serveStudents(items)
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ title: 'Разбор', is_personal: true, addressee_user_id: 'gone' }),
+      )
+      mount()
+      await flush()
+
+      button('Восстановить')?.click()
+      await flush()
+      await flush()
+
+      if (items.length) expect(studentRows()).toEqual(['Анна Пример', 'Борис Образец'])
+      else expect(text()).toContain('У вас пока нет учеников')
+      submitForm()
+      await flush()
+      expect(text()).toContain('Выберите ученика')
+      expect(practicesApi.createPractice).not.toHaveBeenCalled()
+    })
+
+    it('is not offered from a school entry', async () => {
+      routeQuery.schoolId = 's1'
+      mount()
+      await flush()
+
+      expect(personalBox()).toBeNull()
+    })
+
+    it('a personal template is not offered from a school entry', async () => {
+      routeQuery.schoolId = 's1'
+      masterState.practices = [
+        practice({ id: 'a', title: 'Открытая' }),
+        practice({ id: 'b', title: 'Личный разбор', practice_type: 'one_on_one' }),
+      ]
+      mount()
+      await flush()
+
+      host?.querySelector<HTMLElement>('.use-template__head')?.click()
+      await flush()
+
+      expect(text()).toContain('Открытая')
+      expect(text()).not.toContain('Личный разбор')
+    })
+
+    it('a personal draft restored in a school entry is not personal', async () => {
+      routeQuery.schoolId = 's1'
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: 'Разбор', is_personal: true }))
+      mount()
+      await flush()
+
+      button('Восстановить')?.click()
+      await flush()
+
+      expect(inputByPlaceholder('Название')?.value).toBe('Разбор')
+      expect(inputByPlaceholder('Максимум мест')).not.toBeNull()
+    })
+
+    it('a personal template keeps the format and the student', async () => {
+      serveStudents(students)
+      masterState.practices = [
+        practice({
+          id: 'tpl',
+          title: 'Личный разбор',
+          practice_type: 'one_on_one',
+          addressee_user_id: 'u1',
+        }),
+      ]
+      mount()
+      await flush()
+      host?.querySelector<HTMLElement>('.use-template__head')?.click()
+      await flush()
+      host?.querySelector<HTMLElement>('.use-template__card-title')?.click()
+      await flush()
+      await flush()
+
+      expect(personalBox()?.getAttribute('aria-checked')).toBe('true')
+    })
+  })
+
   describe('recurrence: one evening or a whole series', () => {
     function makeRecurring(): void {
-      const box = host?.querySelector<HTMLButtonElement>('button[role="checkbox"]')
+      const box = Array.from(
+        host?.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]') ?? [],
+      ).find((b) => !b.closest('[data-testid="personal-format"]'))
       if (!box) throw new Error('«Сделать регулярной» not rendered')
       box.click()
     }
