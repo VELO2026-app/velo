@@ -473,7 +473,13 @@
         "feedbackCta": "Оставить feedback",
         "recordingCta": "Посмотреть запись",
         "shareMood": "Поделиться, как вы",
-        "cancelBooking": "Отменить бронирование"
+        "cancelBooking": "Отменить бронирование",
+        "cancelConfirm": {
+          "title": "Отменить бронирование?",
+          "messagePaid": "Если отменить заранее, деньги вернутся. При поздней отмене деньги не вернутся.",
+          "messageFree": "Место освободится для других.",
+          "keep": "Не отменять"
+        }
       },
       "practiceLive": {
         "notFound": {

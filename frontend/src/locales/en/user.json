@@ -473,7 +473,13 @@
         "feedbackCta": "Leave feedback",
         "recordingCta": "Watch the recording",
         "shareMood": "Share how you feel",
-        "cancelBooking": "Cancel the booking"
+        "cancelBooking": "Cancel the booking",
+        "cancelConfirm": {
+          "title": "Cancel the booking?",
+          "messagePaid": "Cancel early and the money comes back. With a late cancellation the money does not come back.",
+          "messageFree": "The place becomes free for others.",
+          "keep": "Keep the booking"
+        }
       },
       "practiceLive": {
         "notFound": {
