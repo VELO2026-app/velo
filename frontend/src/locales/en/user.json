@@ -442,6 +442,51 @@
         "title": "This page is not available",
         "text": "It may be open to the master's students only. Ask the master for an invitation."
       },
+      "personalLink": {
+        "used": {
+          "title": "This link has already been used",
+          "text": "Message the master if this is a mistake."
+        },
+        "invalid": {
+          "title": "This link doesn't work",
+          "text": "It may have been copied incompletely. Ask the master to send it again."
+        },
+        "own": {
+          "title": "This is your link",
+          "text": "Send it to the person you want to invite."
+        },
+        "closed": {
+          "title": "Booking is already closed",
+          "text": "The start time has passed, or the master cancelled the meeting."
+        },
+        "restricted": {
+          "title": "Access is restricted",
+          "text": "You can't book by this link. Message the master if this is a mistake."
+        }
+      },
+      "practiceRequest": {
+        "cta": "Book",
+        "failed": "Couldn't check your request",
+        "refreshFailed": "Couldn't refresh the status of your request",
+        "waiting": {
+          "title": "Request sent",
+          "text": "{name} will confirm your booking. We'll send you a notification.",
+          "refund": "If the request is declined, the money will go back to your balance."
+        },
+        "declined": {
+          "title": "Invitation cancelled",
+          "text": "You can no longer book by this invitation."
+        },
+        "expired": {
+          "title": "Request expired",
+          "text": "The master didn't answer before the start."
+        },
+        "cancelled": {
+          "title": "Booking cancelled",
+          "text": "The meeting was cancelled."
+        },
+        "refunded": "The money is back on your balance."
+      },
       "practiceDetail": {
         "contraindications": "CONTRAINDICATIONS",
         "fields": {
