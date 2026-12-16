@@ -365,6 +365,15 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', () => ({
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
+
 describe('CalendarView', () => {
   // ===========================================================================
   describe('the ladder', () => {
@@ -650,6 +659,19 @@ describe('CalendarView', () => {
       // Style never renders as its own chip (documented exclusion, .vue:261-264).
       expect(chipByText('silence')).toBeUndefined()
       expect(chipByText('Медитация')).toBeDefined()
+    })
+
+    it('a saved difficulty makes no chip while the build hides it (FE-476)', async () => {
+      difficulty.shown = false
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.difficulty = ['beginner', 'high']
+      store.filters.time_of_day = 'morning'
+      mount()
+      await flush()
+      selectPill()?.click()
+      await flush()
+
+      expect(activeChipTexts()).toEqual(['Утро'])
     })
 
     it('no active filters: shows "Фильтры не выбраны" in the expanded row', async () => {

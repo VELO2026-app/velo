@@ -50,7 +50,7 @@
     </div>
 
     <!-- Difficulty dots (Calendar frame 4): label + dots only, no word level. -->
-    <div v-if="difficultyDots > 0" class="hero-card__difficulty">
+    <div v-if="difficultyShown && difficultyDots > 0" class="hero-card__difficulty">
       <span class="hero-card__difficulty-label">{{ t('shared.heroCard.difficulty') }}</span>
       <span
         class="hero-card__difficulty-dots"
@@ -73,12 +73,15 @@
 </template>
 
 <script setup lang="ts">
+import { isDifficultyShown } from '@/utils/sessionDifficulty'
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { IconCalendar, IconClock, IconGroup, IconRepeat } from '@/components/icons'
 import { DIRECTION_ICON, DIRECTION_ICON_FALLBACK } from '@/utils/displayHelpers'
 
 // tz-i18n 2.2b: difficulty label via shared.heroCard.*.
+
+const difficultyShown = isDifficultyShown()
 
 const props = withDefaults(
   defineProps<{

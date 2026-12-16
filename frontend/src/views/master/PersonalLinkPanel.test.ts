@@ -224,17 +224,16 @@ describe('waiting for somebody to follow the link', () => {
     expect(issue).not.toHaveBeenCalled()
   })
 
-  it('copies the ready message with the link, not the bare link', async () => {
+  it('copies the ready message with the link, as often as asked, and issues no new link', async () => {
     await open()
     await tap('personal-link-issue')
     await answerDialog('Создать ссылку')
 
     await tap('personal-link-copy')
-    expect(writeText).toHaveBeenCalledTimes(1)
-    const copied = writeText.mock.calls[0]?.[0] as string
-    expect(copied).toContain('Разговор вдвоём')
-    expect(copied).toContain('12:00')
-    expect(copied).toContain(URL_1)
+    await tap('personal-link-copy')
+    const message = `Разговор вдвоём\n20 декабря, 12:00 (UTC+2)\n${URL_1}`
+    expect(writeText.mock.calls).toEqual([[message], [message]])
+    expect(issue).toHaveBeenCalledTimes(1)
     expect(toastSuccess).toHaveBeenCalledWith('Сообщение скопировано')
   })
 

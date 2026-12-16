@@ -217,6 +217,15 @@ function columnHeads(): string[] {
   )
 }
 
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', () => ({
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
+
 describe('the state badge', () => {
   it.each([
     ['draft', 'Черновик'],
@@ -383,6 +392,12 @@ describe('the practice data', () => {
       'Повторение',
       'Мест',
     ])
+  })
+
+  it('draws no difficulty while the build hides it (FE-476)', () => {
+    difficulty.shown = false
+    mount({ directionName: 'Йога', difficultyLabel: 'Начальный' })
+    expect(factLabels()).toEqual(['Когда', 'Длительность', 'Направление', 'Мест'])
   })
 
   it('draws a text block only when the practice has its text, in the order of the phone', () => {

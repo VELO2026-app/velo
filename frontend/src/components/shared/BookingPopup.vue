@@ -60,7 +60,7 @@
       </div>
     </div>
 
-    <!-- Promo code (temporarily hidden in the prototype; see PROMO_ENABLED) -->
+    <!-- Promo code (hidden while PROMO_ENABLED is off, utils/promoFlag.ts) -->
     <div v-if="PROMO_ENABLED" class="popup__promo">
       <input
         v-model.trim="promoCode"
@@ -142,6 +142,7 @@ import { isOptionEnabled } from '@/platform/instance'
 import { extractApiError } from '@/composables/useApiError'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { formatDate, formatMoney } from '@/utils/format'
+import { PROMO_ENABLED } from '@/utils/promoFlag'
 import type {
   OneOnOneRequestResponse,
   PracticeResponse,
@@ -176,10 +177,6 @@ const toast = useToast()
 const balanceStore = useBalanceStore()
 const purchaseBooking = usePurchaseBooking()
 // tz-i18n phase 2 (2.2a): template labels + CTA + toasts via booking.* keys.
-
-// Promo codes are temporarily hidden in the prototype (kept, not removed).
-// Flip to true to bring the promo input + discount line back.
-const PROMO_ENABLED = false
 
 // -- State --
 const promoCode = ref('')

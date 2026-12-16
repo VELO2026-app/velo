@@ -600,6 +600,16 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/sessionDifficulty')>()),
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
+
 describe('CreatePracticeView', () => {
   describe('the form renders before anything has loaded', () => {
     it('offers the whole form immediately, even while the catalog is still on its way', async () => {
@@ -2565,6 +2575,27 @@ describe('CreatePracticeView', () => {
       expect(pickerTriggers()[1]?.textContent?.trim()).toBe('Время')
     })
 
+    it('without the field a create from a template sends the default, not its difficulty (FE-476)', async () => {
+      difficulty.shown = false
+      masterState.practices = [
+        practice({ id: 'a', direction: 'yoga', style: 'hatha', difficulty: 'high' }),
+      ]
+      mount()
+      await flush()
+      host?.querySelector<HTMLElement>('.use-template__head')?.click()
+      await flush()
+      host?.querySelector<HTMLElement>('.use-template__card')?.click()
+      await flush()
+
+      expect(selectByPlaceholder('Уровень сложности')).toBeFalsy()
+      await pickDate(25)
+      await pickDefaultTime()
+      submitForm()
+      await flush()
+
+      expect(sentBody().difficulty).toBe('beginner')
+    })
+
     it('an UNCAPPED template prefills an empty seats field, not «null» or 0', async () => {
       // `p.max_participants != null ? String(...) : ''` (:582). Rendering null as
       // "0" would cap an open practice the moment the master submits.
@@ -2626,6 +2657,25 @@ describe('CreatePracticeView', () => {
       expect(selectByPlaceholder('Направление практики')?.value).toBe('yoga')
       expect(selectByPlaceholder('Уровень сложности')?.value).toBe('medium')
       expect(text()).not.toContain('Продолжить черновик?')
+    })
+
+    it('without the field a restored draft is created with the default difficulty (FE-476)', async () => {
+      difficulty.shown = false
+      seedDraft({ title: 'Черновик', direction: 'yoga', difficulty: 'medium' })
+      mount()
+      await flush()
+      button('Восстановить')?.click()
+      await flush()
+
+      expect(selectByPlaceholder('Уровень сложности')).toBeFalsy()
+      choose(selectByPlaceholder('Длительность'), '60')
+      await flush()
+      await pickDate(25)
+      await pickDefaultTime()
+      submitForm()
+      await flush()
+
+      expect(sentBody().difficulty).toBe('beginner')
     })
 
     it('«Начать заново» drops the draft from storage and leaves the form empty', async () => {
