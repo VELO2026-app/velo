@@ -37,7 +37,7 @@ import { useBookingsStore } from '@/stores/bookings'
 import { BOT_HINT_KEY } from '@/platform/browser-login'
 import { accountScopePlugin } from '@/platform/session'
 import { flushPersisted, readPersisted, writePersisted } from '@/composables/persistedCache'
-import { api, ApiNetworkError, ApiResponseError } from '@/api/client'
+import { api, ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
 import * as usersApi from '@/api/users'
 import type { AuthResponse, UserResponse } from '@/api/types'
 
@@ -133,14 +133,14 @@ describe('useAuthStore', () => {
       platformName = 'telegram'
     })
 
-    it('on success: sets token + user, persists the token, returns true', async () => {
+    it('on success: sets token + user, persists the token, says signed-in', async () => {
       const response: AuthResponse = { session_token: 'tok_1', user: fakeUser() }
       vi.mocked(api.post).mockResolvedValue(response)
       const store = useAuthStore()
 
       const result = await store.loginViaTelegram('init_data_payload')
 
-      expect(result).toBe(true)
+      expect(result).toBe('signed-in')
       expect(api.post).toHaveBeenCalledWith('/api/v1/auth/telegram', {
         init_data: 'init_data_payload',
       })
@@ -152,15 +152,68 @@ describe('useAuthStore', () => {
       expect(store.isAuthenticated).toBe(true)
     })
 
-    it('on failure: clears session and returns false', async () => {
-      vi.mocked(api.post).mockRejectedValue(new Error('expired initData'))
+    it.each([
+      ['an unknown failure', new Error('expired initData')],
+      ['401', new ApiResponseError(401, 'x', 'unauthorized')],
+      ['403', new ApiResponseError(403, 'x', 'forbidden')],
+      ['422', new ApiResponseError(422, 'x', 'validation_error')],
+    ])('refused (%s): the session is cleared, the saved token too', async (_name, error) => {
+      sessionStorage.setItem('velo_token', 'tok_saved')
+      vi.mocked(api.post).mockRejectedValue(error)
       const store = useAuthStore()
 
       const result = await store.loginViaTelegram('stale_init_data')
 
-      expect(result).toBe(false)
+      expect(result).toBe('refused')
       expect(store.token).toBeNull()
       expect(store.user).toBeNull()
+      expect(sessionStorage.getItem('velo_token')).toBeNull()
+    })
+
+    // FE-474: no answer says nothing about the person or their session.
+    it.each([
+      ['no network', new ApiNetworkError()],
+      ['a timeout', new ApiTimeoutError()],
+      ['500', new ApiResponseError(500, 'x')],
+      ['503', new ApiResponseError(503, 'x')],
+      ['408', new ApiResponseError(408, 'x')],
+      ['429', new ApiResponseError(429, 'x', 'rate_limited')],
+    ])('no answer (%s): unreachable, the saved token is kept', async (_name, error) => {
+      sessionStorage.setItem('velo_token', 'tok_saved')
+      vi.mocked(api.post).mockRejectedValue(error)
+      const store = useAuthStore()
+
+      const result = await store.loginViaTelegram('init_data_payload')
+
+      expect(result).toBe('unreachable')
+      expect(store.isAuthenticated).toBe(false)
+      expect(sessionStorage.getItem('velo_token')).toBe('tok_saved')
+    })
+
+    it('a refusal while the saved session is unchecked: unreachable, the token is kept', async () => {
+      sessionStorage.setItem('velo_token', 'tok_saved')
+      vi.mocked(api.post).mockRejectedValue(new ApiResponseError(401, 'x', 'unauthorized'))
+      const store = useAuthStore()
+
+      const result = await store.loginViaTelegram('stale_init_data', true)
+
+      expect(result).toBe('unreachable')
+      expect(sessionStorage.getItem('velo_token')).toBe('tok_saved')
+    })
+
+    it('an unknown Telegram is held even while a saved session is unchecked', async () => {
+      sessionStorage.setItem('velo_token', 'tok_saved')
+      vi.mocked(api.post).mockRejectedValue(
+        Object.assign(new ApiResponseError(409, 'x', 'telegram_unknown'), {
+          extra: { pending: 'tok_pending', telegram: { first_name: 'Anna', username: null } },
+        }),
+      )
+      const store = useAuthStore()
+
+      const result = await store.loginViaTelegram('init_data_payload', true)
+
+      expect(result).toBe('held')
+      expect(store.heldTelegram?.token).toBe('tok_pending')
       expect(sessionStorage.getItem('velo_token')).toBeNull()
     })
   })

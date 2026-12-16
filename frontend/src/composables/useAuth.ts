@@ -145,10 +145,11 @@ let pendingLink: { back: LoginReturn; started: LoginMark } | null = null
 export const botAccessHint = ref(false)
 
 /**
- * The start could not complete: the saved session got no answer from the
- * server (the token is still saved), or the bootstrap threw (platform.init()
- * or the first-screen gate, FE-157). App.vue shows the "try again" screen
- * instead of the login screen or an endless splash.
+ * The start could not complete: the saved session or the Mini App's initData
+ * sign-in got no answer from the server (a saved token is still saved), or the
+ * bootstrap threw (platform.init() or the first-screen gate, FE-157). App.vue
+ * shows the "try again" screen instead of the login screen, the Telegram stub
+ * or an endless splash.
  */
 export const restoreUnreachable = ref(false)
 
@@ -434,11 +435,13 @@ async function runInitAuth(): Promise<void> {
     await authStore.discardSession()
   }
 
-  // Step 2: sign in with initData. A failure leaves the session cleared and
-  // App.vue shows TelegramStubView.
+  // Step 2: sign in with initData. A refusal leaves the session cleared and
+  // App.vue shows TelegramStubView; no answer (FE-474) shows "try again", with
+  // a saved session kept for that attempt.
   const initData = platform.getInitData()
   if (initData) {
-    await authStore.loginViaTelegram(initData)
+    const outcome = await authStore.loginViaTelegram(initData, restored === 'unreachable')
+    restoreUnreachable.value = outcome === 'unreachable'
   }
   isReady.value = true
 }

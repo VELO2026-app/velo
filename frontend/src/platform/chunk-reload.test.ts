@@ -24,6 +24,7 @@ import {
   REFRESH_CAP_MS,
   RELOAD_WINDOW_MS,
   serverAnswers,
+  serverAnswersWithin,
   takeChunkError,
 } from '@/platform/chunk-reload'
 
@@ -244,6 +245,41 @@ describe('serverAnswers', () => {
     ['a deploy cut-over (502)', () => Promise.resolve(new Response(null, { status: 502 }))],
   ])('false: %s', async (_case, answer) => {
     await expect(serverAnswers('/user/diary', answer)).resolves.toBe(false)
+  })
+})
+
+describe('serverAnswersWithin', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['a 200', () => Promise.resolve(new Response(null, { status: 200 })), true],
+    ['a 502', () => Promise.resolve(new Response(null, { status: 502 })), false],
+    ['no network', () => Promise.reject(new TypeError('network down')), false],
+  ])('%s -> %s', async (_name, answer, expected) => {
+    vi.stubGlobal('fetch', vi.fn(answer))
+
+    await expect(serverAnswersWithin('/user/diary')).resolves.toBe(expected)
+  })
+
+  it('a request that hangs is no answer at the timeout, not before', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    )
+    let outcome: boolean | null = null
+
+    void serverAnswersWithin('/user/diary', 5_000).then((answers) => {
+      outcome = answers
+    })
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(outcome).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcome).toBe(false)
   })
 })
 

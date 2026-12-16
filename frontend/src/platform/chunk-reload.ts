@@ -239,6 +239,25 @@ export async function serverAnswers(
   }
 }
 
+/** How long a person's Retry waits to learn whether the server answers. */
+export const RETRY_ANSWER_TIMEOUT_MS = 5_000
+
+/**
+ * `serverAnswers` for a Retry the person waits on: a request that hangs counts
+ * as no answer after `timeoutMs`. A reload towards a server that does
+ * not answer trades the screen with Retry for the engine's own error page
+ * (FE-474).
+ */
+export function serverAnswersWithin(
+  href: string,
+  timeoutMs: number = RETRY_ANSWER_TIMEOUT_MS,
+): Promise<boolean> {
+  return Promise.race([
+    serverAnswers(href),
+    new Promise<boolean>((resolve) => setTimeout(resolve, timeoutMs, false)),
+  ])
+}
+
 /** The real window's side of a recovery. */
 export const hostChunkPage: ChunkPage = {
   reloadOnce: () =>

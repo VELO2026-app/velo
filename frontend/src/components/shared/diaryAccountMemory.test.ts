@@ -71,7 +71,7 @@ function user(id: string): UserResponse {
 async function signIn(id: string): Promise<void> {
   const response = { session_token: `token-${id}`, user: user(id) } as AuthResponse
   vi.mocked(api.post).mockResolvedValueOnce(response)
-  expect(await useAuthStore().loginViaTelegram('init-data')).toBe(true)
+  expect(await useAuthStore().loginViaTelegram('init-data')).toBe('signed-in')
 }
 
 async function writeDraft(text: string): Promise<void> {

@@ -7,19 +7,23 @@
        (isLoggingOut) -- the latter keeps the stub from flashing between
        session clear and the Mini App closing.
     2. The start could not complete (restoreUnreachable) -> LoadingErrorView
-       ("try again"): the saved session got no answer outside Telegram (the
-       token stays saved for that attempt), or the bootstrap itself threw --
-       platform.init() or the first-screen gate, in Telegram too (FE-157).
-       The same screen for a signed-in user whose first screen's code did not
-       load even after one silent reload (FE-362, router/chunkRecovery.ts).
+       ("try again"): the saved session or the Mini App's initData sign-in got
+       no answer (a saved token stays saved for that attempt, FE-474), or the
+       bootstrap itself threw -- platform.init() or the first-screen gate, in
+       Telegram too (FE-157). The same screen for a signed-in user whose first
+       screen's code did not load even after one silent reload (FE-362,
+       router/chunkRecovery.ts), or has not come at all for too long (FE-474,
+       router/firstScreen.ts; that one goes away if the code arrives).
     3. Not authenticated:
          a Telegram the instance does not know is held (FE-283: the door
          answered 409 telegram_unknown, login_email on; Mini App or browser)
                       -> TelegramPendingView, "I am new" / "I have an
                          account by email" -- before the two below, which
                          would otherwise take it for a failed sign-in;
-         in Telegram  -> TelegramStubView (initData sign-in failed or the
-                         session ended -- unchanged by Standalone phase 3);
+         in Telegram  -> TelegramStubView (initData sign-in was refused or
+                         the session ended). Also a Telegram launch that came
+                         without initData (FE-474, platform/launch.ts): the
+                         browser sign-in does not work inside a Mini App;
          outside      -> WebStubView (FE-293): no web version for people
                          yet, the way to the bot; or, for the web console's
                          sign-in, a notice of the last attempt and while
@@ -100,8 +104,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { firstScreenReady } from '@/router/firstScreen'
+import { firstScreenReady, firstScreenStalled } from '@/router/firstScreen'
 import { firstScreenFailed, unreachableNavigations } from '@/router/chunkRecovery'
+import { launchedByTelegram } from '@/platform/launch'
 import { useAuth, opensOnSchoolInvite, loginDestination, loginNotice } from '@/composables/useAuth'
 import { useAuthStore } from '@/stores/auth'
 import { applyUserLanguage, clearLocaleHint, setSignedOutLocale, t } from '@/locales'
@@ -236,14 +241,14 @@ type GateScreen =
  */
 const screen = computed<GateScreen>(() => {
   if (!isReady.value || isLoggingOut.value) return 'loading'
-  // FE-362: ahead of the stage -- the first-screen gate may still be waiting
-  // for a navigation that has already failed.
-  if (isAuthenticated.value && firstScreenFailed.value) return 'error'
+  // FE-362, FE-474: ahead of the stage -- the first-screen gate may still be
+  // waiting for a navigation that has already failed, or does not end.
+  if (isAuthenticated.value && (firstScreenFailed.value || firstScreenStalled.value)) return 'error'
   if (stage.value === null) return 'loading'
   if (restoreUnreachable.value) return 'error'
   if (!isAuthenticated.value) {
     if (authStore.heldTelegram) return 'pending'
-    if (inTelegram) return 'telegram-stub'
+    if (inTelegram || launchedByTelegram()) return 'telegram-stub'
     return showsWebStub(loginDestination.value, loginNotice.value) ? 'web-stub' : signInScreen
   }
   // FE-411: the app at a computer is for the master and the admin roles.

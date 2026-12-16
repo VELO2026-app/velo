@@ -90,7 +90,8 @@ describe('the account scope empties the Colada caches', () => {
     await flush()
     await mutate()
     expect(shown()).toEqual([{ id: 'p1' }])
-    const mutationCache = app!.runWithContext(() => useMutationCache())
+    if (!app) throw new Error('the app is not installed')
+    const mutationCache = app.runWithContext(() => useMutationCache())
     expect(mutationCache.getEntries()).not.toHaveLength(0)
 
     resetAccountScope(pinia, 'auth')
@@ -98,7 +99,8 @@ describe('the account scope empties the Colada caches', () => {
     // Nobody reads it: gone.
     expect(queryCache.get(idleKey)).toBeUndefined()
     // On screen: the same entry (the screen keeps it), emptied and stale.
-    const onScreen = queryCache.get(shownKey)!
+    const onScreen = queryCache.get(shownKey)
+    if (!onScreen) throw new Error('the entry on screen is gone')
     expect(onScreen.state.value).toEqual({ status: 'pending', data: undefined, error: null })
     expect(onScreen.stale).toBe(true)
     await flush()
@@ -148,7 +150,7 @@ describe('the end of a session empties the Colada caches', () => {
 
   async function signedInWithCachedData(): Promise<QueryCache> {
     const { queryCache } = install()
-    await expect(useAuthStore().loginViaTelegram('init-data')).resolves.toBe(true)
+    await expect(useAuthStore().loginViaTelegram('init-data')).resolves.toBe('signed-in')
     queryCache.setQueryData(keys.schools.detail('g1'), { name: 'previous account' })
     return queryCache
   }
@@ -201,8 +203,8 @@ describe('structural sharing (coladaOptions)', () => {
       { id: 'b2', practice: { id: 'p2', title: 'renamed' } },
     ])
 
-    const next = cache.getQueryData<Array<{ id: string }>>(key)!
-    expect(next[0]).toBe(kept)
-    expect(next[1]).toMatchObject({ practice: { title: 'renamed' } })
+    const next = cache.getQueryData<Array<{ id: string }>>(key)
+    expect(next?.[0]).toBe(kept)
+    expect(next?.[1]).toMatchObject({ practice: { title: 'renamed' } })
   })
 })

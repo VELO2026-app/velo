@@ -649,6 +649,82 @@ describe('initAuth inside Telegram -- whose session is restored', () => {
     },
   )
 
+  // FE-474: a sign-in that got no answer is not the "open in Telegram" dead
+  // end -- it is the "try again" screen, with a saved session kept for it.
+  describe('no answer from the server', () => {
+    it.each([
+      ['no network', new ApiNetworkError()],
+      ['a timeout', new ApiTimeoutError()],
+      ['a 502', new ApiResponseError(502, 'x')],
+    ])('nothing saved, the sign-in gets %s: "try again"', async (_name, error) => {
+      vi.mocked(api.post).mockRejectedValue(error)
+
+      const auth = await run()
+
+      expect(auth.isReady.value).toBe(true)
+      expect(auth.isAuthenticated.value).toBe(false)
+      expect(auth.restoreUnreachable.value).toBe(true)
+    })
+
+    it('a saved session and no network at all: "try again", the token kept', async () => {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, 'tok_B')
+      vi.mocked(usersApi.getMe).mockRejectedValue(new ApiNetworkError())
+      vi.mocked(api.post).mockRejectedValue(new ApiNetworkError())
+
+      const auth = await run()
+
+      expect(auth.restoreUnreachable.value).toBe(true)
+      expect(sessionStorage.getItem(SESSION_TOKEN_KEY)).toBe('tok_B')
+    })
+
+    it('a saved session nobody answered about, initData refused as old: "try again", the token kept', async () => {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, 'tok_B')
+      vi.mocked(usersApi.getMe).mockRejectedValue(new ApiTimeoutError())
+      vi.mocked(api.post).mockRejectedValue(new ApiResponseError(401, 'x', 'unauthorized'))
+
+      const auth = await run()
+
+      expect(auth.restoreUnreachable.value).toBe(true)
+      expect(sessionStorage.getItem(SESSION_TOKEN_KEY)).toBe('tok_B')
+    })
+
+    it('the network comes back for the next attempt: the kept session opens the app', async () => {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, 'tok_B')
+      vi.mocked(usersApi.getMe).mockRejectedValueOnce(new ApiNetworkError())
+      vi.mocked(api.post).mockRejectedValue(new ApiNetworkError())
+      await run()
+
+      vi.mocked(usersApi.getMe).mockResolvedValue(user({ telegram_id: 1001 }))
+      const auth = await run()
+
+      expect(auth.restoreUnreachable.value).toBe(false)
+      expect(auth.isAuthenticated.value).toBe(true)
+    })
+
+    it('no answer about the saved session, but the sign-in works: the app, no retry screen', async () => {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, 'tok_B')
+      vi.mocked(usersApi.getMe).mockRejectedValue(new ApiNetworkError())
+      vi.mocked(api.post).mockResolvedValue({
+        session_token: 'tok_new',
+        user: user({ telegram_id: 1001 }),
+      })
+
+      const auth = await run()
+
+      expect(auth.restoreUnreachable.value).toBe(false)
+      expect(auth.isAuthenticated.value).toBe(true)
+    })
+
+    it('a refused sign-in is still a refusal: the stub, no retry screen', async () => {
+      vi.mocked(api.post).mockRejectedValue(new ApiResponseError(403, 'x', 'forbidden'))
+
+      const auth = await run()
+
+      expect(auth.restoreUnreachable.value).toBe(false)
+      expect(auth.isAuthenticated.value).toBe(false)
+    })
+  })
+
   it('nothing restored: initData sign-in, nothing to revoke', async () => {
     vi.mocked(api.post).mockResolvedValue({
       session_token: 'tok_B',

@@ -21,6 +21,7 @@ import { skinVirtualModules } from './src/platform/skin-virtual'
 // on the first `window` access -- add it to DOM_TESTS then.
 const NODE_DIRS = ['src/utils/**/*.test.ts', 'src/platform/**/*.test.ts']
 const DOM_TESTS = [
+  'src/platform/boot-screen.test.ts',
   'src/platform/browser-login.test.ts',
   'src/platform/chunk-reload.test.ts',
   'src/platform/error-reporter.test.ts',

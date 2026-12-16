@@ -19,8 +19,14 @@
 // in. The screen then mounts with everything in place: no skeleton, no
 // fade, no glide (VLoadingSwap shows cached content without motion). On a
 // slow link the cap hands over anyway and the screen loads as before.
+//
+// The route itself has no such cap: there is no screen to hand over to until
+// its code is in. A chunk that hangs would keep the splash for ever, so after
+// FIRST_SCREEN_STALL_MS `firstScreenStalled` tells App.vue to offer a retry
+// over it (FE-474); the wait goes on, and a late chunk still opens the app.
 // =============================================================================
 
+import { ref } from 'vue'
 import type { Router } from 'vue-router'
 import { TAB_DATA_WARMERS } from '@/router/dataPrefetch'
 import { viewportSettled } from '@/platform/telegram-sdk'
@@ -28,6 +34,12 @@ import { dropWarmupChunkError } from '@/platform/chunk-reload'
 
 /** The longest the splash waits for the first screen's data after auth. */
 export const FIRST_SCREEN_DATA_CAP_MS = 1000
+
+/** How long the first route may take to resolve before the person is offered a retry. */
+export const FIRST_SCREEN_STALL_MS = 20_000
+
+/** The first route is still not resolved, past FIRST_SCREEN_STALL_MS. */
+export const firstScreenStalled = ref(false)
 
 /** Shell-level facts the dock depends on, per zone. */
 async function warmShell(path: string): Promise<void> {
@@ -46,10 +58,16 @@ export async function firstScreenReady(
   router: Router,
   cap = FIRST_SCREEN_DATA_CAP_MS,
 ): Promise<void> {
+  const stall = setTimeout(() => {
+    firstScreenStalled.value = true
+  }, FIRST_SCREEN_STALL_MS)
   try {
     await router.isReady()
   } catch {
     return // a failed first navigation: nothing to wait for
+  } finally {
+    clearTimeout(stall)
+    firstScreenStalled.value = false
   }
   const path = router.currentRoute.value.path
   const warm = TAB_DATA_WARMERS[path]
