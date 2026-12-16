@@ -48,6 +48,7 @@ import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import Composer, { type ComposerSendResult } from './Composer.vue'
 import { useDiaryStore } from '@/stores/diary'
+import { diaryDraftKey } from '@/composables/diaryDeviceMemory'
 import { useComposerGrowCap } from '@/composables/useComposerGrowCap'
 import { COMPOSER_VOICE_INPUT } from '@/utils/constants'
 import { useLayoutMode } from '@/composables/useLayoutMode'
@@ -77,8 +78,9 @@ const placeholder = computed(() =>
   props.entryType === 'dream' ? t('composer.dreamPlaceholder') : t('composer.notePlaceholder'),
 )
 
-// (b): diary keeps its existing per-target localStorage key, unchanged shape.
-const draftKey = computed(() => `velo:diary:draft:${props.entryType}`)
+// (b): one localStorage draft per target and per account (FE-473); null while
+// nobody is signed in, and the composer then keeps no draft.
+const draftKey = computed(() => diaryDraftKey(props.entryType))
 
 // PROMPT №741: mirrors what composingChange used to drive locally before the
 // extraction -- this wrapper needs its OWN copy of `composing` to feed

@@ -94,7 +94,9 @@ const SENSITIVE = {
   ],
   'user-data': [
     /^frontend\/src\/platform\/(error-reporter|sw-caches)\.ts$/,
-    /^frontend\/src\/composables\/(persistedCache|useFormDraft)\.ts$/,
+    /^frontend\/src\/composables\/(persistedCache|useFormDraft|diaryDeviceMemory)\.ts$/,
+    // The diary's draft and recent searches on the device (FE-473).
+    /^frontend\/src\/components\/shared\/(Composer|DiaryComposer|DiarySearchBar)\.vue$/,
     /^frontend\/src\/composables\/queries\/persist\.ts$/,
     /^frontend\/src\/pwa\/precache-shell\.ts$/,
   ],
