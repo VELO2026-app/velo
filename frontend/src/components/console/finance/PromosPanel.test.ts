@@ -40,6 +40,15 @@ vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() })
 
 vi.mock('@/api/admin')
 
+// FE-475: promo codes are off in the shipped app. This file tests the form
+// too, so it runs with them on; the tests of the off state switch them off.
+const flag = vi.hoisted(() => ({ on: true }))
+vi.mock('@/utils/promoFlag', () => ({
+  get PROMO_ENABLED() {
+    return flag.on
+  },
+}))
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -234,6 +243,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  flag.on = true
   settingsAnswer.get = () => new Promise(() => {})
   width.narrow = false
   width.medium = false
@@ -547,6 +557,29 @@ describe('PromosPanel', () => {
       inFlight.resolve(first)
       await flush()
       expect(isDialogOpen()).toBe(false)
+    })
+  })
+
+  describe('promo codes off (FE-475)', () => {
+    it('there is no way to the form, even for a role that manages Finance', async () => {
+      flag.on = false
+      await mount()
+
+      expect(codes()).toEqual(['WINTER25', 'ANNA50'])
+      expect(() => button('Создать промокод')).toThrow('no button')
+    })
+
+    it('a code made earlier can still be deactivated', async () => {
+      flag.on = false
+      await mount()
+
+      button('Деактивировать промокод WINTER25').click()
+      await flush()
+      button('Деактивировать', dialog()).click()
+      await flush()
+
+      expect(adminApi.deactivateAdminPromo).toHaveBeenCalledWith('p_c')
+      expect(tableRows().map((cells) => cells[5])).toEqual(['Деактивирован', 'Активен'])
     })
   })
 

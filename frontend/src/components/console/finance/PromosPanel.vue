@@ -9,8 +9,9 @@
   page (composables/queries/admin.ts); the tab and the page ride the URL. A
   deactivated promo stays in the list with its status; there is no tab for
   them. `PATCH /admin/promos/{id}/deactivate` works on any promo, a master's
-  too; only the company's can be created here (`POST /admin/promos`). A role
-  that only views Finance reads the table: no creation, no deactivation.
+  too; only the company's can be created here (`POST /admin/promos`), and only
+  while promo codes are on (PROMO_ENABLED, FE-475). A role that only views
+  Finance reads the table: no creation, no deactivation.
 -->
 
 <template>
@@ -23,7 +24,7 @@
         :aria-label="t('console.finance.promos.filterLabel')"
         @update:model-value="setFilter"
       />
-      <VButton v-if="canManage" @click="createOpen = true">{{
+      <VButton v-if="PROMO_ENABLED && canManage" @click="createOpen = true">{{
         t('console.finance.promos.create')
       }}</VButton>
     </div>
@@ -148,6 +149,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
+import { PROMO_ENABLED } from '@/utils/promoFlag'
 
 const toast = useToast()
 const zone = useViewerTimezone()

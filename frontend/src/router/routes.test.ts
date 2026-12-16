@@ -1,6 +1,14 @@
-import { describe, it, expect } from 'vitest'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { describe, it, expect, vi } from 'vitest'
+import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 import router from '@/router'
+import { masterRoutes } from '@/router/routes/master'
+
+const promoFlag = vi.hoisted(() => ({ on: false }))
+vi.mock('@/utils/promoFlag', () => ({
+  get PROMO_ENABLED() {
+    return promoFlag.on
+  },
+}))
 
 // =============================================================================
 // VELO Frontend -- Route Table Tests (navigation contracts pinned by name)
@@ -87,6 +95,33 @@ describe('route table: instance options (FE-151, meta.option)', () => {
       'user-security': 'login_email',
       'master-security': 'login_email',
     })
+  })
+})
+
+describe('route table: the promo code form follows PROMO_ENABLED (FE-475)', () => {
+  // The record's own guard, on a router of the two records with stub screens:
+  // the zone's role and option guards are not under test here.
+  const children = masterRoutes().find((r) => r.path === '/master')?.children ?? []
+  const screens = children
+    .filter((r) => r.name === 'master-promocodes' || r.name === 'master-promocode-new')
+    .map(
+      (r) =>
+        ({
+          name: r.name,
+          path: `/master/${r.path}`,
+          beforeEnter: r.beforeEnter,
+          component: { render: () => null },
+        }) as RouteRecordRaw,
+    )
+
+  it.each([
+    ['off', '/master/promocodes', false],
+    ['on', '/master/promocodes/new', true],
+  ])('%s: /master/promocodes/new opens %s', async (_state, lands, on) => {
+    promoFlag.on = on
+    const promoRouter = createRouter({ history: createMemoryHistory(), routes: screens })
+    await promoRouter.push('/master/promocodes/new')
+    expect(promoRouter.currentRoute.value.path).toBe(lands)
   })
 })
 
