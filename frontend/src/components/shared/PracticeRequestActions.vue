@@ -33,8 +33,14 @@
     {{ t('user.screens.practiceRequest.cta') }}
   </VButton>
 
-  <template v-else-if="stage === 'failed'">
-    <p class="request-note">{{ t('user.screens.practiceRequest.failed') }}</p>
+  <template v-else-if="stage === 'failed' || stage === 'unsettled'">
+    <p class="request-note">
+      {{
+        stage === 'failed'
+          ? t('user.screens.practiceRequest.failed')
+          : t('user.screens.practiceRequest.unsettled')
+      }}
+    </p>
     <VButton variant="secondary" size="lg" block @click="emit('retry')">
       {{ t('common.retry') }}
     </VButton>

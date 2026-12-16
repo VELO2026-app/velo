@@ -363,8 +363,14 @@
         {{ t('user.screens.practiceDetail.cancelBooking') }}
       </VButton>
 
-      <!-- FE-437: what a package of this master covers, and buying one. -->
-      <PracticePackages :key="practice.id" :practice="practice" />
+      <!-- FE-437: what a package of this master covers, and buying one. Not for
+           the holder of a one-time link until the master decides (FE-446): the
+           money would stay in a package of a master who may decline. -->
+      <PracticePackages
+        v-if="oneOnOne.role.value !== 'holder'"
+        :key="practice.id"
+        :practice="practice"
+      />
     </div>
 
     <!-- Booking popup; for a person who came by a one-time link it sends a request -->
@@ -619,8 +625,8 @@ const oneOnOne = usePracticeRequest({
   booked: () => booked.value,
   started: () => practiceStarted.value,
   onDecided: () => {
-    void store.fetchPractice(routeParam(route, 'id'))
     void myBookings.refetch()
+    return store.fetchPractice(routeParam(route, 'id'))
   },
 })
 

@@ -468,6 +468,7 @@
         "cta": "Book",
         "failed": "Couldn't check your request",
         "refreshFailed": "Couldn't refresh the status of your request",
+        "unsettled": "Your request has an answer, but the page didn't refresh",
         "waiting": {
           "title": "Request sent",
           "text": "{name} will confirm your booking. We'll send you a notification.",

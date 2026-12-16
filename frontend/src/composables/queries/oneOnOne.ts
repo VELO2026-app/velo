@@ -9,7 +9,8 @@
 //   no request   -> the book button, which sends a request
 //   open         -> waiting for the master; past the start -- too late
 //   accepted     -> the server made the person the addressee: the screen reads
-//                   the practice again and shows its ordinary booked state
+//                   the practice again and shows its ordinary booked state. If
+//                   that read fails, the person gets a retry
 //   declined,
 //   expired,
 //   cancelled    -> the server closed the practice to the person: its read is a
@@ -19,7 +20,7 @@
 // return to the app asks again while the last answer stays on screen.
 // =============================================================================
 
-import { computed, watch, type ComputedRef } from 'vue'
+import { computed, ref, watch, type ComputedRef } from 'vue'
 import { defineQueryOptions, useQuery, useQueryCache } from '@pinia/colada'
 import { getMyOneOnOneRequest } from '@/api/oneOnOne'
 import type { OneOnOneRequestResponse, PracticeResponse } from '@/api/types'
@@ -48,9 +49,11 @@ type OneOnOneRole = 'ordinary' | 'addressee' | 'holder' | 'onlooker'
 /**
  * What the holder's actions on the screen show. `settling` -- the request is
  * decided and the practice is being read again, so there is nothing to press.
+ * `unsettled` -- that read is over and the screen is still the holder's: it
+ * failed, and the person asks for it again.
  */
 export type RequestStage =
-  'loading' | 'failed' | 'available' | 'waiting' | 'late' | 'settling' | 'over'
+  'loading' | 'failed' | 'available' | 'waiting' | 'late' | 'settling' | 'unsettled' | 'over'
 
 /** How a request ended without a booking, for the screen of the closed practice. */
 export interface RequestEnding {
@@ -75,8 +78,8 @@ export interface PracticeRequestOptions {
   booked: () => boolean
   /** The practice's start time has passed. */
   started: () => boolean
-  /** The request was decided: read the practice (and the bookings) again. */
-  onDecided: () => void
+  /** The request was decided: read the practice (and the bookings) again. Settles with the practice read. */
+  onDecided: () => Promise<void>
 }
 
 /** What the practice screen reads back. */
@@ -118,6 +121,16 @@ export function usePracticeRequest(options: PracticeRequestOptions): PracticeReq
     }),
   )
 
+  const rereading = ref(false)
+  async function readDecided(): Promise<void> {
+    rereading.value = true
+    try {
+      await options.onDecided()
+    } finally {
+      rereading.value = false
+    }
+  }
+
   const stage = computed((): RequestStage | null => {
     if (role.value !== 'holder' || options.booked()) return null
     const request = query.data.value
@@ -126,22 +139,35 @@ export function usePracticeRequest(options: PracticeRequestOptions): PracticeReq
     }
     if (request === null) return options.started() ? 'over' : 'available'
     if (request.status === 'open') return options.started() ? 'late' : 'waiting'
-    return 'settling'
+    return rereading.value ? 'settling' : 'unsettled'
   })
 
   // A decision changes what the practice read answers (the addressee, or a 404).
+  const decided = computed(() => stage.value === 'settling' || stage.value === 'unsettled')
   watch(
-    stage,
+    decided,
     (now) => {
-      if (now === 'settling') options.onDecided()
+      if (now) void readDecided()
     },
     { immediate: true },
   )
 
-  // The practice closed under the screen: the answer held here may still say "open".
-  watch(options.gone, (gone) => {
-    if (gone) void query.refetch().catch(() => {})
-  })
+  // "Why is it closed" is awaited once per closing: the answer held here may
+  // still say "open", so it is the read started now that counts. Later reads
+  // are background ones and leave the screen as it is.
+  const explaining = ref(false)
+  let closing = 0
+  watch(
+    options.gone,
+    async (gone) => {
+      const mine = ++closing
+      explaining.value = gone
+      if (!gone) return
+      await query.refetch().catch(() => {})
+      if (mine === closing) explaining.value = false
+    },
+    { immediate: true },
+  )
 
   const ending = computed((): RequestEnding | null => {
     const request = query.data.value
@@ -162,13 +188,9 @@ export function usePracticeRequest(options: PracticeRequestOptions): PracticeReq
         query.asyncStatus.value === 'idle',
     ),
     ending,
-    checkingEnding: computed(
-      () =>
-        options.gone() &&
-        !ending.value &&
-        (query.status.value === 'pending' || query.asyncStatus.value === 'loading'),
-    ),
+    checkingEnding: computed(() => explaining.value && !ending.value),
     retry: async () => {
+      if (stage.value === 'unsettled') return readDecided()
       await query.refetch().catch(() => {})
     },
     sent: (request) => {
