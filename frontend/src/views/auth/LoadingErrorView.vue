@@ -35,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { t } from '@/locales'
 import { reloadFresh, serverAnswersWithin } from '@/platform/chunk-reload'
 import { host } from '@/platform/host'
@@ -47,6 +47,13 @@ const AUTH_ERROR_PATH = '/auth-error'
 
 const retrying = ref(false)
 const toast = useToast()
+
+// The screen can go by itself (a first route that hung arrives, FE-474). A
+// retry still on its way must not reload the app the screen gave way to.
+let shown = true
+onBeforeUnmount(() => {
+  shown = false
+})
 
 /**
  * Full page reload re-runs initAuth() from scratch.
@@ -61,13 +68,15 @@ const toast = useToast()
  */
 async function onRetry(): Promise<void> {
   retrying.value = true
-  if (!(await serverAnswersWithin(host.location.href))) {
+  const answers = await serverAnswersWithin(host.location.href)
+  if (!shown) return
+  if (!answers) {
     retrying.value = false
     toast.error(t('common.connProblem'))
     return
   }
   if (host.location.pathname === AUTH_ERROR_PATH) host.history.replaceState(null, '', '/')
-  void reloadFresh()
+  void reloadFresh(() => shown)
 }
 </script>
 

@@ -25,6 +25,13 @@ import { isSupportedLocale, type Locale } from './instance'
 /** What the person is told: the `data-for` of a sentence in index.html. */
 export type BootProblem = 'network' | 'slow' | 'telegram'
 
+/**
+ * Whether an answer to the screen still holds: false once wait(), done() or
+ * another question has taken the screen since. A retry waits for the server,
+ * and what was missing can arrive meanwhile.
+ */
+export type StillWanted = () => boolean
+
 /** The start's own screen. */
 export interface BootScreen {
   /**
@@ -33,9 +40,10 @@ export interface BootScreen {
    * @param problem - which sentence to show
    * @param botUrl - the bot to go back to; none = no such link
    * @returns resolves when the person asks to retry, or when the browser says
-   *   the network is back; never, if wait() or done() takes the screen first
+   *   the network is back; never, if wait() or done() takes the screen first,
+   *   or after done()
    */
-  ask(problem: BootProblem, botUrl?: string | null): Promise<void>
+  ask(problem: BootProblem, botUrl?: string | null): Promise<StillWanted>
   /** Back to the spinner: whatever was asked is withdrawn. */
   wait(): void
   /** The app is on screen: remove this one. */
@@ -92,14 +100,20 @@ export function createBootScreen(win: Window = host): BootScreen {
     root?.querySelector<HTMLElement>(`[data-boot="${name}"]`) ?? null
 
   let withdraw = (): void => undefined
+  // Moves with everything done to the screen: an answer holds until it does.
+  let turn = 0
+  let removed = false
 
   function wait(): void {
+    turn += 1
     withdraw()
     root?.setAttribute('data-state', 'waiting')
     part('card')?.removeAttribute('data-testid')
   }
 
-  function ask(problem: BootProblem, botUrl: string | null = null): Promise<void> {
+  function ask(problem: BootProblem, botUrl: string | null = null): Promise<StillWanted> {
+    // The app is on screen: nothing is asked over it, and nothing listens.
+    if (removed) return new Promise(() => undefined)
     wait()
     const bot = part('bot')
     if (bot) {
@@ -111,11 +125,12 @@ export function createBootScreen(win: Window = host): BootScreen {
     part('card')?.setAttribute('data-testid', 'screen-error')
     revealInTelegram(win)
 
-    return new Promise<void>((resolve) => {
+    return new Promise<StillWanted>((resolve) => {
       const retry = part('retry')
       const answer = (): void => {
         wait()
-        resolve()
+        const answered = turn
+        resolve(() => turn === answered)
       }
       retry?.addEventListener('click', answer)
       win.addEventListener('online', answer)
@@ -127,6 +142,8 @@ export function createBootScreen(win: Window = host): BootScreen {
   }
 
   function done(): void {
+    removed = true
+    turn += 1
     withdraw()
     root?.remove()
   }

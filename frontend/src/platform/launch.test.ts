@@ -21,7 +21,7 @@
 // relies on.
 // =============================================================================
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
 import {
   APP_SLOW_MS,
   CONFIG_ATTEMPTS,
@@ -41,7 +41,12 @@ import {
   type ConfigAttempt,
   type StartPage,
 } from '@/platform/launch'
-import type { BootProblem, BootScreen } from '@/platform/boot-screen'
+import {
+  BOOT_SCREEN_ID,
+  createBootScreen,
+  type BootProblem,
+  type BootScreen,
+} from '@/platform/boot-screen'
 import { installChunkReload } from '@/platform/chunk-reload'
 import { INSTANCE, applyInstanceConfig } from '@/platform/instance'
 
@@ -144,10 +149,10 @@ function fakeScreen() {
   const screen: BootScreen = {
     ask: (problem, botUrl) => {
       asked.push({ problem, botUrl })
-      return new Promise<void>((resolve) => {
+      return new Promise((resolve) => {
         standing = () => {
           standing = null
-          resolve()
+          resolve(() => true)
         }
       })
     },
@@ -569,6 +574,164 @@ describe('prepareHost -- the Telegram script does not come', () => {
   })
 })
 
+describe('Retry that the start has overtaken', () => {
+  // The person taps Retry, the server takes its time, and meanwhile what was
+  // missing arrives. From that moment the tap may neither put the question
+  // back nor reload the page. The real screen and the real page, on purpose:
+  // the race is between the two.
+
+  /** A server whose answers to HEAD the test gives by hand. */
+  function slowServer(files: () => Promise<Response> = async () => new Response()) {
+    const heads: { answer: () => void; fail: () => void }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string, init?: RequestInit) => {
+        if (init?.method === 'HEAD')
+          return new Promise<Response>((resolve, reject) => {
+            heads.push({
+              answer: () => resolve(new Response()),
+              fail: () => reject(new TypeError('network down')),
+            })
+          })
+        return input.includes('/assets/') ? files() : Promise.resolve(configAnswer())
+      }),
+    )
+    function head(): { answer: () => void; fail: () => void } {
+      const [only] = heads
+      if (!only) throw new Error('the server was not asked')
+      return only
+    }
+    return { asked: () => heads.length, head }
+  }
+
+  function tapRetry(): Promise<unknown> {
+    const retry = document.querySelector<HTMLButtonElement>('[data-boot="retry"]')
+    if (!retry) throw new Error('the page has no Retry')
+    retry.click()
+    return vi.advanceTimersByTimeAsync(0)
+  }
+
+  const screenState = (): string | null | undefined =>
+    document.getElementById(BOOT_SCREEN_ID)?.getAttribute('data-state')
+
+  let reload: MockInstance<() => void>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    document.body.innerHTML = `
+      <div id="${BOOT_SCREEN_ID}" data-state="waiting">
+        <div data-boot="card">
+          <button data-boot="retry" type="button"></button>
+          <a data-boot="bot" hidden></a>
+        </div>
+      </div>`
+    reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  /** The app's code is late, the person has tapped Retry, the server is silent. */
+  async function tappedOnSlowApp() {
+    let arrive = (): void => undefined
+    const started = startApp(
+      () =>
+        new Promise<void>((resolve) => {
+          arrive = resolve
+        }),
+      createBootScreen(),
+    )
+    await vi.advanceTimersByTimeAsync(APP_SLOW_MS)
+    expect(screenState()).toBe('asking')
+    await tapRetry()
+    return async (): Promise<void> => {
+      arrive()
+      await started
+    }
+  }
+
+  it('nothing arrived: the answer is a new page', async () => {
+    const server = slowServer()
+    await tappedOnSlowApp()
+
+    server.head().answer()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('the code arrived, then no answer: nobody listens for the network any more', async () => {
+    const server = slowServer()
+    const arrive = await tappedOnSlowApp()
+    await arrive()
+
+    server.head().fail()
+    await vi.advanceTimersByTimeAsync(0)
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(server.asked()).toBe(1)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('the code arrived, then the answer: the open app is not reloaded', async () => {
+    const server = slowServer()
+    const arrive = await tappedOnSlowApp()
+    await arrive()
+
+    server.head().answer()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('the code arrived while the files of the new page were fetched: no reload either', async () => {
+    const link = document.createElement('link')
+    link.rel = 'modulepreload'
+    link.href = `${window.location.origin}/assets/app-test.js`
+    document.head.append(link)
+    let fetching = 0
+    const server = slowServer(() => {
+      fetching += 1
+      return new Promise<Response>(() => undefined)
+    })
+    const arrive = await tappedOnSlowApp()
+
+    server.head().answer()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetching).toBe(1)
+    await arrive()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no answer', 'fail'],
+    ['an answer', 'answer'],
+  ] as const)(
+    'the Telegram script arrived, then %s: the card stays down, no reload',
+    async (_name, outcome) => {
+      window.history.replaceState(null, '', '/#tgWebAppData=a&tgWebAppVersion=8.0')
+      const appended = captureScripts()
+      const server = slowServer()
+      const ready = prepareHost(createBootScreen())
+      await vi.advanceTimersByTimeAsync(TELEGRAM_SLOW_MS)
+      expect(screenState()).toBe('asking')
+      await tapRetry()
+
+      finishLoad(appendedScript(appended))
+      await ready
+      server.head()[outcome]()
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(screenState()).toBe('waiting')
+      expect(reload).not.toHaveBeenCalled()
+    },
+  )
+})
+
 describe('loadInstanceConfig -- the runtime /config.json (FE-129)', () => {
   const ONE: readonly ConfigAttempt[] = [[0, 3_000]]
 
@@ -592,22 +755,67 @@ describe('loadInstanceConfig -- the runtime /config.json (FE-129)', () => {
     expect(INSTANCE.apiBaseUrl).toBe('https://api.school.example')
   })
 
-  it.each([
-    [
-      'HTML in its place (dev-server SPA fallback)',
-      () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }),
-    ],
-    ['no content type at all', () => new Response(new Blob(['?']))],
-    ['a 404', () => new Response('nope', { status: 404 })],
-    ['a 403', () => new Response('nope', { status: 403 })],
-    ['a broken render', () => configAnswer('{oops')],
-  ])('%s is "no config": build-time defaults, asked once', async (_name, answer) => {
-    const fetchImpl = vi.fn(async () => answer())
+  describe('an answer that is not the config', () => {
+    const answers = [
+      [
+        'HTML in its place',
+        () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }),
+      ],
+      ['no content type at all', () => new Response(new Blob(['?']))],
+      ['a 403', () => new Response('nope', { status: 403 })],
+      ['a broken render', () => configAnswer('{oops')],
+    ] as const
 
-    await expect(loadInstanceConfig(fetchImpl)).resolves.toBe(true)
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1)
-    expect(INSTANCE.apiBaseUrl).toBe('')
+    it.each(answers)(
+      'in production %s is a failed attempt: the next one gets the config',
+      async (_name, answer) => {
+        vi.stubEnv('DEV', false)
+        vi.useFakeTimers()
+        const fetchImpl = vi
+          .fn<typeof fetch>()
+          .mockImplementationOnce(async () => answer())
+          .mockImplementation(async () =>
+            configAnswer('{"apiBaseUrl":"https://api.school.example"}'),
+          )
+
+        const loaded = loadInstanceConfig(fetchImpl)
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        await expect(loaded).resolves.toBe(true)
+        expect(fetchImpl).toHaveBeenCalledTimes(2)
+        expect(INSTANCE.apiBaseUrl).toBe('https://api.school.example')
+      },
+    )
+
+    it.each(answers)(
+      'on the dev server %s is "no config": build-time defaults, asked once',
+      async (_name, answer) => {
+        vi.stubEnv('DEV', true)
+        const fetchImpl = vi.fn(async () => answer())
+
+        await expect(loadInstanceConfig(fetchImpl)).resolves.toBe(true)
+
+        expect(fetchImpl).toHaveBeenCalledTimes(1)
+        expect(INSTANCE.apiBaseUrl).toBe('')
+      },
+    )
+
+    it.each([
+      ['in production', false],
+      ['on the dev server', true],
+    ])('a 404 %s is "no config": build-time defaults, asked once', async (_name, dev) => {
+      vi.stubEnv('DEV', dev)
+      const fetchImpl = vi.fn(async () => new Response('nope', { status: 404 }))
+
+      await expect(loadInstanceConfig(fetchImpl)).resolves.toBe(true)
+
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      expect(INSTANCE.apiBaseUrl).toBe('')
+    })
   })
 
   it.each([
@@ -630,7 +838,7 @@ describe('loadInstanceConfig -- the runtime /config.json (FE-129)', () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockImplementationOnce(failure)
-      .mockResolvedValue(configAnswer('{"apiBaseUrl":"https://api.school.example"}'))
+      .mockImplementation(async () => configAnswer('{"apiBaseUrl":"https://api.school.example"}'))
 
     const loaded = loadInstanceConfig(fetchImpl)
     await vi.advanceTimersByTimeAsync(5_000)
@@ -642,7 +850,9 @@ describe('loadInstanceConfig -- the runtime /config.json (FE-129)', () => {
 
   it('no answer to any attempt: false, after exactly the attempts there are', async () => {
     vi.useFakeTimers()
-    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('network down'))
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() => Promise.reject(new TypeError('network down')))
 
     const loaded = loadInstanceConfig(fetchImpl)
     await vi.advanceTimersByTimeAsync(60_000)
@@ -653,7 +863,9 @@ describe('loadInstanceConfig -- the runtime /config.json (FE-129)', () => {
 
   it('pauses between the attempts', async () => {
     vi.useFakeTimers()
-    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('network down'))
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() => Promise.reject(new TypeError('network down')))
 
     void loadInstanceConfig(fetchImpl, [
       [0, 3_000],

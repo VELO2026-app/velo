@@ -14,6 +14,7 @@ import {
   LOCALE_HINT_KEY,
   createBootScreen,
   type BootProblem,
+  type BootScreen,
 } from '@/platform/boot-screen'
 import { SUPPORTED_LOCALES, type Locale } from '@/platform/instance'
 import { readLocaleHint } from '@/locales'
@@ -171,7 +172,7 @@ describe('createBootScreen', () => {
 
     part('retry').click()
 
-    await expect(asked).resolves.toBeUndefined()
+    await expect(asked).resolves.toBeTypeOf('function')
     expect(root().getAttribute('data-state')).toBe('waiting')
     expect(part('card').hasAttribute('data-testid')).toBe(false)
   })
@@ -181,7 +182,7 @@ describe('createBootScreen', () => {
 
     window.dispatchEvent(new Event('online'))
 
-    await expect(asked).resolves.toBeUndefined()
+    await expect(asked).resolves.toBeTypeOf('function')
   })
 
   it('a withdrawn question is answered by nothing, and leaves no listener behind', async () => {
@@ -227,6 +228,36 @@ describe('createBootScreen', () => {
     expect(off).toHaveBeenCalledWith('online', expect.any(Function))
   })
 
+  it('after done() a question is not put: the network coming back answers nothing', async () => {
+    const screen = createBootScreen()
+    screen.done()
+    let answered = false
+    void screen.ask('network').then(() => {
+      answered = true
+    })
+
+    window.dispatchEvent(new Event('online'))
+    await Promise.resolve()
+
+    expect(answered).toBe(false)
+  })
+
+  it.each([
+    ['nothing happened since', () => undefined, true],
+    ['wait() took the screen', (screen: BootScreen) => screen.wait(), false],
+    ['done() took the screen', (screen: BootScreen) => screen.done(), false],
+    ['another question took it', (screen: BootScreen) => void screen.ask('slow'), false],
+  ])('an answer, then %s: still wanted = %s', async (_name, since, wanted) => {
+    const screen = createBootScreen()
+    const asked = screen.ask('network')
+    part('retry').click()
+    const stillWanted = await asked
+
+    since(screen)
+
+    expect(stillWanted()).toBe(wanted)
+  })
+
   it('a question tells Telegram there is something to show', () => {
     const ready = vi.fn()
     Object.assign(window, { Telegram: { WebApp: { ready } } })
@@ -258,6 +289,6 @@ describe('createBootScreen', () => {
 
     window.dispatchEvent(new Event('online'))
 
-    await expect(asked).resolves.toBeUndefined()
+    await expect(asked).resolves.toBeTypeOf('function')
   })
 })

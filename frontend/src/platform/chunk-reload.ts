@@ -205,9 +205,9 @@ function refreshHostFiles(): Promise<void> {
 }
 
 /** Reload this page so that it really asks for its files again. */
-export async function reloadFresh(): Promise<void> {
+export async function reloadFresh(stillWanted: () => boolean = () => true): Promise<void> {
   await refreshHostFiles()
-  window.location.reload()
+  if (stillWanted()) window.location.reload()
 }
 
 /** What a recovery may do to the page (router/chunkRecovery.ts). */

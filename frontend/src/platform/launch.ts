@@ -43,7 +43,7 @@
 // params the same way (URL query+hash, then session storage).
 // =============================================================================
 
-import type { BootProblem, BootScreen } from './boot-screen'
+import type { BootProblem, BootScreen, StillWanted } from './boot-screen'
 import { hostChunkPage, reloadFresh, serverAnswersWithin, takeChunkError } from './chunk-reload'
 import { host } from './host'
 import { INSTANCE, applyInstanceConfig, type InstanceConfig } from './instance'
@@ -159,12 +159,16 @@ export function applyStandaloneViewport(doc: Document): void {
 /** The runtime instance config the container's nginx renders (FE-129). */
 export const INSTANCE_CONFIG_URL = '/config.json'
 
-/** A status that says "not now", as opposed to "there is no such file". */
-function isTransient(status: number): boolean {
-  return status >= 500 || status === 408 || status === 429
+/**
+ * Whether an answer that is not the config may stand for "this instance has
+ * none". In production only a 404 does. The dev server has no such file and
+ * answers for it with index.html, so there anything but "not now" does.
+ */
+function meansNoConfig(status: number): boolean {
+  return status === 404 || (import.meta.env.DEV && status < 500 && status !== 408 && status !== 429)
 }
 
-/** One try. False = no answer to go by: worth asking again. */
+/** One try. False = neither the config nor word that there is none: worth asking again. */
 async function askForInstanceConfig(fetchImpl: typeof fetch, timeoutMs: number): Promise<boolean> {
   // Not AbortSignal.timeout: older iOS webviews do not have it.
   const controller = new AbortController()
@@ -175,9 +179,8 @@ async function askForInstanceConfig(fetchImpl: typeof fetch, timeoutMs: number):
       cache: 'no-store',
       signal: controller.signal,
     })
-    if (isTransient(response.status)) return false
-    if (!response.ok) return true
-    if (!(response.headers.get('content-type') ?? '').includes('application/json')) return true
+    const json = (response.headers.get('content-type') ?? '').includes('application/json')
+    if (!response.ok || !json) return meansNoConfig(response.status)
     // Read inside the try: a connection dropped mid-body is a failed try too.
     body = await response.text()
   } catch {
@@ -188,7 +191,8 @@ async function askForInstanceConfig(fetchImpl: typeof fetch, timeoutMs: number):
   try {
     applyInstanceConfig(JSON.parse(body) as InstanceConfig)
   } catch {
-    // Malformed JSON: build-time defaults apply.
+    // A broken render: in production another attempt, on the dev server the defaults.
+    return import.meta.env.DEV
   }
   return true
 }
@@ -199,14 +203,14 @@ async function askForInstanceConfig(fetchImpl: typeof fetch, timeoutMs: number):
  * module graph is imported only AFTER this, so the snapshot seams (locales,
  * brand, default locale) see it.
  *
- * Two outcomes are different things. An answer that says there is no config --
- * a 404, or HTML in the file's place (the dev server and `vite preview` answer
- * unknown paths with index.html), and a broken render -- is the golden path:
- * build-time VITE_* and golden defaults apply, asking again cannot help. No
- * answer at all -- a network error, a timeout, a 5xx -- is tried again, and
- * then reported to the caller: the file may well exist.
+ * In production the defaults (build-time VITE_* and golden values) stand in for
+ * a 404 alone. Anything else that is not the config is tried again and then
+ * reported to the caller: a network error, a timeout, any other status, HTML
+ * in the file's place (nginx's SPA fallback, a captive portal), a broken
+ * render. On the dev server, which has no such file, HTML, a 4xx and a broken
+ * file mean the defaults too.
  *
- * @returns false when every attempt ended without an answer
+ * @returns false when no attempt brought the config or a 404
  */
 export async function loadInstanceConfig(
   // eslint-disable-next-line velo-api/no-headers-outside-api -- a static file of the frontend's own origin: no header, not the API
@@ -222,16 +226,16 @@ export async function loadInstanceConfig(
 
 /** What the start may do to the page. Both resolve false when nothing was reloaded. */
 export interface StartPage {
-  /** Load this page anew, if the server answers for it. */
-  reload(): Promise<boolean>
+  /** Load this page anew, if the server answers for it and `stillWanted` holds until then. */
+  reload(stillWanted: StillWanted): Promise<boolean>
   /** The same as the one silent reload of a lost chunk (platform/chunk-reload.ts). */
   reloadOnce(): Promise<boolean>
 }
 
 const hostStartPage: StartPage = {
-  async reload() {
+  async reload(stillWanted) {
     if (!(await serverAnswersWithin(host.location.href))) return false
-    void reloadFresh()
+    void reloadFresh(stillWanted)
     return true
   },
   async reloadOnce() {
@@ -239,15 +243,19 @@ const hostStartPage: StartPage = {
   },
 }
 
-/** Keep `problem` on screen until a retry has a new page on its way. */
+/**
+ * Keep `problem` on screen until a retry has a new page on its way, or until
+ * the retry is overtaken: what was missing arrived while it waited.
+ */
 async function askUntilReloading(
   problem: BootProblem,
   screen: BootScreen,
   page: StartPage,
   botUrl: string | null = null,
 ): Promise<void> {
-  do await screen.ask(problem, botUrl)
-  while (!(await page.reload()))
+  let stillWanted: StillWanted
+  do stillWanted = await screen.ask(problem, botUrl)
+  while (!(await page.reload(stillWanted)) && stillWanted())
 }
 
 /**

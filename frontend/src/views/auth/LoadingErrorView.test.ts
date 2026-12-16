@@ -14,7 +14,7 @@ import { t } from '@/locales'
 
 const page = vi.hoisted(() => ({
   answers: vi.fn<(href: string) => Promise<boolean>>(),
-  reload: vi.fn<() => Promise<void>>(),
+  reload: vi.fn<(stillWanted: () => boolean) => Promise<void>>(),
 }))
 vi.mock('@/platform/chunk-reload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/chunk-reload')>()),
@@ -65,6 +65,35 @@ describe('LoadingErrorView -- Retry', () => {
     expect(page.reload).not.toHaveBeenCalled()
     expect(toastError).toHaveBeenCalledWith(t('common.connProblem'))
     expect(w.get('button').attributes('disabled')).toBeUndefined()
+  })
+
+  it('the screen went while the server was asked: no reload', async () => {
+    let answer = (): void => undefined
+    page.answers.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = () => resolve(true)
+        }),
+    )
+    const w = await retry()
+
+    w.unmount()
+    wrapper = null
+    answer()
+    await flushPromises()
+
+    expect(page.reload).not.toHaveBeenCalled()
+  })
+
+  it('the screen goes while the files of the new page are fetched: the reload is called off', async () => {
+    const w = await retry()
+    const stillWanted = page.reload.mock.calls[0]?.[0]
+    expect(stillWanted?.()).toBe(true)
+
+    w.unmount()
+    wrapper = null
+
+    expect(stillWanted?.()).toBe(false)
   })
 
   it('on /auth-error: the new page is the root, not this screen again', async () => {

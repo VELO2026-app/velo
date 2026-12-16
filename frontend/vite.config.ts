@@ -260,6 +260,25 @@ const precacheReadsOutDir: Plugin = {
   },
 }
 
+/**
+ * `vite preview` serves a build, and a build carries no /config.json (nginx
+ * renders it at container start). Left alone, preview answers for the file with
+ * index.html, which a production build does not take for "no config"
+ * (platform/launch.ts, FE-474): the app would wait on its Retry screen. A dist
+ * that does carry the file serves it.
+ */
+const previewWithoutInstanceConfig: Plugin = {
+  name: 'velo-preview-no-instance-config',
+  configurePreviewServer(server) {
+    const file = resolve(server.config.root, server.config.build.outDir, 'config.json')
+    server.middlewares.use('/config.json', (_req, res, next) => {
+      if (existsSync(file)) return next()
+      res.statusCode = 404
+      res.end()
+    })
+  },
+}
+
 /** resolve.alias (also read by the startup group's import parse, FE-169). */
 const ALIASES: Array<{ find: string | RegExp; replacement: string }> = [
   // FE-117 batch A: @velo/ui resolves to the kit's SOURCES so the app
@@ -326,6 +345,7 @@ export default defineConfig(({ mode }) => {
       preloadAppChunk(),
       perLocaleManifest(frontendDir),
       precacheReadsOutDir,
+      previewWithoutInstanceConfig,
       // tz-i18n §4.1: locale catalogs (src/locales/*.json) compile ahead of
       // runtime into message ASTs. Precompiling alone did NOT keep the
       // message compiler out of the bundle: vue-i18n still shipped it for
