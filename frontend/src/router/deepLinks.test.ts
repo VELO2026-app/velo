@@ -189,6 +189,21 @@ describe('parseStartParam', () => {
     expect(parseStartParam('group_invite__has spaces not url-safe')).toBeNull()
   })
 
+  it('parses personal__{token} -- the one-time link of a one-on-one session (FE-446)', () => {
+    const token = 'p'.repeat(43) // secrets.token_urlsafe(32)
+    expect(`personal__${token}`.length).toBeLessThanOrEqual(64) // Telegram's startapp bound
+    expect(parseStartParam(`personal__${token}`)).toEqual({
+      name: 'personal-link',
+      params: { token },
+    })
+  })
+
+  it('rejects a personal token outside the 16..64 charset/length bound', () => {
+    expect(parseStartParam(`personal__${'p'.repeat(15)}`)).toBeNull()
+    expect(parseStartParam(`personal__${'p'.repeat(65)}`)).toBeNull()
+    expect(parseStartParam('personal__has spaces not url-safe')).toBeNull()
+  })
+
   // Links (3 October): the school kind is `school__` (owner). These pinned
   // curator_group_invite__, right until it proved 65 characters against
   // Telegram's 64 -- the old kind is now no route at all (no legacy).

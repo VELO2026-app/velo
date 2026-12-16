@@ -59,6 +59,7 @@ import {
 } from '@/api/users'
 import { platform } from '@/platform'
 import { clearPersisted, setPersistOwner } from '@/composables/persistedCache'
+import { forgetDiaryMemory, setDiaryOwner } from '@/composables/diaryDeviceMemory'
 import { host } from '@/platform/host'
 import { carryBotHint, newMark, rememberLoginMark } from '@/platform/browser-login'
 import { notifySessionEnd, resetAccountScope, type SessionEndReason } from '@/platform/session'
@@ -141,6 +142,8 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     user.value = replaceEqualDeep(user.value, newUser)
     // Persisted screen data is per account: another account's copy goes.
     if (newUser) setPersistOwner(newUser.id)
+    // The diary's draft and recent searches are per account too (FE-473).
+    setDiaryOwner(newUser?.id ?? null)
   }
 
   /**
@@ -161,6 +164,10 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     // scope below (composables/queries/setup.ts, useQueryScopeStore).
     clearPersisted()
     setPersistOwner(null)
+    // The diary's device memory (draft, recent searches; FE-473): a sign-out
+    // removes it, the next account on this device may be someone else. A
+    // dropped session keeps it under its owner's id for the same person.
+    if (reason === 'logout') forgetDiaryMemory()
     // W-1 / FE-157: every other store goes back to its initial state, and
     // answers still in flight for this account land nowhere. Synchronous:
     // on a 401 it runs before the failing request's own catch.

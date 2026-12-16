@@ -33,6 +33,8 @@ export const keys = {
     lists: () => ['practices', 'list'] as const,
     /** `GET /practices/{id}` -- one practice (the detail screen and its flow views). */
     detail: (practiceId: string) => ['practices', 'detail', practiceId] as const,
+    /** `GET /practices/{id}/one-on-one/request` -- my request by a one-time link (FE-446). */
+    myRequest: (practiceId: string) => ['practices', 'request', practiceId] as const,
     /**
      * `GET /practices` for one calendar week: the range, the facets and the
      * master scope (composables/queries/calendar.ts).

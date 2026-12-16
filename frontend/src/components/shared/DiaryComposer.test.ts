@@ -36,6 +36,7 @@ import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import DiaryComposer from './DiaryComposer.vue'
 import * as diaryApi from '@/api/diary'
 import { useDiaryStore } from '@/stores/diary'
+import { diaryDraftKey, setDiaryOwner } from '@/composables/diaryDeviceMemory'
 import type { DiaryEntryResponse, DiaryFeedResponse } from '@/api/types'
 
 vi.mock('@/api/diary')
@@ -108,6 +109,12 @@ function mount(props: { entryType?: 'note' | 'dream' } = {}): HTMLElement {
   return host
 }
 
+/** The mounted host; throws when nothing is mounted. */
+function mounted(): HTMLElement {
+  if (!host) throw new Error('nothing is mounted')
+  return host
+}
+
 function unmount(): void {
   app?.unmount()
   host?.remove()
@@ -167,6 +174,8 @@ function typeText(value: string): void {
 
 beforeEach(() => {
   localStorage.clear()
+  // The draft is kept per signed-in account (FE-473).
+  setDiaryOwner('user_1')
   createdCount = 0
   composingEvents = []
   pinia = createPinia()
@@ -188,7 +197,7 @@ describe('DiaryComposer -- idle state (1: no chevron, one slot; T24-3: no disabl
     // [owner pass] Supersedes B48's empty-absence: the disc is permanent,
     // Telegram-style; an empty tap is guarded inside onSend.
     expect(slotButtonCount()).toBe(1)
-    expect(host!.querySelector('.composer__slot')).not.toBeNull()
+    expect(mounted().querySelector('.composer__slot')).not.toBeNull()
   })
 
   it('[FE-42 resolved] the mic renders on an empty field and unmounts on the first character (even a space), returns on clear', async () => {
@@ -197,7 +206,7 @@ describe('DiaryComposer -- idle state (1: no chevron, one slot; T24-3: no disabl
     // the spec pins text.length === 0, not the trimmed canSend.
     mount()
     expect(micBtn()).not.toBeNull()
-    expect(micBtn()!.getAttribute('aria-label')).toBe('Голосовой ввод')
+    expect(micBtn()?.getAttribute('aria-label')).toBe('Голосовой ввод')
 
     typeText('hello')
     await nextTick()
@@ -244,10 +253,10 @@ describe('DiaryComposer -- idle state (1: no chevron, one slot; T24-3: no disabl
 
     const mic = host2.querySelector('.composer__btn--side')
     expect(mic).not.toBeNull()
-    expect(mic!.getAttribute('aria-label')).toBe('Голосовой ввод')
+    expect(mic?.getAttribute('aria-label')).toBe('Голосовой ввод')
     // OUTSIDE the field -- a sibling of .composer__field in the root row,
     // not a child of it: it is what narrows the input from the right.
-    expect(mic!.closest('.composer__field')).toBeNull()
+    expect(mic?.closest('.composer__field')).toBeNull()
 
     const ta = host2.querySelector('textarea') as HTMLTextAreaElement
     ta.value = 'hello'
@@ -311,12 +320,16 @@ describe('DiaryComposer -- focus/blur + composingChange', () => {
     textarea().dispatchEvent(new Event('focus'))
     await nextTick()
     expect(composingEvents).toEqual([true])
-    expect(host!.querySelector('.composer')!.classList.contains('composer--composing')).toBe(true)
+    expect(mounted().querySelector('.composer')?.classList.contains('composer--composing')).toBe(
+      true,
+    )
 
     textarea().dispatchEvent(new Event('blur'))
     await nextTick()
     expect(composingEvents).toEqual([true, false])
-    expect(host!.querySelector('.composer')!.classList.contains('composer--composing')).toBe(false)
+    expect(mounted().querySelector('.composer')?.classList.contains('composer--composing')).toBe(
+      false,
+    )
   })
 })
 
@@ -331,8 +344,8 @@ describe('DiaryComposer -- draft preservation (7: outside-tap keeps the draft --
     textarea().dispatchEvent(new Event('blur'))
     await nextTick()
 
-    expect(host!.querySelector('.composer__preview')?.textContent).toBe('unsent draft')
-    expect(localStorage.getItem('velo:diary:draft:note')).toBe('unsent draft')
+    expect(mounted().querySelector('.composer__preview')?.textContent).toBe('unsent draft')
+    expect(localStorage.getItem(diaryDraftKey('note') ?? '')).toBe('unsent draft')
   })
 
   it('the draft survives a remount (navigate away and back)', async () => {
@@ -355,7 +368,7 @@ describe('DiaryComposer -- draft preservation (7: outside-tap keeps the draft --
     mount({ entryType: 'dream' })
     await nextTick()
     expect(textarea().value).toBe('')
-    expect(localStorage.getItem('velo:diary:draft:note')).toBe('note draft')
+    expect(localStorage.getItem(diaryDraftKey('note') ?? '')).toBe('note draft')
   })
 })
 
@@ -376,7 +389,7 @@ describe('DiaryComposer -- send path', () => {
       expect.any(String),
     )
     expect(textarea().value).toBe('')
-    expect(localStorage.getItem('velo:diary:draft:note')).toBeNull()
+    expect(localStorage.getItem(diaryDraftKey('note') ?? '')).toBeNull()
     expect(createdCount).toBe(1)
     // Delivered and the feed refreshed: the stand-in row is gone.
     expect(useDiaryStore().pendingEntries).toHaveLength(0)
@@ -609,7 +622,7 @@ describe('DiaryComposer -- public focus() (FE-70: the dashboard «Добавит
     // exact bug focusField's optimistic composing order prevents).
     textarea().blur()
     await flush()
-    expect(host!.querySelector('.composer__preview')).not.toBeNull()
+    expect(mounted().querySelector('.composer__preview')).not.toBeNull()
 
     root?.focus()
     await flush()

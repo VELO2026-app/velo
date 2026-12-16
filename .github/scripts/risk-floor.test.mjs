@@ -63,6 +63,8 @@ test('every sensitive zone is R3', () => {
     'frontend/src/locales/overlayShape.ts',
     '.github/brand-skins.json',
     'frontend/src/composables/queries/persist.ts',
+    'frontend/src/composables/diaryDeviceMemory.ts',
+    'frontend/src/components/shared/DiarySearchBar.vue',
     'frontend/.husky/pre-push',
     'frontend/scripts/lint-budget.mjs',
     'frontend/scripts/lib/token-audit.test.mjs',

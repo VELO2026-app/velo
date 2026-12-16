@@ -22,18 +22,27 @@
     C-2: Double tap guard (if purchasing return early)
     C-3: Refresh balance on popup open (watch props.open)
 
+  FE-446: with `request` the popup sends a request to the master instead of
+  booking (a person who came by the one-time link of a one-on-one session). The
+  quote, the balance check and the way to the top-up are the booking's.
+
   Props:
     practice   -- PracticeResponse from the detail view
     open       -- controls visibility (v-model pattern via emit)
+    request    -- send a request for the session instead of booking it
 
   Emits:
     close      -- close the popup
     purchased  -- purchase succeeded (parent refreshes data)
+    requested  -- the request is sent (parent shows it)
+    stale      -- the server says the request cannot be made (parent rereads)
 -->
 
 <template>
   <VModal :open="open" @close="onClose">
-    <h2 class="popup__title velo-type-title">{{ t('booking.title') }}</h2>
+    <h2 class="popup__title velo-type-title">
+      {{ request ? t('booking.request.title') : t('booking.title') }}
+    </h2>
 
     <!-- Summary -->
     <div class="popup__summary">
@@ -82,6 +91,12 @@
     <!-- Who pays when it is not the balance (FE-437) -->
     <p v-if="payerNote" class="popup__payer" data-testid="booking-payer">{{ payerNote }}</p>
 
+    <!-- What a request is, and that the balance is charged before the answer (FE-446) -->
+    <div v-if="request" class="popup__payer" data-testid="booking-request">
+      <p class="popup__request-line">{{ t('booking.request.note') }}</p>
+      <p v-if="holdsBalance" class="popup__request-line">{{ t('booking.request.hold') }}</p>
+    </div>
+
     <!-- Total -->
     <div class="popup__total">
       <span class="popup__total-label">{{ t('booking.labels.total') }}</span>
@@ -120,18 +135,28 @@ import { VModal, VButton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useBalanceStore } from '@/stores/balance'
 import { previewPurchase } from '@/api/bookings'
+import { createOneOnOneRequest } from '@/api/oneOnOne'
 import { usePurchaseBooking } from '@/composables/queries/bookings'
 import { ApiResponseError } from '@/api/client'
 import { isOptionEnabled } from '@/platform/instance'
 import { extractApiError } from '@/composables/useApiError'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { formatDate, formatMoney } from '@/utils/format'
-import type { PracticeResponse, PreviewPurchaseResponse } from '@/api/types'
+import type {
+  OneOnOneRequestResponse,
+  PracticeResponse,
+  PreviewPurchaseResponse,
+} from '@/api/types'
 
-const props = defineProps<{
-  practice: PracticeResponse
-  open: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    practice: PracticeResponse
+    open: boolean
+    /** Send a request for the session instead of booking it (FE-446). */
+    request?: boolean
+  }>(),
+  { request: false },
+)
 
 const emit = defineEmits<{
   close: []
@@ -140,6 +165,10 @@ const emit = defineEmits<{
    *  (backend practice_full). The parent shows the fullscreen sold-out
    *  state (i18n:shared.soldOut.title). */
   soldOut: []
+  /** The request is sent; the server's answer (FE-446). */
+  requested: [request: OneOnOneRequestResponse]
+  /** The server refused the request as no longer possible (FE-446). */
+  stale: []
 }>()
 
 const router = useRouter()
@@ -202,17 +231,24 @@ const payerNote = computed(() => {
   return ''
 })
 
-/** The balance is short of what it would be charged. Not said while the payer
- *  is unknown, nor when a package or the company pays. */
-const insufficientBalance = computed(
+/** The balance is what would pay. Unknown while the quote is out or never came. */
+const balancePays = computed(
   () =>
     !props.practice.is_free &&
     !quoting.value &&
     !unchecked.value &&
     !packagePays.value &&
-    !companyPays.value &&
-    !balanceStore.hasEnough(totalCents.value),
+    !companyPays.value,
 )
+
+/** The balance is short of what it would be charged. Not said while the payer
+ *  is unknown, nor when a package or the company pays. */
+const insufficientBalance = computed(
+  () => balancePays.value && !balanceStore.hasEnough(totalCents.value),
+)
+
+/** A request sent now takes the price from the balance (FE-446). */
+const holdsBalance = computed(() => balancePays.value && !insufficientBalance.value)
 
 // tz-whitelabel §4: an instance with the payments option off (FE-151) has no topup
 // screen -- the insufficient-balance path degrades to the plain pay CTA and
@@ -223,6 +259,7 @@ const topupAvailable = paymentsOn
 
 const purchaseButtonText = computed(() => {
   if (insufficientBalance.value && topupAvailable) return t('booking.cta.topup')
+  if (props.request) return t('booking.request.cta')
   if (packagePays.value) return t('user.screens.packages.booking.cta')
   if (props.practice.is_free || companyPays.value) return t('booking.cta.signup')
   return t('booking.cta.pay')
@@ -290,6 +327,46 @@ async function onApplyPromo(): Promise<void> {
   }
 }
 
+/** Leave for the top-up screen. FE-379: the shortfall goes along; the screen
+ *  puts it in the amount field (inside the limits velpay gives). */
+function goToTopup(shortfallCents: number): void {
+  resetState()
+  emit('close')
+  void router.push({
+    name: 'user-topup',
+    ...(shortfallCents > 0 ? { query: { amount_cents: String(shortfallCents) } } : {}),
+  })
+}
+
+/** FE-446: ask the master for the session. A wallet that pays is held now. */
+async function sendRequest(): Promise<void> {
+  purchasing.value = true
+  try {
+    const sent = await createOneOnOneRequest(props.practice.id)
+    resetState()
+    emit('requested', sent)
+  } catch (e) {
+    const refused = e instanceof ApiResponseError ? e : null
+    if (refused?.code === 'insufficient_balance' && topupAvailable) {
+      // The quote did not foresee it (none came, or the balance moved).
+      await balanceStore.refresh()
+      goToTopup(props.practice.price_cents - balanceStore.balanceCents)
+    } else if (refused?.code === 'practice_not_open' || refused?.status === 404) {
+      toast.error(t('booking.request.closed'))
+      resetState()
+      emit('close')
+      emit('stale')
+    } else {
+      toast.error(extractApiError(e, t('booking.request.failed')))
+      // The payer may have changed under the popup (a package used up).
+      void readQuote()
+    }
+  } finally {
+    await balanceStore.refresh()
+    purchasing.value = false
+  }
+}
+
 async function onPurchase(): Promise<void> {
   // C-2: Guard against double tap / rapid clicks.
   if (purchasing.value) return
@@ -298,13 +375,12 @@ async function onPurchase(): Promise<void> {
   // the payments option is on, FE-151; otherwise the attempt falls through
   // to the backend's own insufficient-funds error -- never a 404 redirect).
   if (insufficientBalance.value && topupAvailable) {
-    // FE-379: the shortfall goes along; the top-up screen puts it in the
-    // amount field (inside the limits velpay gives). Insufficient balance
-    // means the total is above the balance, so it is always positive.
-    const shortfallCents = totalCents.value - balanceStore.balanceCents
-    resetState()
-    emit('close')
-    void router.push({ name: 'user-topup', query: { amount_cents: String(shortfallCents) } })
+    goToTopup(totalCents.value - balanceStore.balanceCents)
+    return
+  }
+
+  if (props.request) {
+    await sendRequest()
     return
   }
 
@@ -467,6 +543,15 @@ async function onPurchase(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-14);
   color: var(--velo-text-primary);
+}
+
+/* A request's note (FE-446): the payer line's plate, two lines at most. */
+.popup__request-line {
+  margin: 0;
+}
+
+.popup__request-line + .popup__request-line {
+  margin-top: var(--space-2);
 }
 
 /* Total */

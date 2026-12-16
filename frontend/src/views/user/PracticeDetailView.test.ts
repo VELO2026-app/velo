@@ -37,8 +37,16 @@ import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 
 import { createApp, nextTick, shallowReactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import * as chatsApi from '@/api/chats'
+import * as oneOnOneApi from '@/api/oneOnOne'
+import { PiniaColada } from '@pinia/colada'
+import { coladaOptions } from '@/composables/queries/setup'
 import PracticeDetailView from '@/views/user/PracticeDetailView.vue'
-import type { BookingWithPracticeResponse, SchoolMineItem, PracticeResponse } from '@/api/types'
+import type {
+  BookingWithPracticeResponse,
+  OneOnOneRequestResponse,
+  SchoolMineItem,
+  PracticeResponse,
+} from '@/api/types'
 import { ApiResponseError } from '@/api/client'
 import { applyInstanceConfig } from '@/platform/instance'
 
@@ -70,12 +78,13 @@ vi.mock('@/composables/useViewerTimezone', async () => {
 })
 
 // -- practices store (dependency) --
-const practicesState: {
+// shallowReactive: a practice that closes under the open screen (FE-446).
+const practicesState = shallowReactive<{
   selected: PracticeResponse | null
   selectedLoading: boolean
   selectedError: string | null
   selectedGone: boolean
-} = { selected: null, selectedLoading: false, selectedError: null, selectedGone: false }
+}>({ selected: null, selectedLoading: false, selectedError: null, selectedGone: false })
 const fetchPractice = vi.fn()
 const openPractice = vi.fn()
 const clearSelected = vi.fn()
@@ -140,6 +149,8 @@ vi.mock('@/stores/auth', () => ({
     get role() {
       return authState.role
     },
+    // The booking popup reads the balance through it when it opens.
+    fetchMe: () => Promise.resolve(),
   }),
 }))
 
@@ -177,6 +188,8 @@ vi.mock('@/api/packages', () => ({
 }))
 
 vi.mock('@/api/chats')
+// FE-446: the viewer's own request on a one-on-one session.
+vi.mock('@/api/oneOnOne')
 
 const openLink = vi.fn()
 vi.mock('@/platform', () => ({
@@ -276,7 +289,7 @@ function mount(): HTMLElement {
   host = document.createElement('div')
   document.body.appendChild(host)
   app = createApp(PracticeDetailView).use(createTestI18n())
-  app.use(pinia)
+  app.use(pinia).use(PiniaColada, coladaOptions)
   app.mount(host)
   return host
 }
@@ -295,6 +308,29 @@ function button(label: string): HTMLButtonElement | undefined {
   return Array.from(host?.querySelectorAll('button') ?? []).find((b) =>
     b.textContent?.includes(label),
   )
+}
+
+// FE-470: the cancel question is a VConfirmDialog, teleported to <body>. A
+// closing one lingers with Transition leave classes, so it does not count.
+function dialog(): HTMLElement | null {
+  const overlay = Array.from(document.body.querySelectorAll('.v-modal__overlay')).find(
+    (o) => !o.className.includes('leave'),
+  )
+  return overlay?.querySelector<HTMLElement>('[role="dialog"]') ?? null
+}
+
+function dialogButton(label: string): HTMLButtonElement | undefined {
+  return Array.from(dialog()?.querySelectorAll('button') ?? []).find(
+    (b) => b.textContent?.trim() === label,
+  )
+}
+
+/** Tap the red button, then confirm in the question. */
+async function confirmCancel(): Promise<void> {
+  button('Отменить бронирование')?.click()
+  await flush()
+  dialogButton('Отменить бронирование')?.click()
+  await flush()
 }
 
 // Icon-only controls (VMenu trigger, VMenuItem) carry no text -- match by
@@ -344,6 +380,7 @@ beforeEach(() => {
   // is the harmless default (matches "nothing exists yet" for most fixtures).
   getBookingRecording.mockReset().mockResolvedValue({ status: 'unavailable', url: null })
   openLink.mockReset()
+  vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockReset().mockResolvedValue(null)
 })
 
 afterEach(() => {
@@ -372,9 +409,9 @@ describe('PracticeDetailView', () => {
       practicesState.selectedError = 'Practice not found'
       practicesState.selectedGone = true
       mount()
-      await flush()
+      // The screen first asks whether a request of the viewer explains it (FE-446).
+      await vi.waitFor(() => expect(text()).toContain('Страница недоступна'))
 
-      expect(text()).toContain('Страница недоступна')
       expect(text()).toContain('только ученикам мастера')
       // Neither the server's wording nor the error marker of the crash detector.
       expect(text()).not.toContain('Practice not found')
@@ -1006,6 +1043,436 @@ describe('PracticeDetailView', () => {
     })
   })
 
+  describe('a one-on-one session by a one-time link (FE-446)', () => {
+    function request(overrides: Partial<OneOnOneRequestResponse> = {}): OneOnOneRequestResponse {
+      return {
+        id: 'r1',
+        practice_id: 'p1',
+        status: 'open',
+        held_cents: 2500,
+        ...overrides,
+      } as OneOnOneRequestResponse
+    }
+
+    function answers(value: OneOnOneRequestResponse | null): void {
+      vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockResolvedValue(value)
+    }
+
+    beforeEach(() => {
+      practicesState.selected = practice({ practice_type: 'one_on_one', addressee_user_id: null })
+    })
+
+    it('holds the action until it knows whether a request is already there', async () => {
+      vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockReturnValue(new Promise(() => {}))
+      mount()
+      await flush()
+
+      const primary = host?.querySelector<HTMLButtonElement>('[data-testid="request-book"]')
+      expect(primary?.disabled).toBe(true)
+    })
+
+    it('no request yet: offers to book, and the window it opens sends a request', async () => {
+      mount()
+      await vi.waitFor(() => expect(button('Записаться')?.disabled).toBe(false))
+      expect(oneOnOneApi.getMyOneOnOneRequest).toHaveBeenCalledWith('p1')
+      expect(button('Забронировать')).toBeUndefined()
+
+      button('Записаться')?.click()
+
+      await vi.waitFor(() => expect(document.body.textContent).toContain('Запрос на запись'))
+    })
+
+    it('a request that is open: waiting for the master, nothing to press', async () => {
+      answers(request({ held_cents: 0 }))
+      mount()
+
+      await vi.waitFor(() => expect(text()).toContain('Запрос отправлен'))
+      expect(text()).toContain('Мастер подтвердит запись, мы пришлём уведомление.')
+      expect(text()).not.toContain('деньги вернутся на баланс')
+      expect(button('Записаться')).toBeUndefined()
+      expect(button('Забронировать')).toBeUndefined()
+    })
+
+    it('money held for the request: says it comes back on a refusal', async () => {
+      answers(request({ held_cents: 2500 }))
+      mount()
+
+      await vi.waitFor(() =>
+        expect(text()).toContain('Если запрос отклонят, деньги вернутся на баланс.'),
+      )
+    })
+
+    it('a request still open at the start: says the time has passed', async () => {
+      practicesState.selected = practice({
+        practice_type: 'one_on_one',
+        addressee_user_id: null,
+        scheduled_at: new Date(NOW_MS - HOUR).toISOString(),
+      })
+      answers(request())
+      mount()
+
+      await vi.waitFor(() => expect(text()).toContain('Мастер не ответил до начала.'))
+      expect(text()).not.toContain('Запрос отправлен')
+    })
+
+    it('no request and the start has passed: no action at all', async () => {
+      practicesState.selected = practice({
+        practice_type: 'one_on_one',
+        addressee_user_id: null,
+        scheduled_at: new Date(NOW_MS - HOUR).toISOString(),
+      })
+      mount()
+      await vi.waitFor(() => expect(oneOnOneApi.getMyOneOnOneRequest).toHaveBeenCalled())
+      await flush()
+
+      expect(button('Записаться')).toBeUndefined()
+      expect(button('Забронировать')).toBeUndefined()
+      expect(text()).not.toContain('Запрос отправлен')
+    })
+
+    it('a paid session with payments off takes no new request', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+      mount()
+
+      await vi.waitFor(() => expect(host?.querySelector('.detail__booking-closed')).not.toBeNull())
+      expect(button('Записаться')).toBeUndefined()
+    })
+
+    it('a read that failed: offers a retry, and the retry brings the action', async () => {
+      vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockRejectedValue(new Error('offline'))
+      mount()
+
+      await vi.waitFor(() => expect(text()).toContain('Не удалось проверить ваш запрос'))
+      expect(button('Записаться')).toBeUndefined()
+
+      answers(null)
+      button('Повторить')?.click()
+
+      await vi.waitFor(() => expect(button('Записаться')?.disabled).toBe(false))
+    })
+
+    it('the person the session is for books it like any session', async () => {
+      practicesState.selected = practice({
+        practice_type: 'one_on_one',
+        addressee_user_id: 'user_1',
+      })
+      mount()
+      await flush()
+
+      expect(button('Забронировать')).toBeDefined()
+      expect(button('Записаться')).toBeUndefined()
+      expect(oneOnOneApi.getMyOneOnOneRequest).not.toHaveBeenCalled()
+    })
+
+    it("somebody else's session offers nothing to book", async () => {
+      practicesState.selected = practice({
+        practice_type: 'one_on_one',
+        addressee_user_id: 'user_2',
+      })
+      mount()
+      await flush()
+
+      expect(text()).toContain('Утренняя практика')
+      expect(button('Забронировать')).toBeUndefined()
+      expect(button('Записаться')).toBeUndefined()
+      expect(oneOnOneApi.getMyOneOnOneRequest).not.toHaveBeenCalled()
+    })
+
+    it("somebody else's paid session with payments off shows no closed note either", async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+      practicesState.selected = practice({
+        practice_type: 'one_on_one',
+        addressee_user_id: 'user_2',
+      })
+      mount()
+      await flush()
+
+      expect(text()).toContain('Утренняя практика')
+      expect(host?.querySelector('.detail__booking-closed')).toBeNull()
+    })
+
+    it('the curator of its school is not asked to request a seat', async () => {
+      practicesState.selected = practice({
+        practice_type: 'one_on_one',
+        addressee_user_id: null,
+        school_id: 'school_1',
+      })
+      schoolsHubState.mine = [school('school_1', 'curator')]
+      mount()
+      await flush()
+
+      expect(button('Записаться')).toBeUndefined()
+      expect(button('Забронировать')).toBeUndefined()
+      expect(oneOnOneApi.getMyOneOnOneRequest).not.toHaveBeenCalled()
+    })
+
+    it('an ordinary practice never asks for a request', async () => {
+      practicesState.selected = practice()
+      mount()
+      await flush()
+
+      expect(button('Забронировать')).toBeDefined()
+      expect(oneOnOneApi.getMyOneOnOneRequest).not.toHaveBeenCalled()
+    })
+
+    it('a booking that is already there wins over the request', async () => {
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      answers(request({ status: 'accepted' }))
+      mount()
+      await flush()
+
+      expect(text()).toContain('Вы записаны')
+      expect(host?.querySelector('[data-testid="request-book"]')).toBeNull()
+      expect(text()).not.toContain('Запрос отправлен')
+    })
+
+    it('a request already accepted on the first read: reads the practice and the bookings again', async () => {
+      answers(request({ status: 'accepted' }))
+      mount()
+
+      await vi.waitFor(() => expect(fetchPractice).toHaveBeenCalledWith('p1'))
+      // Once for the mount itself (B30), once for the decision.
+      expect(refetchMyBookings).toHaveBeenCalledTimes(2)
+    })
+
+    it('the master answers while the screen is open: a return to the app picks it up', async () => {
+      answers(request())
+      mount()
+      await vi.waitFor(() => expect(text()).toContain('Запрос отправлен'))
+      expect(fetchPractice).not.toHaveBeenCalled()
+
+      answers(request({ status: 'accepted' }))
+      document.dispatchEvent(new Event('visibilitychange'))
+
+      await vi.waitFor(() => expect(fetchPractice).toHaveBeenCalledWith('p1'))
+    })
+
+    it('a failed refresh keeps the answer on screen and says it may be old', async () => {
+      answers(request())
+      mount()
+      await vi.waitFor(() => expect(text()).toContain('Запрос отправлен'))
+
+      vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockRejectedValue(new Error('offline'))
+      document.dispatchEvent(new Event('visibilitychange'))
+
+      await vi.waitFor(() => expect(text()).toContain('Не удалось обновить'))
+      expect(text()).toContain('Запрос отправлен')
+    })
+
+    it('the session closes under the open screen: asks again why', async () => {
+      answers(request({ held_cents: 0 }))
+      mount()
+      await vi.waitFor(() => expect(text()).toContain('Запрос отправлен'))
+
+      // The answer held here still says "open": neither screen is true until the new one lands.
+      let answer: (value: OneOnOneRequestResponse) => void = () => {}
+      vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockReturnValue(
+        new Promise((resolve) => (answer = resolve)),
+      )
+      practicesState.selected = null
+      practicesState.selectedError = 'Practice not found'
+      practicesState.selectedGone = true
+      await flush()
+      expect(host?.querySelector('.detail__loader')).not.toBeNull()
+      expect(text()).not.toContain('Страница недоступна')
+
+      answer(request({ status: 'declined', held_cents: 0 }))
+
+      await vi.waitFor(() => expect(text()).toContain('Приглашение отменено'))
+    })
+
+    describe('the master accepted and the session could not be read again', () => {
+      it('offers a retry in place of the spinning button, and the retry finishes the job', async () => {
+        let readOver: () => void = () => {}
+        fetchPractice.mockReturnValue(new Promise<void>((resolve) => (readOver = resolve)))
+        answers(request({ status: 'accepted' }))
+        mount()
+        await vi.waitFor(() => expect(fetchPractice).toHaveBeenCalled())
+        await flush()
+        expect(
+          host?.querySelector<HTMLButtonElement>('[data-testid="request-book"]')?.disabled,
+        ).toBe(true)
+        expect(button('Повторить')).toBeUndefined()
+
+        // The store keeps the shown practice when a refresh fails.
+        readOver()
+        await vi.waitFor(() =>
+          expect(text()).toContain('Ответ на ваш запрос пришёл, но страница не обновилась'),
+        )
+        expect(host?.querySelector('[data-testid="request-book"]')).toBeNull()
+
+        fetchPractice.mockImplementation(async () => {
+          practicesState.selected = practice({
+            practice_type: 'one_on_one',
+            addressee_user_id: 'user_1',
+          })
+          bookingsState.bookings = [booking()]
+        })
+        button('Повторить')?.click()
+
+        await vi.waitFor(() => expect(text()).toContain('Вы записаны'))
+        expect(text()).not.toContain('страница не обновилась')
+      })
+    })
+
+    describe('packages of sessions', () => {
+      const buy = (): Element | null =>
+        host?.querySelector('[data-testid="practice-buy-package"]') ?? null
+
+      it.each([
+        ['before the request is sent', null, 'Записаться'],
+        ['while the master decides', request(), 'Запрос отправлен'],
+      ])('are not sold to the holder of the link %s', async (_when, value, shown) => {
+        // An ordinary practice first: the block has its answers and draws the offer.
+        practicesState.selected = practice()
+        mount()
+        await vi.waitFor(() => expect(buy()).not.toBeNull())
+
+        answers(value)
+        practicesState.selected = practice({ practice_type: 'one_on_one', addressee_user_id: null })
+
+        await vi.waitFor(() => expect(text()).toContain(shown))
+        expect(buy()).toBeNull()
+      })
+
+      it('are sold to the person once the session is theirs', async () => {
+        practicesState.selected = practice({
+          practice_type: 'one_on_one',
+          addressee_user_id: 'user_1',
+        })
+        mount()
+
+        await vi.waitFor(() => expect(buy()).not.toBeNull())
+      })
+    })
+
+    describe('the session closed to the person', () => {
+      beforeEach(() => {
+        practicesState.selected = null
+        practicesState.selectedError = 'Practice not found'
+        practicesState.selectedGone = true
+      })
+
+      it.each([
+        ['no request of the viewer', () => Promise.resolve(null)],
+        ['a request that is still open', () => Promise.resolve(request())],
+        ['the reason could not be read', () => Promise.reject(new Error('offline'))],
+      ])('%s: a return to the app keeps the screen, no loader', async (_what, first) => {
+        const read = vi.mocked(oneOnOneApi.getMyOneOnOneRequest)
+        read.mockImplementation(first)
+        mount()
+        await vi.waitFor(() => expect(text()).toContain('Страница недоступна'))
+
+        read.mockClear().mockReturnValue(new Promise(() => {}))
+        document.dispatchEvent(new Event('visibilitychange'))
+        // The background read has to be in flight for the absence below to mean anything.
+        await vi.waitFor(() => expect(read).toHaveBeenCalled())
+        await flush()
+
+        expect(host?.querySelector('.detail__loader')).toBeNull()
+        expect(text()).toContain('Страница недоступна')
+      })
+
+      it('closed again before the first answer: the loader waits for the second', async () => {
+        const read = vi.mocked(oneOnOneApi.getMyOneOnOneRequest)
+        const hold = (): ((value: OneOnOneRequestResponse) => void) => {
+          let answer: (value: OneOnOneRequestResponse) => void = () => {}
+          read.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+          return (value) => answer(value)
+        }
+        const show = async (open: boolean): Promise<void> => {
+          practicesState.selected = open
+            ? practice({ practice_type: 'one_on_one', addressee_user_id: null })
+            : null
+          practicesState.selectedError = open ? null : 'Practice not found'
+          practicesState.selectedGone = !open
+          await flush()
+        }
+        await show(true)
+        answers(request())
+        mount()
+        await vi.waitFor(() => expect(text()).toContain('Запрос отправлен'))
+
+        const first = hold()
+        await show(false)
+        await show(true)
+        const second = hold()
+        await show(false)
+
+        first(request())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        await flush()
+        expect(host?.querySelector('.detail__loader')).not.toBeNull()
+        expect(text()).not.toContain('Страница недоступна')
+
+        second(request({ status: 'declined', held_cents: 0 }))
+        await vi.waitFor(() => expect(text()).toContain('Приглашение отменено'))
+      })
+
+      it('keeps the loader until the reason has answered', async () => {
+        vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockReturnValue(new Promise(() => {}))
+        mount()
+        await flush()
+
+        expect(host?.querySelector('.detail__loader')).not.toBeNull()
+        expect(text()).not.toContain('Страница недоступна')
+      })
+
+      it.each([
+        ['declined', 'Приглашение отменено', 'Записаться по этому приглашению больше нельзя.'],
+        ['expired', 'Запрос истёк', 'Мастер не ответил до начала.'],
+        ['cancelled', 'Запись отменена', 'Встречу отменили.'],
+      ] as const)('%s: says so', async (status, title, body) => {
+        answers(request({ status, held_cents: 0 }))
+        mount()
+
+        await vi.waitFor(() => expect(text()).toContain(title))
+        expect(text()).toContain(body)
+        expect(text()).not.toContain('Страница недоступна')
+        expect(text()).not.toContain('Деньги вернулись на баланс')
+      })
+
+      it('money was held: says it is back on the balance', async () => {
+        answers(request({ status: 'declined', held_cents: 2500 }))
+        mount()
+
+        await vi.waitFor(() => expect(text()).toContain('Деньги вернулись на баланс.'))
+      })
+
+      it('the back button leaves the screen', async () => {
+        answers(request({ status: 'declined' }))
+        mount()
+        await vi.waitFor(() => expect(text()).toContain('Приглашение отменено'))
+
+        window.history.replaceState({ back: '/x' }, '')
+        onTestFinished(() => window.history.replaceState(null, ''))
+        button('Назад')?.click()
+
+        expect(back).toHaveBeenCalled()
+      })
+
+      it.each([
+        ['no request of the viewer', null],
+        ['a request that is still open', request()],
+      ])('%s: the ordinary unavailable screen', async (_what, value) => {
+        answers(value)
+        mount()
+
+        await vi.waitFor(() => expect(text()).toContain('Страница недоступна'))
+        expect(text()).not.toContain('Приглашение отменено')
+      })
+
+      it('the reason could not be read: the ordinary unavailable screen', async () => {
+        vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockRejectedValue(new Error('offline'))
+        mount()
+
+        await vi.waitFor(() => expect(text()).toContain('Страница недоступна'))
+      })
+    })
+  })
+
   describe('cancelling a booking', () => {
     it('offers cancel for a confirmed booking on a future practice', async () => {
       bookingsState.bookings = [booking({ status: 'confirmed' })]
@@ -1032,16 +1499,117 @@ describe('PracticeDetailView', () => {
       expect(button('Отменить бронирование')).toBeUndefined()
     })
 
-    it('cancels through the cancel mutation and reports success', async () => {
-      bookingsState.bookings = [booking({ id: 'b7', status: 'confirmed' })]
+    // FE-470: the red button only asks. The request leaves after the person
+    // confirms in the dialog (teleported to <body>, so it is queried there).
+    it('the cancel button asks first and sends nothing', async () => {
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
       mount()
       await flush()
 
       button('Отменить бронирование')?.click()
       await flush()
 
+      expect(dialog()?.textContent).toContain('Отменить бронирование?')
+      expect(cancelBooking).not.toHaveBeenCalled()
+    })
+
+    it('a paid booking: the question names the refund rule before the cancel', async () => {
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('При поздней отмене оплата не вернётся')
+    })
+
+    it('a free booking: the question says nothing about money', async () => {
+      practicesState.selected = practice({ is_free: true, price_cents: 0 })
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('Место освободится для других')
+      expect(dialog()?.textContent).not.toContain('оплат')
+    })
+
+    it('payments off: a paid booking still hears the refund rule (paid before the switch)', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+      practicesState.selected = practice({ is_free: false, price_cents: 2500 })
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('При поздней отмене оплата не вернётся')
+    })
+
+    it('a booking a company paid: the question names no payment', async () => {
+      practicesState.selected = practice({ is_free: false, price_cents: 2500 })
+      bookingsState.bookings = [booking({ status: 'confirmed', company_school_id: 's1' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+
+      expect(dialog()?.textContent).toContain('Место освободится для других')
+      expect(dialog()?.textContent).not.toContain('оплат')
+    })
+
+    it.each([
+      ['left the list', (): BookingWithPracticeResponse[] => []],
+      ['is cancelled already', () => [booking({ status: 'cancelled' })]],
+    ])(
+      'the booking %s while the question was open: the confirm closes it, sends nothing',
+      async (_, after) => {
+        bookingsState.bookings = [booking({ status: 'confirmed' })]
+        mount()
+        await flush()
+
+        button('Отменить бронирование')?.click()
+        await flush()
+        bookingsState.bookings = after()
+        await flush()
+        dialogButton('Отменить бронирование')?.click()
+        await flush()
+
+        expect(cancelBooking).not.toHaveBeenCalled()
+        expect(dialog()).toBeNull()
+      },
+    )
+
+    it('«Не отменять» closes the question and keeps the booking', async () => {
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+
+      button('Отменить бронирование')?.click()
+      await flush()
+      dialogButton('Не отменять')?.click()
+      await flush()
+
+      expect(dialog()).toBeNull()
+      expect(cancelBooking).not.toHaveBeenCalled()
+    })
+
+    it('cancels through the cancel mutation after the confirm and reports success', async () => {
+      bookingsState.bookings = [booking({ id: 'b7', status: 'confirmed' })]
+      mount()
+      await flush()
+
+      await confirmCancel()
+
       expect(cancelBooking).toHaveBeenCalledWith({ bookingId: 'b7', practiceId: 'p1' })
       expect(toastSuccess).toHaveBeenCalledWith('Бронирование отменено')
+      expect(dialog()).toBeNull()
     })
 
     it("surfaces the server's REAL error and does NOT claim success", async () => {
@@ -1056,13 +1624,13 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      button('Отменить бронирование')?.click()
-      await flush()
+      await confirmCancel()
 
       expect(toastError).toHaveBeenCalledWith(
         'Эта практика уже завершена — отменить бронирование нельзя',
       )
       expect(toastSuccess).not.toHaveBeenCalled()
+      expect(dialog()).toBeNull()
     })
 
     it('an unmapped error code falls back to the generic cancel message', async () => {
@@ -1076,8 +1644,7 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      button('Отменить бронирование')?.click()
-      await flush()
+      await confirmCancel()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось отменить бронирование')
       expect(toastSuccess).not.toHaveBeenCalled()
@@ -1089,14 +1656,13 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      button('Отменить бронирование')?.click()
-      await flush()
+      await confirmCancel()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось отменить бронирование')
       expect(toastSuccess).not.toHaveBeenCalled()
     })
 
-    it('does NOT double-cancel when the button is hit twice in flight', async () => {
+    it('does NOT double-cancel when the confirm is hit twice in flight', async () => {
       let resolve!: (v: undefined) => void
       cancelBooking.mockReturnValue(
         new Promise((r) => {
@@ -1108,8 +1674,10 @@ describe('PracticeDetailView', () => {
       await flush()
 
       button('Отменить бронирование')?.click()
+      await flush()
+      dialogButton('Отменить бронирование')?.click()
       await nextTick()
-      button('Отменить бронирование')?.click()
+      dialogButton('Отменить бронирование')?.click()
       await nextTick()
 
       expect(cancelBooking).toHaveBeenCalledTimes(1)
