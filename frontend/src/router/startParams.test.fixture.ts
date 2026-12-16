@@ -81,6 +81,11 @@ export const START_PARAM_KINDS: readonly StartParamKind[] = [
     lands: everyone({ name: 'student-join', params: { token: TOKEN } }),
   },
   {
+    kind: 'personal',
+    value: `personal__${TOKEN}`,
+    lands: everyone({ name: 'personal-link', params: { token: TOKEN } }),
+  },
+  {
     kind: 'school',
     value: `school__${TOKEN}`,
     lands: everyone({ name: 'school-join', params: { token: TOKEN } }),

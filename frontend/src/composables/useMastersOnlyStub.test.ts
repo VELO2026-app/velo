@@ -53,6 +53,7 @@ const NAMES = [
   'school-master-offer',
   'group-join',
   'student-join',
+  'personal-link',
 ]
 
 type Account = {
@@ -137,6 +138,12 @@ describe('where the stub never reaches', () => {
     'student-join',
   ])('a student opens %s', async (route) => {
     expect(await stubbed({ role: 'user' }, route)).toBe(false)
+  })
+
+  // FE-446: the link is spent by opening it and leads to a user screen the
+  // person has no way into here, so it must stay unopened for the phone.
+  it('a student does not open a one-time link at a computer', async () => {
+    expect(await stubbed({ role: 'user' }, 'personal-link')).toBe(true)
   })
 
   it('the console keeps an admin without a master profile', async () => {

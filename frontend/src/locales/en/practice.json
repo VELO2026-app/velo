@@ -59,6 +59,14 @@
       "purchaseFailed": "Failed to complete the booking",
       "bookingError": "Booking error",
       "promoFailed": "Failed to verify the promo code"
+    },
+    "request": {
+      "title": "Booking request",
+      "note": "The place is yours once the master confirms the booking.",
+      "hold": "The money is charged now. If the request is declined, it goes back to your balance.",
+      "cta": "Send request",
+      "failed": "Couldn't send the request",
+      "closed": "Booking is already closed"
     }
   },
   "practice": {
