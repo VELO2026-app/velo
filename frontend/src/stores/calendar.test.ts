@@ -46,6 +46,15 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+// FE-476: the build with the difficulty hidden (the alt layout, Goodo).
+const difficulty = vi.hoisted(() => ({ shown: true }))
+vi.mock('@/utils/sessionDifficulty', () => ({
+  isDifficultyShown: () => difficulty.shown,
+}))
+afterEach(() => {
+  difficulty.shown = true
+})
+
 describe('useCalendarStore', () => {
   describe('weekParams (the week query key)', () => {
     it('the range is the window +-1 day (UTC boundaries), no scope, no filters', () => {
@@ -135,12 +144,14 @@ describe('useCalendarStore', () => {
       // The window itself moved.
       const expectedAnchor = new Date(NOW_ISO)
       expectedAnchor.setUTCDate(expectedAnchor.getUTCDate() + 3)
-      expect(store.localDateKey(store.days[0]!)).toBe(expectedAnchor.toISOString().slice(0, 10))
+      expect(store.days.map((d) => store.localDateKey(d))[0]).toBe(
+        expectedAnchor.toISOString().slice(0, 10),
+      )
 
       // Back to today: still no selection change, clamped at the today limit.
       store.shiftDays(-10)
       expect(store.selectedDate).toBe(before)
-      expect(store.localDateKey(store.days[0]!)).toBe(NOW_ISO.slice(0, 10))
+      expect(store.days.map((d) => store.localDateKey(d))[0]).toBe(NOW_ISO.slice(0, 10))
     })
 
     it('the range is widened to cover the out-of-window selected day', () => {
@@ -166,6 +177,16 @@ describe('useCalendarStore', () => {
   })
 
   describe('applyFilters', () => {
+    it('a saved difficulty does not reach the key while the build hides it (FE-476)', () => {
+      difficulty.shown = false
+      const store = useCalendarStore()
+
+      store.applyFilters({ direction: ['meditation'], difficulty: ['high'] })
+
+      expect(store.weekParams.filters.difficulty).toBeUndefined()
+      expect(store.weekParams.filters.direction).toEqual(['meditation'])
+    })
+
     it('applies a facet filter: it reaches the key, as a real reload', () => {
       const store = useCalendarStore()
       store.shiftDays(1)
