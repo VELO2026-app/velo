@@ -133,7 +133,15 @@
         @expand-reviews="expandReviews"
         @more-reviews="loadMoreReviews"
         @copy-link="onCopySharedLink"
-      />
+      >
+        <template v-if="isUpcoming && isPersonal" #personal>
+          <PersonalLinkPanel
+            :practice="practice"
+            :attendance="attendance"
+            @changed="onPersonalChanged"
+          />
+        </template>
+      </MasterWebPracticeDetail>
 
       <!-- ===================== UPCOMING hub (WI-B) ===================== -->
       <div v-else-if="isUpcoming" class="practice-detail__content">
@@ -169,6 +177,15 @@
           <span class="pd-addressee__label">{{ t('masterScreens.personal.forWhom') }}</span>
           <span class="pd-addressee__name">{{ addresseeLabel }}</span>
         </p>
+
+        <!-- FE-445: the one-time link and the request by it. Right under the hero: a
+             notification about a request opens this screen for these buttons. -->
+        <PersonalLinkPanel
+          v-if="isPersonal"
+          :practice="practice"
+          :attendance="attendance"
+          @changed="onPersonalChanged"
+        />
 
         <!-- FE-413: «Zoom» as on the dashboard card, with the same states: a
              meeting still being created disables it, a failed one turns it
@@ -545,6 +562,9 @@ const MasterWebPracticeDetail = defineAsyncComponent(
   () => import('@/components/masterWeb/MasterWebPracticeDetail.vue'),
 )
 
+// FE-445: only a personal practice draws it, so it is loaded on demand.
+const PersonalLinkPanel = defineAsyncComponent(() => import('@/views/master/PersonalLinkPanel.vue'))
+
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -570,6 +590,7 @@ const isPast = computed(
 )
 const isUpcoming = computed((): boolean => practice.value != null && !isPast.value)
 const isDraft = computed((): boolean => practice.value?.status === 'draft')
+const isPersonal = computed((): boolean => practice.value?.practice_type === 'one_on_one')
 // The workplace names the screen by the practice, as the console's page does; a title that is
 // still unknown is the phone's word.
 const headerTitle = computed((): string => {
@@ -613,6 +634,25 @@ async function refreshZoomStatus(): Promise<void> {
   } catch {
     // The status on screen stays; the dashboard asks its list again.
   }
+}
+
+// -- A personal practice (FE-445) --
+
+/** Re-reads a personal practice: its addressee changes under this screen when a request is
+ *  answered. Never rejects: the screen keeps what it has. */
+async function refreshPersonal(): Promise<void> {
+  const epoch = loadEpoch
+  try {
+    const fresh = await getPractice(practiceId)
+    if (epoch === loadEpoch) practice.value = fresh
+  } catch {
+    // What is on screen stays.
+  }
+}
+
+function onPersonalChanged(): void {
+  void loadAttendance()
+  void refreshPersonal()
 }
 
 // Practices' insights in the Colada cache, shared with Analytics / Practices

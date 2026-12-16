@@ -1,5 +1,11 @@
 {
   "errors": {
+    "not_one_on_one": "Only the personal format has a personal link.",
+    "practice_not_open": "This is closed already: the start time has passed, it was cancelled or it isn't published yet.",
+    "addressee_set": "The person is already chosen, so a personal link is not needed.",
+    "request_open": "A request already came by the link. Answer it first.",
+    "request_decided": "This request was already answered or is closed.",
+    "request_expired": "The start time has passed, so the request can't be answered any more.",
     "addressee_is_master": "You can’t pick yourself. Pick a student from the list.",
     "addressee_not_student": "This person is not one of your students. Pick a student from the list.",
     "addressee_unavailable": "This person’s access is closed. Pick another student.",

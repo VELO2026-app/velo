@@ -1539,6 +1539,132 @@ describe('CreatePracticeView', () => {
       )
     }
 
+    describe('by a one-time link (FE-445)', () => {
+      async function chooseByLink(): Promise<void> {
+        button('По личной ссылке')?.click()
+        await flush()
+      }
+
+      it('posts without an addressee, even one picked before, and opens the practice to issue the link', async () => {
+        serveStudents(students)
+        mount()
+        await flush()
+        await fillMinimalForm()
+        await makePersonal()
+        button('Борис Образец')?.click()
+        await flush()
+        await chooseByLink()
+
+        submitForm()
+        await flush()
+
+        expect(sentBody()).toMatchObject({ practice_type: 'one_on_one', addressee_user_id: null })
+        expect(replace).toHaveBeenCalledWith({
+          name: 'master-practice-detail',
+          params: { id: 'p_new' },
+          query: { link: 'new' },
+        })
+      })
+
+      it('needs no student at all', async () => {
+        serveStudents(students)
+        mount()
+        await flush()
+        await fillMinimalForm()
+        await makePersonal()
+        await chooseByLink()
+
+        submitForm()
+        await flush()
+
+        expect(sentBody()).toMatchObject({ practice_type: 'one_on_one', addressee_user_id: null })
+      })
+
+      it('leads to the list as before when a student is picked', async () => {
+        serveStudents(students)
+        mount()
+        await flush()
+        await fillMinimalForm()
+        await makePersonal()
+        button('Борис Образец')?.click()
+        await flush()
+
+        submitForm()
+        await flush()
+
+        expect(replace).toHaveBeenCalledWith({ name: 'master-practices' })
+      })
+
+      it('says what the link is for in place of the students', async () => {
+        serveStudents(students)
+        mount()
+        await flush()
+        await makePersonal()
+        expect(text()).not.toContain('После создания вы получите ссылку')
+
+        await chooseByLink()
+
+        expect(text()).toContain('Для человека, которого ещё нет среди ваших учеников.')
+        expect(studentRows()).toEqual([])
+      })
+
+      it('leads to the list when the personal format was switched off after choosing the link', async () => {
+        serveStudents(students)
+        mount()
+        await flush()
+        await fillMinimalForm()
+        await makePersonal()
+        await chooseByLink()
+        await makePersonal()
+        expect(personalBox()?.getAttribute('aria-checked')).toBe('false')
+
+        submitForm()
+        await flush()
+
+        expect(replace).toHaveBeenCalledWith({ name: 'master-practices' })
+      })
+
+      it.each([
+        ['without a student opens on the link', null, 'true'],
+        ['with a student opens on the students', 'u1', 'false'],
+      ])('a personal template %s', async (_name, addressee, checked) => {
+        serveStudents(students)
+        masterState.practices = [
+          practice({
+            id: 'tpl',
+            title: 'Личный разбор',
+            practice_type: 'one_on_one',
+            addressee_user_id: addressee,
+          }),
+        ]
+        mount()
+        await flush()
+        host?.querySelector<HTMLElement>('.use-template__head')?.click()
+        await flush()
+        host?.querySelector<HTMLElement>('.use-template__card-title')?.click()
+        await flush()
+        await flush()
+
+        expect(button('По личной ссылке')?.getAttribute('aria-checked')).toBe(checked)
+      })
+
+      it('asks for a person again after switching back to the students', async () => {
+        serveStudents(students)
+        mount()
+        await flush()
+        await fillMinimalForm()
+        await makePersonal()
+        await chooseByLink()
+        button('Из моих учеников')?.click()
+        await flush()
+
+        submitForm()
+        await flush()
+
+        expect(practicesApi.createPractice).not.toHaveBeenCalled()
+      })
+    })
+
     it('posts one_on_one with the picked student, one place and no audience', async () => {
       serveStudents(students)
       mount()

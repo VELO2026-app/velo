@@ -69,6 +69,11 @@ export interface PracticeFormValues {
   is_personal: boolean
   /** The person a personal practice is for; '' while nobody is picked. */
   addressee_user_id: string
+  /**
+   * A personal practice offered by a one-time link instead of to a student
+   * (FE-445): it is created without an addressee, whoever was picked.
+   */
+  personal_by_link: boolean
   recurrence: RecurrenceSpec['period']
   /** VDayPicker codes ('mon'..'sun'), mapped to ISO weekdays on submit. */
   recurrence_days: string[]
@@ -126,6 +131,7 @@ export function emptyPracticeForm(timezone?: string | null): PracticeFormValues 
     is_recurring: false,
     is_personal: false,
     addressee_user_id: '',
+    personal_by_link: false,
     recurrence: 'weekly',
     recurrence_days: [],
     recurrence_end: 'never',
@@ -167,6 +173,7 @@ export function practiceToForm(p: PracticeResponse): PracticeFormValues {
     service_kind: p.service_kind ?? '',
     is_personal: p.practice_type === 'one_on_one',
     addressee_user_id: p.addressee_user_id ?? '',
+    personal_by_link: false,
     date: start.toFormat('yyyy-MM-dd'),
     time: start.toFormat('HH:mm'),
     duration_minutes: String(p.duration_minutes),
@@ -412,7 +419,7 @@ export function validatePracticeForm(
   } else if (duration && (minutes < duration.min || minutes > duration.max)) {
     e.duration_minutes = t('masterScreens.createPractice.validation.durationRange', duration)
   }
-  if (v.is_personal && !v.addressee_user_id && !rules.addresseeOptional) {
+  if (v.is_personal && !v.personal_by_link && !v.addressee_user_id && !rules.addresseeOptional) {
     e.addressee = t('masterScreens.personal.choose')
   }
   // A personal practice has one place, set by the server: the field is not drawn.
@@ -545,7 +552,7 @@ export function toCreatePayload(v: PracticeFormValues): CreatePracticeRequest | 
   > = v.is_personal
     ? {
         practice_type: 'one_on_one',
-        addressee_user_id: v.addressee_user_id || null,
+        addressee_user_id: v.personal_by_link ? null : v.addressee_user_id || null,
         max_participants: 1,
         recurrence: null,
         group_ids: [],

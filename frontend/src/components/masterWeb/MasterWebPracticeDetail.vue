@@ -17,7 +17,7 @@
   The participants are the attendance list the phone reads for its stat cards, so the table adds
   no request: a booking's status, and on a finished practice the mood of its check-in.
 
-  Slots: none.
+  Slots: `personal` -- the link and request card of a personal practice (FE-445), above the figures.
 -->
 
 <template>
@@ -85,6 +85,8 @@
 
     <div class="master-web-practice__grid">
       <div class="master-web-practice__main">
+        <slot name="personal" />
+
         <div class="master-web-practice__stats">
           <ConsoleStat
             :label="t('masterScreens.masterPracticeDetail.stats.enrolled')"

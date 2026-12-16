@@ -152,6 +152,8 @@ export type {
   MethodChangeRequestSubmit,
   OfferSchoolTransferRequest,
   // BE-368: the one-time link of a one-on-one practice and the request by it.
+  OneOnOneAcceptResponse,
+  OneOnOneLinkResponse,
   OneOnOneOpenResponse,
   OneOnOneRequestResponse,
   PaginatedAdminSchoolsResponse,
