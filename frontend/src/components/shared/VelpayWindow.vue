@@ -20,11 +20,15 @@
   Closing by the person (x, Escape) is the same `close`. The scrim does not
   close it: a stray tap must not drop a form half filled.
 
+  While the window is shown the app does not lay out for the keyboard
+  (holdKeyboardLayout): the card fields are inside the iframe, and a window
+  that moves with the keyboard moves them from under the finger (FE-465).
+
   i18n: user.screens.topup.window.title, user.screens.topup.window.frameTitle
 -->
 
 <template>
-  <VModal :open="open && origin !== null" :close-on-overlay="false" @close="emit('close')">
+  <VModal :open="shown" :close-on-overlay="false" @close="emit('close')">
     <div class="velpay-window">
       <h2 class="velpay-window__title velo-type-title">
         {{ t('user.screens.topup.window.title') }}
@@ -49,6 +53,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@/locales'
 import { VModal } from '@/components/ui'
 import { platform } from '@/platform'
+import { holdKeyboardLayout } from '@/composables/useViewportGeometry'
 import { offWindowEvent, onWindowEvent } from '@/platform/dom'
 import { isTrustedExternalUrl, pageOrigin, parseVelpaySignal } from '@/utils/velpay'
 
@@ -70,6 +75,22 @@ const frame = ref<HTMLIFrameElement | null>(null)
 
 /** The origin the page's signals must come from; null for an address that may not be shown. */
 const origin = computed(() => (props.url === null ? null : pageOrigin(props.url)))
+const shown = computed(() => props.open && origin.value !== null)
+
+let releaseKeyboardLayout: (() => void) | null = null
+function letKeyboardLayoutGo(): void {
+  releaseKeyboardLayout?.()
+  releaseKeyboardLayout = null
+}
+watch(
+  shown,
+  (isShown) => {
+    if (isShown) releaseKeyboardLayout ??= holdKeyboardLayout()
+    else letKeyboardLayoutGo()
+  },
+  { immediate: true },
+)
+onBeforeUnmount(letKeyboardLayoutGo)
 
 function onMessage(event: MessageEvent): void {
   if (origin.value === null || event.origin !== origin.value) return

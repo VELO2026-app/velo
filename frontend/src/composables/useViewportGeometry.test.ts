@@ -15,6 +15,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { installRouteEvents } from '@/router/routeEvents'
 import { platform } from '@/platform'
 import {
+  holdKeyboardLayout,
   isKeyboardOpenFrom,
   restBaselineDelta,
   useViewportGeometry,
@@ -457,6 +458,141 @@ describe('useViewportGeometry() integration', () => {
 
       expect(keyboardOpen.value).toBe(false)
       expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(true)
+    })
+  })
+
+  // The symptom itself (the payment dialog jumping under the finger) is proved in a real
+  // browser, e2e/velpay-window-keyboard.spec.ts; here is each rule of the hold on its own.
+  describe('while the keyboard layout is held [FE-465]', () => {
+    const root = document.documentElement
+    const scrollTo = vi.fn()
+    let release: (() => void) | null = null
+
+    function hold(): void {
+      release = holdKeyboardLayout()
+    }
+    async function keyboardAt(visibleHeightPx: number, offsetTop = 0): Promise<void> {
+      setBrowserViewport(800, visibleHeightPx, offsetTop)
+      vvListeners.resize?.()
+      await flush()
+    }
+    function panRoot(scrollY: number): void {
+      Object.defineProperty(window, 'scrollY', { value: scrollY, configurable: true })
+    }
+
+    beforeEach(async () => {
+      vi.useFakeTimers()
+      panRoot(0)
+      scrollTo.mockReset()
+      window.scrollTo = scrollTo
+      setBrowserViewport(800, 800)
+      mount()
+      await flush()
+    })
+
+    afterEach(() => {
+      release?.()
+      release = null
+      panRoot(0)
+      root.classList.remove('is-keyboard-closing')
+    })
+
+    it('a keyboard opens without a cap or a pan compensation, and is still reported open', async () => {
+      hold()
+      await keyboardAt(460, 120)
+
+      expect(keyboardOpen.value).toBe(true)
+      expect(root.classList.contains('is-keyboard-open')).toBe(false)
+      expect(root.style.getPropertyValue('--velo-vvh')).toBe('')
+      expect(root.style.getPropertyValue('--velo-vv-offset')).toBe('')
+    })
+
+    it('a shorter keyboard is not a close, and a real close is still noticed', async () => {
+      hold()
+      await keyboardAt(460)
+
+      await keyboardAt(500)
+      expect(keyboardOpen.value).toBe(true)
+      expect(root.classList.contains('is-keyboard-closing')).toBe(false)
+
+      await keyboardAt(800)
+      expect(keyboardOpen.value).toBe(false)
+      expect(root.classList.contains('is-keyboard-closing')).toBe(false)
+    })
+
+    it('a blur does not start a close', async () => {
+      hold()
+      await keyboardAt(460)
+
+      window.dispatchEvent(new FocusEvent('focusout'))
+
+      expect(root.classList.contains('is-keyboard-closing')).toBe(false)
+    })
+
+    it('the pan the browser makes to show a field is not undone', () => {
+      hold()
+
+      panRoot(154)
+      window.dispatchEvent(new Event('scroll'))
+
+      expect(scrollTo).not.toHaveBeenCalled()
+    })
+
+    it('a keyboard already up when the hold starts loses its cap and its pan', async () => {
+      await keyboardAt(460, 120)
+      expect(root.classList.contains('is-keyboard-open')).toBe(true)
+      expect(root.style.getPropertyValue('--velo-vv-offset')).toBe('120px')
+      panRoot(154)
+
+      hold()
+
+      expect(root.classList.contains('is-keyboard-open')).toBe(false)
+      expect(root.style.getPropertyValue('--velo-vvh')).toBe('')
+      expect(root.style.getPropertyValue('--velo-vv-offset')).toBe('')
+      expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    })
+
+    it('a close already running when the hold starts is called off', async () => {
+      await keyboardAt(460)
+      window.dispatchEvent(new FocusEvent('focusout'))
+      expect(root.classList.contains('is-keyboard-closing')).toBe(true)
+
+      hold()
+
+      expect(root.classList.contains('is-keyboard-closing')).toBe(false)
+    })
+
+    it('a release with the keyboard up closes it the usual way', async () => {
+      hold()
+      await keyboardAt(460)
+
+      release?.()
+
+      expect(root.classList.contains('is-keyboard-closing')).toBe(true)
+    })
+
+    it('a release with the keyboard down undoes a left pan, and the next keyboard gets its cap', async () => {
+      hold()
+      panRoot(154)
+
+      release?.()
+
+      expect(scrollTo).toHaveBeenCalledWith(0, 0)
+      expect(root.classList.contains('is-keyboard-closing')).toBe(false)
+      panRoot(0)
+      await keyboardAt(460)
+      expect(root.classList.contains('is-keyboard-open')).toBe(true)
+    })
+
+    it('one owner releasing twice does not release another owner', async () => {
+      const first = holdKeyboardLayout()
+      hold()
+
+      first()
+      first()
+      await keyboardAt(460)
+
+      expect(root.classList.contains('is-keyboard-open')).toBe(false)
     })
   })
 
