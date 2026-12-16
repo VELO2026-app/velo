@@ -689,18 +689,37 @@ async def test_a_block_takes_the_join_and_an_unblock_does_not_give_it_back(
     assert (await _students(client, world["m"]))["total"] == 1
 
 
-async def test_a_block_by_a_master_with_no_link_takes_nothing_of_the_others(
+async def test_a_block_by_a_master_with_no_link_leaves_him_one_unused_link(
     client: AsyncClient, world: dict, tids: _Tids
 ) -> None:
-    """M has no link: the block has no row to lock and no join to delete;
-    another master's join of the same person stays."""
+    """M has no link: the block leaves M exactly one link row, which nobody
+    has joined by, and no join of his; another master's join of the same
+    person stays.
+
+    Until BE-368 the block made no row (`== []`): it locked M's link row
+    only if there was one -- without one there was nothing to meet. BE-368
+    made the row the meeting point of a block with a «Личная»'s request and
+    acceptance, which make it when it is missing -- so the block makes it
+    too (_lock_student_invite_of -> _take_student_invite_row). The row's
+    token was never shown to anyone; «Пригласить по ссылке» gives this same
+    row, a reset replaces it."""
     other = await _person(client, tids, "Bohdan", master=True)
     await _joined(client, {"m": other, "p": world["p"]})
     await _conversation(world["m"], world["p"])  # M's link to P: INTERNAL
     async with get_session_factory()() as s:
         await block_student(world["m"]["id"], world["p"]["id"], s)
         await s.commit()
-    assert await _invites(world["m"]) == []
+    [token] = await _invites(world["m"])
+    assert token
+    async with get_session_factory()() as s:
+        joined_m = (
+            await s.execute(
+                select(func.count())
+                .select_from(MasterStudentJoin)
+                .where(MasterStudentJoin.master_id == world["m"]["id"])
+            )
+        ).scalar_one()
+    assert joined_m == 0
     assert await _joins(other, world["p"]) == 1
 
 

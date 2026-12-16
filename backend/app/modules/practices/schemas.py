@@ -343,8 +343,17 @@ class CreatePracticeRequest(BaseModel):
     @model_validator(mode="after")
     def _check_one_on_one(self) -> "CreatePracticeRequest":
         """BE-368: the format «Личная» -- check_one_on_one. Runs before the
-        audience checks below, which then see the audience it sets."""
-        self.audience_kind, self.max_participants = check_one_on_one(
+        audience checks below, which then see the audience it sets.
+
+        A field is assigned ONLY when its value changes -- in pydantic v2
+        an assignment puts the field into model_fields_set, and
+        create_practice reads "audience_kind sent" from that set (a child
+        inherits its parent's audience when none was sent). So the set
+        stays what the client sent for every other format; a one_on_one
+        that gets 'addressee' or its one seat here does show them as set
+        -- truthfully: the validator changed them (and a one_on_one has no
+        parent to inherit from: check_one_on_one refuses one)."""
+        audience, capacity = check_one_on_one(
             self.practice_type,
             self.audience_kind,
             audience_sent="audience_kind" in self.model_fields_set,
@@ -352,6 +361,10 @@ class CreatePracticeRequest(BaseModel):
             max_participants=self.max_participants,
             parent_practice_id=self.parent_practice_id,
         )
+        if audience != self.audience_kind:
+            self.audience_kind = audience
+        if capacity != self.max_participants:
+            self.max_participants = capacity
         return self
 
     @model_validator(mode="after")

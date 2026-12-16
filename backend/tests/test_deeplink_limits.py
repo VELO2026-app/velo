@@ -50,6 +50,7 @@ KINDS: dict[str, int] = {
     "students__": TOKEN_LEN,  # master's link into his students (BE-370)
     "master_onboarding__": TOKEN_LEN,  # admin master invite (admin/masters)
     "zoom__": len(encode_practice_code(uuid4())),  # public practice page
+    "personal__": TOKEN_LEN,  # one-time link to a «Личная» (BE-368)
 }
 
 # action -> does it carry ONE uuid param (True) or none (False).
