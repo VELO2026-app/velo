@@ -47,7 +47,12 @@
 
 <template>
   <div class="practice-detail">
-    <VHeader :title="headerTitle" :wrap-title="web" show-back @back="router.back()">
+    <VHeader
+      :title="headerTitle"
+      :wrap-title="web"
+      show-back
+      @back="backOrHome(router, 'master-dashboard')"
+    >
       <!-- The workplace draws the edit and cancel actions as buttons (MasterWebPracticeDetail). -->
       <template v-if="isUpcoming && !web" #action>
         <VMenu :aria-label="t('masterScreens.masterPracticeDetail.menuAria')">
@@ -464,6 +469,7 @@
 </template>
 
 <script setup lang="ts">
+import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
 import { ref, computed, defineAsyncComponent, onMounted } from 'vue'
 import { useNow } from '@/composables/useNow'
@@ -842,7 +848,7 @@ async function doCancel(scope: 'this' | 'this_and_future'): Promise<void> {
     await cancelPractice(practiceId, scope)
     toast.success(t('masterScreens.masterPracticeDetail.toast.cancelled'))
     await myPracticesChanged(queryCache)
-    router.back()
+    backOrHome(router, 'master-dashboard')
   } catch (e) {
     toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.cancelFailed')))
   } finally {
@@ -858,7 +864,7 @@ async function doDelete(): Promise<void> {
     await deletePractice(practiceId)
     toast.success(t('masterScreens.masterPracticeDetail.toast.draftDeleted'))
     await myPracticesChanged(queryCache)
-    router.back()
+    backOrHome(router, 'master-dashboard')
   } catch (e) {
     toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.deleteFailed')))
   } finally {

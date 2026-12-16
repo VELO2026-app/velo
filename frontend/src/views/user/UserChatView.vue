@@ -67,7 +67,7 @@
 import { t } from '@/locales'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { historyHasBack } from '@/platform/history'
+import { backOrHome } from '@/router/backOrHome'
 import { routeParam } from '@/router/routeParam'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VLoader } from '@/components/ui'
@@ -117,12 +117,8 @@ onMounted(async () => {
   }
 })
 
-// FE-425: opened alone at a computer (router/alone.ts) the screen has
-// no tab bar: with nothing behind it, "back" leads home.
 function goBack(): void {
-  if (router.currentRoute.value.meta.alone && !historyHasBack()) {
-    void router.replace({ name: 'user-dashboard' })
-  } else router.back()
+  backOrHome(router, 'user-dashboard')
 }
 </script>
 

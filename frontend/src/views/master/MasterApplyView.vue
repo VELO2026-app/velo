@@ -25,7 +25,7 @@
   (uploaded files are NOT in the request yet -- documents: [], Zod E13). On
   success -> /master/pending.
 
-  Back on step 1 -> router.back() (typically /user/profile); steps 2-3 -> prev step.
+  Back on step 1 -> backOrHome (typically /user/profile); steps 2-3 -> prev step.
   FE-411: at a computer an admin's back on step 1 is a switch to the console.
 -->
 
@@ -259,6 +259,7 @@
 </template>
 
 <script setup lang="ts">
+import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
 import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -423,7 +424,7 @@ function onBack(): void {
     // lands here, and the screen before (the console) refuses that role.
     void switchTo('admin')
   } else {
-    router.back()
+    backOrHome(router, 'user-dashboard')
   }
 }
 

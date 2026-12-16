@@ -892,7 +892,7 @@
       },
       "unblockConfirm": "Unblock the user",
       "unblockConfirmTitle": "Unblock?",
-      "unblockText": "{name} will return to the \"Students\" group and will be able to see and book your practices again.",
+      "unblockText": "{name} will be able to see your practices again. Anyone who came only through your link will become your student again once they open the link again.",
       "title": "Student profile",
       "menuAria": "Student menu",
       "tagAria": "Add a tag",
