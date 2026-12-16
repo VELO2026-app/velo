@@ -49,6 +49,12 @@ export const keys = {
      */
     masterUpcoming: (masterId: string, schoolId: string) =>
       ['practices', 'list', { masterId, schoolId }] as const,
+    /**
+     * `GET /practices/{id}/one-on-one/requests` -- who asked by the personal
+     * link of a practice. Not under `detail`: it is another response.
+     */
+    oneOnOneRequests: (practiceId: string) =>
+      ['practices', 'one-on-one-requests', practiceId] as const,
     /** Prefix of both lists of the signed-in master's own practices. */
     mineAll: () => ['practices', 'list', { own: true }] as const,
     /**

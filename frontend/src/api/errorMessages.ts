@@ -82,6 +82,15 @@ import { appSettings } from '@/utils/appSettings'
 
 /** Machine-readable list of backend error codes the errors catalog must cover (checked by the key audit). */
 export const ERROR_CODES = [
+  // BE-368: the one-time link of a personal practice and the request by it.
+  // All 409: the link is not due (wrong format, not open, an addressee, a
+  // request waiting), or the request is no longer there to answer.
+  'not_one_on_one',
+  'practice_not_open',
+  'addressee_set',
+  'request_open',
+  'request_decided',
+  'request_expired',
   'bot_url_not_configured',
   'direction_not_confirmed',
   'style_not_confirmed',

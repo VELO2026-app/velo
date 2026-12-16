@@ -100,6 +100,33 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: routeParams }),
 }))
 
+// FE-445: the link-and-request card is a lazy part with its own tests
+// (PersonalLinkPanel.test.ts). Here it is a stub that shows what the screen
+// hands it and lets a test fire its event.
+const personalPanel = vi.hoisted(() => ({ changed: (): void => {} }))
+vi.mock('@/views/master/PersonalLinkPanel.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    // defineAsyncComponent takes `default` only from what says it is a module.
+    __esModule: true,
+    default: defineComponent({
+      props: { practice: { type: Object, required: true }, attendance: { type: Object } },
+      emits: ['changed'],
+      setup(props, { emit }) {
+        personalPanel.changed = () => emit('changed')
+        return () => {
+          const handed = props.attendance as AttendanceResponse | null
+          return h(
+            'div',
+            { 'data-testid': 'personal-stub' },
+            `${(props.practice as PracticeResponse).id}|${handed ? handed.total : 'none'}`,
+          )
+        }
+      },
+    }),
+  }
+})
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -1777,6 +1804,89 @@ describe('MasterPracticeDetailView -- audience_unavailable (FE-24 / GT P5)', () 
 })
 
 // FE-433: at the computer workplace the screen keeps its header and its data and hands the blocks to
+describe('MasterPracticeDetailView -- a personal practice (FE-445)', () => {
+  function personal(overrides: Partial<PracticeResponse> = {}): PracticeResponse {
+    return practice({ practice_type: 'one_on_one', ...overrides })
+  }
+
+  async function mountWith(p: PracticeResponse, { web = false } = {}): Promise<void> {
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(p)
+    masterWebFrame.value = web
+    onTestFinished(() => {
+      masterWebFrame.value = false
+    })
+    mount()
+    await flush()
+    await vi.dynamicImportSettled()
+    await flush()
+  }
+
+  function stub(): HTMLElement | null {
+    return host?.querySelector<HTMLElement>('[data-testid="personal-stub"]') ?? null
+  }
+
+  it('hands the card the practice and its participants', async () => {
+    await mountWith(personal())
+    expect(stub()?.textContent).toBe('p1|3')
+  })
+
+  it('draws the card inside the computer workplace too', async () => {
+    await mountWith(personal(), { web: true })
+    expect(
+      host?.querySelector('[data-testid="master-web-practice"] [data-testid="personal-stub"]'),
+    ).not.toBeNull()
+  })
+
+  it.each([false, true])('draws no card for another format (computer: %s)', async (web) => {
+    await mountWith(practice(), { web })
+    expect(stub()).toBeNull()
+  })
+
+  it.each([false, true])('draws no card on a finished practice (computer: %s)', async (web) => {
+    await mountWith(personal({ status: 'completed' }), { web })
+    expect(stub()).toBeNull()
+  })
+
+  it('reads the practice and the participants again when the card says something moved', async () => {
+    await mountWith(personal())
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ title: 'Теперь для Анны' }))
+    vi.mocked(practicesApi.getAttendance).mockResolvedValue(attendance({ total: 1 }))
+
+    personalPanel.changed()
+    await flush()
+
+    expect(text()).toContain('Теперь для Анны')
+    expect(stub()?.textContent).toBe('p1|1')
+  })
+
+  it('asks for a fresh copy of a personal practice opened from a list', async () => {
+    masterState.practices = [personal({ title: 'Из списка' })]
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(personal({ title: 'С сервера' }))
+    mount()
+    await flush()
+
+    expect(practicesApi.getPractice).toHaveBeenCalledTimes(1)
+    expect(text()).toContain('С сервера')
+  })
+
+  it('takes another format from the list as it is', async () => {
+    masterState.practices = [practice()]
+    mount()
+    await flush()
+
+    expect(practicesApi.getPractice).not.toHaveBeenCalled()
+  })
+
+  it('keeps what is on screen when the fresh copy does not come', async () => {
+    masterState.practices = [personal({ title: 'Из списка' })]
+    vi.mocked(practicesApi.getPractice).mockRejectedValue(new Error('offline'))
+    mount()
+    await flush()
+
+    expect(text()).toContain('Из списка')
+  })
+})
+
 // MasterWebPracticeDetail (a lazy chunk). These tests drive the view through the real DOM of that
 // component, as the tests above drive the phone's blocks.
 describe('MasterPracticeDetailView at the computer workplace (FE-433)', () => {

@@ -916,6 +916,43 @@
       "title": "My students",
       "needsAttention": "Needs attention"
     },
+    "personalLink": {
+      "loadFailed": "Couldn't load the requests by the personal link",
+      "refreshFailed": "Couldn't refresh",
+      "draft": "You can get the personal link after publishing",
+      "link": {
+        "waiting": "Waiting for the link to be opened",
+        "hint": "Send the link to the person you are inviting. It works once, for the first person who opens it.",
+        "shownOnce": "A link is shown only right after it's created. To send it again, create a new one.",
+        "declined": "Request from {name} declined",
+        "declinedHint": "The previous link no longer works. Create a new one to invite someone.",
+        "copy": "Copy",
+        "reissue": "Create a new link",
+        "reissueConfirm": "The previous link will stop working. If the person has already opened it but hasn't sent a request yet, they'll need the new one.",
+        "reissueConfirmLabel": "Create new",
+        "issueFailed": "Couldn't create the link"
+      },
+      "request": {
+        "title": "Request from {name}",
+        "hint": "The request came by your personal link. If you approve it, this person becomes one of your students.",
+        "accept": "Approve",
+        "decline": "Decline",
+        "late": "The start time has passed, so the request can't be answered any more",
+        "masterOnly": "Only the master can answer this request",
+        "declineConfirm": "Decline the request from {name}? The invitation will be cancelled and the link won't work again.",
+        "declineRefund": "The payment will go back to this person's balance.",
+        "acceptedToast": "Request approved",
+        "acceptedAwaitingPayment": "Request approved. The booking will appear after payment",
+        "declinedToast": "Request declined",
+        "acceptFailed": "Couldn't approve the request",
+        "declineFailed": "Couldn't decline the request"
+      },
+      "accepted": {
+        "booked": "Booked: {name}",
+        "title": "Request approved: {name}",
+        "notBooked": "No booking yet. This person will book it themselves."
+      }
+    },
     "shareMessage": {
       "practice": "{title}\n{date}, {time} ({zone})\n{link}",
       "copied": "Message copied",
