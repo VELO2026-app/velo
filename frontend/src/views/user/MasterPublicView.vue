@@ -30,7 +30,7 @@
       (i18n:user.screens.masterPublic.sections.upcoming) hands ?schoolId to
       the master calendar for the same filter.
     - The write-to-master button (i18n:common.writeMessage, owner 2026-12-16,
-      FE-468) under the upcoming-practices nav row -> the message composer.
+      FE-468) after the nearest practices -> the message composer.
     - The «⋯» menu, in the curator's school context only: change role
       (i18n:user.screens.masterPublic.role.switchCta, BE-59) and block
       (i18n:common.block, BE-79 (2)).
@@ -169,10 +169,6 @@
         <IconChevronRight :size="16" />
       </button>
 
-      <!-- Above the nearest practices on purpose: below up to five open cards
-           the button would need a scroll to be found (FE-468). -->
-      <WriteToMasterButton :master-id="masterId" :name="displayName" />
-
       <!-- Analytics (i18n:user.screens.masterPublic.analyticsSection):
            curator-of-THIS-school only (the ?schoolId= marker).
            PLACEHOLDER until the curator-analytics contract exists (same
@@ -225,6 +221,15 @@
           {{ t('user.screens.masterPublic.sections.nonePlanned') }}
         </p>
       </section>
+
+      <!-- In the place of the old ask-a-question button (FE-468). Secondary
+           in the school context: the create-practice CTA is the primary
+           action there. -->
+      <WriteToMasterButton
+        :master-id="masterId"
+        :name="displayName"
+        :variant="schoolContext ? 'secondary' : 'primary'"
+      />
     </div>
 
     <!-- Create practice (i18n:user.screens.masterPublic.createPractice,

@@ -174,6 +174,7 @@
           class="detail__write"
           :master-id="practice.master_id"
           :name="practice.master_name ?? t('booking.masterFallback')"
+          :variant="hasPrimaryAction ? 'secondary' : 'primary'"
         />
       </section>
 
@@ -784,6 +785,18 @@ const formattedPrice = computed(() => {
  *  (and paid) sees no change: `booked` keeps the view, check-in and cancel. */
 const bookingClosedByPayments = computed(
   () => !isOptionEnabled('payments') && practice.value?.is_free === false && !booked.value,
+)
+
+/** True while the actions below render a primary button: check-in, feedback, recording or book. */
+const hasPrimaryAction = computed(
+  () =>
+    (booked.value && (inCheckinWindow.value || inFeedbackWindow.value)) ||
+    !!recordingUrl.value ||
+    (!booked.value &&
+      !bookingClosedByPayments.value &&
+      !isMaster.value &&
+      !isPastBooking.value &&
+      !practiceStarted.value),
 )
 
 const full = computed(() => {

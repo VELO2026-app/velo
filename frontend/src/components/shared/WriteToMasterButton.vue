@@ -12,7 +12,7 @@
 
 <template>
   <div v-if="masterId && masterId !== auth.user?.id">
-    <VButton variant="secondary" size="lg" block @click="composerOpen = true">
+    <VButton :variant="variant" size="lg" block @click="composerOpen = true">
       <IconMessages :size="20" aria-hidden="true" />
       {{ t('common.writeMessage') }}
     </VButton>
@@ -38,6 +38,8 @@ defineProps<{
   masterId: string
   /** The recipient's name shown in the composer. */
   name: string
+  /** Primary, unless the screen already has a primary action of its own. */
+  variant: 'primary' | 'secondary'
 }>()
 
 const auth = useAuthStore()

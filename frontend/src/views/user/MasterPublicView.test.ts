@@ -67,6 +67,8 @@ import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { useAuthStore } from '@/stores/auth'
+import type { UserResponse } from '@/api/types'
 import MasterPublicView from '@/views/user/MasterPublicView.vue'
 import * as mastersApi from '@/api/masters'
 import * as practicesApi from '@/api/practices'
@@ -314,9 +316,32 @@ describe('MasterPublicView', () => {
       await openMenu()
 
       expect(bodyButton('Написать сообщение')).toBeTruthy()
-      expect(menuItem('Написать сообщение')).toBeUndefined()
       expect(menuItem('Изменить роль')).toBeTruthy()
       expect(menuItem('Заблокировать')).toBeTruthy()
+    })
+
+    it("the viewer's own profile has no write-message button", async () => {
+      useAuthStore().user = { id: 'm1' } as UserResponse
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+
+      expect(content()).not.toBeNull()
+      expect(bodyButton('Написать сообщение')).toBeUndefined()
+    })
+
+    it.each([
+      ['', 'primary'],
+      ['g1', 'secondary'],
+    ])('schoolId "%s": the write-message button is %s', async (schoolId, variant) => {
+      routeQuery.schoolId = schoolId
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile())
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+
+      expect(bodyButton('Написать сообщение')?.classList).toContain(`v-btn--${variant}`)
     })
 
     // Step 3 of the school rename, the twin axes of the curator marker: both
