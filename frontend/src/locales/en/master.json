@@ -938,7 +938,9 @@
       "link": {
         "waiting": "Waiting for the link to be opened",
         "hint": "Send the link to the person you are inviting. It works once, for the first person who opens it.",
-        "shownOnce": "A link is shown only right after it's created. To send it again, create a new one.",
+        "notShownHint": "If you've already sent the link, wait for the request. If not, or the link got lost, create one.",
+        "issue": "Create a link",
+        "issueConfirm": "If you've already sent a link, it will stop working and the person will need the new one.",
         "declined": "Request from {name} declined",
         "declinedHint": "The previous link no longer works. Create a new one to invite someone.",
         "copy": "Copy",

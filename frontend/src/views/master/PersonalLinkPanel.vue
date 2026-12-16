@@ -15,9 +15,10 @@
   started with no request to speak of, and for a reader who does not manage it (the list of
   requests answers 404).
 
-  The server keeps only a hash of a link and cannot show it twice (queries/personalRequests.ts),
-  and a new link stops the previous one. So issuing over a link that may be out there asks first;
-  after a decline the old link is spent and nothing is asked.
+  The server keeps only a hash of a link, cannot show it twice (queries/personalRequests.ts) and
+  does not say whether one was issued at all. A new link stops the previous one, so issuing asks
+  first. The one exception is a decline made on this screen: its link is known to be spent. A
+  decline read from the list is not: a new link may have been sent since.
 
   `?link=new` on the route issues the first link at once: the create screen opens the practice
   with it.
@@ -122,7 +123,7 @@
             size="sm"
             :disabled="issuing"
             data-testid="personal-link-reissue"
-            @click="reissueOpen = true"
+            @click="askToIssue(true)"
           >
             {{ t('masterScreens.personalLink.link.reissue') }}
           </VButton>
@@ -133,7 +134,7 @@
           {{
             view.declinedName
               ? t('masterScreens.personalLink.link.declinedHint')
-              : t('masterScreens.personalLink.link.shownOnce')
+              : t('masterScreens.personalLink.link.notShownHint')
           }}
         </p>
         <VButton
@@ -143,7 +144,11 @@
           data-testid="personal-link-issue"
           @click="onIssue(view.declinedName !== null)"
         >
-          {{ t('masterScreens.personalLink.link.reissue') }}
+          {{
+            view.declinedName
+              ? t('masterScreens.personalLink.link.reissue')
+              : t('masterScreens.personalLink.link.issue')
+          }}
         </VButton>
       </template>
     </template>
@@ -156,8 +161,16 @@
 
   <VConfirmDialog
     :open="reissueOpen"
-    :message="t('masterScreens.personalLink.link.reissueConfirm')"
-    :confirm-label="t('masterScreens.personalLink.link.reissueConfirmLabel')"
+    :message="
+      overShownLink
+        ? t('masterScreens.personalLink.link.reissueConfirm')
+        : t('masterScreens.personalLink.link.issueConfirm')
+    "
+    :confirm-label="
+      overShownLink
+        ? t('masterScreens.personalLink.link.reissueConfirmLabel')
+        : t('masterScreens.personalLink.link.issue')
+    "
     danger
     :loading="issuing"
     @confirm="issue"
@@ -243,6 +256,8 @@ const bookedIds = computed((): Set<string> | null => {
 
 /** The request approved on this screen: the practice on hand may not name its addressee yet. */
 const justAccepted = ref<string | null>(null)
+/** The request declined on this screen, until a new link is issued here. */
+const justDeclined = ref<string | null>(null)
 
 type View =
   | { kind: 'hidden' }
@@ -297,7 +312,8 @@ const view = computed((): View => {
   return {
     kind: 'link',
     url: heldPersonalLink(practice.id, list, scope.generation()),
-    declinedName: last?.status === 'declined' ? last.user_name : null,
+    declinedName:
+      last?.status === 'declined' && last.id === justDeclined.value ? last.user_name : null,
   }
 })
 
@@ -316,10 +332,17 @@ function catchUp(): void {
 const issuing = ref(false)
 const copying = ref(false)
 const reissueOpen = ref(false)
+/** Whether the confirmation is about the link on screen; otherwise there may be none at all. */
+const overShownLink = ref(false)
+
+function askToIssue(overShown: boolean): void {
+  overShownLink.value = overShown
+  reissueOpen.value = true
+}
 
 function onIssue(spent: boolean): void {
   if (spent) void issue()
-  else reissueOpen.value = true
+  else askToIssue(false)
 }
 
 async function issue(): Promise<void> {
@@ -331,6 +354,7 @@ async function issue(): Promise<void> {
   try {
     const { url } = await issueOneOnOneLink(practiceId)
     holdPersonalLink(practiceId, url, known, generation)
+    justDeclined.value = null
   } catch (e) {
     toast.error(extractApiError(e, t('masterScreens.personalLink.link.issueFailed')))
     // A refusal leaves the previous link alive. Anything else may have issued the new one
@@ -418,6 +442,7 @@ async function onDecline(): Promise<void> {
   deciding.value = 'decline'
   try {
     const answer = await declineOneOnOneRequest(request.id)
+    justDeclined.value = answer.id
     writePersonalRequest(queryCache, answer)
     toast.success(t('masterScreens.personalLink.request.declinedToast'))
     emit('changed')

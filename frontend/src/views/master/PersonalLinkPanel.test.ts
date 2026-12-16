@@ -198,16 +198,21 @@ afterEach(() => {
 })
 
 describe('waiting for somebody to follow the link', () => {
-  it('asks before issuing over a link that may already be sent', async () => {
+  it('asks before issuing, without claiming that a link was ever issued', async () => {
     await open()
     expect(text()).toContain('Ждёт перехода')
-    expect(text()).toContain('Ссылка видна только сразу после создания')
+    expect(text()).toContain('Если вы уже отправили ссылку, дождитесь запроса')
+    expect(text()).not.toContain('видна только сразу после создания')
+    expect(byTestId('personal-link-issue')?.textContent?.trim()).toBe('Создать ссылку')
 
     await tap('personal-link-issue')
-    expect(dialog()?.textContent).toContain('Прежняя ссылка перестанет работать')
+    expect(dialog()?.textContent).toContain(
+      'Если вы уже отправляли ссылку, она перестанет работать',
+    )
+    expect(dialog()?.textContent).not.toContain('Прежняя ссылка')
     expect(issue).not.toHaveBeenCalled()
 
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
     expect(issue).toHaveBeenCalledWith('p1')
     expect(byTestId('personal-link-url')?.textContent).toBe(URL_1)
   })
@@ -222,7 +227,7 @@ describe('waiting for somebody to follow the link', () => {
   it('copies the ready message with the link, not the bare link', async () => {
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     await tap('personal-link-copy')
     expect(writeText).toHaveBeenCalledTimes(1)
@@ -237,7 +242,7 @@ describe('waiting for somebody to follow the link', () => {
     writeText.mockRejectedValue(new Error('denied'))
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     await tap('personal-link-copy')
     expect(toastError).toHaveBeenCalledWith('Не удалось скопировать сообщение')
@@ -247,7 +252,7 @@ describe('waiting for somebody to follow the link', () => {
   it('keeps the link with Copy when the master comes back to the screen in the same session', async () => {
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     unmount()
     await open()
@@ -258,7 +263,7 @@ describe('waiting for somebody to follow the link', () => {
   it('does not offer a link issued in a session that has ended', async () => {
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     unmount()
     useQueryScopeStore().$reset()
@@ -271,9 +276,10 @@ describe('waiting for somebody to follow the link', () => {
     issue.mockResolvedValueOnce({ url: URL_1 }).mockResolvedValueOnce({ url: URL_2 })
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     await tap('personal-link-reissue')
+    expect(dialog()?.textContent).toContain('Прежняя ссылка перестанет работать')
     await answerDialog('Создать новую')
     expect(byTestId('personal-link-url')?.textContent).toBe(URL_2)
   })
@@ -281,7 +287,7 @@ describe('waiting for somebody to follow the link', () => {
   it('keeps the previous link when the server refuses a new one', async () => {
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     issue.mockRejectedValue(new ApiResponseError(409, 'closed', 'practice_not_open'))
     await tap('personal-link-reissue')
@@ -296,7 +302,7 @@ describe('waiting for somebody to follow the link', () => {
   it('drops the previous link when a new one failed without an answer', async () => {
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     issue.mockRejectedValue(new ApiResponseError(502, 'gateway'))
     await tap('personal-link-reissue')
@@ -312,7 +318,7 @@ describe('waiting for somebody to follow the link', () => {
     list.mockResolvedValue([request()])
 
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
 
     expect(toastError).toHaveBeenCalledWith(
       'По ссылке уже пришёл запрос. Сначала ответьте на него.',
@@ -421,6 +427,7 @@ describe('an open request', () => {
     expect(accept).not.toHaveBeenCalled()
     expect(toastSuccess).toHaveBeenCalledWith('Запрос отклонён')
     expect(text()).toContain('Запрос от Анна отклонён')
+    expect(byTestId('personal-link-issue')?.textContent?.trim()).toBe('Создать новую ссылку')
 
     dialog()?.remove()
     await tap('personal-link-issue')
@@ -494,6 +501,78 @@ describe('an open request', () => {
     expect(list).not.toHaveBeenCalled()
     expect(changed).not.toHaveBeenCalled()
     expect(byTestId('personal-link-request')).not.toBeNull()
+  })
+})
+
+describe('after a decline', () => {
+  beforeEach(() => {
+    list.mockResolvedValue([request()])
+    decline.mockResolvedValue(request({ status: 'declined' }))
+  })
+
+  async function declineHere(): Promise<void> {
+    await open()
+    await tap('personal-link-decline')
+    list.mockResolvedValue([request({ status: 'declined' })])
+    await answerDialog('Отклонить')
+    dialog()?.remove()
+  }
+
+  it('waits for the request again once the new link is issued here', async () => {
+    await declineHere()
+    await tap('personal-link-issue')
+
+    expect(byTestId('personal-link-url')?.textContent).toBe(URL_1)
+    expect(text()).toContain('Ждёт перехода')
+    expect(text()).not.toContain('отклонён')
+  })
+
+  it('still offers a new link without asking after an issue that was refused', async () => {
+    issue.mockRejectedValueOnce(new ApiResponseError(429, 'slow down'))
+    await declineHere()
+
+    await tap('personal-link-issue')
+    expect(text()).toContain('Запрос от Анна отклонён')
+
+    await tap('personal-link-issue')
+    expect(issue).toHaveBeenCalledTimes(2)
+    expect(byTestId('personal-link-url')?.textContent).toBe(URL_1)
+  })
+
+  it('does not take a later decline made elsewhere for the one made here', async () => {
+    await declineHere()
+
+    list.mockResolvedValue([
+      request({ id: 'r2', user_name: 'Борис', status: 'declined' }),
+      request({ status: 'declined' }),
+    ])
+    await returnToApp()
+
+    expect(text()).toContain('Ждёт перехода')
+    expect(text()).not.toContain('отклонён')
+    await tap('personal-link-issue')
+    expect(dialog()).not.toBeNull()
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  it('a reload after the new link was issued waits for the request and asks before another', async () => {
+    await declineHere()
+    await tap('personal-link-issue')
+    expect(issue).toHaveBeenCalledTimes(1)
+
+    // A reload: a new component, an empty cache and no held url. The newest request is
+    // still the declined one.
+    unmount()
+    forgetPersonalLink('p1')
+    pinia = createPinia()
+    setActivePinia(pinia)
+    await open()
+
+    expect(text()).toContain('Ждёт перехода')
+    expect(text()).not.toContain('отклонён')
+    await tap('personal-link-issue')
+    expect(dialog()).not.toBeNull()
+    expect(issue).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -604,24 +683,30 @@ describe('a return to the app', () => {
   it('shows a request that came while the screen was open, and takes back the spent link', async () => {
     await open()
     await tap('personal-link-issue')
-    await answerDialog('Создать новую')
+    await answerDialog('Создать ссылку')
     expect(byTestId('personal-link-url')).not.toBeNull()
 
     list.mockResolvedValue([request()])
     await returnToApp()
     expect(text()).toContain('Запрос от Анна')
 
-    // Declined on another device: the link issued above is spent, so it is not offered again.
+    // Declined on another device: the link issued above is spent, so it is not offered again,
+    // and whether a newer one was sent from there is unknown here.
     list.mockResolvedValue([request({ status: 'declined' })])
     await returnToApp()
-    expect(text()).toContain('Запрос от Анна отклонён')
     expect(byTestId('personal-link-url')).toBeNull()
+    expect(text()).toContain('Ждёт перехода')
+    expect(text()).not.toContain('отклонён')
+    await tap('personal-link-issue')
+    expect(dialog()).not.toBeNull()
+    expect(issue).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the link when nothing has come by it', async () => {
     list.mockResolvedValue([request({ id: 'r0', status: 'declined' })])
     await open()
     await tap('personal-link-issue')
+    await answerDialog('Создать ссылку')
 
     await returnToApp()
     expect(byTestId('personal-link-url')?.textContent).toBe(URL_1)
