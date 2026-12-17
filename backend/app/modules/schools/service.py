@@ -83,7 +83,7 @@
 # reads the candidate's master_profiles row FOR SHARE (_lock_master_profile).
 # The offer decides between "ask them to answer" and "ask them to get
 # verified" by that row, and the admin paths that move it -- verify_master,
-# reject_master, make_master, self-provision, set_role -- hold it FOR UPDATE
+# reject_master, make_master, self-provision -- hold it FOR UPDATE
 # (or by their UPDATE) while they read this person's offers
 # (announce_pending_master_offers, close_pending_master_offers). Without the
 # shared lock an offer and a verification landing together each read the
@@ -4689,9 +4689,9 @@ async def announce_pending_master_offers(
     """This person just became a verified master: ask every waiting school.
 
     CALLED BY EVERY PATH THAT GRANTS MASTER CAPABILITY, and only on the
-    transition -- verify_master (pending -> verified), make_master and
-    set_role to_master when the profile was not verified before, and
-    apply_for_master's self-provision (no profile -> verified). seed does
+    transition -- verify_master (pending -> verified), make_master when
+    the profile was not verified before, and apply_for_master's
+    self-provision (no profile -> verified). seed does
     not call it: a seeded database has no pending appointments. Each offer
     of the person gets school.master_offered, "become a master of
     this school? yes / no", named after the school's CURRENT curator

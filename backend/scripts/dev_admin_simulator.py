@@ -21,7 +21,7 @@
 #                     a local-only jump. What comms sees follows (BE-219):
 #                     the lost capabilities go out as group:masters /
 #                     group:admins deltas (sync_membership_delta), like
-#                     set_role to_user; the switched-away-admin marker is
+#                     every other path; the switched-away-admin marker is
 #                     left as it is, so a marker holder stays an admin
 #   --block/--unblock <user>  users.is_active toggle, under lock_user_row;
 #                     the change goes out as a user_upserted snapshot in the
@@ -344,9 +344,10 @@ async def reset_master(
     every capability is read from rows this transaction holds, so a
     verify_master or a role switch that committed while it waited is seen.
 
-    What comms sees follows (BE-219), as in set_role.to_user: a verified
-    profile deleted is group:masters left; role=user without the marker is
-    group:admins and the support roster left -- the last holder is refused
+    What comms sees follows (BE-219), as on every path that moves a
+    capability: a verified profile deleted is group:masters left; role=user
+    without the marker is group:admins and the support roster left -- the
+    last holder is refused
     first (ConflictError last_admin, BE-202). The marker is not cleared, so
     a marker holder keeps the admin capability and no admin delta goes.
     """

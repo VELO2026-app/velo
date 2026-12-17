@@ -246,7 +246,7 @@ def _master_capability(profile: MasterProfile | None) -> bool:
 
 
 def _verified_profile_data(fields: dict) -> dict:
-    """Fresh verified MasterProfile.data, in set_role.py's shape."""
+    """Fresh verified MasterProfile.data, in masters/service._build_data's shape."""
     now_iso = datetime.now(UTC).isoformat()
     return {
         "account": {

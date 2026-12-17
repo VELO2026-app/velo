@@ -1,6 +1,7 @@
 # =============================================================================
 # VELO Backend -- Tests: BE-106 -- seed passes what_to_prepare/contraindications;
-# set_role/seed write a FRESH verification block; seed --reset-all.
+# seed writes a FRESH verification block; seed --reset-all. (set_role wrote
+# one too until BE-384 took the master role out of it.)
 # =============================================================================
 #
 # telegram_id band: 71000-71099. Declared module-level below as
@@ -27,7 +28,7 @@ from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice
 from app.modules.schools.models import School
 from app.modules.users.models import User, UserRole
-from scripts import seed, set_role
+from scripts import seed
 from tests.helpers import auth_headers, fresh_get, full_cleanup_range, login_user
 
 _TID_MIN = 71000
@@ -202,13 +203,6 @@ async def _profile_in(
     return uid
 
 
-async def _run_set_role(uid: UUID) -> None:
-    async with get_session_factory()() as s:
-        user = await s.get(User, uid)
-        assert await set_role.to_master(s, user, assume_yes=True)
-        await s.commit()
-
-
 async def _run_seed(uid: UUID, tid: int) -> None:
     async with get_session_factory()() as s:
         await seed.ensure_master(s, _master_spec(tid))
@@ -220,8 +214,9 @@ async def _block(uid: UUID) -> dict | None:
     return profile.data["account"].get("verification")
 
 
+# set_role was a second tool here, re-verifying with its own block; BE-384
+# took the master role out of setrole, so seed is the one CLI tool left.
 _TOOLS = {
-    "set_role": ("cli_setrole", "re-verified via velo setrole"),
     "seed": ("cli_seed", "re-verified via velo seed"),
 }
 
@@ -248,10 +243,7 @@ async def test_the_cli_writes_a_fresh_block(
     tid = _TID_A + sorted(_TOOLS).index(tool)
     uid = await _profile_in(client, db_session, tid, status, block)
     started = datetime.now(UTC)
-    if tool == "set_role":
-        await _run_set_role(uid)
-    else:
-        await _run_seed(uid, tid)
+    await _run_seed(uid, tid)
 
     profile = await fresh_get(MasterProfile, uid)
     assert profile.data["account"]["status"] == "verified"
@@ -272,10 +264,7 @@ async def test_a_verified_profile_keeps_its_block_byte_for_byte(
     """SHORTAGE: already verified -- the tool switches the role, not the block."""
     tid = _TID_A + 5 + sorted(_TOOLS).index(tool)
     uid = await _profile_in(client, db_session, tid, "verified", _OLD_BLOCK)
-    if tool == "set_role":
-        await _run_set_role(uid)
-    else:
-        await _run_seed(uid, tid)
+    await _run_seed(uid, tid)
     assert await _block(uid) == _OLD_BLOCK
     # Pair: the call did something -- the role moved.
     user = await fresh_get(User, uid)

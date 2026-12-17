@@ -3,17 +3,23 @@
 # VELO Backend -- Role management CLI (verb setrole of primer.yaml)
 # =============================================================================
 #
-# Sets a user's role (admin / master / user), the account named by its
-# Telegram ID or by its confirmed address, or -- with no arguments -- lists
-# the current admins and masters.
+# Grants or takes away the admin role (admin / user), the account named by
+# its Telegram ID or by its confirmed address, or -- with no arguments --
+# lists the current admins and masters.
+#
+# BE-384 (owner, 17.12): the command is for admins only. Masters are made
+# and taken away the ordinary way -- an invitation from the console or a
+# school's offer, the application, the admin's approval in the console;
+# "Отозвать мастера" on the master's card in the console. There is no master
+# role letter here, and the script writes no master profile.
 #
 # Invoked through the deploy machine (primer.yaml verbs, always --yes):
-#     pridem verb setrole account=<telegram_id or address> role=<A|M|U>
+#     pridem verb setrole account=<telegram_id or address> role=<A|U>
 # which runs, inside the app container:
 #     python scripts/set_role.py --yes <account> <role>
 # The listing (no arguments) has no verb: the verb takes both arguments.
 # Directly, inside the app container:
-#     python scripts/set_role.py <account> <A|M|U> [--yes]
+#     python scripts/set_role.py <account> <A|U> [--yes]
 #     python scripts/set_role.py         # list current admins & masters.
 #
 # THE ACCOUNT (BE-273): one argument, two forms that cannot be mistaken for
@@ -35,43 +41,47 @@
 #     so compare with UserRole.X (StrEnum == its value) and print it directly;
 #     `.value` on the loaded attribute would AttributeError. Writes assign the
 #     enum's .value.
-#   * MasterProfile JSONB is mutated ONLY through set_jsonb() (JSONBMixin);
-#     never mutate profile.data in place (SQLAlchemy would miss the change).
-#   * frozen_cents / available_cents are read-only cached balances owned by the
-#     ledger listeners -- this script only READS them, never writes.
+#   * The master profile is READ only (the summary, the refusal below):
+#     nothing here writes master_profiles.
 #
-# ROLE TRANSITIONS:
-#   -> admin : plain role flip.
-#   -> master: the master guard needs a verified MasterProfile, so:
-#               - a verified profile already exists -> just flip the role;
-#               - a profile exists but is not verified -> re-verify it (no prompt);
-#               - no profile -> prompt for the fields (empty input -> stub;
-#                 string stubs carry the word "Отредактировать"), create a
-#                 verified profile, then flip the role.
-#   -> user  : downgrade guard (option B). Blocked while the account still has
-#              a "live" master side: scheduled/live practices, a non-zero
-#              balance, or a pending withdrawal. When allowed: flip the role and
-#              soft-freeze the profile (account.status=suspended,
-#              availability.is_accepting=false) -- nothing is deleted.
+# ROLE TRANSITIONS (BE-384):
+#   -> admin: plain role flip; the master profile, if any, is not touched.
+#   -> user : takes the admin capability away. In this order:
+#             1. a verified master profile, at any role and with or without
+#                the switched-away marker -> refused (exit 1): a master is
+#                taken away in the console ("Отозвать мастера"), then
+#                setrole runs again;
+#             2. role user and no admin capability -> nothing to do (exit 0),
+#                whatever profile there is;
+#             3. the last admin -> refused (last_admin, below);
+#             4. the y/n confirmation;
+#             5. role user, the switched-away marker cleared, the admins
+#                delta. A profile that is not verified stays byte for byte.
 #
-# THE LAST ADMIN (BE-202): -> master and -> user clear the switched-away
-# marker and leave a non-admin role, so on an admin-capability holder they
-# are the drop. The last holder is refused -- message, exit 1, nothing
-# committed. _find_user takes the admin roster lock before the row (LOCK
-# ORDER in app/modules/users/service.py).
+# THE LAST ADMIN (BE-202): -> user clears the switched-away marker and
+# leaves a non-admin role, so on an admin-capability holder it is the drop.
+# The last holder is refused -- message, exit 1, nothing committed.
+# _find_user takes the admin roster lock before the row (LOCK ORDER in
+# app/modules/users/service.py).
+#
+# THE REFUSAL READS A COMMITTED PROFILE: _find_user holds the roster lock
+# and the users row before to_user loads the profile, the profile's first
+# load in the session. Every path that makes a profile verified takes one
+# of the two first (LOCK ORDER in app/modules/users/service.py), so it has
+# either committed already or waits for this command's end.
 #
 # EXIT CODES (BE-219) -- the operator, and the machine's `setrole` verb,
 # read the result from them:
 #   0 -- the change was committed, or there was nothing to do (already
-#        admin / already a verified master / already a plain user), or the
-#        list was printed;
+#        admin / already a user without the admin capability), or the list
+#        was printed;
 #   1 -- refused, nothing committed: no account has this Telegram ID or
-#        confirmed address, the downgrade
-#        guard found a live master side, the confirmation was answered "n",
-#        or the last admin would lose the role (last_admin);
+#        confirmed address, -> user on a verified master (BE-384), the
+#        confirmation was answered "n", or the last admin would lose the
+#        role (last_admin);
 #   2 -- the arguments are wrong (argparse): no role after the account, a
-#        role letter that is not A/M/U, an account that is neither a Telegram
-#        ID nor an address (THE ACCOUNT above).
+#        role letter that is not A/U (M included, BE-384), an account that
+#        is neither a Telegram ID nor an address (THE ACCOUNT above).
 # A handler returns True (commit) or False (nothing to do) and RAISES on a
 # refusal -- RoleChangeRefused here, ConflictError from the service layer;
 # main turns both into 1.
@@ -81,10 +91,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import copy
 import re
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 # -- sys.path bootstrap ------------------------------------------------------
@@ -102,16 +110,12 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 from app.core.database import dispose_engine, get_session_factory  # noqa: E402
 from app.core.events import (  # noqa: E402  # Phase 6 / T0
     GROUP_ADMINS,
-    GROUP_MASTERS,
     sync_membership_delta,
 )
 from app.core.exceptions import ConflictError  # noqa: E402  # BE-202
 from app.modules.auth.password import normalize_address  # noqa: E402  # BE-273
 from app.modules.masters.models import MasterProfile  # noqa: E402
 from app.modules.practices.models import Practice, PracticeStatus  # noqa: E402
-from app.modules.schools.service import (  # noqa: E402  # BE-59
-    announce_pending_master_offers,
-)
 from app.modules.users.models import User, UserRole  # noqa: E402
 from app.modules.users.schemas import (  # noqa: E402
     credentials_without_admin_home,
@@ -147,15 +151,11 @@ def err(msg: str) -> None:
     print(f"{R}{msg}{N}")
 
 
-# String stub placeholder for master-profile fields left blank on create.
-EDIT = "Отредактировать"
-
 # Accepted role spellings -> canonical UserRole (A/a/Admin/admin, etc.).
+# BE-384: admin and user only -- a master letter is an unknown role (exit 2).
 _ROLE_ALIASES = {
     "a": UserRole.ADMIN,
     "admin": UserRole.ADMIN,
-    "m": UserRole.MASTER,
-    "master": UserRole.MASTER,
     "u": UserRole.USER,
     "user": UserRole.USER,
 }
@@ -166,7 +166,8 @@ def normalize_role(raw: str) -> UserRole:
     key = raw.strip().lower()
     if key not in _ROLE_ALIASES:
         raise ValueError(
-            f"Unknown role '{raw}'. Use A/M/U (admin / master / user)."
+            f"Unknown role '{raw}'. Use A or U (admin / user); "
+            f"masters are made in the console."
         )
     return _ROLE_ALIASES[key]
 
@@ -211,15 +212,14 @@ async def _find_user(
 ) -> User | None:
     """The user to change, taken FOR NO KEY UPDATE (BE-85).
 
-    Every handler rewrites role and credentials (_set_role), to_master and
-    to_user then the profile, so the users row is locked first and held to
-    the CLI's single commit -- the users -> master_profiles order written in
-    app/modules/users/service.py (ROW LOCK ON users). This is the row's
-    first load in the session, so the lock reads its committed values.
+    Every handler rewrites role and credentials (_set_role), so the users
+    row is locked first and held to the CLI's single commit (ROW LOCK ON
+    users in app/modules/users/service.py); to_user reads the profile only
+    after it (header, THE REFUSAL READS A COMMITTED PROFILE). This is the
+    row's first load in the session, so the lock reads its committed values.
 
-    BE-202: the admin roster lock comes first, before the row -- every
-    handler but to_admin can drop an admin capability (LOCK ORDER in
-    app/modules/users/service.py).
+    BE-202: the admin roster lock comes first, before the row -- to_user can
+    drop an admin capability (LOCK ORDER in app/modules/users/service.py).
     """
     await take_admin_roster_lock(session)
     kind, value = account
@@ -325,93 +325,6 @@ async def list_privileged(session: AsyncSession) -> None:
     _dump("Masters", masters)
 
 
-# -- Master profile build (mirrors masters/service._build_data) --------------
-
-def _stub_fields(user: User) -> dict:
-    """All-blank profile -> stub values (used with --yes, no prompting)."""
-    return {
-        "display_name": user.first_name or EDIT,
-        "methods": [],
-        "experience_years": 0,
-        "bio": EDIT,
-        "email": None,
-        "phone": None,
-    }
-
-
-def _prompt_fields(user: User) -> dict:
-    """Ask for each field; empty input -> stub (strings carry EDIT)."""
-    warn(
-        f"No master profile found. Enter profile fields "
-        f"(Enter = leave blank -> stubbed with '{EDIT}'):"
-    )
-    display_name = input("  display_name: ").strip() or (user.first_name or EDIT)
-
-    methods_raw = input(
-        "  methods (comma-separated, e.g. yoga,meditation): "
-    ).strip()
-    methods = [m.strip() for m in methods_raw.split(",") if m.strip()]
-
-    exp_raw = input("  experience_years (integer): ").strip()
-    try:
-        experience_years = int(exp_raw) if exp_raw else 0
-    except ValueError:
-        warn(f"  '{exp_raw}' is not an integer -> 0")
-        experience_years = 0
-
-    return {
-        "display_name": display_name,
-        "methods": methods,
-        "experience_years": experience_years,
-        "bio": input("  bio: ").strip() or EDIT,
-        "email": input("  email: ").strip() or None,
-        "phone": input("  phone: ").strip() or None,
-    }
-
-
-def _build_verified_data(fields: dict) -> dict:
-    """Build a fresh, verified MasterProfile.data from operator-provided fields.
-
-    Structure mirrors masters/service._build_data (is_accepting /
-    auto_confirm_bookings / max_participants_default) with account.status
-    pre-set to 'verified'.
-    """
-    now_iso = datetime.now(UTC).isoformat()
-    return {
-        "account": {
-            "status": "verified",
-            "applied_at": now_iso,
-            "verification": {
-                "verified_at": now_iso,
-                "verified_by": "cli_setrole",
-                "notes": "master granted via velo setrole",
-            },
-            "rejections": [],
-        },
-        "profile": {
-            "display_name": fields["display_name"],
-            "email": fields["email"],
-            "phone": fields["phone"],
-            "bio": fields["bio"],
-            "methods": fields["methods"],
-            "experience_years": fields["experience_years"],
-            "certifications": [],
-        },
-        "documents": [],
-        "availability": {"is_accepting": True, "note": None},
-        "settings": {
-            "auto_confirm_bookings": True,
-            "max_participants_default": 20,
-        },
-        "stats": {
-            "total_practices": 0,
-            "total_participants": 0,
-            "avg_rating": None,
-        },
-        "seed": {"source": "cli_setrole", "granted_at": now_iso},
-    }
-
-
 def _set_role(user: User, role: UserRole) -> None:
     """Assign the role and clear any switched-away-admin round-trip marker.
 
@@ -439,10 +352,11 @@ class RoleChangeRefused(Exception):  # noqa: N818 -- the name agreed at the BE-2
     """The handler refused the change; the message says why (exit 1)."""
 
 # Phase 6 / T0: every authoritative role change here projects its
-# CAPABILITY delta into the comms contact book (group:masters keys on a
-# verified MasterProfile, group:admins on role==admin OR the
-# switched-away-admin marker). emit goes through the same session --
-# the CLI's single commit at the end covers domain change + events
+# CAPABILITY delta into the comms contact book (group:admins keys on
+# role==admin OR the switched-away-admin marker). The master capability
+# (a verified MasterProfile, group:masters) is never changed here: no
+# handler writes the profile (BE-384). emit goes through the same session
+# -- the CLI's single commit at the end covers domain change + events
 # together (ID-2).
 
 
@@ -481,149 +395,42 @@ async def to_admin(session: AsyncSession, user: User, assume_yes: bool) -> bool:
     return True
 
 
-async def to_master(session: AsyncSession, user: User, assume_yes: bool) -> bool:
-    profile = await session.get(MasterProfile, user.id)
-    # Phase 6 / T0: capabilities at entry, deltas emitted on every
-    # True-return path below (see the block comment above to_admin).
-    had_master = _master_capability(profile)
-    had_admin = _admin_capability(user)
-
-    if had_master and user.role == UserRole.MASTER:
-        warn("Already a verified master — nothing to do.")
-        return False
-
-    # BE-202: every path below sets role=master and clears the marker --
-    # the drop, for a holder. The last one is refused before any write.
-    if had_admin:
-        await refuse_last_admin_drop(session, user)
-
-    async def _emit_deltas() -> None:
-        await sync_membership_delta(
-            session, user, group_key=GROUP_MASTERS, had=had_master, has=True
-        )
-        await sync_membership_delta(
-            session,
-            user,
-            group_key=GROUP_ADMINS,
-            had=had_admin,
-            has=_admin_capability(user),
-        )
-        # BE-59: capability gained here is a verification, as in the admin
-        # make_master this mirrors -- every school waiting for it asks
-        # "yes / no". A profile that was verified already was announced
-        # when it became so.
-        if not had_master:
-            await announce_pending_master_offers(user.id, session)
-
-    if profile is not None:
-        status = (profile.data or {}).get("account", {}).get("status")
-
-        if status == "verified":
-            if not _confirm("Set role to master?", assume_yes):
-                raise RoleChangeRefused("Cancelled.")
-            _set_role(user, UserRole.MASTER)
-            await _emit_deltas()
-            ok("Role set to master.")
-            return True
-
-        # Profile exists but is not verified (pending / rejected / suspended):
-        # re-verify the existing data in place, no re-prompt.
-        if not _confirm(
-            f"Re-verify existing profile (status='{status}') and set role master?",
-            assume_yes,
-        ):
-            raise RoleChangeRefused("Cancelled.")
-        data = copy.deepcopy(profile.data or {})
-        acct = data.setdefault("account", {})
-        acct["status"] = "verified"
-        # ASSIGNED, not setdefault-ed: an explicit "verification": None
-        # (pending/rejected/withdrawn) and an EARLIER verification's block
-        # (suspended) both survived setdefault. Same fix as make_master
-        # (BE-104 delivery 2). verified_by stays the tool's name: the CLI has
-        # no admin user behind it.
-        acct["verification"] = {
-            "verified_at": datetime.now(UTC).isoformat(),
-            "verified_by": "cli_setrole",
-            "notes": "re-verified via velo setrole",
-        }
-        data.setdefault("availability", {})["is_accepting"] = True
-        profile.set_jsonb("data", data)
-        _set_role(user, UserRole.MASTER)
-        await _emit_deltas()
-        ok("Existing profile re-verified; role set to master.")
-        return True
-
-    # No profile: collect fields (or stub with --yes), create a verified one.
-    fields = _stub_fields(user) if assume_yes else _prompt_fields(user)
-    if not _confirm(
-        f"Create verified master profile "
-        f"(display_name='{fields['display_name']}') and set role master?",
-        assume_yes,
-    ):
-        raise RoleChangeRefused("Cancelled.")
-    session.add(MasterProfile(user_id=user.id, data=_build_verified_data(fields)))
-    _set_role(user, UserRole.MASTER)
-    await _emit_deltas()
-    ok("Verified master profile created; role set to master.")
-    return True
-
-
 async def to_user(session: AsyncSession, user: User, assume_yes: bool) -> bool:
+    """Take the admin capability away (header, ROLE TRANSITIONS -> user).
+
+    BE-384: the master side is not this command's: a verified master is
+    refused first -- before "nothing to do", so an approved applicant in
+    role user is not told he is a plain user; before the last-admin count,
+    because the refusal does not depend on it; before the y/n question,
+    because there is nothing to confirm. The profile is read, never
+    written: a profile that is not verified stays as it is.
+    """
     profile = await session.get(MasterProfile, user.id)
+    if _master_capability(profile):
+        raise RoleChangeRefused(
+            "Is a verified master: revoke the master in the console first "
+            '("Отозвать мастера" on the master\'s card), then run setrole '
+            "again."
+        )
 
-    # Downgrade guard (option B): block while the master side is still "live".
-    if profile is not None:
-        blocks: list[str] = []
-        sched = await _scheduled_or_live_practices(session, user.id)
-        if sched > 0:
-            blocks.append(f"{sched} practice(s) in scheduled/live status")
-        if profile.frozen_cents > 0 or profile.available_cents > 0:
-            blocks.append(
-                f"non-zero balance (available={profile.available_cents}c, "
-                f"frozen={profile.frozen_cents}c)"
-            )
-        pend = await _pending_withdrawals(session, user.id)
-        if pend > 0:
-            blocks.append(f"{pend} pending withdrawal(s)")
-        if blocks:
-            raise RoleChangeRefused(
-                "Cannot downgrade to user — resolve these first:\n"
-                + "\n".join(f"  - {b}" for b in blocks)
-            )
-
-    if user.role == UserRole.USER and profile is None:
+    had_admin = _admin_capability(user)
+    if user.role == UserRole.USER and not had_admin:
         warn("Already a plain user — nothing to do.")
         return False
 
     # BE-202: the flip below clears the marker and leaves role=user -- the
     # drop, for a holder. The last one is refused before any write.
-    if _admin_capability(user):
+    if had_admin:
         await refuse_last_admin_drop(session, user)
 
     if not _confirm("Set role to user?", assume_yes):
         raise RoleChangeRefused("Cancelled.")
 
-    # Phase 6 / T0: capabilities before the writes (see to_admin block).
-    had_master = _master_capability(profile)
-    had_admin = _admin_capability(user)
-
     _set_role(user, UserRole.USER)
+    ok("Role set to user.")
 
-    # Soft-freeze the master side: keep every row, just park the profile.
-    if profile is not None:
-        data = copy.deepcopy(profile.data or {})
-        data.setdefault("account", {})["status"] = "suspended"
-        data.setdefault("availability", {})["is_accepting"] = False
-        profile.set_jsonb("data", data)
-        ok("Role set to user; master profile suspended (is_accepting=false).")
-    else:
-        ok("Role set to user.")
-
-    # verified -> suspended drops master capability; the authoritative
-    # flip cleared the admin marker -> admin capability is gone too.
-    await sync_membership_delta(
-        session, user, group_key=GROUP_MASTERS, had=had_master, has=False
-    )
+    # The authoritative flip cleared the admin marker -> the admin
+    # capability is gone; the master capability is not touched.
     await sync_membership_delta(
         session,
         user,
@@ -636,7 +443,6 @@ async def to_user(session: AsyncSession, user: User, assume_yes: bool) -> bool:
 
 _HANDLERS = {
     UserRole.ADMIN: to_admin,
-    UserRole.MASTER: to_master,
     UserRole.USER: to_user,
 }
 
@@ -647,9 +453,9 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="set_role.py",
         description=(
-            "Set a user's role (admin/master/user) by Telegram ID or "
-            "confirmed address. With no arguments, lists the current admins "
-            "and masters."
+            "Grant or take away the admin role (admin/user) by Telegram ID "
+            "or confirmed address. With no arguments, lists the current "
+            "admins and masters."
         ),
     )
     p.add_argument(
@@ -663,13 +469,13 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "role",
         nargs="?",
-        help="Target role: A/M/U (admin/master/user).",
+        help="Target role: A/U (admin/user).",
     )
     p.add_argument(
         "--yes",
         "-y",
         action="store_true",
-        help="Skip the y/n confirmation (and skip profile prompts: stub them).",
+        help="Skip the y/n confirmation.",
     )
     return p
 

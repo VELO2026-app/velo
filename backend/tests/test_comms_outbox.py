@@ -1000,11 +1000,16 @@ class TestGroupSync:
     async def test_cli_set_role_round_trip(self, client, db_session):
         """scripts/set_role.py: to_admin emits +admins, to_user drops all.
 
-        BE-202: another admin is kept in the band -- to_master on the last
-        holder is refused now (test_be202_last_admin.py), and before
-        BE-202 this test passed on a lone admin because nothing counted
-        the others."""
-        from scripts.set_role import to_admin, to_master, to_user
+        BE-202: another admin is kept in the band -- to_user on the last
+        holder is refused (test_be202_last_admin.py), and before BE-202
+        this test passed on a lone admin because nothing counted the
+        others.
+
+        BE-384: the trip had a to_master step (+masters, -admins) and a
+        to_user that suspended the profile (-masters), right while setrole
+        made and took away masters. The command is for admins only now, so
+        the trip is +admins, -admins."""
+        from scripts.set_role import to_admin, to_user
 
         await login_user(client, telegram_id=TID_CLI_KEEPER)
         await _make_admin(db_session, TID_CLI_KEEPER)
@@ -1015,7 +1020,6 @@ class TestGroupSync:
         user = result.scalar_one()
 
         assert await to_admin(db_session, user, assume_yes=True)
-        assert await to_master(db_session, user, assume_yes=True)
         assert await to_user(db_session, user, assume_yes=True)
         await db_session.commit()
 
@@ -1026,9 +1030,7 @@ class TestGroupSync:
         ]
         assert group_events == [
             (GROUP_ADMINS, True),     # to_admin
-            (GROUP_MASTERS, True),    # to_master (+ admins drop below)
-            (GROUP_ADMINS, False),    # to_master cleared role/marker
-            (GROUP_MASTERS, False),   # to_user suspended the profile
+            (GROUP_ADMINS, False),    # to_user cleared the admin role
         ]
 
 

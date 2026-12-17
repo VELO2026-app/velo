@@ -88,8 +88,8 @@
 #   answers 409 last_admin before the role is written.
 #
 #   THE PATHS THAT DROP IT: make_master (admin/users), revoke_master
-#   (admin/masters), scripts/set_role (to_master / to_user, through
-#   _find_user), scripts/seed (ensure_master), scripts/dev_admin_simulator
+#   (admin/masters), scripts/set_role (to_user, through _find_user),
+#   scripts/seed (ensure_master), scripts/dev_admin_simulator
 #   (--reset-master; --promote / --suspend reach the first two).
 #
 #   THE ROSTER LOCK. Counting the other holders and then dropping is
@@ -123,7 +123,7 @@
 #   THE PROFILE AFTER THE USERS ROW, ON --reset-master TOO (BE-219), and not
 #   measured there: taken the other way round (profile, then users) it would
 #   close no cycle today. Every writer that takes a person's users row and
-#   then that person's profile (make_master, revoke_master, set_role, seed)
+#   then that person's profile (make_master, revoke_master, seed)
 #   is a drop path behind the roster lock, which --reset-master takes first;
 #   the writers that take the profile and then write the users row take the
 #   row first as well (verify and the self-approval, BE-324; the admin's

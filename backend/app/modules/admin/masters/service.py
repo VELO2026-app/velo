@@ -309,10 +309,10 @@ async def _build_revoke_advisory(
     profile: MasterProfile,
     session: AsyncSession,
 ) -> RevokeMasterAdvisory:
-    """CLI-style downgrade signals (WARN-not-block, operator Б).
+    """Downgrade signals (WARN-not-block, operator Б).
 
-    Mirrors set_role.py to_user's guard queries (scheduled/live practices,
-    balance, pending withdrawals) but is advisory only -- never blocks.
+    Scheduled/live practices, balance, pending withdrawals -- advisory
+    only, never blocks.
     """
     scheduled = int(
         (
@@ -374,9 +374,9 @@ async def revoke_master(
 ) -> RevokeMasterAdvisory:
     """Revoke a master's capability, preserving all data (A1, operator Б).
 
-    Mirrors CLI `set_role.py to_user` EXACTLY (one behavior across CLI + admin)
-    in the data it writes; it alone tells the person (master.suspended,
-    BE-104) -- the CLI is an operator tool and sends nothing (owner ruling):
+    The console's path that takes a master away (BE-384: the setrole CLI
+    refuses a verified master and points here); it tells the person
+    (master.suspended, BE-104). It writes:
       - User.role -> user, ONLY if currently master (+ clear the switched-away
         admin round-trip marker, R-1);
       - profile data.account.status -> "suspended",
@@ -387,8 +387,8 @@ async def revoke_master(
     status="verified" + role=master. That includes school-master offers
     (BE-59, owner ruling): they stay, silently, and read awaiting
     verification again until the next verification re-announces them.
-    The CLI-style guard signals are computed and returned as advisory but
-    NEVER block (operator Б).
+    The guard signals are computed and returned as advisory but NEVER
+    block (operator Б).
     """
     user, profile = await _load_verified_master(
         user_id, session, for_update=True
@@ -402,7 +402,7 @@ async def revoke_master(
         user.role == UserRole.ADMIN.value or has_admin_home(user.credentials)
     )
 
-    # -- role reset (mirror set_role._set_role): only if currently master --
+    # -- role reset: only if currently master --
     if user.role == UserRole.MASTER.value:
         # BE-202: role is master, so had_admin IS the marker, and clearing
         # it below is the drop -- the last holder is refused before any
@@ -414,7 +414,7 @@ async def revoke_master(
         if cleared != (user.credentials or {}):
             user.set_jsonb("credentials", cleared)
 
-    # -- soft-freeze the profile (mirror set_role to_user, P-03) --
+    # -- soft-freeze the profile (P-03) --
     new_data = copy.deepcopy(profile.data)
     new_data.setdefault("account", {})["status"] = "suspended"
     new_data.setdefault("availability", {})["is_accepting"] = False

@@ -349,7 +349,12 @@ async def test_the_admins_make_master_gives_master_and_takes_admin(client) -> No
 
 
 async def test_setrole_round_trip(client, db_session) -> None:
-    """to_admin, to_master, to_user: each a new version with its roles."""
+    """to_admin, to_user: each a new version with its roles.
+
+    The trip had a to_master step between them (admin, master, user, then
+    master, user), right while setrole made masters. BE-384 took the master
+    role out of setrole -- masters come from the console -- so the trip is
+    the two steps the command has."""
     await _admin(client, TID_KEEPER)
     uid, _ = await _login(client, TID_CLI)
     user = (
@@ -358,7 +363,6 @@ async def test_setrole_round_trip(client, db_session) -> None:
     seen = [(await _snapshots(uid))[-1]]
     for step, roles in (
         (set_role.to_admin, [["admin", "user"]]),
-        (set_role.to_master, [["admin", "master", "user"], ["master", "user"]]),
         (set_role.to_user, [["user"]]),
     ):
         assert await step(db_session, user, assume_yes=True)

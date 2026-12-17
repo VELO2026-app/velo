@@ -69,7 +69,6 @@ from tests.school_race_harness import race
 _TID_MIN = 70850
 _TID_MAX = 70899
 
-_DEADLOCK = "40P01"
 _LOCK_NOT_AVAILABLE = "55P03"
 
 # The probe key of credentials (WHAT IS UNDER TEST): the value a writer
@@ -520,61 +519,6 @@ async def test_child_insert_does_not_wait_for_a_credentials_writer(
         "stronger than FOR NO KEY UPDATE"
     )
     await _assert_row_matches_last_snapshot(uid)
-
-
-# ---------------------------------------------------------------------------
-# The order: users -> master_profiles (revoke_master was turned)
-# ---------------------------------------------------------------------------
-
-
-async def test_revoke_against_cli_downgrade_does_not_deadlock(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`set_role.py <id> U` (set_role.to_user) takes users first (its
-    _find_user) and then writes the profile. It is held after the users
-    lock; revoke_master of the same master comes in. revoke takes users
-    first too, so it waits for the CLI and then finds the profile already
-    suspended (409). With the old order -- the profile FOR UPDATE first --
-    revoke would hold the profile and wait for users, the CLI would wait
-    for the profile: 40P01. Invariant: the CLI committed, revoke refused,
-    and the row is what the CLI left."""
-    from scripts import set_role
-
-    admin_id = await _make_user(_TID_MIN + 8, role=UserRole.ADMIN.value, credentials={})
-    master_tid = _TID_MIN + 9
-    master_id = await _make_user(master_tid, role=UserRole.MASTER.value, credentials={})
-    await _add_verified_profile(master_id)
-
-    async def holder(s: AsyncSession) -> None:
-        user = await set_role._find_user(s, ("telegram_id", master_tid))
-        applied = await set_role.to_user(s, user, True)
-        assert applied
-
-    async def rival(s: AsyncSession) -> None:
-        admin = await _load_unlocked(s, admin_id)
-        await admin_masters_service.revoke_master(master_id, admin, s)
-
-    result = await race(
-        monkeypatch,
-        holder=holder,
-        pause_in=(set_role, "_scheduled_or_live_practices"),
-        pause="after",
-        rival=rival,
-    )
-
-    for side in (result.holder, result.rival):
-        assert _sqlstate(side.error) != _DEADLOCK, side.error
-    assert result.rival_waited, "the two never met -- the test proves nothing"
-    assert result.holder.committed, result.holder.error
-    assert result.rival.error is not None
-    assert "not verified" in str(result.rival.error)
-
-    row = await _row(master_id)
-    assert row.role == UserRole.USER.value
-    factory = get_session_factory()
-    async with factory() as s:
-        profile = await s.get(MasterProfile, master_id)
-        assert profile.data["account"]["status"] == "suspended"
 
 
 # ---------------------------------------------------------------------------

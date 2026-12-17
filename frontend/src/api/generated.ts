@@ -2215,7 +2215,7 @@ export interface ReviewItem {
   created_at: string
 }
 
-/** Advisory signals for revoke-preview + revoke (A1, WARN-not-block). Mirrors the CLI `set_role.py to_user` downgrade guard, but the admin endpoint does NOT block on them (operator decision Б): a revoke soft-freezes the profile and preserves every row regardless. Surfaced so the admin sees what stays behind before confirming. */
+/** Advisory signals for revoke-preview + revoke (A1, WARN-not-block). The admin endpoint does NOT block on them (operator decision Б): a revoke soft-freezes the profile and preserves every row regardless. Surfaced so the admin sees what stays behind before confirming. */
 export interface RevokeMasterAdvisory {
   scheduled_or_live_practices: number
   available_cents: number

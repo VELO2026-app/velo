@@ -360,11 +360,12 @@ async def get_master_by_id(
 # ---------------------------------------------------------------------------
 # Distinct from the application-approval path (admin/masters verify_master):
 # this is a direct admin grant from the all-users screen, with no prior
-# application. It ports scripts/set_role.py `to_master`: create/re-verify a
-# MasterProfile and set role=master. Additive JSONB, no migration.
+# application: create/re-verify a MasterProfile and set role=master.
+# Additive JSONB, no migration. The setrole CLI makes no masters (BE-384):
+# this button and the approval are the paths that do.
 
 # String stub for master-profile fields left blank on an admin grant; the
-# admin can edit them later (mirrors scripts/set_role.py EDIT).
+# admin can edit them later.
 _MAKE_MASTER_EDIT = "Отредактировать"
 
 
@@ -385,8 +386,8 @@ def _make_master_verification(admin: User, notes: str) -> dict:
 def _admin_make_master_data(user: User, admin: User) -> dict:
     """Verified MasterProfile.data for an explicit admin make-master grant.
 
-    Mirrors scripts/set_role.py `_build_verified_data` (which mirrors
-    masters/service._build_data) with account.status pre-set to 'verified'.
+    The shape of masters/service._build_data with account.status pre-set
+    to 'verified'.
     Blank profile fields are stubbed; the master/admin edits them later.
     The verification block names the granting admin (_make_master_verification).
     """
@@ -431,9 +432,9 @@ async def make_master(
 ) -> MasterProfile:
     """Explicitly promote a user to master (admin button, PROMPT №292).
 
-    Ports scripts/set_role.py `to_master`: if the user has no MasterProfile,
-    create a verified one; if a non-verified profile exists, re-verify it in
-    place; then set role=master and clear any switched-away-admin marker (R-1,
+    If the user has no MasterProfile, create a verified one; if a
+    non-verified profile exists, re-verify it in place; then set role=master
+    and clear any switched-away-admin marker (R-1,
     credentials_without_admin_home). This is an EXPLICIT admin grant, distinct
     from verify_master (the application-approval path).
 

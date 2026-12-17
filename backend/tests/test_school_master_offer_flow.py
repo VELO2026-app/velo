@@ -597,27 +597,6 @@ async def test_self_provision_asks_the_waiting_school(
     assert await _school_types_for(cand) == [VERIFY_PROMPT, OFFERED]
 
 
-@pytest.mark.asyncio
-async def test_set_role_to_master_asks_the_waiting_school(
-    client: AsyncClient, db_session: AsyncSession,
-) -> None:
-    """The CLI path, called the way main() calls it: a session, a user,
-    assume_yes. A verification like make_master's, so the school asks."""
-    from scripts import set_role  # a script, not a package
-
-    curator = await _master(client, db_session, _TID_CURATOR)
-    cand = await _plain(client, _TID_CANDIDATE)
-    school = await _school(client, curator, "Школа CLI")
-    await _seed_member(db_session, school, cand)
-    await _offer(client, curator, school, cand)
-
-    user = await db_session.get(User, UUID(cand["user"]["id"]))
-    assert await set_role.to_master(db_session, user, assume_yes=True)
-    await db_session.commit()
-
-    assert await _school_types_for(cand) == [VERIFY_PROMPT, OFFERED]
-
-
 # ===========================================================================
 # Rejection
 # ===========================================================================

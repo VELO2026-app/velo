@@ -115,8 +115,8 @@ def _build_verified_data(body: MasterApplyRequest) -> dict:
     """Build VERIFIED JSONB data for master self-provision (PROMPT №307).
 
     A role=master account with NO profile (in practice an admin who switched
-    into master mode, or a CLI-promoted account) fills the same apply form and
-    is verified IMMEDIATELY -- no approval loop (operator ruling). Mirrors
+    into master mode) fills the same apply form and is verified IMMEDIATELY
+    -- no approval loop (operator ruling). Mirrors
     _build_data but flips account.status to 'verified', stamps a self-provision
     verification block, and opens availability so the master zone is usable at
     once. Same profile fields (methods / experience / bio) as the pending path.
@@ -170,8 +170,8 @@ async def apply_for_master(
     Creates a new MasterProfile or updates an existing rejected one.
     """
     # Self-provision (PROMPT №307): a role=master account WITHOUT a profile --
-    # an admin who switched into master mode, or a CLI-promoted account -- fills
-    # this same form and gets a VERIFIED profile immediately (no approval loop).
+    # an admin who switched into master mode -- fills this same form and gets
+    # a VERIFIED profile immediately (no approval loop).
     # A role=master WITH a profile is already a master -> 409. Real masters
     # (invite -> apply -> approve -> switch) always have a profile, so they never
     # reach the verified-create branch.
@@ -344,8 +344,8 @@ async def _emit_application_received(
 #   master.suspended -- revoke_master (verified -> suspended), at ANY role:
 #       a role='master' holder, an approved applicant who never switched
 #       and an admin with a verified profile each lose the capability.
-# scripts/set_role.py sends none of them, to_user included (operator tool,
-# owner ruling).
+# scripts/set_role.py sends none of them (operator tool, owner ruling); since
+# BE-384 it moves no master status at all.
 #
 # NO CATEGORY in comms-profile/types.yaml, like every master.* status type
 # (decision A): the person cannot mute news about their own status.

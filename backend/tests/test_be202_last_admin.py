@@ -346,12 +346,17 @@ async def test_revoke_of_a_user_mode_holder_keeps_the_marker_unrefused() -> None
     assert (await _profile(uid)).data["account"]["status"] == "suspended"
 
 
-@pytest.mark.parametrize("letter", ["M", "U"])
 async def test_setrole_on_the_last_admin_exits_1_and_commits_nothing(
-    monkeypatch: pytest.MonkeyPatch, letter: str
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`set_role.py <id> M|U --yes` on the only admin: exit 1, nothing
-    committed (to_master and to_user each carry the refusal)."""
+    """`set_role.py <id> U --yes` on the only admin: exit 1, nothing
+    committed, and the reason is last_admin.
+
+    This was parametrised over M and U while to_master carried the refusal
+    too. BE-384 took M out of setrole: it is an argument error now, exit 2
+    before the database (test_be384_setrole_admins_only.py), so it proves
+    nothing about the last admin. The reason is asserted, not only the
+    code: to_user has a second refusal (a verified master) with the same 1."""
     tid = BAND_MIN + 4
     uid = await _make_user(tid, role=UserRole.ADMIN.value)
     before = _state(await _row(uid))
@@ -361,22 +366,52 @@ async def test_setrole_on_the_last_admin_exits_1_and_commits_nothing(
         return None
 
     monkeypatch.setattr(set_role, "dispose_engine", _keep_engine)
-    monkeypatch.setattr(sys, "argv", ["set_role.py", str(tid), letter, "--yes"])
+    monkeypatch.setattr(sys, "argv", ["set_role.py", str(tid), "U", "--yes"])
     assert await set_role.main() == 1
+    assert "Refused (last_admin)" in capsys.readouterr().out
     await _assert_refused_untouched(uid, before, events_before)
     assert await _profile(uid) is None
 
 
-async def test_setrole_u_on_a_profileless_user_mode_holder_is_nothing_to_do() -> None:
-    """to_user on role user without a profile answers "nothing to do"
-    before the refusal: the marker stays, nothing is dropped."""
+async def test_setrole_u_on_the_only_user_mode_holder_is_last_admin() -> None:
+    """to_user on an admin in user mode (role user + the switched-away
+    marker), the only holder: refused last_admin, the marker stays.
+
+    It used to answer "nothing to do" here, and that was right for the
+    script as it was: "nothing to do" was role user AND no profile, so a
+    user-mode holder without a profile was never dropped (with a profile
+    he was). BE-384 made the profile no input of to_user -- the command
+    takes the admin capability away, whatever profile there is -- so
+    "nothing to do" is role user AND no admin capability, and this holder
+    meets the last-admin refusal like every other."""
     tid = BAND_MIN + 5
+    uid = await _make_user(tid, role=UserRole.USER.value, credentials=_MARKER)
+    before = _state(await _row(uid))
+    events_before = len(await _events(uid))
+    async with get_session_factory()() as s:
+        user = await set_role._find_user(s, ("telegram_id", tid))
+        with pytest.raises(ConflictError) as exc:
+            await set_role.to_user(s, user, True)
+        await s.rollback()
+    assert exc.value.code == "last_admin"
+    await _assert_refused_untouched(uid, before, events_before)
+    assert await _holders() == {uid}
+
+
+async def test_setrole_u_on_a_user_mode_holder_with_another_admin_drops_him() -> None:
+    """Pair of the one above: with another holder, the user-mode holder is
+    dropped -- role user, marker cleared, one holder left."""
+    keeper = await _make_user(BAND_MIN + 14, role=UserRole.ADMIN.value)
+    tid = BAND_MIN + 15
     uid = await _make_user(tid, role=UserRole.USER.value, credentials=_MARKER)
     async with get_session_factory()() as s:
         user = await set_role._find_user(s, ("telegram_id", tid))
-        assert await set_role.to_user(s, user, True) is False
-        await s.rollback()
-    assert await _holders() == {uid}
+        assert await set_role.to_user(s, user, True) is True
+        await s.commit()
+    row = await _row(uid)
+    assert row.role == UserRole.USER.value
+    assert not has_admin_home(row.credentials)
+    assert await _holders() == {keeper}
 
 
 async def test_seed_flipping_the_last_admin_raises_and_writes_nothing() -> None:
@@ -487,14 +522,19 @@ async def test_cli_and_route_on_one_admin_meet_without_a_deadlock(
     BEFORE the roster lock would hold the row while the route holds the
     lock and waits for it: 40P01. Taken first, the CLI holds nothing
     there, the route goes through, the CLI follows. B keeps the roster
-    non-empty, so nothing is refused."""
+    non-empty, so nothing is refused for last_admin.
+
+    The CLI used to follow by committing: it took the master side away
+    too (role user, profile suspended). BE-384: setrole refuses a verified
+    master, and the CLI reads the profile the route committed -- so it
+    follows with that refusal, and A's row is what the route left."""
     a_tid = BAND_MIN + 12
     a = await _make_user(a_tid, role=UserRole.ADMIN.value)
     b = await _make_user(BAND_MIN + 13, role=UserRole.ADMIN.value)
 
     async def holder(s: AsyncSession) -> None:
         user = await set_role._find_user(s, ("telegram_id", a_tid))
-        assert await set_role.to_user(s, user, True)
+        await set_role.to_user(s, user, True)
 
     async def rival(s: AsyncSession) -> None:
         actor = await s.get(User, b)
@@ -510,9 +550,12 @@ async def test_cli_and_route_on_one_admin_meet_without_a_deadlock(
 
     assert_no_deadlock(result)
     assert result.rival.committed, result.rival.error
-    assert result.holder.committed, result.holder.error
+    assert isinstance(result.holder.error, set_role.RoleChangeRefused), (
+        result.holder.error
+    )
+    assert "verified master" in str(result.holder.error)
     row = await _row(a)
-    assert row.role == UserRole.USER.value
+    assert row.role == UserRole.MASTER.value
     assert not has_admin_home(row.credentials)
-    assert (await _profile(a)).data["account"]["status"] == "suspended"
+    assert (await _profile(a)).data["account"]["status"] == "verified"
     assert await _holders() == {b}

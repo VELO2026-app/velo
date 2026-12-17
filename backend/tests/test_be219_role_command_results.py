@@ -22,7 +22,7 @@ from collections.abc import AsyncGenerator
 from uuid import UUID
 
 import pytest
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session_factory
@@ -160,22 +160,26 @@ def setrole(monkeypatch: pytest.MonkeyPatch):
 # ---------------------------------------------------------------------------
 
 
-async def test_a_live_master_side_refuses_u_with_1_and_writes_nothing(setrole) -> None:
-    """The downgrade guard used to answer 0. A non-zero balance is a live
-    master side: exit 1, the row, the profile and the outbox untouched."""
+async def test_a_verified_master_refuses_u_with_1_and_writes_nothing(
+    setrole, capsys
+) -> None:
+    """U on a verified master: exit 1, the row, the profile and the outbox
+    untouched, and the reason is the master, not something else.
+
+    This test was the downgrade guard's: a verified master with a
+    non-zero balance (a live master side) refused U with 1, where the
+    guard used to answer 0. That held while setrole took masters away.
+    BE-384 took that out of the command: a verified master is refused
+    whatever his balance, practices or withdrawals, and is taken away in
+    the console -- so the balance is no input, and the reason is asserted
+    because to_user has a second refusal with the same 1 (last_admin)."""
     tid = BAND_MIN
     uid = await _make_user(tid, role=UserRole.MASTER.value)
     await _add_profile(uid, "verified")
-    async with get_session_factory()() as s:
-        await s.execute(
-            update(MasterProfile)
-            .where(MasterProfile.user_id == uid)
-            .values(available_cents=100)
-        )
-        await s.commit()
     before = _state(await _row(uid))
 
     assert await setrole(str(tid), "U", "--yes") == 1
+    assert "Is a verified master" in capsys.readouterr().out
     assert _state(await _row(uid)) == before
     assert (await _profile(uid)).data["account"]["status"] == "verified"
     assert await _events(uid) == []

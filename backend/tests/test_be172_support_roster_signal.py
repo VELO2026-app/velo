@@ -10,9 +10,9 @@
 #      an add; a drop removes both; no delta is silence; group:masters
 #      declares no section. The section event's field set is comms'
 #      closed set exactly.
-#   2. THE PATHS that give or take the capability: set_role M then A on an
-#      admin with a verified profile (the stand's live-check path, profile
-#      untouched), seed's flip of an admin into a master, the backfill and
+#   2. THE PATHS that give or take the capability: set_role A on a
+#      verified master (profile untouched; BE-384 took the master role out
+#      of setrole), seed's flip of an admin into a master, the backfill and
 #      its repeat.
 #   3. THE SIGNAL. support.message_received on every user message -- the
 #      form and the conversation alike -- keyed by the comms message; the
@@ -283,37 +283,39 @@ class TestRoster:
 
 
 class TestPaths:
-    async def test_set_role_m_then_a_cycles_the_roster_and_keeps_the_profile(
+    async def test_set_role_a_on_a_verified_master_seats_them_and_keeps_the_profile(
         self, client: AsyncClient, db_session: AsyncSession,
     ) -> None:
-        """The stand's live-check path (BE-172 gate): an admin who holds a
-        verified master profile -- `pridem verb setrole telegram_id=<id>
-        role=M`, then `role=A`.
+        """`pridem verb setrole account=<id> role=A` on a verified master:
+        the admin capability is gained -- the roster sees member True --
+        and the profile stays byte for byte.
 
-        M drops the admin capability (role master, marker cleared) and
-        leaves the profile as it was; A gives the capability back. The
-        roster sees member False, then True.
-
-        BE-202: another admin is kept in the band -- M on the last holder
-        is refused now (test_be202_last_admin.py), and before BE-202 this
-        test passed on a lone admin because nothing counted the others.
-        """
-        await _keep_another_admin(client, db_session)
+        This was the stand's live-check path of the BE-172 gate, M then A
+        on an admin who held a verified profile, the roster False then
+        True. M made sense while setrole made masters; BE-384 took the
+        master role out of the command (a master comes from the console),
+        and a verified master's U is refused now. What the command still
+        does to such a person is A, and the profile it must not touch."""
         user = await _user(client, db_session, BAND_MIN + 4)
-        assert await set_role.to_master(db_session, user, assume_yes=True)
-        assert await set_role.to_admin(db_session, user, assume_yes=True)
+        user.role = "master"
+        db_session.add(
+            MasterProfile(
+                user_id=user.id,
+                data={
+                    "account": {"status": "verified"},
+                    "profile": {"display_name": "Roster Master"},
+                    "availability": {"is_accepting": True},
+                },
+            )
+        )
         await db_session.commit()
         profile = await db_session.get(MasterProfile, user.id)
         before = dict(profile.data)
         await _forget_events(db_session, user.id)
 
-        assert await set_role.to_master(db_session, user, assume_yes=True)
-        await db_session.commit()
-        assert [s["member"] for s in await _sections(user.id)] == [False]
-
         assert await set_role.to_admin(db_session, user, assume_yes=True)
         await db_session.commit()
-        assert [s["member"] for s in await _sections(user.id)] == [False, True]
+        assert [s["member"] for s in await _sections(user.id)] == [True]
 
         profile = await fresh_get(MasterProfile, user.id)
         assert profile.data == before
