@@ -212,3 +212,61 @@ describe('CalendarFilterModal -- difficulty hidden (FE-476)', () => {
     )
   })
 })
+
+// FE-482: the language group, between the "All" chip and the instance's
+// practice languages. The value is the stored endonym (what the backend
+// matches on the masters' profiles); the chip prints the interface-language name.
+describe('CalendarFilterModal -- the language chips', () => {
+  it('names the languages in the interface language, the default one first', () => {
+    mount()
+
+    expect(body()).toContain('Язык')
+    const names = ['Русский', 'Английский', 'Украинский']
+    for (const name of names) expect(findChip(name)).toBeDefined()
+  })
+
+  it('applies the stored endonym, several at once (OR), and a second tap clears one', async () => {
+    mount()
+
+    findChip('Английский')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ language: ['English'] }))
+
+    findChip('Украинский')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(
+      expect.objectContaining({ language: ['English', 'Українська'] }),
+    )
+
+    findChip('Английский')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ language: ['Українська'] }))
+  })
+
+  it('opens with the filter on, and «Все» of the group clears only the language', async () => {
+    mount({ language: ['English'], time_of_day: 'morning' })
+    await nextTick()
+    expect(findChip('Английский')?.className).toContain('v-chip--active')
+    expect(findChip('Русский')?.className).not.toContain('v-chip--active')
+
+    const groupAll = document.body
+      .querySelector<HTMLElement>('.cal-filter__group:last-of-type')
+      ?.querySelector('button')
+    groupAll?.click()
+    await nextTick()
+
+    expect(applied).toHaveBeenLastCalledWith(
+      expect.objectContaining({ language: undefined, time_of_day: 'morning' }),
+    )
+  })
+
+  it('«Сбросить» clears the language with every other axis', async () => {
+    mount({ language: ['English'] })
+    await nextTick()
+
+    findChip('Сбросить')?.click()
+    await nextTick()
+
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ language: undefined }))
+  })
+})

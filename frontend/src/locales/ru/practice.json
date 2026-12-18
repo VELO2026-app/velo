@@ -11,7 +11,8 @@
     },
     "apply": "Применить",
     "resetDates": "Сбросить даты",
-    "timeOfDay": "Время"
+    "timeOfDay": "Время",
+    "language": "Язык"
   },
   "calendarCard": {
     "paid": "Оплачено"
