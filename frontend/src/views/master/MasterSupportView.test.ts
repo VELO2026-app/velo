@@ -180,6 +180,8 @@ beforeEach(() => {
     ],
     next_cursor: null,
   })
+  replace.mockReset()
+  push.mockReset()
   minted = 0
   createTicket.mockReset().mockResolvedValue(CREATED)
   toastError.mockReset()
@@ -440,6 +442,34 @@ describe('MasterSupportView', () => {
       await flush()
 
       expect(createTicket.mock.calls.map((c) => c[2])).toEqual(['key-1', 'key-1', 'key-2'])
+    })
+
+    it('FE-479: Messages replaces the form, then the support chat is pushed on top', async () => {
+      mount()
+      await flush()
+      setTextarea('Сообщение')
+      await flush()
+      submitBtn().click()
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace.mock.calls).toEqual([[{ name: 'master-messages' }]])
+      expect(push).toHaveBeenCalledWith({ name: 'master-chat', params: { id: 'support-row-1' } })
+      expect(replace.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+        push.mock.invocationCallOrder[0] ?? -1,
+      )
+    })
+
+    it('FE-479: no support row yet -- no navigation, the terminal screen stays', async () => {
+      listChats.mockReset().mockResolvedValue({ threads: [], next_cursor: null })
+      mount()
+      await flush()
+      setTextarea('Сообщение')
+      await flush()
+      submitBtn().click()
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
     })
 
     it('«На главную» from the terminal screen routes to the master dashboard', async () => {

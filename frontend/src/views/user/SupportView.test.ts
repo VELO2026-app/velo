@@ -149,6 +149,7 @@ function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): vo
 beforeEach(() => {
   back.mockReset()
   push.mockReset()
+  replace.mockReset()
   onFieldFocus.mockReset()
   toastError.mockReset()
   minted = 0
@@ -446,6 +447,21 @@ describe('SupportView', () => {
       expect(push).toHaveBeenCalledWith({ name: 'user-chat', params: { id: 'support-row-1' } })
     })
 
+    it('FE-479: Messages replaces the form, then the chat is pushed on top of it', async () => {
+      mount()
+      await flush()
+
+      setValue(messageField(), 'У меня вопрос')
+      await flush()
+      submitBtn().click()
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace.mock.calls).toEqual([[{ name: 'user-messages' }]])
+      expect(replace.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+        push.mock.invocationCallOrder[0] ?? -1,
+      )
+    })
+
     it('no support row in the list yet -- the terminal screen stays (honest fallback)', async () => {
       listChats.mockReset().mockResolvedValue({ threads: [], next_cursor: null })
       mount()
@@ -457,6 +473,7 @@ describe('SupportView', () => {
       for (let i = 0; i < 12; i++) await nextTick()
 
       expect(push).not.toHaveBeenCalled()
+      expect(replace).not.toHaveBeenCalled()
       expect(isTerminal()).toBe(true)
     })
 
