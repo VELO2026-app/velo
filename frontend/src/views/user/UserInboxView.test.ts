@@ -756,4 +756,30 @@ describe('UserInboxView', () => {
       )
     })
   })
+  describe('a row with no screen of its own (FE-481)', () => {
+    it('expands on tap (aria-expanded) and a row with a screen has no such state', async () => {
+      vi.mocked(notificationsApi.listNotifications).mockResolvedValue({
+        items: [
+          item({ id: 'a', action_data: null, type: 'finance.note', body: 'Long text' }),
+          item({ id: 'b' }),
+        ],
+        next_cursor: null,
+        unread: 2,
+      })
+      vi.mocked(notificationsApi.markNotificationRead).mockResolvedValue({ unread: 1 })
+      mount()
+      await flush()
+
+      expect(row(0).getAttribute('aria-expanded')).toBe('false')
+      expect(row(1).hasAttribute('aria-expanded')).toBe(false)
+      row(0).click()
+      await flush()
+      expect(row(0).getAttribute('aria-expanded')).toBe('true')
+      expect(push).not.toHaveBeenCalled()
+      expect(isUnread(row(0))).toBe(false)
+      row(0).click()
+      await flush()
+      expect(row(0).getAttribute('aria-expanded')).toBe('false')
+    })
+  })
 })

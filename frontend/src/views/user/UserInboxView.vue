@@ -63,7 +63,7 @@
             <IconBellPlain :size="48" />
           </template>
         </VEmptyState>
-        <VButton size="sm" @click="load">{{ t('common.retry') }}</VButton>
+        <VButton size="sm" @click="load()">{{ t('common.retry') }}</VButton>
       </div>
 
       <VEmptyState v-else-if="items.length === 0" :title="t('user.screens.userInbox.empty.text')">
@@ -97,6 +97,7 @@
             :sent-at="item.sent_at"
             :unread="item.read_at === null"
             :icon="item.type.startsWith('msg.') ? 'message' : 'event'"
+            :expandable="routeFor(item) === null"
             @open="onRow(item)"
           />
         </div>
@@ -107,7 +108,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VLoadingSwap, VSegmentTrack, VSkeletonRow } from '@/components/ui'
@@ -119,6 +120,8 @@ import { extractApiError } from '@/composables/useApiError'
 import { useQueryCache } from '@pinia/colada'
 import { applyUnread } from '@/composables/queries/notifications'
 import { useAuthStore } from '@/stores/auth'
+import { useInboxViewStore, type InboxFilter } from '@/stores/inboxView'
+import { lastNavigationWasPop } from '@/router/viewTransition'
 import { isOptionEnabled } from '@/platform/instance'
 import {
   listNotifications,
@@ -135,9 +138,23 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const auth = useAuthStore()
 
-const loading = ref(true)
+// FE-481: after "Back" from an opened notification the tab and the last
+// answer come back (the layout restores the scroll offset); a fresh visit
+// starts on «All» and asks the server.
+const memory = useInboxViewStore()
+/** A remembered answer younger than this is shown as is, with no refetch. */
+const FRESH_MS = 30_000
+const generation = memory.currentGeneration()
+const restored = lastNavigationWasPop() ? memory.snapshot : null
+if (restored === null) memory.filter = 'all'
+/** Fetch time of the rows on screen; only a successful answer sets it. */
+let fetchedAt = restored?.at ?? 0
+/** Whether the rows on screen are a server answer (a failed first load is not one). */
+let hasAnswer = restored !== null
+
+const loading = ref(restored === null)
 const error = ref<string | null>(null)
-const items = ref<NotificationItem[]>([])
+const items = ref<NotificationItem[]>(restored ? restored.items.map((i) => ({ ...i })) : [])
 // Skeleton in the size of the last answer (see useRememberedCount).
 const skeletons = useRememberedCount(
   'inbox',
@@ -148,7 +165,7 @@ const skeletons = useRememberedCount(
     max: 5,
   },
 )
-const unread = ref(0)
+const unread = ref(restored?.unread ?? 0)
 
 // -- Type slider (all / messages / events / other; labels via
 // common.all / user.screens.userInbox.filter.messages /
@@ -156,14 +173,19 @@ const unread = ref(0)
 // A client-side view filter. Buckets are PREFIX rules over velo's emit
 // vocabulary (see header): msg.* = messages; booking.*/practice.*/waitlist.*
 // = practice life; "other" = everything else (finance, future kinds).
-type InboxFilter = 'all' | 'messages' | 'events' | 'other'
 const FILTER_OPTIONS: ReadonlyArray<{ value: InboxFilter; label: string }> = [
   { value: 'all', label: t('common.all') },
   { value: 'messages', label: t('user.screens.userInbox.filter.messages') },
   { value: 'events', label: t('user.screens.userInbox.filter.events') },
   { value: 'other', label: t('common.other') },
 ]
-const filter = ref<InboxFilter>('all')
+// The tab lives in the store (FE-481), so it survives leaving the screen.
+const filter = computed<InboxFilter>({
+  get: () => memory.filter,
+  set: (value) => {
+    memory.filter = value
+  },
+})
 
 const EVENT_PREFIXES = ['booking.', 'practice.', 'waitlist.'] as const
 
@@ -184,21 +206,45 @@ const visibleItems = computed((): NotificationItem[] => {
   return items.value
 })
 
-async function load(): Promise<void> {
-  loading.value = true
+/** Keep the rows for a "Back"; never a failed load, never after the account changed. */
+function remember(): void {
+  if (!hasAnswer) return
+  memory.remember(items.value, unread.value, fetchedAt, generation)
+}
+
+/** The account changed since this screen opened: its answers belong to nobody now. */
+function stale(): boolean {
+  return generation !== memory.currentGeneration()
+}
+
+/** Fetch the feed; `quiet` refreshes behind rows already on screen: no skeleton, and a failure keeps them. */
+async function load(quiet = false): Promise<void> {
+  if (!quiet) loading.value = true
   error.value = null
   try {
     const page = await listNotifications()
+    if (stale()) return
     items.value = page.items
     unread.value = page.unread
     applyUnread(queryCache, page.unread)
+    hasAnswer = true
+    fetchedAt = Date.now()
+    remember()
   } catch (e) {
-    error.value = extractApiError(e, t('common.tryAgain'))
+    if (stale()) return
+    if (!quiet) error.value = extractApiError(e, t('common.tryAgain'))
   } finally {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => {
+  if (restored === null) {
+    void load()
+    return
+  }
+  if (Date.now() - restored.at >= FRESH_MS) void load(true)
+})
+onBeforeUnmount(remember)
 
 // Optimistic: flip locally, revert on failure so the row never shows a state
 // the server did not accept -- same shape as MasterInboxView.vue (T-26).
@@ -210,13 +256,17 @@ async function markOne(item: NotificationItem): Promise<void> {
   unread.value = Math.max(0, unread.value - 1)
   try {
     const result = await markNotificationRead(item.id)
+    if (stale()) return
     unread.value = result.unread
     applyUnread(queryCache, result.unread)
   } catch (e) {
+    if (stale()) return
     item.read_at = previousReadAt
     unread.value = previousUnread
     toast.error(extractApiError(e, t('user.screens.userInbox.toast.markReadFailed')))
   }
+  // After the screen is gone the snapshot must follow the confirmed state.
+  remember()
 }
 
 async function markAll(): Promise<void> {
@@ -229,15 +279,18 @@ async function markAll(): Promise<void> {
   unread.value = 0
   try {
     const result = await markAllNotificationsRead()
+    if (stale()) return
     unread.value = result.unread
     applyUnread(queryCache, result.unread)
   } catch (e) {
+    if (stale()) return
     items.value.forEach((i, idx) => {
       i.read_at = previous[idx] ?? null
     })
     unread.value = previousUnread
     toast.error(extractApiError(e, t('user.screens.userInbox.toast.markReadFailed')))
   }
+  remember()
 }
 
 // -- Deep links -----------------------------------------------------------------
