@@ -8,10 +8,14 @@
 //   1. Back -> the same tab, the rows at once, no new request while fresh.
 //   2. A fresh visit (not a pop) -> «All» and a request.
 //   3. A failed first load is never remembered as an empty answer.
-//   4. The account boundary: nothing lands in the store after a reset, from
-//      the screen leaving or from an answer still in flight.
+//   4. The account boundary: after a reset nothing is remembered, neither by
+//      the screen leaving nor by an answer still in flight -- a "Back" asks
+//      the server again.
 //   5. A mark-read that fails after leaving does not leave the row read in
 //      the remembered answer.
+// Everything is asserted through the screen and the router (requests made,
+// rows shown), never through the store, so the file also loads on a base
+// without the store (test:proof).
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -23,7 +27,6 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import { accountScopePlugin, resetAccountScope } from '@/platform/session'
 import { __resetViewTransitionsForTest, installViewTransitions } from '@/router/viewTransition'
-import { useInboxViewStore } from '@/stores/inboxView'
 import UserInboxView from '@/views/user/UserInboxView.vue'
 import * as notificationsApi from '@/api/notifications'
 import type { NotificationItem } from '@/api/notifications'
@@ -160,15 +163,13 @@ describe('UserInboxView -- Back (FE-481)', () => {
     expect(notificationsApi.listNotifications).toHaveBeenCalledTimes(2)
   })
 
-  it('a failed first load is not remembered: Back and open again asks the server', async () => {
+  it('a failed first load is not remembered: Back asks the server again', async () => {
     vi.mocked(notificationsApi.listNotifications).mockRejectedValueOnce(new Error('offline'))
     await boot()
     expect(rows()).toHaveLength(0)
-    expect(useInboxViewStore().snapshot).toBeNull()
 
     await router.push('/user')
     await settle()
-    expect(useInboxViewStore().snapshot).toBeNull()
     router.back()
     await settle()
 
@@ -178,21 +179,22 @@ describe('UserInboxView -- Back (FE-481)', () => {
 })
 
 describe('UserInboxView -- account boundary (FE-481)', () => {
-  it('a reset while the screen is open: leaving writes nothing back', async () => {
+  it('a reset while the screen is open: leaving remembers nothing, Back asks again', async () => {
     await boot()
-    expect(useInboxViewStore().snapshot).not.toBeNull()
 
     resetAccountScope(pinia, 'auth')
-    expect(useInboxViewStore().snapshot).toBeNull()
     await router.push('/user')
     await settle()
+    router.back()
+    await settle()
 
-    expect(useInboxViewStore().snapshot).toBeNull()
+    expect(notificationsApi.listNotifications).toHaveBeenCalledTimes(2)
+    expect(rows()).toHaveLength(2)
   })
 
-  it('an answer in flight after a reset lands nowhere', async () => {
+  it('an answer in flight after a reset is not remembered: Back asks again', async () => {
     let answer: (v: ReturnType<typeof feed>) => void = () => {}
-    vi.mocked(notificationsApi.listNotifications).mockReturnValue(
+    vi.mocked(notificationsApi.listNotifications).mockReturnValueOnce(
       new Promise((resolve) => {
         answer = resolve
       }),
@@ -202,13 +204,17 @@ describe('UserInboxView -- account boundary (FE-481)', () => {
     resetAccountScope(pinia, 'auth')
     answer(feed())
     await settle()
+    await router.push('/user')
+    await settle()
+    router.back()
+    await settle()
 
-    expect(useInboxViewStore().snapshot).toBeNull()
+    expect(notificationsApi.listNotifications).toHaveBeenCalledTimes(2)
   })
 })
 
 describe('UserInboxView -- mark-read after leaving (FE-481)', () => {
-  it('a failed mark-read rolls back the remembered row too', async () => {
+  it('a failed mark-read rolls back the remembered row: Back shows it unread', async () => {
     let fail: (e: Error) => void = () => {}
     vi.mocked(notificationsApi.markNotificationRead).mockReturnValue(
       new Promise((_, reject) => {
@@ -220,13 +226,16 @@ describe('UserInboxView -- mark-read after leaving (FE-481)', () => {
       .find((r) => r.textContent?.includes('Event one'))
       ?.click()
     await settle()
-    // Left the screen with the optimistic "read" mark remembered.
-    expect(useInboxViewStore().snapshot?.items.find((i) => i.id === 'e1')?.read_at).not.toBeNull()
+    expect(router.currentRoute.value.name).toBe('practice-detail')
 
     fail(new Error('boom'))
     await settle()
+    router.back()
+    await settle()
 
-    expect(useInboxViewStore().snapshot?.items.find((i) => i.id === 'e1')?.read_at).toBeNull()
-    expect(useInboxViewStore().snapshot?.unread).toBe(2)
+    const back = rows().find((r) => r.textContent?.includes('Event one'))
+    expect(back).toBeDefined()
+    expect(back?.classList.contains('notif-row--read')).toBe(false)
+    expect(notificationsApi.listNotifications).toHaveBeenCalledTimes(1)
   })
 })
