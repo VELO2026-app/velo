@@ -37,7 +37,9 @@
     </span>
     <span class="notif-row__body">
       <span class="notif-row__head">
-        <span class="notif-row__title">{{ title }}</span>
+        <span class="notif-row__title" :class="{ 'notif-row__title--full': expanded }">{{
+          title
+        }}</span>
         <span class="notif-row__time">{{ formatRelative(sentAt) }}</span>
       </span>
       <span class="notif-row__text" :class="{ 'notif-row__text--full': expanded }">{{ body }}</span>
@@ -147,6 +149,14 @@ function onClick(): void {
   font-size: var(--velo-fs-18);
   color: var(--velo-text-primary);
   letter-spacing: 0.02em;
+}
+
+/* Expanded (FE-481): the title wraps too, so nothing stays cut off. */
+.notif-row__title--full {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
 
 .notif-row--read .notif-row__title {

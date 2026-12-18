@@ -39,7 +39,7 @@
 -->
 
 <template>
-  <div ref="rootEl" class="user-inbox">
+  <div class="user-inbox">
     <VHeader :title="t('user.screens.userInbox.title')" show-back @back="router.back()">
       <template v-if="unread > 0" #action>
         <button type="button" class="user-inbox__read-all" @click="markAll">
@@ -108,7 +108,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VLoadingSwap, VSegmentTrack, VSkeletonRow } from '@/components/ui'
@@ -121,6 +121,7 @@ import { useQueryCache } from '@pinia/colada'
 import { applyUnread } from '@/composables/queries/notifications'
 import { useAuthStore } from '@/stores/auth'
 import { useInboxViewStore, type InboxFilter } from '@/stores/inboxView'
+import { lastNavigationWasPop } from '@/router/viewTransition'
 import { isOptionEnabled } from '@/platform/instance'
 import {
   listNotifications,
@@ -137,13 +138,19 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const auth = useAuthStore()
 
-// FE-481: the tab, the last answer and the scroll offset outlive the screen,
-// so "Back" from an opened notification returns to the same place.
+// FE-481: after "Back" from an opened notification the tab and the last
+// answer come back (the layout restores the scroll offset); a fresh visit
+// starts on «All» and asks the server.
 const memory = useInboxViewStore()
 /** A remembered answer younger than this is shown as is, with no refetch. */
 const FRESH_MS = 30_000
-const rootEl = ref<HTMLElement | null>(null)
-const restored = memory.snapshot
+const generation = memory.currentGeneration()
+const restored = lastNavigationWasPop() ? memory.snapshot : null
+if (restored === null) memory.filter = 'all'
+/** Fetch time of the rows on screen; only a successful answer sets it. */
+let fetchedAt = restored?.at ?? 0
+/** Whether the rows on screen are a server answer (a failed first load is not one). */
+let hasAnswer = restored !== null
 
 const loading = ref(restored === null)
 const error = ref<string | null>(null)
@@ -199,19 +206,15 @@ const visibleItems = computed((): NotificationItem[] => {
   return items.value
 })
 
-/** The scrollable ancestor (the layout's main area): the screen has no scroller of its own. */
-function scroller(): HTMLElement | null {
-  for (let el = rootEl.value?.parentElement ?? null; el; el = el.parentElement) {
-    const overflowY = getComputedStyle(el).overflowY
-    if (overflowY === 'auto' || overflowY === 'scroll') return el
-  }
-  return null
+/** Keep the rows for a "Back"; never a failed load, never after the account changed. */
+function remember(): void {
+  if (!hasAnswer) return
+  memory.remember(items.value, unread.value, fetchedAt, generation)
 }
 
-/** Keep the answer and the scroll offset for the next visit. */
-function remember(): void {
-  memory.remember(items.value, unread.value, memory.snapshot?.at ?? Date.now())
-  memory.scrollTop = scroller()?.scrollTop ?? memory.scrollTop
+/** The account changed since this screen opened: its answers belong to nobody now. */
+function stale(): boolean {
+  return generation !== memory.currentGeneration()
 }
 
 /** Fetch the feed; `quiet` refreshes behind rows already on screen: no skeleton, and a failure keeps them. */
@@ -220,11 +223,15 @@ async function load(quiet = false): Promise<void> {
   error.value = null
   try {
     const page = await listNotifications()
+    if (stale()) return
     items.value = page.items
     unread.value = page.unread
     applyUnread(queryCache, page.unread)
-    memory.remember(items.value, unread.value, Date.now())
+    hasAnswer = true
+    fetchedAt = Date.now()
+    remember()
   } catch (e) {
+    if (stale()) return
     if (!quiet) error.value = extractApiError(e, t('common.tryAgain'))
   } finally {
     loading.value = false
@@ -235,10 +242,6 @@ onMounted(() => {
     void load()
     return
   }
-  void nextTick(() => {
-    const el = scroller()
-    if (el) el.scrollTop = memory.scrollTop
-  })
   if (Date.now() - restored.at >= FRESH_MS) void load(true)
 })
 onBeforeUnmount(remember)
@@ -253,13 +256,17 @@ async function markOne(item: NotificationItem): Promise<void> {
   unread.value = Math.max(0, unread.value - 1)
   try {
     const result = await markNotificationRead(item.id)
+    if (stale()) return
     unread.value = result.unread
     applyUnread(queryCache, result.unread)
   } catch (e) {
+    if (stale()) return
     item.read_at = previousReadAt
     unread.value = previousUnread
     toast.error(extractApiError(e, t('user.screens.userInbox.toast.markReadFailed')))
   }
+  // After the screen is gone the snapshot must follow the confirmed state.
+  remember()
 }
 
 async function markAll(): Promise<void> {
@@ -272,15 +279,18 @@ async function markAll(): Promise<void> {
   unread.value = 0
   try {
     const result = await markAllNotificationsRead()
+    if (stale()) return
     unread.value = result.unread
     applyUnread(queryCache, result.unread)
   } catch (e) {
+    if (stale()) return
     items.value.forEach((i, idx) => {
       i.read_at = previous[idx] ?? null
     })
     unread.value = previousUnread
     toast.error(extractApiError(e, t('user.screens.userInbox.toast.markReadFailed')))
   }
+  remember()
 }
 
 // -- Deep links -----------------------------------------------------------------
@@ -384,7 +394,6 @@ function routeFor(
  *  link too); the read-mark itself is idempotent via markOne's guard. */
 function onRow(item: NotificationItem): void {
   void markOne(item)
-  remember()
   const target = routeFor(item)
   if (target) void router.push(target)
 }
