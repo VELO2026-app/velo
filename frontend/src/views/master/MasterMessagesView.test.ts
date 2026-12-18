@@ -40,8 +40,9 @@ vi.mock('@/api/chats')
 
 const back = vi.fn()
 const push = vi.fn()
+const replace = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back, push }),
+  useRouter: () => ({ back, push, replace }),
 }))
 
 // -----------------------------------------------------------------------------
@@ -96,6 +97,7 @@ function row(i: number): HTMLElement {
 beforeEach(() => {
   push.mockReset()
   back.mockReset()
+  replace.mockReset()
   vi.mocked(chatsApi.listChats).mockReset()
 })
 
@@ -251,4 +253,23 @@ describe('MasterMessagesView', () => {
     expect(rows()).toHaveLength(0)
     expect(host?.textContent).toContain('Здесь появятся переписки с учениками')
   })
+})
+
+// FE-479 / FE-467: Messages can be the first screen (support form opened by a
+// link, then replaced by this list), so "back" leads home when nothing is behind.
+it.each([
+  ['nothing behind it, leads home', null, 'home'],
+  ['a screen behind it, goes back', { back: '/x' }, 'back'],
+] as const)('back: %s', async (_what, state, goes) => {
+  window.history.replaceState(state, '')
+  vi.mocked(chatsApi.listChats).mockResolvedValue({ threads: [], next_cursor: null })
+  mount()
+  await flush()
+
+  document.querySelector<HTMLButtonElement>('.v-back')?.click()
+  await flush()
+
+  expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
+  expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
+  window.history.replaceState(null, '')
 })

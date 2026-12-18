@@ -22,7 +22,11 @@
 
 <template>
   <div class="user-messages">
-    <VHeader :title="t('user.screens.userMessages.title')" show-back @back="router.back()" />
+    <VHeader
+      :title="t('user.screens.userMessages.title')"
+      show-back
+      @back="backOrHome(router, 'user-dashboard')"
+    />
 
     <div v-if="loading" class="user-messages__center">
       <VLoader size="lg" />
@@ -67,6 +71,7 @@
 import { t } from '@/locales'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { backOrHome } from '@/router/backOrHome'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VLoader } from '@/components/ui'
 import { IconMessages } from '@/components/icons'

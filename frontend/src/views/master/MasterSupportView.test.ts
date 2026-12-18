@@ -55,8 +55,9 @@ vi.mock('@/utils/constants', async (importOriginal) => {
 const back = vi.fn()
 const replace = vi.fn()
 const push = vi.fn()
+const current = { value: { name: 'master-support' } }
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back, push, replace }),
+  useRouter: () => ({ back, push, replace, currentRoute: current }),
 }))
 
 const createTicket = vi.fn()
@@ -180,6 +181,9 @@ beforeEach(() => {
     ],
     next_cursor: null,
   })
+  replace.mockReset()
+  push.mockReset()
+  current.value.name = 'master-support'
   minted = 0
   createTicket.mockReset().mockResolvedValue(CREATED)
   toastError.mockReset()
@@ -440,6 +444,48 @@ describe('MasterSupportView', () => {
       await flush()
 
       expect(createTicket.mock.calls.map((c) => c[2])).toEqual(['key-1', 'key-1', 'key-2'])
+    })
+
+    it('FE-479: Messages replaces the form, then the support chat is pushed on top', async () => {
+      mount()
+      await flush()
+      setTextarea('Сообщение')
+      await flush()
+      submitBtn().click()
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace.mock.calls).toEqual([[{ name: 'master-messages' }]])
+      expect(push).toHaveBeenCalledWith({ name: 'master-chat', params: { id: 'support-row-1' } })
+      expect(replace.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+        push.mock.invocationCallOrder[0] ?? -1,
+      )
+    })
+
+    it('FE-479: the person left the form while the list loaded -- no navigation', async () => {
+      mount()
+      await flush()
+      setTextarea('Сообщение')
+      await flush()
+      submitBtn().click()
+      current.value.name = 'master-dashboard'
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('FE-479: no support row yet -- no navigation, the terminal screen stays', async () => {
+      listChats.mockReset().mockResolvedValue({ threads: [], next_cursor: null })
+      mount()
+      await flush()
+      setTextarea('Сообщение')
+      await flush()
+      submitBtn().click()
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+      expect(text()).toContain('Обращение отправлено')
     })
 
     it('«На главную» from the terminal screen routes to the master dashboard', async () => {
