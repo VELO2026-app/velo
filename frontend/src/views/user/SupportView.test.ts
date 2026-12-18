@@ -32,7 +32,7 @@ import { ApiResponseError } from '@/api/client'
 
 const back = vi.fn()
 const replace = vi.fn()
-const current = { value: { meta: {} as { alone?: boolean } } }
+const current = { value: { name: 'user-support', meta: {} as { alone?: boolean } } }
 const push = vi.fn()
 vi.mock('vue-router', () => ({
   useRouter: () => ({ back, push, replace, currentRoute: current }),
@@ -150,6 +150,7 @@ beforeEach(() => {
   back.mockReset()
   push.mockReset()
   replace.mockReset()
+  current.value.name = 'user-support'
   onFieldFocus.mockReset()
   toastError.mockReset()
   minted = 0
@@ -460,6 +461,20 @@ describe('SupportView', () => {
       expect(replace.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
         push.mock.invocationCallOrder[0] ?? -1,
       )
+    })
+
+    it('FE-479: the person left the form while the list loaded -- no navigation', async () => {
+      mount()
+      await flush()
+
+      setValue(messageField(), 'У меня вопрос')
+      await flush()
+      submitBtn().click()
+      current.value.name = 'user-dashboard'
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
     })
 
     it('no support row in the list yet -- the terminal screen stays (honest fallback)', async () => {

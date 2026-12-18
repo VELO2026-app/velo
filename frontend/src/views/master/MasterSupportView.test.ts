@@ -55,8 +55,9 @@ vi.mock('@/utils/constants', async (importOriginal) => {
 const back = vi.fn()
 const replace = vi.fn()
 const push = vi.fn()
+const current = { value: { name: 'master-support' } }
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ back, push, replace }),
+  useRouter: () => ({ back, push, replace, currentRoute: current }),
 }))
 
 const createTicket = vi.fn()
@@ -182,6 +183,7 @@ beforeEach(() => {
   })
   replace.mockReset()
   push.mockReset()
+  current.value.name = 'master-support'
   minted = 0
   createTicket.mockReset().mockResolvedValue(CREATED)
   toastError.mockReset()
@@ -459,6 +461,19 @@ describe('MasterSupportView', () => {
       )
     })
 
+    it('FE-479: the person left the form while the list loaded -- no navigation', async () => {
+      mount()
+      await flush()
+      setTextarea('Сообщение')
+      await flush()
+      submitBtn().click()
+      current.value.name = 'master-dashboard'
+      for (let i = 0; i < 12; i++) await nextTick()
+
+      expect(replace).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+    })
+
     it('FE-479: no support row yet -- no navigation, the terminal screen stays', async () => {
       listChats.mockReset().mockResolvedValue({ threads: [], next_cursor: null })
       mount()
@@ -470,6 +485,7 @@ describe('MasterSupportView', () => {
 
       expect(replace).not.toHaveBeenCalled()
       expect(push).not.toHaveBeenCalled()
+      expect(text()).toContain('Обращение отправлено')
     })
 
     it('«На главную» from the terminal screen routes to the master dashboard', async () => {
