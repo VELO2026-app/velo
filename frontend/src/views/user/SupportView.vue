@@ -168,7 +168,13 @@ async function openConversation(): Promise<void> {
   try {
     const { threads } = await listChats()
     const support = threads.find((t) => t.channel === 'support')
-    if (support) await router.push({ name: 'user-chat', params: { id: support.id } })
+    // The person may have left the form while the list loaded.
+    if (support && router.currentRoute.value.name === 'user-support') {
+      // FE-479: the form leaves the history (replaced by Messages), the
+      // conversation sits on top, so its "back" lands in Messages.
+      await router.replace({ name: 'user-messages' })
+      await router.push({ name: 'user-chat', params: { id: support.id } })
+    }
   } catch {
     // The terminal screen is the honest fallback (the reply lands in the
     // messages screen, i18n:user.screens.userMessages.title, regardless); a
