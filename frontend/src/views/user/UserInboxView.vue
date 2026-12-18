@@ -39,7 +39,7 @@
 -->
 
 <template>
-  <div class="user-inbox">
+  <div ref="rootEl" class="user-inbox">
     <VHeader :title="t('user.screens.userInbox.title')" show-back @back="router.back()">
       <template v-if="unread > 0" #action>
         <button type="button" class="user-inbox__read-all" @click="markAll">
@@ -63,7 +63,7 @@
             <IconBellPlain :size="48" />
           </template>
         </VEmptyState>
-        <VButton size="sm" @click="load">{{ t('common.retry') }}</VButton>
+        <VButton size="sm" @click="load()">{{ t('common.retry') }}</VButton>
       </div>
 
       <VEmptyState v-else-if="items.length === 0" :title="t('user.screens.userInbox.empty.text')">
@@ -97,6 +97,7 @@
             :sent-at="item.sent_at"
             :unread="item.read_at === null"
             :icon="item.type.startsWith('msg.') ? 'message' : 'event'"
+            :expandable="routeFor(item) === null"
             @open="onRow(item)"
           />
         </div>
@@ -107,7 +108,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VLoadingSwap, VSegmentTrack, VSkeletonRow } from '@/components/ui'
@@ -119,6 +120,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { useQueryCache } from '@pinia/colada'
 import { applyUnread } from '@/composables/queries/notifications'
 import { useAuthStore } from '@/stores/auth'
+import { useInboxViewStore, type InboxFilter } from '@/stores/inboxView'
 import { isOptionEnabled } from '@/platform/instance'
 import {
   listNotifications,
@@ -135,9 +137,17 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const auth = useAuthStore()
 
-const loading = ref(true)
+// FE-481: the tab, the last answer and the scroll offset outlive the screen,
+// so "Back" from an opened notification returns to the same place.
+const memory = useInboxViewStore()
+/** A remembered answer younger than this is shown as is, with no refetch. */
+const FRESH_MS = 30_000
+const rootEl = ref<HTMLElement | null>(null)
+const restored = memory.snapshot
+
+const loading = ref(restored === null)
 const error = ref<string | null>(null)
-const items = ref<NotificationItem[]>([])
+const items = ref<NotificationItem[]>(restored ? restored.items.map((i) => ({ ...i })) : [])
 // Skeleton in the size of the last answer (see useRememberedCount).
 const skeletons = useRememberedCount(
   'inbox',
@@ -148,7 +158,7 @@ const skeletons = useRememberedCount(
     max: 5,
   },
 )
-const unread = ref(0)
+const unread = ref(restored?.unread ?? 0)
 
 // -- Type slider (all / messages / events / other; labels via
 // common.all / user.screens.userInbox.filter.messages /
@@ -156,14 +166,19 @@ const unread = ref(0)
 // A client-side view filter. Buckets are PREFIX rules over velo's emit
 // vocabulary (see header): msg.* = messages; booking.*/practice.*/waitlist.*
 // = practice life; "other" = everything else (finance, future kinds).
-type InboxFilter = 'all' | 'messages' | 'events' | 'other'
 const FILTER_OPTIONS: ReadonlyArray<{ value: InboxFilter; label: string }> = [
   { value: 'all', label: t('common.all') },
   { value: 'messages', label: t('user.screens.userInbox.filter.messages') },
   { value: 'events', label: t('user.screens.userInbox.filter.events') },
   { value: 'other', label: t('common.other') },
 ]
-const filter = ref<InboxFilter>('all')
+// The tab lives in the store (FE-481), so it survives leaving the screen.
+const filter = computed<InboxFilter>({
+  get: () => memory.filter,
+  set: (value) => {
+    memory.filter = value
+  },
+})
 
 const EVENT_PREFIXES = ['booking.', 'practice.', 'waitlist.'] as const
 
@@ -184,21 +199,49 @@ const visibleItems = computed((): NotificationItem[] => {
   return items.value
 })
 
-async function load(): Promise<void> {
-  loading.value = true
+/** The scrollable ancestor (the layout's main area): the screen has no scroller of its own. */
+function scroller(): HTMLElement | null {
+  for (let el = rootEl.value?.parentElement ?? null; el; el = el.parentElement) {
+    const overflowY = getComputedStyle(el).overflowY
+    if (overflowY === 'auto' || overflowY === 'scroll') return el
+  }
+  return null
+}
+
+/** Keep the answer and the scroll offset for the next visit. */
+function remember(): void {
+  memory.remember(items.value, unread.value, memory.snapshot?.at ?? Date.now())
+  memory.scrollTop = scroller()?.scrollTop ?? memory.scrollTop
+}
+
+/** Fetch the feed; `quiet` refreshes behind rows already on screen: no skeleton, and a failure keeps them. */
+async function load(quiet = false): Promise<void> {
+  if (!quiet) loading.value = true
   error.value = null
   try {
     const page = await listNotifications()
     items.value = page.items
     unread.value = page.unread
     applyUnread(queryCache, page.unread)
+    memory.remember(items.value, unread.value, Date.now())
   } catch (e) {
-    error.value = extractApiError(e, t('common.tryAgain'))
+    if (!quiet) error.value = extractApiError(e, t('common.tryAgain'))
   } finally {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => {
+  if (restored === null) {
+    void load()
+    return
+  }
+  void nextTick(() => {
+    const el = scroller()
+    if (el) el.scrollTop = memory.scrollTop
+  })
+  if (Date.now() - restored.at >= FRESH_MS) void load(true)
+})
+onBeforeUnmount(remember)
 
 // Optimistic: flip locally, revert on failure so the row never shows a state
 // the server did not accept -- same shape as MasterInboxView.vue (T-26).
@@ -341,6 +384,7 @@ function routeFor(
  *  link too); the read-mark itself is idempotent via markOne's guard. */
 function onRow(item: NotificationItem): void {
   void markOne(item)
+  remember()
   const target = routeFor(item)
   if (target) void router.push(target)
 }

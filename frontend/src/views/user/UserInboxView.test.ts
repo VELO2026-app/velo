@@ -756,4 +756,113 @@ describe('UserInboxView', () => {
       )
     })
   })
+  describe('coming back (FE-481)', () => {
+    const feed = () => ({
+      items: [
+        item({ id: 'm1', type: 'msg.new', action_data: null, title: 'Msg one' }),
+        item({ id: 'e1', title: 'Event one' }),
+      ],
+      next_cursor: null,
+      unread: 2,
+    })
+
+    function segment(label: string): HTMLButtonElement | undefined {
+      return Array.from(host?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(
+        (b) => b.textContent?.trim() === label,
+      )
+    }
+
+    function scrollHost(): HTMLElement {
+      const scroller = document.createElement('div')
+      scroller.style.overflowY = 'auto'
+      document.body.appendChild(scroller)
+      host = document.createElement('div')
+      scroller.appendChild(host)
+      app = createApp(UserInboxView).use(createTestI18n())
+      app.mount(host)
+      return scroller
+    }
+
+    function remount(): void {
+      app?.unmount()
+      host?.remove()
+      mount()
+    }
+
+    it('returns to the same tab with the rows at once, no refetch while fresh', async () => {
+      vi.mocked(notificationsApi.listNotifications).mockResolvedValue(feed())
+      mount()
+      await flush()
+      segment('Сообщения')?.click()
+      await flush()
+
+      remount()
+      // No flush: the rows are there on the first render, not behind a skeleton.
+      expect(rows()).toHaveLength(1)
+      expect(row(0).textContent).toContain('Msg one')
+      await flush()
+      expect(notificationsApi.listNotifications).toHaveBeenCalledTimes(1)
+    })
+
+    it('restores the scroll offset left behind', async () => {
+      vi.mocked(notificationsApi.listNotifications).mockResolvedValue(feed())
+      const first = scrollHost()
+      await flush()
+      first.scrollTop = 240
+      app?.unmount()
+      first.remove()
+
+      const second = scrollHost()
+      await flush()
+      expect(second.scrollTop).toBe(240)
+    })
+
+    it('refreshes a stale answer quietly: rows stay, no error on failure', async () => {
+      vi.useFakeTimers()
+      try {
+        vi.mocked(notificationsApi.listNotifications).mockResolvedValue(feed())
+        mount()
+        await flush()
+        vi.setSystemTime(Date.now() + 60_000)
+
+        vi.mocked(notificationsApi.listNotifications).mockRejectedValue(new Error('offline'))
+        remount()
+        expect(rows()).toHaveLength(2)
+        await flush()
+        expect(notificationsApi.listNotifications).toHaveBeenCalledTimes(2)
+        expect(rows()).toHaveLength(2)
+        expect(host?.textContent).not.toContain('Не удалось загрузить')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  describe('a row with no screen of its own (FE-481)', () => {
+    it('expands on tap (aria-expanded) and a row with a screen has no such state', async () => {
+      vi.mocked(notificationsApi.listNotifications).mockResolvedValue({
+        items: [
+          item({ id: 'a', action_data: null, type: 'finance.note', body: 'Long text' }),
+          item({ id: 'b' }),
+        ],
+        next_cursor: null,
+        unread: 2,
+      })
+      vi.mocked(notificationsApi.markNotificationRead).mockResolvedValue({ unread: 1 })
+      mount()
+      await flush()
+
+      expect(row(0).getAttribute('aria-expanded')).toBe('false')
+      expect(row(1).hasAttribute('aria-expanded')).toBe(false)
+      row(0).click()
+      await flush()
+      expect(row(0).getAttribute('aria-expanded')).toBe('true')
+      expect(row(0).querySelector('.notif-row__text--full')).not.toBeNull()
+      expect(push).not.toHaveBeenCalled()
+      expect(isUnread(row(0))).toBe(false)
+      row(0).click()
+      await flush()
+      expect(row(0).getAttribute('aria-expanded')).toBe('false')
+    })
+  })
 })

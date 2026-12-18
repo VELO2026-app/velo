@@ -24,7 +24,8 @@
     type="button"
     class="notif-row"
     :class="{ 'notif-row--read': !unread }"
-    @click="emit('open')"
+    :aria-expanded="expandable ? expanded : undefined"
+    @click="onClick"
   >
     <span class="notif-row__side">
       <span v-if="icon" class="notif-row__ibox">
@@ -39,25 +40,35 @@
         <span class="notif-row__title">{{ title }}</span>
         <span class="notif-row__time">{{ formatRelative(sentAt) }}</span>
       </span>
-      <span class="notif-row__text">{{ body }}</span>
+      <span class="notif-row__text" :class="{ 'notif-row__text--full': expanded }">{{ body }}</span>
     </span>
   </button>
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import { IconCalendar, IconFinance, IconMessages } from '@/components/icons'
 import { formatRelative } from '@/utils/adminHelpers'
 
-defineProps<{
+const props = defineProps<{
   title: string
   body: string
   sentAt: string
   unread: boolean
   /** Optional type marker: 'message' | 'event' | 'finance'. Absent = no icon. */
   icon?: 'message' | 'event' | 'finance'
+  /** FE-481: a row with no screen of its own; a tap toggles the full body (aria-expanded). */
+  expandable?: boolean
 }>()
 
 const emit = defineEmits<{ open: [] }>()
+
+const expanded = ref(false)
+
+function onClick(): void {
+  if (props.expandable) expanded.value = !expanded.value
+  emit('open')
+}
 </script>
 
 <style scoped>
@@ -156,5 +167,14 @@ const emit = defineEmits<{ open: [] }>()
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+
+/* Expanded (FE-481): the whole body, grown in place -- the title line and the
+   icon column keep their place, so only the rows below move. */
+.notif-row__text--full {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 </style>
