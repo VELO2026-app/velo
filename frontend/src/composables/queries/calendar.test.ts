@@ -138,6 +138,30 @@ describe('useCalendarWeek -- loading the week', () => {
     expect(week.loading.value).toBe(false)
   })
 
+  it('sends the language facet (FE-482) with the week; clearing it returns to the whole feed', async () => {
+    const all = [practice('all', '2026-06-16T10:00:00Z'), practice('en', '2026-06-16T11:00:00Z')]
+    const english = [all[1] as PracticeResponse]
+    vi.mocked(practicesApi.getPractices).mockImplementation((filters) =>
+      Promise.resolve(page(filters?.language?.includes('English') ? english : all)),
+    )
+    mount()
+    await flush()
+    expect(week.weekPractices.value).toEqual(all)
+
+    useCalendarStore().applyFilters({ language: ['English'] })
+    await flush()
+    expect(practicesApi.getPractices).toHaveBeenLastCalledWith(
+      expect.objectContaining({ language: ['English'] }),
+      100,
+      0,
+    )
+    expect(week.weekPractices.value).toEqual(english)
+
+    useCalendarStore().applyFilters({})
+    await flush()
+    expect(week.weekPractices.value).toEqual(all)
+  })
+
   it('a master scope with a school filter keeps only THAT school practices of the master (owner 2026-10-03)', async () => {
     vi.mocked(practicesApi.getPractices).mockResolvedValue(
       page([

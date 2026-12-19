@@ -12,6 +12,9 @@
                                               (duration_bucket)
     - Time of day (i18n:filters.timeOfDay) -- All + single-select chips
                                               (time_of_day)
+    - Language (i18n:filters.language)     -- All + multi-select chips (FE-482):
+                                              the instance's practice languages,
+                                              named in the interface language
 
   F-8 (2026-05-29):
     1. No apply button (i18n:filters.apply) — every chip click immediately
@@ -172,6 +175,26 @@
         </div>
       </section>
 
+      <!-- Language (multi-select, FE-482) -->
+      <section class="cal-filter__group">
+        <h3 class="cal-filter__label">{{ t('filters.language') }}</h3>
+        <div class="cal-filter__chips">
+          <VChip size="md" clickable :active="draft.language.length === 0" @click="clearLanguage">
+            {{ t('common.all') }}
+          </VChip>
+          <VChip
+            v-for="opt in languageChips"
+            :key="opt.value"
+            size="md"
+            clickable
+            :active="draft.language.includes(opt.value)"
+            @click="toggleLanguage(opt.value)"
+          >
+            {{ opt.label }}
+          </VChip>
+        </div>
+      </section>
+
       <!-- F-8: Only the reset button (i18n:common.reset). The apply button
            was removed — every chip tap already emits apply. Closing the
            modal = the X in the VModal header. -->
@@ -194,6 +217,7 @@ import { DIFFICULTY_LABEL, TIME_OF_DAY_LABEL, durationBucketLabel } from '@/util
 import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { catalogDirectionOptions, catalogStylesForDirection } from '@/utils/practiceOptions'
 import { directionLabel, resolveStyleLabel } from '@/utils/methodTaxonomy'
+import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import type { CalendarFacetFilters } from '@/stores/calendar'
 import type { PracticeDifficulty, DurationBucket, TimeOfDay } from '@/api/types'
 
@@ -251,6 +275,14 @@ const TIME_CHIPS: { value: TimeOfDay; label: string }[] = (
   ['morning', 'day', 'evening', 'night'] satisfies TimeOfDay[]
 ).map((v) => ({ value: v, label: TIME_OF_DAY_LABEL[v] }))
 
+// Language: the instance's practice languages in the order it offers them
+// (the default language first, FE-458). The value is the stored endonym -- what
+// the backend matches against the masters' profiles; the chip prints the
+// language's name in the interface language (FE-416), resolved at ACCESS time.
+const languageChips = computed((): { value: string; label: string }[] =>
+  LANGUAGES.map((value) => ({ value, label: practiceLanguageName(value) })),
+)
+
 // -- Local draft state (single direction; array kept for type compat) --
 // F-8: style now multi-select (array). buildFilters omits empty axes.
 interface Draft {
@@ -259,6 +291,7 @@ interface Draft {
   style: string[]
   duration_bucket: DurationBucket | undefined
   time_of_day: TimeOfDay | undefined
+  language: string[]
 }
 
 const draft = reactive<Draft>({
@@ -267,6 +300,7 @@ const draft = reactive<Draft>({
   style: [],
   duration_bucket: undefined,
   time_of_day: undefined,
+  language: [],
 })
 
 /** Convenience accessor: the single selected direction, or undefined for the
@@ -302,6 +336,7 @@ function syncFromProps(): void {
   draft.style = [...(props.filters.style ?? [])]
   draft.duration_bucket = props.filters.duration_bucket
   draft.time_of_day = props.filters.time_of_day
+  draft.language = [...(props.filters.language ?? [])]
 }
 
 watch(
@@ -320,6 +355,7 @@ function buildFilters(): CalendarFacetFilters {
     style: draft.style.length ? [...draft.style] : undefined,
     duration_bucket: draft.duration_bucket,
     time_of_day: draft.time_of_day,
+    language: draft.language.length ? [...draft.language] : undefined,
   }
 }
 
@@ -375,6 +411,19 @@ function clearDifficulty(): void {
   applyNow()
 }
 
+// -- Language (multi-select) --
+function toggleLanguage(value: string): void {
+  const idx = draft.language.indexOf(value)
+  if (idx === -1) draft.language.push(value)
+  else draft.language.splice(idx, 1)
+  applyNow()
+}
+
+function clearLanguage(): void {
+  draft.language = []
+  applyNow()
+}
+
 // -- Single-select axes (duration_bucket / time_of_day) --
 type SingleKey = 'duration_bucket' | 'time_of_day'
 
@@ -397,6 +446,7 @@ function onReset(): void {
   draft.style = []
   draft.duration_bucket = undefined
   draft.time_of_day = undefined
+  draft.language = []
   applyNow()
 }
 </script>

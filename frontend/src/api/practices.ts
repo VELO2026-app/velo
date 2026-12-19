@@ -65,6 +65,7 @@ export function getPractices(
     style: filters.style,
     duration_bucket: filters.duration_bucket,
     time_of_day: filters.time_of_day,
+    language: filters.language,
     status: filters.status,
     master_id: filters.master_id,
     date_from: filters.date_from,

@@ -250,6 +250,7 @@ import { DIFFICULTY_LABEL, TIME_OF_DAY_LABEL, durationBucketLabel } from '@/util
 // server catalog's label, else a neutral phrase. The catalog is loaded by
 // CalendarFilterModal (this view's direct child, mounted alongside).
 import { directionLabel } from '@/utils/methodTaxonomy'
+import { practiceLanguageName } from '@/utils/languages'
 import type { PracticeResponse } from '@/api/types'
 import type { CalendarFacetFilters } from '@/stores/calendar'
 
@@ -384,7 +385,13 @@ const dayLabel = computed<string>(() => {
 
 // -- Active filter chips (display + removal) --
 type ChipKind =
-  'direction' | 'difficulty' | 'practice_type' | 'duration_bucket' | 'time_of_day' | 'style'
+  | 'direction'
+  | 'difficulty'
+  | 'practice_type'
+  | 'duration_bucket'
+  | 'time_of_day'
+  | 'style'
+  | 'language'
 interface ActiveChip {
   key: string
   kind: ChipKind
@@ -431,6 +438,9 @@ const activeChips = computed<ActiveChip[]>(() => {
       label: TIME_OF_DAY_LABEL[f.time_of_day],
     })
   }
+  for (const v of f.language ?? []) {
+    chips.push({ key: `lang:${v}`, kind: 'language', value: v, label: practiceLanguageName(v) })
+  }
   // Style chips are intentionally NOT shown in the active-filter row: the
   // direction chip already represents the selection, and listing every style
   // (often 3-5, in transliterated names) is visual clutter. Styles stay
@@ -449,6 +459,7 @@ function removeChip(chip: ActiveChip): void {
     style: f.style ? [...f.style] : undefined,
     duration_bucket: f.duration_bucket,
     time_of_day: f.time_of_day,
+    language: f.language ? [...f.language] : undefined,
   }
 
   switch (chip.kind) {
@@ -474,6 +485,10 @@ function removeChip(chip: ActiveChip): void {
       break
     case 'time_of_day':
       next.time_of_day = undefined
+      break
+    case 'language':
+      next.language = (next.language ?? []).filter((v) => v !== chip.value)
+      if (next.language.length === 0) next.language = undefined
       break
     case 'style':
       // F-8: remove exactly ONE style value (multi-select).

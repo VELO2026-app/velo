@@ -11,7 +11,8 @@
     },
     "apply": "Apply",
     "resetDates": "Reset dates",
-    "timeOfDay": "Time of day"
+    "timeOfDay": "Time of day",
+    "language": "Language"
   },
   "calendarCard": {
     "paid": "Paid"

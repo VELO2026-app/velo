@@ -1,0 +1,45 @@
+// =============================================================================
+// VELO Frontend -- api/practices.ts getPractices query string (FE-482)
+// =============================================================================
+//
+// The calendar's facets travel as repeated query params. The screens' tests
+// mock getPractices whole, so a facet dropped from the wrapper's query is
+// invisible to them: this file mocks the HTTP seam (@/api/client) and calls
+// the real wrapper.
+// =============================================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getPractices } from '@/api/practices'
+import { api } from '@/api/client'
+
+vi.mock('@/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/client')>()
+  return { ...actual, api: { get: vi.fn() } }
+})
+
+function requestedQuery(): URLSearchParams {
+  const url = String(vi.mocked(api.get).mock.calls[0]?.[0])
+  return new URLSearchParams(url.split('?')[1] ?? '')
+}
+
+beforeEach(() => {
+  vi.mocked(api.get).mockReset().mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 })
+})
+
+describe('getPractices -- the language facet', () => {
+  it('sends each language as its own repeated key, the stored endonym encoded', async () => {
+    await getPractices({ language: ['English', 'Українська'] })
+
+    expect(requestedQuery().getAll('language')).toEqual(['English', 'Українська'])
+    expect(String(vi.mocked(api.get).mock.calls[0]?.[0])).toContain('language=English&language=')
+  })
+
+  it('sends no language key for an unset or empty facet: the whole feed', async () => {
+    await getPractices({ language: undefined })
+    expect(requestedQuery().has('language')).toBe(false)
+
+    vi.mocked(api.get).mockClear()
+    await getPractices({ language: [] })
+    expect(requestedQuery().has('language')).toBe(false)
+  })
+})

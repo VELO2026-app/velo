@@ -661,6 +661,30 @@ describe('CalendarView', () => {
       expect(chipByText('Медитация')).toBeDefined()
     })
 
+    it('a language filter (FE-482) is a chip named in the interface language; removing one keeps the other facets', async () => {
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.language = ['English', 'Українська']
+      store.filters.time_of_day = 'morning'
+      mount()
+      await flush()
+      selectPill()?.click()
+      await flush()
+
+      expect(activeChipTexts().sort()).toEqual(['Английский', 'Украинский', 'Утро'].sort())
+      vi.mocked(practicesApi.getPractices).mockClear()
+
+      chipByText('Английский')?.click()
+      await flush()
+
+      expect(store.filters.language).toEqual(['Українська'])
+      expect(store.filters.time_of_day).toBe('morning')
+      expect(practicesApi.getPractices).toHaveBeenCalledTimes(1)
+
+      chipByText('Украинский')?.click()
+      await flush()
+      expect(store.filters.language).toBeUndefined()
+    })
+
     it('a saved difficulty makes no chip while the build hides it (FE-476)', async () => {
       difficulty.shown = false
       const store = (await import('@/stores/calendar')).useCalendarStore()
