@@ -25,11 +25,10 @@
 // (pending-request card AND the live methods box after admin approval),
 // which read as data loss even though none had actually occurred server-side.
 //
-// customText carries the surfaced value(s). The picker UI edits ONE custom
-// string (a single own-variant toggle + text input), so several unmatched
-// strings -- own methods, or rows an admin has since switched off -- show
-// joined with ", ". While that text is not edited, flattenMethods emits each
-// of them as its own entry again.
+// customText carries the surfaced value(s) joined with ", " (CUSTOM_JOINER);
+// `custom` holds them one per method. The picker keeps the two in step (FE-490:
+// several own variants, each its own chip). flattenMethods emits each of them
+// as its own entry while the joined text is unchanged.
 //
 // The flatten side is byte-identical to the wizard's previous inline
 // `allMethods` (same « — » separator = space + U+2014 em dash + space, same
@@ -75,7 +74,7 @@ export interface MethodSelection {
 const SEP = ' — '
 
 /** How several unmatched strings share the one custom input. */
-const CUSTOM_JOINER = ', '
+export const CUSTOM_JOINER = ', '
 
 // -- The applied catalog -----------------------------------------------------
 //

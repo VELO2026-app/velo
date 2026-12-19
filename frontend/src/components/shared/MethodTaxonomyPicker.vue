@@ -60,8 +60,10 @@
         :placeholder="t('methodPicker.searchPlaceholder')"
         :aria-label="t('methodPicker.searchLabel')"
         kind="search"
+        :maxlength="MAX_METHOD_LENGTH"
         v-bind="nav.comboboxAttrs.value"
         @focus="onFieldFocus"
+        @blur="commitPendingOwn"
         @keydown="onSearchKeydown"
       >
         <template #suffix><IconSearch :size="18" /></template>
@@ -83,7 +85,7 @@
           <span v-else-if="row.kind === 'own'" class="mtp__row-check"><IconPlus :size="18" /></span>
         </button>
       </div>
-      <p v-else-if="atLimit && queryReady" class="mtp__note">{{ t('methodPicker.limit') }}</p>
+      <p v-if="atLimit && query.trim()" class="mtp__note">{{ t('methodPicker.limit') }}</p>
     </div>
 
     <!-- Level 1: directions, then the master's own variants. -->
@@ -118,7 +120,7 @@
       <p v-if="!readonly && catalog.directions.length === 0" class="mtp__note">
         {{ t('practice.taxonomy.catalogEmpty') }}
       </p>
-      <p v-if="!readonly && atLimit && !queryReady" class="mtp__note">
+      <p v-if="!readonly && atLimit && !query.trim()" class="mtp__note">
         {{ t('methodPicker.limit') }}
       </p>
     </VCard>
@@ -170,6 +172,7 @@ import {
   customMethodLabel,
   methodDisplayLabel,
   taxonomyCatalogVersion,
+  CUSTOM_JOINER,
   type MethodSelection,
 } from '@/utils/methodTaxonomy'
 
@@ -189,7 +192,7 @@ const emit = defineEmits<{
   'update:modelValue': [methods: string[]]
 }>()
 
-// Lift the focused custom-variant field above the soft keyboard once it settles
+// Lift the focused search field above the soft keyboard once it settles
 // (shared composable — same behaviour the wizard had inline).
 const { onFieldFocus } = useKeyboardFieldScroll()
 
@@ -301,8 +304,9 @@ function toggleStyle(dir: string, style: string): void {
   emitChange()
 }
 
-/** The API caps `methods` at 20 entries (masters/schemas.py). */
+/** The API caps `methods` at 20 entries of 1-200 characters (masters/schemas.py). */
 const MAX_METHODS = 20
+const MAX_METHOD_LENGTH = 200
 
 /** Entries the selection stores now. */
 const methodCount = computed(() => flattenMethods(selection).length)
@@ -311,16 +315,13 @@ const atLimit = computed(() => methodCount.value >= MAX_METHODS)
 /** The own variants are one array; keep the joined text in step with it. */
 function setCustom(list: string[]): void {
   selection.custom = list
-  selection.customText = list.join(', ')
+  selection.customText = list.join(CUSTOM_JOINER)
   selection.customEnabled = list.length > 0
   emitChange()
 }
 
 function addCustom(text: string): void {
-  const clean = text.trim().slice(0, 200)
-  if (!clean || atLimit.value) return
-  if (selection.custom.some((x) => searchKey(x) === searchKey(clean))) return
-  setCustom([...selection.custom, clean])
+  setCustom([...selection.custom, text.trim().slice(0, MAX_METHOD_LENGTH)])
 }
 
 function removeCustom(text: string): void {
@@ -355,12 +356,19 @@ interface SearchRow {
 
 const MAX_SUGGESTIONS = 8
 
+/** Does the query sit in the shown label or in the catalog's own one? */
+function hits(...labels: string[]): boolean {
+  return labels.some((label) => searchKey(label).includes(queryKey.value))
+}
+
 const matches = computed<SearchRow[]>(() => {
-  if (!catalog.value || !queryReady.value) return []
+  // At the limit nothing more can be added: no suggestions, only the note.
+  if (!catalog.value || !queryReady.value || atLimit.value) return []
   const found: SearchRow[] = []
   for (const dir of catalog.value.directions) {
     const dirText = directionLabel(dir.value)
-    if (searchKey(dirText).includes(queryKey.value)) {
+    // The label of the interface language and the catalog's own label both count.
+    if (hits(dirText, dir.label)) {
       found.push({
         key: `d:${dir.value}`,
         kind: 'direction',
@@ -373,7 +381,7 @@ const matches = computed<SearchRow[]>(() => {
     }
     for (const st of catalogStylesForDirection(catalog.value, dir.value)) {
       const styleText = resolveStyleLabel(dir.value, st.value)
-      if (!searchKey(styleText).includes(queryKey.value)) continue
+      if (!hits(styleText, st.label)) continue
       found.push({
         key: `s:${dir.value}:${st.value}`,
         kind: 'style',
@@ -388,11 +396,18 @@ const matches = computed<SearchRow[]>(() => {
   return found.slice(0, MAX_SUGGESTIONS)
 })
 
-/** The catalog has nothing for the text: offer it as the master's own variant. */
+/** Does a suggestion name exactly what was typed? */
+const hasExactMatch = computed(() =>
+  matches.value.some(
+    (row) => searchKey(row.text) === queryKey.value || searchKey(row.label) === queryKey.value,
+  ),
+)
+
+/** No suggestion names the text exactly: offer it as the master's own variant. */
 const ownRow = computed<SearchRow | null>(() => {
   const text = query.value.trim()
-  if (!props.allowCustom || props.readonly || !queryReady.value || matches.value.length) return null
-  if (atLimit.value) return null
+  if (!props.allowCustom || props.readonly || !queryReady.value || atLimit.value) return null
+  if (hasExactMatch.value) return null
   if (selection.custom.some((x) => searchKey(x) === queryKey.value)) return null
   return {
     key: 'own',
@@ -405,41 +420,59 @@ const ownRow = computed<SearchRow | null>(() => {
   }
 })
 
-const rows = computed<SearchRow[]>(() => (ownRow.value ? [ownRow.value] : matches.value))
+const rows = computed<SearchRow[]>(() => [
+  ...matches.value,
+  ...(ownRow.value ? [ownRow.value] : []),
+])
 
 const nav = useListboxNav({
   count: () => rows.value.length,
   resetOn: rows,
   onSelect: (i) => {
     const row = rows.value[i]
-    if (row) pick(row)
+    if (row) pick(row, true)
   },
 })
 
-function pick(row: SearchRow): void {
+/**
+ * Take a row. A tap on a chosen row clears it (as its chip does); Enter only
+ * adds, so a second Enter never drops what the first one chose.
+ */
+function pick(row: SearchRow, addOnly = false): void {
   if (props.readonly) return
   if (row.kind === 'own') {
     addCustom(row.text)
   } else if (row.kind === 'direction') {
-    if (!row.selected && atLimit.value) return
-    toggleDirection(row.dir)
-  } else {
-    // A new style adds an entry unless it replaces its direction's bare entry.
-    const dirChosen = selection.directions.includes(row.dir)
-    const adds = !dirChosen || (selection.styles[row.dir] ?? []).length > 0
-    if (!row.selected && adds && atLimit.value) return
-    if (!dirChosen) selection.directions.push(row.dir)
+    if (!(addOnly && row.selected)) toggleDirection(row.dir)
+  } else if (!(addOnly && row.selected)) {
+    if (!selection.directions.includes(row.dir)) selection.directions.push(row.dir)
     toggleStyle(row.dir, row.style)
   }
   query.value = ''
 }
 
-// Enter must never submit the surrounding form; with a single row it picks it.
+// Leaving the field with text no suggestion matches keeps it as an own
+// variant, so the text is not lost on submit. Text with suggestions is a
+// search the master left half-done and stays in the field.
+function commitPendingOwn(): void {
+  if (props.readonly || !ownRow.value || matches.value.length) return
+  addCustom(ownRow.value.text)
+  query.value = ''
+}
+
+// Enter must never submit the surrounding form; with one suggestion (or only
+// the own-variant row) it adds that row.
 function onSearchKeydown(event: KeyboardEvent): void {
   if (nav.onKeydown(event)) return
   if (event.key === 'Enter' && !event.isComposing) {
     event.preventDefault()
-    if (rows.value.length === 1 && rows.value[0]) pick(rows.value[0])
+    const only =
+      matches.value.length === 1
+        ? matches.value[0]
+        : matches.value.length
+          ? undefined
+          : ownRow.value
+    if (only) pick(only, true)
   }
 }
 </script>

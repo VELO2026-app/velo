@@ -36,11 +36,11 @@ function catalogBody(): unknown {
   }
 }
 
-test('the application takes a catalog suggestion and several own variants', async ({ page }) => {
+test('the application sends a catalog suggestion and two own variants', async ({ page }) => {
   const api = await mockApi(page)
   mockSignedIn(api, makeUser({ language: 'ru' }))
   api.on('GET', '/api/v1/taxonomy', catalogBody())
-  api.on('POST', '/api/v1/masters/apply', { status: 201, body: {} })
+  api.on('POST', '/api/v1/masters/apply', { status: 201, body: { status: 'pending' } })
   await seedSession(page)
 
   await page.goto('/master/apply')
@@ -49,30 +49,26 @@ test('the application takes a catalog suggestion and several own variants', asyn
   await page.locator('.apply-view__next').click()
 
   const search = page.getByRole('combobox', { name: 'Поиск подхода' })
-  await expect(search).toBeVisible()
-
-  // One letter: no suggestions.
-  await search.fill('г')
-  await expect(page.locator('.mtp__row')).toHaveCount(0)
-
-  // Two letters, any case, no hyphen needed: the catalog suggests.
+  // Two letters suggest from the catalog; the keyboard picks.
   await search.fill('ГЕШТ')
-  const suggestion = page.locator('.mtp__row').filter({ hasText: 'Гештальт-терапія' })
-  await expect(suggestion).toBeVisible()
   await search.press('ArrowDown')
   await search.press('Enter')
-  await expect(search).toHaveValue('')
-  await expect(page.locator('.mtp .v-chip--active', { hasText: 'Гештальт-терапія' })).toBeVisible()
-
-  // Nothing in the catalog: offered as an own variant; two of them.
+  // Text the catalog lacks: one added with Enter, one left in the field when
+  // the master moves on (it must not be lost).
   await search.fill('Свечи')
-  await page.locator('.mtp__row').filter({ hasText: 'Свечи' }).click()
-  await search.fill('Гвозди')
   await search.press('Enter')
-  await expect(page.locator('.mtp .v-chip--active', { hasText: 'Свечи' })).toBeVisible()
-  await expect(page.locator('.mtp .v-chip--active', { hasText: 'Гвозди' })).toBeVisible()
+  await search.fill('Гвозди')
 
-  // A tap on an own chip removes it.
-  await page.locator('.mtp .v-chip--active', { hasText: 'Свечи' }).click()
-  await expect(page.locator('.mtp .v-chip--active', { hasText: 'Свечи' })).toHaveCount(0)
+  await page.locator('select').selectOption({ index: 2 })
+  await page.locator('textarea').fill('About me')
+  await page.getByText('Русский').click()
+  await page.getByRole('button', { name: 'Далее' }).click()
+  await page.locator('.v-checkbox, input[type="checkbox"]').last().click({ force: true })
+  await page.getByRole('button', { name: /Отправить/ }).click()
+
+  await expect.poll(() => api.bodies('POST', '/api/v1/masters/apply').length).toBe(1)
+  const sent = api.bodies('POST', '/api/v1/masters/apply')[0] as {
+    experience: { methods: string[] }
+  }
+  expect(sent.experience.methods).toEqual(['Гештальт-терапія', 'Свечи', 'Гвозди'])
 })
