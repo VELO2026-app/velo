@@ -19,7 +19,7 @@
 <template>
   <div
     ref="screenEl"
-    class="diary-feed"
+    class="diary-feed ph-no-capture"
     :class="{
       'diary-feed--keyboard': keyboardOpen,
       'diary-feed--searching': searchMode,

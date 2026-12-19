@@ -454,6 +454,10 @@
           "login": {
             "title": "Browser sign-in",
             "hint": "Telegram sign-in and linking, always on"
+          },
+          "posthog": {
+            "title": "Session recordings",
+            "hint": "PostHog: session recordings and heatmaps, texts hidden"
           }
         }
       },

@@ -61,6 +61,12 @@ export interface InstanceConfig {
   /** The instance's currency, lowercase ISO 4217 (BE-295): CURRENCY of
    *  primer.yaml, a param of the passport. */
   currency?: string
+  /** PostHog's project key (FE-491): POSTHOG_KEY of primer.yaml, a param of
+   *  the passport under the option `posthog`. Public by design: it only
+   *  lets a browser send events into the project. */
+  posthogKey?: string
+  /** PostHog's address (FE-491): POSTHOG_HOST, under the option `posthog`. */
+  posthogHost?: string
   /** Instance options (FE-151): the value of each option is 'true' or
    *  'false', from the variable OPTION_NAME of primer.yaml. */
   options?: Partial<Record<string, string>>
@@ -143,6 +149,7 @@ export const OPTION_NAMES = [
   'email_open',
   'login',
   'oauth',
+  'posthog',
 ] as const
 
 /** One instance option. */
@@ -160,6 +167,48 @@ export function isOptionEnabled(name: OptionName): boolean {
   const options = runtimeConfig.options
   if (options === undefined) return true
   return options[name]?.trim() === 'true'
+}
+
+/** Where the app sends session recordings and heatmaps (FE-491). */
+export interface PosthogTarget {
+  /** The project key, as the passport has it. */
+  key: string
+  /** The address, without a trailing slash: `https://eu.i.posthog.com`. */
+  host: string
+}
+
+/**
+ * PostHog's address as the app uses it: https only, or http on this machine
+ * (a stand). Anything else -- no scheme, a path that is not an address --
+ * is no address, and no PostHog.
+ */
+function parsePosthogHost(value: string | undefined): string | null {
+  let url: URL
+  try {
+    url = new URL((value ?? '').trim())
+  } catch {
+    return null
+  }
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null
+  if (url.username || url.password || url.search || url.hash) return null
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '')
+}
+
+/**
+ * PostHog of this instance (FE-491), or null: the option `posthog` is off,
+ * or the key or the address is missing or not an address. Null means the
+ * app loads nothing of PostHog and sends nothing to it. The two values are
+ * read only while the option is on (protocol 5.2.3: the code never reads
+ * the variables of a switched-off option). No build-time fallback: a key
+ * reaches the app from the passport alone.
+ */
+function posthogTarget(): PosthogTarget | null {
+  if (!isOptionEnabled('posthog')) return null
+  const key = (runtimeConfig.posthogKey ?? '').trim()
+  const host = parsePosthogHost(runtimeConfig.posthogHost)
+  if (key === '' || host === null) return null
+  return { key, host }
 }
 
 /**
@@ -232,6 +281,10 @@ export const INSTANCE = {
       )
     }
     return value
+  },
+  /** PostHog of the instance, or null (FE-491; see posthogTarget). */
+  get posthog(): PosthogTarget | null {
+    return posthogTarget()
   },
   // Feature composition is a PROJECT property (the edition), not an instance
   // value: it stays build-time -- PRIMER_EDITION is the machine's channel,

@@ -29,7 +29,7 @@
 
 <template>
   <VModal :open="shown" :close-on-overlay="false" @close="emit('close')">
-    <div class="velpay-window">
+    <div class="velpay-window ph-no-capture">
       <h2 class="velpay-window__title velo-type-title">
         {{ t('user.screens.topup.window.title') }}
       </h2>

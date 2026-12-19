@@ -124,6 +124,7 @@
         <VoiceCommentField
           v-if="voiceInput"
           v-model:voice-active="voiceBusy"
+          class="ph-no-capture"
           :model-value="comment"
           :placeholder="t('shared.form.commentPlaceholder')"
           :maxlength="COMMENT_MAX_LENGTH"
@@ -132,6 +133,7 @@
         />
         <VTextarea
           v-else
+          class="ph-no-capture"
           :model-value="comment"
           :placeholder="t('shared.form.commentPlaceholder')"
           :rows="3"
