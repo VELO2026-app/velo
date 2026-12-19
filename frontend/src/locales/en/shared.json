@@ -77,7 +77,11 @@
   },
   "methodPicker": {
     "custom": "Custom variant",
-    "directionPlaceholder": "Specify a direction…"
+    "searchPlaceholder": "Find an approach",
+    "searchLabel": "Search approaches",
+    "addOwn": "Add “{text}” as your own variant",
+    "removeOwn": "Remove your own variant “{text}”",
+    "limit": "You can choose up to 20 approaches."
   },
   "masterCard": {
     "profileUnavailable": "The master's profile is unavailable"
