@@ -17,7 +17,7 @@
   <button type="button" class="chat-row" @click="emit('open')">
     <VeloLogo v-if="support" support-mark :size="40" class="chat-row__brand-mark" />
     <VAvatar v-else :name="displayName" :url="avatarUrl || ''" size="md" />
-    <span class="chat-row__main">
+    <span class="chat-row__main ph-no-capture">
       <span class="chat-row__name">{{ displayName }}</span>
       <span v-if="preview" class="chat-row__preview">{{ preview }}</span>
     </span>

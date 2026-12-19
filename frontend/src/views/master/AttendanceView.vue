@@ -77,7 +77,7 @@
 
           <div class="checkins__body">
             <div class="checkins__name">{{ displayName(item) }}</div>
-            <div v-if="item.checkin?.comment" class="checkins__comment">
+            <div v-if="item.checkin?.comment" class="checkins__comment ph-no-capture">
               {{ item.checkin.comment }}
             </div>
             <div v-else-if="item.status === 'no_show'" class="checkins__meta">

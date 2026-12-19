@@ -41,6 +41,9 @@ minimumReleaseAgeExclude:
 allowBuilds:
   # Its postinstall only prints a notice (read 2026-10-15) -- nothing to run.
   '@zoom/meetingsdk': false
+  # FE-491: a dependency of posthog-js; its postinstall only prints a funding
+  # banner (read 2026-12-19) -- nothing to run.
+  core-js: false
   esbuild: true
   vue-demi: true
 # Pinned past the Dependabot alerts (FE-105). The newer serialize-javascript

@@ -122,15 +122,16 @@ RUN rm -f /etc/nginx/conf.d/default.conf
 # 30-envsubst-on-templates.sh at start. The template renders /config.json
 # from the container environment; the FILTER keeps envsubst to the declared
 # keys -- primer.yaml's env names: the five instance values (CURRENCY since
-# BE-295) and the option flags OPTION_<O> (FE-151; an unset flag stays a ${...} placeholder,
-# which the app reads as off). Every option of primer.yaml has its flag here
+# BE-295), the option flags OPTION_<O> (FE-151; an unset flag stays a ${...} placeholder,
+# which the app reads as off) and PostHog's key and address (FE-491, under the
+# option posthog). Every option of primer.yaml has its flag here
 # (frontend/src/platform/instance.test.ts, BE-284). The brand is a skin
 # property, not a start value -- owner 09.11 (primer-blank's pattern -- no instance value can leak into
 # anything else, and nothing else can leak into the config). The context is
 # the repo root since FE-116, so COPY paths carry the frontend/ prefix.
 ENV NGINX_ENVSUBST_TEMPLATE_DIR=/etc/nginx/templates \
     NGINX_ENVSUBST_OUTPUT_DIR=/usr/share/nginx/html \
-    NGINX_ENVSUBST_FILTER='^(API_BASE_URL|TELEGRAM_BOT_URL|DEFAULT_LANGUAGE|LANGUAGES|CURRENCY|OPTION_PAYMENTS|OPTION_SCHOOLS|OPTION_ZOOM|OPTION_TELEGRAM|OPTION_LLM|OPTION_LOGIN_EMAIL|OPTION_EMAIL|OPTION_EMAIL_OPEN|OPTION_LOGIN|OPTION_OAUTH)$'
+    NGINX_ENVSUBST_FILTER='^(API_BASE_URL|TELEGRAM_BOT_URL|DEFAULT_LANGUAGE|LANGUAGES|CURRENCY|OPTION_PAYMENTS|OPTION_SCHOOLS|OPTION_ZOOM|OPTION_TELEGRAM|OPTION_LLM|OPTION_LOGIN_EMAIL|OPTION_EMAIL|OPTION_EMAIL_OPEN|OPTION_LOGIN|OPTION_OAUTH|OPTION_POSTHOG|POSTHOG_KEY|POSTHOG_HOST)$'
 COPY frontend/nginx/config.json.template /etc/nginx/templates/config.json.template
 # FE-155: instance part of the manifest (lang, description) at start.
 COPY --chmod=755 frontend/nginx/40-manifest-locale.sh /docker-entrypoint.d/40-manifest-locale.sh
@@ -139,6 +140,12 @@ COPY --chmod=755 frontend/nginx/40-manifest-locale.sh /docker-entrypoint.d/40-ma
 # and the entrypoint script writes the instance's `pay` origin into it.
 COPY frontend/nginx/00-pay-frame.conf /etc/nginx/conf.d/00-velo-pay-frame.conf
 COPY --chmod=755 frontend/nginx/45-pay-frame.sh /docker-entrypoint.d/45-pay-frame.sh
+
+# FE-491: PostHog's connect-src sources of the CSP, the same way: the map ships
+# empty and the entrypoint script writes the instance's PostHog address into
+# it, only with the option posthog on.
+COPY frontend/nginx/00-posthog.conf /etc/nginx/conf.d/00-velo-posthog.conf
+COPY --chmod=755 frontend/nginx/46-posthog.sh /docker-entrypoint.d/46-posthog.sh
 
 # Copy our nginx config.
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf

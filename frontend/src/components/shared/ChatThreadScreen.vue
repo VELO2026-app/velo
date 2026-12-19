@@ -46,7 +46,7 @@
 -->
 
 <template>
-  <div class="chat-thread">
+  <div class="chat-thread ph-no-capture">
     <VHeader :title="peerTitle" :brand-mark="support" show-back @back="emit('back')" />
 
     <!-- Loading (first fetch only; polls refresh silently): bubble skeletons
