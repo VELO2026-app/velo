@@ -217,13 +217,14 @@ describe('MethodTaxonomyPicker -- the catalog states (FE-374)', () => {
     expect(el.textContent).not.toContain('Ошибка загрузки')
   })
 
-  it('an empty catalog says so and keeps the custom chip', async () => {
+  it('an empty catalog says so and still takes own variants through the search', async () => {
     vi.mocked(getActiveTaxonomy).mockResolvedValue(catalogOf())
     const el = mount([])
     await settled(el)
 
     expect(el.textContent).toContain('В справочнике пока нет направлений.')
-    expect(chips(el)).toEqual(['Свой вариант'])
+    expect(chips(el)).toEqual([])
+    expect(el.querySelector('.mtp__search')).not.toBeNull()
   })
 
   it('readonly gives a string no row took a chip of its own', async () => {
@@ -232,5 +233,75 @@ describe('MethodTaxonomyPicker -- the catalog states (FE-374)', () => {
 
     // Readonly has no loader to wait out: the stored strings give way to the chips.
     await vi.waitFor(() => expect(chips(el)).toEqual(['Йога', 'Гвозди', 'Свечи', 'Хатха-йога']))
+  })
+})
+
+describe('MethodTaxonomyPicker -- search with suggestions (FE-490)', () => {
+  const CATALOG = catalogOf(
+    ['yoga', 'Йога', [['hatha', 'Хатха-йога']]],
+    ['gestalt', 'Гештальт-терапія', []],
+  )
+
+  async function type(el: HTMLElement, text: string): Promise<void> {
+    const input = el.querySelector('input') as HTMLInputElement
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+  }
+
+  function rowTexts(el: HTMLElement): (string | undefined)[] {
+    return Array.from(el.querySelectorAll('.mtp__row')).map((r) => r.textContent?.trim())
+  }
+
+  async function mountReady(modelValue: string[] = []): Promise<HTMLElement> {
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
+    const el = mount(modelValue)
+    await settled(el)
+    return el
+  }
+
+  it('suggests nothing for one letter', async () => {
+    const el = await mountReady()
+    await type(el, 'г')
+    expect(rowTexts(el)).toEqual([])
+  })
+
+  it('suggests from two letters, ignoring case and hyphens, and a pick marks the method', async () => {
+    const el = await mountReady()
+    await type(el, 'ГЕШТ')
+    expect(rowTexts(el)).toEqual(['Гештальт-терапія'])
+    await type(el, 'хатхайога')
+    expect(rowTexts(el)).toEqual(['Йога — Хатха-йога'])
+    ;(el.querySelector('.mtp__row') as HTMLElement).click()
+    expect(emitted).toHaveBeenLastCalledWith(['Йога — Хатха-йога'])
+    await nextTick()
+    expect((el.querySelector('input') as HTMLInputElement).value).toBe('')
+  })
+
+  it('offers a text the catalog lacks as an own variant, and several can be added', async () => {
+    const el = await mountReady()
+    await type(el, 'Свечи')
+    expect(rowTexts(el)).toEqual(['Добавить «Свечи» своим вариантом'])
+    ;(el.querySelector('.mtp__row') as HTMLElement).click()
+    await type(el, 'Гвозди')
+    ;(el.querySelector('.mtp__row') as HTMLElement).click()
+    expect(emitted).toHaveBeenLastCalledWith(['Свечи', 'Гвозди'])
+  })
+
+  it('removes an own variant with a tap on its chip', async () => {
+    const el = await mountReady(['Свечи', 'Гвозди'])
+    const chip = Array.from(el.querySelectorAll('.v-chip')).find((c) =>
+      c.textContent?.includes('Свечи'),
+    ) as HTMLElement
+    chip.click()
+    expect(emitted).toHaveBeenLastCalledWith(['Гвозди'])
+  })
+
+  it('stops at 20 methods', async () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => `Свой ${i}`)
+    const el = await mountReady(twenty)
+    await type(el, 'Ещё один')
+    expect(rowTexts(el)).toEqual([])
+    expect(el.textContent).toContain('не больше 20')
   })
 })
