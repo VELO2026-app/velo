@@ -20,12 +20,17 @@
 //     photo, a meeting, the payment page -- they are recorded as empty boxes;
 //   - the blocks marked with BLOCK_CLASS: the diary, the chats, the check-in,
 //     the payment window; nothing of them is recorded at all;
-//   - Zoom: the recording stops while the meeting holds the page
-//     (MEETING_CLASS on <html>, platform/zoom-sdk.ts) and its root is blocked
-//     in any case;
+//   - any attribute of an element (a `title` or an `aria-label` may hold a
+//     name): masked in recordings and in autocapture alike;
+//   - Zoom: nothing at all leaves while the meeting holds the page
+//     (MEETING_CLASS on <html>, platform/zoom-sdk.ts): no recording, no taps,
+//     no heatmap points; its root is blocked in any case;
 //   - the address's query and fragment (a Telegram launch carries the
-//     person's data in the fragment, a sign-in link its code in the query):
-//     every URL that leaves is cut to origin + path (stripUrl);
+//     person's data in the fragment, a screen may carry a name in the query,
+//     a sign-in link its code): every URL that leaves -- a value or the key
+//     of the heatmap's points -- is cut to origin + path (stripUrl);
+//   - the token of an invite link in the path (SECRET_PATH): replaced by
+//     `:token`;
 //   - the network, the console and the page's errors: not captured.
 //
 // WHO -- PostHog knows the account's internal id and its role (`user`, the
@@ -59,7 +64,25 @@ export const MASK_TEXT_SELECTOR = '*'
 const RECORDED_ROLES: ReadonlySet<string> = new Set(['user', 'master'])
 
 /**
- * The URL cut to origin + path: no query, no fragment.
+ * The app's paths whose segment after the prefix is a secret: an invite's
+ * token, a one-time value (router/routes). posthog.test.ts holds this list
+ * to the router: a new route with `:token` or `:value` fails it.
+ */
+export const SECRET_PATH =
+  /^(\/(?:groups\/join|master\/invite|one-on-one|open|schools\/join|students\/join))\/[^/?#]+/
+
+/**
+ * A path with the secret segment of an invite link replaced.
+ *
+ * @param path - a path of the app (`/students/join/abc`)
+ * @returns the path with `:token` instead of the secret (`/students/join/:token`)
+ */
+export function maskPath(path: string): string {
+  return path.replace(SECRET_PATH, '$1/:token')
+}
+
+/**
+ * The URL cut to origin + path: no query, no fragment, no invite token.
  *
  * @param url - an absolute URL, or anything else
  * @returns the URL without `?...` and `#...`; a non-URL string loses them too
@@ -67,27 +90,58 @@ const RECORDED_ROLES: ReadonlySet<string> = new Set(['user', 'master'])
 export function stripUrl(url: string): string {
   try {
     const parsed = new URL(url)
-    return `${parsed.origin}${parsed.pathname}`
+    return `${parsed.origin}${maskPath(parsed.pathname)}`
   } catch {
-    return url.split(/[?#]/, 1)[0] ?? ''
+    return maskPath(url.split(/[?#]/, 1)[0] ?? '')
   }
 }
 
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:\/\//i
 
-/** Every URL among the values of `props` (and of $set / $set_once in it), cut. */
+/** A value that is an address: an absolute URL, or a path (`$pathname`). */
+function scrubAddress(value: string): string {
+  if (ABSOLUTE_URL.test(value)) return stripUrl(value)
+  return value.startsWith('/') ? maskPath(value.split(/[?#]/, 1)[0] ?? '') : value
+}
+
+/**
+ * An object keyed by URLs ($heatmap_data: the points of each page), keyed by
+ * the cut URLs; the points of keys that cut to the same URL are merged.
+ */
+function scrubUrlKeys(value: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, points] of Object.entries(value)) {
+    const url = scrubAddress(key)
+    const held = out[url]
+    out[url] =
+      Array.isArray(held) && Array.isArray(points)
+        ? [...(held as unknown[]), ...(points as unknown[])]
+        : points
+  }
+  return out
+}
+
+/**
+ * Every address in `props`, cut: the string values (and those of $set /
+ * $set_once in it), and the keys of an object keyed by URLs ($heatmap_data).
+ */
 function stripUrls(props: Record<string, unknown>): void {
   for (const [name, value] of Object.entries(props)) {
-    if (typeof value === 'string' && ABSOLUTE_URL.test(value)) props[name] = stripUrl(value)
+    if (typeof value === 'string') props[name] = scrubAddress(value)
     else if ((name === '$set' || name === '$set_once') && value && typeof value === 'object') {
       stripUrls(value as Record<string, unknown>)
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const record = value as Record<string, unknown>
+      if (Object.keys(record).some((key) => ABSOLUTE_URL.test(key) || key.startsWith('/'))) {
+        props[name] = scrubUrlKeys(record)
+      }
     }
   }
 }
 
 /** What the gate of sending reads at the moment an event leaves. */
 export interface SendGate {
-  /** True while nothing may leave (an admin is in the app). */
+  /** True while nothing may leave (an admin is in the app, or a Zoom meeting is open). */
   blocked(): boolean
 }
 
@@ -144,6 +198,8 @@ export function posthogConfig(target: PosthogTarget, gate: SendGate): Partial<Po
     session_recording: {
       maskAllInputs: true,
       maskTextSelector: MASK_TEXT_SELECTOR,
+      // `title`, `aria-label`, `alt` and the rest: a name can sit in any of them.
+      maskAllElementAttributes: true,
       blockClass: BLOCK_CLASS,
       blockSelector: BLOCK_SELECTOR,
       recordHeaders: false,
@@ -162,6 +218,8 @@ export interface PosthogDriver {
   reset(): void
   startSessionRecording(): void
   stopSessionRecording(): void
+  /** Drop the heatmap points not sent yet (the taps of a meeting that just ended). */
+  dropHeatmapPoints(): void
 }
 
 /** Where follow() learns that a Zoom meeting holds the page. */
@@ -185,13 +243,17 @@ function hostMeetingWatch(): MeetingWatch {
 
 /**
  * The gate of sending: shut while the account in the app has a role that is
- * not recorded (an admin). Read live, so the very first event already sees it.
+ * not recorded (any but `user` and `master`), and while a Zoom meeting holds
+ * the page (its taps and heatmap points never leave). Read live, at the
+ * moment each event leaves. A signed-out visitor passes, anonymous.
  *
  * @param person - the signed-in person, read reactively
+ * @param meeting - whether Zoom holds the page
  */
-export function sendGate(person: AnalyticsPersonSource): SendGate {
+export function sendGate(person: AnalyticsPersonSource, meeting: MeetingWatch): SendGate {
   return {
     blocked: () => {
+      if (meeting.active()) return true
       const current = person()
       return current !== null && !RECORDED_ROLES.has(current.role)
     },
@@ -211,12 +273,18 @@ export function follow(
   person: AnalyticsPersonSource,
   meeting: MeetingWatch,
 ): void {
-  const gate = sendGate(person)
+  const gate = sendGate(person, meeting)
   let identified: string | null = null
   let recording = false
+  let inMeeting = meeting.active()
 
   const sync = (): void => {
-    const wanted = !gate.blocked() && !meeting.active()
+    const nowInMeeting = meeting.active()
+    // Points of the meeting's taps wait in the heatmap's buffer: drop them
+    // before the gate opens again.
+    if (inMeeting && !nowInMeeting) driver.dropHeatmapPoints()
+    inMeeting = nowInMeeting
+    const wanted = !gate.blocked()
     if (wanted === recording) return
     recording = wanted
     if (wanted) driver.startSessionRecording()
@@ -234,7 +302,7 @@ export function follow(
         // Signed out: the next account on this device starts afresh.
         if (identified !== null) driver.reset()
         identified = null
-      } else if (!gate.blocked()) {
+      } else if (RECORDED_ROLES.has(current.role)) {
         if (identified !== null && identified !== current.id) driver.reset()
         driver.identify(current.id, { role: current.role })
         identified = current.id
@@ -253,6 +321,17 @@ export function follow(
  * @param person - the signed-in person, read reactively
  */
 export function startPosthog(target: PosthogTarget, person: AnalyticsPersonSource): void {
-  posthog.init(target.key, posthogConfig(target, sendGate(person)))
-  follow(posthog, person, hostMeetingWatch())
+  const meeting = hostMeetingWatch()
+  posthog.init(target.key, posthogConfig(target, sendGate(person, meeting)))
+  follow(
+    {
+      identify: (id, props) => posthog.identify(id, props),
+      reset: () => posthog.reset(),
+      startSessionRecording: () => posthog.startSessionRecording(),
+      stopSessionRecording: () => posthog.stopSessionRecording(),
+      dropHeatmapPoints: () => void posthog.heatmaps?.getAndClearBuffer(),
+    },
+    person,
+    meeting,
+  )
 }

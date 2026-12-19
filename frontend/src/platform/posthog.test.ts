@@ -9,7 +9,10 @@
 // and role and nothing else, and forgets them on sign-out; the recording
 // stops while a Zoom meeting holds the page. And the census of the blocks
 // marked ph-no-capture in the templates: the diary, the chats, the check-in
-// texts, the payment window.
+// texts, the payment window. Also: the keys of the heatmap's points are cut
+// like any URL (a screen may carry a name in its query), an invite's token in
+// the path becomes `:token`, every attribute of a recording is masked, and
+// nothing leaves during a Zoom meeting -- not even the taps.
 //
 // posthog-js itself is mocked: these are our settings and our seams. The
 // recording's DOM under these settings is checked in a real browser (PR).
@@ -17,7 +20,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { CaptureResult } from 'posthog-js'
 import type { AnalyticsPerson } from './analytics'
@@ -25,6 +28,7 @@ import {
   BLOCK_CLASS,
   BLOCK_SELECTOR,
   follow,
+  maskPath,
   posthogConfig,
   scrubEvent,
   sendGate,
@@ -41,6 +45,7 @@ const { posthogMock } = vi.hoisted(() => ({
     reset: vi.fn(),
     startSessionRecording: vi.fn(),
     stopSessionRecording: vi.fn(),
+    heatmaps: { getAndClearBuffer: vi.fn() },
   },
 }))
 vi.mock('posthog-js/no-external', () => ({ posthog: posthogMock }))
@@ -53,6 +58,7 @@ vi.mock('./zoom-sdk', () => ({ MEETING_CLASS: 'velo-zoom-meeting' }))
 
 const TARGET = { key: 'phc_test_not_a_key', host: 'https://ph.example.test' }
 const open = { blocked: () => false }
+const noMeeting: MeetingWatch = { active: () => false, observe: () => {} }
 
 /** An event as posthog-js hands it to before_send. */
 function event(properties: Record<string, unknown>, extra: Partial<CaptureResult> = {}) {
@@ -77,8 +83,44 @@ describe('stripUrl', () => {
       'https://app.example.test/user/practice/7f1c',
     ],
     ['not a URL: the query and fragment go anyway', '/user?x=1#y', '/user'],
+    [
+      'an invite link: its token in the path',
+      'https://app.example.test/students/join/inv-secret-42?from=tg',
+      'https://app.example.test/students/join/:token',
+    ],
   ])('%s', (_name, url, cut) => {
     expect(stripUrl(url)).toBe(cut)
+  })
+})
+
+describe('maskPath', () => {
+  it.each([
+    ['/groups/join/abc', '/groups/join/:token'],
+    ['/master/invite/abc', '/master/invite/:token'],
+    ['/one-on-one/abc', '/one-on-one/:token'],
+    ['/open/abc', '/open/:token'],
+    ['/schools/join/abc', '/schools/join/:token'],
+    ['/students/join/abc', '/students/join/:token'],
+    ['/master/students/42', '/master/students/42'],
+    ['/user/groups/join', '/user/groups/join'],
+  ])('%s -> %s', (path, masked) => {
+    expect(maskPath(path)).toBe(masked)
+  })
+
+  it('covers every route of the app with a token or a one-time value in its path', () => {
+    const dir = resolve(__dirname, '../router/routes')
+    const secret = readdirSync(dir)
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+      .flatMap((file) => [...readFileSync(resolve(dir, file), 'utf8').matchAll(/path: '([^']*)'/g)])
+      .map((match) => match[1] ?? '')
+      .filter((path) => /:(token|value|code)\b/.test(path))
+
+    expect(secret.length).toBeGreaterThan(0)
+    for (const path of secret) {
+      expect(maskPath(path.replace(/:(token|value|code)\b/, 's3cr3t')), path).not.toContain(
+        's3cr3t',
+      )
+    }
   })
 })
 
@@ -106,6 +148,47 @@ describe('scrubEvent (before_send)', () => {
     expect(out?.$set).toEqual({ $current_url: 'https://app.example.test/x' })
   })
 
+  it('a $$heatmap: the keys of its points are cut, points of one page merged', () => {
+    // As posthog-js sends it: the points keyed by location.href, which loses
+    // only its fragment (heatmaps.ts _heatmapUrlFor).
+    const click = { x: 10, y: 20, target_fixed: false, type: 'click' }
+    const out = scrubEvent(open)(
+      event(
+        {
+          $heatmap_data: {
+            'https://app.example.test/master/students/42?name=Ada%20Lovelace': [click],
+            'https://app.example.test/master/students/42?name=Mira': [click, click],
+            'https://app.example.test/students/join/inv-secret-42': [click],
+          },
+          $current_url: 'https://app.example.test/master/students/42?name=Mira',
+        },
+        { event: '$$heatmap' },
+      ),
+    )
+
+    expect(out?.properties.$heatmap_data).toEqual({
+      'https://app.example.test/master/students/42': [click, click, click],
+      'https://app.example.test/students/join/:token': [click],
+    })
+    expect(JSON.stringify(out)).not.toMatch(/Ada|Mira|name=|inv-secret/)
+  })
+
+  it('an invite token in a path property becomes :token', () => {
+    const out = scrubEvent(open)(
+      event({
+        $pathname: '/one-on-one/inv-secret-42',
+        $prev_pageview_pathname: '/students/join/inv-secret-43?x=1',
+        $set_once: { $initial_pathname: '/open/one-time-44' },
+      }),
+    )
+
+    expect(out?.properties).toEqual({
+      $pathname: '/one-on-one/:token',
+      $prev_pageview_pathname: '/students/join/:token',
+      $set_once: { $initial_pathname: '/open/:token' },
+    })
+  })
+
   it('sends nothing while the gate is shut', () => {
     expect(scrubEvent({ blocked: () => true })(event({}))).toBeNull()
   })
@@ -124,9 +207,13 @@ describe('posthogConfig', () => {
     expect(config.disable_external_dependency_loading).toBe(true)
   })
 
-  it('masks every field and every text of a recording', () => {
+  it('masks every field, every text and every attribute of a recording', () => {
     expect(recording.maskAllInputs).toBe(true)
     expect(recording.maskTextSelector).toBe('*')
+    // `title`, `aria-label` may hold a name (SideMenu's `:title="me.name"`).
+    expect((recording as { maskAllElementAttributes?: boolean }).maskAllElementAttributes).toBe(
+      true,
+    )
   })
 
   it('blocks the marked blocks, Zoom, frames and media', () => {
@@ -156,13 +243,14 @@ describe('posthogConfig', () => {
     expect(config.person_profiles).toBe('identified_only')
   })
 
-  it('the page address inside a recording loses its query and fragment', () => {
+  it('the page address inside a recording loses its query, fragment and invite token', () => {
     const mask = recording.maskCapturedNetworkRequestFn
+    type Request = Parameters<NonNullable<typeof mask>>[0]
     // The recorder passes the page's address as `name` alone (lazy-loaded-session-recorder).
-    const href = { name: 'https://app.example.test/?code=1#tgWebAppData=x' } as Parameters<
-      NonNullable<typeof mask>
-    >[0]
+    const href = { name: 'https://app.example.test/?code=1#tgWebAppData=x' } as Request
     expect(mask?.(href)).toEqual({ name: 'https://app.example.test/' })
+    const invite = { name: 'https://app.example.test/groups/join/inv-secret-42' } as Request
+    expect(mask?.(invite)).toEqual({ name: 'https://app.example.test/groups/join/:token' })
   })
 
   it('before_send is the scrub, with the gate', () => {
@@ -180,6 +268,7 @@ function harness(start: AnalyticsPerson | null) {
     reset: vi.fn<PosthogDriver['reset']>(),
     startSessionRecording: vi.fn<PosthogDriver['startSessionRecording']>(),
     stopSessionRecording: vi.fn<PosthogDriver['stopSessionRecording']>(),
+    dropHeatmapPoints: vi.fn<PosthogDriver['dropHeatmapPoints']>(),
   }
   let inMeeting = false
   let changed: () => void = () => {}
@@ -194,7 +283,7 @@ function harness(start: AnalyticsPerson | null) {
     changed()
   }
   follow(driver, () => person.value, meeting)
-  return { person, driver, setMeeting }
+  return { person, driver, meeting, setMeeting }
 }
 
 describe('follow', () => {
@@ -238,7 +327,7 @@ describe('follow', () => {
 
     expect(driver.identify).toHaveBeenCalledTimes(1)
     expect(driver.stopSessionRecording).toHaveBeenCalledTimes(1)
-    expect(sendGate(() => person.value).blocked()).toBe(true)
+    expect(sendGate(() => person.value, noMeeting).blocked()).toBe(true)
   })
 
   it('an admin from the start: the recording never starts', () => {
@@ -258,6 +347,20 @@ describe('follow', () => {
     setMeeting(false)
     expect(driver.startSessionRecording).toHaveBeenCalledTimes(2)
   })
+
+  it('in a meeting no event leaves; its heatmap points are dropped when it ends', () => {
+    const { person, driver, meeting, setMeeting } = harness({ id: 'u-1', role: 'user' })
+    const scrub = scrubEvent(sendGate(() => person.value, meeting))
+
+    setMeeting(true)
+    expect(scrub(event({}, { event: '$autocapture' }))).toBeNull()
+    expect(scrub(event({}, { event: '$$heatmap' }))).toBeNull()
+    expect(driver.dropHeatmapPoints).not.toHaveBeenCalled()
+
+    setMeeting(false)
+    expect(driver.dropHeatmapPoints).toHaveBeenCalledTimes(1)
+    expect(scrub(event({}, { event: '$autocapture' }))).not.toBeNull()
+  })
 })
 
 describe('sendGate', () => {
@@ -267,13 +370,23 @@ describe('sendGate', () => {
     [{ id: 'm', role: 'master' }, false],
     [{ id: 'a', role: 'admin' }, true],
   ] as const)('%j -> blocked %s', (person, blocked) => {
-    expect(sendGate(() => person).blocked()).toBe(blocked)
+    expect(sendGate(() => person, noMeeting).blocked()).toBe(blocked)
+  })
+
+  it('any role but user and master is not recorded', () => {
+    expect(sendGate(() => ({ id: 's', role: 'support' }) as never, noMeeting).blocked()).toBe(true)
+  })
+
+  it('shut during a meeting, whoever is in the app', () => {
+    const inMeeting: MeetingWatch = { active: () => true, observe: () => {} }
+    expect(sendGate(() => null, inMeeting).blocked()).toBe(true)
+    expect(sendGate(() => ({ id: 'u', role: 'user' }), inMeeting).blocked()).toBe(true)
   })
 })
 
 describe('startPosthog', () => {
   beforeEach(() => {
-    for (const fn of Object.values(posthogMock)) fn.mockClear()
+    vi.clearAllMocks()
   })
 
   it('starts PostHog with the instance key and our config, then follows the person', () => {
@@ -294,6 +407,7 @@ describe('startPosthog', () => {
       disable_external_dependency_loading: true,
     })
     expect(posthogMock.identify).toHaveBeenCalledWith('u-1', { role: 'user' })
+    expect(posthogMock.startSessionRecording).toHaveBeenCalledTimes(1)
     // The meeting is watched on <html>'s class.
     expect(observe).toHaveBeenCalledWith(expect.anything(), {
       attributes: true,
