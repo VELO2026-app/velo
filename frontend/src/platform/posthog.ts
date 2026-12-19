@@ -20,8 +20,9 @@
 //     photo, a meeting, the payment page -- they are recorded as empty boxes;
 //   - the blocks marked with BLOCK_CLASS: the diary, the chats, the check-in,
 //     the payment window; nothing of them is recorded at all;
-//   - any attribute of an element (a `title` or an `aria-label` may hold a
-//     name): masked in recordings and in autocapture alike;
+//   - the attributes of an element that may hold a name (`title`,
+//     `aria-label`, `href`, `data-*` ...): a recording keeps only those that
+//     draw the layout (maskAttribute), autocapture keeps none;
 //   - Zoom: nothing at all leaves while the meeting holds the page
 //     (MEETING_CLASS on <html>, platform/zoom-sdk.ts): no recording, no taps,
 //     no heatmap points; its root is blocked in any case;
@@ -31,7 +32,10 @@
 //     of the heatmap's points -- is cut to origin + path (stripUrl);
 //   - the token of an invite link in the path (SECRET_PATH): replaced by
 //     `:token`;
-//   - the network, the console and the page's errors: not captured.
+//   - the network, the console and the page's errors: not captured;
+//   - no feature flags (advanced_disable_feature_flags): the flags request
+//     carries the address the app started on, query and all, past
+//     before_send. The remote config, a GET without a body, still loads.
 //
 // WHO -- PostHog knows the account's internal id and its role (`user`, the
 // client; `master`, the specialist). No name, email, phone or Telegram id is
@@ -59,6 +63,62 @@ export const BLOCK_SELECTOR = '#zmmtg-root, iframe, img, picture, video, canvas'
 
 /** Every text node of a recording is masked. */
 export const MASK_TEXT_SELECTOR = '*'
+
+/**
+ * The attributes a recording keeps as they are: they draw the layout, not the
+ * person. rrweb's own (`rr_*`: the size of a blocked box) and an inlined
+ * stylesheet (`_cssText`) stay too.
+ */
+const LAYOUT_ATTRIBUTES: ReadonlySet<string> = new Set([
+  'class',
+  'style',
+  '_csstext',
+  'id',
+  'type',
+  'role',
+  'rel',
+  'media',
+  'sizes',
+  'width',
+  'height',
+  'dir',
+  'lang',
+  'tabindex',
+  'disabled',
+  'hidden',
+  'colspan',
+  'rowspan',
+  'for',
+  'open',
+  'viewbox',
+  'preserveaspectratio',
+  'xmlns',
+])
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/**
+ * The attribute masking of a recording (session_recording.maskAttributeFn):
+ * an allowlist. A `title`, an `aria-label`, an `alt`, a link's `href` (a
+ * name in its query), a `placeholder`, a `value`, any `data-*`, and any
+ * attribute not known to draw the layout become asterisks. The layout stays:
+ * class, style and the inlined CSS, ids, a stylesheet's `href`, an icon's
+ * geometry (SVG attributes, but its links and labels).
+ *
+ * @param name - the attribute's name
+ * @param value - its value
+ * @param element - the element that has it (posthog-js's type leaves it optional)
+ * @returns the value as recorded
+ */
+export function maskAttribute(name: string, value: string, element?: Element): string {
+  const key = name.toLowerCase()
+  if (key.startsWith('rr_') || LAYOUT_ATTRIBUTES.has(key)) return value
+  if (key === 'href' && element?.tagName.toUpperCase() === 'LINK') return value
+  const textual =
+    key === 'href' || key === 'xlink:href' || key.startsWith('aria-') || key.startsWith('data-')
+  if (element?.namespaceURI === SVG_NS && !textual) return value
+  return '*'.repeat(value.length)
+}
 
 /** The roles PostHog may see; an admin is not recorded at all. */
 const RECORDED_ROLES: ReadonlySet<string> = new Set(['user', 'master'])
@@ -175,6 +235,12 @@ export function posthogConfig(target: PosthogTarget, gate: SendGate): Partial<Po
     api_host: target.host,
     // No code from PostHog's servers, ever: the recorder is in this chunk.
     disable_external_dependency_loading: true,
+    // No /flags request: it sends the address the app started on
+    // ($initial_current_url, query and invite token included) as a person
+    // property, past before_send. Flags and A/B tests are out of scope. The
+    // remote config (/array/<key>/config, a GET without a body) still loads:
+    // it is what switches recording on.
+    advanced_disable_feature_flags: true,
     persistence: 'localStorage',
     person_profiles: 'identified_only',
     capture_pageview: 'history_change',
@@ -198,8 +264,11 @@ export function posthogConfig(target: PosthogTarget, gate: SendGate): Partial<Po
     session_recording: {
       maskAllInputs: true,
       maskTextSelector: MASK_TEXT_SELECTOR,
-      // `title`, `aria-label`, `alt` and the rest: a name can sit in any of them.
-      maskAllElementAttributes: true,
+      // A name can sit in a `title`, an `aria-label`, a link's query: every
+      // attribute but the layout's is masked. Not maskAllElementAttributes:
+      // it masks `class` and `style` too, and a recording loses its layout.
+      maskAllElementAttributes: false,
+      maskAttributeFn: maskAttribute,
       blockClass: BLOCK_CLASS,
       blockSelector: BLOCK_SELECTOR,
       recordHeaders: false,
@@ -218,7 +287,10 @@ export interface PosthogDriver {
   reset(): void
   startSessionRecording(): void
   stopSessionRecording(): void
-  /** Drop the heatmap points not sent yet (the taps of a meeting that just ended). */
+  /**
+   * Drop the heatmap points not sent yet, and a pending mousemove point (the
+   * taps of a meeting that just ended; the unsent points before it go too).
+   */
   dropHeatmapPoints(): void
 }
 
@@ -329,7 +401,7 @@ export function startPosthog(target: PosthogTarget, person: AnalyticsPersonSourc
       reset: () => posthog.reset(),
       startSessionRecording: () => posthog.startSessionRecording(),
       stopSessionRecording: () => posthog.stopSessionRecording(),
-      dropHeatmapPoints: () => void posthog.heatmaps?.getAndClearBuffer(),
+      dropHeatmapPoints: () => posthog.heatmaps?.discardPending(),
     },
     person,
     meeting,

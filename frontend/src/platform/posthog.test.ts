@@ -11,8 +11,10 @@
 // marked ph-no-capture in the templates: the diary, the chats, the check-in
 // texts, the payment window. Also: the keys of the heatmap's points are cut
 // like any URL (a screen may carry a name in its query), an invite's token in
-// the path becomes `:token`, every attribute of a recording is masked, and
-// nothing leaves during a Zoom meeting -- not even the taps.
+// the path becomes `:token`, a recording masks every attribute but the
+// layout's (maskAttribute), no /flags request leaves (it would carry the
+// start address past before_send), and nothing leaves during a Zoom meeting
+// -- not even the taps.
 //
 // posthog-js itself is mocked: these are our settings and our seams. The
 // recording's DOM under these settings is checked in a real browser (PR).
@@ -28,6 +30,7 @@ import {
   BLOCK_CLASS,
   BLOCK_SELECTOR,
   follow,
+  maskAttribute,
   maskPath,
   posthogConfig,
   scrubEvent,
@@ -38,21 +41,26 @@ import {
   type PosthogDriver,
 } from './posthog'
 
-const { posthogMock } = vi.hoisted(() => ({
+const { posthogMock, pageClasses } = vi.hoisted(() => ({
+  pageClasses: new Set<string>(),
   posthogMock: {
     init: vi.fn(),
     identify: vi.fn(),
     reset: vi.fn(),
     startSessionRecording: vi.fn(),
     stopSessionRecording: vi.fn(),
-    heatmaps: { getAndClearBuffer: vi.fn() },
+    heatmaps: { discardPending: vi.fn() },
   },
 }))
 vi.mock('posthog-js/no-external', () => ({ posthog: posthogMock }))
 vi.mock('posthog-js/dist/posthog-recorder', () => ({}))
 // A node test (no window): the page's seams are stubs; the meeting watch is a fake below.
 vi.mock('./host', () => ({
-  host: { document: { documentElement: { classList: { contains: () => false } } } },
+  host: {
+    document: {
+      documentElement: { classList: { contains: (name: string) => pageClasses.has(name) } },
+    },
+  },
 }))
 vi.mock('./zoom-sdk', () => ({ MEETING_CLASS: 'velo-zoom-meeting' }))
 
@@ -90,6 +98,51 @@ describe('stripUrl', () => {
     ],
   ])('%s', (_name, url, cut) => {
     expect(stripUrl(url)).toBe(cut)
+  })
+})
+
+describe('maskAttribute (the attributes of a recording)', () => {
+  const HTML = 'http://www.w3.org/1999/xhtml'
+  const SVG = 'http://www.w3.org/2000/svg'
+  const el = (tagName: string, namespaceURI = HTML) => ({ tagName, namespaceURI }) as Element
+
+  it.each([
+    ['title', 'Ada Lovelace', 'BUTTON'],
+    ['aria-label', 'Open Ada Lovelace', 'A'],
+    ['alt', 'Ada Lovelace', 'IMG'],
+    ['href', '/master/students/42?name=Ada', 'A'],
+    ['placeholder', 'Ada', 'INPUT'],
+    ['value', 'Ada', 'INPUT'],
+    ['data-name', 'Ada', 'DIV'],
+    ['label', 'Ada', 'DIV'],
+    ['src', '/media/avatar-42.png', 'IMG'],
+  ])('%s is masked', (name, value, tag) => {
+    expect(maskAttribute(name, value, el(tag))).toBe('*'.repeat(value.length))
+  })
+
+  it.each([
+    ['class', 'btn btn--primary', 'BUTTON'],
+    ['style', 'position:absolute;left:100px', 'DIV'],
+    ['_cssText', '.btn { color: red }', 'LINK'],
+    ['id', 'go', 'BUTTON'],
+    ['type', 'button', 'BUTTON'],
+    ['role', 'dialog', 'DIV'],
+    ['href', '/assets/index.css', 'LINK'],
+    ['rr_width', '97px', 'IMG'],
+  ])('%s stays: it draws the layout', (name, value, tag) => {
+    expect(maskAttribute(name, value, el(tag))).toBe(value)
+  })
+
+  it('an icon keeps its geometry, not its label or link', () => {
+    expect(maskAttribute('d', 'M12 2L2 22h20z', el('path', SVG))).toBe('M12 2L2 22h20z')
+    expect(maskAttribute('viewBox', '0 0 24 24', el('svg', SVG))).toBe('0 0 24 24')
+    expect(maskAttribute('aria-label', 'Ada', el('svg', SVG))).toBe('***')
+    expect(maskAttribute('href', '#ada', el('a', SVG))).toBe('****')
+  })
+
+  it('without the element: masked, but the layout', () => {
+    expect(maskAttribute('title', 'Ada')).toBe('***')
+    expect(maskAttribute('class', 'btn')).toBe('btn')
   })
 })
 
@@ -207,13 +260,24 @@ describe('posthogConfig', () => {
     expect(config.disable_external_dependency_loading).toBe(true)
   })
 
-  it('masks every field, every text and every attribute of a recording', () => {
+  it('sends no /flags request: it carries the start address past before_send', () => {
+    // /flags puts $initial_current_url ($initial_pathname) of init time, query
+    // and invite token included, into person_properties. The remote config
+    // (a GET without a body) stays on: it switches recording on.
+    expect(config.advanced_disable_feature_flags).toBe(true)
+    expect(config.advanced_disable_flags).toBeUndefined()
+  })
+
+  it('masks every field, every text, and every attribute but the layout of a recording', () => {
     expect(recording.maskAllInputs).toBe(true)
     expect(recording.maskTextSelector).toBe('*')
-    // `title`, `aria-label` may hold a name (SideMenu's `:title="me.name"`).
-    expect((recording as { maskAllElementAttributes?: boolean }).maskAllElementAttributes).toBe(
-      true,
-    )
+    // Not the blanket flag: it masks class, style and the CSS too.
+    const options = recording as {
+      maskAllElementAttributes?: boolean
+      maskAttributeFn?: unknown
+    }
+    expect(options.maskAllElementAttributes).toBe(false)
+    expect(options.maskAttributeFn).toBe(maskAttribute)
   })
 
   it('blocks the marked blocks, Zoom, frames and media', () => {
@@ -413,6 +477,37 @@ describe('startPosthog', () => {
       attributes: true,
       attributeFilter: ['class'],
     })
+    vi.unstubAllGlobals()
+  })
+
+  it('a meeting on <html> shuts before_send; its end discards the pending heatmap points', () => {
+    let changed: () => void = () => {}
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        constructor(callback: () => void) {
+          changed = callback
+        }
+        observe = vi.fn()
+      },
+    )
+    startPosthog(TARGET, () => ({ id: 'u-1', role: 'user' }))
+    const config = posthogMock.init.mock.calls[0]?.[1] as {
+      before_send: (e: CaptureResult) => unknown
+    }
+    const tap = event({}, { event: '$autocapture' })
+
+    pageClasses.add('velo-zoom-meeting')
+    changed()
+    expect(config.before_send(tap)).toBeNull()
+    expect(config.before_send(event({}, { event: '$$heatmap' }))).toBeNull()
+    expect(posthogMock.stopSessionRecording).toHaveBeenCalledTimes(1)
+    expect(posthogMock.heatmaps.discardPending).not.toHaveBeenCalled()
+
+    pageClasses.delete('velo-zoom-meeting')
+    changed()
+    expect(posthogMock.heatmaps.discardPending).toHaveBeenCalledTimes(1)
+    expect(config.before_send(tap)).not.toBeNull()
     vi.unstubAllGlobals()
   })
 })
