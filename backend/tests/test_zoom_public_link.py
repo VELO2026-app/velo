@@ -83,6 +83,7 @@ from app.modules.zoom.service import (
     encode_practice_code,
     resolve_zoom_entry,
 )
+from tests.brand_free import assert_brand_free
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 
 PRACTICES_URL = "/api/v1/practices"
@@ -454,6 +455,7 @@ async def test_malformed_code_is_404_and_never_touches_the_database(
         assert resp.status_code == 404, bad
         assert "text/html" in resp.headers["content-type"]
         assert "og:title" not in resp.text, "nothing real to describe"
+        assert_brand_free(resp.text)  # BE-234: every state of the page
 
 
 @pytest.mark.asyncio
@@ -467,6 +469,7 @@ async def test_wellformed_code_for_a_missing_practice_is_404(
     )
     assert resp.status_code == 404
     assert "og:title" not in resp.text
+    assert_brand_free(resp.text)  # BE-234
 
 
 @pytest.mark.asyncio
@@ -499,6 +502,7 @@ async def test_draft_practice_is_404_and_does_not_leak_its_title(
     )
     assert page.status_code == 404
     assert "СЕКРЕТНЫЙ ЧЕРНОВИК" not in page.text
+    assert_brand_free(page.text)  # BE-234
 
 
 @pytest.mark.asyncio
@@ -526,6 +530,7 @@ async def test_landing_renders_og_tags_and_every_way_in(
     # FE-412: neither a way into the browser app nor a word about a browser.
     assert settings.frontend_origin not in resp.text
     assert "браузер" not in resp.text.lower()
+    assert_brand_free(resp.text)  # BE-234
 
 
 @pytest.mark.asyncio
@@ -571,6 +576,7 @@ async def test_cancelled_practice_page_is_200_and_its_og_says_cancelled(
     assert resp.status_code == 200
     assert 'property="og:description"' in resp.text
     assert "отменена" in resp.text
+    assert_brand_free(resp.text)  # BE-234
 
 
 @pytest.mark.parametrize(
@@ -624,6 +630,7 @@ async def test_landing_guest_button_follows_the_guest_pages_decision(
     assert ("Гостевой вход сейчас недоступен" in resp.text) is (not button)
     assert f"startapp=zoom__{code}" in resp.text
     assert "/user/practice-live/" not in resp.text  # FE-412
+    assert_brand_free(resp.text)  # BE-234: with the guest button and without
 
 
 @pytest.mark.asyncio
@@ -660,6 +667,7 @@ async def test_guest_route_redirects_307_with_no_referrer(
 
     assert page.status_code == 200
     assert "location" not in {k.lower() for k in page.headers}
+    assert_brand_free(page.text)  # BE-234: the guest name page, its form
     assert "zoom.us/w/" not in page.text
     assert "zoom.us/j/" not in page.text
     assert enter.status_code == 303
@@ -705,6 +713,7 @@ async def test_guest_route_on_a_cancelled_practice_does_not_redirect(
 
     assert resp.status_code == 200
     assert "location" not in {k.lower() for k in resp.headers}
+    assert_brand_free(resp.text)  # BE-234: the guest-unavailable page
 
 
 @pytest.mark.asyncio

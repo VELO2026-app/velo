@@ -354,8 +354,7 @@ async def ensure_host_registrant(
         response = await create_registrant(
             zoom_meeting_id=zoom_meeting.zoom_meeting_id,
             email=email,
-            first_name=master_user.first_name or "VELO",
-            last_name=master_user.last_name or "Master",
+            **_names_kwargs(master_user, ZoomRegistrantRole.HOST.value),
         )
         row.zoom_registrant_id = response.get("registrant_id") or response.get("id")
         row.join_url = response.get("join_url")
@@ -458,8 +457,8 @@ async def ensure_shared_registrant(
         response = await create_registrant(
             zoom_meeting_id=zoom_meeting.zoom_meeting_id,
             email=email,
-            first_name="VELO",
-            last_name="Guest Link",
+            first_name=SHARED_LINK_FIRST_NAME,
+            last_name=SHARED_LINK_LAST_NAME,
         )
         zoom_meeting.shared_registrant_id = (
             response.get("registrant_id") or response.get("id")
@@ -571,8 +570,7 @@ async def create_registrant_for_booking(
         response = await create_registrant(
             zoom_meeting_id=zoom_meeting.zoom_meeting_id,
             email=email,
-            first_name=user.first_name or "VELO",
-            last_name=user.last_name or "User",
+            **_names_kwargs(user, ZoomRegistrantRole.STUDENT.value),
         )
         row.zoom_registrant_id = response.get("registrant_id") or response.get("id")
         row.join_url = response.get("join_url")
@@ -1457,12 +1455,49 @@ def split_guest_name(name: str) -> tuple[str, str]:
     return first, (rest or GUEST_LAST_NAME_STUB)
 
 
+# BE-234 (owner ruling 20.12, variant 1): a part of a registrant's name the
+# person has not filled in is a word of their ROLE, never a brand's name --
+# every instance's meetings carry these. Each part is replaced on its own,
+# so a person with a first name keeps it ("Иван Master"); both parts are
+# always non-empty, as Zoom has always been sent. Until BE-234 the first
+# part's stand-in was "VELO" (and the shared link "VELO Guest Link").
+_FALLBACK_NAMES = {
+    ZoomRegistrantRole.HOST.value: ("Host", "Master"),
+    ZoomRegistrantRole.STUDENT.value: ("Student", "User"),
+}
+
+# The shared guest registrant has no person behind it: always this name.
+SHARED_LINK_FIRST_NAME = "Guest"
+SHARED_LINK_LAST_NAME = "Link"
+
+
+def registrant_names(user: User | None, role: str) -> tuple[str, str]:
+    """(first_name, last_name) of a registrant of this `role`: the person's
+    own parts, a role word for a missing one (an empty string is missing).
+    THE ONE RULE: registering the host (ensure_host_registrant) and a
+    student (create_registrant_for_booking), the retry poller's re-attempt
+    of either (role from the row), and meeting_display_name -- so the name
+    sent to Zoom and the name compared against are one name. `user` is
+    Optional only because the retry poller passes session.get's result: a
+    registrant's person cannot be gone (ZoomRegistrant.user_id is ON DELETE
+    CASCADE, and the poller holds the row); None reads as neither part."""
+    first_fallback, last_fallback = _FALLBACK_NAMES[role]
+    first = user.first_name if user is not None else None
+    last = user.last_name if user is not None else None
+    return first or first_fallback, last or last_fallback
+
+
+def _names_kwargs(user: User | None, role: str) -> dict[str, str]:
+    """registrant_names as create_registrant's keyword arguments."""
+    first, last = registrant_names(user, role)
+    return {"first_name": first, "last_name": last}
+
+
 def meeting_display_name(user: User, role: str) -> str:
-    """The name a registrant of this meeting carries in Zoom -- the same
-    fallbacks ensure_host_registrant and create_registrant_for_booking send,
-    so the comparison is against what the master actually sees."""
-    last_fallback = "Master" if role == ZoomRegistrantRole.HOST.value else "User"
-    return f"{user.first_name or 'VELO'} {user.last_name or last_fallback}"
+    """The name a registrant of this meeting carries in Zoom -- registrant_names,
+    the rule every registration sends, so the comparison is against what the
+    master actually sees."""
+    return " ".join(registrant_names(user, role))
 
 
 async def _guest_name_exclusions(
