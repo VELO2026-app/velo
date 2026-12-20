@@ -57,6 +57,10 @@
 // (its key) and a name with `${{ }}` count when they could be a required one,
 // but only a `name:` that spells it out answers for it.
 //
+// The same rule of a green commit -- checkInputs, then checkProblems -- is
+// what .github/scripts/velo-dev-update.mjs asks before velo-dev takes a
+// commit (BE-399). It is used there, not copied.
+//
 // Node stdlib only; tested by release-gate.test.mjs (run by the scope job of
 // ci.yml and by release.yml before the gate).
 // Usage: node .github/scripts/release-gate.mjs plan|checks|notes
@@ -497,7 +501,8 @@ function plan() {
   console.log(`release ${tag} at ${sha}; last release: ${last ?? 'none'}`)
 }
 
-async function api(path) {
+/** GET a path of this repository's GitHub API (GH_TOKEN, GITHUB_REPOSITORY). */
+export async function api(path) {
   const base = process.env.GITHUB_API_URL || 'https://api.github.com'
   const response = await fetch(`${base}/repos/${env('GITHUB_REPOSITORY')}/${path}`, {
     headers: {
@@ -510,7 +515,8 @@ async function api(path) {
   return response.json()
 }
 
-async function runsOf(sha, name) {
+/** The check runs of GitHub Actions under `name` on `sha`; more than one page refuses. */
+export async function runsOf(sha, name) {
   const query = new URLSearchParams({
     check_name: name,
     filter: 'all',
@@ -526,36 +532,48 @@ async function runsOf(sha, name) {
   return page.check_runs
 }
 
-async function checks() {
-  const sha = env('SHA')
-  const kinds = classify(requiredAt(ROOT), workflowsAt(ROOT))
+/**
+ * What checkProblems is asked about `sha`: the kind of every required check,
+ * the runs on the commit, whether it is a direct push, its PR and the runs on
+ * the PR's head. This is the one place that gathers them, for the release
+ * (checks below) and for velo-dev (velo-dev-update.mjs, BE-399). `deps` is
+ * for a test to pass its own.
+ */
+export async function checkInputs(
+  sha,
+  {
+    root = ROOT,
+    api: get = api,
+    runsOf: runs = runsOf,
+    isDirectPush: oneParent = isDirectPush,
+  } = {},
+) {
+  const kinds = classify(requiredAt(root), workflowsAt(root))
   const names = (kind) => [...kinds].filter(([, k]) => k === kind).map(([n]) => n)
   const shaRuns = new Map()
-  for (const name of names('push')) shaRuns.set(name, await runsOf(sha, name))
+  for (const name of names('push')) shaRuns.set(name, await runs(sha, name))
   // One parent: a direct push (BE-285); more: a merge, which a PR made.
-  const direct = isDirectPush(sha)
+  const direct = oneParent(sha, root)
   let pull = null
   const headRuns = new Map()
   if (!direct && names('pr').length) {
-    pull = mergedPull(await api(`commits/${sha}/pulls?per_page=100`), sha)
-    if (pull) for (const name of names('pr')) headRuns.set(name, await runsOf(pull.head.sha, name))
+    pull = mergedPull(await get(`commits/${sha}/pulls?per_page=100`), sha)
+    if (pull) for (const name of names('pr')) headRuns.set(name, await runs(pull.head.sha, name))
   }
+  return { kinds, sha, shaRuns, pull, headRuns, direct }
+}
+
+async function checks() {
+  const sha = env('SHA')
+  const input = await checkInputs(sha)
+  const { kinds, direct, pull } = input
   for (const [name, kind] of kinds) {
     const where =
       kind === 'push' ? 'on the commit' : direct ? 'not asked (direct push)' : 'on the PR head'
     console.log(`${where}: ${name}`)
   }
   const commits = trunkCommits(process.env.LAST || null, sha)
-  const problems = releaseProblems({
-    kinds,
-    sha,
-    shaRuns,
-    pull,
-    headRuns,
-    direct,
-    commits,
-    judge: checkCommitMsg,
-  })
+  const problems = releaseProblems({ ...input, commits, judge: checkCommitMsg })
   if (problems.length) throw new Refusal(`not released:\n  ${problems.join('\n  ')}`)
   const how = direct ? 'a direct push' : `PR #${pull.number}`
   console.log(`every required check is green (${how}); ${commits.length} subjects judged`)
