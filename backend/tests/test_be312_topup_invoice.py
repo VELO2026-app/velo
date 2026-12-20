@@ -10,7 +10,7 @@
 #      stored profile (none, another currency, no channel, limits), one
 #      invoice per press -- repeated, after the invoice moved on, at once
 #      by two requests; the person's language;
-#   2. the token: checked by velpay's own procedure (velpay v0.8.0,
+#   2. the token: checked by velpay's own procedure (velpay v0.9.0,
 #      backend/app/invoices.py `verify`, repeated below from its body);
 #   3. GET /api/v1/payments/topup/options from the stored profile;
 #   4. GET /api/v1/payments/topup/{invoice_id}: one's own, another's, none;
@@ -53,7 +53,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 # ---------------------------------------------------------------------------
-# velpay's check of a token -- v0.8.0, backend/app/invoices.py `verify`
+# velpay's check of a token -- v0.9.0, backend/app/invoices.py `verify`
 # ---------------------------------------------------------------------------
 # Repeated from the body of the function, step for step, with what it calls:
 # `signature` (invoices.py), `loads` (strict_json.py), `is_money`
@@ -86,7 +86,7 @@ SIGNATURE_BYTES = 32
 IAT_SKEW_S = 60
 THREE_YEARS_S = 94_694_400
 BIGINT_MAX = 2**63 - 1
-# velpay v0.8.0, backend/app/iso4217.py: the codes of MINOR_UNITS -- List One
+# velpay v0.9.0, backend/app/iso4217.py: the codes of MINOR_UNITS -- List One
 # of ISO 4217, PUBLISHED 2026-09-17 -- the codes alone; `is_money` is
 # membership in them.
 ISO4217_MONEY = frozenset(
@@ -510,7 +510,7 @@ _TWIN_DOCUMENT = {
     "exp": _TWIN_NOW + 86400,
 }
 _TWIN_TEXT = json.dumps(_TWIN_DOCUMENT, separators=(",", ":"))
-# velpay v0.8.0, models.py THREE_YEARS_S: 1096 days -- written out, not the
+# velpay v0.9.0, models.py THREE_YEARS_S: 1096 days -- written out, not the
 # copy's constant, so a copy that drifts from it is caught.
 _VELPAY_THREE_YEARS = 1096 * 24 * 3600
 
@@ -587,7 +587,7 @@ def _without_currency() -> str:
 def test_velpays_check_refuses_a_signed_token_not_of_its_form(
     token: Any, code: str
 ) -> None:
-    """The steps of velpay v0.8.0's `verify` the copy did not have before
+    """The steps of velpay v0.9.0's `verify` the copy did not have before
     BE-354 (a string, a key twice, nesting, money of ISO 4217) and the empty
     and short forms of a token -- each refused by the copy with velpay's
     code, so none of them is a pass-through. The pair first: the document
@@ -620,7 +620,7 @@ def test_velpays_check_refuses_a_signed_token_not_of_its_form(
     ids=["key-twice", "nan", "infinity", "minus-infinity", "nan-nested", "too-deep"],
 )
 def test_velpays_strict_reading_refuses_what_json_loads_takes(text: str) -> None:
-    """velpay v0.8.0's strict_json.loads (the copy's `strict_loads`): a key
+    """velpay v0.9.0's strict_json.loads (the copy's `strict_loads`): a key
     twice, a constant at any depth, nesting past the recursion -- a
     ValueError each, where json.loads keeps the last key, takes the constant
     or raises RecursionError. The pair first: the twins' invoice is read."""
