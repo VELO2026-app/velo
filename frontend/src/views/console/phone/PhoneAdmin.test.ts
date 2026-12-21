@@ -25,6 +25,7 @@ import * as adminApi from '@/api/admin'
 import * as supportApi from '@/api/support'
 import * as taxonomyApi from '@/api/taxonomy'
 import * as kindsApi from '@/api/serviceKinds'
+import * as topicsApi from '@/api/topics'
 import type { AdminMasterDetail } from '@/api/admin'
 import { loadMyAdminAccess } from '@/composables/queries/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
@@ -33,6 +34,7 @@ vi.mock('@/api/admin')
 vi.mock('@/api/adminAccess')
 vi.mock('@/api/taxonomy')
 vi.mock('@/api/serviceKinds')
+vi.mock('@/api/topics')
 vi.mock('@/api/support', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/support')>()),
   listAdminTickets: vi.fn(),
@@ -72,6 +74,7 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     master_status: 'pending',
     methods: [],
     certificates: [],
+    topic_ids: [],
     ...overrides,
   } as AdminMasterDetail
 }
@@ -179,6 +182,11 @@ beforeEach(() => {
         },
       ],
     } as never)
+  vi.mocked(topicsApi.getAdminTopics)
+    .mockReset()
+    .mockResolvedValue({
+      topics: [{ id: 't1', label: 'Тревога', display_order: 1, is_active: true }],
+    })
   vi.mocked(kindsApi.getAdminServiceKinds)
     .mockReset()
     .mockResolvedValue({
@@ -353,6 +361,16 @@ describe('the admin on a phone: masters', () => {
     expect(byTestId('master-revoke-card')).toBeNull()
   })
 
+  it('shows the topics of a master without an editor', async () => {
+    vi.mocked(adminApi.getMasterById).mockResolvedValue(master({ topic_ids: ['t1'] }))
+
+    await mount('/admin/masters/m1')
+
+    const card = byTestId('master-topics')
+    expect(card?.textContent).toContain('Тревога')
+    expect(card?.querySelector('button')).toBeNull()
+  })
+
   it('revokes a verified master, without the school right', async () => {
     vi.mocked(adminApi.getMasterById).mockResolvedValue(master({ master_status: 'verified' }))
 
@@ -425,5 +443,17 @@ describe('the admin on a phone: catalog', () => {
 
     expect(byTestId('phone-catalog')?.querySelector('input[type="number"]')).toBeNull()
     expect(byTestId('phone-catalog')?.querySelector('[role="checkbox"]')).not.toBeNull()
+  })
+
+  it('edits a topic by name only, with no order', async () => {
+    await mount('/admin/catalog?tab=topics')
+
+    expect(columns()).toEqual(['Тема', 'Видна', 'Действия'])
+
+    document.querySelector<HTMLElement>('[aria-label="Изменить тему Тревога"]')?.click()
+    await flush()
+
+    expect(byTestId('phone-catalog')?.querySelector('input[type="number"]')).toBeNull()
+    expect(byTestId('phone-catalog')?.querySelector('input')).not.toBeNull()
   })
 })

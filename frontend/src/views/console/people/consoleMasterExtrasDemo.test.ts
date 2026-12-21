@@ -49,6 +49,7 @@ import '@/components/console/people/MasterPracticesTab.vue'
 
 vi.mock('@/api/admin')
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/topics', () => ({ getAdminTopics: vi.fn(async () => ({ topics: [] })) }))
 vi.mock('@/platform/instance', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/instance')>()),
   isOptionEnabled: () => true,

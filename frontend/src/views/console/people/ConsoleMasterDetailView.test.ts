@@ -29,6 +29,8 @@ import { ensureTaxonomyKnown } from '@/utils/methodTaxonomy'
 import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import * as pricesApi from '@/api/financePrices'
+import * as topicsApi from '@/api/topics'
+import type { AdminTopic } from '@/api/topics'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
 import type { AdminMasterDetail, RevokeMasterAdvisory } from '@/api/admin'
@@ -48,6 +50,7 @@ vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
   return { ...actual, ensureTaxonomyKnown: vi.fn(actual.ensureTaxonomyKnown) }
 })
 vi.mock('@/api/financePrices')
+vi.mock('@/api/topics')
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -186,6 +189,8 @@ beforeEach(() => {
   vi.mocked(adminApi.getRevokePreview).mockReset().mockResolvedValue(advisory())
   vi.mocked(adminApi.revokeMaster).mockReset()
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
+  // No topics: an instance without them has no topics card.
+  vi.mocked(topicsApi.getAdminTopics).mockReset().mockResolvedValue({ topics: [] })
 })
 
 afterEach(async () => {
@@ -1025,5 +1030,170 @@ describe('ConsoleMasterDetailView: what an admin does for the master (FE-451)', 
 
     expect(createButton()).toBeNull()
     expect(linkButton()).toBeNull()
+  })
+})
+
+describe('ConsoleMasterDetailView: the topics (FE-382)', () => {
+  const TOPICS: AdminTopic[] = [
+    { id: 't_a', label: 'Тревога', display_order: 1, is_active: true },
+    { id: 't_s', label: 'Выгорание', display_order: 2, is_active: true },
+    { id: 't_h', label: 'Перемены', display_order: 3, is_active: false },
+  ]
+
+  beforeEach(() => {
+    vi.mocked(topicsApi.getAdminTopics).mockResolvedValue({ topics: TOPICS })
+    vi.mocked(adminApi.editMasterProfile).mockImplementation(async (_id, body) => {
+      // As the server: the sent list is the shown part, the hidden ones held stay.
+      const hidden = server.topic_ids.filter((id) => id === 't_h')
+      change({ topic_ids: [...(body.topic_ids ?? []), ...hidden] })
+      return { user_id: 'm1', status: 'verified', verified_by: null, verified_at: null }
+    })
+  })
+
+  const card = (): HTMLElement | null =>
+    root?.querySelector<HTMLElement>('[data-testid="master-topics"]') ?? null
+  const topicsRow = (): HTMLElement => {
+    const found = row('Темы запросов')
+    if (!found) throw new Error('no topics row')
+    return found
+  }
+  const badges = (): string[] =>
+    Array.from(topicsRow().querySelectorAll('.console-badge')).map(
+      (el) => el.textContent?.trim() ?? '',
+    )
+  const chip = (label: string): HTMLButtonElement | undefined => inside(topicsRow(), label)
+  async function openEditor(): Promise<void> {
+    topicsRow().querySelector<HTMLButtonElement>('[aria-label="Изменить темы"]')?.click()
+    await nextTick()
+  }
+  async function press(button: HTMLButtonElement | undefined): Promise<void> {
+    if (!button) throw new Error('no button')
+    button.click()
+    await nextTick()
+  }
+
+  async function mountWith(topicIds: string[]): Promise<void> {
+    serve(master({ master_status: 'verified', topic_ids: topicIds }))
+    await mount()
+    await vi.waitFor(() => expect(card()).not.toBeNull())
+  }
+
+  it('an instance with no topics has no card', async () => {
+    vi.mocked(topicsApi.getAdminTopics).mockResolvedValue({ topics: [] })
+    await mount()
+    await vi.waitFor(() => expect(topicsApi.getAdminTopics).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    expect(card()).toBeNull()
+  })
+
+  it('names what the master holds in the order of the list, a hidden one marked', async () => {
+    await mountWith(['t_h', 't_a'])
+
+    expect(badges()).toEqual(['Тревога', 'Перемены · скрыта'])
+  })
+
+  it('a master with no topics reads as a dash', async () => {
+    await mountWith([])
+
+    expect(topicsRow().querySelector('.field-row__value')?.textContent?.trim()).toBe('—')
+  })
+
+  it('offers the shown topics and sends only them; the hidden one held stays', async () => {
+    await mountWith(['t_a', 't_h'])
+    await openEditor()
+
+    expect(chip('Перемены')).toBeUndefined()
+    expect(topicsRow().textContent).toContain('Скрытые темы останутся: Перемены')
+    await press(chip('Тревога'))
+    await press(chip('Выгорание'))
+    // The read after the write never answers: what shows is the write itself.
+    vi.mocked(adminApi.getMasterById).mockReturnValue(new Promise(() => {}))
+    await press(inside(topicsRow(), 'Сохранить'))
+
+    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_s'] })
+    await vi.waitFor(() => expect(badges()).toEqual(['Выгорание', 'Перемены · скрыта']))
+    expect(toastSuccess).toHaveBeenCalled()
+  })
+
+  it('a role that only views Masters reads them with no editor', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ masters: 'view' })
+    await mountWith(['t_a'])
+    await roleLevelsReceived()
+
+    await vi.waitFor(() => expect(badges()).toEqual(['Тревога']))
+    expect(topicsRow().querySelector('button')).toBeNull()
+  })
+
+  it('Cancel sends nothing and keeps what was held', async () => {
+    await mountWith(['t_a'])
+    await openEditor()
+    await press(chip('Выгорание'))
+    await press(inside(topicsRow(), 'Отмена'))
+
+    expect(adminApi.editMasterProfile).not.toHaveBeenCalled()
+    expect(badges()).toEqual(['Тревога'])
+  })
+
+  it.each([
+    ['topics_required', 'Выберите хотя бы одну тему'],
+    ['topic_unavailable', 'Тему уже скрыли. Проверьте выбор и сохраните ещё раз'],
+    ['boom', 'Не удалось сохранить темы'],
+  ])('a refusal %s is told and the editor stays open', async (code, text) => {
+    await mountWith(['t_a'])
+    vi.mocked(adminApi.editMasterProfile).mockRejectedValue(
+      new ApiResponseError(422, 'refused', code),
+    )
+    await openEditor()
+    await press(inside(topicsRow(), 'Сохранить'))
+
+    await vi.waitFor(() =>
+      expect(topicsRow().querySelector('[role="alert"]')?.textContent).toBe(text),
+    )
+    expect(chip('Тревога')).toBeDefined()
+  })
+
+  it('a topic hidden under the editor leaves the choice and the next save', async () => {
+    await mountWith(['t_a'])
+    await openEditor()
+    await press(chip('Выгорание'))
+    vi.mocked(adminApi.editMasterProfile).mockRejectedValueOnce(
+      new ApiResponseError(422, 'refused', 'topic_unavailable'),
+    )
+    vi.mocked(topicsApi.getAdminTopics).mockResolvedValue({
+      topics: TOPICS.map((t) => (t.id === 't_s' ? { ...t, is_active: false } : t)),
+    })
+    await press(inside(topicsRow(), 'Сохранить'))
+    await vi.waitFor(() => expect(chip('Выгорание')).toBeUndefined())
+
+    await press(inside(topicsRow(), 'Сохранить'))
+
+    expect(adminApi.editMasterProfile).toHaveBeenLastCalledWith('m1', { topic_ids: ['t_a'] })
+  })
+
+  it('a topic shown again under the editor comes up chosen and is not dropped', async () => {
+    await mountWith(['t_a', 't_h'])
+    await openEditor()
+
+    vi.mocked(topicsApi.getAdminTopics).mockResolvedValue({
+      topics: TOPICS.map((t) => ({ ...t, is_active: true })),
+    })
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.topics() })
+    await nextTick()
+    await press(inside(topicsRow(), 'Сохранить'))
+
+    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_a', 't_h'] })
+  })
+
+  it('a failed load of the list is an error with Retry, and the card stays', async () => {
+    vi.mocked(topicsApi.getAdminTopics).mockRejectedValueOnce(new Error('down'))
+    await mountWith(['t_a'])
+
+    await vi.waitFor(() => expect(card()?.textContent).toContain('Не удалось загрузить темы'))
+    await press(inside(card() ?? undefined, 'Повторить'))
+
+    await vi.waitFor(() => expect(badges()).toEqual(['Тревога']))
   })
 })
