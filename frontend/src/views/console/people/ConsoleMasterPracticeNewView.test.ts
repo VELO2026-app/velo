@@ -19,6 +19,7 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMasterPracticeNewView from '@/views/console/people/ConsoleMasterPracticeNewView.vue'
 import * as adminApi from '@/api/admin'
+import * as actsApi from '@/api/adminPracticeActs'
 import * as taxonomyApi from '@/api/taxonomy'
 import * as pricesApi from '@/api/financePrices'
 import * as kindsApi from '@/api/serviceKinds'
@@ -35,6 +36,8 @@ import type { AdminMasterDetail, AdminSchoolListItem, PracticeResponse } from '@
 import type { TaxonomyListResponse } from '@/api/taxonomy'
 
 vi.mock('@/api/admin')
+// The master's students a personal practice picks from (FE-492).
+vi.mock('@/api/adminPracticeActs')
 vi.mock('@/api/taxonomy')
 vi.mock('@/api/financePrices')
 vi.mock('@/api/serviceKinds')
@@ -256,6 +259,14 @@ beforeEach(async () => {
     .mockReset()
     .mockResolvedValue([school('s1', 'Other school', 'x'), school('s2', 'Own school', 'm1')])
   vi.mocked(adminApi.createPracticeForMaster).mockReset().mockResolvedValue(created())
+  vi.mocked(actsApi.getMasterStudentsForAdmin)
+    .mockReset()
+    .mockResolvedValue({
+      items: [{ id: 'u_one', name: 'Ira' } as never, { id: 'u_two', name: 'Oleg' } as never],
+      total: 2,
+      limit: 100,
+      offset: 0,
+    })
   vi.mocked(taxonomyApi.getFullTaxonomy).mockReset().mockResolvedValue(ADMIN_CATALOG)
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue({ directions: [] })
   vi.mocked(kindsApi.getActiveServiceKinds).mockReset().mockResolvedValue({ service_kinds: [] })
@@ -347,6 +358,104 @@ describe('what the form offers is the chosen master’s', () => {
       const price = Array.from(root.querySelectorAll('input')).find((i) => i.value === '24')
       expect(price).toBeDefined()
     })
+  })
+})
+
+describe('«Личная» for one of the master’s students (FE-492)', () => {
+  /** Turn the personal format on. */
+  async function goPersonal(): Promise<void> {
+    const box = Array.from(
+      root.querySelectorAll<HTMLElement>(
+        '[data-testid="personal-format"] [role="checkbox"], label',
+      ),
+    ).find((el) => el.textContent?.trim() === 'Личная')
+    const input = box?.querySelector<HTMLElement>('input') ?? box
+    if (!input) throw new Error('no personal toggle')
+    input.click()
+    await flush()
+  }
+
+  it('lists the chosen master’s students and sends the picked one, with no audience', async () => {
+    localStorage.setItem(draftKey(), draft({ audience_kind: 'students' }))
+    await mount()
+    button('Восстановить')?.click()
+    await flush()
+    await goPersonal()
+    await vi.waitFor(() => expect(radio('Oleg')).toBeDefined())
+    expect(actsApi.getMasterStudentsForAdmin).toHaveBeenCalledWith(
+      'm1',
+      expect.any(Number),
+      0,
+      expect.any(AbortSignal),
+    )
+
+    radio('Oleg')?.click()
+    await flush()
+    button('Создать практику')?.click()
+    await flush()
+
+    expect(sentBody()).toMatchObject({
+      master_id: 'm1',
+      practice_type: 'one_on_one',
+      addressee_user_id: 'u_two',
+      max_participants: 1,
+    })
+    expect(sentBody()).not.toHaveProperty('audience_kind')
+  })
+
+  it('asks to pick somebody before it sends', async () => {
+    localStorage.setItem(draftKey(), draft())
+    await mount()
+    button('Восстановить')?.click()
+    await flush()
+    await goPersonal()
+    await vi.waitFor(() => expect(radio('Ira')).toBeDefined())
+    button('Создать практику')?.click()
+    await flush()
+
+    expect(adminApi.createPracticeForMaster).not.toHaveBeenCalled()
+    expect(text()).toContain('Выберите ученика')
+  })
+
+  it('says a master with no students has nobody, with no invite link of the admin’s own', async () => {
+    vi.mocked(actsApi.getMasterStudentsForAdmin).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 100,
+      offset: 0,
+    })
+    await mount()
+    await goPersonal()
+
+    await vi.waitFor(() => expect(text()).toContain('У мастера пока некого выбрать'))
+    expect(button('Пригласить по ссылке')).toBeUndefined()
+  })
+
+  it('forgets a drafted person who is no longer on the master’s list', async () => {
+    localStorage.setItem(draftKey(), draft({ is_personal: true, addressee_user_id: 'u_gone' }))
+    await mount()
+    button('Восстановить')?.click()
+    await flush()
+    await vi.waitFor(() => expect(radio('Ira')).toBeDefined())
+    button('Создать практику')?.click()
+    await flush()
+
+    expect(adminApi.createPracticeForMaster).not.toHaveBeenCalled()
+    expect(text()).toContain('Выберите ученика')
+  })
+
+  it.each([
+    ['addressee_not_student', 'Этого человека нет в списке мастера. Выберите из списка.'],
+    ['addressee_is_master', 'Самого мастера выбрать нельзя.'],
+  ])('says %s in the admin’s words', async (code, words) => {
+    vi.mocked(adminApi.createPracticeForMaster).mockRejectedValue(
+      new ApiResponseError(400, 'raw detail', code),
+    )
+    localStorage.setItem(draftKey(), draft({ is_personal: true, addressee_user_id: 'u_one' }))
+    await mount()
+    await restoreAndSubmit()
+
+    expect(toastError).toHaveBeenCalledWith(words)
   })
 })
 

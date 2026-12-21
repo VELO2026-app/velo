@@ -11,6 +11,9 @@
       API gives no admin the master's groups, so "specific groups" is not
       offered; it names no school the master belongs to either, so every
       active one is (the server refuses one that is not the master's);
+    - a personal practice: the person is one of the master's students (GET
+      /admin/masters/{id}/students, FE-492); no one-time link, it is the
+      master's to hand out;
     - the draft: kept per admin AND master, never the admin's own one;
     - the timezone: no admin read carries the master's, so it is a field here,
       starting from the admin's own zone;
@@ -58,6 +61,7 @@
         :fields="fields"
         :pickers-failed="catalog.failed.value"
         :about-placeholder="t('console.masters.newPractice.about')"
+        personal-offered
         @retry-pickers="reloadCatalog"
       >
         <template #schedule-extra>
@@ -78,6 +82,17 @@
           <p class="practice-for-master__note">
             {{ t('console.masters.newPractice.timezoneNote') }}
           </p>
+        </template>
+
+        <template #addressee>
+          <PracticeAddresseePicker
+            v-model="form.addressee_user_id"
+            :error="errors.addressee"
+            :read="readStudents"
+            :empty-hint="t('console.masters.newPractice.noStudents')"
+            hide-invite
+            drop-unknown
+          />
         </template>
 
         <template #audience>
@@ -128,29 +143,26 @@ import { useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import { VButton, VCard, VModal } from '@/components/ui'
 import Banner from '@/components/shared/Banner.vue'
+import PracticeAddresseePicker from '@/components/shared/PracticeAddresseePicker.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
 import PracticeFormFields from '@/components/shared/PracticeFormFields.vue'
 import TimezoneCityPicker from '@/components/shared/TimezoneCityPicker.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import { adminPracticeRefusalText } from '@/components/console/people/adminPracticeRefusals'
 import { createPracticeForMaster } from '@/api/admin'
+import { getMasterStudentsForAdmin } from '@/api/adminPracticeActs'
 import { ApiResponseError } from '@/api/client'
 import { getFinancePrices } from '@/api/financePrices'
-import type { TaxonomyListResponse } from '@/api/taxonomy'
 import type {
   AdminCreatePracticeRequest,
   AdminMasterDetail,
   PracticeAudienceKind,
   PracticeResponse,
 } from '@/api/types'
+import { useAdminTaxonomyCatalog } from '@/composables/console/useAdminTaxonomyCatalog'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import {
-  adminActiveSchoolsQuery,
-  adminTaxonomyQuery,
-  useAdminMutation,
-} from '@/composables/queries/admin'
+import { adminActiveSchoolsQuery, useAdminMutation } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
-import type { TaxonomyCatalog } from '@/composables/queries/taxonomy'
 import { useFormDraft } from '@/composables/useFormDraft'
 import { usePracticeCreateFields } from '@/composables/usePracticeCreateFields'
 import {
@@ -185,25 +197,9 @@ const router = useRouter()
 const toast = useToast()
 const authStore = useAuthStore()
 
-// The whole catalog, the switched-off rows cut: the caller's own (GET
-// /taxonomy) holds no private direction of the master.
-const catalogQuery = useQuery(adminTaxonomyQuery)
-const catalogState = screenQueryState(catalogQuery)
-const activeCatalog = computed<TaxonomyListResponse | null>(() => {
-  const rows = catalogQuery.data.value
-  if (!rows) return null
-  return {
-    directions: rows
-      .filter((d) => d.is_active)
-      .map((d) => ({ ...d, styles: (d.styles ?? []).filter((s) => s.is_active) })),
-  }
-})
-const catalog: TaxonomyCatalog = {
-  catalog: activeCatalog,
-  loading: catalogState.loading,
-  failed: catalogState.failed,
-  reload: () => catalogQuery.refetch(),
-}
+const catalog = useAdminTaxonomyCatalog()
+const readStudents = (limit: number, offset: number, signal: AbortSignal) =>
+  getMasterStudentsForAdmin(props.master.id, limit, offset, signal)
 
 const { maySeeMoney } = useConsoleAccess()
 // The default price of a paid practice: the master's route is closed to an

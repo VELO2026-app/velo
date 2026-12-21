@@ -118,9 +118,11 @@ export function consoleRoutes(): RouteRecordRaw[] {
           meta: { catalogs: ['master'] },
           component: screen('console-masters-new-practice'),
         },
+        // FE-492: the card's edit, cancel and delete read the master catalog.
         {
           path: 'practices/:id',
           name: 'console-practices-detail',
+          meta: { catalogs: ['master'] },
           component: screen('console-practices-detail'),
         },
         // The card of a school or company (FE-357).

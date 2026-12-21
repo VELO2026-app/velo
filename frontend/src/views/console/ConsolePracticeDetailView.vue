@@ -16,6 +16,13 @@
   (composables/queries/admin.ts). The API has no price and no reviews: the
   screen shows what the answers carry.
 
+  A role that manages the practices edits, cancels or deletes a master's one
+  here (FE-492, BE-398; PracticeActs, PracticeAdminEditForm), by the master's
+  rules. That needs the practice's whole record and its real status, which the
+  detail above lacks (api/adminPracticeActs.ts): once read, the badge names the
+  status, and `?edit=1` puts the edit form in place of the card. Nobody acts on
+  his own practice here (the server refuses): he does it as its master.
+
   The participants tab is PracticeRosterCard (FE-358): the status of each
   booking, or, where the outcomes are decided, the client, the outcome and the
   cancellation, a filter by whether the session is charged for, and an
@@ -52,10 +59,8 @@
     testid="console-practice-detail"
   >
     <template v-if="practice" #title-extra>
-      <ConsoleBadge :tone="isPast ? 'muted' : 'info'" data-testid="practice-state">{{
-        isPast
-          ? t('console.practices.detail.state.past')
-          : t('console.practices.detail.state.upcoming')
+      <ConsoleBadge :tone="stateBadge.tone" data-testid="practice-state">{{
+        stateBadge.label
       }}</ConsoleBadge>
       <ConsoleBadge v-if="reviewsOpen" tone="warning" data-testid="practice-demo-badge">{{
         t('console.finance.demo.badge')
@@ -65,11 +70,27 @@
       }}</ConsoleBadge>
     </template>
     <template #actions>
+      <PracticeActs
+        v-if="practice && record && actable && !editing"
+        v-model:removing="removing"
+        :record="record"
+        :opening="opening"
+        @edit="openEdit"
+        @deleted="backToList"
+      />
+      <VButton
+        v-else-if="practice && recordFailed"
+        variant="outline"
+        size="sm"
+        data-testid="practice-acts-retry"
+        @click="retryRecord"
+        >{{ t('console.practices.detail.acts.retry') }}</VButton
+      >
       <VButton variant="outline" size="sm" data-testid="practice-back" @click="backToList">{{
         t('console.practices.detail.back')
       }}</VButton>
     </template>
-    <template v-if="practice" #tabs>
+    <template v-if="practice && !editing" #tabs>
       <VSegment
         v-model="tab"
         compact
@@ -94,12 +115,23 @@
       <VButton size="sm" variant="outline" @click="retry">{{ t('common.retry') }}</VButton>
     </VEmptyState>
 
+    <PracticeAdminEditForm
+      v-else-if="practice && record && editing"
+      :record="record"
+      :roster="roster"
+      @close="closeEdit"
+    />
+
     <div
       v-else-if="practice"
       class="practice-detail"
       :class="{ 'practice-detail--outcomes': outcomesOpen }"
     >
       <div class="practice-detail__main">
+        <p v-if="ownPractice" class="practice-detail__note" data-testid="practice-own">
+          {{ t('console.practices.detail.acts.ownPractice') }}
+        </p>
+
         <div v-if="showBookingStats" class="practice-detail__stats">
           <ConsoleStat
             :label="t('console.practices.detail.stats.booked')"
@@ -117,8 +149,9 @@
               tone="bad"
             />
           </template>
+          <!-- A cancelled practice has no seat to offer. -->
           <ConsoleStat
-            v-else
+            v-else-if="record?.status !== 'cancelled'"
             :label="t('console.practices.detail.stats.free')"
             :value="freeSeats"
           />
@@ -356,12 +389,16 @@ import { usePracticeExtras } from '@/components/console/content/usePracticeExtra
 import PracticeRosterCard from '@/components/console/content/PracticeRosterCard.vue'
 import PracticePaymentRuleCard from '@/components/console/content/PracticePaymentRuleCard.vue'
 import PracticeEventTermsCard from '@/components/console/content/PracticeEventTermsCard.vue'
+import PracticeActs from '@/components/console/content/PracticeActs.vue'
+import PracticeAdminEditForm from '@/components/console/content/PracticeAdminEditForm.vue'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
+import { useUrlSelection } from '@/composables/console/useUrlSelection'
 import { ApiResponseError } from '@/api/client'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import {
   adminPracticeAttendanceQuery,
   adminPracticeQuery,
+  adminPracticeRecordQuery,
   adminServiceKindsQuery,
   onFailedRequest,
   useAdminMutation,
@@ -370,6 +407,7 @@ import { setPracticeServiceKind } from '@/api/serviceKinds'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
 import { formatWhen } from '@/utils/console/date'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 import { labelOrRaw } from '@/utils/console/labelOrRaw'
@@ -399,11 +437,17 @@ const router = useRouter()
 const toast = useToast()
 const directionName = useDirectionName()
 const practiceId = routeParam(route, 'id')
+const { manages, maySeeMoney } = useConsoleAccess()
 
 type Tab = 'participants' | 'zoom' | 'reviews'
 const tab = ref<Tab>('participants')
 
-const practiceQuery = useQuery(() => adminPracticeQuery(practiceId))
+// Set while a draft is being deleted: a practice that is going is not read again.
+const removing = ref(false)
+const practiceQuery = useQuery(() => ({
+  ...adminPracticeQuery(practiceId),
+  enabled: !removing.value,
+}))
 const practice = computed(() => practiceQuery.data.value ?? null)
 const { loading, failed } = screenQueryState(practiceQuery)
 const errorText = computed(() => extractApiError(practiceQuery.error.value, t('common.loadError')))
@@ -449,6 +493,66 @@ function minutes(n: number): string {
 
 const isPast = computed(() => practice.value?.status === 'past')
 
+// -- Edit, cancel, delete (FE-492) --------------------------------------------
+// The record is read only for a role that manages the practices: it is what the
+// acts and the real status need, and the server refuses its write to anyone else.
+const recordQuery = useQuery(() => ({
+  ...adminPracticeRecordQuery(practiceId),
+  enabled: manages('practices') && !removing.value,
+}))
+const record = computed(() => recordQuery.data.value ?? null)
+const { failed: recordFailed } = screenQueryState(recordQuery)
+// Told only over a card shown: a practice that is not there is said by the card.
+onFailedRequest(recordQuery, (e) => {
+  if (practice.value !== null)
+    toast.error(extractApiError(e, t('console.practices.detail.loadFailed')))
+})
+function retryRecord(): void {
+  void recordQuery.refetch()
+}
+
+const authStore = useAuthStore()
+const ownPractice = computed(
+  () => record.value !== null && record.value.master_id === authStore.user?.id,
+)
+// The master's own acts by status; a finished or cancelled practice has none.
+const actable = computed(() => {
+  const status = record.value?.status
+  return !ownPractice.value && (status === 'draft' || status === 'scheduled' || status === 'live')
+})
+
+// What the badge names: the real status once the record is read, else the
+// detail's own word (upcoming or past).
+const stateBadge = computed<{ label: string; tone: ConsoleTone }>(() => {
+  const status = record.value?.status
+  if (status === 'cancelled')
+    return { label: t('console.practices.detail.state.cancelled'), tone: 'error' }
+  if (status === 'draft')
+    return { label: t('console.practices.detail.state.draft'), tone: 'warning' }
+  if (status === 'live') return { label: t('console.practices.detail.state.live'), tone: 'success' }
+  return isPast.value
+    ? { label: t('console.practices.detail.state.past'), tone: 'muted' }
+    : { label: t('console.practices.detail.state.upcoming'), tone: 'info' }
+})
+
+const editChoice = useUrlSelection('edit')
+const editing = computed(() => actable.value && editChoice.urlId.value !== null)
+const opening = ref(false)
+/** Read the record again before the form takes it: it may have sat for a while. */
+async function openEdit(): Promise<void> {
+  if (opening.value) return
+  opening.value = true
+  try {
+    await recordQuery.refetch()
+    if (actable.value) editChoice.select('1')
+  } finally {
+    opening.value = false
+  }
+}
+function closeEdit(): void {
+  editChoice.clear()
+}
+
 // The participants tab shows an outcome column once the system has decided any
 // outcome of the practice; a role that only views the practices is told then.
 const outcomesOpen = computed(
@@ -467,7 +571,6 @@ const extras = usePracticeExtras(practiceId, () => isPast.value)
 // The "about" card says "demo data" only while an invented fact is on it.
 const inventedFacts = computed(() => !!extras && extras.facts.price !== null)
 const reviewsOpen = computed(() => !!extras?.reviews.shown && tab.value === 'reviews')
-const { manages, maySeeMoney } = useConsoleAccess()
 
 // The outcomes counted by the server: null while none is decided.
 const counts = computed(() => practice.value?.outcome_counts ?? null)
@@ -764,6 +867,12 @@ function backToList(): void {
 
 .practice-detail__error {
   color: var(--velo-error-text);
+}
+
+.practice-detail__note {
+  margin: 0;
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-on-bg-muted);
 }
 
 /* The kind's select takes what the label leaves of the row. */

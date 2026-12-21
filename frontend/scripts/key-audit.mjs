@@ -401,13 +401,15 @@ if (registryKeys.length === 0) {
 // the listed exports only.
 const ZONE_FOLDERS = {
   // FE-411: components/masterWeb mounts only inside the /master record.
-  // FE-451: the console's master card and create screen for a master; both of
-  // their records in routes/console.ts ask for the master catalog.
+  // FE-451: the console's master card and create screen for a master; FE-492:
+  // the practice card, where an admin edits and cancels a master's one. Their
+  // records in routes/console.ts ask for the master catalog.
   master: [
     'src/views/master/',
     'src/components/masterWeb/',
     'src/views/console/people/ConsoleMasterDetailView.vue',
     'src/views/console/people/ConsoleMasterPracticeNewView.vue',
+    'src/views/console/ConsolePracticeDetailView.vue',
   ],
   // FE-272: the admin zone is the web console.
   admin: ['src/views/console/', 'src/components/console/'],

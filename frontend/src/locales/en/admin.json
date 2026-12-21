@@ -704,7 +704,10 @@
         },
         "state": {
           "upcoming": "Upcoming",
-          "past": "Finished"
+          "past": "Finished",
+          "cancelled": "Cancelled",
+          "draft": "Draft",
+          "live": "Live"
         },
         "stats": {
           "booked": "Booked",
@@ -870,6 +873,19 @@
           "saveFailed": "Could not save the terms",
           "closed": "Not saved: the invoice for this period is issued. Remove the mark to change the price.",
           "notAnEvent": "This is no longer a company event"
+        },
+        "acts": {
+          "edit": "Edit",
+          "retry": "Load the actions again",
+          "ownPractice": "You are the master here: edit or cancel it in master mode."
+        },
+        "edit": {
+          "zoneNote": "Date and time are in {zone}",
+          "addresseeUnnamed": "A person is chosen, with no booking",
+          "seriesAudience": "This is one occurrence of a series: who it is for is set on the whole series.",
+          "keepGroups": "Groups only: {names}",
+          "groupsNote": "Only the master can choose other groups.",
+          "priceNotSaved": "Everything else is saved, the price is not. {reason}"
         }
       },
       "view": {
@@ -1164,8 +1180,11 @@
           "schoolNotUsable": "The master cannot create for the chosen audience: it is switched off, inactive or the master does not belong to it.",
           "direction": "This direction is not confirmed for the master.",
           "style": "This style is not confirmed for the master.",
-          "otherSchool": "The master already has the same one at this time for another audience. Change the title or the time."
-        }
+          "otherSchool": "The master already has the same one at this time for another audience. Change the title or the time.",
+          "addresseeNotStudent": "This person is not on the master’s list. Choose from the list.",
+          "addresseeIsMaster": "The master cannot be chosen."
+        },
+        "noStudents": "The master has nobody to choose yet. The invite link can be copied on the master’s card."
       }
     },
     "users": {
