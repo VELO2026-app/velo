@@ -408,6 +408,18 @@ describe('MasterStudentProfileView', () => {
     })
   })
 
+  describe('the client address (FE-489)', () => {
+    it('stands under the name when the server sends one', async () => {
+      vi.mocked(mastersApi.getStudent).mockResolvedValue(detail({ email: 'client@example.com' }))
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.profile__hero [data-testid="client-email"]')?.textContent).toBe(
+        'client@example.com',
+      )
+    })
+  })
+
   describe('avatarUrl (.vue:125)', () => {
     it('renders the returned avatar as an <img>', async () => {
       vi.mocked(mastersApi.getStudent).mockResolvedValue(

@@ -35,6 +35,10 @@
 #   _effective_master_id_or_4xx) -- the practice is then that master's.
 #   All mutating operations (update, delete, cancel) verify master_id == user.id.
 #   Non-owners receive 404 (P-08: do not reveal resource existence).
+#   An admin acts on any master's practice by his own routes
+#   (admin/practices/router.py): as_admin=True -- decided by the route, not
+#   by the role (BE-373 create; BE-398 edit, audience preview, delete,
+#   cancel). An admin's own practice is refused there (admin_own_practice).
 #   get_practice() applies visibility rules: draft/deleted only for owner.
 #
 # STATE MACHINE:
@@ -166,8 +170,8 @@ from app.modules.practices.models import (
 )
 from app.modules.practices.schemas import (
     CreatePracticeRequest,
+    PracticeEditFields,
     PracticeResponse,
-    UpdatePracticeRequest,
     check_school_audience,
 )
 from app.modules.practices.series_service import (
@@ -558,6 +562,21 @@ async def _effective_master_id_or_4xx(
 _MASTER_NOT_VERIFIED = "master_id must be a verified master"
 
 
+def _refuse_admin_own_practice(master_id: UUID, admin: User) -> None:
+    """400 admin_own_practice when the practice an admin acts on by his own
+    route is his own -- created (BE-373), edited, previewed, deleted or
+    cancelled (BE-398). One act, one path: an admin who is a master acts
+    on his own practice on the master's path, in his master mode
+    (users/service.py switch_user_role), where the master's rules hold and
+    nobody is told of his own act. Checked before anything else of the act
+    is read or written."""
+    if master_id == admin.id:
+        raise BadRequestError(
+            "an admin acts on his own practice on the master's path",
+            code="admin_own_practice",
+        )
+
+
 async def _admin_target_or_4xx(
     admin: User, body: CreatePracticeRequest, session: AsyncSession,
 ) -> UUID:
@@ -606,11 +625,7 @@ async def _admin_target_or_4xx(
       - no school: users -> profile.
     """
     target_id = body.master_id
-    if target_id == admin.id:
-        raise BadRequestError(
-            "an admin creates his own practice on the master's path",
-            code="admin_own_practice",
-        )
+    _refuse_admin_own_practice(target_id, admin)
     if body.parent_practice_id is not None:
         raise BadRequestError(
             _CURATOR_CANNOT_ADD_OCCURRENCE,
@@ -972,14 +987,20 @@ class _MasterPracticeAct:
     by_curator: the act's right came from a school -- its message names
     the school and the curator, its audit row the school, and it is one of
     the curator's acts (CURATOR_ACT_TYPES) that revoke each other. An
-    admin's act needs no school: a practice an admin creates may have none
-    (owner, 15.12: «Админ -- вообще везде»)."""
+    admin's act needs no school: a practice an admin acts on may have none
+    (owner, 15.12: «Админ -- вообще везде»); the admin's acts
+    (ADMIN_ACT_TYPES) revoke each other the same way.
+
+    opens_practice: the message's button opens the practice; false for a
+    deleted draft -- there is nothing left to open, the button opens the
+    master's practices and the message carries no practice id."""
 
     event: str
     type: str
     key: str
     per_act: bool
     by_curator: bool = True
+    opens_practice: bool = True
 
 
 # The idempotency key is the identity of the FACT. Creation, publication
@@ -1015,6 +1036,7 @@ _CURATOR_DELETED = _MasterPracticeAct(
     type="school.master_practice_deleted",
     key="practice-deleted-by-curator",
     per_act=False,
+    opens_practice=False,
 )
 # BE-373: an admin creates a practice for a master -- born published, as a
 # curator's (owner, 3 October), so «created» is the whole message. Its own
@@ -1027,18 +1049,54 @@ _ADMIN_CREATED = _MasterPracticeAct(
     per_act=False,
     by_curator=False,
 )
+# BE-398: an admin edits a master's practice, or deletes his draft -- the
+# curator's two acts of the same name (owner, 15.12, ruling 51: what a
+# master may do with his practice, an admin may do with any master's).
+# Their own types, as the curator's name the school and an admin's
+# practice may have none. An admin's cancellation is not an act of this
+# kind: it is told once per action, after the whole cascade
+# (cancel_service.py _tell_master_cancelled_by_admin), like the curator's.
+_ADMIN_EDITED = _MasterPracticeAct(
+    event="practice_updated_by_admin",
+    type="practice.edited_by_admin",
+    key="practice-edited-by-admin",
+    per_act=True,
+    by_curator=False,
+)
+_ADMIN_DELETED = _MasterPracticeAct(
+    event="practice_deleted_by_admin",
+    type="practice.deleted_by_admin",
+    key="practice-deleted-by-admin",
+    per_act=False,
+    by_curator=False,
+    opens_practice=False,
+)
 
 
-def _practice_snapshot(practice: Practice) -> dict:
-    """Every mapped column of the practice except updated_at, deep-copied:
-    "did this request write anything" is "does the snapshot differ". The
-    audience-group rows are not in it -- a school practice has none
-    (check_school_audience), and only a school practice has a curator."""
-    return {
+async def _practice_snapshot(practice: Practice, session: AsyncSession) -> dict:
+    """What an edit may write, as it stands: every mapped column of the
+    practice except updated_at, deep-copied, and its set of target groups
+    -- "did this request write anything" is "does the snapshot differ".
+
+    The group rows are a table of their own (practice_audience_group), so
+    the columns alone would miss an edit that changes nothing but the set:
+    a school practice has none (check_school_audience), but a practice an
+    admin edits may have no school and the audience 'groups' (BE-398)."""
+    columns = {
         attr.key: copy.deepcopy(getattr(practice, attr.key))
         for attr in sa_inspect(Practice).column_attrs
         if attr.key != "updated_at"
     }
+    groups = set(
+        (
+            await session.execute(
+                select(PracticeAudienceGroup.group_id).where(
+                    PracticeAudienceGroup.practice_id == practice.id,
+                )
+            )
+        ).scalars().all()
+    )
+    return {"columns": columns, "groups": groups}
 
 
 async def _tell_master_of_act(
@@ -1064,15 +1122,21 @@ async def _tell_master_of_act(
     -- and opens the practice (the deleted draft is gone, so that one
     opens nothing and carries no practice id).
 
-    A curator's act names the school and the curator, and revokes the
-    curator's earlier undelivered act first (BE-171). An admin's act
-    (BE-373) names neither -- the practice may have no school, and the
-    master is told what happened to it, as by the admin's price change
-    (BE-346) -- and revokes nothing: its one act is the practice's birth.
+    Each act is the practice's current state for its master (BE-171): an
+    earlier act of the same actor's kind not yet delivered (an edit before
+    the delete, say) is revoked first -- the curator's (CURATOR_ACT_TYPES)
+    by a curator's, the admin's (ADMIN_ACT_TYPES) by an admin's. The
+    revocation is written to the outbox before the new message, and comms
+    takes the rows in id order, so it never reaches the message it
+    precedes. A curator's act names the school and the curator; an
+    admin's (BE-373, BE-398) names neither -- the practice may have no
+    school, and the master is told what happened to it, as by the admin's
+    price change (BE-346).
     """
     from app.core.audit import record_audit
     from app.core.events.notify import emit_notification
     from app.core.events.reminders import (
+        ADMIN_ACT_TYPES,
         CURATOR_ACT_TYPES,
         format_event_time,
         practice_correlation,
@@ -1103,7 +1167,7 @@ async def _tell_master_of_act(
         key = f"{key}:{uuid4()}"
     action: dict = (
         {"action": "open_practice", "params": {"practice_id": str(practice.id)}}
-        if act is not _CURATOR_DELETED
+        if act.opens_practice
         else {"action": "open_master_practices", "params": {}}
     )
     words: dict = {
@@ -1119,13 +1183,14 @@ async def _tell_master_of_act(
             )
         ).scalar_one()
         words["actor_name"] = display_name(actor.first_name, actor.last_name)
-        # BE-171: each act is the practice's current state for its master
-        # -- an earlier act not yet delivered (an edit before the delete,
-        # say) is revoked first, so the master is not told a superseded
-        # state last.
-        await revoke_practice_state(
-            session, practice_id=str(practice.id), types=CURATOR_ACT_TYPES,
-        )
+    # BE-171: each act is the practice's current state for its master --
+    # an earlier act of this actor's kind not yet delivered is revoked
+    # first, so the master is not told a superseded state last.
+    await revoke_practice_state(
+        session,
+        practice_id=str(practice.id),
+        types=CURATOR_ACT_TYPES if act.by_curator else ADMIN_ACT_TYPES,
+    )
     await emit_notification(
         session,
         idempotency_key=key,
@@ -2067,7 +2132,9 @@ async def created_practice_response(
 ) -> PracticeResponse:
     """The answer to a create -- the master's (POST /practices) and the
     admin's (POST /admin/practices, BE-373): one body, so the two cannot
-    drift.
+    drift. The admin's edit, deletion and cancellation of a master's
+    practice answer with it too (BE-398, deduplicated=False): the same
+    caller who is not the owner.
 
     F1 (№263): the owner-only Zoom field (the public link) goes to the
     practice's OWNER -- consistent with the owner-always-sees rule on the
@@ -2769,8 +2836,10 @@ async def _after_publish(
 async def update_practice(
     practice_id: UUID,
     user: User,
-    body: UpdatePracticeRequest,
+    body: PracticeEditFields,
     session: AsyncSession,
+    *,
+    as_admin: bool = False,
 ) -> Practice:
     """Update a practice. Only the owner master can edit.
 
@@ -2804,6 +2873,18 @@ async def update_practice(
       - the act is audited and the master is told (_tell_master_of_
         curator_act) -- once per publication, once per edit that wrote
         something; a repeated request that changes nothing tells nobody.
+
+    BE-398: as_admin -- an admin edits any master's practice on the
+    admin's route (owner, 15.12, ruling 51), with the body that route
+    takes (AdminUpdatePracticeRequest: no status, price or service kind).
+    Decided by the route, not by the role: an admin who is the practice's
+    master is refused (admin_own_practice) and edits it as its master.
+    Everything else is the curator's "somebody else acts for the master":
+    the same refusals and effects for the participants, the master's own
+    rules (methods, groups, addressee), no block check -- an admin is
+    nobody's member -- and no school re-check, his right is not a
+    school's; the act is audited and told to the master once per edit
+    that wrote something (_ADMIN_EDITED).
     """
     # BE-360: the bounds of the settings first, where the schema checked
     # them before -- the fields the body names only.
@@ -2819,7 +2900,13 @@ async def update_practice(
     pre = await session.get(Practice, practice_id)
     if pre is None:
         raise NotFoundError(_NOT_FOUND)
-    managing_school = await _manager_of_practice_or_404(pre, user, session)
+    if as_admin:
+        _refuse_admin_own_practice(pre.master_id, user)
+        managing_school = None
+    else:
+        managing_school = await _manager_of_practice_or_404(
+            pre, user, session,
+        )
     publishes = (
         body.model_dump(exclude_unset=True).get("status")
         == PracticeStatus.SCHEDULED.value
@@ -2853,16 +2940,18 @@ async def update_practice(
     # (gate ruling R5: the draft is deleted by DELETE /practices/{id}).
     # Read on the locked row, see _refuse_blocked_in_school. A curator
     # acting here is never the blocked one: the curator cannot be blocked
-    # in his own school (block_school_member).
-    if managing_school is None:
+    # in his own school (block_school_member); nor is an admin (BE-398).
+    if managing_school is None and not as_admin:
         await _refuse_blocked_in_school(
             practice.school_id, user.id, session,
         )
 
     if managing_school is not None:
         await _relock_school_or_404(user, managing_school, session)
-    acting_for_master = managing_school is not None
-    before = _practice_snapshot(practice)
+    # Somebody else acts for the practice's master: its school's curator,
+    # or an admin (BE-398).
+    acting_for_master = managing_school is not None or as_admin
+    before = await _practice_snapshot(practice, session)
 
     if practice.status == PracticeStatus.DELETED.value:
         raise BadRequestError("Cannot edit a deleted practice")
@@ -3439,7 +3528,8 @@ async def update_practice(
     # BE-63: a curator's act on a master's practice is audited and told to
     # the master -- ONE message: a publication that also edited fields is
     # "published", and an edit that wrote nothing (a resent PATCH, values
-    # equal to the stored ones) is no act at all.
+    # equal to the stored ones) is no act at all. BE-398: an admin's edit
+    # the same way; his body publishes nothing (no status in it).
     if acting_for_master:
         if (
             old_status == PracticeStatus.DRAFT.value
@@ -3448,9 +3538,12 @@ async def update_practice(
             await _tell_master_of_act(
                 user, practice, _CURATOR_PUBLISHED, session,
             )
-        elif _practice_snapshot(practice) != before:
+        elif await _practice_snapshot(practice, session) != before:
             await _tell_master_of_act(
-                user, practice, _CURATOR_EDITED, session,
+                user,
+                practice,
+                _ADMIN_EDITED if as_admin else _CURATOR_EDITED,
+                session,
             )
 
     return practice
@@ -3462,6 +3555,8 @@ async def preview_audience_change(
     audience_kind: str,
     group_ids: list[UUID],
     session: AsyncSession,
+    *,
+    as_admin: bool = False,
 ) -> int:
     """Owner Q15 (PROMPT №613): how many of this practice's ACTIVE (pending/
     confirmed) bookers would fall OUTSIDE a PROPOSED audience -- called by
@@ -3482,18 +3577,27 @@ async def preview_audience_change(
     (check_school_audience), so the preview never prices an audience the
     save would refuse. That also leaves nothing to probe: there is no
     school id to feed in.
+
+    BE-398: as_admin -- the admin's preview of the admin's edit
+    (update_practice as_admin): the same refusal of his own practice, no
+    block check; the groups are still the MASTER's.
     """
     practice = await session.get(Practice, practice_id)
     if practice is None:
         raise NotFoundError("Practice not found")
-    # BE-63: the same rule as the PATCH it previews.
-    managing_school = await _manager_of_practice_or_404(practice, user, session)
-    # BE-79: and the same refusal -- a blocked master gets no number for an
-    # edit he may not save. A read: no lock to take.
-    if managing_school is None:
-        await _refuse_blocked_in_school(
-            practice.school_id, user.id, session,
+    if as_admin:
+        _refuse_admin_own_practice(practice.master_id, user)
+    else:
+        # BE-63: the same rule as the PATCH it previews.
+        managing_school = await _manager_of_practice_or_404(
+            practice, user, session,
         )
+        # BE-79: and the same refusal -- a blocked master gets no number
+        # for an edit he may not save. A read: no lock to take.
+        if managing_school is None:
+            await _refuse_blocked_in_school(
+                practice.school_id, user.id, session,
+            )
 
     if group_ids:
         await _owned_group_ids_or_400(practice.master_id, group_ids, session)
@@ -3524,6 +3628,8 @@ async def delete_practice(
     practice_id: UUID,
     user: User,
     session: AsyncSession,
+    *,
+    as_admin: bool = False,
 ) -> Practice:
     """Soft-delete a draft practice (set status=deleted).
 
@@ -3541,6 +3647,11 @@ async def delete_practice(
     and the deletion is audited and told to the master. Only a draft is
     deleted, so there is no series cascade here: a series root's sessions
     are born at its publication, and a draft has none.
+
+    BE-398: as_admin -- an admin deletes any master's draft on the admin's
+    route (owner, 15.12, ruling 51): his own practice refused
+    (admin_own_practice), the same "only a draft" refusal, no school
+    re-check; audited and told to the master (_ADMIN_DELETED).
     """
     stmt = (
         select(Practice)
@@ -3553,8 +3664,14 @@ async def delete_practice(
     if not practice:
         raise NotFoundError("Practice not found")
 
-    # R-01 fix: 404 not 403 for non-owner (P-08).
-    managing_school = await _manager_of_practice_or_404(practice, user, session)
+    if as_admin:
+        _refuse_admin_own_practice(practice.master_id, user)
+        managing_school = None
+    else:
+        # R-01 fix: 404 not 403 for non-owner (P-08).
+        managing_school = await _manager_of_practice_or_404(
+            practice, user, session,
+        )
 
     if practice.status != PracticeStatus.DRAFT.value:
         raise BadRequestError(
@@ -3571,6 +3688,8 @@ async def delete_practice(
         await _tell_master_of_act(
             user, practice, _CURATOR_DELETED, session,
         )
+    elif as_admin:
+        await _tell_master_of_act(user, practice, _ADMIN_DELETED, session)
 
     logger.info(
         "practice_deleted",

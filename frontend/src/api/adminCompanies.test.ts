@@ -4,9 +4,9 @@
 //
 // What the console asks of the backend for a company: the table of schools (a
 // company is a closed school), the card, the change of the type, the employees,
-// the session limit, the price and the invoices of the latest half-months. The
-// seam mocked is @/api/client; the demo of the requisites and the prices is
-// api/financePrices.test.ts. The risk closed here is the one the screen tests
+// the session limit, the price and the invoices of the latest half-months, and
+// the requisites (BE-365). The seam mocked is @/api/client; the demo of the
+// prices is api/financePrices.test.ts. The risk closed here is the one the screen tests
 // cannot see (they mock @/api/adminCompanies): a wrong URL or body, or a
 // mapping of the API's answer to what the screens read.
 // =============================================================================
@@ -52,6 +52,9 @@ function school(id: string, over: Partial<AdminSchoolListItem> = {}): AdminSchoo
     is_active: true,
     is_closed: false,
     created_at: '2026-11-01T00:00:00Z',
+    contact_email: null,
+    contract_number: null,
+    contract_date: null,
     ...over,
   }
 }
@@ -175,8 +178,17 @@ describe('the table of schools and companies', () => {
 })
 
 describe('the card of a school or company', () => {
-  it('is read by its id and has no requisites in a normal build', async () => {
-    vi.mocked(api.get).mockResolvedValue(school('c1', { is_closed: true }))
+  // Until BE-365 a normal build read no requisites (no endpoint kept them) and
+  // this test said nulls, rightly; the card now reads what the API keeps.
+  it('is read by its id, with the requisites the API keeps', async () => {
+    vi.mocked(api.get).mockResolvedValue(
+      school('c1', {
+        is_closed: true,
+        contact_email: 'hr@acme.test',
+        contract_number: '14/2026',
+        contract_date: '2026-06-01',
+      }),
+    )
 
     const card = await getConsoleSchool('c1')
 
@@ -185,6 +197,16 @@ describe('the card of a school or company', () => {
       id: 'c1',
       kind: 'company',
       students_count: 30,
+      contact_email: 'hr@acme.test',
+      contract_number: '14/2026',
+      contract_date: '2026-06-01',
+    })
+  })
+
+  it('has null requisites where none are written down', async () => {
+    vi.mocked(api.get).mockResolvedValue(school('c1', { is_closed: true }))
+
+    expect(await getConsoleSchool('c1')).toMatchObject({
       contact_email: null,
       contract_number: null,
       contract_date: null,
@@ -224,13 +246,41 @@ describe('the change of the type', () => {
     expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/schools/c1', { is_closed: false })
     expect(card).toMatchObject({ kind: 'school' })
   })
+})
 
-  it('has no source for the requisites yet, and sends nothing', async () => {
-    await expect(updateConsoleSchool('c1', { contact_email: 'a@b.test' })).rejects.toThrow(
-      'no data source',
-    )
+// Until BE-365 the requisites had no endpoint: a normal build refused to write
+// them and sent nothing, and the test said so, rightly. They are a PUT now.
+describe('the requisites', () => {
+  const requisites = {
+    contact_email: 'hr@acme.test',
+    contract_number: '14/2026',
+    contract_date: '2026-06-01',
+  }
 
+  it('are written all three at once, and the card is the answer', async () => {
+    vi.mocked(api.put).mockResolvedValue(school('c1', { is_closed: true, ...requisites }))
+
+    const card = await updateConsoleSchool('c1', requisites)
+
+    expect(api.put).toHaveBeenCalledWith('/api/v1/admin/schools/c1/requisites', requisites)
+    expect(card).toMatchObject({ kind: 'company', ...requisites })
     expect(api.patch).not.toHaveBeenCalled()
+    expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it('are cleared by nulls', async () => {
+    const none = { contact_email: null, contract_number: null, contract_date: null }
+    vi.mocked(api.put).mockResolvedValue(school('c1', { is_closed: true }))
+
+    expect(await updateConsoleSchool('c1', none)).toMatchObject(none)
+    expect(api.put).toHaveBeenCalledWith('/api/v1/admin/schools/c1/requisites', none)
+  })
+
+  it('let the refusal of an address reach the screen', async () => {
+    const refusal = new ApiResponseError(422, 'This is not an email address.', 'address_invalid')
+    vi.mocked(api.put).mockRejectedValue(refusal)
+
+    await expect(updateConsoleSchool('c1', requisites)).rejects.toBe(refusal)
   })
 })
 

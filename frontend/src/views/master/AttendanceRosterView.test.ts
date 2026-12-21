@@ -386,6 +386,26 @@ describe('AttendanceRosterView', () => {
   })
 
   // ===========================================================================
+  describe('the client address (FE-489)', () => {
+    it('stands in the attended and the missed rows, only where there is one', async () => {
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
+        attendanceResponse({
+          items: [
+            attendanceItem({ booking_id: 'b1', status: 'attended', email: 'came@example.com' }),
+            attendanceItem({ booking_id: 'b2', status: 'no_show', email: 'missed@example.com' }),
+            attendanceItem({ booking_id: 'b3', status: 'attended' }),
+          ],
+        }),
+      )
+      mount()
+      await flush()
+
+      expect(sectionByHeading('Присутствовали').textContent).toContain('came@example.com')
+      expect(sectionByHeading('Не пришли').textContent).toContain('missed@example.com')
+      expect(document.querySelectorAll('[data-testid="client-email"]')).toHaveLength(2)
+    })
+  })
+
   describe('expand/collapse (COLLAPSE_THRESHOLD = 10, .vue:118) -- INDEPENDENT per section', () => {
     it('a section with more than 10 truncates at exactly 10, hiddenCount = length - 10', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(

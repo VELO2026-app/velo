@@ -217,7 +217,16 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
     from the curator's four (ADMIN_ACT_TYPES). BE-368 added the word to a
     «Личная»'s addressee (practice.one_on_one_assigned): the set without it
     was right while no practice had an addressee; a cancellation makes an
-    undelivered "this practice is for you" stale, so the set names it."""
+    undelivered "this practice is for you" stale, so the set names it.
+    ADMIN_ACT_TYPES was the admin's one act, the practice's birth, and the
+    list said exactly that -- right while an admin did nothing else to a
+    master's practice. BE-398 gave an admin the edit and the deletion of a
+    draft (practice.edited_by_admin, practice.deleted_by_admin): acts on
+    the master's practice like the curator's, so they join the admin's
+    list, and a cancellation revokes them through it. The admin's
+    cancellation (practice.cancelled_by_admin) is held apart, beside the
+    curator's, in PRACTICE_STATE_TYPES only: in the revoked list it would
+    revoke itself."""
     declared = set(yaml.safe_load((_PROFILE / "types.yaml").read_text())["types"])
     for types in (BOOKING_STATE_TYPES, CANCELLATION_REVOKES, PRACTICE_STATE_TYPES):
         assert set(types) <= declared
@@ -228,10 +237,19 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
         practices_service._CURATOR_DELETED.type,
     }
     assert set(CURATOR_ACT_TYPES) == acts
-    assert ADMIN_ACT_TYPES == [practices_service._ADMIN_CREATED.type] == [
-        "practice.created_by_admin"
+    admin_acts = (
+        practices_service._ADMIN_CREATED,
+        practices_service._ADMIN_EDITED,
+        practices_service._ADMIN_DELETED,
+    )
+    assert ADMIN_ACT_TYPES == [act.type for act in admin_acts] == [
+        "practice.created_by_admin",
+        "practice.edited_by_admin",
+        "practice.deleted_by_admin",
     ]
-    assert not practices_service._ADMIN_CREATED.by_curator
+    assert not any(act.by_curator for act in admin_acts)
+    assert "practice.cancelled_by_admin" in PRACTICE_STATE_TYPES
+    assert "practice.cancelled_by_admin" not in CANCELLATION_REVOKES
     # The lists, written out -- the transitions' tests compare events with
     # these very constants, so what is IN them is held here.
     # A move does not revoke what a booking or an announcement says.
@@ -247,6 +265,8 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
         *acts,
         "practice.price_set_by_admin",
         "practice.created_by_admin",
+        "practice.edited_by_admin",
+        "practice.deleted_by_admin",
         "practice.one_on_one_assigned",
     }
 

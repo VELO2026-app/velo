@@ -285,7 +285,10 @@
               />
               <template v-else>{{ initials(item) }}</template>
             </span>
-            <span class="pd-prow__name">{{ displayName(item) }}</span>
+            <div class="pd-prow__who">
+              <span class="pd-prow__name">{{ displayName(item) }}</span>
+              <ClientEmail :email="item.email" />
+            </div>
           </div>
           <VShowMore
             v-if="!rosterExpanded && hiddenRosterCount > 0"
@@ -527,6 +530,7 @@ import {
 } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
+import ClientEmail from '@/components/shared/ClientEmail.vue'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
 import { IconPen } from '@/components/icons'
@@ -1191,9 +1195,14 @@ onMounted(load)
   object-fit: cover;
 }
 
-.pd-prow__name {
+.pd-prow__who {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
+}
+
+.pd-prow__name {
   font-size: var(--velo-fs-16);
   color: var(--velo-text-primary);
   /* A name with no break wraps inside the row instead of panning the screen

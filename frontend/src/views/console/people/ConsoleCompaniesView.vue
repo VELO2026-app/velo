@@ -93,8 +93,7 @@
       />
     </PeopleListCard>
 
-    <p v-if="caps.requisites" class="companies-note">{{ t('console.companies.note') }}</p>
-    <p v-else class="companies-note">{{ t('console.companies.noteClosed') }}</p>
+    <p class="companies-note">{{ t('console.companies.noteClosed') }}</p>
   </ConsolePage>
 </template>
 
@@ -127,7 +126,6 @@ import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { useToast } from '@/composables/useToast'
-import { companyCapabilities } from '@/utils/console/companyCapabilities'
 
 const TABS = ['all', 'school', 'company', 'frozen'] as const satisfies readonly ConsoleSchoolsTab[]
 
@@ -149,7 +147,6 @@ watch(asked, (value) => {
   if (value !== search.value.trim()) search.value = value
 })
 
-const caps = companyCapabilities()
 const { maySeeMoney, manages } = useConsoleAccess()
 // A role that only views the schools is told so.
 const canManage = computed(() => manages('schools'))

@@ -2,8 +2,8 @@
   VELO Frontend -- PersonCell (FE-262)
 
   The "who" cell of a console table row: an avatar, the name and muted lines
-  under it (an address, an id, a role). Used by the masters, users and schools
-  tables.
+  under it (an address, an id, a role), then the default slot. Used by the
+  masters, users and schools tables and the psychologist's participants.
 -->
 
 <template>
@@ -12,6 +12,7 @@
     <div class="person-cell__text">
       <span class="person-cell__name">{{ name }}</span>
       <span v-for="line in lines" :key="line" class="person-cell__sub">{{ line }}</span>
+      <slot />
     </div>
   </div>
 </template>

@@ -10,10 +10,11 @@
 # =============================================================================
 
 import enum
+import re
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.schools.models import SessionLimitPeriod
 
@@ -75,6 +76,71 @@ class AdminSchoolListItem(BaseModel):
     # closed_school_clause). Set by PATCH /admin/schools/{id}.
     is_closed: bool
     created_at: datetime
+    # BE-365: the requisites a company is written down with -- its contact's
+    # address, its contract's number and day; null -- not written down. Set
+    # by PUT /admin/schools/{id}/requisites, all three at once. Any school
+    # may hold them (opening a company keeps them); the console shows them
+    # for a company.
+    contact_email: str | None
+    contract_number: str | None
+    contract_date: date | None
+
+
+# The bound of a contract's number, the column's (schools/models.py).
+CONTRACT_NUMBER_MAX_CHARS = 100
+
+# The one form of a contract's day in the body.
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+class SetSchoolRequisitesRequest(BaseModel):
+    """PUT /admin/schools/{id}/requisites (BE-365): the requisites of a
+    company, all three at once -- each key required, null allowed (null
+    clears what was written down), nothing else taken (422).
+
+    contact_email -- the address of the company's contact person, by the
+    account's rule (auth/email_login.py check_address: trimmed,
+    lower-cased, one address; 422 address_invalid), checked by the service;
+    empty or blank is null. The bound here is the rule's request bound
+    (EmailAddressRequest), the rule's own is ADDRESS_MAX_CHARS.
+    contract_number -- trimmed, empty or blank is null, at most 100
+    characters after trimming.
+    contract_date -- a day, YYYY-MM-DD only: a moment or a number of seconds
+    is refused, not read as a day (pydantic's date takes both; its strict
+    mode would take neither form of a JSON body, which FastAPI validates in
+    python mode -- hence the form checked here, the day then pydantic's)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    contact_email: str | None = Field(max_length=320)
+    contract_number: str | None
+    contract_date: date | None
+
+    @field_validator("contract_number")
+    @classmethod
+    def _contract_number(cls, value: str | None) -> str | None:
+        """Trimmed; blank is null; the bound counts what is kept."""
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None
+        if len(value) > CONTRACT_NUMBER_MAX_CHARS:
+            raise ValueError(
+                f"contract_number is at most {CONTRACT_NUMBER_MAX_CHARS} "
+                "characters"
+            )
+        return value
+
+    @field_validator("contract_date", mode="before")
+    @classmethod
+    def _contract_date(cls, value: object) -> object:
+        """A day written YYYY-MM-DD, or null -- nothing else is read."""
+        if value is None:
+            return None
+        if not isinstance(value, str) or not _DAY.fullmatch(value):
+            raise ValueError("contract_date is a day, YYYY-MM-DD")
+        return value
 
 
 class PaginatedAdminSchoolsResponse(BaseModel):

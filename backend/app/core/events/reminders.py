@@ -460,9 +460,18 @@ RESCHEDULE_REVOKES = ["practice.rescheduled"]
 # practice's correlation.
 PRICE_SET_REVOKES = ["practice.price_set_by_admin"]
 
-# What an admin tells a master about a practice the admin created for him
-# (BE-373): the practice's birth, once. Carries the practice's correlation.
-ADMIN_ACT_TYPES = ["practice.created_by_admin"]
+# What an admin tells a master about the master's practice: its birth
+# (BE-373), an edit, the deletion of its draft (BE-398) -- each act is the
+# practice's current state for the master, as the curator's acts are, so a
+# new one revokes an earlier, undelivered one. Carry the practice's
+# correlation. The admin's cancellation is not here: a cancellation
+# revokes CANCELLATION_REVOKES, these among them, and would revoke itself
+# (PRACTICE_STATE_TYPES, beside the curator's).
+ADMIN_ACT_TYPES = [
+    "practice.created_by_admin",
+    "practice.edited_by_admin",
+    "practice.deleted_by_admin",
+]
 
 # What a «Личная» (one_on_one, BE-368) tells its addressee: "this practice
 # is for you" (path 1 of ruling 49, and a request accepted with no booking
@@ -495,6 +504,7 @@ PRACTICE_STATE_TYPES = [
     "practice.cancelled",
     "practice.cancelled_waitlist",
     "practice.cancelled_by_curator",
+    "practice.cancelled_by_admin",
     *CANCELLATION_REVOKES,
 ]
 
@@ -519,7 +529,8 @@ async def revoke_practice_state(
     """Revoke the practice's undelivered notifications of `types` -- for
     every recipient (no target: the practice's new state is news to all of
     them). The caller names the transition's list (RESCHEDULE_REVOKES,
-    CANCELLATION_REVOKES, CURATOR_ACT_TYPES, PRICE_SET_REVOKES)."""
+    CANCELLATION_REVOKES, CURATOR_ACT_TYPES, ADMIN_ACT_TYPES,
+    PRICE_SET_REVOKES)."""
     await emit_reminder_cancel(
         session,
         types=list(types),
