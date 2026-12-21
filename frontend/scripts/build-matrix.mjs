@@ -40,7 +40,11 @@
 //      repaints, it never adds or removes chunks);
 //   e. no cell carries a console demo (FE-353, FE-358, FE-270, FE-271): its
 //      invented money figures, bookings, admins, journal and console fields
-//      exist only in a build asked for with VITE_FINANCE_DEMO.
+//      exist only in a build asked for with VITE_FINANCE_DEMO;
+//   f. the service worker (FE-493): sw.js precaches no URL twice (two
+//      revisions of one URL and workbox refuses the whole worker) and has no
+//      navigation route to the app shell (a file such as /build-info.json
+//      must be answered by the server).
 //
 // The pre-run public/skin/ is backed up and put back verbatim, then dist/ is
 // rebuilt from it with the ambient env (what a plain `pnpm build` makes).
@@ -361,6 +365,20 @@ export function skinLeaks({
   return leaked
 }
 
+/** What the gate reads from a built sw.js (generateSW inlines the precache
+ *  as `precacheAndRoute([{url:"...",revision:...}, ...])`): the URLs listed
+ *  more than once, and whether a navigation route answers with the shell.
+ *  Throws when there is no precache list to read. Pure. */
+export function serviceWorkerFacts(sw) {
+  const list = sw.match(/precacheAndRoute\(\s*\[([\s\S]*?)\]\s*[,)]/)
+  if (!list) throw new Error('sw.js: no precacheAndRoute([...]) list')
+  const urls = [...list[1].matchAll(/url:\s*"([^"]+)"/g)].map((m) => m[1])
+  return {
+    swRepeats: [...new Set(urls.filter((url, i) => urls.indexOf(url) !== i))],
+    swShellFallback: /\bNavigationRoute\b/.test(sw),
+  }
+}
+
 // -- the gate -----------------------------------------------------------------
 
 /** The gate: dist facts vs every cell's source of record. Pure -- the unit
@@ -374,6 +392,8 @@ export function skinLeaks({
  *                   tokensMissing: [decl],    (skin cells)
  *                   layout: [problem],        (skin cells: asset spill,
  *                                              dist/skin prune, fonts)
+ *                   swRepeats: [url],         (FE-493, serviceWorkerFacts)
+ *                   swShellFallback: bool,
  *                   leaked: [what] }          (golden cells)
  *  expected[cell] { title, theme } */
 export function evaluateMatrix({ cells, facts, expected }) {
@@ -410,6 +430,16 @@ export function evaluateMatrix({ cells, facts, expected }) {
     }
 
     if (f.demo) fails.push(`${cell.name}: the finance demo figures are in a normal build`)
+
+    // f. the service worker (FE-493)
+    if ((f.swRepeats ?? []).length > 0)
+      fails.push(
+        `${cell.name}: sw.js precaches a URL twice (${f.swRepeats.join(', ')}) -- with two revisions the worker does nothing`,
+      )
+    if (f.swShellFallback)
+      fails.push(
+        `${cell.name}: sw.js answers navigations with the app shell -- /build-info.json would show the 404 screen`,
+      )
 
     // c. DCE per module
     for (const [module, on] of Object.entries(cell.modules)) {
@@ -651,6 +681,7 @@ function snapshot(cell, skins, goldenDecls, coreName) {
       ]),
     ),
   }
+  Object.assign(facts, serviceWorkerFacts(readFileSync(join(distDir, 'sw.js'), 'utf8')))
   if (cell.skin) {
     const { brand, decls, files, moodIcons, headingWeight } = skinRecord(cell.skin)
     facts.brandMissing = !bundleHas(js, brand.displayName)
