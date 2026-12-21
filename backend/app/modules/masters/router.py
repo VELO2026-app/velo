@@ -7,6 +7,9 @@
 #   DELETE /api/v1/masters/me/application -- withdraw a pending application (F4)
 #   GET    /api/v1/masters/me             -- my master profile (Frontend Backlog)
 #   PATCH  /api/v1/masters/me/payout      -- update payout details (Phase 6.6)
+#   PATCH  /api/v1/masters/me/topics      -- my shown topics (BE-314)
+#   PATCH  /api/v1/masters/me/gender      -- my gender (BE-393)
+#   PATCH  /api/v1/masters/me/bio         -- «О себе» of my profile (BE-391)
 #   GET    /api/v1/masters/me/practices   -- list my practices (Phase 4.2)
 #   GET    /api/v1/masters/{user_id}      -- public master profile (S-4)
 #
@@ -44,9 +47,12 @@ from app.modules.masters.schemas import (
     ClaimMasterInviteResponse,
     MasterApplyRequest,
     MasterApplyResponse,
+    MasterBioUpdate,
+    MasterGenderUpdate,
     MasterLanguagesUpdate,
     MasterProfileResponse,
     MasterPublicResponse,
+    MasterTopicsUpdate,
     MethodChangeRequest,
     MethodChangeRequestSubmit,
     PayoutDetails,
@@ -57,11 +63,15 @@ from app.modules.masters.service import (
     claim_master_invite,
     get_public_master_profile,
     submit_method_change_request,
+    update_master_bio,
+    update_master_gender,
     update_master_languages,
+    update_master_topics,
     withdraw_master_application,
 )
 from app.modules.practices.listing_service import list_master_practices
 from app.modules.practices.schemas import PaginatedPracticesResponse
+from app.modules.topics.service import shown_topic_ids
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -109,6 +119,8 @@ async def _make_profile_response(
         bio=prof.get("bio"),
         methods=prof.get("methods", []),
         languages=prof.get("languages", []),
+        topic_ids=await shown_topic_ids(session, prof.get("topic_ids", [])),
+        gender=prof.get("gender"),
         experience_years=prof.get("experience_years"),
         frozen_cents=profile.frozen_cents,
         available_cents=profile.available_cents,
@@ -355,6 +367,59 @@ async def update_languages(
     await session.flush()
     await session.refresh(profile)
 
+    return await _make_profile_response((user, profile), session)
+
+
+# ===================================================================
+# BE-314 / BE-393 / BE-391: PATCH /me/topics, /me/gender, /me/bio
+# ===================================================================
+
+
+@router.patch("/me/topics", response_model=MasterProfileResponse)
+async def update_topics(
+    body: MasterTopicsUpdate,
+    master_tuple: tuple[User, MasterProfile] = Depends(get_current_master),
+    session: AsyncSession = Depends(get_db_session),
+) -> MasterProfileResponse:
+    """Replace the shown part of my topics (BE-314, no moderation).
+
+    Every id must be a shown topic (422 topic_unavailable); where
+    master_topics_enabled is on, at least one (422 topics_required). The
+    hidden topics I hold stay with me."""
+    user, _profile = master_tuple
+    profile = await update_master_topics(user.id, body.topic_ids, session)
+    await session.flush()
+    await session.refresh(profile)
+    return await _make_profile_response((user, profile), session)
+
+
+@router.patch("/me/gender", response_model=MasterProfileResponse)
+async def update_gender(
+    body: MasterGenderUpdate,
+    master_tuple: tuple[User, MasterProfile] = Depends(get_current_master),
+    session: AsyncSession = Depends(get_db_session),
+) -> MasterProfileResponse:
+    """Set my gender (BE-393, no moderation)."""
+    user, _profile = master_tuple
+    profile = await update_master_gender(user.id, body.gender, session)
+    await session.flush()
+    await session.refresh(profile)
+    return await _make_profile_response((user, profile), session)
+
+
+@router.patch("/me/bio", response_model=MasterProfileResponse)
+async def update_bio(
+    body: MasterBioUpdate,
+    master_tuple: tuple[User, MasterProfile] = Depends(get_current_master),
+    session: AsyncSession = Depends(get_db_session),
+) -> MasterProfileResponse:
+    """Set «О себе» of my master profile (BE-391, no moderation): cut at
+    its edges, at most 2000, empty -> null. The person's own «О себе»
+    (PATCH /users/me) is another field and is not touched."""
+    user, _profile = master_tuple
+    profile = await update_master_bio(user.id, body.bio, session)
+    await session.flush()
+    await session.refresh(profile)
     return await _make_profile_response((user, profile), session)
 
 

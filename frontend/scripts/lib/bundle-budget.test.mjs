@@ -243,7 +243,10 @@ test('names that cost more than the limit fail the build, one byte is enough', (
     BUILT(110000 + NAME_COST_LIMIT + 1),
   )
   assert.equal(failures.length, 1)
-  assert.match(failures[0], /the chunk names cost 4501 B, more than the 4500 B/)
+  assert.match(
+    failures[0],
+    new RegExp(`the chunk names cost ${NAME_COST_LIMIT + 1} B, more than the ${NAME_COST_LIMIT} B`),
+  )
   assert.match(failures[0], /the ceiling is the owner's/)
   assert.match(md, /Bundle budget: FAIL/)
 })

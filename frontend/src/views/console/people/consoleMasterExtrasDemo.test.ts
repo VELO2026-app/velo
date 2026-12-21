@@ -89,6 +89,8 @@ const master = (over: Partial<AdminMasterDetail> = {}): AdminMasterDetail => ({
   phone: null,
   languages: [],
   certifications: [],
+  topic_ids: [],
+  gender: null,
   ...over,
 })
 

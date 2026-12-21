@@ -232,6 +232,8 @@ export interface AdminMasterDetail {
   phone?: string | null
   languages?: string[]
   certifications?: string[]
+  topic_ids: string[]
+  gender: 'female' | 'male' | null
 }
 
 /** Single item in admin masters list -- user data + master status. CR-01: role narrowed from str to UserRole for type safety. R8: rich-card fields, additive over the F8-fix shape. - methods: read straight off the already-joined MasterProfile.data.profile (zero extra cost -- see list_masters). - practices_count / students_count: real all-time aggregates, computed in ONE batched query each over the page's master_ids (no N+1, mirrors practices/enrichment_service.py attendance_counts_for_practices). None only if a master somehow falls outside the batch (should not happen; honest stub -- FE shows "-"). - available_cents: MasterProfile.available_cents, a plain column already loaded by the list_masters join -- zero extra cost. P4/GT-9: - schools_count: how many schools this master OWNS, in the same batched shape as the two counts above. Counts ACTIVE AND FROZEN alike: revoking a master's verification does not dissolve their schools, and an admin looking at the person needs to see what is still attached to them. Same None semantics as its neighbours -- null only if a master somehow falls outside the batch, which should not happen; the FE shows "-". GT-15: - can_create_schools: whether the admin has granted this master the right to FOUND schools. Read off the profile row the list already joined -- zero extra cost, like methods and available_cents. ITS NONE-SEMANTICS DELIBERATELY DIFFER FROM ITS NEIGHBOURS above, which is why this says so out loud. Those are `int | None` because a count can genuinely be unknown: null means "this master fell outside the batch". A right cannot be unknown here -- the profile is in hand on every row -- so this is a plain bool defaulting to false, and false always means "no right", never "could not tell". A `| None` would invent a third state that the data cannot produce, and the FE would need a "-" branch that never renders. Distinct from schools_count next to it: the count says what this master already owns (schools survive both a revoked right and a revoked verification), the flag says what they may found next. A master with three schools and no flag is a normal state. */
@@ -253,7 +255,7 @@ export interface AdminMasterListItem {
   can_create_schools?: boolean
 }
 
-/** PATCH /admin/masters/{user_id}/profile -- partial admin edit of EVERY master-authored field (batch H). ALL fields optional; only the keys the client actually SENDS are applied (the service reads model_dump(exclude_unset=True)), so a partial PATCH never clobbers an unsent sibling. Constraints are reused from the apply form (MasterApplyProfile / MasterApplyExperience, masters/schemas.py:49-70) and users/me (UserUpdate first/last, users/schemas.py:577-578) so admin-edit validation can never drift from what the master could originally submit. Field homes: display_name / email / phone / bio / methods / experience_years / certifications / languages -> MasterProfile.data.profile.* first_name / last_name -> User.* (the account name shown in admin lists) */
+/** PATCH /admin/masters/{user_id}/profile -- partial admin edit of EVERY master-authored field (batch H). ALL fields optional; only the keys the client actually SENDS are applied (the service reads model_dump(exclude_unset=True)), so a partial PATCH never clobbers an unsent sibling. Constraints are reused from the apply form (MasterApplyProfile / MasterApplyExperience, masters/schemas.py:49-70) and users/me (UserUpdate first/last, users/schemas.py:577-578) so admin-edit validation can never drift from what the master could originally submit. Field homes: display_name / email / phone / bio / methods / experience_years / certifications / languages / gender / topic_ids -> MasterProfile.data.profile.* first_name / last_name -> User.* (the account name shown in admin lists) bio is BioText, the one rule of «О себе» of the three writers (BE-391). topic_ids (BE-314) is the shown part of the master's topics, through the same rule as his own PATCH (topics/service.py resolve_topic_ids): the hidden ones he holds stay. gender (BE-393) is never null -- a null is a 422; the admin fills it for the masters who came before the setting. */
 export interface AdminMasterProfileUpdate {
   display_name?: string | null
   email?: string | null
@@ -263,6 +265,8 @@ export interface AdminMasterProfileUpdate {
   methods?: string[]
   certifications?: string[]
   languages?: string[]
+  topic_ids?: string[]
+  gender?: 'female' | 'male'
   first_name?: string | null
   last_name?: string | null
 }
@@ -435,6 +439,8 @@ export interface AdminSettings {
   promo_allowed_discounts: number[]
   support_language: string
   master_sees_client_email: boolean
+  master_topics_enabled: boolean
+  master_gender_enabled: boolean
 }
 
 /** GET /api/v1/admin/stats/overview?period=week|month. */
@@ -461,6 +467,19 @@ export interface AdminStatsResponse {
   practices_count: number
   pending_verifications: number
   pending_method_changes: number
+}
+
+/** One topic as the admin sees it, the hidden ones included. */
+export interface AdminTopic {
+  id: string
+  label: string
+  display_order: number
+  is_active: boolean
+}
+
+/** GET /api/v1/admin/topics -- every topic, in the list's order. */
+export interface AdminTopicList {
+  topics: AdminTopic[]
 }
 
 /** Single withdrawal record for admin view. */
@@ -517,7 +536,7 @@ export interface AnnouncementRequest {
   audience?: 'all' | 'masters'
 }
 
-/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. master_sees_client_email (BE-397): whether a master sees his clients' email and companies on this instance -- the rule, not a secret; the answers themselves carry null and [] when it is off. */
+/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. master_sees_client_email (BE-397): whether a master sees his clients' email and companies on this instance -- the rule, not a secret; the answers themselves carry null and [] when it is off. master_topics_enabled, master_gender_enabled (BE-314, BE-393): whether the application asks for topics and for gender, and whether a master's gender is shown -- the application form and the catalog's filter read them. */
 export interface AppSettings {
   checkin_window_hours: number
   feedback_window_hours: number
@@ -528,6 +547,8 @@ export interface AppSettings {
   practice_series_max_occurrences: number
   practice_duration_long_min_minutes: number
   master_sees_client_email: boolean
+  master_topics_enabled: boolean
+  master_gender_enabled: boolean
 }
 
 /** POST /admin/masters/{user_id}/method-change-request/approve -- body. R5 stage 4 (operator decision 3=B): promote is OPTIONAL and defaults to empty, so a bare `{}` body (every caller before this stage, and every approval where the admin didn't pick "add to catalog") behaves exactly as before -- no catalog write. Each entry becomes a new custom direction in the taxonomy catalog (deduped against existing rows). */
@@ -982,6 +1003,12 @@ export interface CreateStyleRequest {
   display_order?: number
 }
 
+/** POST /api/v1/admin/topics -- a new topic, shown at once. */
+export interface CreateTopicRequest {
+  label: string
+  display_order?: number
+}
+
 /** POST /api/v1/masters/me/withdraw -- request body. amount_cents is the total withdrawal amount (fee deducted from it). Minimum enforced in service against the instance's settings' min_withdrawal_cents (BE-360). */
 export interface CreateWithdrawalRequest {
   amount_cents: number
@@ -1307,6 +1334,7 @@ export interface MasterApplyExperience {
   bio?: string | null
   certifications?: string[]
   languages?: string[]
+  topic_ids?: string[]
 }
 
 /** Step 1 of master application -- basic profile. */
@@ -1314,6 +1342,7 @@ export interface MasterApplyProfile {
   display_name: string
   email?: string | null
   phone?: string | null
+  gender?: 'female' | 'male' | null
 }
 
 /** Combined 3-step master application form. */
@@ -1328,6 +1357,16 @@ export interface MasterApplyResponse {
   user_id: string
   status: string
   created_at: string
+}
+
+/** PATCH /api/v1/masters/me/bio -- «О себе» of the master's profile, no moderation (BE-391). The person's own «О себе» (users.credentials.bio, PATCH /users/me) is another field and is not touched. */
+export interface MasterBioUpdate {
+  bio: string | null
+}
+
+/** PATCH /api/v1/masters/me/gender -- no moderation (BE-393). There is no clearing it: null is a 422. */
+export interface MasterGenderUpdate {
+  gender: 'female' | 'male'
 }
 
 /** PATCH /api/v1/masters/me/languages -- freely-editable language set (E16). Q2=A: no moderation (unlike methods). Replaces data.profile.languages wholesale with the sent flat list. Empty list clears it. */
@@ -1358,6 +1397,8 @@ export interface MasterProfileResponse {
   bio?: string | null
   methods?: string[]
   languages?: string[]
+  topic_ids: string[]
+  gender: 'female' | 'male' | null
   experience_years?: number | null
   frozen_cents: number
   available_cents: number
@@ -1377,6 +1418,9 @@ export interface MasterPublicResponse {
   display_name?: string | null
   bio?: string | null
   methods?: string[]
+  languages: string[]
+  topics: TopicRef[]
+  gender: 'female' | 'male' | null
   experience_years?: number | null
   avatar_url?: string | null
   practices_count: number
@@ -1408,6 +1452,11 @@ export interface MasterStatsResponse {
   participants_delta_pct: number | null
   income_cents: number
   income_delta_pct: number | null
+}
+
+/** PATCH /api/v1/masters/me/topics -- the master's shown topics (BE-314). No moderation. The sent list is the shown part of his topics; the hidden ones he holds stay with him (topics/service.py resolve_topic_ids). */
+export interface MasterTopicsUpdate {
+  topic_ids: string[]
 }
 
 /** One master-facing transaction (a title-tagged master_ledger row). amount_cents is signed: positive = credit, negative = debit -- each title's sign and counterparty in finance_service.py, THE TAGGED MOVEMENTS. counterparty_name is the client for a payment and its refund, the curator and the master to each other for a school share and its refund, null for the platform's rows (a commission and its refund). practice_title (M5) is the name of the practice the movement belongs to, joined from the ledger row's practice_id — null when the row has no practice or it was deleted; the client falls back to `title` then. */
@@ -2711,6 +2760,8 @@ export interface SettingsChange {
   promo_allowed_discounts?: number[]
   support_language?: string
   master_sees_client_email?: boolean
+  master_topics_enabled?: boolean
+  master_gender_enabled?: boolean
 }
 
 export interface StatusIn {
@@ -2857,6 +2908,17 @@ export interface TopUser {
   practices_count: number
 }
 
+/** GET /api/v1/topics -- the shown topics, in the admin's order. */
+export interface TopicListResponse {
+  topics: TopicRef[]
+}
+
+/** One shown topic: its id and its label, nothing of the admin's. */
+export interface TopicRef {
+  id: string
+  label: string
+}
+
 /** A way to pay a top-up -- shown before the amount is chosen; the choice itself is made on velpay's page. */
 export interface TopupChannel {
   id: string
@@ -2979,6 +3041,13 @@ export interface UpdateTaxonomyItemRequest {
   label?: string | null
   display_order?: number | null
   is_active?: boolean | null
+}
+
+/** PATCH /api/v1/admin/topics/{id} -- any of the three, by name. is_active=false hides the topic, true shows it again; there is no delete. */
+export interface UpdateTopicRequest {
+  label?: string
+  display_order?: number
+  is_active?: boolean
 }
 
 /** User representation in API responses. onboarding_completed is derived from the credentials JSONB sandbox rather than a dedicated column (schema-on-read pattern). The raw credentials blob is pulled in only to compute that single boolean and is never serialized -- see _credentials below. Mechanism (kept deliberately simple -- one carrier field + one computed_field): _credentials is filled from the ORM object's `credentials` attribute via validation_alias under from_attributes, but excluded from output; onboarding_completed reads from it. */

@@ -85,6 +85,7 @@ from app.modules.schools.service import (
     announce_pending_master_offers,
     close_pending_master_offers,
 )
+from app.modules.topics.service import resolve_topic_ids
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
     credentials_without_admin_home,
@@ -916,6 +917,7 @@ _EDITABLE_PROFILE_KEYS = (
     "experience_years",
     "certifications",
     "languages",
+    "gender",
 )
 
 
@@ -963,6 +965,16 @@ async def edit_master_profile(
     for key in _EDITABLE_PROFILE_KEYS:
         if key in sent:
             prof[key] = sent[key]
+    # BE-314: the topics through the one rule of their three writers -- the
+    # sent list is the shown part, the hidden ones held stay.
+    if "topic_ids" in sent:
+        instance = await read_instance_settings(session)
+        prof["topic_ids"] = await resolve_topic_ids(
+            session,
+            sent=sent["topic_ids"],
+            held=prof.get("topic_ids", []),
+            required=instance.master_topics_enabled,
+        )
     profile.set_jsonb("data", new_data)
 
     # -- User.* (account name, C1=C) -- written only when a name was sent; the

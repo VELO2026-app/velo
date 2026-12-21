@@ -61,6 +61,8 @@ function master(): AdminMasterDetail {
     phone: '+491512345678',
     languages: [],
     certifications: [],
+    topic_ids: [],
+    gender: null,
   }
 }
 

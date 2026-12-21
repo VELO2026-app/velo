@@ -56,6 +56,8 @@ function fakeProfile(overrides: Partial<MasterProfileResponse> = {}): MasterProf
     withdrawal_fee_cents: 0,
     created_at: '2026-01-01T00:00:00Z',
     rejection_reason: null,
+    topic_ids: [],
+    gender: null,
     ...overrides,
   }
 }

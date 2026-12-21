@@ -150,8 +150,11 @@ describe('bundle-report --budget', () => {
     expect(Number.isFinite(b.startupGzip)).toBe(true)
     // FE-434: the gzip ceilings are for the measure with the chunk names
     // normalized, the FE-157 target of 150 kB as shipped less the names' cost.
-    expect(b.ceiling?.entryGzip).toBe(145_500)
-    expect(b.ceiling?.startupGzip).toBe(145_500)
+    // 145_500 was right while the names were held to 4500 B; at BE-314 they
+    // cost 4528 B, the limit rose to 4700 B and the ceilings fell to 145_300
+    // (the target as shipped is the same 150 kB).
+    expect(b.ceiling?.entryGzip).toBe(145_300)
+    expect(b.ceiling?.startupGzip).toBe(145_300)
     expect(b.ceiling?.precacheBytes).toBe(1_000_000)
   })
 })
@@ -250,7 +253,7 @@ describe('bundle-report: chunk-name hashes are not part of the measure', () => {
   })
 
   it('fails when the names cost more than the ceiling leaves for them', () => {
-    // 1500 names: the hashes cost ~15 kB of gzip, over the 4500 B limit.
+    // 1500 names: the hashes cost ~15 kB of gzip, over the 4700 B limit.
     const dir = namedDist('names-cost', 3, 1500)
     const { entry, startup } = report(dir)
     const budgetPath = join(dir, 'budget.json')
@@ -267,10 +270,10 @@ describe('bundle-report: chunk-name hashes are not part of the measure', () => {
       encoding: 'utf8',
       env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
     })
-    expect(startup.gzipBuilt - startup.gzip).toBeGreaterThan(4500)
+    expect(startup.gzipBuilt - startup.gzip).toBeGreaterThan(4700)
     expect(r.status).toBe(1)
     expect(r.stdout).toContain('Bundle budget: FAIL')
-    expect(r.stdout).toMatch(/the chunk names cost \d+ B, more than the 4500 B/)
+    expect(r.stdout).toMatch(/the chunk names cost \d+ B, more than the 4700 B/)
   })
 
   describe('--base and --save-sizes', () => {

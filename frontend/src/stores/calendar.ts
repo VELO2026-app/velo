@@ -27,7 +27,7 @@
 // keys no longer on screen, the guard loadToken used to keep by hand.
 //
 // Facet filters (direction / difficulty / style / duration_bucket /
-// time_of_day / practice_type) are applied SERVER-side via getPractices,
+// time_of_day / practice_type / language) are applied SERVER-side via getPractices,
 // so the loaded week already reflects them.
 //
 // Timezone note: the week boundaries are computed in the user's local
@@ -58,6 +58,7 @@ export interface CalendarFacetFilters {
   style?: PracticeFilters['style']
   duration_bucket?: PracticeFilters['duration_bucket']
   time_of_day?: PracticeFilters['time_of_day']
+  language?: PracticeFilters['language']
 }
 
 /**
@@ -350,6 +351,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     filters.style = next.style
     filters.duration_bucket = next.duration_bucket
     filters.time_of_day = next.time_of_day
+    filters.language = next.language
     quietWindow.value = false
   }
 

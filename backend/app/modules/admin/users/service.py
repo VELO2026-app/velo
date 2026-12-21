@@ -348,6 +348,8 @@ async def get_master_by_id(
         phone=prof.get("phone"),
         languages=prof.get("languages", []),
         certifications=prof.get("certifications", []),
+        topic_ids=prof.get("topic_ids", []),
+        gender=prof.get("gender"),
         # GT-15: inherited from AdminMasterListItem, so it has to be filled
         # here too -- left to its default the detail screen would report
         # "no right" for every master, including the ones who have it.

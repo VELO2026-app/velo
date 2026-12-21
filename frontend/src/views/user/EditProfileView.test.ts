@@ -167,6 +167,8 @@ function masterProfile(overrides: Partial<MasterProfileResponse> = {}): MasterPr
     bio: null,
     methods: ['Медитация'],
     languages: ['Русский'],
+    topic_ids: [],
+    gender: null,
     experience_years: 3,
     frozen_cents: 0,
     available_cents: 0,

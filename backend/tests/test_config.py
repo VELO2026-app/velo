@@ -223,10 +223,12 @@ def test_the_instance_settings_are_no_field() -> None:
     BE-360 left 27 there, and 27 was right then; BE-307 added
     package_max_sessions (migration be307a1b2c3d, an admin's value too,
     ruling 35), so the row held 28; BE-397 added master_sees_client_email
-    (migration be397a1b2c3d, ruling 76), so it holds 29 -- none of them a
-    field of Settings."""
+    (migration be397a1b2c3d, ruling 76), so it held 29, and 29 was right
+    until BE-314 and BE-393 added master_topics_enabled and
+    master_gender_enabled (migration be314a1b2c3d, rulings 77, 78): 31 --
+    none of them a field of Settings."""
     stored = set(InstanceSettings.__table__.columns.keys()) - {"id", "updated_at"}
-    assert len(stored) == 29
+    assert len(stored) == 31
     assert stored.isdisjoint(Settings.model_fields)
 
 

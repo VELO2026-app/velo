@@ -213,6 +213,9 @@ async def list_practices_endpoint(
     time_of_day: Literal[
         "night", "morning", "day", "evening",
     ] | None = Query(default=None),
+    # BE-314 / BE-395: by the master's topics (any of them) and gender.
+    topic: list[UUID] | None = Query(default=None, max_length=20),
+    gender: Literal["female", "male"] | None = Query(default=None),
     status_filter: Literal[
         "scheduled", "live",
     ] | None = Query(default=None, alias="status"),
@@ -231,8 +234,8 @@ async def list_practices_endpoint(
     scheduled_at in the future); started and past practices are excluded.
     Passing an explicit ?status= bypasses the future-only gate.
     Supports Calendar filters (direction / difficulty / style /
-    duration_bucket / time_of_day / language), multi-select
-    type/direction/difficulty/language,
+    duration_bucket / time_of_day / language / topic / gender),
+    multi-select type/direction/difficulty/language/topic,
     sorting, and pagination. Per-user is_booked/is_paid flags are included.
     """
     return await list_public_practices(
@@ -248,6 +251,8 @@ async def list_practices_endpoint(
         language=language,
         duration_bucket=duration_bucket,
         time_of_day=time_of_day,
+        topic=topic,
+        gender=gender,
         status=status_filter,
         date_from=date_from,
         date_to=date_to,

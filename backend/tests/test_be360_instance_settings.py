@@ -151,10 +151,14 @@ STARTS: dict[str, object] = {
 }
 # The values later migrations added to the row, at their starts -- not the
 # be360a1b2c3d revision's, whose row STARTS is: package_max_sessions
-# (be307a1b2c3d, BE-307), master_sees_client_email (be397a1b2c3d, BE-397).
+# (be307a1b2c3d, BE-307), master_sees_client_email (be397a1b2c3d, BE-397),
+# master_topics_enabled and master_gender_enabled (be314a1b2c3d, BE-314,
+# BE-393).
 LATER_STARTS: dict[str, object] = {
     "package_max_sessions": 20,
     "master_sees_client_email": False,
+    "master_topics_enabled": False,
+    "master_gender_enabled": False,
 }
 
 APP_NAMES = {
@@ -168,6 +172,9 @@ APP_NAMES = {
     "practice_duration_long_min_minutes",
     # BE-397: whether a master sees his clients' email and companies.
     "master_sees_client_email",
+    # BE-314, BE-393: the application's topics and gender, the gender shown.
+    "master_topics_enabled",
+    "master_gender_enabled",
 }
 
 
@@ -398,13 +405,15 @@ async def test_the_store_holds_the_starting_values(
     (LATER_STARTS) instead of leaving it unchecked.
 
     28 was right until BE-397 added master_sees_client_email (its
-    migration be397a1b2c3d, start false, ruling 76): the row holds 29, and
-    LATER_STARTS names its start the same way."""
+    migration be397a1b2c3d, start false, ruling 76): the row held 29, and
+    LATER_STARTS names its start the same way. 29 was right until BE-314
+    and BE-393 added master_topics_enabled and master_gender_enabled
+    (be314a1b2c3d, both starting false, rulings 77, 78): 31."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 29
+    assert len(NAMES) == 31
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )
@@ -1053,8 +1062,11 @@ async def test_the_app_reads_its_values_and_the_next_request_sees_a_change(
 
     The eight values of BE-360 were exactly the answer until BE-397 added
     master_sees_client_email to it (ruling 76, the gate's B8: the app
-    decides by it whether to show the client's email) -- APP_NAMES holds
-    nine now, and the exact comparison stays."""
+    decides by it whether to show the client's email) -- APP_NAMES held
+    nine, and nine was right until BE-314 and BE-393 gave the app
+    master_topics_enabled and master_gender_enabled (the application form
+    and the catalog's filter read them): eleven, and the exact comparison
+    stays."""
     user = await _person(client, 1)
     assert (await client.get(APP_SETTINGS)).status_code == 401
     resp = await client.get(APP_SETTINGS, headers=user["h"])

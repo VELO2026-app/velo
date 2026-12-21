@@ -46,12 +46,15 @@ export const DEFAULT_CEILING = { entryGzip: 150000, precacheBytes: 1000000, star
  * What the hashes in chunk names may cost, in gzip bytes (FE-434): the gzip
  * measure is taken with them replaced by a constant, so the download is the
  * measure plus this cost. The gzip ceilings in bundle-budget.json are the
- * FE-157 target (DEFAULT_CEILING, as shipped) less this limit; 4320 B on the
- * core build at 426 names, 4283..4357 B over 300 random draws of hashes.
+ * FE-157 target (DEFAULT_CEILING, as shipped) less this limit. 4320 B on the
+ * core build at FE-434 (426 names, 4283..4357 B over 300 random draws of
+ * hashes); 4528 B at BE-314 (449 names in the app chunk, 4458..4528 B on the
+ * three heads before it) -- over 4500, so the limit rose to 4700 and the
+ * ceilings fell by the same 200 B (the target as shipped stays 150 kB).
  * A build whose names cost more can pass the ceiling and still ship over the
  * target, so it fails (checkBudget).
  */
-export const NAME_COST_LIMIT = 4500
+export const NAME_COST_LIMIT = 4700
 
 /** Label that allows raising the floating budget. */
 export const GROWTH_LABEL = 'bundle-growth'

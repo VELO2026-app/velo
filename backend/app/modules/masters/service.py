@@ -37,6 +37,19 @@
 #   otherwise -- we do not reveal pending/rejected applications). The two
 #   counters are LIVE ORM aggregates (ORM-only, no raw SQL), NOT read from
 #   the stale data.stats JSONB cache.
+#
+# THE MASTER'S FIELDS OF BE-314 / BE-393 / BE-391:
+#   - topics (data.profile.topic_ids) -- ids of the instance's list, through
+#     topics/service.py resolve_topic_ids in every writer; required where
+#     master_topics_enabled is on;
+#   - gender (data.profile.gender) -- female / male; required in the
+#     application where master_gender_enabled is on, and shown to others
+#     only then (ruling 78);
+#   - «О себе» (data.profile.bio) -- one rule of the schema (BioText).
+#   The application checks them ONCE, in apply_for_master before its three
+#   paths part (first application, self-provision, reapplication), so none
+#   of them passes by. The master's own PATCHes take the profile row FOR
+#   UPDATE, as the admin's writers do (_lock_own_profile).
 # =============================================================================
 
 import copy
@@ -51,12 +64,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
 from app.core.events import GROUP_MASTERS, sync_membership_delta  # Phase 6 / T0
-from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.core.exceptions import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    VeloError,
+)
+from app.core.instance_settings import read_instance_settings
 from app.core.redis import get_redis
 from app.modules.diary.models import Feedback
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import MasterApplyRequest, MasterPublicResponse
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
+from app.modules.topics.service import resolve_topic_ids, shown_topic_refs
 from app.modules.users.models import User, UserRole
 from app.modules.users.service import lock_user_row
 
@@ -75,8 +95,11 @@ _NON_COUNTABLE_PRACTICE_STATUSES = (
 )
 
 
-def _build_data(body: MasterApplyRequest) -> dict:
-    """Build JSONB data from application request."""
+def _build_data(body: MasterApplyRequest, topic_ids: list[str]) -> dict:
+    """Build JSONB data from application request.
+
+    topic_ids: the application's topics as resolve_topic_ids made them
+    (apply_for_master)."""
     return {
         "account": {
             "status": "pending",
@@ -91,6 +114,8 @@ def _build_data(body: MasterApplyRequest) -> dict:
             "bio": body.experience.bio,
             "methods": body.experience.methods,
             "languages": body.experience.languages,
+            "topic_ids": topic_ids,
+            "gender": body.profile.gender,
             "experience_years": body.experience.experience_years,
             "certifications": body.experience.certifications,
         },
@@ -111,7 +136,7 @@ def _build_data(body: MasterApplyRequest) -> dict:
     }
 
 
-def _build_verified_data(body: MasterApplyRequest) -> dict:
+def _build_verified_data(body: MasterApplyRequest, topic_ids: list[str]) -> dict:
     """Build VERIFIED JSONB data for master self-provision (PROMPT №307).
 
     A role=master account with NO profile (in practice an admin who switched
@@ -122,7 +147,7 @@ def _build_verified_data(body: MasterApplyRequest) -> dict:
     once. Same profile fields (methods / experience / bio) as the pending path.
     """
     now_iso = datetime.now(UTC).isoformat()
-    data = _build_data(body)
+    data = _build_data(body, topic_ids)
     data["account"]["status"] = "verified"
     data["account"]["verification"] = {
         "verified_at": now_iso,
@@ -134,10 +159,10 @@ def _build_verified_data(body: MasterApplyRequest) -> dict:
 
 
 def _build_reapply_data(
-    existing_data: dict, body: MasterApplyRequest
+    existing_data: dict, body: MasterApplyRequest, topic_ids: list[str],
 ) -> dict:
     """Rebuild JSONB data for reapplication, preserving rejection history."""
-    new_data = _build_data(body)
+    new_data = _build_data(body, topic_ids)
 
     # Carry over rejection history from previous application.
     old_rejections = existing_data.get("account", {}).get("rejections", [])
@@ -160,6 +185,27 @@ def _build_reapply_data(
     return new_data
 
 
+async def _application_fields(
+    body: MasterApplyRequest, session: AsyncSession,
+) -> list[str]:
+    """The application's topics as stored; refuses a missing gender where
+    master_gender_enabled is on. Nothing held to carry: an application
+    writes the profile anew."""
+    instance = await read_instance_settings(session)
+    if instance.master_gender_enabled and body.profile.gender is None:
+        raise VeloError(
+            "Gender is required",
+            code="gender_required",
+            status_code=422,
+        )
+    return await resolve_topic_ids(
+        session,
+        sent=body.experience.topic_ids,
+        held=[],
+        required=instance.master_topics_enabled,
+    )
+
+
 async def apply_for_master(
     user: User,
     body: MasterApplyRequest,
@@ -169,6 +215,10 @@ async def apply_for_master(
 
     Creates a new MasterProfile or updates an existing rejected one.
     """
+    # BE-314 / BE-393: the instance's rules for topics and gender, checked
+    # here, before the three paths part (module header).
+    topic_ids = await _application_fields(body, session)
+
     # Self-provision (PROMPT №307): a role=master account WITHOUT a profile --
     # an admin who switched into master mode -- fills this same form and gets
     # a VERIFIED profile immediately (no approval loop).
@@ -192,7 +242,7 @@ async def apply_for_master(
             )
         profile = MasterProfile(
             user_id=user.id,
-            data=_build_verified_data(body),
+            data=_build_verified_data(body, topic_ids),
         )
         session.add(profile)
         try:
@@ -253,7 +303,9 @@ async def apply_for_master(
         # Any other status -- "rejected", "cancelled_by_user" (withdrawn),
         # "suspended" (revoked, role back to user) -- is a reapplication.
         # Uses set_jsonb() to ensure SQLAlchemy detects the JSONB change.
-        existing.set_jsonb("data", _build_reapply_data(existing.data, body))
+        existing.set_jsonb(
+            "data", _build_reapply_data(existing.data, body, topic_ids),
+        )
         applied_at = existing.data["account"]["applied_at"]
         await _emit_application_received(session, user, applied_at=applied_at)
         await _emit_application_submitted(
@@ -271,7 +323,7 @@ async def apply_for_master(
     # is raised and converted to ConflictError.
     profile = MasterProfile(
         user_id=user.id,
-        data=_build_data(body),
+        data=_build_data(body, topic_ids),
     )
     session.add(profile)
 
@@ -728,12 +780,20 @@ async def get_public_master_profile(
     # empty (mirrors get_master_display_name lookup order).
     display_name = prof.get("display_name") or first_name
 
+    # BE-314: only the shown topics, in the list's order. BE-393 + ruling
+    # 78: the gender only where the instance shows it -- the catalog's facet
+    # answers by the same setting (practices/listing_service.py).
+    instance = await read_instance_settings(session)
+
     return MasterPublicResponse(
         user_id=profile.user_id,
         status=account.get("status", _PUBLIC_MASTER_STATUS),
         display_name=display_name,
         bio=prof.get("bio"),
         methods=prof.get("methods", []),
+        languages=prof.get("languages", []),
+        topics=await shown_topic_refs(session, prof.get("topic_ids", [])),
+        gender=prof.get("gender") if instance.master_gender_enabled else None,
         experience_years=prof.get("experience_years"),
         avatar_url=avatar_url,
         practices_count=practices_count,
@@ -768,6 +828,81 @@ async def update_master_languages(
         count=len(languages),
     )
 
+    return profile
+
+
+# ---------------------------------------------------------------------------
+# BE-314 / BE-393 / BE-391: the master edits his topics, gender and «О себе»
+# ---------------------------------------------------------------------------
+
+
+async def _lock_own_profile(
+    session: AsyncSession, user_id: UUID,
+) -> MasterProfile:
+    """The master's own profile row, FOR UPDATE -- the strength the admin's
+    writers take (admin/masters/service.py): the copy of `data` written
+    below is the one read under the lock. populate_existing: a locking
+    SELECT does not refresh an instance the session already holds.
+
+    The master's older writers (languages, payout, method change) still read
+    without a lock and can write over this one: BE-403."""
+    profile = (
+        await session.execute(
+            select(MasterProfile)
+            .where(MasterProfile.user_id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise NotFoundError("Master profile not found")
+    return profile
+
+
+def _write_profile_key(profile: MasterProfile, key: str, value: object) -> None:
+    new_data = copy.deepcopy(profile.data)
+    new_data.setdefault("profile", {})[key] = value
+    profile.set_jsonb("data", new_data)
+
+
+async def update_master_topics(
+    user_id: UUID, sent: list[UUID], session: AsyncSession,
+) -> MasterProfile:
+    """Replace the shown part of the master's topics; the hidden ones he
+    holds stay (topics/service.py resolve_topic_ids). Caller flushes."""
+    profile = await _lock_own_profile(session, user_id)
+    instance = await read_instance_settings(session)
+    topic_ids = await resolve_topic_ids(
+        session,
+        sent=sent,
+        held=(profile.data.get("profile") or {}).get("topic_ids", []),
+        required=instance.master_topics_enabled,
+    )
+    _write_profile_key(profile, "topic_ids", topic_ids)
+    logger.info(
+        "master_topics_updated", user_id=str(user_id), count=len(topic_ids),
+    )
+    return profile
+
+
+async def update_master_gender(
+    user_id: UUID, gender: str, session: AsyncSession,
+) -> MasterProfile:
+    """Set the master's gender (no moderation). Caller flushes."""
+    profile = await _lock_own_profile(session, user_id)
+    _write_profile_key(profile, "gender", gender)
+    logger.info("master_gender_updated", user_id=str(user_id))
+    return profile
+
+
+async def update_master_bio(
+    user_id: UUID, bio: str | None, session: AsyncSession,
+) -> MasterProfile:
+    """Set «О себе» of the master's profile (no moderation). The person's
+    own users.credentials.bio is another field and stays. Caller flushes."""
+    profile = await _lock_own_profile(session, user_id)
+    _write_profile_key(profile, "bio", bio)
+    logger.info("master_bio_updated", user_id=str(user_id))
     return profile
 
 

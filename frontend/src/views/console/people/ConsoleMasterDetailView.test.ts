@@ -78,6 +78,8 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     phone: '+491512345678',
     languages: [],
     certifications: [],
+    topic_ids: [],
+    gender: null,
     ...overrides,
   }
 }
