@@ -648,8 +648,17 @@ _PLAIN = "http://zoom.us/w/x"
 
 
 class _P:
+    """A free public practice outside any school -- the cell where owner
+    decision 72 (BE-396) lets a guest in, so the grid below still tests
+    only what it always did: the naming window and the shared registrant.
+    With no school, company_of_event answers None before any query."""
+
     def __init__(self, status: str) -> None:
         self.status = status
+        self.is_free = True
+        self.audience_kind = "public"
+        self.school_id = None
+        self.service_kind = None
 
 
 @pytest.mark.parametrize(
@@ -665,11 +674,20 @@ class _P:
     ids=["open+https", "open+none", "open+http", "closed+https", "closed+none",
          "closed+http"],
 )
-def test_guest_entry_grid(
+@pytest.mark.asyncio
+async def test_guest_entry_grid(
     status: str, url: str | None, kind: GuestEntryKind, shared: str | None,
+    db_session: AsyncSession,
 ) -> None:
-    entry = guest_entry(
-        _P(status), ZoomEntryResolution(kind=ZoomEntryKind.GUEST, url=url),
+    """Was right while the rule looked only at the naming window and the
+    shared registrant; BE-396 (owner decision 72) added which practices let
+    a guest in at all, so guest_entry became async with a session, and _P
+    is a free public practice outside a school -- the cell where that rule
+    lets a guest in. The grid and its expectations are unchanged."""
+    entry = await guest_entry(
+        _P(status),
+        ZoomEntryResolution(kind=ZoomEntryKind.GUEST, url=url),
+        db_session,
     )
     assert entry.kind == kind
     assert entry.shared_url == shared
@@ -678,10 +696,20 @@ def test_guest_entry_grid(
 @pytest.mark.parametrize(
     "kind", [k for k in ZoomEntryKind if k != ZoomEntryKind.GUEST],
 )
-def test_no_guest_entry_unless_the_resolver_says_guest(kind: ZoomEntryKind) -> None:
-    entry = guest_entry(
+@pytest.mark.asyncio
+async def test_no_guest_entry_unless_the_resolver_says_guest(
+    kind: ZoomEntryKind, db_session: AsyncSession,
+) -> None:
+    """Was right while the rule looked only at the ladder's answer, the
+    naming window and the shared registrant; BE-396 (owner decision 72)
+    added which practices let a guest in at all, so guest_entry became
+    async with a session, and _P is a free public practice outside a school
+    -- the cell where that rule would let a guest in, so NONE here still
+    comes from the ladder alone."""
+    entry = await guest_entry(
         _P(PracticeStatus.SCHEDULED.value),
         ZoomEntryResolution(kind=kind, url=_SHARED),
+        db_session,
     )
     assert entry.kind == GuestEntryKind.NONE
 

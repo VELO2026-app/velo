@@ -836,15 +836,19 @@ async def public_practice_landing_endpoint(
 
     # The guest button is shown exactly when /z/{code}/guest has an entry to
     # give: both ask zoom/service.py's guest_entry(), the ONE copy of that
-    # rule (BE-66). Inside the naming window the guest page mints a PERSONAL
+    # rule (BE-66). It also decides which practices let a guest in at all --
+    # a free public one or a company event (owner decision 72, BE-396); for
+    # every other one there is no button and the page offers the app, with
+    # the same sentence as a practice whose guest entry is missing for any
+    # other reason. Inside the naming window the guest page mints a PERSONAL
     # registrant and needs no shared one (GT-21 step B). Outside it the page
     # falls back to the shared registrant, and there a missing one is still
     # the minting miss (ensure_shared_registrant is best-effort): no seat,
     # so no button -- the honest sentence below, and the app button still
     # works.
     guest_available = (
-        guest_entry(practice, resolution).kind != GuestEntryKind.NONE
-    )
+        await guest_entry(practice, resolution, session)
+    ).kind != GuestEntryKind.NONE
     if guest_available:
         return public_page(
             title=practice.title,
@@ -957,9 +961,12 @@ async def _guest_meeting(
     """(entry, meeting, page) for the two guest endpoints.
 
     entry is zoom/service.py's guest_entry() -- the same answer the landing
-    uses for its button, so the two cannot disagree. page is set exactly
-    when entry is NONE; meeting exactly when entry is NAMED. resolve_zoom_entry
-    with user=None stays the gate -- anonymity is structural there.
+    uses for its button, so the two cannot disagree; a practice that lets
+    no guest in (owner decision 72, BE-396) is NONE here before any name is
+    claimed, any registrant minted or any limiter counted. page is set
+    exactly when entry is NONE; meeting exactly when entry is NAMED.
+    resolve_zoom_entry with user=None stays the gate -- anonymity is
+    structural there.
     """
     from app.modules.zoom.service import (
         GuestEntryKind,
@@ -968,7 +975,7 @@ async def _guest_meeting(
     )
 
     resolution = await resolve_zoom_entry(practice, None, session)
-    entry = guest_entry(practice, resolution)
+    entry = await guest_entry(practice, resolution, session)
     if entry.kind == GuestEntryKind.NONE:
         return entry, None, _guest_unavailable_page(practice, code)
     if entry.kind == GuestEntryKind.SHARED:
@@ -1058,6 +1065,9 @@ async def public_practice_guest_endpoint(
 
     A practice past the naming window (not scheduled/live) keeps the
     pre-step-B behaviour: 307 to the shared registrant, nothing written.
+    Both apply only to a practice that lets a guest in at all (guest_entry,
+    owner decision 72); any other gets the unavailable page, in every
+    status.
 
     Anonymous, like the landing: resolve_zoom_entry is called with user=None,
     so this endpoint cannot return a personal link even by mistake.

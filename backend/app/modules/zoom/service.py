@@ -58,7 +58,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_session_factory
 from app.modules.bookings.models import Booking, BookingStatus
-from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.finance.events import company_of_event
+from app.modules.practices.models import AudienceKind, Practice, PracticeStatus
 from app.modules.users.models import User
 from app.modules.zoom.guest_names import generate as generate_guest_name
 from app.modules.zoom.models import (
@@ -1083,9 +1084,11 @@ class ZoomEntryKind(enum.StrEnum):
                 through the Meeting SDK with a ZAK (zoom/sdk.py).
     GUEST    -- nobody attendance will judge. Inside the app this is "not
                 booked -- book first" (Standalone F4, owner decision 12:
-                no guest entry from the app); only the anonymous /z/{code}
-                page still enters a guest, through the shared link in url
-                (None when the shared registrant was never minted).
+                no guest entry from the app). On the anonymous /z/{code}
+                page it is only the first condition of a guest entry, not
+                the entry: guest_entry decides whether this practice lets
+                a guest in at all (BE-396). url is the shared link (None
+                when the shared registrant was never minted).
     PENDING  -- honest "being prepared".
     FAILED   -- meeting creation is permanently failed; waiting is pointless
                 until someone acts.
@@ -1222,24 +1225,22 @@ async def resolve_zoom_entry(
          to PENDING too, see _LIVE_BOOKING_STATUSES.
       6. no live booking -> GUEST.
 
-    AUDIENCE IS DELIBERATELY NOT CHECKED HERE, and two code reviews have
-    now raised it independently -- so it is written down rather than left
-    to be "fixed" by the next reader.
+    WHO MAY ENTER AS A GUEST IS NOT DECIDED HERE. This ladder answers
+    "how does this person enter", and for a person without a live booking
+    the answer is GUEST whatever the practice's price or audience. The two
+    halves then treat GUEST each by its own rule:
 
-    A practice with audience_kind students/groups is hidden from a
-    non-member by get_practice_detail (404). This resolver does not apply
-    that gate, so an authenticated non-member holding the practice id gets
-    kind=GUEST. Since Standalone F4 that hands him nothing inside the app
-    (GUEST there means "book first", and the SDK join refuses it); the
-    ANONYMOUS /z/{code} page still hands the shared guest link to anybody
-    at all, by design -- the master publishes that link into a Telegram
-    channel himself. An audience gate here would still protect nothing
-    while that page stays open.
+      - inside the app GUEST hands nothing (Standalone F4: it means "book
+        first", and the SDK join refuses it). Price and audience are the
+        booking's business, and a live booking is what step 5 asks for;
+      - the anonymous /z/{code} page asks guest_entry, which lets a guest
+        in only to a free public practice or to a company event (owner
+        decision 72, BE-396) and gives NONE for every other GUEST.
 
-    An audience gate for Zoom entry is a separate, deliberate non-goal
-    (owner ruling: practices are free today, the mechanism comes later and
-    not from here). If it ever arrives, it belongs on BOTH halves at once,
-    and the landing page's guest button has to go with it.
+    Do not move that rule up into this ladder: GUEST is also what the app
+    shows a non-booked user of a paid or members-only practice ("book
+    first"), and turning it into another kind here would change that
+    screen, not the guest path.
 
     ANONYMITY IS STRUCTURAL, NOT A RULE: user is None for the public page,
     and steps 4 and 5 cannot fire without a user. A link forwarded out of a
@@ -1402,22 +1403,84 @@ class GuestEntry:
     shared_url: str | None = None
 
 
-def guest_entry(
-    practice: Practice, resolution: ZoomEntryResolution,
+async def _lets_guests_in(practice: Practice, session: AsyncSession) -> bool:
+    """Step 2 of guest_entry (owner decision 72): a company event now, or a
+    free practice open to everyone. Called from guest_entry only."""
+    if await company_of_event(session, practice) is not None:
+        return True
+    return practice.is_free and practice.audience_kind == AudienceKind.PUBLIC.value
+
+
+async def guest_entry(
+    practice: Practice,
+    resolution: ZoomEntryResolution,
+    session: AsyncSession,
 ) -> GuestEntry:
-    """THE rule for "is there a guest entry, and which" (BE-66).
+    """THE rule for "is there a guest entry, and which" (BE-66, BE-396).
 
-    The landing's guest button and /z/{code}/guest both ask this and only
-    this. They used to hold two copies of the rule, and the copies differed:
-    the guest page took the shared URL only if it started with https://,
-    the landing only asked that it exist -- a non-https shared URL would
-    have shown a button leading to "unavailable". With one function there
-    is no such cell to reach.
+    The landing's guest button and both /z/{code}/guest handlers ask this
+    and only this. They used to hold two copies of the rule, and the copies
+    differed: the guest page took the shared URL only if it started with
+    https://, the landing only asked that it exist -- a non-https shared
+    URL would have shown a button leading to "unavailable". With one
+    function there is no such cell to reach.
 
-    Anonymous by construction: `resolution` is resolve_zoom_entry's answer
-    for user=None, so only GUEST can lead anywhere.
+    Three steps, in this order:
+
+      1. the ladder: anything but GUEST -> NONE. Anonymous by construction:
+         `resolution` is resolve_zoom_entry's answer for user=None, so only
+         GUEST can lead anywhere.
+      2. which practices let a guest in at all (owner decision 72): a
+         company event -- guests come by the link, nobody books (PM-33) --
+         and a free practice open to everyone. Every other one -> NONE: a
+         paid practice, whatever its audience, is entered by buying it,
+         and a practice for the master's students, groups or school is
+         entered by being one of them. The company-event flag is read now
+         (finance/events.py company_of_event, the predicate finance bills
+         by), not snapshotted: a practice that stops being a company event
+         stops letting guests in on the next request. One rule for every
+         instance, no setting.
+      3. which entry: the named one while the practice still takes names
+         (guest_naming_open), else the shared registrant if it is https://,
+         else NONE.
+
+    Step 2 stands before step 3 so that a closed practice gets NONE in
+    every status, the finished ones included: the shared-registrant
+    redirect of step 3 is an entry too.
+
+    KNOWN CEILING -- Zoom addresses already handed out stay valid.
+      1. Mechanics: this rule decides who is GIVEN an address, not who
+         holds one. Before BE-396 any practice's shared registrant URL went
+         to whoever opened /z/{code}/guest past the naming window, and a
+         named guest's personal registrant URL went out in the Location
+         header of the POST. Nothing in this system cancels either at
+         Zoom (the one cancel call, retry_poller.py, takes booking
+         registrants only), so an address taken earlier still opens the
+         meeting of a practice this rule now closes. The same holds after
+         BE-396 for a practice that let guests in and then stopped (turned
+         paid, opened its school): what was handed out while it was open
+         stays handed out.
+      2. Status: acknowledged by design.
+      3. Task: none -- the owner ruled revocation out of BE-396 (decision
+         72 closes the path, not the addresses already given out), and no
+         card has been opened for it.
+      4. Unfreeze trigger: a participant who is neither booked nor the
+         host shows up in the Zoom attendance of a practice that was
+         created after BE-396 shipped and never let guests in (paid or
+         members-only from birth) -- the leak is then not only the past.
+      5. Agreed fix: a new shared registrant for the practice, its URL
+         replacing the stored one (form agreed at the BE-396 gate).
+      6. Rejected: revoking addresses inside BE-396 -- the owner ruled it
+         out of the card, and it would touch shared registrant creation
+         and retry_poller.py, which must keep their behaviour (BE-396
+         gate, bet B7). Not minting the shared registrant for a closed
+         practice either: whether a practice lets guests in changes after
+         the meeting is created (price, school, service kind), so the
+         registrant has to exist for the moment it opens.
     """
     if resolution.kind != ZoomEntryKind.GUEST:
+        return GuestEntry(GuestEntryKind.NONE)
+    if not await _lets_guests_in(practice, session):
         return GuestEntry(GuestEntryKind.NONE)
     shared = _https_or_none(resolution.url)
     if guest_naming_open(practice):
