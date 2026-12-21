@@ -21,8 +21,10 @@
   and copy their link into their students (BE-373), for a role that manages
   Masters.
 
-  The rate per session of a verified master is real (FE-356; BE-246). A demo
-  build has, on invented data and marked so: the figures on top of the
+  The rate per session of a verified master is real (FE-356; BE-246), and so
+  are the figures of this month on top of the overview of an admitted master
+  (MasterMonthTiles, FE-369: GET /admin/finance/accruals/{id}, BE-249). A demo
+  build has, on invented data and marked so: its own figures on top of the
   overview and the tabs practices, finance, rights and history (FE-369; the
   rights move to their tab). An admin whose role has no Finance gets no rate
   card, no money figures, no finance tab, no payout balance and no request for
@@ -122,6 +124,7 @@
           :master="master"
           :money="extras.money.value"
         />
+        <MasterMonthTiles v-else-if="hasWorked && maySeeMoney()" :master-id="master.id" />
         <MasterReviewCard v-if="isPending && canManage" :master="master" @decided="toQueue" />
         <ConsoleCard v-else :title="t('console.masters.detail.review')">
           <p v-if="isPending" class="master-summary__processed">
@@ -174,6 +177,7 @@ import { VAvatar, VButton, VEmptyState, VLoader, VSegment } from '@/components/u
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import MasterActionsCard from '@/components/console/people/MasterActionsCard.vue'
+import MasterMonthTiles from '@/components/console/people/MasterMonthTiles.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'

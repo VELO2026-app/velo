@@ -22,6 +22,7 @@ import {
   getCompanyPrice,
   getFinancePrices,
   getMasterRate,
+  getMasterRatesToday,
   setPrice,
   type PriceTarget,
 } from '@/api/financePrices'
@@ -66,6 +67,41 @@ describe('prices and rates in a normal build', () => {
       ['/api/v1/admin/finance/masters/m1/rate'],
       ['/api/v1/admin/finance/companies/c1/price'],
     ])
+  })
+
+  it("reads the rates holding today: the default and each master's own", async () => {
+    const period = (cents: number) => ({
+      amount_cents: cents,
+      effective_from: '2026-11-01',
+      effective_to: null,
+      changed_by_name: 'Admin A',
+    })
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url.endsWith('/prices'))
+        return { currency: 'uah', default_master_rate: { current: period(1_000_00) } }
+      if (url.includes('/m1/')) return { ...answer, current: period(1_500_00) }
+      return answer
+    })
+
+    await expect(getMasterRatesToday(['m1', 'm2'])).resolves.toEqual({
+      currency: 'uah',
+      defaultRate: period(1_000_00),
+      own: { m1: period(1_500_00), m2: null },
+    })
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/admin/finance/prices',
+      '/api/v1/admin/finance/masters/m1/rate',
+      '/api/v1/admin/finance/masters/m2/rate',
+    ])
+  })
+
+  it('fails the rates as a whole when one master is not found', async () => {
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url.includes('/m2/')) throw new ApiResponseError(404, 'Master not found')
+      return { ...answer, default_master_rate: { current: null } }
+    })
+
+    await expect(getMasterRatesToday(['m1', 'm2'])).rejects.toBeInstanceOf(ApiResponseError)
   })
 
   it.each([

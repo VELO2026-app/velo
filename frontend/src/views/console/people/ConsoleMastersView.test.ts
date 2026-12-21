@@ -4,8 +4,10 @@
 //
 // What the screen decides: which masters a tab asks for, where the tab and the
 // page live (the URL), what a row does, how a failed load reads, and that the
-// invite dialog mints a link. Real Pinia + Pinia Colada and a real router with
-// the console route names; @/api/admin is the mocked boundary.
+// invite dialog mints a link; the paid sessions of the month and the rate
+// holding today (FE-369). Real Pinia + Pinia Colada and a real router with the
+// console route names; @/api/admin, @/api/financeReports and
+// @/api/financePrices are the mocked boundary.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -19,12 +21,19 @@ import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMastersView from '@/views/console/people/ConsoleMastersView.vue'
 import * as adminApi from '@/api/admin'
 import type { AdminMasterListItem } from '@/api/admin'
+import * as reportsApi from '@/api/financeReports'
+import * as pricesApi from '@/api/financePrices'
+import type { MasterRatesToday } from '@/api/financePrices'
+import type { AccrualRow, Accruals, PricePeriodResponse } from '@/api/types'
+import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/composables/useApiError'
 import { setLocale } from '@/locales'
 import { platform } from '@/platform'
 
 vi.mock('@/api/admin')
+vi.mock('@/api/financeReports')
+vi.mock('@/api/financePrices')
 
 // The instance options: the payout balance is the payments option's.
 const options = vi.hoisted(() => ({ payments: true }))
@@ -82,6 +91,65 @@ const BY_STATUS: Record<string, AdminMasterListItem[]> = {
   pending: [PENDING],
   rejected: [REJECTED],
 }
+
+/** One master's row of the month's accruals. */
+function accrual(masterId: string, payable: number): AccrualRow {
+  return {
+    master_id: masterId,
+    name: 'Anna Lebedeva',
+    methods: [],
+    attended: payable,
+    late_cancel_and_no_show: 0,
+    payable_sessions: payable,
+    events: 0,
+    event_lines: [],
+    rate_state: 'single',
+    rate_cents: 150000,
+    accrued_cents: payable * 150000,
+  }
+}
+
+/** The month's accruals the server answers with these rows. */
+function accruals(items: AccrualRow[]): Accruals {
+  return {
+    month: '2026-12',
+    currency: 'EUR',
+    items,
+    totals: {
+      masters: items.length,
+      attended: 0,
+      late_cancel_and_no_show: 0,
+      payable_sessions: 0,
+      events: 0,
+      accrued_cents: 0,
+      masters_without_rate: 0,
+      average_rate_cents: null,
+    },
+  }
+}
+
+/** A rate holding from the first of the month on. */
+function period(cents: number): PricePeriodResponse {
+  return {
+    amount_cents: cents,
+    effective_from: '2026-12-01',
+    effective_to: null,
+    changed_by_name: 'Admin',
+  }
+}
+
+/** The rates holding today: the default and each asked master's own. */
+function rates(own: Record<string, number | null>, defaultCents: number | null): MasterRatesToday {
+  return {
+    currency: 'EUR',
+    defaultRate: defaultCents === null ? null : period(defaultCents),
+    own: Object.fromEntries(
+      Object.entries(own).map(([id, cents]) => [id, cents === null ? null : period(cents)]),
+    ),
+  }
+}
+
+const sum = (cents: number): string => formatReportMoney(cents, 'EUR')
 
 let app: App | null = null
 let root: HTMLElement | null = null
@@ -155,6 +223,14 @@ beforeEach(() => {
   toastSuccess.mockReset()
   vi.mocked(adminApi.getMastersList).mockReset().mockImplementation(serve)
   vi.mocked(adminApi.inviteMaster).mockReset()
+  vi.mocked(reportsApi.getFinanceAccruals)
+    .mockReset()
+    .mockResolvedValue(accruals([accrual('m1', 7)]))
+  vi.mocked(pricesApi.getMasterRatesToday)
+    .mockReset()
+    .mockImplementation(async (ids) =>
+      rates(Object.fromEntries(ids.map((id) => [id, 200000])), 150000),
+    )
 })
 
 afterEach(async () => {
@@ -389,6 +465,108 @@ describe('ConsoleMastersView', () => {
       await askAgain()
 
       expect(toastError).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('the sessions of the month and the rate (FE-369)', () => {
+    /** The header names, in order. */
+    const headers = (): string[] =>
+      Array.from(root?.querySelectorAll('[role="columnheader"]') ?? []).map(
+        (el) => el.textContent?.trim() ?? '',
+      )
+    const sessionsHeader = (): string => headers().find((h) => h.startsWith('Сессий ·')) ?? ''
+    /** One cell of a row, by its header. */
+    const cell = (row: number, header: string): string => {
+      const cells = rows()[row]?.querySelectorAll('[role="cell"]')
+      return cells?.[headers().indexOf(header)]?.textContent?.trim() ?? ''
+    }
+
+    it('shows the paid sessions and the own rate of an admitted master, dashes for applications', async () => {
+      await mount()
+
+      await vi.waitFor(() => expect(cell(0, 'Ставка')).toBe(sum(200000)))
+      expect(cell(0, sessionsHeader())).toBe('7')
+      expect(cell(1, sessionsHeader())).toBe('—')
+      expect(cell(1, 'Ставка')).toBe('—')
+      expect(cell(2, 'Ставка')).toBe('—')
+      // The counts the card does not carry stay in the list.
+      expect(cell(0, 'Практик')).toBe('12')
+      expect(cell(0, 'Ученики')).toBe('40')
+      expect(root?.querySelector('[data-testid="masters-demo-note"]')).toBeNull()
+      expect(root?.querySelector('[data-testid="master-rate-default"]')).toBeNull()
+      // Only an admitted master's rate is asked for.
+      expect(pricesApi.getMasterRatesToday).toHaveBeenCalledWith(['m1'])
+    })
+
+    it('counts no sessions for a master the month does not list, and marks the default rate', async () => {
+      vi.mocked(reportsApi.getFinanceAccruals).mockResolvedValue(accruals([]))
+      vi.mocked(pricesApi.getMasterRatesToday).mockResolvedValue(rates({ m1: null }, 150000))
+      await mount()
+
+      await vi.waitFor(() =>
+        expect(root?.querySelector('[data-testid="master-rate-default"]')?.textContent).toBe(
+          'по умолчанию',
+        ),
+      )
+      expect(cell(0, 'Ставка')).toContain(sum(150000))
+      expect(cell(0, sessionsHeader())).toBe('0')
+    })
+
+    it('shows a dash and no mark when there is neither an own rate nor a default', async () => {
+      vi.mocked(pricesApi.getMasterRatesToday).mockResolvedValue(rates({ m1: null }, null))
+      await mount()
+
+      await vi.waitFor(() => expect(cell(0, sessionsHeader())).toBe('7'))
+      expect(cell(0, 'Ставка')).toBe('—')
+      expect(root?.querySelector('[data-testid="master-rate-default"]')).toBeNull()
+    })
+
+    it('shows no default for a master the rates answer has not asked about yet', async () => {
+      vi.mocked(pricesApi.getMasterRatesToday).mockResolvedValue(rates({}, 150000))
+      await mount()
+
+      await vi.waitFor(() => expect(cell(0, sessionsHeader())).toBe('7'))
+      await vi.waitFor(() => expect(pricesApi.getMasterRatesToday).toHaveBeenCalled())
+      expect(cell(0, 'Ставка')).toBe('—')
+      expect(root?.querySelector('[data-testid="master-rate-default"]')).toBeNull()
+    })
+
+    it('keeps the figures while a refetch runs, then shows what it brings', async () => {
+      await mount()
+      await vi.waitFor(() => expect(cell(0, sessionsHeader())).toBe('7'))
+      let release: (answer: Accruals) => void = () => {}
+      vi.mocked(reportsApi.getFinanceAccruals).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve
+          }),
+      )
+
+      const refetch = useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.financeAccrualsAll() })
+        .catch(() => {})
+      await vi.waitFor(() => expect(reportsApi.getFinanceAccruals).toHaveBeenCalledTimes(2))
+      expect(cell(0, sessionsHeader())).toBe('7')
+
+      release(accruals([accrual('m1', 9)]))
+      await refetch
+      await vi.waitFor(() => expect(cell(0, sessionsHeader())).toBe('9'))
+    })
+
+    it('tells a failed refetch of the figures once, and keeps them on screen', async () => {
+      await mount()
+      await vi.waitFor(() => expect(cell(0, 'Ставка')).toBe(sum(200000)))
+      vi.mocked(pricesApi.getMasterRatesToday).mockRejectedValue(new Error('down'))
+      const askRates = () =>
+        useQueryCache(pinia)
+          .invalidateQueries({ key: adminKeys.financePricesAll() })
+          .catch(() => {})
+
+      await askRates()
+      await askRates()
+
+      expect(toastError).toHaveBeenCalledTimes(1)
+      expect(cell(0, 'Ставка')).toBe(sum(200000))
     })
   })
 

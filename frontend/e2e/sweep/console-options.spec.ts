@@ -65,8 +65,9 @@ test.describe('console of an instance without payments', () => {
     await settle(page, tracker)
 
     await expect(page.getByTestId('console-table-row').first()).toBeVisible()
-    // The other counters are columns; the payout balance is not.
-    await expect(page.getByRole('columnheader', { name: 'Practices' })).toBeVisible()
+    // The rate is money the instance has, so it is a column; the payout balance
+    // is not. (The practices count shows only from 1440 px, wider than this window.)
+    await expect(page.getByRole('columnheader', { name: 'Rate', exact: true })).toBeVisible()
     await expect(page.getByRole('columnheader', { name: 'To withdraw' })).toHaveCount(0)
   })
 

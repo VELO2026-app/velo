@@ -1149,7 +1149,14 @@
         "lastPayout": "last {date}",
         "more": "+{n} on last month",
         "fewer": "−{n} on last month",
-        "same": "same as last month"
+        "same": "same as last month",
+        "attended": "Held · {month}",
+        "missed": "no-shows and late cancellations: {n}",
+        "rateSingle": "rate {rate}",
+        "rateMixed": "mixed rates",
+        "rateMissing": "rate not set",
+        "events": "events: {n}",
+        "defaultRate": "default"
       },
       "money": {
         "months": "Accruals by month",

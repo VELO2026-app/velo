@@ -9,6 +9,7 @@
 //   GET /api/v1/admin/finance/invoices/{id}?month=&half=       one company's, with its lines
 //   PUT /api/v1/admin/finance/invoices/{id}?month=&half=       the "issued" mark
 //   GET /api/v1/admin/finance/accruals?month=                  the masters' accruals (BE-249)
+//   GET /api/v1/admin/finance/accruals/{id}?month=             one master's month (BE-249, BE-306)
 //
 // Their types are the backend's own (generated.ts). An event for a company
 // (BE-323) is billed and paid as a whole: its price is a line of its own in the
@@ -33,6 +34,7 @@ import type {
   CompanyInvoiceDetail,
   CompanyInvoiceRow,
   CompanyInvoices,
+  MasterMonthAccrual,
   MonthReport,
   SetInvoiceIssuedRequest,
 } from '@/api/types'
@@ -145,4 +147,24 @@ export async function getFinanceAccruals(month: string): Promise<Accruals> {
     return demoAccruals(month)
   }
   return api.get<Accruals>(`${BASE}/accruals${buildQuery({ month })}`)
+}
+
+/**
+ * One master's month for the tiles of their console card: the paid sessions
+ * against the month before, their parts, the events and the sum accrued. The
+ * same tiles the master's own cabinet reads (BE-306). A month without work is
+ * an answer with zeros. A demo build does not ask: its card has invented
+ * figures of its own (api/adminMasterExtras.ts).
+ *
+ * @param masterId - the master
+ * @param month - `YYYY-MM`
+ * @throws ApiResponseError 404 `master_not_found` for a user without a master profile
+ */
+export async function getMasterMonthAccrual(
+  masterId: string,
+  month: string,
+): Promise<MasterMonthAccrual> {
+  return api.get<MasterMonthAccrual>(
+    path`${BASE_RAW}/accruals/${masterId}${raw(buildQuery({ month }))}`,
+  )
 }
