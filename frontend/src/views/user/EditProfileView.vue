@@ -588,8 +588,9 @@ async function onSave(): Promise<void> {
     toast.error(
       savingAbout
         ? t('user.screens.editProfile.toast.bioFailed', {
-            reason: extractApiError(error, ''),
-          }).trim()
+            // Never an empty reason: the trace code is appended to it.
+            reason: extractApiError(error, t('common.tryAgain')),
+          })
         : extractApiError(error, t('user.screens.editProfile.toast.saveFailed')),
     )
   } finally {

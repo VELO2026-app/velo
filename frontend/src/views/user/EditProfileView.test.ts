@@ -977,7 +977,10 @@ describe('EditProfileView', () => {
     })
 
     it('a failed save of the text names it, keeps it and stays on the screen', async () => {
-      vi.mocked(mastersApi.updateMasterBio).mockRejectedValueOnce(new Error('offline'))
+      // A code with no phrase of its own, with a trace: the two must still read well.
+      const unknown = new ApiResponseError(502, 'bad gateway', 'something_new')
+      unknown.traceId = 'abc123def456'
+      vi.mocked(mastersApi.updateMasterBio).mockRejectedValueOnce(unknown)
       asMaster()
       mount()
       await flush()
@@ -987,7 +990,9 @@ describe('EditProfileView', () => {
       saveBtn().click()
       await flush()
 
-      expect(toastError).toHaveBeenCalledWith('«О себе» не сохранилось.')
+      expect(toastError).toHaveBeenCalledWith(
+        '«О себе» не сохранилось. Попробуйте ещё раз · код abc123',
+      )
       expect(back).not.toHaveBeenCalled()
       expect(bioField().value).toBe('Новый текст')
     })
