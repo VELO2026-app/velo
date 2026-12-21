@@ -20,8 +20,6 @@ import type { A11yAllowance } from './findings'
 const REASON = {
   OWNER_WHITE_ON_FILL:
     'Kept on purpose: owner decision 21.12.2026 (DSGN-37) keeps the white label on this brand fill under 4.5:1.',
-  MUTED_ON_TINT:
-    'The gold secondary text on the light-blue tint (chips, the muted badge, the picked time zone) is under 4.5:1 until the gold package sets velo.text.on.tint.secondary (#506686, contract 2.9).',
   CHART_BARS:
     'The gold text color on the light bars of the review chart is under 4.5:1; DSGN-37 gave no value for it.',
 } as const
@@ -64,21 +62,6 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
     skins: ['goodo'],
     reason: REASON.OWNER_WHITE_ON_FILL,
     task: 'FE-245',
-  },
-  {
-    rule: 'color-contrast',
-    routes: [
-      'master-edit-profile',
-      'master-notifications',
-      'master-timezone',
-      'practice-detail',
-      'user-bookings',
-      'user-timezone',
-    ],
-    detail: '#5f7595 on #e7ebf0',
-    skins: ['gold'],
-    reason: REASON.MUTED_ON_TINT,
-    task: 'FE-244',
   },
   {
     rule: 'color-contrast',
