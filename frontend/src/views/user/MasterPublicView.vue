@@ -12,6 +12,9 @@
       (i18n:user.screens.masterPublic.reviewsLabel)
     - Methods accordion (i18n:user.screens.masterPublic.methodsSection;
       method chips)
+    - Practice languages accordion (FE-400, owner 2026-12-21;
+      i18n:user.screens.editProfile.languages.title): language chips, absent
+      when the master names none
     - Upcoming-practices nav row
       (i18n:user.screens.masterPublic.sections.upcoming, owner 2026-09-30)
       -> the stacked
@@ -155,6 +158,26 @@
           </VTag>
         </div>
         <p v-else class="master-public__note">{{ t('user.screens.masterPublic.methods.empty') }}</p>
+      </VAccordion>
+
+      <!-- Practice languages (FE-400, owner 2026-12-21): a section of its own,
+           like the methods, and no section when the master names none. The
+           title is the profile editor's, so a brand's wording for it applies
+           here too. -->
+      <VAccordion
+        v-if="languageNames.length"
+        :title="t('user.screens.editProfile.languages.title')"
+        default-open
+      >
+        <div class="master-public__chips">
+          <VTag
+            v-for="(name, i) in languageNames"
+            :key="`${i}:${name}`"
+            :variant="TAG_VARIANTS[i % TAG_VARIANTS.length]"
+          >
+            {{ name }}
+          </VTag>
+        </div>
       </VAccordion>
 
       <!-- Upcoming practices
@@ -364,6 +387,7 @@ import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { methodChipFor } from '@/utils/methodChips'
+import { orderedLanguages, practiceLanguageName } from '@/utils/languages'
 import type { MasterPublicResponse, PracticeResponse } from '@/api/types'
 
 const route = useRoute()
@@ -441,7 +465,7 @@ const displayName = computed(
   () => profile.value?.display_name ?? t('user.screens.masterPublic.role.master'),
 )
 
-// Method tags cycle through three tints (same as MasterCard).
+// Method and language tags cycle through three tints (same as MasterCard).
 const TAG_VARIANTS = ['blue', 'pink', 'sand'] as const
 
 // -- Curator's school-context actions (owner ruling 2026-09-30) ---------------
@@ -555,6 +579,12 @@ useTaxonomyCatalog()
 // style name under the Meditation direction) is stripped so a pill never
 // says the word twice (FE-64) — see utils/methodChips.ts.
 const methodChips = computed(() => (profile.value?.methods ?? []).map(methodChipFor))
+
+// Stored values are endonyms: each is named in the interface language
+// (FE-416), in the order the instance offers them (FE-458).
+const languageNames = computed(() =>
+  orderedLanguages(profile.value?.languages ?? []).map(practiceLanguageName),
+)
 
 function goToPractice(id: string): void {
   void router.push({ name: 'practice-detail', params: { id } })
