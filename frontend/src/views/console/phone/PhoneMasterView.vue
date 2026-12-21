@@ -1,9 +1,9 @@
 <!--
   VELO Frontend -- PhoneMasterView (FE-450)
 
-  One master on a phone: who it is, the questionnaire with the methods (read
-  only: editing stays on a computer), and what a phone decides -- approve or
-  reject a pending application (MasterReviewCard), revoke a verified
+  One master on a phone: who it is, the questionnaire with the methods and the
+  topics (read only: editing stays on a computer), and what a phone decides --
+  approve or reject a pending application (MasterReviewCard), revoke a verified
   master's status (MasterRightsCard, with the preview of what stays behind).
   A bot's application notification opens this screen.
 
@@ -66,6 +66,7 @@
       </ConsoleCard>
 
       <MasterProfileForm :master="master" readonly />
+      <MasterTopicsCard :master="master" readonly />
 
       <MasterReviewCard v-if="isPending && canManage" :master="master" @decided="toQueue" />
       <ConsoleCard v-else-if="!isVerified" :title="t('console.masters.detail.review')">
@@ -93,6 +94,7 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
+import MasterTopicsCard from '@/components/console/people/MasterTopicsCard.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
 import {
   accountLines,

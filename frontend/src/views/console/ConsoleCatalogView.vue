@@ -15,10 +15,11 @@
   has no delete, a direction or a style is hidden instead. A role that only
   views the catalog (FE-370) reads it without the controls that write.
 
-  Two tabs (FE-396, BE-318): the directions and styles above, and the instance's
-  service kinds (how a session is sold: consultation, webinar, group therapy,
-  training), a flat list kept by CatalogServiceKinds. The tab rides the URL
-  (`?tab=directions|service-kinds`).
+  Three tabs: the directions and styles above; the topics a client comes with
+  (FE-382, BE-314), a flat list kept by CatalogTopics; and the instance's
+  service kinds (FE-396, BE-318 -- how a session is sold: consultation, webinar,
+  group therapy, training), a flat list kept by CatalogServiceKinds. The tab
+  rides the URL (`?tab=directions|topics|service-kinds`).
 
   The API has no icon, description or usage counts: a demo build has a source
   of them (FE-271, BE-261, api/adminCatalogExtras.ts) and shows them, marked
@@ -54,7 +55,9 @@
       />
     </template>
 
-    <CatalogServiceKinds v-if="tab === 'service-kinds'" :can-manage="canManage" />
+    <CatalogTopics v-if="tab === 'topics'" :can-manage="canManage" />
+
+    <CatalogServiceKinds v-else-if="tab === 'service-kinds'" :can-manage="canManage" />
 
     <ConsoleLoading v-else-if="loading" data-testid="catalog-loading" />
     <VEmptyState
@@ -121,6 +124,7 @@ import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
 import CatalogDirectionList from '@/components/console/content/CatalogDirectionList.vue'
 import CatalogDirectionPanel from '@/components/console/content/CatalogDirectionPanel.vue'
 import CatalogServiceKinds from '@/components/console/content/CatalogServiceKinds.vue'
+import CatalogTopics from '@/components/console/content/CatalogTopics.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import { useCatalogExtras } from '@/components/console/content/useCatalogExtras'
 import type { DirectionExtrasPatch } from '@/api/adminCatalogExtras'
@@ -133,13 +137,14 @@ import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
 
-type CatalogTab = 'directions' | 'service-kinds'
-const TABS: readonly [CatalogTab, ...CatalogTab[]] = ['directions', 'service-kinds']
+type CatalogTab = 'directions' | 'topics' | 'service-kinds'
+const TABS: readonly [CatalogTab, ...CatalogTab[]] = ['directions', 'topics', 'service-kinds']
 
 // A tab of the catalog is a screen of its own: nothing else rides the URL.
 const { value: tab, set: setTab } = useUrlChoice('tab', TABS, [])
 const tabOptions = computed<SegmentOption[]>(() => [
   { value: 'directions', label: t('console.catalog.tabs.directions') },
+  { value: 'topics', label: t('console.catalog.tabs.topics') },
   { value: 'service-kinds', label: t('console.catalog.tabs.serviceKinds') },
 ])
 
