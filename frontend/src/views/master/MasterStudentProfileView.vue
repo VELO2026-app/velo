@@ -129,6 +129,7 @@
         <div class="profile__hero">
           <VAvatar :name="name" :url="avatarUrl" size="xl" class="profile__hero-ava" />
           <div class="profile__hero-name">{{ name }}</div>
+          <ClientEmail :email="detail?.email" />
         </div>
 
         <!-- Group chips (P3): this master's custom groups the student is in. -->
@@ -346,6 +347,7 @@ import {
   VMenu,
   VMenuItem,
 } from '@/components/ui'
+import ClientEmail from '@/components/shared/ClientEmail.vue'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import SendMessageModal from '@/components/shared/SendMessageModal.vue'
 import ReportUserSheet from '@/components/shared/ReportUserSheet.vue'

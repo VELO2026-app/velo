@@ -77,6 +77,7 @@
 
           <div class="checkins__body">
             <div class="checkins__name">{{ displayName(item) }}</div>
+            <ClientEmail :email="item.email" />
             <div v-if="item.checkin?.comment" class="checkins__comment ph-no-capture">
               {{ item.checkin.comment }}
             </div>
@@ -110,6 +111,7 @@ import { routeParam } from '@/router/routeParam'
 import { VHeader } from '@/components/layout'
 import { VButton, VLoader, VEmptyState, VCard } from '@/components/ui'
 import { IconClose } from '@/components/icons'
+import ClientEmail from '@/components/shared/ClientEmail.vue'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import { cachedMyPractice } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'

@@ -137,7 +137,9 @@
             :label="t('masterScreens.masterPracticeDetail.web.participants.title')"
           >
             <template #cell-name="{ row }">
-              <PersonCell :name="row.name" :url="row.avatarUrl" />
+              <PersonCell :name="row.name" :url="row.avatarUrl">
+                <ClientEmail :email="row.email" />
+              </PersonCell>
             </template>
             <template #cell-checkin="{ row }">
               <MoodAvatar v-if="row.mood !== null" :mood="row.mood" :size="28" />
@@ -290,6 +292,7 @@ import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/Cons
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
+import ClientEmail from '@/components/shared/ClientEmail.vue'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
 import type { ConsoleTone } from '@/utils/console/tone'
@@ -412,6 +415,7 @@ const rows = computed(() =>
     id: item.booking_id,
     name: item.user_display_name || `#${item.user_id.slice(0, 8)}`,
     avatarUrl: item.user_avatar_url,
+    email: item.email,
     status: item.status,
     mood: item.checkin?.mood ?? null,
   })),
