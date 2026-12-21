@@ -4,6 +4,8 @@
   "defaultLocale": "${DEFAULT_LANGUAGE}",
   "locales": "${LANGUAGES}",
   "currency": "${CURRENCY}",
+  "posthogKey": "${POSTHOG_KEY}",
+  "posthogHost": "${POSTHOG_HOST}",
   "options": {
     "payments": "${OPTION_PAYMENTS}",
     "schools": "${OPTION_SCHOOLS}",
@@ -14,6 +16,7 @@
     "email": "${OPTION_EMAIL}",
     "email_open": "${OPTION_EMAIL_OPEN}",
     "login": "${OPTION_LOGIN}",
-    "oauth": "${OPTION_OAUTH}"
+    "oauth": "${OPTION_OAUTH}",
+    "posthog": "${OPTION_POSTHOG}"
   }
 }

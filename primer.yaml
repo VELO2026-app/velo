@@ -52,7 +52,12 @@ editions:
 # section `oauth` of comms-profile/types.yaml and the option go together or
 # comms does not start, and the profile is one for every server. It
 # replaced velo's option `mcp`: /mcp is on everywhere.
-options: [payments, schools, zoom, telegram, llm, login_email, email, email_open, login, oauth]
+# posthog is the frontend's alone (FE-491): session recordings and heatmaps
+# sent from the browser to the instance's PostHog project. Its flag and its
+# two params (POSTHOG_KEY, POSTHOG_HOST) reach the frontend's container only
+# (/config.json, the CSP's connect-src); the backend neither gets nor reads
+# them. Off -> the app loads nothing of PostHog and sends nothing.
+options: [payments, schools, zoom, telegram, llm, login_email, email, email_open, login, oauth, posthog]
 options_required: [telegram, login, oauth]
 
 # The product's languages (protocol 5.2.2): every language velo can do --
@@ -157,6 +162,7 @@ env:
   OPTION_EMAIL_OPEN:    { source: passport, key: options.email_open }
   OPTION_LOGIN:         { source: passport, key: options.login }
   OPTION_OAUTH:         { source: passport, key: options.oauth }
+  OPTION_POSTHOG:       { source: passport, key: options.posthog }
   # languages: codes joined by commas, `en,ru,uk` (BE-196)
   LANGUAGES:            { source: passport, key: languages }
   DEFAULT_LANGUAGE:     { source: passport, key: default_language }
@@ -175,6 +181,12 @@ env:
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }
+  # FE-491: the instance's PostHog project -- its project key (`phc_...`,
+  # public: it only lets a browser send events into the project) and its
+  # address, https (PostHog's EU cloud: https://eu.i.posthog.com). The
+  # frontend alone takes them (/config.json).
+  POSTHOG_KEY:              { source: param, when: posthog }
+  POSTHOG_HOST:             { source: param, when: posthog }
   # asked: secrets of the passport
   ZOOM_CLIENT_SECRET:           { source: asked, when: zoom }
   ZOOM_SDK_CLIENT_SECRET:       { source: asked, when: zoom }

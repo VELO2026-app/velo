@@ -24,6 +24,7 @@ from app.core.app_links import (
     parse_invite,
 )
 from app.core.config import settings
+from tests.brand_free import assert_brand_free
 
 BOT_URL = "https://telegram.me/velo_test_bot"
 
@@ -75,7 +76,13 @@ def test_the_page_has_no_way_to_the_database_or_redis() -> None:
 async def test_the_page_offers_telegram_alone(
     client: AsyncClient, kind: str,
 ) -> None:
-    """A token nobody issued: 200 all the same -- the page does not look."""
+    """A token nobody issued: 200 all the same -- the page does not look.
+
+    No brand anywhere on the page (BE-234). This used to be held only
+    AFTER the "</h1>": the page carried the VELO wordmark and its "VELΘ"
+    title on every instance, and only its words below were held free of
+    the name. The owner's ruling 20.12 took the mark and the title off, so
+    the whole page is held now."""
     token = secrets.token_urlsafe(32)
     param = f"{kind}{token}"
 
@@ -92,8 +99,8 @@ async def test_the_page_offers_telegram_alone(
     assert "браузер" not in resp.text.lower()
     assert 'property="og:title"' in resp.text
     assert "default-src 'none'" in resp.headers["content-security-policy"]
-    # The page is shared by every instance: no brand name in its words.
-    assert "VELO" not in resp.text.split("</h1>", 1)[1]
+    # The page is shared by every instance: no brand name, no mark.
+    assert_brand_free(resp.text)
 
 
 @pytest.mark.asyncio
@@ -103,6 +110,7 @@ async def test_the_same_link_twice_is_the_same_page(client: AsyncClient) -> None
     second = await client.get(f"/i/{param}")
     assert first.status_code == second.status_code == 200
     assert first.text == second.text
+    assert_brand_free(first.text)  # BE-234
 
 
 @pytest.mark.asyncio
@@ -126,3 +134,4 @@ async def test_a_malformed_value_is_the_404_page(
     assert "og:title" not in resp.text
     assert "startapp" not in resp.text
     assert settings.frontend_origin not in resp.text
+    assert_brand_free(resp.text)  # BE-234: the 404 page is shared too

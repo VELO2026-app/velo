@@ -21,11 +21,13 @@
 # API changes it and never inserts or deletes. A missing row is not a state
 # the code handles: scalar_one() fails as it should.
 #
-# BOUNDS. Every value has its bounds as a CHECK of the migration, and the same
-# numbers in ONE table of the code, admin/settings/schemas.py BOUNDS, from
-# which the admin's PATCH builds its Field(ge, le) -- a value out of bounds is
-# a 422 naming it, not a 500 from the CHECK. tests/test_be360_instance_settings.py
-# compares the two (pg_constraint against BOUNDS): a drift is red.
+# BOUNDS. Every whole-number value has its bounds as a CHECK of the migration,
+# and the same numbers in ONE table of the code, admin/settings/schemas.py
+# BOUNDS, from which the admin's PATCH builds its Field(ge, le) -- a value out
+# of bounds is a 422 naming it, not a 500 from the CHECK.
+# tests/test_be360_instance_settings.py compares the two (pg_constraint
+# against BOUNDS): a drift is red. A yes/no value (schemas.py FLAGS, BE-397)
+# has no bounds and no CHECK.
 #
 # What a value changes in what is already made is said where it is read:
 # nothing already made is recomputed (a session, an invite link, a queued
@@ -37,6 +39,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     ARRAY,
+    Boolean,
     DateTime,
     Integer,
     SmallInteger,
@@ -133,6 +136,15 @@ class InstanceSettings(Base):
     # The most sessions one package may buy (BE-307, ruling 35), read at
     # the purchase of a package.
     package_max_sessions: Mapped[int] = _whole()
+
+    # -- What a master sees of his clients --
+    # On: at the participants of his session and on his client's card, a
+    # master sees the confirmed email and the companies of a person who has
+    # booked with him at least once (BE-397, ruling 76;
+    # bookings/client_contacts.py). Starts false on every server.
+    master_sees_client_email: Mapped[bool] = mapped_column(
+        Boolean, nullable=False,
+    )
 
 
 async def read_instance_settings(

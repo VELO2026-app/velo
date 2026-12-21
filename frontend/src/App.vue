@@ -107,6 +107,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { firstScreenReady, firstScreenStalled } from '@/router/firstScreen'
 import { firstScreenFailed, unreachableNavigations } from '@/router/chunkRecovery'
 import { launchedByTelegram } from '@/platform/launch'
+import { startAnalytics } from '@/platform/analytics'
 import { useAuth, opensOnSchoolInvite, loginDestination, loginNotice } from '@/composables/useAuth'
 import { useAuthStore } from '@/stores/auth'
 import { applyUserLanguage, clearLocaleHint, setSignedOutLocale, t } from '@/locales'
@@ -318,6 +319,11 @@ onMounted(() => {
       restoreUnreachable.value = true
     }
     stage.value = next
+    // FE-491: PostHog on an instance that has it, once the first screen is
+    // in; it knows the account's id and role only (platform/analytics.ts).
+    void startAnalytics(() =>
+      authStore.user ? { id: authStore.user.id, role: authStore.user.role } : null,
+    )
   })
   // T21-4/T21-5 (PROMPT №546): foreground-only poll so a role/master-
   // application change is picked up even if the session never navigates

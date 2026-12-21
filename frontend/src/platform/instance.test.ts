@@ -219,7 +219,7 @@ describe('INSTANCE -- the URL seams read live (getter contract)', () => {
 })
 
 describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
-  it('the ten options of primer.yaml, in its order', async () => {
+  it('the eleven options of primer.yaml, in its order', async () => {
     // BE-284: login, comms' sign-in module, joined the nine. BE-325: oauth,
     // comms' door of the AI clients, took the place of mcp (velo's own).
     const { OPTION_NAMES } = await loadInstance()
@@ -234,6 +234,7 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
       'email_open',
       'login',
       'oauth',
+      'posthog',
     ])
   })
 
@@ -417,5 +418,93 @@ describe('INSTANCE.currency -- one currency per instance, no default (BE-295)', 
     ) as Record<string, unknown>
 
     expect(template.currency).toBe('${CURRENCY}')
+  })
+})
+
+describe('INSTANCE.posthog -- PostHog only with its option, key and address (FE-491)', () => {
+  // Invented values: no real project key or address lives in this repository.
+  const KEY = 'phc_test_not_a_key'
+  const HOST = 'https://ph.example.test'
+
+  it('the option on with a key and an https address: the target, without a trailing slash', async () => {
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+    applyInstanceConfig({
+      posthogKey: ` ${KEY} `,
+      posthogHost: `${HOST}/`,
+      options: { posthog: 'true' },
+    })
+
+    expect(INSTANCE.posthog).toEqual({ key: KEY, host: HOST })
+  })
+
+  it('a path of a proxy is kept', async () => {
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+    applyInstanceConfig({
+      posthogKey: KEY,
+      posthogHost: `${HOST}/ingest/`,
+      options: { posthog: 'true' },
+    })
+
+    expect(INSTANCE.posthog?.host).toBe(`${HOST}/ingest`)
+  })
+
+  it.each([
+    ['off', 'false'],
+    ['switched off by the machine', 'primer-switched-off'],
+    ['unrendered', '${OPTION_POSTHOG}'],
+  ])('the option %s: no PostHog, whatever the key and address say', async (_name, flag) => {
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+    applyInstanceConfig({ posthogKey: KEY, posthogHost: HOST, options: { posthog: flag } })
+
+    expect(INSTANCE.posthog).toBeNull()
+  })
+
+  it('no /config.json (local dev, the golden build): no key, so no PostHog', async () => {
+    const { INSTANCE, isOptionEnabled } = await loadInstance()
+
+    expect(isOptionEnabled('posthog')).toBe(true)
+    expect(INSTANCE.posthog).toBeNull()
+  })
+
+  it.each([
+    ['no key', { posthogHost: HOST }],
+    ['an empty key', { posthogKey: '  ', posthogHost: HOST }],
+    ['an unrendered key', { posthogKey: '${POSTHOG_KEY}', posthogHost: HOST }],
+    ['no address', { posthogKey: KEY }],
+    ['an unrendered address', { posthogKey: KEY, posthogHost: '${POSTHOG_HOST}' }],
+    ['an address without a scheme', { posthogKey: KEY, posthogHost: 'ph.example.test' }],
+    ['plain http', { posthogKey: KEY, posthogHost: 'http://ph.example.test' }],
+    ['another scheme', { posthogKey: KEY, posthogHost: 'javascript:alert(1)' }],
+    ['a query', { posthogKey: KEY, posthogHost: `${HOST}/?x=1` }],
+    ['a fragment', { posthogKey: KEY, posthogHost: `${HOST}/#x` }],
+    ['credentials', { posthogKey: KEY, posthogHost: 'https://u:p@ph.example.test' }],
+  ])('the option on, %s: no PostHog', async (_name, values) => {
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+    applyInstanceConfig({ ...values, options: { posthog: 'true' } })
+
+    expect(INSTANCE.posthog).toBeNull()
+  })
+
+  it('plain http on this machine is an address (a local stand)', async () => {
+    const { INSTANCE, applyInstanceConfig } = await loadInstance()
+    applyInstanceConfig({
+      posthogKey: KEY,
+      posthogHost: 'http://127.0.0.1:8765',
+      options: { posthog: 'true' },
+    })
+
+    expect(INSTANCE.posthog).toEqual({ key: KEY, host: 'http://127.0.0.1:8765' })
+  })
+
+  it('the rendered /config.json carries POSTHOG_KEY and POSTHOG_HOST', () => {
+    const template = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'frontend/nginx/config.json.template'), 'utf8'),
+    ) as Record<string, unknown>
+
+    expect(template.posthogKey).toBe('${POSTHOG_KEY}')
+    expect(template.posthogHost).toBe('${POSTHOG_HOST}')
+    const dockerfile = readFileSync(resolve(REPO_ROOT, 'frontend/Dockerfile'), 'utf8')
+    const filter = /NGINX_ENVSUBST_FILTER='\^\(([^)]*)\)\$'/.exec(dockerfile)?.[1] ?? ''
+    expect(filter.split('|')).toEqual(expect.arrayContaining(['POSTHOG_KEY', 'POSTHOG_HOST']))
   })
 })

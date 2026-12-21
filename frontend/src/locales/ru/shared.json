@@ -77,7 +77,11 @@
   },
   "methodPicker": {
     "custom": "Свой вариант",
-    "directionPlaceholder": "Укажите направление…"
+    "searchPlaceholder": "Найти подход",
+    "searchLabel": "Поиск подхода",
+    "addOwn": "Добавить «{text}» своим вариантом",
+    "removeOwn": "Убрать свой вариант «{text}»",
+    "limit": "Можно выбрать не больше 20 подходов."
   },
   "masterCard": {
     "profileUnavailable": "Профиль мастера недоступен"

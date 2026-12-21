@@ -24,7 +24,7 @@
 -->
 
 <template>
-  <div class="detail">
+  <div class="detail ph-no-capture">
     <!-- Header: arrow-only back-pill (63×35) + left-aligned title (Figma "View entry") -->
     <header class="detail__header">
       <VBackButton :aria-label="t('ui.back')" @click="goBack" />

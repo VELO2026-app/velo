@@ -96,7 +96,6 @@ export type {
   AdminMasterProfileUpdate,
   AdminCreatePracticeRequest,
   AdminSchoolListItem,
-  PaginatedAdminSchoolsResponse,
   PracticeResponse,
   StudentInviteResponse,
   PaginatedMastersResponse,

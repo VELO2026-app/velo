@@ -15,6 +15,9 @@
 # The support language is not a number: one of the product's languages
 # (core/i18n.py SUPPORTED_LANGUAGES), checked in the service -- a CHECK
 # would be a second copy of that list.
+#
+# FLAGS: the yes/no values (BE-397). A boolean has no bounds, so no CHECK and
+# no entry in BOUNDS; the PATCH takes true or false and nothing else.
 # =============================================================================
 from typing import Annotated, Any
 
@@ -57,6 +60,12 @@ BOUNDS: dict[str, tuple[int, int]] = {
 DISCOUNT_BOUNDS: tuple[int, int] = (1, 100)
 DISCOUNTS_LENGTH: tuple[int, int] = (1, 10)
 
+# The yes/no values, each a boolean of the row.
+FLAGS: tuple[str, ...] = (
+    # BE-397: a master sees his client's email and company (ruling 76).
+    "master_sees_client_email",
+)
+
 # Values bound to each other: (lower, higher), the lower strictly below the
 # higher unless `or_equal`.
 PAIRS: tuple[tuple[str, str, bool], ...] = (
@@ -70,7 +79,7 @@ PAIRS: tuple[tuple[str, str, bool], ...] = (
 
 # Every value of the settings, in the order of the response.
 NAMES: tuple[str, ...] = (
-    *BOUNDS.keys(), "promo_allowed_discounts", "support_language",
+    *BOUNDS.keys(), "promo_allowed_discounts", "support_language", *FLAGS,
 )
 
 _STRICT = ConfigDict(extra="forbid", strict=True)
@@ -92,11 +101,14 @@ def _change_fields() -> dict[str, Any]:
         Field(default=None, min_length=short, max_length=long),
     )
     fields["support_language"] = (str, Field(default=None))
+    for name in FLAGS:
+        fields[name] = (bool, Field(default=None))
     return fields
 
 
 # PATCH /admin/settings: any of the values, by name; an unknown name, a
-# value of another type ("5", 5.0, true), null or out of its bounds is a 422.
+# value of another type ("5", 5.0, true for a number; "true", 1 for a flag),
+# null or out of its bounds is a 422.
 SettingsChange = create_model(
     "SettingsChange", __config__=_STRICT, **_change_fields(),
 )
@@ -106,6 +118,8 @@ def _response_fields() -> dict[str, Any]:
     fields: dict[str, Any] = {name: (int, ...) for name in BOUNDS}
     fields["promo_allowed_discounts"] = (list[int], ...)
     fields["support_language"] = (str, ...)
+    for name in FLAGS:
+        fields[name] = (bool, ...)
     return fields
 
 
@@ -117,7 +131,11 @@ class AppSettings(BaseModel):
     """GET /api/v1/settings: the values the app shows (ruling of the BE-360
     gate, 2.6) -- the windows of the diary, the discounts of a promo code,
     the bounds of the practice form and the "long practice" of the catalog.
-    The withdrawal's minimum and fee come with the master's profile."""
+    The withdrawal's minimum and fee come with the master's profile.
+
+    master_sees_client_email (BE-397): whether a master sees his clients'
+    email and companies on this instance -- the rule, not a secret; the
+    answers themselves carry null and [] when it is off."""
 
     checkin_window_hours: int
     feedback_window_hours: int
@@ -127,3 +145,4 @@ class AppSettings(BaseModel):
     practice_max_participants_limit: int
     practice_series_max_occurrences: int
     practice_duration_long_min_minutes: int
+    master_sees_client_email: bool

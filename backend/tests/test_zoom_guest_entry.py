@@ -63,6 +63,7 @@ from app.modules.zoom.service import (
     split_guest_name,
 )
 from app.modules.zoom.zoom_client import ZoomAPIError
+from tests.brand_free import assert_brand_free
 from tests.helpers import auth_headers, full_cleanup_range, login_user
 
 PRACTICES_URL = "/api/v1/practices"
@@ -362,6 +363,7 @@ async def test_page_claims_a_name_that_outlives_the_request(
     assert "так посещение будет засчитано" in resp.text
     assert f"startapp=zoom__{code}" in resp.text
     assert "/user/practice-live/" not in resp.text  # FE-412
+    assert_brand_free(resp.text)  # BE-234: the name page, form and all
 
 
 @pytest.mark.asyncio
@@ -608,6 +610,7 @@ async def test_zoom_failure_with_no_shared_link_is_an_honest_page(
 
     assert resp.status_code == 200
     assert "Гостевой вход сейчас недоступен" in resp.text
+    assert_brand_free(resp.text)  # BE-234
     assert len(zoom.calls) == 1
 
 
@@ -666,6 +669,7 @@ async def test_meeting_not_active_is_an_honest_page_on_both_verbs(
     for resp in (page, enter):
         assert resp.status_code == 200
         assert "Гостевой вход сейчас недоступен" in resp.text
+        assert_brand_free(resp.text)  # BE-234
     assert await _rows(db_session, practice_id) == []
     assert zoom.calls == []
 

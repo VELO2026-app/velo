@@ -61,6 +61,7 @@ from app.modules.zoom.service import (
     ensure_host_registrant,
     ensure_shared_registrant,
     log_if_link_unavailable,
+    registrant_names,
 )
 from app.modules.zoom.zoom_client import (
     ZoomAPIError,
@@ -472,7 +473,10 @@ async def _attempt_registrant_create(
     Names are re-fetched from User via row.user_id (ZoomRegistrant doesn't
     store them -- only the frozen registration_email) rather than sent
     blank/placeholder, so a retried registrant shows the real person's name
-    on Zoom's side, not a generic stand-in.
+    on Zoom's side, not a generic stand-in. The missing parts follow
+    registrant_names by the row's OWN role (BE-234): a retried host gets the
+    host's stand-ins, as its first attempt and meeting_display_name do --
+    before BE-234 every retry took the student's.
 
     SW13 (Батч B, PROMPT №579): same broad `except Exception` fallback as
     attempt_zoom_meeting_create above, same reasoning -- a non-ZoomAPIError
@@ -480,8 +484,7 @@ async def _attempt_registrant_create(
     without ever surfacing create_failed.
     """
     user = await session.get(User, row.user_id)
-    first_name = (user.first_name if user else None) or "VELO"
-    last_name = (user.last_name if user else None) or "User"
+    first_name, last_name = registrant_names(user, row.role)
     try:
         response = await create_registrant(
             zoom_meeting_id=zoom_meeting.zoom_meeting_id,

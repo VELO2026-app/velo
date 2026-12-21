@@ -1,0 +1,93 @@
+# =============================================================================
+# VELO CI -- velo-dev takes a commit as soon as its CI is green (BE-399)
+#
+# WHY. velo-dev updates itself every day at 06:00 to the head of
+# deploy-machine (DM-325); an urgent fix should not wait for that. The
+# owner's decision 71: the deploy machine's hook is called after the
+# commit's CI is green, and only while the commit is still the head of the
+# branch.
+#
+# WHEN. A push workflow that carries required checks completes on
+# deploy-machine: CI, Backend tests, Primer check -- the ones
+# release-gate.mjs `classify` reads as `push` (velo-dev-update.test.mjs
+# holds this list to it). Each completion runs this once. The completion
+# after which every check is done is the one that calls; the others log
+# "no call" and stay green.
+#
+# WHAT. .github/scripts/velo-dev-update.mjs decides and calls; this file
+# only runs it. The rule of a green commit is the release gate's
+# (release-gate.mjs checkInputs + checkProblems). The script's header
+# describes every outcome and the KNOWN CEILING: the hook moves velo-dev to
+# the head of the branch, not to a given commit.
+#
+# SAFETY.
+#   - Only a push run of this repository goes on: a PR run of these
+#     workflows (a fork's branch may be named deploy-machine too) never
+#     reaches the job, nor the secret.
+#   - The code that runs is the default branch's own: the checkout of
+#     workflow_run is deploy-machine, never the run's head_sha.
+#   - fetch-depth 0: isDirectPush reads the parents of the commit; in a
+#     shallow clone the commit at the edge has none, and a direct push
+#     would pass for a merge no PR made -- the hook would never be called.
+#   - The token is the repository secret PRIMER_UPDATE_TOKEN, given to the
+#     one step that needs it.
+#
+# ONE AT A TIME. One group, nothing in progress cancelled: a running update
+# is followed to its end. GitHub keeps one pending run per group; a newer
+# pending run cancels the older pending one even so. That is safe: the
+# cancelled completion is the earlier one, and when it was the last for its
+# commit, its place is taken by a run for a newer commit -- the head. The
+# price is grey `cancelled` runs in the list of this workflow.
+#
+# Not a required check: the ruleset does not know this job, a red run here
+# holds no merge and no release. Red means velo-dev did not take the commit
+# (or this job could not tell) -- the owner sees it in GitHub, not only in
+# the Panel (decision 25).
+# =============================================================================
+name: velo-dev update
+
+on:
+  workflow_run:
+    workflows: [CI, Backend tests, Primer check]
+    types: [completed]
+    branches: [deploy-machine]
+
+concurrency:
+  group: velo-dev-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: velo-dev update
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    # The script waits at most 30 min for one update, and it may wait twice:
+    # for an update already running before its POST, then for its own. Two
+    # waits and a margin, so the job always ends by the script's own line.
+    timeout-minutes: 65
+    permissions:
+      # the head of deploy-machine (GET branches), the checkout
+      contents: read
+      # the required checks on the commit and on the head of its PR
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the parents of the commit (a direct push or a merge)
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Call the hook when the commit is green and still the head
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          PRIMER_UPDATE_TOKEN: ${{ secrets.PRIMER_UPDATE_TOKEN }}
+        run: node .github/scripts/velo-dev-update.mjs

@@ -77,7 +77,11 @@
   },
   "methodPicker": {
     "custom": "Свій варіант",
-    "directionPlaceholder": "Укажіть напрямок…"
+    "searchPlaceholder": "Знайти підхід",
+    "searchLabel": "Пошук підходу",
+    "addOwn": "Додати «{text}» своїм варіантом",
+    "removeOwn": "Прибрати свій варіант «{text}»",
+    "limit": "Можна обрати не більше 20 підходів."
   },
   "masterCard": {
     "profileUnavailable": "Профіль майстра недоступний"

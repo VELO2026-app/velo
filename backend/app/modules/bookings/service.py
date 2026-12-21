@@ -1188,8 +1188,12 @@ async def get_attendance(
       - checkins: booking_id -> PRE Checkin, the participant's pre-practice
                   check-in (mood + comment), when they left one.
     ...and unmatched_count: the size of the Zoom unmatched bucket for this
-    practice (E21 plan sec 6) -- COUNT only, no PII, since the master is
-    not an admin. 0 if there's no Zoom meeting for this practice at all.
+    practice (E21 plan sec 6) -- COUNT only: the bucket's rows are not
+    shown to the master, they can be anyone who joined by the link, not a
+    participant of his. What he sees of his own participants -- their
+    email and companies under the instance's setting -- is BE-397's
+    (bookings/client_contacts.py, called by the router). 0 if there's no
+    Zoom meeting for this practice at all.
 
     Both maps are built with one batch query each (id IN (...)), so the
     endpoint stays N+1-free no matter how many participants there are.
@@ -1243,7 +1247,8 @@ async def get_attendance(
     )
 
     # E21 step G: unmatched-bucket count for the master's roster (count
-    # only, no raw rows -- the master is not an admin). Local import keeps
+    # only, no raw rows -- they can be strangers who joined by the link; see
+    # the docstring). Local import keeps
     # the bookings -> zoom dependency one-way, same pattern as diary above.
     from app.modules.zoom.models import ZoomAttendanceSegment, ZoomMeeting
 

@@ -5,11 +5,13 @@
 // Run by the scope job of ci.yml and by release.yml before the gate itself.
 // Locally: node --test .github/scripts/release-gate.test.mjs
 // =============================================================================
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
 import assert from 'node:assert/strict'
 
 import {
@@ -18,6 +20,7 @@ import {
   ROOT,
   Refusal,
   checkCommitMsg,
+  checkInputs,
   checkProblems,
   isDirectPush,
   classify,
@@ -498,3 +501,84 @@ test('a release is refused by a check or by a subject, each with its reason', ()
     [`"A" on ${SHA}: failure`],
   )
 })
+
+// -- BE-399: one gathering for the release and for velo-dev ---------------------
+
+test('checks() and checkInputs ask the commit the same and see the same', async () => {
+  // A GitHub API of our own: every required check has one run, green unless
+  // `red` names it; the commit's PR is #7. What is asked is written down.
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim()
+  const asked = []
+  let red = null
+  const server = createServer((request, response) => {
+    asked.push(request.url)
+    const url = new URL(request.url, 'http://gate.test')
+    let body = { message: 'Not Found' }
+    if (url.pathname.endsWith('/check-runs')) {
+      const name = url.searchParams.get('check_name')
+      const conclusion = name === red ? 'failure' : 'success'
+      body = { total_count: 1, check_runs: [run(1, conclusion, { name })] }
+    } else if (url.pathname.endsWith('/pulls')) {
+      body = [pull({ merge_commit_sha: sha })]
+    } else response.statusCode = 404
+    response.setHeader('content-type', 'application/json')
+    response.end(JSON.stringify(body))
+  })
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  const env = {
+    GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+    GITHUB_REPOSITORY: 'velo/velo',
+    GH_TOKEN: 'a-test-value',
+  }
+  // checks() as release.yml runs it: LAST is the commit, so no subject is judged.
+  const checks = () =>
+    promisify(execFile)(
+      process.execPath,
+      [join(ROOT, '.github/scripts/release-gate.mjs'), 'checks'],
+      {
+        cwd: ROOT,
+        env: { ...process.env, ...env, SHA: sha, LAST: sha, NO_PROXY: '127.0.0.1' },
+      },
+    ).then(
+      ({ stdout }) => ({ code: 0, out: stdout }),
+      (error) => ({ code: error.code, out: `${error.stdout}${error.stderr}` }),
+    )
+  // checkInputs as velo-dev-update.mjs calls it: in this process, by the same env.
+  const inputs = async () => {
+    const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]))
+    Object.assign(process.env, env)
+    try {
+      return await checkInputs(sha)
+    } finally {
+      for (const [k, v] of Object.entries(before)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
+  }
+  try {
+    const green = await checks()
+    const askedByChecks = asked.splice(0)
+    const input = await inputs()
+    // Y: something was asked, and it was every required check.
+    assert.ok(askedByChecks.length >= 3, askedByChecks.join('\n'))
+    assert.deepEqual(asked.splice(0), askedByChecks)
+    assert.equal(green.code, 0, green.out)
+    assert.match(green.out, /every required check is green/)
+    assert.deepEqual(checkProblems(input), [])
+    for (const [name] of input.kinds)
+      assert.match(green.out, new RegExp(`: ${literal(name)}$`, 'm'))
+
+    // One red check: both say the same reason.
+    red = [...input.kinds].find(([, kind]) => kind === 'push')[0]
+    const refused = await checks()
+    const why = checkProblems(await inputs())
+    assert.deepEqual(why, [`"${red}" on ${sha}: failure`])
+    assert.equal(refused.code, 1, refused.out)
+    assert.ok(refused.out.includes(why[0]), refused.out)
+  } finally {
+    server.close()
+  }
+})
+
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

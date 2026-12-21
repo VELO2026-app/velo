@@ -13,9 +13,11 @@ from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import and_, extract, func, or_, select
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.instance_settings import InstanceSettings, read_instance_settings
+from app.modules.masters.models import MasterProfile
 from app.modules.practices.audience_service import viewer_audience_clause
 from app.modules.practices.enrichment_service import (
     attendance_counts_for_practices,
@@ -287,6 +289,7 @@ async def list_public_practices(
     direction: list[str] | None = None,
     difficulty: list[str] | None = None,
     style: list[str] | None = None,
+    language: list[str] | None = None,
     duration_bucket: Literal["short", "long"] | None = None,
     time_of_day: Literal[
         "night", "morning", "day", "evening",
@@ -308,7 +311,8 @@ async def list_public_practices(
     longer be booked. Passing an explicit `status` bypasses the time gate and
     matches that status exactly (no future-only restriction). Supports
     filtering by master, type, date range, and the Calendar facets
-    (direction / difficulty / style / duration_bucket / time_of_day).
+    (direction / difficulty / style / duration_bucket / time_of_day /
+    language).
 
     master_id filters to ONE master; master_ids to a SET of them (internal
     parameter, not exposed by the public route). An empty master_ids list
@@ -408,6 +412,28 @@ async def list_public_practices(
     if style:
         filters.append(
             Practice.data["taxonomy"]["style"].as_string().in_(style)
+        )
+
+    # language (BE-389): the practices of the psychologists who list at
+    # least one of these in data.profile.languages (JSONB ?|), compared as
+    # stored -- one dictionary of the frontend writes them. The question is
+    # about the master, so it is a condition on Practice.master_id, not a
+    # join: a psychologist with two of the languages still gives each of his
+    # practices once, and the count below stays the page's. Not master_ids:
+    # that one is set by callers (a school's page) and means "these masters";
+    # mixing the two would make an empty answer of one look like the other.
+    # A psychologist with no `profile`, no `languages` key, null or [] never
+    # matches -- ?| gives NULL or false for them. (Every practice's master
+    # has a MasterProfile: practices.master_id references it.)
+    if language:
+        filters.append(
+            Practice.master_id.in_(
+                select(MasterProfile.user_id).where(
+                    MasterProfile.data["profile"]["languages"].has_any(
+                        array(language)
+                    )
+                )
+            )
         )
 
     # The catalog's bounds of THIS request (the instance's settings, BE-360).

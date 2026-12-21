@@ -966,7 +966,6 @@
         "declineFailed": "Couldn't decline the request"
       },
       "accepted": {
-        "booked": "Booked: {name}",
         "title": "Request approved: {name}",
         "notBooked": "No booking yet. This person will book it themselves."
       }

@@ -581,17 +581,22 @@ describe('an approved request', () => {
     shown.value = practice({ addressee_user_id: 'u1' })
   })
 
-  it.each(['pending', 'confirmed'] as const)('says who is booked (%s)', async (status) => {
-    roster.value = participants('u1', status)
-    await open()
-    expect(text()).toContain('Записан: Анна')
-    expect(text()).not.toContain('Записи пока нет')
-  })
+  it.each(['pending', 'confirmed'] as const)(
+    'draws no panel for a booked person (%s)',
+    async (status) => {
+      roster.value = participants('u1', status)
+      await open()
+      expect(byTestId('personal-link')).toBeNull()
+      expect(text()).not.toContain('Записан')
+      expect(text()).not.toContain('Запрос одобрен')
+      expect(text()).not.toContain('Записи пока нет')
+    },
+  )
 
   it('says there is no booking yet when the participants have nobody', async () => {
     roster.value = participants('u1', 'cancelled')
     await open()
-    expect(text()).toContain('Запрос одобрен: Анна')
+    expect(byTestId('personal-link-accepted')?.textContent).toContain('Запрос одобрен: Анна')
     expect(text()).toContain('Записи пока нет')
   })
 
@@ -605,7 +610,7 @@ describe('an approved request', () => {
     shown.value = practice({ addressee_user_id: null })
     roster.value = participants('u1', 'confirmed')
     await open()
-    expect(text()).toContain('Записан: Анна')
+    expect(byTestId('personal-link')).toBeNull()
     expect(byTestId('personal-link-issue')).toBeNull()
   })
 

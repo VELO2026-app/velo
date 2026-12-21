@@ -110,7 +110,9 @@ services:
     # (contract 3 rule 19): one image for every instance of a commit.
     # API_BASE_URL, TELEGRAM_BOT_URL, LANGUAGES, DEFAULT_LANGUAGE, CURRENCY ->
     # /config.json (FE-129, BE-295); DEFAULT_LANGUAGE also -> the manifest (FE-155);
-    # the option flags OPTION_<O> -> /config.json `options` (FE-151). Every
+    # the option flags OPTION_<O> -> /config.json `options` (FE-151);
+    # POSTHOG_KEY, POSTHOG_HOST -> /config.json and, with OPTION_POSTHOG on,
+    # the CSP's connect-src (FE-491). Every
     # option of primer.yaml reaches this service
     # (backend/tests/test_primer_env.py).
     environment:
@@ -129,6 +131,9 @@ services:
       OPTION_EMAIL_OPEN: ${OPTION_EMAIL_OPEN:?}
       OPTION_LOGIN: ${OPTION_LOGIN:?}
       OPTION_OAUTH: ${OPTION_OAUTH:?}
+      OPTION_POSTHOG: ${OPTION_POSTHOG:?}
+      POSTHOG_KEY: ${POSTHOG_KEY:?}
+      POSTHOG_HOST: ${POSTHOG_HOST:?}
     depends_on:
       app: { condition: service_healthy }
     healthcheck:

@@ -51,6 +51,8 @@ interface Facts {
   leaked?: string[]
   layout?: string[]
   demo?: boolean
+  swRepeats?: string[]
+  swShellFallback?: boolean
 }
 
 const {
@@ -67,6 +69,7 @@ const {
   MODULE_CHUNKS,
   normalizeDecl,
   planCells,
+  serviceWorkerFacts,
   skinLeaks,
   DASHBOARD_DEMO_MARKER,
   ADMIN_DEMO_MARKER,
@@ -108,6 +111,7 @@ const {
   MODULE_CHUNKS: Record<string, RegExp[]>
   normalizeDecl(decl: string): string
   planCells(editions: unknown, skins: Array<{ label: string; source: string }>): Cell[]
+  serviceWorkerFacts(sw: string): { swRepeats: string[]; swShellFallback: boolean }
   tokenDecls(css: string): string[]
 }
 
@@ -341,6 +345,20 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     expect(fails[0]).toContain('asset count')
   })
 
+  it('a precache that lists a URL twice fails, the URL named (FE-493)', () => {
+    const fails = withFact('nova/full', { swRepeats: ['icons/icon-192.png'] })
+    expect(fails).toEqual([
+      'nova/full: sw.js precaches a URL twice (icons/icon-192.png) -- with two revisions the worker does nothing',
+    ])
+  })
+
+  it('a worker that answers navigations with the app shell fails (FE-493)', () => {
+    const fails = withFact('golden/full', { swShellFallback: true })
+    expect(fails).toEqual([
+      'golden/full: sw.js answers navigations with the app shell -- /build-info.json would show the 404 screen',
+    ])
+  })
+
   it('the cut editions are free to have fewer assets than full', () => {
     const fails = withFact('golden/core', { assets: 1 })
     expect(fails).toEqual([])
@@ -351,6 +369,36 @@ describe('evaluateMatrix (tz-whitelabel §6 gate)', () => {
     const fails = evaluateMatrix({ cells: CELLS, facts: rest, expected: EXPECTED })
     expect(fails).toHaveLength(1)
     expect(fails[0]).toContain('never built')
+  })
+})
+
+describe('serviceWorkerFacts (FE-493: the built sw.js)', () => {
+  // The shape of the minified generateSW output.
+  const sw = (entries: string, rest = '') =>
+    `define(["./workbox-1"],function(e){e.precacheAndRoute([${entries}],{}),e.cleanupOutdatedCaches()${rest}})`
+  const icon = (revision: string) => `{url:"icons/icon-192.png",revision:"${revision}"}`
+  const chunk = '{url:"assets/app-1.js",revision:null}'
+
+  it('a list of distinct URLs and no navigation route is clean', () => {
+    expect(serviceWorkerFacts(sw(`${icon('a')},${chunk}`))).toEqual({
+      swRepeats: [],
+      swShellFallback: false,
+    })
+  })
+
+  it('a URL listed twice is reported once', () => {
+    expect(serviceWorkerFacts(sw(`${icon('a')},${chunk},${icon('b')}`)).swRepeats).toEqual([
+      'icons/icon-192.png',
+    ])
+  })
+
+  it('a navigation route to the shell is reported', () => {
+    const route = ',e.registerRoute(new e.NavigationRoute(e.createHandlerBoundToURL("index.html")))'
+    expect(serviceWorkerFacts(sw(chunk, route)).swShellFallback).toBe(true)
+  })
+
+  it('a worker with no precache list is an error, not a clean one', () => {
+    expect(() => serviceWorkerFacts('self.skipWaiting()')).toThrow('no precacheAndRoute')
   })
 })
 

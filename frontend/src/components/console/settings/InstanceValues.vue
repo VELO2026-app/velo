@@ -2,7 +2,8 @@
   VELO Frontend -- InstanceValues (FE-436)
 
   The values of the instance the admin changes on the fly (BE-360), at the top
-  of the "instance" tab: they act at once, without a rebuild. One card per
+  of the "instance" tab: they act at once, without a rebuild. A yes/no value
+  (BE-397) is a switch, saved with its card like the rest. One card per
   group (settingFields.ts), saved on its own; a save sends only what changed.
   "Changed" is against the value the field was filled with: a field nobody typed
   in, or one put back, follows a background refetch and is never sent, so it
@@ -33,8 +34,17 @@
       >
         <form v-if="canManage" class="values__form" novalidate @submit.prevent="save(group)">
           <div v-for="field in group.fields" :key="field.name" class="values__field">
+            <div v-if="field.kind === 'flag'" class="values__flag">
+              <span>{{ settingLabel(field.name) }}</span>
+              <VSwitch
+                :model-value="form[field.name].text === 'true'"
+                :aria-label="settingLabel(field.name)"
+                :data-testid="`value-${field.name}`"
+                @update:model-value="(on: boolean) => choose(field, String(on))"
+              />
+            </div>
             <VSelect
-              v-if="field.kind === 'language'"
+              v-else-if="field.kind === 'language'"
               :model-value="form[field.name].text"
               :label="settingLabel(field.name)"
               :options="languages"
@@ -97,7 +107,7 @@
 import { t } from '@/locales'
 import { reactive, ref, watch } from 'vue'
 import { useQuery, useQueryCache } from '@pinia/colada'
-import { VButton, VEmptyState, VInput, VSelect } from '@/components/ui'
+import { VButton, VEmptyState, VInput, VSelect, VSwitch } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import {
@@ -231,6 +241,11 @@ function span(field: SettingField): string {
 function shown(field: SettingField): string {
   const current = values.value
   if (!current) return ''
+  if (field.kind === 'flag') {
+    return current[field.name]
+      ? t('console.settings.instance.on')
+      : t('console.settings.instance.off')
+  }
   if (field.kind === 'language') {
     const language = languages.find((l) => l.value === current.support_language)
     return language?.label ?? current.support_language
@@ -337,6 +352,15 @@ async function save(group: SettingGroup): Promise<void> {
 .values__field :deep(.v-select:not(.v-select--error) .v-select__field:not(:focus)) {
   border-color: var(--velo-border-light);
   font-size: var(--velo-fs-16);
+}
+
+.values__flag {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-primary);
 }
 
 .values__hint {

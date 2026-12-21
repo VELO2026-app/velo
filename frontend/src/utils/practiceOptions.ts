@@ -1,5 +1,6 @@
-// Shared practice form options.
-// Used by CreatePracticeView and EditPracticeView to avoid duplication (W-2).
+// Shared options and labels: the `UTC+3` offset of a timezone, the audience
+// kinds of a practice, the direction and style options. One module, so each of
+// them exists once (W-2).
 //
 // tz-i18n: every label resolves at ACCESS time (getters over the catalogs) --
 // no locale text lives in this module. Values stay canonical codes.

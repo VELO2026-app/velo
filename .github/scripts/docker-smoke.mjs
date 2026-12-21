@@ -57,6 +57,11 @@ const ENV = {
   OPTION_EMAIL_OPEN: 'false',
   OPTION_LOGIN: 'true',
   OPTION_OAUTH: 'false',
+  // FE-491: the option on, so the entrypoint writes PostHog's address into the
+  // CSP; an invented key and address (no real project in this repository).
+  OPTION_POSTHOG: 'true',
+  POSTHOG_KEY: 'phc_velo_ci_smoke_not_a_key',
+  POSTHOG_HOST: 'https://ph.example.test',
 }
 // config.json key -> the env var it must carry (nginx/config.json.template).
 // A dotted key is a key inside a block: `options.payments` is
@@ -67,6 +72,8 @@ const CONFIG = {
   defaultLocale: 'DEFAULT_LANGUAGE',
   locales: 'LANGUAGES',
   currency: 'CURRENCY',
+  posthogKey: 'POSTHOG_KEY',
+  posthogHost: 'POSTHOG_HOST',
   'options.payments': 'OPTION_PAYMENTS',
   'options.schools': 'OPTION_SCHOOLS',
   'options.zoom': 'OPTION_ZOOM',
@@ -77,6 +84,7 @@ const CONFIG = {
   'options.email_open': 'OPTION_EMAIL_OPEN',
   'options.login': 'OPTION_LOGIN',
   'options.oauth': 'OPTION_OAUTH',
+  'options.posthog': 'OPTION_POSTHOG',
 }
 // The value at a dotted CONFIG key, or undefined.
 const at = (obj, key) => key.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj)
@@ -168,6 +176,16 @@ try {
   const root = await get('/')
   check(root.status === 200, `/ -> 200 (got ${root.status})`)
   check(root.type.startsWith('text/html') && root.body.includes('id="app"'), '/ serves the SPA index.html')
+
+  // --- CSP: PostHog's sources in connect-src (FE-491) -----------------------
+  const csp = (await fetch(`${base}/`, { signal: AbortSignal.timeout(5000) })).headers.get(
+    'content-security-policy-report-only',
+  ) ?? ''
+  const connect = /connect-src ([^;]*)/.exec(csp)?.[1] ?? ''
+  check(
+    connect.split(' ').includes(ENV.POSTHOG_HOST),
+    `CSP connect-src lists $POSTHOG_HOST (got ${JSON.stringify(connect)})`,
+  )
 
   // --- health endpoints are closed here -------------------------------------
   for (const path of ['/health', '/ready']) {

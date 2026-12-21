@@ -544,8 +544,9 @@ app.add_middleware(RequestContextMiddleware)
 @app.get("/")
 async def root() -> dict:
     """Root endpoint -- the API's name. No version (BE-239): the release of
-    a running app is the `release` of GET /health."""
-    return {"name": "VELO API"}
+    a running app is the `release` of GET /health. No brand (BE-234, owner
+    ruling 20.12): every instance answers here; until BE-234 "VELO API"."""
+    return {"name": "API"}
 
 
 # GET /health and GET /ready of protocol 9 (core/report.py).

@@ -68,6 +68,7 @@
 # SAME functions. Nothing here is reimplemented twice.
 # =============================================================================
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import (
@@ -422,6 +423,28 @@ def _is_school_audience_clause(user_id: UUID) -> ColumnElement[bool]:
     )
 
 
+def _closed_school_student(
+    member_user: UUID | ColumnElement,
+) -> ColumnElement[bool]:
+    """True iff the (correlated) School is closed and ACTIVE (curator
+    verified, I-6) and `member_user` is its student (kind='student').
+    `member_user` is a person's id or a column of the enclosing SELECT --
+    the body of closed_schools_of_student and of
+    closed_school_names_of_students below, the one definition in two
+    shapes (BE-397)."""
+    return and_(
+        School.is_closed.is_(True),
+        _curator_profile_verified(School.curator_user_id),
+        select(SchoolMember.id)
+        .where(
+            SchoolMember.school_id == School.id,
+            SchoolMember.user_id == member_user,
+            SchoolMember.kind == SchoolMemberKind.STUDENT.value,
+        )
+        .exists(),
+    )
+
+
 def closed_schools_of_student(user_id: UUID) -> Select:
     """SELECT School.id of every closed, ACTIVE school (curator verified,
     I-6) where `user_id` is a student (kind='student'). The ONE definition
@@ -429,17 +452,29 @@ def closed_schools_of_student(user_id: UUID) -> Select:
     does the decision whether the company pays a booking (BE-317,
     company_limits/service.py decide_payer), which the outcome's B2B
     snapshot then reads from the purchase -- what a student may see and
-    what his company pays for cannot part ways."""
-    return select(School.id).where(
-        School.is_closed.is_(True),
-        _curator_profile_verified(School.curator_user_id),
-        select(SchoolMember.id)
-        .where(
-            SchoolMember.school_id == School.id,
-            SchoolMember.user_id == user_id,
-            SchoolMember.kind == SchoolMemberKind.STUDENT.value,
-        )
-        .exists(),
+    what his company pays for cannot part ways.
+
+    A person's id, not a column: as the inner SELECT of an IN, a column of
+    an outer query does not reach the EXISTS two levels down -- it would
+    stand there as a table of its own, "every closed school with any
+    student" (gate BE-397). For many people at once:
+    closed_school_names_of_students."""
+    return select(School.id).where(_closed_school_student(user_id))
+
+
+def closed_school_names_of_students(user_ids: Collection[UUID]) -> Select:
+    """SELECT (User.id, School.name) -- the companies of each of `user_ids`
+    by the definition of closed_schools_of_student, for a page of people at
+    once (BE-397, a master's view of his clients: bookings/client_contacts.py).
+    One row per person and company, ordered by the company's name then id,
+    so each person's names come out in that order; a person with none has
+    no row. The definition is the JOIN's condition: both correlations --
+    the school and the person -- reach the EXISTS from this one SELECT."""
+    return (
+        select(User.id, School.name)
+        .join(School, _closed_school_student(User.id))
+        .where(User.id.in_(user_ids))
+        .order_by(School.name, School.id)
     )
 
 

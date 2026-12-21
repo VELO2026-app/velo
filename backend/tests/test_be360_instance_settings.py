@@ -151,8 +151,11 @@ STARTS: dict[str, object] = {
 }
 # The values later migrations added to the row, at their starts -- not the
 # be360a1b2c3d revision's, whose row STARTS is: package_max_sessions
-# (be307a1b2c3d, BE-307).
-LATER_STARTS: dict[str, object] = {"package_max_sessions": 20}
+# (be307a1b2c3d, BE-307), master_sees_client_email (be397a1b2c3d, BE-397).
+LATER_STARTS: dict[str, object] = {
+    "package_max_sessions": 20,
+    "master_sees_client_email": False,
+}
 
 APP_NAMES = {
     "checkin_window_hours",
@@ -163,6 +166,8 @@ APP_NAMES = {
     "practice_max_participants_limit",
     "practice_series_max_occurrences",
     "practice_duration_long_min_minutes",
+    # BE-397: whether a master sees his clients' email and companies.
+    "master_sees_client_email",
 }
 
 
@@ -390,12 +395,16 @@ async def test_the_store_holds_the_starting_values(
     BE-307 added package_max_sessions (its migration be307a1b2c3d, start
     20): the inventory's 27 values of BE-360 are right as they were, and
     the row now holds 28 -- the count and the starts name it
-    (LATER_STARTS) instead of leaving it unchecked."""
+    (LATER_STARTS) instead of leaving it unchecked.
+
+    28 was right until BE-397 added master_sees_client_email (its
+    migration be397a1b2c3d, start false, ruling 76): the row holds 29, and
+    LATER_STARTS names its start the same way."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 28
+    assert len(NAMES) == 29
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )
@@ -1038,8 +1047,14 @@ async def test_a_purchase_reading_the_old_platforms_share_with_a_new_schools(
 async def test_the_app_reads_its_values_and_the_next_request_sees_a_change(
     client: AsyncClient, admin: dict, instance_values: InstanceValues,
 ) -> None:
-    """Gate 2.6: any signed-in person, exactly the eight values; without a
-    token 401. Item 3: a value the admin changed is in the next answer."""
+    """Gate 2.6: any signed-in person, exactly the values of APP_NAMES;
+    without a token 401. Item 3: a value the admin changed is in the next
+    answer.
+
+    The eight values of BE-360 were exactly the answer until BE-397 added
+    master_sees_client_email to it (ruling 76, the gate's B8: the app
+    decides by it whether to show the client's email) -- APP_NAMES holds
+    nine now, and the exact comparison stays."""
     user = await _person(client, 1)
     assert (await client.get(APP_SETTINGS)).status_code == 401
     resp = await client.get(APP_SETTINGS, headers=user["h"])

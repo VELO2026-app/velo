@@ -2,7 +2,7 @@
 // VELO Frontend -- the values of the instance the admin changes (FE-436)
 // =============================================================================
 //
-// The fields of `GET/PATCH /api/v1/admin/settings` (BE-360, BE-307) as the
+// The fields of `GET/PATCH /api/v1/admin/settings` (BE-360, BE-307, BE-397) as the
 // settings screen shows them: how they are grouped, how a value is written
 // into its field and read back, and where the server's refusal belongs.
 //
@@ -20,8 +20,8 @@ import { amountText, parseAmount } from '@/utils/priceInput'
 
 export type SettingName = keyof AdminSettings
 
-/** How a value is typed and sent. */
-export type SettingKind = 'int' | 'money' | 'discounts' | 'language'
+/** How a value is typed and sent; a flag is a switch (BE-397). */
+export type SettingKind = 'int' | 'money' | 'discounts' | 'language' | 'flag'
 
 /** The unit written after a field. */
 export type SettingUnit = 'percent' | 'hours' | 'minutes' | 'seconds' | 'days'
@@ -65,6 +65,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { name: 'practice_series_max_occurrences', kind: 'int' },
       { name: 'practice_duration_long_min_minutes', kind: 'int', unit: 'minutes', hint: true },
       { name: 'practice_autofinalize_buffer_minutes', kind: 'int', unit: 'minutes', hint: true },
+      { name: 'master_sees_client_email', kind: 'flag', hint: true },
     ],
   },
   {
@@ -122,12 +123,13 @@ export function settingText(field: SettingField, values: AdminSettings): string 
   return String(value)
 }
 
-type SettingValue = number | number[] | string
+type SettingValue = number | number[] | string | boolean
 
 /** What a field sends for what is typed, or null when it cannot be sent. */
 function parseSetting(kind: SettingKind, text: string): SettingValue | null {
   const value = text.trim()
   if (kind === 'language') return value || null
+  if (kind === 'flag') return value === 'true' ? true : value === 'false' ? false : null
   if (kind === 'money') return parseAmount(value)
   if (kind === 'int') return /^\d{1,10}$/.test(value) ? Number(value) : null
   const parts = value.split(/[,;\s]+/).filter(Boolean)

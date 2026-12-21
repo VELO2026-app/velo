@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # The machine velo-dev runs: release v0.1.22 (tag at 1f13d6a0), pinned
+      # The machine velo-dev runs: release v0.1.27 (tag at b8d1dfe2), pinned
       # by its README's recipe -- the tag, the sha256 of its wheel (as the
       # release's SHA256SUMS has it) and of requirements.lock at the tag.
       # v0.1.12 and v0.1.13 added refusals an older pin does not know:
@@ -66,11 +66,21 @@ jobs:
       # a validate on a slot mounted into dependencies alone (R10.apply,
       # DM-269) and opens a route's paths alone under `only: true` (DM-271)
       # -- a pin behind the box lets CI pass a commit the box refuses.
+      # v0.1.23-v0.1.27 (BE-383) keep v0.1.22's rules of primer.yaml and
+      # primer.lock (their schemas and pridem/contract.py are the same):
+      # v0.1.23 is v0.1.22's commit; v0.1.24 (DM-291) makes a package
+      # given to `check --packages` out of step a warning, not a refusal;
+      # v0.1.25 (DM-293, DM-237) is the Panel's and the box's alone; v0.1.26
+      # (DM-309) runs the product's tests by the command `test` alone, never
+      # in a deploy, and makes every limit of a run a key of the passport's
+      # policies.limits; v0.1.27 (DM-309) makes every check of a run a
+      # switch of the passport's policies.checks. Their requirements.lock is
+      # v0.1.22's, byte for byte.
       # RULE: this pin is raised by a delivery on every machine release that
       # velo-dev gets (velo-dev updates by its Panel's button, not by this
       # file), so a green CI keeps meaning "the box takes this commit".
-      PRIDEM_TAG: v0.1.22
-      PRIDEM_WHEEL_SHA256: "06dbac59186ff2fc8d29f7fe25e94d626a394dfa2e953e7f334f07a3df99d2c6"
+      PRIDEM_TAG: v0.1.27
+      PRIDEM_WHEEL_SHA256: "118de235470edfe1f570a5d191951cdaa9bc13288739675028f1aff7bd8360c5"
       PRIDEM_LOCK_SHA256: "a58fcf190835bda62bd2bd8c2bf875a824137de2bb105c8bfefbe8bea024d7b8"
     steps:
       - uses: actions/checkout@v7

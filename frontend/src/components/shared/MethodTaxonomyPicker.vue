@@ -6,9 +6,10 @@
   edit-profile methods block and the pending method-change display all share a
   single source of truth (DS-single-source mandate).
 
-  Presentational + DS-token-clean. Owns: level-1 direction chips, per-direction
-  level-2 style chips, the white-card layout, and the custom input
-  (i18n:methodPicker.custom). Selection state is internal; the public contract
+  Presentational + DS-token-clean. Owns: the search field with suggestions
+  (FE-490), level-1 direction chips, per-direction level-2 style chips, the
+  white-card layout, and the master's own variants (several, as removable
+  chips). Selection state is internal; the public contract
   is a v-model of the STORED flat `methods: string[]` ("direction — style"
   vocabulary), parsed and flattened through @/utils/methodTaxonomy (an
   unmatched string is kept, Q3=A). The outer section label + any validation error stay
@@ -16,11 +17,16 @@
   i18n:masterScreens.masterApply.fields.directions vs the edit-profile methods
   title i18n:user.screens.editProfile.methods.title).
 
+  FE-490: a search field over the chips. From two letters it suggests catalog
+  directions and styles (case, hyphens and spaces ignored); a suggestion marks
+  the method. When the catalog has no match, the field offers to add the typed
+  text as the master's own variant. Own variants are many; the whole set is
+  capped at MAX_METHODS (the API's methods limit).
+
   Props:
     - modelValue  : the stored flat methods (v-model).
-    - allowCustom : show the custom chip (i18n:methodPicker.custom) + free-text
-                    input (default true;
-                    force off in readonly).
+    - allowCustom : offer "add as own variant" for text the catalog does not
+                    have (default true; force off in readonly).
     - readonly    : render as a non-interactive summary — only the SELECTED
                     directions/styles, as filled non-clickable chips, no custom
                     control. Used by the pending method-change display (the
@@ -47,8 +53,43 @@
       <VLoader v-else size="sm" />
     </template>
 
-    <!-- Level 1: directions (+ the custom chip i18n:methodPicker.custom when editable). -->
-    <VCard v-else class="mtp__chip-card" padding="none">
+    <!-- Search (FE-490): suggestions from the catalog, or "add as own variant". -->
+    <div v-if="catalog && !readonly" class="mtp__search">
+      <VInput
+        v-model="query"
+        :placeholder="t('methodPicker.searchPlaceholder')"
+        :aria-label="t('methodPicker.searchLabel')"
+        kind="search"
+        :maxlength="MAX_METHOD_LENGTH"
+        v-bind="nav.comboboxAttrs.value"
+        @focus="onFieldFocus"
+        @blur="commitPendingOwn"
+        @keydown="onSearchKeydown"
+      >
+        <template #suffix><IconSearch :size="18" /></template>
+      </VInput>
+      <div v-if="rows.length" class="mtp__list" v-bind="nav.listAttrs()">
+        <button
+          v-for="(row, i) in rows"
+          :key="row.key"
+          type="button"
+          class="mtp__row"
+          :class="{ 'mtp__row--active': row.selected }"
+          v-bind="nav.optionAttrs(i, row.selected)"
+          @click="pick(row)"
+        >
+          <span class="mtp__row-text">
+            {{ row.kind === 'own' ? t('methodPicker.addOwn', { text: row.text }) : row.label }}
+          </span>
+          <span v-if="row.selected" class="mtp__row-check"><IconCheck :size="18" /></span>
+          <span v-else-if="row.kind === 'own'" class="mtp__row-check"><IconPlus :size="18" /></span>
+        </button>
+      </div>
+      <p v-if="atLimit && query.trim()" class="mtp__note">{{ t('methodPicker.limit') }}</p>
+    </div>
+
+    <!-- Level 1: directions, then the master's own variants. -->
+    <VCard v-if="catalog" class="mtp__chip-card" padding="none">
       <div class="mtp__chips">
         <VChip
           v-for="dir in level1Directions"
@@ -60,25 +101,27 @@
         >
           {{ dir.label }}
         </VChip>
+        <!-- The master's own variants (and, in readonly, every string no row
+             took: parseMethods SURFACES them instead of dropping them, Q3=A).
+             Editable: a tap removes the variant. -->
         <VChip
-          v-if="allowCustom && !readonly"
+          v-for="text in selection.custom"
+          :key="`own-${text}`"
           size="md"
-          clickable
-          :active="selection.customEnabled"
-          @click="toggleCustom"
+          :clickable="!readonly"
+          :active="true"
+          :aria-label="readonly ? undefined : t('methodPicker.removeOwn', { text })"
+          @click="removeCustom(text)"
         >
-          {{ t('methodPicker.custom') }}
+          {{ customMethodLabel(text) }}
+          <IconClose v-if="!readonly" :size="14" />
         </VChip>
-        <!-- Readonly display of the strings no row took (R3/R4 fix, PROMPT №391):
-             parseMethods SURFACES them instead of dropping them (Q3=A). -->
-        <template v-if="readonly">
-          <VChip v-for="text in selection.custom" :key="text" size="md" :active="true">
-            {{ customMethodLabel(text) }}
-          </VChip>
-        </template>
       </div>
       <p v-if="!readonly && catalog.directions.length === 0" class="mtp__note">
         {{ t('practice.taxonomy.catalogEmpty') }}
+      </p>
+      <p v-if="!readonly && atLimit && !query.trim()" class="mtp__note">
+        {{ t('methodPicker.limit') }}
       </p>
     </VCard>
 
@@ -103,15 +146,6 @@
         </VChip>
       </div>
     </VCard>
-
-    <!-- The custom chip (i18n:methodPicker.custom): a direction the catalog does not list. -->
-    <VInput
-      v-if="catalog && allowCustom && !readonly && selection.customEnabled"
-      v-model="customText"
-      :placeholder="t('methodPicker.directionPlaceholder')"
-      class="mtp__other"
-      @focus="onFieldFocus"
-    />
   </div>
 </template>
 
@@ -119,6 +153,8 @@
 import { t } from '@/locales'
 import { computed, reactive, ref, watch } from 'vue'
 import { VCard, VChip, VInput, VLoader } from '@/components/ui'
+import { IconCheck, IconClose, IconPlus, IconSearch } from '@/components/icons'
+import { useListboxNav } from '@/composables/useListboxNav'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
@@ -132,9 +168,11 @@ import {
   flattenMethods,
   parseMethods,
   directionLabel,
+  resolveStyleLabel,
   customMethodLabel,
   methodDisplayLabel,
   taxonomyCatalogVersion,
+  CUSTOM_JOINER,
   type MethodSelection,
 } from '@/utils/methodTaxonomy'
 
@@ -154,7 +192,7 @@ const emit = defineEmits<{
   'update:modelValue': [methods: string[]]
 }>()
 
-// Lift the focused custom-variant field above the soft keyboard once it settles
+// Lift the focused search field above the soft keyboard once it settles
 // (shared composable — same behaviour the wizard had inline).
 const { onFieldFocus } = useKeyboardFieldScroll()
 
@@ -244,6 +282,7 @@ function toggleDirection(dir: string): void {
   if (props.readonly) return
   const idx = selection.directions.indexOf(dir)
   if (idx === -1) {
+    if (atLimit.value) return
     selection.directions.push(dir)
   } else {
     selection.directions.splice(idx, 1)
@@ -257,25 +296,185 @@ function toggleStyle(dir: string, style: string): void {
   if (props.readonly) return
   const list = selection.styles[dir] ?? (selection.styles[dir] = [])
   const idx = list.indexOf(style)
-  if (idx === -1) list.push(style)
-  else list.splice(idx, 1)
+  if (idx === -1) {
+    // The first style replaces the bare direction entry; later ones add one.
+    if (list.length > 0 && atLimit.value) return
+    list.push(style)
+  } else list.splice(idx, 1)
   emitChange()
 }
 
-function toggleCustom(): void {
+/** The API caps `methods` at 20 entries of 1-200 characters (masters/schemas.py). */
+const MAX_METHODS = 20
+const MAX_METHOD_LENGTH = 200
+
+/** Entries the selection stores now. */
+const methodCount = computed(() => flattenMethods(selection).length)
+const atLimit = computed(() => methodCount.value >= MAX_METHODS)
+
+/** The own variants are one array; keep the joined text in step with it. */
+function setCustom(list: string[]): void {
+  selection.custom = list
+  selection.customText = list.join(CUSTOM_JOINER)
+  selection.customEnabled = list.length > 0
+  emitChange()
+}
+
+function addCustom(text: string): void {
+  setCustom([...selection.custom, text.trim().slice(0, MAX_METHOD_LENGTH)])
+}
+
+function removeCustom(text: string): void {
   if (props.readonly) return
-  selection.customEnabled = !selection.customEnabled
-  if (!selection.customEnabled) selection.customText = ''
-  emitChange()
+  setCustom(selection.custom.filter((x) => x !== text))
 }
 
-const customText = computed<string>({
-  get: () => selection.customText,
-  set: (v: string) => {
-    selection.customText = v
-    emitChange()
+// -- Search (FE-490) -----------------------------------------------------------
+const query = ref('')
+
+/** Case, hyphens, dashes, spaces and the yo/ye letter do not matter when matching. */
+function searchKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\u0451/g, '\u0435')
+    .replace(/[\s\-\u2010-\u2015]/g, '')
+}
+
+const queryKey = computed(() => searchKey(query.value))
+/** Suggestions start from two letters. */
+const queryReady = computed(() => queryKey.value.length >= 2)
+
+interface SearchRow {
+  key: string
+  kind: 'direction' | 'style' | 'own'
+  label: string
+  text: string
+  dir: string
+  style: string
+  selected: boolean
+}
+
+const MAX_SUGGESTIONS = 8
+
+/** Does the query sit in the shown label or in the catalog's own one? */
+function hits(...labels: string[]): boolean {
+  return labels.some((label) => searchKey(label).includes(queryKey.value))
+}
+
+const matches = computed<SearchRow[]>(() => {
+  // At the limit nothing more can be added: no suggestions, only the note.
+  if (!catalog.value || !queryReady.value || atLimit.value) return []
+  const found: SearchRow[] = []
+  for (const dir of catalog.value.directions) {
+    const dirText = directionLabel(dir.value)
+    // The label of the interface language and the catalog's own label both count.
+    if (hits(dirText, dir.label)) {
+      found.push({
+        key: `d:${dir.value}`,
+        kind: 'direction',
+        label: dirText,
+        text: dirText,
+        dir: dir.value,
+        style: '',
+        selected: selection.directions.includes(dir.value),
+      })
+    }
+    for (const st of catalogStylesForDirection(catalog.value, dir.value)) {
+      const styleText = resolveStyleLabel(dir.value, st.value)
+      if (!hits(styleText, st.label)) continue
+      found.push({
+        key: `s:${dir.value}:${st.value}`,
+        kind: 'style',
+        label: `${dirText} — ${styleText}`,
+        text: styleText,
+        dir: dir.value,
+        style: st.value,
+        selected: (selection.styles[dir.value] ?? []).includes(st.value),
+      })
+    }
+  }
+  return found.slice(0, MAX_SUGGESTIONS)
+})
+
+/** Does a suggestion name exactly what was typed? */
+const hasExactMatch = computed(() =>
+  matches.value.some(
+    (row) => searchKey(row.text) === queryKey.value || searchKey(row.label) === queryKey.value,
+  ),
+)
+
+/** No suggestion names the text exactly: offer it as the master's own variant. */
+const ownRow = computed<SearchRow | null>(() => {
+  const text = query.value.trim()
+  if (!props.allowCustom || props.readonly || !queryReady.value || atLimit.value) return null
+  if (hasExactMatch.value) return null
+  if (selection.custom.some((x) => searchKey(x) === queryKey.value)) return null
+  return {
+    key: 'own',
+    kind: 'own',
+    label: text,
+    text,
+    dir: '',
+    style: '',
+    selected: false,
+  }
+})
+
+const rows = computed<SearchRow[]>(() => [
+  ...matches.value,
+  ...(ownRow.value ? [ownRow.value] : []),
+])
+
+const nav = useListboxNav({
+  count: () => rows.value.length,
+  resetOn: rows,
+  onSelect: (i) => {
+    const row = rows.value[i]
+    if (row) pick(row, true)
   },
 })
+
+/**
+ * Take a row. A tap on a chosen row clears it (as its chip does); Enter only
+ * adds, so a second Enter never drops what the first one chose.
+ */
+function pick(row: SearchRow, addOnly = false): void {
+  if (props.readonly) return
+  if (row.kind === 'own') {
+    addCustom(row.text)
+  } else if (row.kind === 'direction') {
+    if (!(addOnly && row.selected)) toggleDirection(row.dir)
+  } else if (!(addOnly && row.selected)) {
+    if (!selection.directions.includes(row.dir)) selection.directions.push(row.dir)
+    toggleStyle(row.dir, row.style)
+  }
+  query.value = ''
+}
+
+// Leaving the field with text no suggestion matches keeps it as an own
+// variant, so the text is not lost on submit. Text with suggestions is a
+// search the master left half-done and stays in the field.
+function commitPendingOwn(): void {
+  if (props.readonly || !ownRow.value || matches.value.length) return
+  addCustom(ownRow.value.text)
+  query.value = ''
+}
+
+// Enter must never submit the surrounding form; with one suggestion (or only
+// the own-variant row) it adds that row.
+function onSearchKeydown(event: KeyboardEvent): void {
+  if (nav.onKeydown(event)) return
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault()
+    const only =
+      matches.value.length === 1
+        ? matches.value[0]
+        : matches.value.length
+          ? undefined
+          : ownRow.value
+    if (only) pick(only, true)
+  }
+}
 </script>
 
 <style scoped>
@@ -324,7 +523,59 @@ const customText = computed<string>({
   letter-spacing: 0.02em;
 }
 
-.mtp__other {
-  margin-top: var(--space-1);
+.mtp__search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mtp__list {
+  max-height: min(320px, calc(var(--velo-vvh, 100lvh) * 0.45));
+  overflow-y: auto;
+  scrollbar-width: none;
+  background: var(--velo-bg-card-solid);
+  border: 1px solid var(--velo-border-card);
+  border-radius: var(--radius-md);
+}
+
+.mtp__list::-webkit-scrollbar {
+  display: none;
+}
+
+.mtp__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-3) var(--space-4);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-16);
+  color: var(--velo-text-primary);
+}
+
+.mtp__row + .mtp__row {
+  border-top: 1px solid var(--velo-border-light);
+}
+
+.mtp__row--active {
+  background: var(--velo-glass-blue-15);
+}
+
+.mtp__row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mtp__row-check {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--velo-teal-600);
 }
 </style>

@@ -34,6 +34,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.mcp.models import SCOPE_ACTIONS, McpScope, scope_label
+from tests.brand_free import assert_brand_free
 from tests.comms_tokens import comms_access_token
 from tests.helpers import (
     full_cleanup_range,
@@ -193,11 +194,18 @@ async def test_a_personal_token_is_told_to_make_a_token(client: AsyncClient) -> 
     assert is_error and body["error"] == "scope_missing"
     assert "Create a token" in body["message"]
     assert "Reconnect" not in body["message"]
+    assert_brand_free(body["message"])  # BE-234: "in the app"
 
 
 async def test_access_given_with_the_button_is_told_to_reconnect(
     client: AsyncClient,
 ) -> None:
+    """A comms connection without the scope is told to reconnect.
+
+    The message said "Reconnect VELO in your AI client" until BE-234: every
+    instance serves this door, and the owner's ruling 20.12 takes the
+    brand's name out of what the backend says -- "Reconnect in your AI
+    client", and no brand form anywhere in the message."""
     from tests.helpers import login_user
 
     auth = await login_user(client, telegram_id=74034, first_name="Ученик")
@@ -205,7 +213,8 @@ async def test_access_given_with_the_button_is_told_to_reconnect(
     args = _args((await _tools(client, access))["save_to_diary"])
     is_error, body = await _call(client, access, "save_to_diary", args)
     assert is_error and body["error"] == "scope_missing"
-    assert "Reconnect VELO in your AI client" in body["message"]
+    assert "Reconnect in your AI client" in body["message"]
+    assert_brand_free(body["message"])
     assert "'diary:write'" in body["message"]
     assert "Create a token" not in body["message"]
 

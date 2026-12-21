@@ -8,7 +8,8 @@
       Copy while this session holds it, otherwise a button that issues a new one;
     - an open request                -> who asks, with Approve and Decline. The master alone
       answers: a curator or an admin reads it;
-    - an approved request            -> who it is, booked or not yet;
+    - an approved request            -> who it is while there is no booking; a booked person is
+                                        named by the card and the participants, so no panel;
     - a draft                        -> the link comes after publication.
 
   Draws nothing for a practice whose addressee was picked from the students, for one that has
@@ -86,11 +87,7 @@
 
     <template v-else-if="view.kind === 'accepted'">
       <h2 class="personal-link__title" data-testid="personal-link-accepted">
-        {{
-          view.booked
-            ? t('masterScreens.personalLink.accepted.booked', { name: view.name })
-            : t('masterScreens.personalLink.accepted.title', { name: view.name })
-        }}
+        {{ t('masterScreens.personalLink.accepted.title', { name: view.name }) }}
       </h2>
       <p v-if="view.booked === false" class="personal-link__text">
         {{ t('masterScreens.personalLink.accepted.notBooked') }}
@@ -265,7 +262,7 @@ type View =
   | { kind: 'failed' }
   | { kind: 'draft' }
   | { kind: 'request'; request: OneOnOneRequestResponse; answer: 'mine' | 'masterOnly' | 'late' }
-  | { kind: 'accepted'; name: string; booked: boolean | null }
+  | { kind: 'accepted'; name: string; booked: false | null }
   | { kind: 'link'; url: string | null; declinedName: string | null }
 
 const view = computed((): View => {
@@ -297,11 +294,10 @@ const view = computed((): View => {
         : r.id === justAccepted.value || bookedIds.value?.has(r.user_id)),
   )
   if (accepted) {
-    return {
-      kind: 'accepted',
-      name: accepted.user_name,
-      booked: bookedIds.value ? bookedIds.value.has(accepted.user_id) : null,
-    }
+    const booked = bookedIds.value ? bookedIds.value.has(accepted.user_id) : null
+    // A booked person is already named by the practice card and by the participants list.
+    if (booked) return { kind: 'hidden' }
+    return { kind: 'accepted', name: accepted.user_name, booked }
   }
 
   if (addressee) return { kind: 'hidden' }

@@ -16,6 +16,11 @@
 # StudentCheckinItem:         one recent check-in on the detail screen.
 # StudentFeedbackItem:        one feedback on the detail screen.
 # StudentDetailResponse:      GET /masters/me/students/{id}.
+#
+# BE-397: the card carries the client's email and companies when the
+# instance's setting master_sees_client_email is on and he has booked with
+# this master at least once (bookings/client_contacts.py) -- null and []
+# otherwise, a card opened by a chat or a block included. Never the phone.
 # =============================================================================
 
 from datetime import datetime
@@ -102,6 +107,15 @@ class StudentDetailResponse(BaseModel):
                        reached only that way gets False here and the same 404
                        from the POST. Informational: the POST re-checks the
                        link itself and stays the only gate.
+    email / companies-- BE-397: with the instance's setting
+                       master_sees_client_email on and a booking of any
+                       status with this master behind the person, his
+                       confirmed email (or null) and the names of his
+                       companies -- the closed, active schools he is a
+                       student of -- by name (or []). Otherwise null and [],
+                       whatever opened the card (a chat, a block, a group,
+                       the master's link). One rule with the participants
+                       of a session: bookings/client_contacts.py.
     """
 
     name: str
@@ -113,6 +127,8 @@ class StudentDetailResponse(BaseModel):
     feedbacks: list[StudentFeedbackItem]
     blocked: bool
     can_add_to_group: bool
+    email: str | None
+    companies: list[str]
 
 
 class StudentInviteResponse(BaseModel):

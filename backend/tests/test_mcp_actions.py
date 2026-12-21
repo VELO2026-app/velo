@@ -50,6 +50,7 @@ from app.modules.mcp.server import PROMPTS
 from app.modules.payments.models import Purchase
 from app.modules.practices.models import PracticeStatus
 from app.modules.users.models import User
+from tests.brand_free import assert_brand_free
 from tests.comms_tokens import CLIENT_ID
 from tests.helpers import full_cleanup_range
 from tests.test_be146_one_connection_per_request import _watch_pool
@@ -505,6 +506,7 @@ async def test_booking_refuses_exactly_what_the_app_refuses(
                 answers.append((body["error"], body["message"]))
                 if kind == "full":
                     assert "waitlist" in body["hint"]
+                    assert_brand_free(body["hint"])  # BE-234
         assert len(set(answers)) == 1, (kind, answers)
 
 
@@ -528,6 +530,7 @@ async def test_a_paid_practice_is_refused_and_nothing_moves(
         client, token, "book_practice", {"practice_id": str(paid.id)}
     )
     assert is_error and body["error"] == "payment_required"
+    assert_brand_free(body["message"])  # BE-234: "booked in the app"
     async with get_session_factory()() as s:
         assert (await s.get(User, user_id)).balance_cents == 10_000
         assert (
