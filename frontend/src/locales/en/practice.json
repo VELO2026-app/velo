@@ -14,7 +14,12 @@
     "apply": "Apply",
     "resetDates": "Reset dates",
     "timeOfDay": "Time of day",
-    "language": "Language"
+    "language": "Language",
+    "gender": "Specialist's gender",
+    "genderChips": {
+      "female": "Woman",
+      "male": "Man"
+    }
   },
   "calendarCard": {
     "paid": "Paid"

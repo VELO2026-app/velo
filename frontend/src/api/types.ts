@@ -304,9 +304,9 @@ export type {
 } from './generated'
 
 // `export type { X } from './generated'` re-exports X to consumers of this
-// file but does not bind X for use WITHIN this file; PracticeType is used
-// locally below (PracticeFilters), so it needs its own local binding.
-import type { PracticeType } from './generated'
+// file but does not bind X for use WITHIN this file; the types used locally
+// below (PracticeFilters, MasterGender) need their own local binding.
+import type { MasterProfileResponse, PracticeType } from './generated'
 
 // FE-157: the former hand-written bridges (CreatePracticeRequest,
 // UpdatePracticeRequest, PracticeResponse, PracticeSummary,
@@ -425,6 +425,9 @@ export interface DiaryFeedFilters {
 
 // -- Query / filter types (used by stores and API modules) -------------------
 
+/** A psychologist's gender as stored (BE-393); the labels are the front's. */
+export type MasterGender = NonNullable<MasterProfileResponse['gender']>
+
 /** List/filter query params for practices: facets, date window, sort. */
 export interface PracticeFilters {
   // Multi-select: OR within the facet, sent as repeated query params.
@@ -446,6 +449,10 @@ export interface PracticeFilters {
   // the practices of masters who hold any of the shown ones (BE-314). At most
   // 20 per request.
   topic?: string[] | undefined
+  // FE-488: the psychologist's gender, one value (BE-395). An instance that
+  // hides genders answers it with an empty list, so send it only where
+  // master_gender_enabled is on.
+  gender?: MasterGender | undefined
   status?: 'scheduled' | 'live'
   master_id?: string
   date_from?: string

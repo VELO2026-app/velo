@@ -14,7 +14,12 @@
     "apply": "Применить",
     "resetDates": "Сбросить даты",
     "timeOfDay": "Время",
-    "language": "Язык"
+    "language": "Язык",
+    "gender": "Пол специалиста",
+    "genderChips": {
+      "female": "Женщина",
+      "male": "Мужчина"
+    }
   },
   "calendarCard": {
     "paid": "Оплачено"

@@ -258,7 +258,8 @@ import type { CalendarFacetFilters } from '@/stores/calendar'
 const router = useRouter()
 const route = useRoute()
 const store = useCalendarStore()
-// Where a "long" practice starts, for the filter's chip (FE-436).
+// Where a "long" practice starts and whether genders are shown, for the active
+// filter chips (FE-436, FE-488).
 const settings = useAppSettings()
 const viewerTz = useViewerTimezone()
 
@@ -394,6 +395,7 @@ type ChipKind =
   | 'time_of_day'
   | 'style'
   | 'language'
+  | 'gender'
 interface ActiveChip {
   key: string
   kind: ChipKind
@@ -467,6 +469,16 @@ const activeChips = computed<ActiveChip[]>(() => {
   for (const v of f.language ?? []) {
     chips.push({ key: `lang:${v}`, kind: 'language', value: v, label: practiceLanguageName(v) })
   }
+  // Hidden with its group where the instance hides genders (FE-488): the
+  // store does not send it either.
+  if (settings.value.master_gender_enabled && f.gender) {
+    chips.push({
+      key: `gen:${f.gender}`,
+      kind: 'gender',
+      value: f.gender,
+      label: t(`filters.genderChips.${f.gender}`),
+    })
+  }
   // Style chips are intentionally NOT shown in the active-filter row: the
   // direction chip already represents the selection, and listing every style
   // (often 3-5, in transliterated names) is visual clutter. Styles stay
@@ -487,6 +499,7 @@ function removeChip(chip: ActiveChip): void {
     duration_bucket: f.duration_bucket,
     time_of_day: f.time_of_day,
     language: f.language ? [...f.language] : undefined,
+    gender: f.gender,
   }
 
   switch (chip.kind) {
@@ -520,6 +533,9 @@ function removeChip(chip: ActiveChip): void {
     case 'language':
       next.language = (next.language ?? []).filter((v) => v !== chip.value)
       if (next.language.length === 0) next.language = undefined
+      break
+    case 'gender':
+      next.gender = undefined
       break
     case 'style':
       // F-8: remove exactly ONE style value (multi-select).

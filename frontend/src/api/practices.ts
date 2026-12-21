@@ -67,6 +67,7 @@ export function getPractices(
     time_of_day: filters.time_of_day,
     language: filters.language,
     topic: filters.topic,
+    gender: filters.gender,
     status: filters.status,
     master_id: filters.master_id,
     date_from: filters.date_from,
