@@ -425,7 +425,7 @@ const groupsKindOptions = computed(() => [
   { value: 'students', label: t('console.masters.newPractice.students') },
 ])
 
-// A «Личная» and an occurrence of a series draw no picker, so theirs never differs.
+// A personal practice and an occurrence of a series draw no picker, so theirs never differs.
 function audienceChanged(): boolean {
   return form.audience_kind !== (props.record.audience_kind ?? 'public')
 }

@@ -4,7 +4,7 @@
 //
 // The record read falls back to the admin's empty edit on 404 alone: any other
 // failure must not turn a read into a write request. Also the students page a
-// «Личная» picks from.
+// personal practice picks from.
 // =============================================================================
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
