@@ -531,6 +531,14 @@
             "label": "Masters see a client's email and company",
             "hint": "Only for clients who have booked with that master at least once"
           },
+          "master_topics_enabled": {
+            "label": "Masters choose topics in their application",
+            "hint": "Topics come from the Topics list. An application can't be sent without a topic"
+          },
+          "master_gender_enabled": {
+            "label": "Masters state their gender",
+            "hint": "Clients see it in the master's profile and in the session filter"
+          },
           "practice_time_night_start_hour": {
             "label": "Night starts at hour"
           },

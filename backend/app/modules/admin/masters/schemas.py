@@ -13,7 +13,12 @@ from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
 from app.core.config import settings
-from app.modules.masters.schemas import ShortStr
+from app.modules.masters.schemas import (
+    TOPICS_PER_SAVE,
+    BioText,
+    Gender,
+    ShortStr,
+)
 
 # Constrained method string, mirroring masters/schemas.ShortStr (defined here
 # to avoid a cross-module import). Non-empty, capped at 200 chars.
@@ -116,15 +121,22 @@ class AdminMasterProfileUpdate(BaseModel):
 
     Field homes:
       display_name / email / phone / bio / methods / experience_years /
-      certifications / languages  -> MasterProfile.data.profile.*
+      certifications / languages / gender / topic_ids
+                                  -> MasterProfile.data.profile.*
       first_name / last_name      -> User.* (the account name shown in admin lists)
+
+    bio is BioText, the one rule of «О себе» of the three writers (BE-391).
+    topic_ids (BE-314) is the shown part of the master's topics, through the
+    same rule as his own PATCH (topics/service.py resolve_topic_ids): the
+    hidden ones he holds stay. gender (BE-393) is never null -- a null is a
+    422; the admin fills it for the masters who came before the setting.
     """
 
     # -- data.profile.* (JSONB) --
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
     email: EmailStr | None = Field(default=None)
     phone: str | None = Field(default=None, max_length=30)
-    bio: str | None = Field(default=None, max_length=2000)
+    bio: BioText = None
     # Non-nullable: experience is always an int (0-50); a null is rejected (422)
     # rather than written, which would break the non-optional detail read
     # (AdminMasterDetail.experience_years: int). Unsent -> omitted via exclude_unset.
@@ -138,6 +150,8 @@ class AdminMasterProfileUpdate(BaseModel):
     )
     certifications: list[ShortStr] = Field(default_factory=list, max_length=20)
     languages: list[ShortStr] = Field(default_factory=list, max_length=10)
+    topic_ids: list[UUID] = Field(default_factory=list, max_length=TOPICS_PER_SAVE)
+    gender: Gender = Field(default=None)
 
     # -- User.* (account name, C1=C: both names editable) --
     first_name: str | None = Field(default=None, min_length=1, max_length=100)

@@ -33,14 +33,37 @@
 # =============================================================================
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
+
+from app.modules.topics.schemas import TopicRef
 
 # Constrained string for list items (methods, certifications) to prevent
 # oversized payloads. Must be 1-200 characters.
 ShortStr = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+def _blank_is_none(value: str | None) -> str | None:
+    return value or None
+
+
+# «О себе» of a master (data.profile.bio) -- ONE rule for its three writers,
+# the application, the master himself and the admin (BE-391 gate, B-4): cut
+# at its edges, at most 2000 long after the cut, nothing left -> null.
+BioText = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+    | None,
+    AfterValidator(_blank_is_none),
+]
+
+# A master's gender (BE-393): one of two; the labels are the front's.
+Gender = Literal["female", "male"]
+
+# One save names at most this many topics (BE-314 gate, B-5): a bound of the
+# schema, as of every list -- the real bound is the instance's list.
+TOPICS_PER_SAVE = 100
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +75,8 @@ class MasterApplyProfile(BaseModel):
     display_name: str = Field(min_length=1, max_length=100)
     email: EmailStr | None = Field(default=None)
     phone: str | None = Field(default=None, max_length=30)
+    # BE-393: required where master_gender_enabled is on (masters/service.py).
+    gender: Gender | None = Field(default=None)
 
 
 # ---------------------------------------------------------------------------
@@ -62,12 +87,16 @@ class MasterApplyExperience(BaseModel):
 
     methods: list[ShortStr] = Field(min_length=1, max_length=20)
     experience_years: int = Field(ge=0, le=50)
-    bio: str | None = Field(default=None, max_length=2000)
+    bio: BioText = None
     certifications: list[ShortStr] = Field(default_factory=list, max_length=20)
-    # E16: languages the master runs practices in (Русский / English). Flat
-    # string list, optional at apply time (default []). Freely editable on the
-    # profile later (no moderation, Q2=A).
+    # E16: languages the master runs practices in -- the stored values of the
+    # front's one dictionary of languages (endonyms); the back holds no
+    # dictionary. Flat string list, optional at apply time (default []).
+    # Freely editable on the profile later (no moderation, Q2=A).
     languages: list[ShortStr] = Field(default_factory=list, max_length=10)
+    # BE-314: shown topics of the instance's list; at least one where
+    # master_topics_enabled is on (topics/service.py resolve_topic_ids).
+    topic_ids: list[UUID] = Field(default_factory=list, max_length=TOPICS_PER_SAVE)
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +180,30 @@ class MasterLanguagesUpdate(BaseModel):
     languages: list[ShortStr] = Field(default_factory=list, max_length=10)
 
 
+class MasterTopicsUpdate(BaseModel):
+    """PATCH /api/v1/masters/me/topics -- the master's shown topics (BE-314).
+
+    No moderation. The sent list is the shown part of his topics; the hidden
+    ones he holds stay with him (topics/service.py resolve_topic_ids)."""
+
+    topic_ids: list[UUID] = Field(max_length=TOPICS_PER_SAVE)
+
+
+class MasterGenderUpdate(BaseModel):
+    """PATCH /api/v1/masters/me/gender -- no moderation (BE-393). There is
+    no clearing it: null is a 422."""
+
+    gender: Gender
+
+
+class MasterBioUpdate(BaseModel):
+    """PATCH /api/v1/masters/me/bio -- «О себе» of the master's profile, no
+    moderation (BE-391). The person's own «О себе» (users.credentials.bio,
+    PATCH /users/me) is another field and is not touched."""
+
+    bio: BioText
+
+
 class PayoutDetails(BaseModel):
     """Payout details stored in MasterProfile.data.payout.
 
@@ -218,6 +271,11 @@ class MasterProfileResponse(BaseModel):
     methods: list[str] = Field(default_factory=list)
     # E16: languages the master runs practices in (freely editable, Q2=A).
     languages: list[str] = Field(default_factory=list)
+    # BE-314: his SHOWN topics, in the list's order -- what he chooses among;
+    # the hidden ones he holds are carried by every save (topics/service.py).
+    topic_ids: list[UUID]
+    # BE-393: as stored, whatever master_gender_enabled says -- it is his.
+    gender: Gender | None
     experience_years: int | None = None
     frozen_cents: int
     available_cents: int
@@ -268,6 +326,14 @@ class MasterPublicResponse(BaseModel):
     display_name: str | None = None
     bio: str | None = None
     methods: list[str] = Field(default_factory=list)
+    # BE-341: as the master stores them; [] when he names none.
+    languages: list[str]
+    # BE-314: his shown topics, in the list's order (a hidden one is not
+    # here).
+    topics: list[TopicRef]
+    # BE-393 + ruling 78: null where master_gender_enabled is off, whatever
+    # is stored.
+    gender: Gender | None
     experience_years: int | None = None
     # Master avatar (User.avatar_url, synced from Telegram photo_url).
     avatar_url: str | None = None

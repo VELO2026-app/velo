@@ -146,6 +146,14 @@ class InstanceSettings(Base):
         Boolean, nullable=False,
     )
 
+    # -- The master's fields (BE-314, BE-393; rulings 77, 78) --
+    # A master names at least one shown topic (topics/service.py).
+    master_topics_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # A master states his gender, and clients see it -- in his public profile
+    # and in the catalog's filter; off, both see none (masters/service.py,
+    # practices/listing_service.py).
+    master_gender_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
 
 async def read_instance_settings(
     session: AsyncSession,

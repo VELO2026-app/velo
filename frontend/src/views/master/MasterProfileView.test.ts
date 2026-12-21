@@ -83,6 +83,8 @@ function profile(overrides: Partial<MasterProfileResponse> = {}): MasterProfileR
     bio: null,
     methods: [],
     languages: [],
+    topic_ids: [],
+    gender: null,
     experience_years: 3,
     frozen_cents: 0,
     available_cents: 0,

@@ -66,6 +66,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { name: 'practice_duration_long_min_minutes', kind: 'int', unit: 'minutes', hint: true },
       { name: 'practice_autofinalize_buffer_minutes', kind: 'int', unit: 'minutes', hint: true },
       { name: 'master_sees_client_email', kind: 'flag', hint: true },
+      { name: 'master_topics_enabled', kind: 'flag', hint: true },
+      { name: 'master_gender_enabled', kind: 'flag', hint: true },
     ],
   },
   {

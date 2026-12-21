@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import and_, extract, func, or_, select
+from sqlalchemy import and_, extract, false, func, or_, select
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,7 @@ from app.modules.practices.service import (
     practice_to_response,
     user_flags_for_practices,
 )
+from app.modules.topics.service import shown_topic_ids
 from app.modules.users.models import User
 
 # Statuses shown in public feed (4.3).
@@ -294,6 +295,8 @@ async def list_public_practices(
     time_of_day: Literal[
         "night", "morning", "day", "evening",
     ] | None = None,
+    topic: list[UUID] | None = None,
+    gender: Literal["female", "male"] | None = None,
     status: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
@@ -312,7 +315,7 @@ async def list_public_practices(
     matches that status exactly (no future-only restriction). Supports
     filtering by master, type, date range, and the Calendar facets
     (direction / difficulty / style / duration_bucket / time_of_day /
-    language).
+    language / topic / gender).
 
     master_id filters to ONE master; master_ids to a SET of them (internal
     parameter, not exposed by the public route). An empty master_ids list
@@ -324,6 +327,13 @@ async def list_public_practices(
     Multi-value semantics (Calendar "Выбрать практики"):
       - Within one facet, values are OR-ed (.in_()).
       - Across facets, conditions are AND-ed (separate filter entries).
+
+    topic (BE-314) and gender (BE-395) ask about the practice's MASTER, by
+    his profile: topic -- he holds at least one of the named topics that is
+    SHOWN (a hidden or unknown id finds nothing); gender -- his stored
+    gender, and only where the instance shows genders (ruling 78: the facet
+    tells no more than the public profile does -- off, it finds nobody). A
+    master with no topics or no gender is in neither. Both AND with the rest.
 
     Per-user flags (is_booked / is_paid) are computed for `user` over the
     practices on the returned page via a single bookings query.
@@ -436,12 +446,46 @@ async def list_public_practices(
             )
         )
 
-    # The catalog's bounds of THIS request (the instance's settings, BE-360).
+    # The catalog's bounds of THIS request (the instance's settings, BE-360),
+    # and whether genders are shown (BE-395).
     instance = (
         await read_instance_settings(session)
-        if duration_bucket is not None or time_of_day is not None
+        if (
+            duration_bucket is not None
+            or time_of_day is not None
+            or gender is not None
+        )
         else None
     )
+
+    # topic (BE-314): masters holding any of the named SHOWN topics. The
+    # shown ids are read first, so a hidden or unknown one cannot match a
+    # master who still holds it; none shown -> nobody.
+    if topic:
+        shown = await shown_topic_ids(session, topic)
+        filters.append(
+            Practice.master_id.in_(
+                select(MasterProfile.user_id).where(
+                    MasterProfile.data["profile"]["topic_ids"].has_any(
+                        array([str(topic_id) for topic_id in shown])
+                    )
+                )
+            )
+            if shown
+            else false()
+        )
+
+    # gender (BE-395): masters of that gender, where genders are shown.
+    if gender is not None:
+        filters.append(
+            Practice.master_id.in_(
+                select(MasterProfile.user_id).where(
+                    MasterProfile.data["profile"]["gender"].astext == gender
+                )
+            )
+            if instance.master_gender_enabled
+            else false()
+        )
 
     # duration_bucket: short = < N minutes, long = >= N minutes.
     if duration_bucket is not None:

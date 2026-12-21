@@ -28,6 +28,8 @@ export const APP_SETTINGS_START: Readonly<AppSettings> = {
   practice_series_max_occurrences: 40,
   practice_duration_long_min_minutes: 60,
   master_sees_client_email: false,
+  master_topics_enabled: false,
+  master_gender_enabled: false,
 }
 
 const current = shallowRef<Readonly<AppSettings>>(APP_SETTINGS_START)

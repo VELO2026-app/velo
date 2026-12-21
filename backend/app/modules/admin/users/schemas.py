@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.modules.masters.schemas import Gender
 from app.modules.users.models import UserRole
 from app.modules.users.schemas import UserResponse
 
@@ -108,6 +109,12 @@ class AdminMasterDetail(AdminMasterListItem):
     phone: str | None = None
     languages: list[str] = Field(default_factory=list)
     certifications: list[str] = Field(default_factory=list)
+    # BE-314: EVERY topic the master holds, the hidden ones too -- the admin's
+    # list (GET /admin/topics) names them all; the master's own profile shows
+    # only the shown ones.
+    topic_ids: list[UUID]
+    # BE-393: as stored, whatever master_gender_enabled says.
+    gender: Gender | None
 
 
 class PaginatedMastersResponse(BaseModel):

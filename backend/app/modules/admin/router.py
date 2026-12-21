@@ -13,6 +13,7 @@
 #   - practices/    -- global practices oversight (E9/4c)
 #   - participants/ -- global participants list (E1)
 #   - taxonomy/     -- direction/style catalog CRUD (R5, batch R)
+#   - topics/       -- the list of topics (BE-314)
 #   - schools/ -- read-only oversight of the schools (P4, GT-9)
 #   - finance/  -- prices and rates, each from a day on (BE-246)
 #   - service_kinds/ -- the catalog of service kinds (BE-318)
@@ -67,6 +68,7 @@ from app.modules.admin.stats.overview_router import (              # E7
     router as stats_overview_router,
 )
 from app.modules.admin.taxonomy.router import router as taxonomy_router  # R5
+from app.modules.admin.topics.router import router as topics_router  # BE-314
 from app.modules.admin.users.router import router as users_router
 from app.modules.admin.withdrawals.router import router as withdrawals_router
 from typing import Literal
@@ -93,6 +95,7 @@ router.include_router(metrics_router)        # E9/4a
 router.include_router(practices_router)      # E9/4c
 router.include_router(participants_router)   # E1
 router.include_router(taxonomy_router)       # R5
+router.include_router(topics_router)         # BE-314
 router.include_router(schools_router)  # P4/GT-9
 router.include_router(school_employees_router)  # BE-315
 router.include_router(finance_router)  # BE-246

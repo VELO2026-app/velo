@@ -64,6 +64,10 @@ DISCOUNTS_LENGTH: tuple[int, int] = (1, 10)
 FLAGS: tuple[str, ...] = (
     # BE-397: a master sees his client's email and company (ruling 76).
     "master_sees_client_email",
+    # BE-314: a master names at least one shown topic (ruling 77).
+    "master_topics_enabled",
+    # BE-393: a master states his gender, shown to clients (ruling 78).
+    "master_gender_enabled",
 )
 
 # Values bound to each other: (lower, higher), the lower strictly below the
@@ -135,7 +139,12 @@ class AppSettings(BaseModel):
 
     master_sees_client_email (BE-397): whether a master sees his clients'
     email and companies on this instance -- the rule, not a secret; the
-    answers themselves carry null and [] when it is off."""
+    answers themselves carry null and [] when it is off.
+
+    master_topics_enabled, master_gender_enabled (BE-314, BE-393): whether
+    the application asks for topics and for gender, and whether a master's
+    gender is shown -- the application form and the catalog's filter read
+    them."""
 
     checkin_window_hours: int
     feedback_window_hours: int
@@ -146,3 +155,5 @@ class AppSettings(BaseModel):
     practice_series_max_occurrences: int
     practice_duration_long_min_minutes: int
     master_sees_client_email: bool
+    master_topics_enabled: bool
+    master_gender_enabled: bool
