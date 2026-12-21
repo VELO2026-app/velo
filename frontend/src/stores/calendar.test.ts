@@ -201,6 +201,17 @@ describe('useCalendarStore', () => {
       expect(store.quietWindow).toBe(false)
     })
 
+    it('a language facet (FE-482) reaches the key and is cleared by an empty apply', () => {
+      const store = useCalendarStore()
+
+      store.applyFilters({ language: ['English', 'Українська'] })
+      expect(store.weekParams.filters.language).toEqual(['English', 'Українська'])
+
+      store.applyFilters({})
+      expect(store.filters.language).toBeUndefined()
+      expect(store.weekParams.filters.language).toBeUndefined()
+    })
+
     it('explicitly clears a previously-set facet instead of merging over it', () => {
       const store = useCalendarStore()
       store.applyFilters({ direction: ['meditation'] })

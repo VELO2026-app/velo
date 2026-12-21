@@ -436,6 +436,10 @@ export interface PracticeFilters {
   style?: string[] | undefined
   duration_bucket?: DurationBucket | undefined
   time_of_day?: TimeOfDay | undefined
+  // FE-482: practice languages (stored endonyms, utils/languages.ts), sent as
+  // repeated query params -- OR within the facet: the practices of masters who
+  // list any of them (BE-389).
+  language?: string[] | undefined
   status?: 'scheduled' | 'live'
   master_id?: string
   date_from?: string
