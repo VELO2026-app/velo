@@ -496,6 +496,21 @@ describe('secondary text on the light-blue tint (contract 2.9, FE-244)', () => {
   })
 })
 
+describe('the menu border and danger color (contract 2.10, FE-494, FE-495)', () => {
+  const menu = { border: { $value: '#aabedc' }, danger: { $value: '#cf243d' } }
+
+  it('a 2.10 package sets both, and the tokens of older minors: 2.10 is above 2.9, not 2.1', () => {
+    expect(problemsWithTokens('2.10', { velo: { menu, fw: { body: { $value: 500 } } } })).toBe('')
+  })
+
+  it('a 2.9 package may not: a 2.9 reader refuses both as unknown, so the package must say 2.10', () => {
+    expect(problemsWithTokens('2.9', { velo: { menu } }).split('\n').sort()).toEqual([
+      'tokens: velo.menu.border needs contract "2.10" or later, got "2.9"',
+      'tokens: velo.menu.danger needs contract "2.10" or later, got "2.9"',
+    ])
+  })
+})
+
 describe('the weight of headings and buttons (FE-278)', () => {
   const headingWeightOf = (weights: Record<string, unknown>): number | null =>
     loadSkinPackage(
@@ -727,7 +742,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.9"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.10"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 
