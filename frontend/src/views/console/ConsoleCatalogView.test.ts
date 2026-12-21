@@ -28,7 +28,7 @@ import * as kindsApi from '@/api/serviceKinds'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
 import * as topicsApi from '@/api/topics'
 import type { AdminTopic } from '@/api/topics'
-import { ApiResponseError } from '@/api/client'
+import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
 import type { TaxonomyDirectionItem, TaxonomyStyleItem } from '@/api/taxonomy'
 
 vi.mock('@/api/taxonomy')
@@ -418,6 +418,116 @@ describe('ConsoleCatalogView', () => {
       expect(directionItems()).toHaveLength(3)
     })
 
+    describe('a retry of one add (FE-255)', () => {
+      /**
+       * The server as the backend is: `value` is unique, a taken one is a 400.
+       * The calls named in `lose` land, but their answer is lost (a timeout);
+       * the calls named in `offline` never reach it.
+       */
+      function directionServer(lose: number[] = [], offline: number[] = []): void {
+        let call = 0
+        vi.mocked(taxonomyApi.createTaxonomyDirection).mockImplementation(async (body) => {
+          call += 1
+          if (offline.includes(call)) throw new ApiNetworkError()
+          if (catalog.some((d) => d.value === body.value)) {
+            throw new ApiResponseError(400, `Direction '${body.value}' already exists`)
+          }
+          const created = direction({
+            id: `dir_new${call}`,
+            value: body.value,
+            label: body.label,
+            display_order: body.display_order ?? 0,
+            source: 'custom',
+          })
+          catalog = [...catalog, created]
+          if (lose.includes(call)) throw new ApiTimeoutError()
+          return created
+        })
+      }
+      const sentSlugs = (): (string | undefined)[] =>
+        vi.mocked(taxonomyApi.createTaxonomyDirection).mock.calls.map(([body]) => body.value)
+      const named = (label: string): number => catalog.filter((d) => d.label === label).length
+
+      async function addDirection(label: string): Promise<void> {
+        if (!host?.querySelector('[data-testid="direction-add-row"]')) {
+          await click(byTestId('direction-add'))
+        }
+        type(field('Название направления'), label)
+        await flush()
+        await click(byTestId('direction-add-confirm'))
+      }
+
+      it('a retry after a lost answer sends the same slug and makes one direction', async () => {
+        directionServer([1])
+        await mountAndLoad()
+
+        await addDirection('Звук')
+        expect(toastError).toHaveBeenCalledTimes(1)
+        await click(byTestId('direction-add-confirm'))
+
+        const [first, second] = sentSlugs()
+        expect(second).toBe(first)
+        expect(named('Звук')).toBe(1)
+        // The refusal of the retry is the first add landing: the screen takes it.
+        expect(selectedDirection()).toBe('Звук')
+        expect(toastSuccess).toHaveBeenCalledWith('Направление добавлено')
+        expect(toastError).toHaveBeenCalledTimes(1)
+        expect(host?.querySelector('[data-testid="direction-add-row"]')).toBeNull()
+      })
+
+      it('a retry that fails too keeps the slug until one is answered', async () => {
+        directionServer([1], [2])
+        await mountAndLoad()
+
+        await addDirection('Звук')
+        await click(byTestId('direction-add-confirm'))
+        await click(byTestId('direction-add-confirm'))
+
+        expect(new Set(sentSlugs()).size).toBe(1)
+        expect(named('Звук')).toBe(1)
+        expect(selectedDirection()).toBe('Звук')
+      })
+
+      it('a changed name is a new add with a new slug', async () => {
+        directionServer([1])
+        await mountAndLoad()
+
+        await addDirection('Звук')
+        await addDirection('Звуки')
+
+        const [first, second] = sentSlugs()
+        expect(second).not.toBe(first)
+        expect(second).toMatch(SLUG)
+      })
+
+      it('the next add after a landed one takes a new slug', async () => {
+        directionServer()
+        await mountAndLoad()
+
+        await addDirection('Звук')
+        await addDirection('Звук')
+
+        const [first, second] = sentSlugs()
+        expect(second).not.toBe(first)
+        expect(named('Звук')).toBe(2)
+      })
+
+      it('a refused retry whose slug the server does not hold stays an error', async () => {
+        vi.mocked(taxonomyApi.createTaxonomyDirection)
+          .mockRejectedValueOnce(new ApiTimeoutError())
+          .mockRejectedValueOnce(new ApiResponseError(400, 'Bad request'))
+        await mountAndLoad()
+
+        await addDirection('Звук')
+        await click(byTestId('direction-add-confirm'))
+
+        expect(toastError).toHaveBeenCalledTimes(2)
+        expect(toastSuccess).not.toHaveBeenCalled()
+        expect(field('Название направления').value).toBe('Звук')
+        expect(directionItems()).toHaveLength(3)
+      })
+    })
+
     it('from the keyboard: Enter adds, Escape closes the form', async () => {
       const created = direction({ id: 'dir_new', label: 'Звук', source: 'custom' })
       vi.mocked(taxonomyApi.createTaxonomyDirection).mockImplementation(async () => {
@@ -640,6 +750,73 @@ describe('ConsoleCatalogView', () => {
 
       expect(toastError).toHaveBeenCalledWith('Не удалось добавить стиль')
       expect(styleRows()).toEqual(['Випассана #1 on', 'Метта #2 on'])
+    })
+
+    describe('a retry of one add (FE-255)', () => {
+      /**
+       * The server as the backend is: `value` is unique in a direction, a taken
+       * one is a 400. The calls named in `lose` land, their answer is lost.
+       */
+      function styleServer(...lose: number[]): void {
+        let call = 0
+        vi.mocked(taxonomyApi.createTaxonomyStyle).mockImplementation(async (dirId, body) => {
+          call += 1
+          const dir = catalog.find((d) => d.id === dirId)
+          if (dir === undefined) throw new ApiResponseError(404, 'Direction not found')
+          if ((dir.styles ?? []).some((s) => s.value === body.value)) {
+            throw new ApiResponseError(400, `Style '${body.value}' already exists`)
+          }
+          const added = style({
+            id: `st_new${call}`,
+            direction_id: dirId,
+            value: body.value,
+            label: body.label,
+            display_order: body.display_order ?? 0,
+          })
+          catalog = catalog.map((d) =>
+            d.id === dirId ? { ...d, styles: [...(d.styles ?? []), added] } : d,
+          )
+          if (lose.includes(call)) throw new ApiTimeoutError()
+          return added
+        })
+      }
+      const sentSlugs = (): (string | undefined)[] =>
+        vi.mocked(taxonomyApi.createTaxonomyStyle).mock.calls.map(([, body]) => body.value)
+
+      it('a retry after a lost answer sends the same slug and makes one style', async () => {
+        styleServer(1)
+        await mountAndLoad()
+
+        await click(button('Добавить стиль'))
+        type(field('Название стиля'), 'Дзадзен')
+        await flush()
+        await click(byTestId('style-add-confirm'))
+        expect(toastError).toHaveBeenCalledTimes(1)
+        await click(byTestId('style-add-confirm'))
+
+        const [first, second] = sentSlugs()
+        expect(second).toBe(first)
+        expect(styleRows()).toEqual(['Випассана #1 on', 'Метта #2 on', 'Дзадзен #3 on'])
+        expect(toastSuccess).toHaveBeenCalledWith('Стиль добавлен')
+        expect(toastError).toHaveBeenCalledTimes(1)
+      })
+
+      it('a changed name is a new add with a new slug', async () => {
+        styleServer(1)
+        await mountAndLoad()
+
+        await click(button('Добавить стиль'))
+        type(field('Название стиля'), 'Дзадзен')
+        await flush()
+        await click(byTestId('style-add-confirm'))
+        type(field('Название стиля'), 'Дзадзэн')
+        await flush()
+        await click(byTestId('style-add-confirm'))
+
+        const [first, second] = sentSlugs()
+        expect(second).not.toBe(first)
+        expect(second).toMatch(SLUG)
+      })
     })
 
     it('a failed visibility change tells it and keeps the style as it was', async () => {
@@ -917,6 +1094,68 @@ describe('ConsoleCatalogView: service kinds tab', () => {
 
     expect(toastError).toHaveBeenCalledWith('Вид услуги с таким кодом уже есть в справочнике')
     expect(has('service-kind-add-row')).toBe(true)
+  })
+
+  describe('a retry of one add (FE-255)', () => {
+    /**
+     * The server as the backend is: `value` is unique, a taken one is a 400
+     * `service_kind_exists`. The calls named in `lose` land, their answer is lost.
+     */
+    function kindServer(...lose: number[]): void {
+      let call = 0
+      vi.mocked(kindsApi.createServiceKind).mockImplementation(async (body) => {
+        call += 1
+        if (kinds.some((k) => k.value === body.value)) {
+          throw new ApiResponseError(400, 'exists', 'service_kind_exists')
+        }
+        const created = kind({
+          id: `k_new${call}`,
+          ...body,
+          display_order: body.display_order ?? 0,
+        })
+        kinds = [...kinds, created]
+        if (lose.includes(call)) throw new ApiTimeoutError()
+        return created
+      })
+    }
+    const sentSlugs = (): (string | undefined)[] =>
+      vi.mocked(kindsApi.createServiceKind).mock.calls.map(([body]) => body.value)
+
+    it('a retry after a lost answer sends the same slug and makes one kind', async () => {
+      kindServer(1)
+      await mountAndLoad('/?tab=service-kinds')
+
+      await click(button('Добавить вид'))
+      type(field('Название вида услуги'), 'Групповая терапия')
+      await flush()
+      await click(byTestId('service-kind-add-confirm'))
+      expect(toastError).toHaveBeenCalledTimes(1)
+      await click(byTestId('service-kind-add-confirm'))
+
+      const [first, second] = sentSlugs()
+      expect(second).toBe(first)
+      expect(kinds.filter((k) => k.label === 'Групповая терапия')).toHaveLength(1)
+      expect(kindRows()).toContain('Групповая терапия #6 on')
+      expect(has('service-kind-add-row')).toBe(false)
+      expect(toastSuccess).toHaveBeenCalledWith('Вид услуги добавлен')
+      expect(toastError).toHaveBeenCalledTimes(1)
+    })
+
+    it('a changed billing is a new add with a new slug', async () => {
+      kindServer(1)
+      await mountAndLoad('/?tab=service-kinds')
+
+      await click(button('Добавить вид'))
+      type(field('Название вида услуги'), 'Групповая терапия')
+      await flush()
+      await click(byTestId('service-kind-add-confirm'))
+      await click(checkbox('add'))
+      await click(byTestId('service-kind-add-confirm'))
+
+      const [first, second] = sentSlugs()
+      expect(second).not.toBe(first)
+      expect(second).toMatch(SLUG)
+    })
   })
 
   it('switching a kind off sends only is_active; a failure says so and the switch stays as it was', async () => {
