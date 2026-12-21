@@ -86,7 +86,7 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
     detail: '#4c6589 on #b5eb88',
     skins: ['gold'],
     reason: REASON.CHART_BARS,
-    task: 'FE-252',
+    task: 'DSGN-75',
   },
   {
     rule: 'color-contrast',
@@ -94,6 +94,6 @@ export const A11Y_ALLOWLIST: A11yAllowance[] = [
     detail: '#4c6589 on #f7cf17',
     skins: ['gold'],
     reason: REASON.CHART_BARS,
-    task: 'FE-252',
+    task: 'DSGN-75',
   },
 ]

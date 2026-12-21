@@ -142,8 +142,9 @@ export interface A11yAllowance {
   /** Why the violation stays, in a sentence. */
   reason: string
   /**
-   * The task that fixes it, `FE-123`; or, for a violation kept on purpose,
-   * the task of the owner decision that keeps it (the zoom lock, FE-343).
+   * The task that fixes it, `FE-123`; a design task, `DSGN-12`, when the pair
+   * waits for the designer's value; or, for a violation kept on purpose, the
+   * task of the owner decision that keeps it (the zoom lock, FE-343).
    */
   task: string
 }
@@ -152,7 +153,7 @@ export interface A11yAllowance {
 export function allowanceProblems(a: A11yAllowance): string[] {
   const problems: string[] = []
   if (a.reason.trim().length < 10) problems.push('no reason')
-  if (!/^(?:FE|BE)-\d+$/.test(a.task)) problems.push('no task key')
+  if (!/^(?:FE|BE|DSGN)-\d+$/.test(a.task)) problems.push('no task key')
   if (a.routes.length === 0) problems.push('no routes')
   if (a.rule === 'color-contrast') {
     if (!a.detail || !/^#\w+ on #\w+$/.test(a.detail)) problems.push('contrast needs `detail`')
