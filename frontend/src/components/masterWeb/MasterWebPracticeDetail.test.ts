@@ -311,6 +311,17 @@ describe('the participants', () => {
     expect(columnHeads()).toEqual(['Участник', 'Статус'])
   })
 
+  it('show the address under the name of a participant who has one (FE-489)', () => {
+    mount({
+      attendance: attendance({ items: [member(1, { email: 'client@example.com' }), member(2)] }),
+    })
+
+    const rows = Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? [])
+    expect(
+      rows.map((row) => row.querySelector('[data-testid="client-email"]')?.textContent),
+    ).toEqual(['client@example.com', undefined])
+  })
+
   it('have one after it, and a mood face only where a check-in was left', () => {
     mount({
       practice: practice({ status: 'completed' }),

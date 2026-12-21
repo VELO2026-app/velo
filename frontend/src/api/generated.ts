@@ -407,6 +407,9 @@ export interface AdminSchoolListItem {
   is_active: boolean
   is_closed: boolean
   created_at: string
+  contact_email: string | null
+  contract_number: string | null
+  contract_date: string | null
 }
 
 export interface AdminSettings {
@@ -480,6 +483,26 @@ export interface AdminTopic {
 /** GET /api/v1/admin/topics -- every topic, in the list's order. */
 export interface AdminTopicList {
   topics: AdminTopic[]
+}
+
+/** PATCH /admin/practices/{id} -- an admin edits any master's practice (BE-398; owner 15.12, ruling 51: what a master may do with his practice, an admin may do with any master's), by the master's rules. The fields every editor sends (practices/schemas.py PracticeEditFields) and nothing else: the status, the price and the service kind are 422 here, not dropped. The price and the service kind have the admin's own routes (PATCH .../price, BE-346; PATCH .../service-kind, BE-318), each with its rule and its word to the master; an admin publishes nobody's draft and deletes one by DELETE /admin/practices/{id}. */
+export interface AdminUpdatePracticeRequest {
+  practice_type?: string | null
+  title?: string | null
+  description?: string | null
+  what_to_prepare?: string | null
+  contraindications?: string | null
+  scheduled_at?: string | null
+  duration_minutes?: number | null
+  timezone?: string | null
+  max_participants?: number | null
+  direction?: string | null
+  difficulty?: string | null
+  style?: string | null
+  audience_kind?: AudienceKind | null
+  group_ids?: string[] | null
+  school_id?: string | null
+  addressee_user_id?: string | null
 }
 
 /** Single withdrawal record for admin view. */
@@ -2714,6 +2737,13 @@ export interface SetSchoolClosedResponse {
   bookings_outside: number
 }
 
+/** PUT /admin/schools/{id}/requisites (BE-365): the requisites of a company, all three at once -- each key required, null allowed (null clears what was written down), nothing else taken (422). contact_email -- the address of the company's contact person, by the account's rule (auth/email_login.py check_address: trimmed, lower-cased, one address; 422 address_invalid), checked by the service; empty or blank is null. The bound here is the rule's request bound (EmailAddressRequest), the rule's own is ADDRESS_MAX_CHARS. contract_number -- trimmed, empty or blank is null, at most 100 characters after trimming. contract_date -- a day, YYYY-MM-DD only: a moment or a number of seconds is refused, not read as a day (pydantic's date takes both; its strict mode would take neither form of a JSON body, which FastAPI validates in python mode -- hence the form checked here, the day then pydantic's). */
+export interface SetSchoolRequisitesRequest {
+  contact_email: string | null
+  contract_number: string | null
+  contract_date: string | null
+}
+
 /** PUT /admin/schools/{id}/session-limit (BE-317): how many consultations the company pays per employee and calendar period. Both keys are required, nothing else is taken: {session_limit: N, period: P} sets the limit, {session_limit: null, period: null} removes it -- the company pays every consultation. One without the other is 422 limit_period_mismatch (admin/schools/service.py set_school_session_limit). session_limit is a JSON integer (no 3.0, no "3", no true), 0..1000; 0 is a value -- the company pays its events only. */
 export interface SetSchoolSessionLimitRequest {
   session_limit: number | null
@@ -2992,7 +3022,7 @@ export interface UpdateDiaryEntryRequest {
   clear_practice_phase?: boolean
 }
 
-/** PATCH /api/v1/practices/{id} -- request body. All fields optional. Only provided fields are updated. P-02: NOT NULL fields typed as X | None so that "not sent" works with exclude_unset. Service layer guards against explicit null. Calendar taxonomy (direction / difficulty / style) is optional here: "not sent" leaves the stored value untouched; if sent, it is validated and written into data.taxonomy by the service layer. */
+/** PATCH /api/v1/practices/{id} -- request body: the practice's master and the curator of its school (BE-63). The fields every editor sends (PracticeEditFields), and the three that are this path's own: the status (publication; the draft's move to 'deleted'), the price and the service kind. */
 export interface UpdatePracticeRequest {
   practice_type?: string | null
   title?: string | null
@@ -3003,17 +3033,17 @@ export interface UpdatePracticeRequest {
   duration_minutes?: number | null
   timezone?: string | null
   max_participants?: number | null
-  status?: string | null
-  is_free?: boolean | null
-  price_cents?: number | null
   direction?: string | null
   difficulty?: string | null
   style?: string | null
-  service_kind?: string | null
   audience_kind?: AudienceKind | null
   group_ids?: string[] | null
   school_id?: string | null
   addressee_user_id?: string | null
+  status?: string | null
+  is_free?: boolean | null
+  price_cents?: number | null
+  service_kind?: string | null
 }
 
 /** User edits their own pending report (reason only). */

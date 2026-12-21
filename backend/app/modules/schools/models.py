@@ -18,7 +18,7 @@
 # =============================================================================
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -27,6 +27,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     ColumnElement,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
@@ -199,6 +200,27 @@ class School(UUIDMixin, TimestampMixin, Base):
     )
     session_limit_period: Mapped[str | None] = mapped_column(
         String(10), nullable=True, default=None,
+    )
+
+    # BE-365: the requisites a company is written down with -- the address
+    # of its contact person, the number and the day of its contract. Set by
+    # an admin, all three at once (PUT /admin/schools/{id}/requisites,
+    # admin/schools/service.py set_school_requisites, where their rules
+    # live: the address by the account's rule, check_address; empty ->
+    # NULL), never by the curator. NULL -- not written down. Any school may
+    # hold them, and opening a company keeps them: a contract does not end
+    # because the school was opened (BE-398 gate, ruling B9); the console
+    # shows them for a company only.
+    # The address's column is the account's (users.email, String(254) --
+    # check_address's ADDRESS_MAX_CHARS): what the rule accepts fits.
+    contact_email: Mapped[str | None] = mapped_column(
+        String(254), nullable=True, default=None,
+    )
+    contract_number: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, default=None,
+    )
+    contract_date: Mapped[date | None] = mapped_column(
+        Date, nullable=True, default=None,
     )
 
     def __repr__(self) -> str:

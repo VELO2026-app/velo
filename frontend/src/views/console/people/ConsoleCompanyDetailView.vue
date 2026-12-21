@@ -10,9 +10,8 @@
                  session price and the invoices next to them (CompanyMoney);
     employees -- a company only (CompanyEmployees).
 
-  A company is a closed school (BE-247). Everything on the card is the API's
-  but the requisites: they have no endpoint, so only a demo build shows them,
-  on invented data, and the page says so (utils/console/companyCapabilities.ts).
+  A company is a closed school (BE-247). Everything on the card is the API's,
+  the requisites of a company too (BE-365).
 
   A role that only views the schools (FE-371) reads the card: no editing, no
   change of type, no limit to set, no adding or excluding of employees.
@@ -28,9 +27,6 @@
     testid="console-company-detail"
   >
     <template #title-extra>
-      <ConsoleBadge v-if="caps.requisites && isCompany" tone="warning">{{
-        t('console.finance.demo.badge')
-      }}</ConsoleBadge>
       <ConsoleBadge v-if="!canManage" data-testid="view-only">{{
         t('console.viewOnly')
       }}</ConsoleBadge>
@@ -95,7 +91,7 @@
               {{ t('console.companies.card.curatorCard') }}
             </ConsoleCardLink>
             <VButton
-              v-if="isCompany && canManage && caps.requisites"
+              v-if="isCompany && canManage"
               variant="ghost"
               size="sm"
               @click="editing = true"
@@ -132,7 +128,7 @@
     </div>
 
     <CompanyModal
-      v-if="school && caps.requisites"
+      v-if="school"
       :open="editing"
       :company="school"
       @close="editing = false"
@@ -182,14 +178,12 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { host } from '@/platform/host'
 import { routeParam } from '@/router/routeParam'
-import { companyCapabilities } from '@/utils/console/companyCapabilities'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
-const caps = companyCapabilities()
 const schoolId = routeParam(route, 'id')
 const query = useQuery(() => consoleSchoolQuery(schoolId))
 const { loading, failed } = screenQueryState(query)
@@ -246,9 +240,8 @@ const facts = computed(() => {
     .join(' · ')
   return [
     ...common,
-    ...(caps.requisites
-      ? [fact('contact', s.contact_email || DASH), fact('contract', contract || DASH)]
-      : []),
+    fact('contact', s.contact_email || DASH),
+    fact('contract', contract || DASH),
     fact('employees', String(s.students_count)),
     masters,
   ]

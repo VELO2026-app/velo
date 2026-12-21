@@ -12,6 +12,8 @@
 #         company pays per employee and period (BE-317)
 #   GET   /api/v1/admin/schools/{id}/session-limit -- the limit and its
 #         employees' use of it (BE-317)
+#   PUT   /api/v1/admin/schools/{id}/requisites -- a company's contact
+#         address and contract, all three at once (BE-365)
 #   The company's employees -- GET, POST, DELETE
 #   /api/v1/admin/schools/{id}/employees -- are in employees_router.py
 #   (BE-315).
@@ -23,7 +25,7 @@
 # second (owner 07.12, BE-302): the school's share of what its practices
 # are paid -- the platform's terms with the school, not the curator's. The
 # third (owner 10.12, BE-317): a closed school's -- a company's -- session
-# limit.
+# limit. The fourth (owner 21.12, BE-365): a company's requisites.
 #
 # AUTH: get_current_admin, like every other endpoint under this prefix.
 # SESSION: get_db_reader for the reads; get_db_session for the writes.
@@ -49,6 +51,7 @@ from app.modules.admin.schools.schemas import (
     SessionLimitUsageResponse,
     SetSchoolClosedRequest,
     SetSchoolClosedResponse,
+    SetSchoolRequisitesRequest,
     SetSchoolSessionLimitRequest,
     SetSchoolShareRequest,
 )
@@ -57,6 +60,7 @@ from app.modules.admin.schools.service import (
     get_school_session_limit,
     list_schools_for_admin,
     set_school_closed,
+    set_school_requisites,
     set_school_session_limit,
     set_school_share,
 )
@@ -164,6 +168,25 @@ async def set_school_session_limit_endpoint(
         admin,
         session,
     )
+
+
+@router.put("/{school_id}/requisites", response_model=AdminSchoolListItem)
+async def set_school_requisites_endpoint(
+    school_id: UUID,
+    body: SetSchoolRequisitesRequest,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> AdminSchoolListItem:
+    """Write down what a company is known by (BE-365): its contact's
+    address and its contract's number and day, all three at once; null
+    clears one. Any school -- the console shows them for a company. The
+    answer is the school's row, as GET /admin/schools/{id} gives it.
+
+    404 school_not_found; 422 address_invalid -- not an address; 422 -- a
+    key missing or not of the body, a number over 100 characters, a day
+    not YYYY-MM-DD. The same requisites again write nothing.
+    """
+    return await set_school_requisites(school_id, body, admin, session)
 
 
 @router.get("/{school_id}/session-limit", response_model=SessionLimitUsageResponse)
