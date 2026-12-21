@@ -5,7 +5,9 @@
   route (no MasterShell, no tab bar) — accessible to role='user'.
 
   Steps:
-    1. Profile   -- display_name (required), email, phone + privacy consent
+    1. Profile   -- display_name (required), gender (BE-393, required, only
+                    where the instance asks for it), email, phone + privacy
+                    consent
     2. Experience -- methods (VChip pills + the custom option
                     (i18n:methodPicker.custom)), experience_years
                     (VSelect), bio (kept), practice languages
@@ -58,6 +60,21 @@
           :label="t('masterScreens.masterApply.fields.name')"
           :error="errors.display_name"
         />
+        <!-- Gender (BE-393), only where the instance asks for it. -->
+        <div v-if="genderAsked" class="apply-view__field">
+          <span id="apply-gender-label" class="apply-view__label">{{
+            t('masterScreens.masterApply.fields.gender')
+          }}</span>
+          <VCard class="apply-view__gender" padding="none">
+            <VRadioGroup
+              :model-value="gender"
+              :options="genderOptions"
+              aria-labelledby="apply-gender-label"
+              @update:model-value="onGender"
+            />
+          </VCard>
+          <VFieldError id="err-gender" :message="errors.gender" size="lg" />
+        </div>
         <VInput v-model="form.email" floating-label label="E-mail" type="email" kind="email" />
         <VInput
           v-model="form.phone"
@@ -273,11 +290,14 @@ import {
   VCard,
   VCheckbox,
   VPaginationDots,
+  VRadioGroup,
 } from '@/components/ui'
 import { IconCheck, IconFile } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
 import { applyMaster } from '@/api/masters'
 import { extractApiError } from '@/composables/useApiError'
+import { ApiResponseError } from '@/api/client'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
@@ -292,6 +312,7 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const authStore = useAuthStore()
 const { switchTo } = useRoleSwitch()
+const settings = useAppSettings()
 
 // -- Step state --
 const step = ref(1)
@@ -354,12 +375,28 @@ function toggleLanguage(language: string): void {
   if (!checkedLanguages.value.delete(language)) checkedLanguages.value.add(language)
 }
 
+// -- Gender (BE-393) ---------------------------------------------------------
+// Asked where the instance's settings say so, and required there. Those
+// settings keep their starting value (off) while they cannot be read, so a
+// refusal of the server (gender_required) shows the field as well.
+const gender = ref<'' | 'female' | 'male'>('')
+const genderRefused = ref(false)
+const genderAsked = computed(() => settings.value.master_gender_enabled || genderRefused.value)
+const genderOptions = computed(() => [
+  { value: 'female', label: t('masterScreens.masterApply.gender.female') },
+  { value: 'male', label: t('masterScreens.masterApply.gender.male') },
+])
+function onGender(value: string): void {
+  if (value === 'female' || value === 'male') gender.value = value
+}
+
 // Certificates chip list — empty until E13 file storage ships (no faked data).
 const uploadedCerts = ref<string[]>([])
 
 // -- Validation errors --
 const errors = reactive({
   display_name: '',
+  gender: '',
   privacy: '',
   methods: '',
   experience_years: '',
@@ -382,6 +419,9 @@ watch(
     if (errors.privacy && v) errors.privacy = ''
   },
 )
+watch(gender, (v) => {
+  if (errors.gender && v) errors.gender = ''
+})
 watch(methods, (list) => {
   if (errors.methods && list.length > 0) errors.methods = ''
 })
@@ -431,9 +471,14 @@ function onBack(): void {
 // -- Step 1 validation and advance --
 function goToStep2(): void {
   errors.display_name = ''
+  errors.gender = ''
   errors.privacy = ''
   if (!form.display_name.trim()) {
     errors.display_name = t('masterScreens.masterApply.validation.enterName')
+    return
+  }
+  if (genderAsked.value && !gender.value) {
+    errors.gender = t('masterScreens.masterApply.validation.chooseGender')
     return
   }
   if (!form.privacyAccepted) {
@@ -499,6 +544,7 @@ async function submit(skipDocuments = false): Promise<void> {
         display_name: form.display_name.trim(),
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
+        ...(genderAsked.value && gender.value ? { gender: gender.value } : {}),
       },
       experience: {
         methods: methods.value,
@@ -539,6 +585,12 @@ async function submit(skipDocuments = false): Promise<void> {
       void router.push({ name: 'master-pending' })
     }
   } catch (e) {
+    if (e instanceof ApiResponseError && e.code === 'gender_required') {
+      genderRefused.value = true
+      errors.gender = t('masterScreens.masterApply.validation.chooseGender')
+      step.value = 1
+      return
+    }
     toast.error(extractApiError(e, t('masterScreens.masterApply.toast.applicationFailed')))
   } finally {
     submitting.value = false
@@ -669,6 +721,11 @@ async function submit(skipDocuments = false): Promise<void> {
    smoothly; the fs-16 text is the `size="lg"` variant. */
 .apply-view__req {
   color: var(--velo-error);
+}
+
+/* -- Gender card: the radio rows are 44px tall by themselves -- */
+.apply-view__gender {
+  padding: var(--space-1) var(--space-3);
 }
 
 /* -- Language stub card -- */

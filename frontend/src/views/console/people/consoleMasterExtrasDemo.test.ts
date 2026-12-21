@@ -49,6 +49,8 @@ import '@/components/console/people/MasterPracticesTab.vue'
 
 vi.mock('@/api/admin')
 vi.mock('@/api/taxonomy')
+// The profile form reads the instance's settings (BE-393): no answer, the start values hold.
+vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
 vi.mock('@/platform/instance', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/instance')>()),
   isOptionEnabled: () => true,

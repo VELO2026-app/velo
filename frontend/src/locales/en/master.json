@@ -321,6 +321,7 @@
       "title": "Application",
       "fields": {
         "name": "First and last name",
+        "gender": "Gender *",
         "experience": "Teaching experience *",
         "about": "About *",
         "aboutPlaceholder": "Tell about your experience and approach to practices…",
@@ -331,6 +332,10 @@
         "certificates": "Certificates",
         "photo": "Profile photo",
         "phone": "Phone"
+      },
+      "gender": {
+        "female": "Woman",
+        "male": "Man"
       },
       "step1": {
         "title": "Step 1: Profile ",
@@ -362,6 +367,7 @@
       },
       "validation": {
         "enterName": "Please enter your first and last name",
+        "chooseGender": "Choose a gender",
         "acceptTerms": "You must accept the terms of use",
         "chooseDirection": "Choose at least one direction",
         "chooseExperience": "Choose your teaching experience",
