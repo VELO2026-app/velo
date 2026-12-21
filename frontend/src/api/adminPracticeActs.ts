@@ -34,7 +34,8 @@ import type {
  * audience lets him see: 404 for a closed one (a personal one, students, groups, a
  * school) and for a draft. There the admin's edit with no field in it answers
  * the whole record; the backend writes nothing and tells nobody for such an
- * edit (BE-398). Replace with one read once the API has it.
+ * edit (BE-398). BE-404 gives the admin a read of the whole record: it replaces
+ * both requests.
  */
 export async function getAdminPracticeRecord(practiceId: string): Promise<PracticeResponse> {
   try {

@@ -1668,6 +1668,22 @@ describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
     expect(titleValue()).toBe('Свежее название')
   })
 
+  it('does not open the form over a failed fresh read, and says so', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    vi.mocked(actsApi.getAdminPracticeRecord).mockRejectedValue(
+      new ApiResponseError(500, 'down', 'server_error'),
+    )
+
+    await click(act('edit'))
+
+    expect(form()).toBeNull()
+    expect(router.currentRoute.value.query.edit).toBeUndefined()
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(act('edit')?.disabled).toBe(false)
+  })
+
   it('does not open the form when the fresh read says the practice was cancelled', async () => {
     upcoming()
     serveRecord(recordOf())

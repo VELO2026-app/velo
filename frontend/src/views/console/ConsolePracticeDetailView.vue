@@ -538,13 +538,17 @@ const stateBadge = computed<{ label: string; tone: ConsoleTone }>(() => {
 const editChoice = useUrlSelection('edit')
 const editing = computed(() => actable.value && editChoice.urlId.value !== null)
 const opening = ref(false)
-/** Read the record again before the form takes it: it may have sat for a while. */
+/**
+ * Read the record again before the form takes it: it may have sat for a while.
+ * A failed read opens nothing: `refetch` does not throw, and the failure is told
+ * by the record's own toast above.
+ */
 async function openEdit(): Promise<void> {
   if (opening.value) return
   opening.value = true
   try {
-    await recordQuery.refetch()
-    if (actable.value) editChoice.select('1')
+    const read = await recordQuery.refetch()
+    if (read.status === 'success' && actable.value) editChoice.select('1')
   } finally {
     opening.value = false
   }
