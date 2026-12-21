@@ -97,6 +97,7 @@ import {
   type UserResponse,
 } from '@/api/admin'
 import { getUserPackages } from '@/api/adminPackages'
+import { getAdminPracticeRecord } from '@/api/adminPracticeActs'
 import { getAdminSettings } from '@/api/adminSettings'
 import {
   getFinanceAccruals,
@@ -195,6 +196,7 @@ import type {
   PaginatedAdminCompanyEmployees,
   PaginatedMethodChangeRequestsResponse,
   PaginatedReportsResponse,
+  PracticeResponse,
   PricedResponse,
   ReturnMetricResponse,
 } from '@/api/types'
@@ -394,6 +396,50 @@ export const ADMIN_INVALIDATES = {
    * platform's practice list.
    */
   createMasterPractice: [adminKeys.masters(), adminKeys.masterAll(), adminKeys.practicesAll()],
+  /**
+   * `PATCH /admin/practices/{id}` and, for a changed price,
+   * `PATCH .../price` (FE-492, BE-398): the card, the platform's lists and the
+   * admin's own user zone; a moved date or price moves the sums of the finance
+   * screens.
+   */
+  editMasterPractice: [
+    adminKeys.practiceAll(),
+    adminKeys.practicesAll(),
+    keys.practices.root(),
+    adminKeys.financeEventTermsAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
+  /**
+   * `POST /admin/practices/{id}/cancel` (FE-492, BE-398): the card and the
+   * lists; the bookings are cancelled and refunded, to money and to packages --
+   * the masters' balances, the schools' limits, the finance screens and, for an
+   * admin who had booked it, his own bookings and packages.
+   */
+  cancelMasterPractice: [
+    adminKeys.practiceAll(),
+    adminKeys.practicesAll(),
+    keys.practices.root(),
+    keys.bookings.root(),
+    keys.packages.root(),
+    adminKeys.userPackagesAll(),
+    adminKeys.masters(),
+    adminKeys.masterAll(),
+    adminKeys.schools(),
+    adminKeys.financeEventTermsAll(),
+    adminKeys.financeInvoicesAll(),
+    adminKeys.financeAccrualsAll(),
+    adminKeys.financeReportAll(),
+  ],
+  /** `DELETE /admin/practices/{id}` (FE-492): a draft is gone -- the card, the lists, the master's counts. */
+  deleteMasterPractice: [
+    adminKeys.practiceAll(),
+    adminKeys.practicesAll(),
+    keys.practices.root(),
+    adminKeys.masters(),
+    adminKeys.masterAll(),
+  ],
   /**
    * `POST /admin/masters/{id}/students-invite` (BE-373): the master's own link,
    * answered to the caller; nothing the console shows holds it.
@@ -1265,6 +1311,22 @@ export const adminPracticeQuery = defineQueryOptions((practiceId: string) => ({
   query: () => getAdminPracticeDetail(practiceId),
   staleTime: 0,
 }))
+
+/**
+ * Query options for the whole record of a practice with its real status
+ * (api/adminPracticeActs.ts, FE-492). A closed practice is answered by an empty
+ * edit, so a return to the window asks again only after half a minute.
+ */
+export const adminPracticeRecordQuery = defineQueryOptions((practiceId: string) => ({
+  key: adminKeys.practiceRecord(practiceId),
+  query: () => getAdminPracticeRecord(practiceId),
+  staleTime: 30_000,
+}))
+
+/** Write the answer of an edit or a cancel into the practice's record. */
+export function writePracticeRecord(queryCache: QueryCache, record: PracticeResponse): void {
+  queryCache.setQueryData(adminKeys.practiceRecord(record.id), record)
+}
 
 /**
  * Query options for a practice's meeting status and attendance match

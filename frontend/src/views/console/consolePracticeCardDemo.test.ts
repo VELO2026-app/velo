@@ -48,6 +48,8 @@ vi.mock('@/api/taxonomy', async () => {
   }
 })
 vi.mock('@/api/adminPracticeExtras')
+// The record behind the edit and cancel of the card (FE-492): none here.
+vi.mock('@/api/adminPracticeActs')
 vi.mock('@/api/financeEvents')
 
 const toastError = vi.fn()

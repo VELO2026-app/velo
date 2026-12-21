@@ -7,6 +7,10 @@
   share it. A second way to name the person (a one-time link) belongs here too,
   beside the list.
 
+  An admin's forms (console, FE-492) pass `read` -- the same page of one
+  master's students over the admin's route -- with an `emptyHint` of their own
+  and `hideInvite`: the invite link is the master's to send.
+
   A failed read is an error with Retry, never an empty list; no students at all
   is a hint with the master's invite link.
 
@@ -35,8 +39,8 @@
     />
 
     <template v-else-if="students.length === 0 && !model">
-      <p class="pad__note">{{ t('masterScreens.personal.noStudents') }}</p>
-      <StudentInvite />
+      <p class="pad__note">{{ emptyHint ?? t('masterScreens.personal.noStudents') }}</p>
+      <StudentInvite v-if="!hideInvite" />
     </template>
 
     <template v-else>
@@ -66,7 +70,7 @@ import { VInput, VLoader, VRadioGroup } from '@/components/ui'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import StudentInvite from '@/components/shared/StudentInvite.vue'
 import { getStudents } from '@/api/masters'
-import { useAllPages } from '@/composables/useAllPages'
+import { useAllPages, type PageReader } from '@/composables/useAllPages'
 import type { StudentListItem } from '@/api/types'
 
 const props = defineProps<{
@@ -84,6 +88,12 @@ const props = defineProps<{
    * survive, or the save would remove them.
    */
   dropUnknown?: boolean | undefined
+  /** One page of the list; the signed-in master's own students by default. Read once. */
+  read?: PageReader<StudentListItem> | undefined
+  /** The line of an empty list, when the reader is not the master. */
+  emptyHint?: string | undefined
+  /** No invite link under an empty list. */
+  hideInvite?: boolean | undefined
 }>()
 
 /** The picked person's user id; '' while nobody is picked. */
@@ -96,7 +106,7 @@ const {
   loading,
   failed,
   load,
-} = useAllPages<StudentListItem>(getStudents, !props.locked)
+} = useAllPages<StudentListItem>(props.read ?? getStudents, !props.locked)
 onMounted(() => {
   if (!props.locked) void load()
 })
