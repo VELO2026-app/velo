@@ -77,12 +77,15 @@ import * as practicesApi from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
 import * as chatsApi from '@/api/chats'
 import * as cgApi from '@/api/schools'
+import * as settingsApi from '@/api/settings'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import type { MasterPublicResponse, PracticeResponse } from '@/api/types'
 
 vi.mock('@/api/masters')
 vi.mock('@/api/practices')
 vi.mock('@/api/chats')
 vi.mock('@/api/schools')
+vi.mock('@/api/settings')
 // The method chips are recognized by the server catalog (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG } = await import('@/utils/taxonomy.test.fixture')
@@ -246,6 +249,7 @@ beforeEach(() => {
 
   vi.mocked(mastersApi.getPublicMaster).mockReset()
   vi.mocked(practicesApi.getPractices).mockReset()
+  vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
   toastInfo.mockReset()
   toastError.mockReset()
   vi.mocked(chatsApi.openChat).mockReset()
@@ -606,24 +610,47 @@ describe('MasterPublicView', () => {
       ).map((pill) => pill.textContent?.trim() ?? '')
     }
 
-    it("shows the master's topics in the answer's order", async () => {
-      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(
-        masterProfile({
-          topics: [
-            { id: 'burnout', label: 'Выгорание' },
-            { id: 'anxiety', label: 'Тревога' },
-          ],
-        }),
-      )
+    const asked = { ...APP_SETTINGS_START, master_topics_enabled: true }
+    const TOPICS = [
+      { id: 'burnout', label: 'Выгорание' },
+      { id: 'anxiety', label: 'Тревога' },
+    ]
+
+    async function open(): Promise<void> {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile({ topics: TOPICS }))
       vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
       mount()
       await flush()
+    }
+
+    it("shows the master's topics in the answer's order", async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      await open()
 
       expect(accordionTitles()).toContain('Темы')
       expect(topicPills()).toEqual(['Выгорание', 'Тревога'])
     })
 
+    it('has no section where the instance asks for no topics, though the answer names some', async () => {
+      await open()
+
+      expect(accordionTitles()).toContain('Методы')
+      expect(accordionTitles()).not.toContain('Темы')
+    })
+
+    it('drops the section on a return to the app once the instance stops asking', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      await open()
+      expect(topicPills()).toHaveLength(2)
+
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(APP_SETTINGS_START)
+      document.dispatchEvent(new Event('visibilitychange'))
+
+      await vi.waitFor(() => expect(accordionTitles()).not.toContain('Темы'))
+    })
+
     it('has no section where the master has none', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
       vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile({ topics: [] }))
       vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
       mount()

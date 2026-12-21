@@ -13,8 +13,9 @@
     - Methods accordion (i18n:user.screens.masterPublic.methodsSection;
       method chips)
     - Topics accordion (i18n:user.screens.masterPublic.topicsSection, BE-314):
-      the master's shown topics; no section where there are none (an instance
-      that asks for no topics has none to show)
+      the master's shown topics, only where the instance asks masters for them
+      (settings `master_topics_enabled`); no section otherwise, or where the
+      master has none
     - Practice languages accordion (FE-400, owner 2026-12-21;
       i18n:user.screens.editProfile.languages.title): language chips, absent
       when the master names none
@@ -165,13 +166,13 @@
 
       <!-- Topics (BE-314): what a client can come with. -->
       <VAccordion
-        v-if="profile.topics.length"
+        v-if="topics.length"
         :title="t('user.screens.masterPublic.topicsSection')"
         default-open
       >
         <div class="master-public__chips master-public__chips--topics">
           <VTag
-            v-for="(topic, i) in profile.topics"
+            v-for="(topic, i) in topics"
             :key="topic.id"
             :variant="TAG_VARIANTS[i % TAG_VARIANTS.length]"
           >
@@ -379,6 +380,7 @@ import { useAuthStore } from '@/stores/auth'
 import { isTakenByAnother } from '@/utils/format'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { useRoute, useRouter } from 'vue-router'
 import { optionalRouteParam } from '@/router/routeParam'
 import {
@@ -485,7 +487,14 @@ const displayName = computed(
   () => profile.value?.display_name ?? t('user.screens.masterPublic.role.master'),
 )
 
-// Method and language tags cycle through three tints (same as MasterCard).
+// Topics (BE-314): the answer alone does not say whether to show them -- an
+// admin can give a master topics on an instance that asks masters for none.
+const settings = useAppSettings()
+const topics = computed(() =>
+  settings.value.master_topics_enabled ? (profile.value?.topics ?? []) : [],
+)
+
+// Method, topic and language tags cycle through three tints (same as MasterCard).
 const TAG_VARIANTS = ['blue', 'pink', 'sand'] as const
 
 // -- Curator's school-context actions (owner ruling 2026-09-30) ---------------

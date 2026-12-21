@@ -1165,9 +1165,9 @@ describe('EditProfileView', () => {
     const pressed = (label: string) => topicChip(label)?.getAttribute('aria-pressed')
     const saveTopics = () => buttonByText('Сохранить темы')
 
-    async function open(topicIds: string[]): Promise<void> {
+    async function open(topicIds: string[], listed = [ANXIETY, BURNOUT]): Promise<void> {
       vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
-      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY, BURNOUT] })
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: listed })
       vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
         masterProfile({ topic_ids: topicIds }),
       )
@@ -1267,6 +1267,21 @@ describe('EditProfileView', () => {
       expect(topicChip('Выгорание')).toBeUndefined()
       expect(toastError).toHaveBeenCalledWith('Список тем изменился. Проверьте выбор')
       expect(pressed('Тревога')).toBe('true')
+    })
+
+    it('a topic hidden while the app was away leaves the chips on return, the pick stays', async () => {
+      const SLEEP = { id: 'sleep', label: 'Сон' }
+      await open(['anxiety'], [ANXIETY, BURNOUT, SLEEP])
+      topicChip('Сон')?.click()
+      await flush()
+
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY, SLEEP] })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(topicChip('Выгорание')).toBeUndefined())
+
+      expect(pressed('Тревога')).toBe('true')
+      expect(pressed('Сон')).toBe('true')
+      expect(saveTopics()?.disabled).toBe(false)
     })
 
     it('a failed save says so and keeps the pick', async () => {
