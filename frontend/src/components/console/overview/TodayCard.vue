@@ -135,6 +135,6 @@ function openPractice(row: { id: string }): void {
 
 .today__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-primary);
+  color: var(--velo-text-secondary);
 }
 </style>

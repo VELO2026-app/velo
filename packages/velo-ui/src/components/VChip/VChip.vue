@@ -98,8 +98,9 @@ defineEmits<{
   min-height: var(--velo-size-44);
   min-width: var(--velo-size-44);
   justify-content: center;
-  /* Selectable (filter) chips read as muted until active. */
-  color: var(--velo-text-secondary);
+  /* Selectable (filter) chips read as muted until active: the secondary text
+     tone for the light-blue tint, 4.5:1 on gold (FE-244). */
+  color: var(--velo-text-on-tint-secondary);
   cursor: pointer;
   transition: opacity var(--transition-fast);
 }

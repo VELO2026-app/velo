@@ -138,7 +138,7 @@
 --velo-peach-500           # *legacy-ramp (VConfirmDialog warning panel text/icon, FE-145)
 --velo-peach-700           # *legacy-ramp (VBadge/VTag warning text)
 --velo-pink-100            # *legacy-ramp (VBadge/VTag error bg)
---velo-pink-300            # *legacy-ramp (VBadge error text, VButton danger)
+--velo-pink-300            # *legacy-ramp (VRatingBar story bar; VBadge and VButton left it in FE-245)
 --velo-pink-500            # *legacy-ramp (VStatCard rose value/delta)
 --velo-primary
 --velo-primary-dark
@@ -175,6 +175,7 @@
 --velo-on-accent           # VSegment and VSegmentTrack active label (also the app's VTabBar, Composer)
 --velo-text-on-bg-secondary # VEmptyState title
 --velo-text-on-bg-muted    # VEmptyState description, VSegment item
+--velo-text-on-tint-secondary # VChip clickable at rest, VBadge muted (FE-244)
 # --- P8 batch 1 (tz-ui-package §4 P8): skeleton family, VEmptyState, VMenuRow, field family ---
 --velo-border-input-ring   # VInput/VSelect/VTextarea focus ring (FE-249)
 --velo-border-input-rest   # VInput/VSelect/VTextarea rim at rest on the page (FE-249); a skin may set `transparent` (FE-344)
@@ -186,7 +187,7 @@
 --velo-card-letter-spacing-meta # VMoreLink meta label tracking (P8 batch 3)
 --velo-card-padding-x      # VSkeletonPracticeCard paddings
 --velo-card-padding-y
---velo-danger-text         # VMenuRow destructive label
+--velo-danger-text         # VMenuRow destructive label; VBadge error and VTag pink text (FE-245)
 --velo-de-k                # OPTIONAL host layout token: the diary-entry-scale
                            # subtree multiplier (frontend styles/diary-entry-scale.css,
                            # NOT variables.css); VSkeletonBubbles reads it with a

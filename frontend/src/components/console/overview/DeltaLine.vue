@@ -57,7 +57,7 @@ const text = computed(() => {
   align-items: baseline;
   gap: var(--space-1);
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-primary);
+  color: var(--velo-text-secondary);
 }
 
 .delta__value {

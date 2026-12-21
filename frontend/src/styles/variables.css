@@ -436,6 +436,11 @@
   --velo-picker-fg: var(--velo-white); /* Practice-picker pill: label */
   --velo-text-on-bg-secondary: var(--velo-text-secondary); /* Secondary text on the page */
   --velo-text-on-bg-muted: var(--velo-text-muted); /* Muted text on the page */
+  /* [FE-244] Secondary text on the light-blue tint (--velo-glass-blue-15): a filter
+   * chip at rest, the muted badge, the picked time zone row. The default is the
+   * secondary text, so a skin that does not set it looks as before; gold sets the
+   * DSGN-37 value that reaches 4.5:1 on its tint. A skin sets it from contract 2.9. */
+  --velo-text-on-tint-secondary: var(--velo-text-secondary);
   --velo-back-button-bg: var(--velo-bg-card-solid); /* Back button: fill */
   --velo-back-button-fg: var(--velo-text-primary); /* Back button: arrow */
   --velo-back-button-glass-bg: var(--velo-glass-white-20); /* Back button, glass: fill */

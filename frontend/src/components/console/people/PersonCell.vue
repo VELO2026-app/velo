@@ -61,7 +61,7 @@ const lines = computed<readonly string[]>(() => {
 /* An address is what tells the account apart: it wraps instead of being cut. */
 .person-cell__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-primary);
+  color: var(--velo-text-secondary);
   overflow-wrap: anywhere;
 }
 </style>

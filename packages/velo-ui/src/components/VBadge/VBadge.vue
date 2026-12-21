@@ -14,7 +14,7 @@
   `blue` is the calm price/free tone (blue-100 / primary), shared by the
   practice-card free (i18n:common.free) / price badges so they no longer
   hand-roll their own span. `muted` is the low-key blue-grey tone
-  (glass-blue-15 / text-secondary) for non-alarming "didn't happen" states
+  (glass-blue-15 / text-on-tint-secondary) for non-alarming "didn't happen" states
   (no_show, a did-not-happen label); VELO has no pure grey, so it reuses
   existing DS tokens rather than a new colour. Same 4×10 / radius-badge
   shape as every other variant.
@@ -68,9 +68,11 @@ withDefaults(
   color: var(--velo-peach-700);
 }
 
+/* Text on the pink fill is the dark pink of the danger text (FE-245): pink-300
+   on pink-100 is under 4.5:1. */
 .v-badge--error {
   background: var(--velo-pink-100);
-  color: var(--velo-pink-300);
+  color: var(--velo-danger-text);
 }
 
 .v-badge--info {
@@ -81,13 +83,15 @@ withDefaults(
 /* Blue -- calm price / "free" tone (matches VTag blue colours) */
 .v-badge--blue {
   background: var(--velo-blue-100);
-  color: var(--velo-primary);
+  /* The darker primary on the light-blue fill (FE-252): the primary is under 4.5:1 there. */
+  color: var(--velo-primary-dark);
 }
 
 /* Muted -- low-key blue-grey for non-alarming "didn't happen" (no_show).
    Reuses existing DS tokens (no pure-grey in the palette). */
 .v-badge--muted {
   background: var(--velo-glass-blue-15);
-  color: var(--velo-text-secondary);
+  /* The secondary text tone for this tint, 4.5:1 on gold (FE-244). */
+  color: var(--velo-text-on-tint-secondary);
 }
 </style>

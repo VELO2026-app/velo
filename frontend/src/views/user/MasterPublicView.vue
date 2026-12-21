@@ -704,7 +704,9 @@ function goCreatePractice(): void {
   gap: var(--space-1);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
-  /* Owner 2026-09-30: #E2F0FD fill, #619CD2 text (--velo-blue-100/400). */
+  /* The light-blue fill and the text step the skin sets for it (--velo-blue-100/400).
+     Owner 2026-12-21 (FE-245): gold text #4C6589 on #E2F0FD, Goodo #345778 on
+     #D8D2FF; the gold #619CD2 of 2026-09-30 was under 4.5:1. */
   background: var(--velo-blue-100);
   font-family: var(--font-body);
   font-size: var(--velo-fs-14);

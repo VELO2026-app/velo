@@ -129,6 +129,6 @@ function open(row: { id: string }): void {
 
 .master-practices__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-primary);
+  color: var(--velo-text-secondary);
 }
 </style>

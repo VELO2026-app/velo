@@ -334,7 +334,7 @@ const columns = computed<ConsoleTableColumn[]>(() => {
 
 .finance-accruals__sub {
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-primary);
+  color: var(--velo-text-secondary);
 }
 
 .finance-accruals__link {

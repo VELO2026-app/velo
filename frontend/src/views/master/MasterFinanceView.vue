@@ -703,7 +703,6 @@ onMounted(async () => {
 
 .finance-view__balance-label {
   font-size: var(--velo-fs-14);
-  opacity: 0.9;
 }
 
 .finance-view__balance-value {

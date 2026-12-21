@@ -232,6 +232,11 @@ describe('the allowlist', () => {
       'no routes',
     ])
   })
+
+  it('takes a design task as the key of a pair that waits for a value, and no other team', () => {
+    expect(allowanceProblems(allowance({ task: 'DSGN-75' }))).toEqual([])
+    expect(allowanceProblems(allowance({ task: 'PM-75' }))).toEqual(['no task key'])
+  })
 })
 
 describe('the zoom-lock entry (FE-343)', () => {
