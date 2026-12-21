@@ -1396,8 +1396,7 @@ TimezoneSettingsView, роуты user/master-language-timezone -> user/master-ti
 **Зависимость от бэкенда:** Phase 8.5 (журнал + `/diary/feed`) ✅.
 
 **Открытый фронт-техдолг:** TD-DIARY-PRACTICE-AVATAR, TD-DIARY-TAP-VARIANT-B,
-TD-DIARY-LIST-VIEW, TD-DIARY-FILTER-SEARCH, TD-DIARY-ORNAMENT (см. Фронтовый
-Кодекс).
+TD-DIARY-LIST-VIEW, TD-DIARY-FILTER-SEARCH (см. Фронтовый Кодекс).
 
 **Критерий готовности:** Лента-нить рендерится, заметки создаются из
 композера, композер зафиксирован над таб-баром, сборка зелёная. ✅
