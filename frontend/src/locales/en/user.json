@@ -248,6 +248,7 @@
           "topicsSaved": "Topics saved",
           "topicsFailed": "Failed to save the topics",
           "topicsOutdated": "The list of topics has changed. Check your choice",
+          "bioFailed": "“About” was not saved. {reason}",
           "genderSaved": "Gender saved",
           "genderFailed": "Failed to save the gender",
           "noChanges": "No changes",
@@ -259,6 +260,7 @@
           "user": "User"
         },
         "bioMax": "No more than 2000 characters",
+        "bioRequired": "Please tell about yourself",
         "optionUnavailable": "The option is temporarily unavailable",
         "validationSummary": "Check the entered fields",
         "title": "Edit profile",

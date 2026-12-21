@@ -9,6 +9,7 @@
 //   DELETE /api/v1/masters/me/application  -- withdraw a pending application (F4)
 //   GET    /api/v1/masters/me              -- my master profile (role=master)
 //   GET    /api/v1/masters/me/practices    -- my practices list (role=master)
+//   PATCH  /api/v1/masters/me/bio          -- the About text of my master profile (BE-391)
 //   PATCH  /api/v1/masters/me/payout       -- update payout details (F7)
 //   PATCH  /api/v1/masters/me/gender       -- set my gender (BE-393)
 //   PATCH  /api/v1/masters/me/topics       -- replace my shown topics (BE-314)
@@ -101,6 +102,16 @@ export function submitMethodChangeRequest(
  */
 export function updateMasterLanguages(languages: string[]): Promise<MasterProfileResponse> {
   return api.patch<MasterProfileResponse>('/api/v1/masters/me/languages', { languages })
+}
+
+/**
+ * Set the About text of the master's profile, the one clients read (BE-391, no
+ * moderation). The server cuts the edges and stores an empty one as null.
+ * Returns the refreshed profile. The person's own About (`PATCH /users/me`)
+ * is another field.
+ */
+export function updateMasterBio(bio: string): Promise<MasterProfileResponse> {
+  return api.patch<MasterProfileResponse>('/api/v1/masters/me/bio', { bio })
 }
 
 /**

@@ -15,8 +15,8 @@
 // screen knows it moved: the verdict screen's re-check, after an application,
 // a method change request, a language edit, a withdrawal -- and for an admin,
 // whose profile can flip with no role change, at most every
-// ADMIN_PROFILE_TTL_MS (router/guards.ts); payout details are
-// written from the answer of their own mutation (setMasterProfile).
+// ADMIN_PROFILE_TTL_MS (router/guards.ts); payout details and the About text
+// are written from the answer of their own mutation (setMasterProfile).
 // gcTime Infinity: the guards read it outside any component, so nothing
 // holds the entry between screens; the end of a session empties it
 // (queries/setup.ts, the account scope).
@@ -118,7 +118,7 @@ export async function loadMasterProfile(
 
 /**
  * Replace my master profile with a newer copy a mutation answered (payout
- * details saved or removed). No-op while no profile is held.
+ * details saved or removed, the About text saved). No-op while no profile is held.
  */
 export function setMasterProfile(
   queryCache: QueryCache,
