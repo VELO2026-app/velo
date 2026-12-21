@@ -87,8 +87,9 @@ import { setLocale } from '@/locales'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { loadMasterProfile } from '@/composables/queries/master'
 import EditProfileView from '@/views/user/EditProfileView.vue'
 import * as mastersApi from '@/api/masters'
 import * as usersApi from '@/api/users'
@@ -884,17 +885,40 @@ describe('EditProfileView', () => {
       expect(usersApi.updateMe).not.toHaveBeenCalled()
     })
 
-    it('clears the text with an empty string', async () => {
+    it('does not let a stored text be erased: an error at the field, nothing saved', async () => {
       asMaster()
       mount()
       await flush()
 
-      setValue(bioField(), '')
+      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(bioField(), '  \n ')
       await flush()
+      expect(bioErrorText()).toBe('Пожалуйста, расскажите о себе')
+
       saveBtn().click()
       await flush()
 
-      expect(mastersApi.updateMasterBio).toHaveBeenCalledWith('')
+      expect(toastError).toHaveBeenCalledWith('Проверьте правильность заполнения полей')
+      expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
+      expect(back).not.toHaveBeenCalled()
+    })
+
+    it('a master with no text saves the rest with an empty field', async () => {
+      asMaster(null)
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя'), 'Мария')
+      await flush()
+      expect(bioErrorText()).toBe('')
+
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ first_name: 'Мария' })
+      expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
+      expect(back).toHaveBeenCalledTimes(1)
     })
 
     it('shows the saved text when the screen opens again, with no second read', async () => {
@@ -915,42 +939,40 @@ describe('EditProfileView', () => {
       expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(1)
     })
 
-    it('follows a re-read profile while the field is untouched', async () => {
+    /**
+     * The profile does not refetch on focus; in the background it is re-read by
+     * the router guards (FE-166), under a screen that stays mounted.
+     */
+    async function rereadInBackground(bio: string): Promise<void> {
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(masterProfile({ bio }))
+      await loadMasterProfile(useQueryCache(pinia), { force: true })
+      await flush()
+      expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
+    }
+
+    it('follows a background re-read of the profile while the field is untouched', async () => {
       asMaster()
       mount()
       await flush()
 
-      // Saving the languages reads the profile again.
-      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
-        masterProfile({ bio: 'Текст от администратора' }),
-      )
-      languageChip('Английский')?.click()
-      await flush()
-      languagesSaveBtn()?.click()
-      await flush()
+      await rereadInBackground('Текст от администратора')
 
       expect(bioField().value).toBe('Текст от администратора')
     })
 
-    it('keeps typed text through a re-read of the profile', async () => {
+    it('a background re-read of the profile keeps typed, unsaved text', async () => {
       asMaster()
       mount()
       await flush()
 
       setValue(bioField(), 'Мой черновик')
-      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
-        masterProfile({ bio: 'Текст от администратора' }),
-      )
-      languageChip('Английский')?.click()
-      await flush()
-      languagesSaveBtn()?.click()
-      await flush()
+      await rereadInBackground('Текст от администратора')
 
       expect(bioField().value).toBe('Мой черновик')
     })
 
-    it('a failed save says so, keeps the text and stays on the screen', async () => {
-      vi.mocked(mastersApi.updateMasterBio).mockRejectedValueOnce(new Error('500'))
+    it('a failed save of the text names it, keeps it and stays on the screen', async () => {
+      vi.mocked(mastersApi.updateMasterBio).mockRejectedValueOnce(new Error('offline'))
       asMaster()
       mount()
       await flush()
@@ -960,9 +982,57 @@ describe('EditProfileView', () => {
       saveBtn().click()
       await flush()
 
-      expect(toastError).toHaveBeenCalledWith('Не удалось сохранить профиль')
+      expect(toastError).toHaveBeenCalledWith('«О себе» не сохранилось.')
       expect(back).not.toHaveBeenCalled()
       expect(bioField().value).toBe('Новый текст')
+    })
+
+    it('when only the text fails after the name was saved, says which, and a retry sends just it', async () => {
+      vi.mocked(usersApi.updateMe).mockImplementation(async (body) =>
+        user({ role: 'master', ...(body as Partial<UserResponse>) }),
+      )
+      // A code with a phrase of its own: it must not hide which part failed.
+      vi.mocked(mastersApi.updateMasterBio).mockRejectedValueOnce(
+        new ApiResponseError(500, 'boom', 'internal_error'),
+      )
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(bioField(), 'Новый текст')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith(
+        '«О себе» не сохранилось. Внутренняя ошибка сервера. Попробуйте ещё раз',
+      )
+      expect(toastInfo).not.toHaveBeenCalled()
+      expect(back).not.toHaveBeenCalled()
+
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledTimes(1)
+      expect(mastersApi.updateMasterBio).toHaveBeenCalledTimes(2)
+      expect(back).toHaveBeenCalledTimes(1)
+    })
+
+    it('a failed save of the name sends no text and blames the profile', async () => {
+      vi.mocked(usersApi.updateMe).mockRejectedValueOnce(new Error('offline'))
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(bioField(), 'Новый текст')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Не удалось сохранить профиль')
+      expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
     })
 
     it('saves the name while the profile is unread, and sends no text', async () => {

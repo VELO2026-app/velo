@@ -13,15 +13,17 @@
                   backend confirms (BE-265); the profile PATCH no longer takes it.
     - Phone    -> credentials JSONB "phone". Soft, international validation
                   (digits/space/+()-, >=5 digits). Empty string clears it.
-    - About     -> max 2000 chars, empty clears. A client's is credentials
-                  JSONB "bio"; a master's is the master profile's (BE-391),
-                  the text of the application that clients read.
+    - About     -> max 2000 chars. A client's is credentials JSONB "bio",
+                  empty clears. A master's is the master profile's (BE-391),
+                  the text of the application that clients read: a stored one
+                  cannot be erased (the application requires it too).
     - Change photo -> stub toast (no upload infra; avatar comes from Telegram).
 
   SAVE: collects only changed fields and sends them via updateProfile (PATCH
   /users/me). phone/bio cleared by sending "" (not null) -- matches the
   backend variant (b) semantics. A master's About goes by its own request
-  (PATCH /masters/me/bio), and the person's own "bio" is left as it is.
+  (PATCH /masters/me/bio) after the person's one, and the person's own "bio"
+  is left as it is. The two are not one transaction: a failed About says so.
 
   DELETE (Screen D): the red delete CTA
   (i18n:user.screens.editProfile.deleteCta) opens a confirm modal. The
@@ -443,9 +445,15 @@ watch(storedBio, (next, prev) => {
 })
 
 // -- Validation (mirrors backend soft rules) --------------------------------
-const bioError = computed((): string =>
-  form.bio.length > 2000 ? t('user.screens.editProfile.bioMax') : '',
-)
+const bioError = computed((): string => {
+  if (form.bio.length > 2000) return t('user.screens.editProfile.bioMax')
+  // The front's own rule, as on the application: the server would take an
+  // empty one. A master with no text stored is not held up by it.
+  if (isMaster.value && !form.bio.trim() && storedBio.value.trim()) {
+    return t('user.screens.editProfile.bioRequired')
+  }
+  return ''
+})
 
 const hasErrors = computed(() => !!bioError.value)
 
@@ -494,16 +502,26 @@ async function onSave(): Promise<void> {
   }
 
   saving.value = true
+  let savingAbout = false
   try {
     if (personChanged) await authStore.updateProfile(body)
     if (masterBio !== null) {
+      savingAbout = true
       const saved = await updateMasterBio(masterBio)
       setMasterProfile(queryCache, () => saved)
     }
     toast.info(t('user.screens.editProfile.toast.saved'))
     router.back()
   } catch (error) {
-    toast.error(extractApiError(error, t('user.screens.editProfile.toast.saveFailed')))
+    // The person's fields may already be saved, so the About text is named.
+    // Not through the fallback: a mapped server phrase would replace it.
+    toast.error(
+      savingAbout
+        ? t('user.screens.editProfile.toast.bioFailed', {
+            reason: extractApiError(error, ''),
+          }).trim()
+        : extractApiError(error, t('user.screens.editProfile.toast.saveFailed')),
+    )
   } finally {
     saving.value = false
   }

@@ -236,6 +236,7 @@
           "methodsFailed": "Failed to send the request",
           "languagesSaved": "Languages saved",
           "languagesFailed": "Failed to save the languages",
+          "bioFailed": "“About” was not saved. {reason}",
           "noChanges": "No changes",
           "saved": "Profile saved",
           "saveFailed": "Failed to save the profile",
@@ -245,6 +246,7 @@
           "user": "User"
         },
         "bioMax": "No more than 2000 characters",
+        "bioRequired": "Please tell about yourself",
         "optionUnavailable": "The option is temporarily unavailable",
         "validationSummary": "Check the entered fields",
         "title": "Edit profile",
