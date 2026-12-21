@@ -843,7 +843,7 @@
           },
           "refused": {
             "moneyRefunded": "The money of this booking already went back to the participant. It cannot be made billable",
-            "exceedsAvailable": "Nothing to refund from: the master or the school curator has too little available balance. The outcome is unchanged",
+            "exceedsAvailable": "Nothing to refund from: the master or the curator has too little available balance. The outcome is unchanged",
             "notDecided": "The system has not decided the outcome of this booking yet"
           }
         },
