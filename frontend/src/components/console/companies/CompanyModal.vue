@@ -2,8 +2,10 @@
   VELO Frontend -- CompanyModal (FE-357)
 
   The requisites of a company: contact address and contract, written down all
-  three at once (PUT /admin/schools/{id}/requisites, BE-365). A refusal is one
-  toast and the form stays as it was. Leaving a changed form asks first.
+  three at once (PUT /admin/schools/{id}/requisites, BE-365). The fields take
+  no more than the API keeps. A refused address is told at its field, any other
+  refusal is one toast; the form stays as it was. The saved card is written at
+  once, before it is read again. Leaving a changed form asks first.
 -->
 
 <template>
@@ -20,12 +22,14 @@
         type="email"
         :label="t('console.companies.card.contact')"
         :error="errors.email"
+        :maxlength="CONTACT_EMAIL_MAX_LENGTH"
         autocomplete="off"
       />
       <div class="company-form__pair">
         <VInput
           v-model="form.contractNumber"
           :label="t('console.companies.form.contractNumber')"
+          :maxlength="CONTRACT_NUMBER_MAX_LENGTH"
           autocomplete="off"
         />
         <VInput
@@ -55,14 +59,19 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { reactive, ref, watch } from 'vue'
+import { useQueryCache } from '@pinia/colada'
 import { VButton, VInput, VModal } from '@/components/ui'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import {
+  CONTACT_EMAIL_MAX_LENGTH,
+  CONTRACT_NUMBER_MAX_LENGTH,
   updateConsoleSchool,
   type ConsoleSchoolDetail,
   type SetSchoolRequisitesRequest,
 } from '@/api/adminCompanies'
+import { ApiResponseError } from '@/api/client'
 import { useAdminMutation } from '@/composables/queries/admin'
+import { adminKeys } from '@/composables/queries/adminKeys'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
@@ -140,8 +149,11 @@ function requisites(): SetSchoolRequisitesRequest {
   }
 }
 
-const mutation = useAdminMutation('changeCompany', () =>
-  updateConsoleSchool(props.company.id, requisites()),
+const queryCache = useQueryCache()
+const mutation = useAdminMutation(
+  'changeCompany',
+  () => updateConsoleSchool(props.company.id, requisites()),
+  { write: (saved) => queryCache.setQueryData(adminKeys.consoleSchool(saved.id), saved) },
 )
 
 /** Whether the form can be sent; the reason goes next to the field. */
@@ -162,6 +174,11 @@ async function submit(): Promise<void> {
     toast.success(t('console.companies.form.saved'))
     emit('saved')
   } catch (e) {
+    // The server's rule is wider than the field's own check.
+    if (e instanceof ApiResponseError && e.code === 'address_invalid') {
+      errors.email = t('console.companies.form.badEmail')
+      return
+    }
     toast.error(extractApiError(e, t('console.companies.form.failed')))
   } finally {
     saving.value = false
