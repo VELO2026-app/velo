@@ -175,6 +175,7 @@
 --velo-on-accent           # VSegment and VSegmentTrack active label (also the app's VTabBar, Composer)
 --velo-text-on-bg-secondary # VEmptyState title
 --velo-text-on-bg-muted    # VEmptyState description, VSegment item
+--velo-text-on-tint-secondary # VChip clickable at rest, VBadge muted (FE-244)
 # --- P8 batch 1 (tz-ui-package §4 P8): skeleton family, VEmptyState, VMenuRow, field family ---
 --velo-border-input-ring   # VInput/VSelect/VTextarea focus ring (FE-249)
 --velo-border-input-rest   # VInput/VSelect/VTextarea rim at rest on the page (FE-249); a skin may set `transparent` (FE-344)

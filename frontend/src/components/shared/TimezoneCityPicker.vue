@@ -268,6 +268,14 @@ html.is-keyboard-open .tz-picker__list {
   color: var(--velo-text-secondary);
 }
 
+/* The picked row sits on the light-blue tint: its zone id and offset take the
+   secondary tone for that tint, 4.5:1 on gold (FE-244). After the two rules
+   above (stylelint no-descending-specificity). */
+.tz-picker__row--active .tz-picker__zone,
+.tz-picker__row--active .tz-picker__off {
+  color: var(--velo-text-on-tint-secondary);
+}
+
 .tz-picker__check {
   display: inline-flex;
   align-items: center;

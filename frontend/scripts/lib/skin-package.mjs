@@ -100,8 +100,10 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.7 (FE-346): the package may set velo.tg.bg.keyboard (the colour under the
  *      open keyboard).
  *  2.8 (FE-376): the package may set velo.fw.body, velo.lh.control, velo.fs.15,
- *      velo.fs.17, velo.dashboard.action.fs and velo.badge.padding.y. */
-export const SKIN_CONTRACT = '2.8'
+ *      velo.fs.17, velo.dashboard.action.fs and velo.badge.padding.y.
+ *  2.9 (FE-244): the package may set velo.text.on.tint.secondary (secondary
+ *      text on the light-blue tint). */
+export const SKIN_CONTRACT = '2.9'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -126,6 +128,7 @@ const TOKEN_MINORS = [
   { prefix: 'velo.fs.17', minor: 8 }, // FE-376: the Card title role step
   { prefix: 'velo.dashboard.action.fs', minor: 8 }, // FE-376: the dashboards' action label
   { prefix: 'velo.badge.padding.y', minor: 8 }, // FE-376: the badge's top and bottom padding
+  { prefix: 'velo.text.on.tint', minor: 9 }, // FE-244: secondary text on the light-blue tint
 ]
 /** The custom property that holds the weight of headings, header titles and
  *  buttons (FE-278): the one place to choose medium or bold. */

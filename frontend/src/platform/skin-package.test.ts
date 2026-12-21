@@ -474,6 +474,28 @@ describe('text role tokens and the badge padding (contract 2.8, FE-376)', () => 
   })
 })
 
+describe('secondary text on the light-blue tint (contract 2.9, FE-244)', () => {
+  const withTintText = (contract: string): string =>
+    problemsWithTokens(contract, {
+      velo: {
+        text: {
+          secondary: { $value: 'rgba(76, 101, 137, 0.88)' },
+          on: { tint: { secondary: { $value: '#506686' } } },
+        },
+      },
+    })
+
+  it('a 2.9 package sets velo.text.on.tint.secondary next to velo.text.secondary', () => {
+    expect(withTintText('2.9')).toBe('')
+  })
+
+  it('a 2.8 package may not: a 2.8 reader refuses the token as unknown; velo.text.secondary stays free', () => {
+    expect(withTintText('2.8')).toBe(
+      'tokens: velo.text.on.tint.secondary needs contract "2.9" or later, got "2.8"',
+    )
+  })
+})
+
 describe('the weight of headings and buttons (FE-278)', () => {
   const headingWeightOf = (weights: Record<string, unknown>): number | null =>
     loadSkinPackage(
@@ -705,7 +727,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.8"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.9"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 

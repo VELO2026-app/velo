@@ -14,7 +14,7 @@
   `blue` is the calm price/free tone (blue-100 / primary), shared by the
   practice-card free (i18n:common.free) / price badges so they no longer
   hand-roll their own span. `muted` is the low-key blue-grey tone
-  (glass-blue-15 / text-secondary) for non-alarming "didn't happen" states
+  (glass-blue-15 / text-on-tint-secondary) for non-alarming "didn't happen" states
   (no_show, a did-not-happen label); VELO has no pure grey, so it reuses
   existing DS tokens rather than a new colour. Same 4×10 / radius-badge
   shape as every other variant.
@@ -91,6 +91,7 @@ withDefaults(
    Reuses existing DS tokens (no pure-grey in the palette). */
 .v-badge--muted {
   background: var(--velo-glass-blue-15);
-  color: var(--velo-text-secondary);
+  /* The secondary text tone for this tint, 4.5:1 on gold (FE-244). */
+  color: var(--velo-text-on-tint-secondary);
 }
 </style>
