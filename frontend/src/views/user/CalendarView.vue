@@ -226,11 +226,12 @@
 <script setup lang="ts">
 import { isDifficultyShown } from '@/utils/sessionDifficulty'
 import { t } from '@/locales'
-import { ref, computed, onUnmounted, onActivated } from 'vue'
+import { ref, computed, onUnmounted, onActivated, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { optionalRouteParam, routeParam } from '@/router/routeParam'
 import { useCalendarStore } from '@/stores/calendar'
 import { useCalendarWeek } from '@/composables/queries/calendar'
+import { useTopics } from '@/composables/queries/topics'
 import { extractApiError } from '@/composables/useApiError'
 import { useNow } from '@/composables/useNow'
 import { VSkeletonPracticeCard, VLoadingSwap, VEmptyState, VButton, VCard } from '@/components/ui'
@@ -386,6 +387,7 @@ const dayLabel = computed<string>(() => {
 
 // -- Active filter chips (display + removal) --
 type ChipKind =
+  | 'topic'
   | 'direction'
   | 'difficulty'
   | 'practice_type'
@@ -408,10 +410,34 @@ const TYPE_LABEL: Record<string, string> = {
   replay: t('user.screens.calendar.chip.bookings'),
 }
 
+// The topics the filter offers (FE-383), for the chips' names.
+const { asked: topicsAsked, list: topicList, loaded: topicsLoaded } = useTopics()
+
+// A topic picked and hidden since would narrow the week with no chip to take it
+// off by: it leaves the filter once the list answers without it. (Where the
+// instance stopped asking for topics the store leaves them out of the week.)
+watch(
+  [topicsAsked, topicsLoaded, topicList, () => store.filters.topic],
+  () => {
+    const picked = store.filters.topic
+    if (!picked || !topicsAsked.value || !topicsLoaded.value) return
+    const offered = new Set(topicList.value.map((topic) => topic.id))
+    const kept = picked.filter((id) => offered.has(id))
+    if (kept.length === picked.length) return
+    void store.applyFilters({ ...store.filters, topic: kept.length ? kept : undefined })
+  },
+  { immediate: true },
+)
+
 const activeChips = computed<ActiveChip[]>(() => {
   const f = store.filters
   const chips: ActiveChip[] = []
 
+  for (const topic of topicList.value) {
+    if (f.topic?.includes(topic.id)) {
+      chips.push({ key: `top:${topic.id}`, kind: 'topic', value: topic.id, label: topic.label })
+    }
+  }
   for (const v of f.direction ?? []) {
     chips.push({ key: `dir:${v}`, kind: 'direction', value: v, label: directionLabel(v) })
   }
@@ -465,6 +491,7 @@ const activeChips = computed<ActiveChip[]>(() => {
 function removeChip(chip: ActiveChip): void {
   const f = store.filters
   const next: CalendarFacetFilters = {
+    topic: f.topic ? [...f.topic] : undefined,
     direction: f.direction ? [...f.direction] : undefined,
     difficulty: f.difficulty ? [...f.difficulty] : undefined,
     practice_type: f.practice_type ? [...f.practice_type] : undefined,
@@ -476,6 +503,10 @@ function removeChip(chip: ActiveChip): void {
   }
 
   switch (chip.kind) {
+    case 'topic':
+      next.topic = (next.topic ?? []).filter((v) => v !== chip.value)
+      if (next.topic.length === 0) next.topic = undefined
+      break
     case 'direction':
       next.direction = (next.direction ?? []).filter((v) => v !== chip.value)
       if (next.direction.length === 0) {

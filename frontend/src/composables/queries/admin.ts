@@ -352,9 +352,10 @@ export const ADMIN_INVALIDATES = {
   /**
    * `POST /admin/topics`, `PATCH /admin/topics/{id}`: a topic added, renamed,
    * reordered, hidden or shown again (FE-382) -- the list the catalog edits
-   * and the master's card names topics from.
+   * and the master's card names topics from, and the shown ones the apply form,
+   * the profile edit and the calendar's filter offer (FE-383).
    */
-  changeTopics: [adminKeys.topics()],
+  changeTopics: [adminKeys.topics(), keys.topics.shown()],
   /**
    * `PATCH /admin/practices/{id}/service-kind`: the kind of one practice
    * (FE-396) -- its detail in the console, and the master's own practice

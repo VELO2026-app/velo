@@ -98,6 +98,7 @@ import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import MasterApplyView from '@/views/master/MasterApplyView.vue'
 import * as mastersApi from '@/api/masters'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as topicsApi from '@/api/topics'
 import * as settingsApi from '@/api/settings'
 import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
@@ -111,6 +112,7 @@ import type { MasterApplyResponse, MasterProfileResponse, UserResponse } from '@
 
 vi.mock('@/api/masters')
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/topics')
 vi.mock('@/api/settings')
 
 const back = vi.fn()
@@ -335,6 +337,7 @@ beforeEach(() => {
   vi.mocked(mastersApi.applyMaster).mockReset().mockResolvedValue(applyResponse())
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
   vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
+  vi.mocked(topicsApi.getTopics).mockReset().mockResolvedValue({ topics: [] })
 
   useAuthStore().user = user()
   vi.mocked(mastersApi.getMyMasterProfile)
@@ -1109,5 +1112,158 @@ describe('MasterApplyView: gender (BE-393)', () => {
 
     expect(vi.mocked(mastersApi.applyMaster).mock.calls[1]?.[0].profile.gender).toBe('female')
     expect(push).toHaveBeenCalledWith({ name: 'master-pending' })
+  })
+})
+
+describe('MasterApplyView: topics (BE-314)', () => {
+  const asked = { ...APP_SETTINGS_START, master_topics_enabled: true }
+  const ANXIETY = { id: 'anxiety', label: 'Тревога' }
+  const BURNOUT = { id: 'burnout', label: 'Выгорание' }
+  const TOPICS = [ANXIETY, BURNOUT]
+
+  function text(): string {
+    return host?.textContent ?? ''
+  }
+
+  async function openStep2(): Promise<void> {
+    mount()
+    await flush()
+    await fillStep1()
+  }
+
+  async function skipToSend(): Promise<void> {
+    await fillStep2()
+    skipBtn().click()
+    await flush()
+  }
+
+  async function pick(label: string): Promise<void> {
+    checkboxByLabel(label).click()
+    await flush()
+  }
+
+  function topicBoxes(): string[] {
+    return Array.from(host?.querySelectorAll('.apply-view__topics .v-checkbox__label') ?? []).map(
+      (l) => l.textContent?.trim() ?? '',
+    )
+  }
+
+  beforeEach(() => {
+    vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+    vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: TOPICS })
+  })
+
+  it('an instance that does not ask shows no field, reads no list and sends no topics', async () => {
+    vi.mocked(settingsApi.getAppSettings).mockResolvedValue(APP_SETTINGS_START)
+    await openStep2()
+    expect(topicBoxes()).toEqual([])
+
+    await skipToSend()
+
+    expect(topicsApi.getTopics).not.toHaveBeenCalled()
+    expect(firstApplication().experience).not.toHaveProperty('topic_ids')
+  })
+
+  it('an instance that asks holds step 2 until one is picked, then sends them in the list order', async () => {
+    await openStep2()
+    expect(topicBoxes()).toEqual(['Тревога', 'Выгорание'])
+
+    await fillStep2()
+    expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    expect(fieldErrorText('Выберите хотя бы одну тему')).toBeDefined()
+
+    await pick('Выгорание')
+    expect(fieldErrorText('Выберите хотя бы одну тему')).toBeUndefined()
+    await pick('Тревога')
+    nextBtn().click()
+    await flush()
+    skipBtn().click()
+    await flush()
+
+    expect(firstApplication().experience.topic_ids).toEqual(['anxiety', 'burnout'])
+  })
+
+  it('an instance that asks with an empty list draws no field and does not hold the step', async () => {
+    vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [] })
+    await openStep2()
+
+    expect(text()).not.toContain('Темы запросов')
+    await fillStep2()
+    expect(stepTitle()).toBe('Шаг 3: Документы *')
+  })
+
+  it('a failed list holds the step and offers a retry', async () => {
+    vi.mocked(topicsApi.getTopics).mockRejectedValueOnce(new Error('offline'))
+    await openStep2()
+
+    await fillStep2()
+    expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    expect(fieldErrorText('Выберите хотя бы одну тему')).toBeDefined()
+
+    buttonByText('Повторить')?.click()
+    await flush()
+    expect(topicBoxes()).toEqual(['Тревога', 'Выгорание'])
+  })
+
+  it('a topics_required refusal brings step 2 back with the field, settings unread', async () => {
+    vi.mocked(settingsApi.getAppSettings).mockRejectedValue(new Error('offline'))
+    vi.mocked(mastersApi.applyMaster).mockRejectedValueOnce(
+      new ApiResponseError(422, 'At least one topic is required', 'topics_required'),
+    )
+    await openStep2()
+    await skipToSend()
+
+    expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    expect(fieldErrorText('Выберите хотя бы одну тему')).toBeDefined()
+    expect(toastError).not.toHaveBeenCalled()
+
+    await pick('Тревога')
+    nextBtn().click()
+    await flush()
+    skipBtn().click()
+    await flush()
+
+    expect(vi.mocked(mastersApi.applyMaster).mock.calls[1]?.[0].experience.topic_ids).toEqual([
+      'anxiety',
+    ])
+    expect(push).toHaveBeenCalledWith({ name: 'master-pending' })
+  })
+
+  it('a refusal where the list is empty says so instead of looping silently', async () => {
+    vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [] })
+    vi.mocked(mastersApi.applyMaster).mockRejectedValueOnce(
+      new ApiResponseError(422, 'At least one topic is required', 'topics_required'),
+    )
+    await openStep2()
+    await skipToSend()
+
+    expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    expect(text()).toContain('Темы ещё не добавлены. Напишите в поддержку.')
+  })
+
+  it('a hidden topic is read away from the list and is not sent again', async () => {
+    vi.mocked(mastersApi.applyMaster).mockRejectedValueOnce(
+      new ApiResponseError(422, 'Only shown topics can be chosen', 'topic_unavailable'),
+    )
+    await openStep2()
+    await pick('Тревога')
+    await pick('Выгорание')
+    await fillStep2()
+    // The admin hides the anxiety topic while the applicant is on step 3.
+    vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [BURNOUT] })
+    skipBtn().click()
+    await flush()
+
+    expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    expect(topicBoxes()).toEqual(['Выгорание'])
+    expect(fieldErrorText('Список тем изменился')).toBeDefined()
+
+    nextBtn().click()
+    await flush()
+    skipBtn().click()
+    await flush()
+    expect(vi.mocked(mastersApi.applyMaster).mock.calls[1]?.[0].experience.topic_ids).toEqual([
+      'burnout',
+    ])
   })
 })

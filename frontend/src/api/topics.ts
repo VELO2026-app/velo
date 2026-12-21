@@ -6,6 +6,8 @@
 // relationships). The list is the instance's own and the admin keeps it; a
 // master holds topics by id. An instance with no topics has none to ask for.
 //
+// GET   /api/v1/topics              -- the shown topics, in the admin's order,
+//                                      to any signed-in person (FE-383)
 // GET   /api/v1/admin/topics        -- every topic, the hidden ones too
 // POST  /api/v1/admin/topics        -- add a topic
 // PATCH /api/v1/admin/topics/{id}   -- name, order, shown / hidden (no delete)
@@ -20,11 +22,17 @@ import type {
   AdminTopic,
   AdminTopicList,
   CreateTopicRequest,
+  TopicListResponse,
   UpdateTopicRequest,
 } from '@/api/generated'
 import { path } from '@/api/path'
 
 export type { AdminTopic, AdminTopicList, CreateTopicRequest, UpdateTopicRequest }
+
+/** The shown topics, in the admin's order. */
+export function getTopics(): Promise<TopicListResponse> {
+  return api.get<TopicListResponse>('/api/v1/topics')
+}
 
 /** The whole list, hidden topics included, in its order. */
 export function getAdminTopics(): Promise<AdminTopicList> {

@@ -220,6 +220,10 @@
         "languages": {
           "title": "Practice languages"
         },
+        "topics": {
+          "title": "Topics",
+          "atLeastOne": "Choose at least one topic"
+        },
         "gender": {
           "title": "Gender",
           "female": "Woman",
@@ -241,6 +245,9 @@
           "methodsFailed": "Failed to send the request",
           "languagesSaved": "Languages saved",
           "languagesFailed": "Failed to save the languages",
+          "topicsSaved": "Topics saved",
+          "topicsFailed": "Failed to save the topics",
+          "topicsOutdated": "The list of topics has changed. Check your choice",
           "bioFailed": "“About” was not saved. {reason}",
           "genderSaved": "Gender saved",
           "genderFailed": "Failed to save the gender",
@@ -265,6 +272,7 @@
         "methodRejectReason": "The previous request was rejected: {reason}",
         "submitForReview": "Submit for review",
         "saveLanguages": "Save languages",
+        "saveTopics": "Save topics",
         "saveGender": "Save gender",
         "deleteCta": "Delete account",
         "balanceLine": "Your balance is {amount}",
@@ -393,6 +401,7 @@
         "title": "Master",
         "actionsAria": "Actions for the master",
         "methodsSection": "Methods",
+        "topicsSection": "Topics",
         "analyticsSection": "Analytics",
         "analyticsStub": "The master's analytics will appear here once the data is connected.",
         "createPractice": "Create a practice",
