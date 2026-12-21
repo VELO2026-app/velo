@@ -55,6 +55,11 @@
       "awaitingCheckin": "Awaiting check-in",
       "loadFailed": "Failed to load the check-ins"
     },
+    "clientEmail": {
+      "copy": "Copy email",
+      "copied": "Email copied",
+      "copyFailed": "Could not copy. The address is selected"
+    },
     "createPractice": {
       "draft": {
         "resumeConfirm": "Resume the draft?",
