@@ -34,15 +34,21 @@
         "displayName": "Public display name",
         "experienceYears": "Years of experience (0–50)",
         "about": "About",
+        "gender": "Gender",
         "languages": "Practice languages",
         "directions": "Practice directions",
         "firstNamePlaceholder": "First name",
         "lastNamePlaceholder": "Last name",
         "aboutPlaceholder": "About"
       },
+      "gender": {
+        "female": "Woman",
+        "male": "Man"
+      },
       "edit": {
         "displayName": "Edit the display name",
         "accountName": "Edit the account name",
+        "gender": "Edit gender",
         "about": "Edit about",
         "email": "Edit email",
         "phone": "Edit phone",
@@ -80,6 +86,7 @@
       "validation": {
         "chooseDirection": "Choose at least one direction",
         "enterDisplayName": "Enter the display name",
+        "chooseGender": "Choose a gender",
         "experienceRange": "Experience: an integer from 0 to 50"
       },
       "verificationError": "Verification error",

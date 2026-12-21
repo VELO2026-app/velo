@@ -9,6 +9,7 @@ const drafts = (over: Partial<ProfileDrafts> = {}): ProfileDrafts => ({
   text: '',
   first: '',
   last: '',
+  gender: '',
   languages: [],
   certifications: [],
   ...over,
@@ -55,6 +56,13 @@ describe('buildProfilePatch', () => {
     expect(buildProfilePatch('account_name', drafts({ first: ' Ann ', last: ' ' }))).toEqual({
       patch: { first_name: 'Ann', last_name: null },
     })
+  })
+
+  it('sends the picked gender and refuses an empty pick (it is never cleared)', () => {
+    expect(buildProfilePatch('gender', drafts({ gender: 'male' }))).toEqual({
+      patch: { gender: 'male' },
+    })
+    expect(buildProfilePatch('gender', drafts())).toEqual({ problem: 'genderRequired' })
   })
 
   it('sends a copy of the chip lists', () => {

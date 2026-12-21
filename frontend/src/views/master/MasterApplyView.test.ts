@@ -98,6 +98,8 @@ import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import MasterApplyView from '@/views/master/MasterApplyView.vue'
 import * as mastersApi from '@/api/masters'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as settingsApi from '@/api/settings'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { ApiResponseError } from '@/api/client'
 import { PiniaColada } from '@pinia/colada'
@@ -109,6 +111,7 @@ import type { MasterApplyResponse, MasterProfileResponse, UserResponse } from '@
 
 vi.mock('@/api/masters')
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/settings')
 
 const back = vi.fn()
 const replace = vi.fn()
@@ -331,6 +334,7 @@ beforeEach(() => {
 
   vi.mocked(mastersApi.applyMaster).mockReset().mockResolvedValue(applyResponse())
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
+  vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
 
   useAuthStore().user = user()
   vi.mocked(mastersApi.getMyMasterProfile)
@@ -1031,5 +1035,79 @@ describe('MasterApplyView: back from step 1 at a computer (FE-411)', () => {
     expect(switchRole.mock.calls).toEqual(toConsole ? [['admin']] : [])
     expect(back).toHaveBeenCalledTimes(toConsole ? 0 : 1)
     expect(push.mock.calls).toEqual(toConsole ? [[{ name: 'console-dashboard' }]] : [])
+  })
+})
+
+describe('MasterApplyView: gender (BE-393)', () => {
+  const asked = { ...APP_SETTINGS_START, master_gender_enabled: true }
+
+  function genderRadio(label: string): HTMLButtonElement | undefined {
+    return Array.from(host?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? []).find(
+      (r) => r.textContent?.trim() === label,
+    )
+  }
+
+  async function skipToSend(): Promise<void> {
+    await fillStep2()
+    skipBtn().click()
+    await flush()
+  }
+
+  it('an instance that does not ask shows no field and sends no gender', async () => {
+    mount()
+    await flush()
+    expect(host?.querySelector('[role="radiogroup"]')).toBeNull()
+
+    await fillStep1()
+    await skipToSend()
+
+    expect(firstApplication().profile).not.toHaveProperty('gender')
+  })
+
+  it('an instance that asks holds step 1 until one is picked, then sends it', async () => {
+    vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+    mount()
+    await flush()
+
+    await fillStep1()
+    expect(stepTitle()).toBe('Шаг 1: Профиль *')
+    expect(fieldErrorText('Выберите пол')).toBeDefined()
+
+    genderRadio('Мужчина')?.click()
+    await flush()
+    expect(fieldErrorText('Выберите пол')).toBeUndefined()
+
+    nextBtn().click()
+    await flush()
+    await skipToSend()
+
+    expect(firstApplication().profile.gender).toBe('male')
+  })
+
+  it('a gender_required refusal brings step 1 back with the field, settings unread', async () => {
+    vi.mocked(settingsApi.getAppSettings).mockRejectedValue(new Error('offline'))
+    vi.mocked(mastersApi.applyMaster).mockRejectedValueOnce(
+      new ApiResponseError(422, 'Gender is required', 'gender_required'),
+    )
+    mount()
+    await flush()
+    await fillStep1()
+    await skipToSend()
+
+    expect(stepTitle()).toBe('Шаг 1: Профиль *')
+    expect(fieldErrorText('Выберите пол')).toBeDefined()
+    expect(toastError).not.toHaveBeenCalled()
+
+    genderRadio('Женщина')?.click()
+    await flush()
+    nextBtn().click()
+    await flush()
+    nextBtn().click() // step 2 keeps what it held
+    await flush()
+    skipBtn().click()
+    await flush()
+
+    expect(vi.mocked(mastersApi.applyMaster).mock.calls[1]?.[0].profile.gender).toBe('female')
+    expect(push).toHaveBeenCalledWith({ name: 'master-pending' })
   })
 })

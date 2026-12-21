@@ -20,11 +20,14 @@ import { coladaOptions } from '@/composables/queries/setup'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import * as adminApi from '@/api/admin'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as settingsApi from '@/api/settings'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import type { AdminMasterDetail } from '@/api/admin'
 import { LANGUAGES } from '@/utils/languages'
 
 vi.mock('@/api/admin')
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/settings')
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -110,6 +113,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ user_id: 'm1', status: 'ok' })
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockRejectedValue(new Error('offline'))
+  vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
 })
 
 afterEach(async () => {
@@ -248,6 +252,54 @@ describe('MasterProfileForm', () => {
       expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', {
         certifications: ['Breathwork'],
       }),
+    )
+  })
+
+  it('has no gender row where the instance does not ask for it (BE-393)', async () => {
+    mount(master({ gender: 'female' }))
+    await vi.waitFor(() => expect(settingsApi.getAppSettings).toHaveBeenCalled())
+
+    expect(() => row('Пол')).toThrow()
+  })
+
+  it('shows the gender, refuses an empty pick and sends the picked one (BE-393)', async () => {
+    vi.mocked(settingsApi.getAppSettings).mockResolvedValue({
+      ...APP_SETTINGS_START,
+      master_gender_enabled: true,
+    })
+    mount(master({ gender: null }))
+    await vi.waitFor(() => expect(row('Пол').textContent).toContain('—'))
+
+    pen('Пол')
+    await vi.waitFor(() => expect(row('Пол').querySelectorAll('[role="radio"]')).toHaveLength(2))
+    press('Пол', 'Сохранить')
+    await vi.waitFor(() => expect(row('Пол').textContent).toContain('Выберите пол'))
+    expect(adminApi.editMasterProfile).not.toHaveBeenCalled()
+
+    Array.from(row('Пол').querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+      .find((r) => r.textContent?.trim() === 'Мужчина')
+      ?.click()
+    press('Пол', 'Сохранить')
+
+    await vi.waitFor(() =>
+      expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { gender: 'male' }),
+    )
+  })
+
+  it.each([
+    ['female', 'Женщина'],
+    ['male', 'Мужчина'],
+  ] as const)('names a stored gender «%s» and opens the editor on it', async (gender, name) => {
+    vi.mocked(settingsApi.getAppSettings).mockResolvedValue({
+      ...APP_SETTINGS_START,
+      master_gender_enabled: true,
+    })
+    mount(master({ gender }))
+    await vi.waitFor(() => expect(row('Пол').textContent).toContain(name))
+
+    pen('Пол')
+    await vi.waitFor(() =>
+      expect(row('Пол').querySelector('[aria-checked="true"]')?.textContent?.trim()).toBe(name),
     )
   })
 

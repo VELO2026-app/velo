@@ -42,6 +42,8 @@ vi.mock('@/platform/instance', async (importOriginal) => ({
   isOptionEnabled: (name: string) => (name === 'payments' ? options.payments : true),
 }))
 vi.mock('@/api/taxonomy')
+// The profile form reads the instance's settings (BE-393): no answer, the start values hold.
+vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
 // The real function, watched: one test makes the catalog unreadable.
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/utils/methodTaxonomy')>()

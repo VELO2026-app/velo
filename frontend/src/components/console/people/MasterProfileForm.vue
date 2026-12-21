@@ -2,14 +2,15 @@
   VELO Frontend -- MasterProfileForm (FE-262)
 
   The "Profile" card of the web master card: every master-authored field as
-  a row you can edit in place, one editor open at a time. Eight fields go
+  a row you can edit in place, one editor open at a time. Nine fields go
   through PATCH /admin/masters/{id}/profile (each save sends only its own
   keys); the practice directions have their own endpoint
   (PATCH /admin/masters/{id}/methods) and the two-level taxonomy picker.
 
   A save writes the answer into the held detail at once (patchAdminMaster)
   and the mutation row refetches the lists that name the master. The patch
-  rules of one field are masterProfilePatch.ts.
+  rules of one field are masterProfilePatch.ts. The gender row (BE-393) is
+  there only where the instance's settings ask for it.
 -->
 
 <template>
@@ -53,6 +54,27 @@
           />
         </template>
         {{ masterDisplayName(master) }}
+      </ConsoleFieldRow>
+
+      <ConsoleFieldRow
+        v-if="settings.master_gender_enabled"
+        :label="t('adminScreens.adminMasterReview.fields.gender')"
+        :edit-label="t('adminScreens.adminMasterReview.edit.gender')"
+        :error="fieldError"
+        v-bind="rowBind('gender')"
+        @start="startField('gender')"
+        @cancel="cancelField"
+        @save="saveField"
+      >
+        <template #edit>
+          <VRadioGroup
+            :model-value="draftGender"
+            :options="genderOptions"
+            :aria-label="t('adminScreens.adminMasterReview.fields.gender')"
+            @update:model-value="onGender"
+          />
+        </template>
+        {{ master.gender ? t(`adminScreens.adminMasterReview.gender.${master.gender}`) : DASH }}
       </ConsoleFieldRow>
 
       <ConsoleFieldRow
@@ -235,7 +257,7 @@
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { useQueryCache } from '@pinia/colada'
-import { VButton, VChip, VInput, VTextarea } from '@/components/ui'
+import { VButton, VChip, VInput, VRadioGroup, VTextarea } from '@/components/ui'
 import { IconClose } from '@/components/icons'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleFieldRow from '@/components/console/people/ConsoleFieldRow.vue'
@@ -250,6 +272,7 @@ import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import { editMasterMethods, editMasterProfile } from '@/api/admin'
 import type { AdminMasterDetail, AdminMasterProfileUpdate } from '@/api/admin'
 import { patchAdminMaster, useAdminMutation } from '@/composables/queries/admin'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { masterDisplayName } from '@/utils/adminHelpers'
@@ -265,6 +288,7 @@ const props = defineProps<{
 
 const toast = useToast()
 const queryCache = useQueryCache()
+const settings = useAppSettings()
 
 const languages = computed<string[]>(() => props.master.languages ?? [])
 const certifications = computed<string[]>(() => props.master.certifications ?? [])
@@ -278,6 +302,11 @@ const hasParsedMethods = computed<boolean>(
 // non-standard entry can be kept or removed.
 const languageOptions = computed<string[]>(() => [
   ...new Set<string>([...LANGUAGES, ...languages.value]),
+])
+
+const genderOptions = computed(() => [
+  { value: 'female', label: t('adminScreens.adminMasterReview.gender.female') },
+  { value: 'male', label: t('adminScreens.adminMasterReview.gender.male') },
 ])
 
 // -- The writes: patch the held detail at once, then the lists refetch. --
@@ -342,6 +371,7 @@ const fieldError = ref('')
 const draftText = ref('') // display_name / bio / email / phone / experience_years
 const draftFirst = ref('') // account name
 const draftLast = ref('')
+const draftGender = ref<'' | 'female' | 'male'>('')
 const draftLangs = ref<string[]>([])
 const draftCerts = ref<string[]>([])
 const certInput = ref('')
@@ -371,6 +401,9 @@ function startField(field: ProfileField): void {
       draftFirst.value = m.first_name ?? ''
       draftLast.value = m.last_name ?? ''
       break
+    case 'gender':
+      draftGender.value = m.gender ?? ''
+      break
     case 'languages':
       draftLangs.value = [...languages.value]
       break
@@ -398,6 +431,10 @@ function toggleDraft(list: string[], value: string): void {
   else list.splice(i, 1)
 }
 
+function onGender(value: string): void {
+  if (value === 'female' || value === 'male') draftGender.value = value
+}
+
 function addCert(): void {
   const v = certInput.value.trim()
   if (v && !draftCerts.value.includes(v)) draftCerts.value.push(v)
@@ -405,9 +442,14 @@ function addCert(): void {
 }
 
 function problemText(problem: PatchProblem): string {
-  return problem === 'displayNameRequired'
-    ? t('adminScreens.adminMasterReview.validation.enterDisplayName')
-    : t('adminScreens.adminMasterReview.validation.experienceRange')
+  switch (problem) {
+    case 'displayNameRequired':
+      return t('adminScreens.adminMasterReview.validation.enterDisplayName')
+    case 'experienceRange':
+      return t('adminScreens.adminMasterReview.validation.experienceRange')
+    case 'genderRequired':
+      return t('adminScreens.adminMasterReview.validation.chooseGender')
+  }
 }
 
 /** Save the field whose editor is open: the one handler of every row's save. */
@@ -417,6 +459,7 @@ async function saveField(): Promise<void> {
     text: draftText.value,
     first: draftFirst.value,
     last: draftLast.value,
+    gender: draftGender.value,
     languages: draftLangs.value,
     certifications: draftCerts.value,
   })

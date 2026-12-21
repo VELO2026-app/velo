@@ -13,6 +13,7 @@ import type { AdminMasterProfileUpdate } from '@/api/admin'
 export type ProfileField =
   | 'display_name'
   | 'account_name'
+  | 'gender'
   | 'bio'
   | 'email'
   | 'phone'
@@ -28,12 +29,14 @@ export interface ProfileDrafts {
   first: string
   /** Account last name. */
   last: string
+  /** '' while none is picked. */
+  gender: '' | 'female' | 'male'
   languages: readonly string[]
   certifications: readonly string[]
 }
 
 /** Why a draft cannot be sent (the screen turns it into text). */
-export type PatchProblem = 'displayNameRequired' | 'experienceRange'
+export type PatchProblem = 'displayNameRequired' | 'experienceRange' | 'genderRequired'
 
 /**
  * Build the PATCH body of one field from its drafts.
@@ -67,6 +70,9 @@ export function buildProfilePatch(
           last_name: drafts.last.trim() || null,
         },
       }
+    case 'gender':
+      // BE-393: never null -- the server refuses to clear it.
+      return drafts.gender ? { patch: { gender: drafts.gender } } : { problem: 'genderRequired' }
     case 'languages':
       return { patch: { languages: [...drafts.languages] } }
     case 'certifications':
