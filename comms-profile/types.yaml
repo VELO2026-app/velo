@@ -458,6 +458,31 @@ types:
     channels: [in_app, telegram, email]
     delivery: first_with_address
 
+  # -- BE-398: an admin edited the MASTER's practice, deleted his draft or
+  #    cancelled it (owner, 15.12, ruling 51: what a master may do with his
+  #    practice, an admin may do with any master's). The curator's three
+  #    acts of the same name, the same addressee and the same reason for
+  #    no category; their own types, as the curator's name the school and
+  #    an admin's practice may have none. Never sent when the admin is the
+  #    master (the admin's route refuses that), nor for an edit that wrote
+  #    nothing. BE-171: an admin's newer act revokes an undelivered
+  #    edited / deleted, and so does the practice's cancellation; the
+  #    cancellation goes at any hour, as practice.cancelled_by_curator --
+  #    the master must not come to a cancelled practice. --
+
+  practice.edited_by_admin:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
+  practice.deleted_by_admin:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
+  practice.cancelled_by_admin:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+    recipient_schedule: bypass
+
   # -- BE-368: the format «Личная» (owner, 15.12: one practice for one
   #    person). Four types, each to the one person it concerns:
   #    one_on_one_assigned -- "this practice is for you", to its addressee

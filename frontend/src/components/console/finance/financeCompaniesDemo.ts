@@ -1,21 +1,20 @@
 // =============================================================================
-// VELO Frontend -- invented prices, rates and requisites (FE-356, FE-357)
+// VELO Frontend -- invented prices and rates (FE-356, FE-357)
 // =============================================================================
 //
-// DEMO ONLY. Reached from api/financePrices.ts and api/adminCompanies.ts behind
-// the __FINANCE_DEMO__ literal, so a normal build does not carry this file. It
-// stands in for the backend: it owns the price history of the invented finance
-// screens (whose companies are the ones of the invoice demo) and the contact and
-// contract of a company, which no endpoint keeps. Names, prices and the
-// commission are invented. A change lives in memory until the page reloads and
-// does not recount the invented invoices and reports.
+// DEMO ONLY. Reached from api/financePrices.ts behind the __FINANCE_DEMO__
+// literal, so a normal build does not carry this file. It stands in for the
+// backend: it owns the price history of the invented finance screens (whose
+// companies are the ones of the invoice demo). Names, prices and the commission
+// are invented. A change lives in memory until the page reloads and does not
+// recount the invented invoices and reports. The requisites of a company are
+// the API's (BE-365).
 // Delete this file when the API ships.
 // =============================================================================
 
 import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
 import { ApiResponseError } from '@/api/client'
-import type { SchoolPatch, SchoolRequisites } from '@/api/adminCompanies'
 import type { PriceTarget } from '@/api/financePrices'
 import type {
   FinancePricesResponse,
@@ -162,26 +161,4 @@ export function demoPrices(): FinancePricesResponse {
     })),
     masters_without_rate: DEMO_MASTERS_WITHOUT_RATE,
   }
-}
-
-// -- requisites ----------------------------------------------------------------
-
-/** What was written down about a company, by its school id. */
-const requisites = new Map<string, SchoolRequisites>()
-
-/** The contact and contract of a company; none written down -- nulls. */
-export function demoRequisites(id: string): SchoolRequisites {
-  return {
-    ...(requisites.get(id) ?? {
-      contact_email: null,
-      contract_number: null,
-      contract_date: null,
-    }),
-  }
-}
-
-/** Write requisites down; a field left out of the patch stays. */
-export function demoSetRequisites(id: string, patch: SchoolPatch): void {
-  const { kind: _kind, ...fields } = patch
-  requisites.set(id, { ...demoRequisites(id), ...fields })
 }

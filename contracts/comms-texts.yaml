@@ -200,6 +200,18 @@ types:
     words: core
     variables: [practice_title, scheduled_at]
     from_comms: {email: [open_link, button_text]}
+  practice.edited_by_admin:
+    words: core
+    variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
+  practice.cancelled_by_admin:
+    words: core
+    variables: [cancelled_count, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
+  practice.deleted_by_admin:
+    words: core
+    variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   practice.one_on_one_assigned:
     words: core
     variables: [master_name, practice_title, scheduled_at]

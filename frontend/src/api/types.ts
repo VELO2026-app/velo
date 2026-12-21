@@ -108,6 +108,7 @@ export type {
   SessionLimitEmployee,
   SessionLimitPeriod,
   SessionLimitUsageResponse,
+  SetSchoolRequisitesRequest,
   SetSchoolSessionLimitRequest,
   SchoolTransferRef,
   SchoolViewer,

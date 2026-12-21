@@ -1801,7 +1801,6 @@
     "companies": {
       "search": "Name or curator",
       "empty": "Nothing found",
-      "note": "A company is a school with requisites, employees, a session price and invoices.",
       "noteClosed": "A company is a closed school: its members see and book only the practices of their school.",
       "price": "Session price",
       "kind": {

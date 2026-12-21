@@ -26,9 +26,8 @@ const SCREENS: Partial<Record<ConsoleRouteName, Loader>> = {
   'console-masters-new-practice': () =>
     import('@/views/console/people/ConsoleMasterPracticeNewView.vue'),
   'console-users': () => import('@/views/console/people/ConsoleUsersView.vue'),
-  // Schools and companies in one table, and the card of either: the type and
-  // the price are real, the rest of a company shows in a demo build only
-  // (utils/console/companyCapabilities.ts).
+  // Schools and companies in one table, and the card of either, all on the
+  // API (BE-331, BE-247, BE-365).
   'console-schools': () => import('@/views/console/people/ConsoleCompaniesView.vue'),
   'console-schools-detail': () => import('@/views/console/people/ConsoleCompanyDetailView.vue'),
   'console-practices': () => import('@/views/console/ConsolePracticesView.vue'),

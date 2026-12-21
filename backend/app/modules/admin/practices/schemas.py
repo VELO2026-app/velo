@@ -17,6 +17,9 @@
 # AdminCreatePracticeRequest:      POST /admin/practices -- the master's
 #                                  create body, master_id required (BE-373);
 #                                  the answer is the master's PracticeResponse.
+# AdminUpdatePracticeRequest:      PATCH /admin/practices/{id} -- the fields
+#                                  every editor sends, nothing else (BE-398);
+#                                  the answer is the master's PracticeResponse.
 #
 # status is a temporal split ("upcoming" if scheduled_at >= now, else "past").
 # Times are raw (scheduled_at + duration_minutes); the frontend formats them.
@@ -31,7 +34,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.modules.practices.schemas import CreatePracticeRequest
+from app.modules.practices.schemas import (
+    CreatePracticeRequest,
+    PracticeEditFields,
+)
 from app.modules.practices.service_kind_models import SERVICE_KIND_VALUE_LENGTH
 
 
@@ -269,3 +275,18 @@ class AdminCreatePracticeRequest(CreatePracticeRequest):
     # The verified master the practice is for -- never the admin himself
     # (400 admin_own_practice: his own goes by the master's path).
     master_id: UUID
+
+
+class AdminUpdatePracticeRequest(PracticeEditFields):
+    """PATCH /admin/practices/{id} -- an admin edits any master's practice
+    (BE-398; owner 15.12, ruling 51: what a master may do with his
+    practice, an admin may do with any master's), by the master's rules.
+
+    The fields every editor sends (practices/schemas.py PracticeEditFields)
+    and nothing else: the status, the price and the service kind are 422
+    here, not dropped. The price and the service kind have the admin's own
+    routes (PATCH .../price, BE-346; PATCH .../service-kind, BE-318), each
+    with its rule and its word to the master; an admin publishes nobody's
+    draft and deletes one by DELETE /admin/practices/{id}."""
+
+    model_config = ConfigDict(extra="forbid")

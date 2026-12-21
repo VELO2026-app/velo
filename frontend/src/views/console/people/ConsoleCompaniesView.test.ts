@@ -24,9 +24,6 @@ import type { ConsoleSchoolRow } from '@/api/adminCompanies'
 
 vi.mock('@/api/adminCompanies')
 
-const caps = vi.hoisted(() => ({ requisites: false }))
-vi.mock('@/utils/console/companyCapabilities', () => ({ companyCapabilities: () => caps }))
-
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -157,7 +154,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  caps.requisites = false
   vi.restoreAllMocks()
   app?.unmount()
   host?.remove()
@@ -183,12 +179,16 @@ describe('ConsoleCompaniesView', () => {
     expect(searchField().maxLength).toBe(100)
   })
 
-  it('names what a company is in a build that keeps its requisites', async () => {
-    caps.requisites = true
+  // Until BE-365 a demo build, which alone kept the requisites, wrote another
+  // note (console.companies.note) and the test above held the normal one. The
+  // requisites are the API's in every build now, and the note is one.
+  it('names what a company is by one note in every build', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
     await mount()
 
+    expect(host?.querySelectorAll('.companies-note')).toHaveLength(1)
     expect(text(host?.querySelector('.companies-note'))).toBe(
-      'Компания — это школа с реквизитами, сотрудниками, ценой сессии и счетами.',
+      'Компания — закрытая школа: её участники видят и записываются только на практики своей школы.',
     )
   })
 
