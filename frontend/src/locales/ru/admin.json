@@ -34,15 +34,21 @@
         "displayName": "Имя, видимое пользователям",
         "experienceYears": "Лет опыта (0–50)",
         "about": "О себе",
+        "gender": "Пол",
         "languages": "Язык практик",
         "directions": "Направления практик",
         "firstNamePlaceholder": "Имя",
         "lastNamePlaceholder": "Фамилия",
         "aboutPlaceholder": "О себе"
       },
+      "gender": {
+        "female": "Женщина",
+        "male": "Мужчина"
+      },
       "edit": {
         "displayName": "Изменить имя-визитку",
         "accountName": "Изменить имя аккаунта",
+        "gender": "Изменить пол",
         "about": "Изменить о себе",
         "email": "Изменить email",
         "phone": "Изменить телефон",
@@ -80,6 +86,7 @@
       "validation": {
         "chooseDirection": "Выберите хотя бы одно направление",
         "enterDisplayName": "Введите имя-визитку",
+        "chooseGender": "Выберите пол",
         "experienceRange": "Опыт: целое число 0–50"
       },
       "verificationError": "Ошибка верификации",

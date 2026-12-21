@@ -11,6 +11,7 @@
 //   GET    /api/v1/masters/me/practices    -- my practices list (role=master)
 //   PATCH  /api/v1/masters/me/bio          -- the About text of my master profile (BE-391)
 //   PATCH  /api/v1/masters/me/payout       -- update payout details (F7)
+//   PATCH  /api/v1/masters/me/gender       -- set my gender (BE-393)
 //   POST   /api/v1/masters/me/withdraw     -- create a PAYOUT withdrawal request (F7)
 //   GET    /api/v1/masters/me/withdrawals  -- list my payout withdrawals (F7)
 //   GET    /api/v1/masters/me/default-practice-price  -- a new paid practice's starting price (BE-344)
@@ -110,6 +111,16 @@ export function updateMasterLanguages(languages: string[]): Promise<MasterProfil
  */
 export function updateMasterBio(bio: string): Promise<MasterProfileResponse> {
   return api.patch<MasterProfileResponse>('/api/v1/masters/me/bio', { bio })
+}
+
+/**
+ * Set the master's gender (BE-393, freely editable — no moderation). There is
+ * no clearing it. Returns the refreshed profile.
+ */
+export function updateMasterGender(
+  gender: NonNullable<MasterProfileResponse['gender']>,
+): Promise<MasterProfileResponse> {
+  return api.patch<MasterProfileResponse>('/api/v1/masters/me/gender', { gender })
 }
 
 /**

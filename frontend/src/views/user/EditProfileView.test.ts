@@ -94,6 +94,8 @@ import EditProfileView from '@/views/user/EditProfileView.vue'
 import * as mastersApi from '@/api/masters'
 import * as usersApi from '@/api/users'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as settingsApi from '@/api/settings'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { catalogOf, TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import { ApiResponseError } from '@/api/client'
@@ -103,6 +105,7 @@ vi.mock('@/api/masters')
 vi.mock('@/api/users')
 // The catalog the methods picker reads (see banner).
 vi.mock('@/api/taxonomy')
+vi.mock('@/api/settings')
 
 const push = vi.fn()
 const back = vi.fn()
@@ -367,6 +370,8 @@ beforeEach(() => {
   vi.mocked(mastersApi.updateMasterBio)
     .mockReset()
     .mockImplementation(async (bio) => masterProfile({ bio: bio.trim() || null }))
+  vi.mocked(mastersApi.updateMasterGender).mockReset().mockResolvedValue(masterProfile())
+  vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
 
   useAuthStore().user = user()
@@ -1048,6 +1053,91 @@ describe('EditProfileView', () => {
 
       expect(usersApi.updateMe).toHaveBeenCalledWith({ first_name: 'Мария' })
       expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
+    })
+  })
+
+  // ===========================================================================
+  describe('master: gender block (BE-393)', () => {
+    const asked = { ...APP_SETTINGS_START, master_gender_enabled: true }
+
+    function genderRadio(label: string): HTMLButtonElement | undefined {
+      return Array.from(host?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? []).find(
+        (r) => r.textContent?.trim() === label,
+      )
+    }
+
+    async function open(gender: MasterProfileResponse['gender']): Promise<void> {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(masterProfile({ gender }))
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+    }
+
+    it('is absent where the instance does not ask for it', async () => {
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ gender: 'female' }),
+      )
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+
+      expect(text()).not.toContain('Женщина')
+      expect(buttonByText('Сохранить пол')).toBeUndefined()
+    })
+
+    it('starts empty for a master who has none, with Save locked until a pick', async () => {
+      await open(null)
+
+      expect(host?.querySelector('[role="radio"][aria-checked="true"]')).toBeNull()
+      expect(buttonByText('Сохранить пол')?.disabled).toBe(true)
+
+      genderRadio('Мужчина')?.click()
+      await flush()
+
+      expect(buttonByText('Сохранить пол')?.disabled).toBe(false)
+    })
+
+    it('saves the changed pick and refetches', async () => {
+      await open('female')
+      expect(genderRadio('Женщина')?.getAttribute('aria-checked')).toBe('true')
+      expect(buttonByText('Сохранить пол')?.disabled).toBe(true)
+
+      genderRadio('Мужчина')?.click()
+      await flush()
+      requireButton('Сохранить пол').click()
+      await flush()
+
+      expect(mastersApi.updateMasterGender).toHaveBeenCalledWith('male')
+      expect(toastInfo).toHaveBeenCalledWith('Пол сохранён')
+      expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
+    })
+
+    it('a same-tick double click saves once', async () => {
+      await open('female')
+      genderRadio('Мужчина')?.click()
+      await flush()
+
+      const save = requireButton('Сохранить пол')
+      save.click()
+      save.click()
+      await flush()
+
+      expect(mastersApi.updateMasterGender).toHaveBeenCalledTimes(1)
+    })
+
+    it('a failed save says so and keeps the pick', async () => {
+      vi.mocked(mastersApi.updateMasterGender).mockRejectedValue(new Error('500'))
+      await open('female')
+
+      genderRadio('Мужчина')?.click()
+      await flush()
+      requireButton('Сохранить пол').click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Не удалось сохранить пол')
+      expect(genderRadio('Мужчина')?.getAttribute('aria-checked')).toBe('true')
+      expect(buttonByText('Сохранить пол')?.disabled).toBe(false)
     })
   })
 

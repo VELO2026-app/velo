@@ -131,6 +131,29 @@
         </template>
       </div>
 
+      <!-- Gender (master, BE-393): only where the instance asks for it; freely
+           editable, no moderation, and there is no clearing it. -->
+      <div v-if="isMaster && masterLoaded && genderAsked" class="edit-profile__methods">
+        <span id="edit-profile-gender-label" class="edit-profile__methods-label">{{
+          t('user.screens.editProfile.gender.title')
+        }}</span>
+        <VRadioGroup
+          :model-value="selectedGender"
+          :options="genderOptions"
+          aria-labelledby="edit-profile-gender-label"
+          @update:model-value="onGender"
+        />
+        <VButton
+          variant="secondary"
+          block
+          :disabled="!genderChanged"
+          :loading="savingGender"
+          @click="onSaveGender"
+        >
+          {{ t('user.screens.editProfile.saveGender') }}
+        </VButton>
+      </div>
+
       <!-- Practice languages (master, i18n:user.screens.editProfile.languages.title):
            freely editable, no moderation (E16, Q2=A). -->
       <div v-if="isMaster && masterLoaded" class="edit-profile__methods">
@@ -259,6 +282,7 @@ import {
   VChip,
   VBadge,
   VEmptyState,
+  VRadioGroup,
 } from '@/components/ui'
 import { IconWarning } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
@@ -266,7 +290,13 @@ import { useAuthStore } from '@/stores/auth'
 import { useQueryCache } from '@pinia/colada'
 import { setMasterProfile, useMasterProfile } from '@/composables/queries/master'
 import { extractApiError } from '@/composables/useApiError'
-import { submitMethodChangeRequest, updateMasterBio, updateMasterLanguages } from '@/api/masters'
+import {
+  submitMethodChangeRequest,
+  updateMasterBio,
+  updateMasterGender,
+  updateMasterLanguages,
+} from '@/api/masters'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
@@ -288,6 +318,7 @@ const { onFieldFocus } = useKeyboardFieldScroll()
 const toast = useToast()
 const authStore = useAuthStore()
 const queryCache = useQueryCache()
+const settings = useAppSettings()
 
 const user = computed(() => authStore.user)
 const isMaster = computed(() => authStore.role === 'master')
@@ -373,6 +404,45 @@ async function onSubmitMethods(): Promise<void> {
     toast.error(extractApiError(error, t('user.screens.editProfile.toast.methodsFailed')))
   } finally {
     submittingMethods.value = false
+  }
+}
+
+// -- Master gender (BE-393): freely editable, no moderation -----------------
+const genderAsked = computed(() => settings.value.master_gender_enabled)
+const genderOptions = computed(() => [
+  { value: 'female', label: t('user.screens.editProfile.gender.female') },
+  { value: 'male', label: t('user.screens.editProfile.gender.male') },
+])
+// '' while the profile holds none (a master from before the setting).
+const selectedGender = ref<'' | 'female' | 'male'>('')
+watch(
+  () => masterProfile.value?.gender ?? '',
+  (next) => {
+    selectedGender.value = next
+  },
+  { immediate: true },
+)
+function onGender(value: string): void {
+  if (value === 'female' || value === 'male') selectedGender.value = value
+}
+const genderChanged = computed(
+  (): boolean =>
+    selectedGender.value !== '' && selectedGender.value !== (masterProfile.value?.gender ?? ''),
+)
+
+const savingGender = ref(false)
+async function onSaveGender(): Promise<void> {
+  const next = selectedGender.value
+  if (savingGender.value || !next || !genderChanged.value) return
+  savingGender.value = true
+  try {
+    await updateMasterGender(next)
+    await reloadMasterProfile()
+    toast.info(t('user.screens.editProfile.toast.genderSaved'))
+  } catch (error) {
+    toast.error(extractApiError(error, t('user.screens.editProfile.toast.genderFailed')))
+  } finally {
+    savingGender.value = false
   }
 }
 

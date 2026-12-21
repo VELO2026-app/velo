@@ -34,15 +34,21 @@
         "displayName": "Ім'я, видиме користувачам",
         "experienceYears": "Років досвіду (0–50)",
         "about": "Про себе",
+        "gender": "Стать",
         "languages": "Мова практик",
         "directions": "Напрямки практик",
         "firstNamePlaceholder": "Ім'я",
         "lastNamePlaceholder": "Прізвище",
         "aboutPlaceholder": "Про себе"
       },
+      "gender": {
+        "female": "Жінка",
+        "male": "Чоловік"
+      },
       "edit": {
         "displayName": "Змінити ім'я-візитівку",
         "accountName": "Змінити ім'я акаунта",
+        "gender": "Змінити стать",
         "about": "Змінити «про себе»",
         "email": "Змінити email",
         "phone": "Змінити телефон",
@@ -80,6 +86,7 @@
       "validation": {
         "chooseDirection": "Виберіть хоча б один напрямок",
         "enterDisplayName": "Уведіть ім'я-візитівку",
+        "chooseGender": "Виберіть стать",
         "experienceRange": "Досвід: ціле число 0–50"
       },
       "verificationError": "Помилка верифікації",

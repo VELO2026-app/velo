@@ -220,6 +220,11 @@
         "languages": {
           "title": "Языки практик"
         },
+        "gender": {
+          "title": "Пол",
+          "female": "Женщина",
+          "male": "Мужчина"
+        },
         "delete": {
           "confirmTitle": "Удалить аккаунт?",
           "irreversible": "Это действие необратимо!",
@@ -237,6 +242,8 @@
           "languagesSaved": "Языки сохранены",
           "languagesFailed": "Не удалось сохранить языки",
           "bioFailed": "«О себе» не сохранилось. {reason}",
+          "genderSaved": "Пол сохранён",
+          "genderFailed": "Не удалось сохранить пол",
           "noChanges": "Нет изменений",
           "saved": "Профиль сохранён",
           "saveFailed": "Не удалось сохранить профиль",
@@ -258,6 +265,7 @@
         "methodRejectReason": "Прошлый запрос отклонён: {reason}",
         "submitForReview": "Отправить на проверку",
         "saveLanguages": "Сохранить языки",
+        "saveGender": "Сохранить пол",
         "deleteCta": "Удалить аккаунт",
         "balanceLine": "На вашем балансе {amount}",
         "withdrawFirst": "Сначала вывести средства"
