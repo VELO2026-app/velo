@@ -852,17 +852,6 @@
           "empty": "No reviews yet",
           "loadFailed": "Failed to load the reviews"
         },
-        "cancelled": {
-          "title": "Cancelled bookings",
-          "label": "The practice's cancelled bookings",
-          "empty": "Nobody cancelled",
-          "loadFailed": "Could not load the cancelled bookings",
-          "columns": {
-            "name": "Participant",
-            "status": "Status",
-            "when": "Cancelled at"
-          }
-        },
         "serviceKind": {
           "none": "Not set",
           "retired": "{name} (switched off)",

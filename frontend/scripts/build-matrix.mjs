@@ -109,12 +109,6 @@ export const MODULE_CHUNKS = {
  *  demo into another chunk. */
 export const FINANCE_DEMO_MARKERS = ['demo-finance:', 'demo-master-', 'demo-company-']
 
-/** The same probe for the invented cancelled bookings of a practice
- *  (src/components/console/content/practiceCancellationsDemo.ts and
- *  CancelledBookings.vue, FE-271). FE-358 guarded it by accident with the
- *  prefix of its own outcomes demo; that demo is gone, the probe stays. */
-export const CANCELLATIONS_DEMO_MARKER = 'demo-booking-cancelled'
-
 /** The same probe for the money blocks of the dashboard, carried by each of
  *  them (MarginTile, DirectionsCard, TopMastersCard in
  *  src/components/console/overview, FE-371): any one of them in a normal build
@@ -666,7 +660,6 @@ function snapshot(cell, skins, goldenDecls, coreName) {
     assets: assets.length,
     demo: [
       ...FINANCE_DEMO_MARKERS,
-      CANCELLATIONS_DEMO_MARKER,
       DASHBOARD_DEMO_MARKER,
       COMPANIES_DEMO_MARKER,
       ADMIN_DEMO_MARKER,

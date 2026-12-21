@@ -30,10 +30,6 @@
   (`PATCH /admin/bookings/{id}/outcome`). The counts, the billable mark, the
   company and the late-cancel threshold come from the answer as they are.
 
-  A demo build lists the cancelled bookings too (FE-271, BE-257,
-  api/practiceCancellations.ts): under the Zoom attendance, which has none. The
-  roster has its cancelled bookings already.
-
   A demo build also has what api/adminPracticeExtras.ts proposes (FE-370): for a
   role that may see money the price among the practice's data, and a "reviews"
   tab on a finished practice. A role that only views the practices cannot
@@ -286,16 +282,6 @@
             </ConsoleCard>
           </template>
         </template>
-
-        <component
-          :is="cancellations.panel"
-          v-if="cancellations && cancellationsOpen"
-          :cancelled="cancellations.state.data"
-          :loading="cancellations.state.loading"
-          :error="cancellations.state.error"
-          :timezone="practice.timezone"
-          @retry="cancellations.state.retry"
-        />
       </div>
 
       <aside class="practice-detail__side">
@@ -384,7 +370,6 @@ import BookingStatusBadge from '@/components/console/content/BookingStatusBadge.
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
-import { usePracticeCancellations } from '@/components/console/content/usePracticeCancellations'
 import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
 import PracticeRosterCard from '@/components/console/content/PracticeRosterCard.vue'
 import PracticePaymentRuleCard from '@/components/console/content/PracticePaymentRuleCard.vue'
@@ -561,14 +546,6 @@ function closeEdit(): void {
 // outcome of the practice; a role that only views the practices is told then.
 const outcomesOpen = computed(
   () => tab.value === 'participants' && rosterHasOutcomes(practice.value?.roster ?? []),
-)
-// The cancelled bookings; null in a build with no source of them. The roster
-// lists its cancelled bookings itself, so only the Zoom attendance, which has
-// none, gets the card.
-const cancellationsOpen = computed(() => tab.value === 'zoom')
-const cancellations = usePracticeCancellations(
-  practiceId,
-  () => practice.value !== null && cancellationsOpen.value,
 )
 // The price and reviews; null in a build with no source of them.
 const extras = usePracticeExtras(practiceId, () => isPast.value)

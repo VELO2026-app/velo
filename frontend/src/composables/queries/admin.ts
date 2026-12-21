@@ -108,7 +108,6 @@ import {
 } from '@/api/financeReports'
 import { getEventTerms } from '@/api/financeEvents'
 import { getHeldFacts, type HeldFactsFilter } from '@/api/velpayHeldFacts'
-import { getCancelledBookings } from '@/api/practiceCancellations'
 import { getAdminPracticeReviews, getPracticeExtras } from '@/api/adminPracticeExtras'
 import {
   CANDIDATE_QUERY_MIN,
@@ -1336,16 +1335,6 @@ export function writePracticeRecord(queryCache: QueryCache, record: PracticeResp
 export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceAttendance(practiceId),
   query: () => getAdminZoomAttendance(practiceId),
-  staleTime: 0,
-}))
-
-/**
- * Query options for the cancelled bookings of a practice
- * (api/practiceCancellations.ts, BE-257): today only a demo build answers it.
- */
-export const adminPracticeCancellationsQuery = defineQueryOptions((practiceId: string) => ({
-  key: adminKeys.practiceCancellations(practiceId),
-  query: () => getCancelledBookings(practiceId),
   staleTime: 0,
 }))
 
