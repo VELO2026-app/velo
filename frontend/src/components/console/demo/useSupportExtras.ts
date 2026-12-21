@@ -9,7 +9,7 @@
 
 import { defineAsyncComponent } from 'vue'
 
-/** The answer times and the days of a month, or null in a build without them. */
+/** The answer times of a month, or null in a build without them. */
 export function supportMonthPanel() {
   if (__FINANCE_DEMO__) {
     return defineAsyncComponent(() => import('@/components/console/demo/SupportMonthExtras.vue'))

@@ -2,8 +2,8 @@
 // VELO Frontend -- what a demo build adds to support (FE-271)
 // =============================================================================
 //
-// The answer times (BE-260) and the days of a month; a normal build shows
-// none of them. The tab totals and the person's panel are the API's now and
+// The answer times (BE-260); a normal build does not show them. The days of a
+// month are the API's and are tested with the screen. The tab totals and the person's panel are the API's now and
 // are tested with the screen (ConsoleSupportView.test.ts); here the panel is
 // read under the demo role levels. Real Pinia + Pinia Colada and a real memory
 // router; @/api/support and @/api/admin are the mocked boundary, the demo layer
@@ -175,11 +175,10 @@ afterEach(() => {
 })
 
 describe('a normal build', () => {
-  it('shows neither answer times nor days in the statistics', async () => {
+  it('shows no answer times in the statistics', async () => {
     await mount('/admin/support?tab=stats')
     await vi.waitFor(() => expect(testid('stats-tile-total')).not.toBeNull())
     expect(testid('stats-extras')).toBeNull()
-    expect(testid('stats-by-day')).toBeNull()
   })
 })
 
@@ -188,27 +187,19 @@ describe('a demo build', () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
   })
 
-  it('shows the answer times and the appeals of each day', async () => {
+  it('shows the answer times next to the appeals of each day', async () => {
     await mount('/admin/support?tab=stats')
     await vi.waitFor(() => expect(text('stats-tile-within-day')).toMatch(/\d+%/))
     expect(text('stats-tile-first-response')).toMatch(/\d+ (мин|ч)/)
     expect(text('stats-tile-first-response')).toContain('Демо-данные')
-    const days = Array.from(host?.querySelectorAll<HTMLElement>('[data-testid="stats-day"]') ?? [])
-    expect(days.map((d) => d.title)).toEqual(['01.12: 1', '02.12: 3', '03.12: 0'])
-    expect(days.map((d) => d.querySelector<HTMLElement>('i')?.style.height)).toEqual([
-      `${(1 / 3) * 100}%`,
-      '100%',
-      '0%',
-    ])
-    expect(text('stats-day-max')).toBe('Больше всего за день: 3')
+    expect(host?.querySelectorAll('[data-testid="stats-day"]')).toHaveLength(3)
   })
 
-  it('says a dash for a month without appeals and draws no days it was not given', async () => {
+  it('says a dash for a month without appeals', async () => {
     vi.mocked(supportApi.getSupportStats).mockResolvedValue(stats({ total: 0, by_day: [] }))
     await mount('/admin/support?tab=stats')
     await vi.waitFor(() => expect(text('stats-tile-within-day')).toContain('—'))
     expect(text('stats-tile-first-response')).toContain('—')
-    expect(testid('stats-by-day')).toBeNull()
   })
 
   it('offers to read the answer times again after a failure', async () => {
@@ -221,16 +212,6 @@ describe('a demo build', () => {
     })
     retry.click()
     await vi.waitFor(() => expect(text('stats-tile-within-day')).toMatch(/\d+%/))
-  })
-
-  it('draws a month of silent days flat', async () => {
-    vi.mocked(supportApi.getSupportStats).mockResolvedValue(
-      stats({ total: 0, by_day: [{ date: '2026-12-01', tickets: 0 }] }),
-    )
-    await mount('/admin/support?tab=stats')
-    await vi.waitFor(() => expect(testid('stats-day')).not.toBeNull())
-    expect(testid('stats-day')?.querySelector<HTMLElement>('i')?.style.height).toBe('0%')
-    expect(text('stats-day-max')).toBe('Больше всего за день: 0')
   })
 })
 

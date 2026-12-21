@@ -4,7 +4,7 @@
 //
 // The card over a roster as the practice answer sends it: what a row says
 // (client, outcome, billable mark, who corrected it and why, when it was
-// cancelled), which columns and controls exist, the filter by the billable mark,
+// cancelled, also before any outcome), which columns and controls exist, the filter by the billable mark,
 // and the correction window with its refund warning (only with the payments
 // option) and refusals. Where the card sits
 // and what follows a correction (the practice is read again) is the screen's
@@ -348,6 +348,26 @@ describe('PracticeRosterCard', () => {
 
     expect(headers()).toEqual(['Участник', 'Статус'])
     expect(editButtons()).toEqual([])
+  })
+
+  // FE-271: before any outcome the status says when a booking was cancelled.
+  it('tells when a booking was cancelled under its status while no outcome is decided', async () => {
+    await mount([
+      entry({ ...UNDECIDED, booking_id: 'b_live', status: 'confirmed' }),
+      entry({
+        ...UNDECIDED,
+        booking_id: 'b_gone',
+        name: 'Павел Волков',
+        status: 'cancelled',
+        cancelled_at: '2026-03-02T04:00:00Z',
+      }),
+    ])
+
+    expect(headers()).toEqual(['Участник', 'Статус'])
+    expect(tableRows().map((cells) => cells[1])).toEqual([
+      'Записан',
+      'Отменена | Отмена: 2 марта, 07:00',
+    ])
   })
 
   it('reads an answer that has no outcome fields at all as having none', async () => {

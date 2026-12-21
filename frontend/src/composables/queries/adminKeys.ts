@@ -67,9 +67,6 @@ export const adminKeys = {
    */
   practiceAttendance: (practiceId: string) =>
     ['admin', 'practice', practiceId, 'attendance'] as const,
-  /** The cancelled bookings of a practice (api/practiceCancellations.ts). Under the practice's prefix. */
-  practiceCancellations: (practiceId: string) =>
-    ['admin', 'practice', practiceId, 'cancellations'] as const,
   /** The price of a practice (api/adminPracticeExtras.ts). Under the practice's prefix. */
   practiceExtras: (practiceId: string) => ['admin', 'practice', practiceId, 'extras'] as const,
   /** One page of a practice's reviews (api/adminPracticeExtras.ts). Under the practice's prefix. */

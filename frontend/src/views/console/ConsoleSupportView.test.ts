@@ -869,6 +869,49 @@ describe('ConsoleSupportView: statistics', () => {
     expect(host?.textContent).toContain('Оценок за этот период пока нет')
   })
 
+  // FE-271: the days come from the stats answer (BE-260) in every build.
+  it('draws the appeals of each day of the month', async () => {
+    vi.mocked(supportApi.getSupportStats).mockResolvedValue({
+      ...stats(4),
+      by_day: [
+        { date: '2026-12-01', tickets: 1 },
+        { date: '2026-12-02', tickets: 3 },
+        { date: '2026-12-03', tickets: 0 },
+      ],
+    })
+    await mount('/admin/support?tab=stats')
+
+    const days = Array.from(host?.querySelectorAll<HTMLElement>('[data-testid="stats-day"]') ?? [])
+    expect(days.map((d) => d.title)).toEqual(['01.12: 1', '02.12: 3', '03.12: 0'])
+    expect(days.map((d) => d.querySelector<HTMLElement>('i')?.style.height)).toEqual([
+      `${(1 / 3) * 100}%`,
+      '100%',
+      '0%',
+    ])
+    expect(byId('stats-day-max')?.textContent?.trim()).toBe('Больше всего за день: 3')
+    // The demo's answer times are not in a normal build.
+    expect(byId('stats-extras')).toBeNull()
+  })
+
+  it('draws a month of silent days flat', async () => {
+    vi.mocked(supportApi.getSupportStats).mockResolvedValue({
+      ...stats(0),
+      by_day: [{ date: '2026-12-01', tickets: 0 }],
+    })
+    await mount('/admin/support?tab=stats')
+
+    expect(byId('stats-day')?.querySelector<HTMLElement>('i')?.style.height).toBe('0%')
+    expect(byId('stats-day-max')?.textContent?.trim()).toBe('Больше всего за день: 0')
+  })
+
+  it('draws no days the answer did not give', async () => {
+    vi.mocked(supportApi.getSupportStats).mockResolvedValue({ ...stats(0), by_day: [] })
+    await mount('/admin/support?tab=stats')
+
+    expect(byId('stats-tile-total')).not.toBeNull()
+    expect(byId('stats-by-day')).toBeNull()
+  })
+
   it('names an admin who is gone by the fallback, with dashes for what is unknown', async () => {
     vi.mocked(supportApi.getSupportStats).mockResolvedValue({
       ...stats(0),

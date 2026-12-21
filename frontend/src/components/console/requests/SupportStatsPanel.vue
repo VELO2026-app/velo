@@ -12,9 +12,10 @@
   and share of 4-5 stars, folded from the categories). Below: the tickets by
   category with each category's rating line, and the ratings per admin.
   `average` and `share_4_5` are null when nothing was rated -- the tiles say
-  a dash, not 0. A demo build adds the first-answer time and the share
-  resolved within a day (no API yet) and the tickets per day (`by_day`),
-  SupportMonthExtras (FE-271); a normal build shows none of the three.
+  a dash, not 0. Under the tiles, the tickets of each day of the month
+  (`by_day`, SupportByDay, FE-271). A demo build also adds the first-answer
+  time and the share resolved within a day (no API yet, BE-260),
+  SupportMonthExtras; a normal build shows neither.
 -->
 
 <template>
@@ -83,8 +84,9 @@
         :created-from="shownWindow.createdFrom"
         :created-to="shownWindow.createdTo"
         :total="stats.total"
-        :by-day="stats.by_day"
       />
+
+      <SupportByDay :by-day="stats.by_day" />
 
       <div class="support-stats__cards">
         <ConsoleCard :title="t('adminScreens.adminSupportStats.categories')">
@@ -135,6 +137,7 @@ import { DateTime } from 'luxon'
 import { VButton, VEmptyState, VLoader } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
+import SupportByDay from '@/components/console/requests/SupportByDay.vue'
 import {
   categoryShare,
   ratingTotals,

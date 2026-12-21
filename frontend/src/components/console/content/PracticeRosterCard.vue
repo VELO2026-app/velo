@@ -2,7 +2,8 @@
   VELO Frontend -- PracticeRosterCard (FE-358)
 
   The participants of a practice, cancelled bookings included (BE-245). While
-  no outcome is decided the table is who booked and the status of each booking.
+  no outcome is decided the table is who booked and the status of each booking,
+  with the time of a cancellation under it (FE-271).
   Once the system has decided any, it is who booked, the client (a company or a
   private person), the outcome of the session -- held, late cancellation,
   no-show, not billable -- and when a cancelled booking was cancelled, and it
@@ -57,7 +58,14 @@
           </span>
         </template>
         <template #cell-status="{ row }">
-          <BookingStatusBadge :status="row.status" />
+          <span class="roster__stack">
+            <BookingStatusBadge :status="row.status" />
+            <span v-if="row.cancelled_at" class="roster__sub" data-testid="roster-cancel">{{
+              t('console.practices.detail.outcomes.cancelledOn', {
+                when: formatWhen(row.cancelled_at, timezone),
+              })
+            }}</span>
+          </span>
         </template>
         <template #cell-client="{ row }">
           <span v-if="row.segment == null" class="roster__none">—</span>
