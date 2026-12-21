@@ -26,16 +26,30 @@ import ConsolePracticeDetailView from '@/views/console/ConsolePracticeDetailView
 import * as adminApi from '@/api/admin'
 import * as kindsApi from '@/api/serviceKinds'
 import * as eventsApi from '@/api/financeEvents'
+import * as actsApi from '@/api/adminPracticeActs'
+import * as financeApi from '@/api/financePrices'
+import * as taxonomyApi from '@/api/taxonomy'
+import { useAuthStore } from '@/stores/auth'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { ApiResponseError } from '@/api/client'
-import type { AdminPracticeDetailResponse, AdminRosterEntry } from '@/api/types'
+import type { AdminPracticeDetailResponse, AdminRosterEntry, PracticeResponse } from '@/api/types'
 
 vi.mock('@/api/admin')
 // The kinds of the catalog (FE-396); the practice's own and the admin's change of it.
 vi.mock('@/api/serviceKinds')
 // The card of an event's terms (PracticeEventTermsCard.test.ts) reads this one.
 vi.mock('@/api/financeEvents')
+// The practice's whole record and what an admin does with it (FE-492); the edit
+// form also reads the instance's settings and the admin's default price.
+vi.mock('@/api/adminPracticeActs')
+vi.mock('@/api/settings', async () => {
+  const { appSettings } = await import('@/utils/appSettings')
+  return { getAppSettings: vi.fn(async () => ({ ...appSettings() })) }
+})
+vi.mock('@/api/financePrices', () => ({
+  getFinancePrices: vi.fn(async () => ({ default_practice_price: { current: null } })),
+}))
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
@@ -115,6 +129,37 @@ function detail(overrides: Partial<AdminPracticeDetailResponse> = {}): AdminPrac
     outcome_counts: null,
     company_event: false,
     late_cancel_threshold_hours: 24,
+    ...overrides,
+  }
+}
+
+/** The practice's whole record: a scheduled public one, a week ahead. */
+function recordOf(overrides: Partial<PracticeResponse> = {}): PracticeResponse {
+  return {
+    id: 'p_1',
+    master_id: 'u_master',
+    master_name: 'Анна Лебедева',
+    master_methods: ['meditation'],
+    practice_type: 'live',
+    status: 'scheduled',
+    title: 'Утренняя медитация',
+    description: null,
+    scheduled_at: '2026-12-01T07:00:00Z',
+    duration_minutes: 60,
+    timezone: 'Europe/Moscow',
+    max_participants: 15,
+    current_participants: 0,
+    parent_practice_id: null,
+    is_free: true,
+    price_cents: 0,
+    direction: 'meditation',
+    audience_kind: 'public',
+    audience_group_names: [],
+    school_id: null,
+    addressee_user_id: null,
+    created_at: '2026-11-01T07:00:00Z',
+    updated_at: null,
+    currency: 'PLN',
     ...overrides,
   }
 }
@@ -263,6 +308,18 @@ beforeEach(() => {
     currency: 'PLN',
   })
   vi.mocked(adminApi.correctBookingOutcome).mockReset()
+  // A finished practice has no acts, so the screen reads as it did without them.
+  vi.mocked(actsApi.getAdminPracticeRecord)
+    .mockReset()
+    .mockResolvedValue(recordOf({ status: 'completed' }))
+  vi.mocked(actsApi.editPracticeForMaster).mockReset()
+  vi.mocked(actsApi.getMasterStudentsForAdmin)
+    .mockReset()
+    .mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
+  vi.mocked(actsApi.previewAudienceForMaster).mockReset()
+  vi.mocked(actsApi.cancelPracticeForMaster).mockReset()
+  vi.mocked(actsApi.deletePracticeForMaster).mockReset().mockResolvedValue()
+  vi.mocked(actsApi.setPracticePriceForMaster).mockReset()
   toastError.mockReset()
   toastSuccess.mockReset()
 })
@@ -1148,5 +1205,741 @@ describe('ConsolePracticeDetailView: service kind', () => {
 
     expect(kindSelect()).toBeNull()
     expect(kindLine()?.textContent?.trim()).toBe('Вебинар')
+  })
+})
+
+describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
+  /** Serve the record; a later change of it is what the next read answers. */
+  function serveRecord(record: PracticeResponse): void {
+    vi.mocked(actsApi.getAdminPracticeRecord).mockResolvedValue(record)
+  }
+  function upcoming(): void {
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ status: 'upcoming', booked: 0, roster: [] }),
+    )
+  }
+  const stateText = (): string | undefined =>
+    host?.querySelector('[data-testid="practice-state"]')?.textContent?.trim()
+  const act = (name: string): HTMLButtonElement | null =>
+    host?.querySelector<HTMLButtonElement>(`[data-testid="practice-act-${name}"]`) ?? null
+  const form = (): HTMLElement | null =>
+    host?.querySelector<HTMLElement>('[data-testid="practice-edit"]') ?? null
+  /** A button of an open dialog (teleported to the body), by its words. */
+  function dialogButton(text: string): HTMLButtonElement | undefined {
+    return Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('.v-modal__overlay button'),
+    ).find((b) => b.textContent?.trim() === text)
+  }
+  /** A radio of the form or of an open dialog, by its words. */
+  function radio(root: ParentNode, text: string): HTMLElement | undefined {
+    return Array.from(root.querySelectorAll<HTMLElement>('[role="radio"]')).find(
+      (el) => el.textContent?.trim() === text,
+    )
+  }
+  async function click(element: HTMLElement | null | undefined): Promise<void> {
+    expect(element).toBeTruthy()
+    element?.click()
+    await flush()
+  }
+  /** The form a step expects to be open. */
+  function openForm(): HTMLElement {
+    const open = form()
+    if (!open) throw new Error('the edit form is not open')
+    return open
+  }
+  async function type(label: string, value: string): Promise<void> {
+    const field = Array.from(form()?.querySelectorAll('label') ?? []).find(
+      (l) => l.textContent?.trim() === label,
+    )
+    const input = field
+      ? form()?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${field.htmlFor}`)
+      : null
+    expect(input).toBeTruthy()
+    if (!input) return
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+  }
+  const titleValue = (): string | undefined =>
+    form()?.querySelector<HTMLInputElement>('input')?.value
+  const save = (): Promise<void> =>
+    click(host?.querySelector<HTMLElement>('[data-testid="practice-edit-save"]'))
+  async function openEdit(): Promise<void> {
+    await click(act('edit'))
+    expect(form()).not.toBeNull()
+  }
+
+  it('a scheduled practice is edited or cancelled; the cancelled one says so and offers neither', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.cancelPracticeForMaster).mockImplementation(async () => {
+      const cancelled = recordOf({ status: 'cancelled' })
+      serveRecord(cancelled)
+      return cancelled
+    })
+    await mount()
+    expect(stateText()).toBe('Предстоит')
+    expect(act('delete')).toBeNull()
+
+    await click(act('cancel'))
+    expect(actsApi.cancelPracticeForMaster).not.toHaveBeenCalled()
+    await click(dialogButton('Отменить'))
+
+    expect(actsApi.cancelPracticeForMaster).toHaveBeenCalledWith('p_1', 'this')
+    expect(toastSuccess).toHaveBeenCalledWith('Практика отменена, возвраты выполнены')
+    expect(stateText()).toBe('Отменена')
+    expect(act('edit')).toBeNull()
+    expect(act('cancel')).toBeNull()
+    expect(statValues()).not.toHaveProperty('Свободно')
+  })
+
+  it('a series occurrence is cancelled alone or with every later one', async () => {
+    upcoming()
+    serveRecord(recordOf({ practice_type: 'series' }))
+    vi.mocked(actsApi.cancelPracticeForMaster).mockResolvedValue(recordOf({ status: 'cancelled' }))
+    await mount()
+
+    await click(act('cancel'))
+    await click(radio(document.body, 'Эту и будущие'))
+    await click(dialogButton('Отменить'))
+
+    expect(actsApi.cancelPracticeForMaster).toHaveBeenCalledWith('p_1', 'this_and_future')
+  })
+
+  it('a draft is edited or deleted, after a confirmation; the card goes back to the list', async () => {
+    upcoming()
+    serveRecord(recordOf({ status: 'draft' }))
+    await mount('/admin/practices')
+    expect(stateText()).toBe('Черновик')
+    expect(act('cancel')).toBeNull()
+    const reads = vi.mocked(actsApi.getAdminPracticeRecord).mock.calls.length
+    const detailReads = vi.mocked(adminApi.getAdminPracticeDetail).mock.calls.length
+
+    await click(act('delete'))
+    expect(actsApi.deletePracticeForMaster).not.toHaveBeenCalled()
+    await click(dialogButton('Удалить'))
+
+    expect(actsApi.deletePracticeForMaster).toHaveBeenCalledWith('p_1')
+    expect(toastSuccess).toHaveBeenCalledWith('Черновик удалён')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin/practices'))
+    // The deleted practice is not asked for again.
+    expect(vi.mocked(actsApi.getAdminPracticeRecord).mock.calls.length).toBe(reads)
+    expect(vi.mocked(adminApi.getAdminPracticeDetail).mock.calls.length).toBe(detailReads)
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('a finished or a cancelled practice offers nothing', async () => {
+    serveRecord(recordOf({ status: 'cancelled' }))
+    await mount()
+
+    expect(stateText()).toBe('Отменена')
+    expect(act('edit')).toBeNull()
+    expect(act('cancel')).toBeNull()
+    expect(act('delete')).toBeNull()
+  })
+
+  it('the admin does not act on his own practice here, and is told where', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    useAuthStore(pinia).user = { id: 'u_master' } as never
+    await flush()
+
+    expect(act('edit')).toBeNull()
+    expect(host?.querySelector('[data-testid="practice-own"]')?.textContent).toContain(
+      'в режиме мастера',
+    )
+  })
+
+  it('a role that only views the practices reads no record and has no acts', async () => {
+    // The role's levels come with the demo build.
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ practices: 'view' })
+    upcoming()
+    await mount()
+    await roleLevelsReceived()
+    await flush()
+    vi.mocked(actsApi.getAdminPracticeRecord).mockClear()
+    await refetchInBackground(adminKeys.practiceAll())
+
+    expect(actsApi.getAdminPracticeRecord).not.toHaveBeenCalled()
+    expect(act('edit')).toBeNull()
+    expect(act('cancel')).toBeNull()
+  })
+
+  it('a failed read of the record is told once and can be asked again', async () => {
+    upcoming()
+    vi.mocked(actsApi.getAdminPracticeRecord).mockRejectedValueOnce(
+      new ApiResponseError(500, 'down', 'server_error'),
+    )
+    await mount()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(act('edit')).toBeNull()
+
+    serveRecord(recordOf())
+    await click(host?.querySelector<HTMLElement>('[data-testid="practice-acts-retry"]'))
+    expect(act('edit')).not.toBeNull()
+  })
+
+  it('an edit sends only what changed, by the admin route, and closes', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(recordOf({ title: 'Вечерняя' }))
+    await mount()
+    await openEdit()
+    expect(router.currentRoute.value.query.edit).toBe('1')
+
+    await type('Название', 'Вечерняя')
+    await save()
+
+    expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { title: 'Вечерняя' })
+    expect(actsApi.setPracticePriceForMaster).not.toHaveBeenCalled()
+    expect(toastSuccess).toHaveBeenCalledWith('Сохранено')
+    expect(form()).toBeNull()
+  })
+
+  it('saving an untouched form sends nothing', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    await openEdit()
+
+    await save()
+
+    expect(actsApi.editPracticeForMaster).not.toHaveBeenCalled()
+    expect(form()).toBeNull()
+  })
+
+  /** Choose «paid» in the open form and type the amount. */
+  async function makePaid(amount: string): Promise<void> {
+    await click(radio(openForm(), 'Платно'))
+    const field = form()?.querySelector<HTMLElement>('[data-testid="practice-price"]')
+    const input = field instanceof HTMLInputElement ? field : field?.querySelector('input')
+    expect(input).toBeTruthy()
+    if (!input) return
+    input.value = amount
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+  }
+
+  it('the price goes by its own route, after the fields', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.setPracticePriceForMaster).mockResolvedValue({
+      practice_id: 'p_1',
+      is_free: false,
+      price_cents: 2500,
+    })
+    await mount()
+    await openEdit()
+
+    await makePaid('25')
+    await save()
+
+    expect(actsApi.editPracticeForMaster).not.toHaveBeenCalled()
+    expect(actsApi.setPracticePriceForMaster).toHaveBeenCalledWith('p_1', {
+      is_free: false,
+      price_cents: 2500,
+    })
+    expect(form()).toBeNull()
+  })
+
+  it('a price refused after saved fields is told, and the next save sends the price alone', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.editPracticeForMaster).mockImplementation(async () => {
+      const saved = recordOf({ title: 'Вечерняя' })
+      serveRecord(saved)
+      return saved
+    })
+    vi.mocked(actsApi.setPracticePriceForMaster).mockRejectedValue(
+      new ApiResponseError(409, 'off', 'payments_unavailable'),
+    )
+    await mount()
+    await openEdit()
+
+    await type('Название', 'Вечерняя')
+    await makePaid('25')
+    await save()
+
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringContaining('Остальное сохранено, цена — нет.'),
+    )
+    expect(form()).not.toBeNull()
+
+    await save()
+    expect(actsApi.editPracticeForMaster).toHaveBeenCalledTimes(1)
+    expect(actsApi.setPracticePriceForMaster).toHaveBeenCalledTimes(2)
+  })
+
+  it('a booked practice keeps its price', async () => {
+    upcoming()
+    serveRecord(recordOf({ current_participants: 2 }))
+    await mount()
+    await openEdit()
+
+    const radios = Array.from(
+      form()?.querySelectorAll<HTMLButtonElement>('.practice-payment [role="radio"]') ?? [],
+    )
+    expect(radios.length).toBeGreaterThan(0)
+    expect(radios.every((button) => button.disabled)).toBe(true)
+  })
+
+  it('a narrower audience that leaves bookers out is asked about first', async () => {
+    upcoming()
+    serveRecord(recordOf({ current_participants: 2 }))
+    vi.mocked(actsApi.previewAudienceForMaster).mockResolvedValue({ stranded_count: 2 })
+    vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(
+      recordOf({ audience_kind: 'students' }),
+    )
+    await mount()
+    await openEdit()
+
+    await click(radio(openForm(), 'Все ученики мастера'))
+    await save()
+
+    expect(actsApi.previewAudienceForMaster).toHaveBeenCalledWith('p_1', {
+      audience_kind: 'students',
+      group_ids: [],
+    })
+    expect(actsApi.editPracticeForMaster).not.toHaveBeenCalled()
+
+    await click(dialogButton('Сохранить всё равно'))
+    expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', {
+      audience_kind: 'students',
+      group_ids: [],
+    })
+  })
+
+  it('a stored «specific groups» audience is named and kept by a save of other fields', async () => {
+    upcoming()
+    serveRecord(recordOf({ audience_kind: 'groups', audience_group_names: ['Утро'] }))
+    vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(recordOf())
+    await mount()
+    await openEdit()
+    expect(form()?.textContent).toContain('Только группы: Утро')
+
+    await type('Название', 'Вечерняя')
+    await save()
+
+    expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { title: 'Вечерняя' })
+  })
+
+  it('a «Личная» names its booked person from the roster and keeps them', async () => {
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ status: 'upcoming', booked: 1, roster: [entry({ user_id: 'u_one', name: 'Ира' })] }),
+    )
+    serveRecord(
+      recordOf({
+        practice_type: 'one_on_one',
+        addressee_user_id: 'u_one',
+        max_participants: 1,
+        current_participants: 1,
+        audience_kind: 'addressee',
+      }),
+    )
+    await mount()
+    await openEdit()
+
+    expect(
+      form()?.querySelector('[data-testid="addressee-locked-name"]')?.textContent?.trim(),
+    ).toBe('Ира')
+    expect(actsApi.getMasterStudentsForAdmin).not.toHaveBeenCalled()
+    expect(form()?.querySelector('[data-testid="practice-edit-audience"]')).toBeNull()
+  })
+
+  it('a background read keeps what was typed and takes the rest', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    await openEdit()
+    await type('Название', 'Моя правка')
+
+    serveRecord(recordOf({ title: 'Чужая правка', description: 'Новое описание' }))
+    await refetchInBackground(adminKeys.practiceAll())
+
+    expect(titleValue()).toBe('Моя правка')
+    expect(form()?.querySelector('textarea')?.value).toBe('Новое описание')
+  })
+
+  /** Press twice before the screen is drawn again. */
+  async function twice(element: HTMLElement | null | undefined): Promise<void> {
+    expect(element).toBeTruthy()
+    element?.click()
+    element?.click()
+    await flush()
+  }
+  const saveButton = (): HTMLElement | null =>
+    host?.querySelector<HTMLElement>('[data-testid="practice-edit-save"]') ?? null
+  const audienceBlock = (): HTMLElement | null =>
+    host?.querySelector<HTMLElement>('[data-testid="practice-edit-audience"]') ?? null
+
+  it('a live practice says so and is still edited or cancelled', async () => {
+    upcoming()
+    serveRecord(recordOf({ status: 'live' }))
+    await mount()
+
+    expect(stateText()).toBe('Идёт')
+    expect(act('edit')).not.toBeNull()
+    expect(act('cancel')).not.toBeNull()
+  })
+
+  it('the cancel answer is shown while the next read has not come', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.cancelPracticeForMaster).mockResolvedValue(recordOf({ status: 'cancelled' }))
+    await mount()
+    vi.mocked(actsApi.getAdminPracticeRecord).mockReturnValue(new Promise(() => {}))
+
+    await click(act('cancel'))
+    await click(dialogButton('Отменить'))
+
+    expect(stateText()).toBe('Отменена')
+  })
+
+  it('cancels once for two presses before the dialog is redrawn', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.cancelPracticeForMaster).mockReturnValue(new Promise(() => {}))
+    await mount()
+
+    await click(act('cancel'))
+    await twice(dialogButton('Отменить'))
+
+    expect(actsApi.cancelPracticeForMaster).toHaveBeenCalledTimes(1)
+  })
+
+  it('deletes a draft once for two presses before the dialog is redrawn', async () => {
+    upcoming()
+    serveRecord(recordOf({ status: 'draft' }))
+    vi.mocked(actsApi.deletePracticeForMaster).mockReturnValue(new Promise(() => {}))
+    await mount()
+
+    await click(act('delete'))
+    await twice(dialogButton('Удалить'))
+
+    expect(actsApi.deletePracticeForMaster).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed delete leaves the draft to be deleted or edited again', async () => {
+    upcoming()
+    serveRecord(recordOf({ status: 'draft' }))
+    vi.mocked(actsApi.deletePracticeForMaster).mockRejectedValue(
+      new ApiResponseError(500, 'down', 'server_error'),
+    )
+    await mount()
+
+    await click(act('delete'))
+    await click(dialogButton('Удалить'))
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(act('delete')?.disabled).toBe(false)
+    expect(act('edit')?.disabled).toBe(false)
+  })
+
+  it('a practice that is not there is said by the card alone, with no toast over it', async () => {
+    const gone = new ApiResponseError(404, 'gone', 'not_found')
+    vi.mocked(adminApi.getAdminPracticeDetail).mockRejectedValue(gone)
+    vi.mocked(actsApi.getAdminPracticeRecord).mockRejectedValue(gone)
+    await mount()
+
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('an address asking for the form does not open it for a practice with no acts', async () => {
+    serveRecord(recordOf({ status: 'cancelled' }))
+    await mount()
+
+    await router.replace({ query: { edit: '1' } })
+    await flush()
+
+    expect(form()).toBeNull()
+  })
+
+  it('the form opens on a fresh read of the record', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    serveRecord(recordOf({ title: 'Свежее название' }))
+
+    await openEdit()
+
+    expect(titleValue()).toBe('Свежее название')
+  })
+
+  it('does not open the form over a failed fresh read, and says so', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    vi.mocked(actsApi.getAdminPracticeRecord).mockRejectedValue(
+      new ApiResponseError(500, 'down', 'server_error'),
+    )
+
+    await click(act('edit'))
+
+    expect(form()).toBeNull()
+    expect(router.currentRoute.value.query.edit).toBeUndefined()
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(act('edit')?.disabled).toBe(false)
+  })
+
+  it('does not open the form when the fresh read says the practice was cancelled', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    serveRecord(recordOf({ status: 'cancelled' }))
+
+    await click(act('edit'))
+
+    expect(form()).toBeNull()
+    expect(router.currentRoute.value.query.edit).toBeUndefined()
+    expect(stateText()).toBe('Отменена')
+  })
+
+  it('reads the record once for two presses on «edit»', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    vi.mocked(actsApi.getAdminPracticeRecord).mockClear()
+
+    await twice(act('edit'))
+
+    expect(actsApi.getAdminPracticeRecord).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, Partial<PracticeResponse>]>([
+    ['a practice stored without a direction', { direction: null }],
+    [
+      'a «Личная» still waiting for its person',
+      {
+        practice_type: 'one_on_one',
+        audience_kind: 'addressee',
+        addressee_user_id: null,
+        max_participants: 1,
+      },
+    ],
+    ['a paid practice stored with no amount', { is_free: false, price_cents: 0 }],
+    [
+      'a live practice, whose start has passed',
+      { status: 'live', scheduled_at: '2026-11-24T09:30:00Z' },
+    ],
+    ['one stored outside the instance’s bounds', { duration_minutes: 1, max_participants: 100000 }],
+  ])('saves the title of %s', async (_, stored) => {
+    upcoming()
+    serveRecord(recordOf(stored))
+    vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(recordOf(stored))
+    await mount()
+    await openEdit()
+
+    await type('Название', 'Вечерняя')
+    await save()
+
+    expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { title: 'Вечерняя' })
+    expect(actsApi.previewAudienceForMaster).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing while a required field is empty', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    await openEdit()
+
+    await type('Название', '')
+    await save()
+
+    expect(actsApi.editPracticeForMaster).not.toHaveBeenCalled()
+    expect(form()).not.toBeNull()
+  })
+
+  it('writes nothing when the new audience cannot be checked', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.previewAudienceForMaster).mockRejectedValue(
+      new ApiResponseError(500, 'down', 'server_error'),
+    )
+    await mount()
+    await openEdit()
+
+    await click(radio(openForm(), 'Все ученики мастера'))
+    await save()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(actsApi.editPracticeForMaster).not.toHaveBeenCalled()
+    expect(form()).not.toBeNull()
+  })
+
+  it('checks the new audience once for two presses on «save»', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.previewAudienceForMaster).mockReturnValue(new Promise(() => {}))
+    await mount()
+    await openEdit()
+
+    await click(radio(openForm(), 'Все ученики мастера'))
+    await twice(saveButton())
+
+    expect(actsApi.previewAudienceForMaster).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes once for two presses on «save anyway»', async () => {
+    upcoming()
+    serveRecord(recordOf({ current_participants: 2 }))
+    vi.mocked(actsApi.previewAudienceForMaster).mockResolvedValue({ stranded_count: 2 })
+    vi.mocked(actsApi.editPracticeForMaster).mockReturnValue(new Promise(() => {}))
+    await mount()
+    await openEdit()
+
+    await click(radio(openForm(), 'Все ученики мастера'))
+    await save()
+    await twice(dialogButton('Сохранить всё равно'))
+
+    expect(actsApi.editPracticeForMaster).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refused price on its own reads as the refusal, with nothing said to be saved', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.setPracticePriceForMaster).mockRejectedValue(
+      new ApiResponseError(409, 'off', 'payments_unavailable'),
+    )
+    await mount()
+    await openEdit()
+
+    await makePaid('25')
+    await save()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(toastError.mock.calls[0]?.[0]).not.toContain('Остальное сохранено')
+    expect(form()).not.toBeNull()
+  })
+
+  it('a catalog refusal reads next to its field, not as a toast', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.editPracticeForMaster).mockRejectedValue(
+      new ApiResponseError(400, "direction 'own_way' is not an active direction", 'bad_request'),
+    )
+    await mount()
+    await openEdit()
+
+    await type('Название', 'Вечерняя')
+    await save()
+
+    expect(toastError).not.toHaveBeenCalled()
+    expect(form()?.textContent).toContain('Это направление больше недоступно.')
+  })
+
+  it('an occurrence of a series keeps the series’ audience, and says so', async () => {
+    upcoming()
+    serveRecord(recordOf({ practice_type: 'series', parent_practice_id: 'p_root' }))
+    await mount()
+    await openEdit()
+
+    expect(audienceBlock()?.textContent).toContain('задаётся у всей серии')
+    expect(audienceBlock()?.querySelector('[role="radio"]')).toBeNull()
+  })
+
+  it('a school’s practice offers its school’s audiences, not the master’s students', async () => {
+    upcoming()
+    serveRecord(recordOf({ school_id: 's_1', school_name: 'Тихая вода' }))
+    await mount()
+    await openEdit()
+
+    const block = audienceBlock()
+    expect(block?.querySelectorAll('[role="radio"]')).toHaveLength(2)
+    expect(block && radio(block, 'Все ученики мастера')).toBeUndefined()
+  })
+
+  it.each<[string, Partial<PracticeResponse>]>([
+    ['it is running', { status: 'live', scheduled_at: '2999-01-01T10:00:00Z' }],
+    ['its start has passed', { scheduled_at: '2026-11-24T09:00:00Z' }],
+  ])('keeps the person of a «Личная» once %s', async (_, stored) => {
+    upcoming()
+    serveRecord(
+      recordOf({
+        practice_type: 'one_on_one',
+        audience_kind: 'addressee',
+        addressee_user_id: 'u_one',
+        max_participants: 1,
+        ...stored,
+      }),
+    )
+    await mount()
+    await openEdit()
+
+    // Nobody is booked and the answer names nobody: the form says only that somebody is.
+    expect(
+      form()?.querySelector('[data-testid="addressee-locked-name"]')?.textContent?.trim(),
+    ).toBe('Человек выбран, записи нет')
+    expect(actsApi.getMasterStudentsForAdmin).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, string[], number]>([
+    ['not for a record that carries the methods', ['meditation'], 0],
+    ['for a record that carries none', [], 1],
+  ])('reads the master’s card %s', async (_, methods, reads) => {
+    upcoming()
+    serveRecord(recordOf({ master_methods: methods }))
+    vi.mocked(adminApi.getMasterById)
+      .mockReset()
+      .mockResolvedValue({ methods: ['meditation'] } as never)
+    await mount()
+    await openEdit()
+
+    expect(adminApi.getMasterById).toHaveBeenCalledTimes(reads)
+  })
+
+  it('a failed read of the catalog is asked again', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(taxonomyApi.getFullTaxonomy).mockRejectedValue(new Error('down'))
+    await mount()
+    await openEdit()
+    // The reads heal: a reset brings the module's own answer back.
+    vi.mocked(taxonomyApi.getFullTaxonomy).mockReset()
+
+    await click(
+      Array.from(openForm().querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Повторить',
+      ),
+    )
+
+    expect(taxonomyApi.getFullTaxonomy).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed read of the master’s card is asked again', async () => {
+    upcoming()
+    serveRecord(recordOf({ master_methods: [] }))
+    vi.mocked(adminApi.getMasterById).mockReset().mockRejectedValue(new Error('down'))
+    await mount()
+    await openEdit()
+    vi.mocked(adminApi.getMasterById)
+      .mockReset()
+      .mockResolvedValue({ methods: ['meditation'] } as never)
+
+    await click(
+      Array.from(openForm().querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Повторить',
+      ),
+    )
+
+    expect(adminApi.getMasterById).toHaveBeenCalledTimes(1)
+  })
+
+  it('a role that sees no money edits everything but the price', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ finance: 'none' })
+    vi.mocked(financeApi.getFinancePrices).mockClear()
+    upcoming()
+    serveRecord(recordOf())
+    await mount()
+    await roleLevelsReceived()
+    await flush()
+
+    await openEdit()
+
+    expect(form()?.querySelector('.practice-payment')).toBeNull()
+    expect(financeApi.getFinancePrices).not.toHaveBeenCalled()
   })
 })

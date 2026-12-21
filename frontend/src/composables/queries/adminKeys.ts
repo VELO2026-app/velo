@@ -56,6 +56,12 @@ export const adminKeys = {
   /** Prefix of every practice detail (and its attendance). */
   practiceAll: () => ['admin', 'practice'] as const,
   /**
+   * The whole record of one practice with its real status
+   * (api/adminPracticeActs.ts getAdminPracticeRecord, FE-492). Under the
+   * practice's prefix.
+   */
+  practiceRecord: (practiceId: string) => ['admin', 'practice', practiceId, 'record'] as const,
+  /**
    * `GET /admin/practices/{id}/zoom-attendance` -- the practice's meeting
    * status and attendance match. Under the practice's prefix.
    */

@@ -1,13 +1,13 @@
 // =============================================================================
-// VELO Frontend -- what an admin reads when a practice for a master is refused
-// (FE-451)
+// VELO Frontend -- what an admin reads when an act on a master's practice is
+// refused (FE-451, FE-492)
 // =============================================================================
 //
-// POST /admin/practices (BE-373) refuses with its own codes, and with the
-// master's own ones. The app's phrases for several of them speak to the caller
-// ("your profile", "you are no longer a member"); an admin is told about the
-// master instead. A code with no entry here reads as the app's phrase for it,
-// or the create failure.
+// POST /admin/practices (BE-373) and the admin's edit (BE-398) refuse with their
+// own codes, and with the master's own ones. The app's phrases for several of
+// them speak to the caller ("your profile", "you are no longer a member", "not
+// among your students"); an admin is told about the master instead. A code with
+// no entry here reads as the app's phrase for it, or the caller's fallback.
 // =============================================================================
 
 import { ApiResponseError } from '@/api/client'
@@ -15,14 +15,16 @@ import { extractApiError } from '@/composables/useApiError'
 import { t } from '@/locales'
 
 /**
- * The toast of a refused create.
+ * The toast of a refused create or edit.
  *
  * @remarks Field refusals (catalog, service kind) are taken by the form before
  * this is asked.
+ * @param fallback - what a failure with no words of its own reads; the create
+ * failure when omitted
  */
-export function adminPracticeRefusalText(e: unknown): string {
-  const fallback = t('masterScreens.createPractice.toast.createFailed')
-  if (!(e instanceof ApiResponseError)) return fallback
+export function adminPracticeRefusalText(e: unknown, fallback?: string): string {
+  const otherwise = fallback ?? t('masterScreens.createPractice.toast.createFailed')
+  if (!(e instanceof ApiResponseError)) return otherwise
   switch (e.code) {
     case 'admin_own_practice':
       return t('console.masters.actions.ownProfile')
@@ -38,7 +40,11 @@ export function adminPracticeRefusalText(e: unknown): string {
       return t('console.masters.newPractice.refusal.style')
     case 'practice_exists_in_other_school':
       return t('console.masters.newPractice.refusal.otherSchool')
+    case 'addressee_not_student':
+      return t('console.masters.newPractice.refusal.addresseeNotStudent')
+    case 'addressee_is_master':
+      return t('console.masters.newPractice.refusal.addresseeIsMaster')
     default:
-      return extractApiError(e, fallback)
+      return extractApiError(e, otherwise)
   }
 }
