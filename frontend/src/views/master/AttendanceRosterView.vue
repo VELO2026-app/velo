@@ -98,7 +98,10 @@
           </h2>
           <div v-for="item in visibleAttended" :key="item.booking_id" class="roster__row">
             <IconCheck :size="24" class="roster__ic roster__ic--ok" />
-            <span class="roster__name">{{ displayName(item) }}</span>
+            <div class="roster__who">
+              <span class="roster__name">{{ displayName(item) }}</span>
+              <ClientEmail :email="item.email" />
+            </div>
           </div>
           <VShowMore
             v-if="hiddenAttended > 0"
@@ -112,7 +115,10 @@
           <h2 class="velo-section-title">{{ t('masterScreens.attendanceRoster.missed') }}</h2>
           <div v-for="item in visibleNoShow" :key="item.booking_id" class="roster__row">
             <IconClose :size="24" class="roster__ic roster__ic--no" />
-            <span class="roster__name">{{ displayName(item) }}</span>
+            <div class="roster__who">
+              <span class="roster__name">{{ displayName(item) }}</span>
+              <ClientEmail :email="item.email" />
+            </div>
           </div>
           <VShowMore
             v-if="hiddenNoShow > 0"
@@ -135,6 +141,7 @@ import { useQueryCache } from '@pinia/colada'
 import { getPractice, getAttendance } from '@/api/practices'
 import { extractApiError } from '@/composables/useApiError'
 import { VStatCard, VButton, VLoader, VEmptyState, VBadge } from '@/components/ui'
+import ClientEmail from '@/components/shared/ClientEmail.vue'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import { VHeader } from '@/components/layout'
@@ -284,6 +291,13 @@ onMounted(load)
   align-items: center;
   gap: var(--space-3);
   padding: 0 var(--velo-inset-row);
+}
+
+.roster__who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: var(--space-2);
 }
 
 .roster__ic {

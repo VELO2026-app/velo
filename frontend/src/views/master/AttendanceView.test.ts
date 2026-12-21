@@ -426,6 +426,28 @@ describe('AttendanceView', () => {
   })
 
   // ===========================================================================
+  describe('the client address (FE-489)', () => {
+    it('stands in the row of the participant who has one, and nowhere else', async () => {
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
+        attendanceResponse({
+          items: [
+            attendanceItem({
+              booking_id: 'b1',
+              user_display_name: 'С Почтой',
+              email: 'client@example.com',
+            }),
+            attendanceItem({ booking_id: 'b2', user_display_name: 'Без Почты' }),
+          ],
+        }),
+      )
+      mount()
+      await flush()
+
+      expect(rowByName('С Почтой')?.textContent).toContain('client@example.com')
+      expect(rowByName('Без Почты')?.querySelector('[data-testid="client-email"]')).toBeNull()
+    })
+  })
+
   describe('per-status body content (.vue:74-84)', () => {
     it('checked in WITH a comment: shows the comment, not a status line', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(

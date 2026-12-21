@@ -55,6 +55,11 @@
       "awaitingCheckin": "Ожидает check-in",
       "loadFailed": "Не удалось загрузить check-ins"
     },
+    "clientEmail": {
+      "copy": "Скопировать почту",
+      "copied": "Почта скопирована",
+      "copyFailed": "Не удалось скопировать почту"
+    },
     "createPractice": {
       "draft": {
         "resumeConfirm": "Продолжить черновик?",
