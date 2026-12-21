@@ -25,6 +25,10 @@
 #   to the practice owner, and ONLY inside this master-only attendance view
 #   (ownership is enforced in get_attendance, P-08). The global check-in
 #   privacy (GET /users/me/checkins -- own check-ins only) is unchanged.
+#     - email / companies (BE-397): the participant's confirmed email and
+#       companies, when the instance's setting master_sees_client_email is
+#       on -- null and [] otherwise (bookings/client_contacts.py, the rule
+#       shared with the client's card). Never the phone.
 #   The original "master_request" field from the spec is intentionally NOT
 #   added here: user<->master messaging is a separate dialog feature, out of
 #   scope for this iteration.
@@ -229,6 +233,11 @@ class AttendanceItemResponse(BaseModel):
       - user_display_name / user_avatar_url identify the participant.
       - checkin is their PRE check-in for this practice, or None if they
         did not leave one.
+      - email / companies (BE-397): with the instance's setting
+        master_sees_client_email on, the participant's confirmed email (or
+        null) and the names of his companies -- the closed, active schools
+        he is a student of -- by name (or []); off, null and [].
+        Always present, one shape either way (bookings/client_contacts.py).
     """
 
     booking_id: UUID
@@ -239,6 +248,8 @@ class AttendanceItemResponse(BaseModel):
     user_display_name: str | None
     user_avatar_url: str | None
     checkin: AttendanceCheckinResponse | None
+    email: str | None
+    companies: list[str]
 
     model_config = {"from_attributes": True}
 
@@ -252,9 +263,12 @@ class AttendanceResponse(BaseModel):
     no_show: int
     pending: int
     items: list[AttendanceItemResponse]
-    # E21 step G: size of the Zoom unmatched bucket, count only (no PII --
-    # the master is not an admin; see admin/practices' zoom-attendance
-    # endpoint for the raw rows). 0 when there's no Zoom meeting at all.
+    # E21 step G: size of the Zoom unmatched bucket, count only. Its raw rows
+    # are not shown to the master -- they can be anyone who joined by the
+    # link, not a participant of his; admin/practices' zoom-attendance
+    # endpoint has them. What he sees of his own participants is the items
+    # above (email and companies under the setting of BE-397). 0 when
+    # there's no Zoom meeting at all.
     unmatched_count: int = 0
 
 

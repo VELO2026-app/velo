@@ -34,4 +34,5 @@ export const ADMIN_SETTINGS: AdminSettings = {
   package_max_sessions: 20,
   promo_allowed_discounts: [5, 25, 50, 75, 100],
   support_language: 'ru',
+  master_sees_client_email: false,
 }

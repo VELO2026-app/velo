@@ -80,6 +80,7 @@ from app.modules.auth.dependencies import (
     get_current_user,
 )
 from app.modules.masters.models import MasterProfile
+from app.modules.masters.schemas import ShortStr
 from app.modules.masters.service import get_master_display_name
 from app.modules.practices import one_on_one_service
 from app.modules.practices.audience_service import (
@@ -152,6 +153,14 @@ router = APIRouter(
 # are not config-driven.
 
 
+# language (BE-389): the psychologist's languages, the same shape a psychologist
+# stores them in (masters/schemas.py: each a ShortStr, at most ten) -- a value
+# outside it is a 422, not a query. No membership check: the dictionary lives
+# in the frontend (utils/languages.ts), the backend has none, the way
+# direction / style have none (above). A value nobody has is an empty page.
+LANGUAGES_MAX = 10
+
+
 def _validate_practice_types(v: list[str] | None) -> list[str] | None:
     if not v:
         return v
@@ -196,6 +205,10 @@ async def list_practices_endpoint(
         list[str] | None, AfterValidator(_validate_difficulties),
     ] = Query(default=None),
     style: list[str] | None = Query(default=None),
+    # BE-389: the psychologist's languages, OR within the facet (above).
+    language: Annotated[
+        list[ShortStr] | None, Query(max_length=LANGUAGES_MAX),
+    ] = None,
     duration_bucket: Literal["short", "long"] | None = Query(default=None),
     time_of_day: Literal[
         "night", "morning", "day", "evening",
@@ -218,7 +231,8 @@ async def list_practices_endpoint(
     scheduled_at in the future); started and past practices are excluded.
     Passing an explicit ?status= bypasses the future-only gate.
     Supports Calendar filters (direction / difficulty / style /
-    duration_bucket / time_of_day), multi-select type/direction/difficulty,
+    duration_bucket / time_of_day / language), multi-select
+    type/direction/difficulty/language,
     sorting, and pagination. Per-user is_booked/is_paid flags are included.
     """
     return await list_public_practices(
@@ -231,6 +245,7 @@ async def list_practices_endpoint(
         direction=direction,
         difficulty=difficulty,
         style=style,
+        language=language,
         duration_bucket=duration_bucket,
         time_of_day=time_of_day,
         status=status_filter,

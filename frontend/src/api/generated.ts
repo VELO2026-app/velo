@@ -434,6 +434,7 @@ export interface AdminSettings {
   package_max_sessions: number
   promo_allowed_discounts: number[]
   support_language: string
+  master_sees_client_email: boolean
 }
 
 /** GET /api/v1/admin/stats/overview?period=week|month. */
@@ -516,7 +517,7 @@ export interface AnnouncementRequest {
   audience?: 'all' | 'masters'
 }
 
-/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. */
+/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. master_sees_client_email (BE-397): whether a master sees his clients' email and companies on this instance -- the rule, not a secret; the answers themselves carry null and [] when it is off. */
 export interface AppSettings {
   checkin_window_hours: number
   feedback_window_hours: number
@@ -526,6 +527,7 @@ export interface AppSettings {
   practice_max_participants_limit: number
   practice_series_max_occurrences: number
   practice_duration_long_min_minutes: number
+  master_sees_client_email: boolean
 }
 
 /** POST /admin/masters/{user_id}/method-change-request/approve -- body. R5 stage 4 (operator decision 3=B): promote is OPTIONAL and defaults to empty, so a bare `{}` body (every caller before this stage, and every approval where the admin didn't pick "add to catalog") behaves exactly as before -- no catalog write. Each entry becomes a new custom direction in the taxonomy catalog (deduped against existing rows). */
@@ -549,7 +551,7 @@ export interface AttendanceCheckinResponse {
   comment: string | null
 }
 
-/** Single booking in attendance list. Enriched for the master's prep view (see module docstring): - user_display_name / user_avatar_url identify the participant. - checkin is their PRE check-in for this practice, or None if they did not leave one. */
+/** Single booking in attendance list. Enriched for the master's prep view (see module docstring): - user_display_name / user_avatar_url identify the participant. - checkin is their PRE check-in for this practice, or None if they did not leave one. - email / companies (BE-397): with the instance's setting master_sees_client_email on, the participant's confirmed email (or null) and the names of his companies -- the closed, active schools he is a student of -- by name (or []); off, null and []. Always present, one shape either way (bookings/client_contacts.py). */
 export interface AttendanceItemResponse {
   booking_id: string
   user_id: string
@@ -559,6 +561,8 @@ export interface AttendanceItemResponse {
   user_display_name: string | null
   user_avatar_url: string | null
   checkin: AttendanceCheckinResponse | null
+  email: string | null
+  companies: string[]
 }
 
 /** GET /api/v1/practices/{id}/attendance -- response. */
@@ -2706,6 +2710,7 @@ export interface SettingsChange {
   package_max_sessions?: number
   promo_allowed_discounts?: number[]
   support_language?: string
+  master_sees_client_email?: boolean
 }
 
 export interface StatusIn {
@@ -2724,7 +2729,7 @@ export interface StudentCheckinItem {
   created_at: string
 }
 
-/** GET /api/v1/masters/me/students/{id} -- per-student aggregate. name / avatar_url -- the student's identity, same source as StudentListItem (so a direct/refreshed deep-link renders the real name, not a fallback). practices_count -- number of this master's practices the student attended. hours -- attended duration_minutes summed, in hours (1 decimal). satisfaction_pct-- round(avg(rating) * 10) over the student's feedbacks on this master's practices; null when they left no feedback. recent_checkins -- newest-first, capped. feedbacks -- newest-first, capped. blocked -- T24-20 (PROMPT №638): True iff MasterStudent.blocked_at is set for THIS master. Lets the frontend swap the bottom action ("Заблокировать" / "Разблокировать") instead of guessing from the fact the request merely succeeded. Only this dossier can return blocked=True: its gate (has_master_link, INTERNAL -- BE-46 FIX) admits this master's lawful block, while the derived "Ученики" list excludes blocked students. can_add_to_group-- BE-185: True iff POST /masters/me/groups/{id}/members would accept this student, i.e. has_master_link (GRANT_ACCESS) -- the strict link: a booking at any status, a waitlist entry, or membership of one of this master's groups. The dossier opens on the wider INTERNAL link (a chat, a lawful block), so a contact reached only that way gets False here and the same 404 from the POST. Informational: the POST re-checks the link itself and stays the only gate. */
+/** GET /api/v1/masters/me/students/{id} -- per-student aggregate. name / avatar_url -- the student's identity, same source as StudentListItem (so a direct/refreshed deep-link renders the real name, not a fallback). practices_count -- number of this master's practices the student attended. hours -- attended duration_minutes summed, in hours (1 decimal). satisfaction_pct-- round(avg(rating) * 10) over the student's feedbacks on this master's practices; null when they left no feedback. recent_checkins -- newest-first, capped. feedbacks -- newest-first, capped. blocked -- T24-20 (PROMPT №638): True iff MasterStudent.blocked_at is set for THIS master. Lets the frontend swap the bottom action ("Заблокировать" / "Разблокировать") instead of guessing from the fact the request merely succeeded. Only this dossier can return blocked=True: its gate (has_master_link, INTERNAL -- BE-46 FIX) admits this master's lawful block, while the derived "Ученики" list excludes blocked students. can_add_to_group-- BE-185: True iff POST /masters/me/groups/{id}/members would accept this student, i.e. has_master_link (GRANT_ACCESS) -- the strict link: a booking at any status, a waitlist entry, or membership of one of this master's groups. The dossier opens on the wider INTERNAL link (a chat, a lawful block), so a contact reached only that way gets False here and the same 404 from the POST. Informational: the POST re-checks the link itself and stays the only gate. email / companies-- BE-397: with the instance's setting master_sees_client_email on and a booking of any status with this master behind the person, his confirmed email (or null) and the names of his companies -- the closed, active schools he is a student of -- by name (or []). Otherwise null and [], whatever opened the card (a chat, a block, a group, the master's link). One rule with the participants of a session: bookings/client_contacts.py. */
 export interface StudentDetailResponse {
   name: string
   avatar_url: string | null
@@ -2735,6 +2740,8 @@ export interface StudentDetailResponse {
   feedbacks: StudentFeedbackItem[]
   blocked: boolean
   can_add_to_group: boolean
+  email: string | null
+  companies: string[]
 }
 
 /** One feedback left by the student (on this master's practices). */

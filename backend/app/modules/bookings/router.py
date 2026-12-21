@@ -36,6 +36,7 @@ from app.modules.auth.dependencies import (
     get_current_user,
 )
 from app.core.exceptions import NotFoundError
+from app.modules.bookings.client_contacts import client_contacts
 from app.modules.bookings.models import BookingStatus
 from app.modules.bookings.schemas import (
     AttendanceCheckinResponse,
@@ -521,10 +522,17 @@ async def get_attendance_endpoint(
     Each item is enriched with the participant's name/avatar and their PRE
     check-in (mood + comment), if any. The service layer batch-loads users
     and check-ins; this endpoint only maps them onto the response schema.
+    BE-397: and the participant's email and companies under the instance's
+    setting (bookings/client_contacts.py).
     """
     user, _profile = master_tuple
     practice, bookings, users, checkins, unmatched_count = await get_attendance(
         practice_id, user, session,
+    )
+    # BE-397: email and companies of the participants, under the instance's
+    # setting -- one rule with the client's card, one call for the page.
+    contacts = await client_contacts(
+        session, user.id, [b.user_id for b in bookings],
     )
 
     items = []
@@ -550,6 +558,8 @@ async def get_attendance_endpoint(
                     if checkin is not None
                     else None
                 ),
+                email=contacts[b.user_id].email,
+                companies=contacts[b.user_id].companies,
             )
         )
 

@@ -96,6 +96,8 @@ function attendanceItem(overrides: Partial<AttendanceItemResponse> = {}): Attend
     user_display_name: 'Анна Иванова',
     user_avatar_url: null,
     checkin: null,
+    email: null,
+    companies: [],
     ...overrides,
   }
 }

@@ -269,6 +269,47 @@ describe('InstanceValues', () => {
     expect(by('value-support_language')?.textContent).toContain('Русский')
   })
 
+  it('turns a yes/no value on and off with a switch, saved with its card (BE-397)', async () => {
+    mount()
+    await loaded()
+    const flag = (): HTMLElement => {
+      const found = by('value-master_sees_client_email')
+      if (!found) throw new Error('no switch')
+      return found
+    }
+
+    expect(flag().getAttribute('role')).toBe('switch')
+    expect(flag().getAttribute('aria-checked')).toBe('false')
+    // On and back off before a save: nothing to send.
+    flag().click()
+    await nextTick()
+    flag().click()
+    await nextTick()
+    expect(saveButton('practices').disabled).toBe(true)
+
+    flag().click()
+    await nextTick()
+    expect(flag().getAttribute('aria-checked')).toBe('true')
+    await save('practices')
+    expect(changeAdminSettings).toHaveBeenLastCalledWith({ master_sees_client_email: true })
+    expect(stored.master_sees_client_email).toBe(true)
+
+    flag().click()
+    await nextTick()
+    await save('practices')
+    expect(changeAdminSettings).toHaveBeenLastCalledWith({ master_sees_client_email: false })
+    expect(changeAdminSettings).toHaveBeenCalledTimes(2)
+    expect(flag().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('shows a yes/no value to a role that only views it in words', async () => {
+    stored = { ...stored, master_sees_client_email: true }
+    mount(false)
+    await loaded()
+
+    expect(by('value-master_sees_client_email')?.textContent).toContain('Включена')
+  })
+
   it('leaves out the money rules of an instance without payments', async () => {
     applyInstanceConfig({ options: { payments: 'false' } })
     mount()

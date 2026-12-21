@@ -31,7 +31,11 @@
 # stay attended/feedback-only and degrade to honest zeros/empty for
 # someone admitted with no attended history. 404 only for someone this
 # master has no relationship to at all -- see get_master_student_detail's
-# own docstring.
+# own docstring. email + companies (BE-397): the client's confirmed email
+# and companies, under the instance's setting and only for one who has
+# booked with this master -- bookings/client_contacts.py, the rule shared
+# with the participants of a session; a card opened by a wider link shows
+# null and [].
 #
 # SESSION RULES:
 #   Read-only -- callers pass get_db_reader. No commit (P-01).
@@ -45,6 +49,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
+from app.modules.bookings.client_contacts import client_contacts
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.insights_service import ATTENTION_RATING_MAX
 from app.modules.diary.models import Checkin, Feedback
@@ -326,6 +331,11 @@ async def get_master_student_detail(
         )
     ).all()
 
+    # BE-397: the email and companies, under the setting, for one who booked.
+    contacts = (await client_contacts(session, master_id, [student_id]))[
+        student_id
+    ]
+
     # Feedbacks (newest first, capped).
     feedback_rows = (
         await session.execute(
@@ -356,4 +366,6 @@ async def get_master_student_detail(
         ],
         "blocked": blocked_at is not None,
         "can_add_to_group": can_add_to_group,
+        "email": contacts.email,
+        "companies": contacts.companies,
     }

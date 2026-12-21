@@ -217,6 +217,8 @@ function rosterItem(
     user_display_name: `Участник ${n}`,
     user_avatar_url: null,
     checkin: null,
+    email: null,
+    companies: [],
     ...overrides,
   }
 }
