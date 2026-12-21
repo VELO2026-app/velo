@@ -35,6 +35,8 @@ vi.mock('@/api/adminAccess')
 vi.mock('@/api/taxonomy')
 vi.mock('@/api/serviceKinds')
 vi.mock('@/api/topics')
+// The profile form reads the instance's settings (BE-393): no answer, the start values hold.
+vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
 vi.mock('@/api/support', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/support')>()),
   listAdminTickets: vi.fn(),

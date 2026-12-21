@@ -220,6 +220,11 @@
         "languages": {
           "title": "Practice languages"
         },
+        "gender": {
+          "title": "Gender",
+          "female": "Woman",
+          "male": "Man"
+        },
         "delete": {
           "confirmTitle": "Delete the account?",
           "irreversible": "This action is irreversible!",
@@ -236,6 +241,8 @@
           "methodsFailed": "Failed to send the request",
           "languagesSaved": "Languages saved",
           "languagesFailed": "Failed to save the languages",
+          "genderSaved": "Gender saved",
+          "genderFailed": "Failed to save the gender",
           "noChanges": "No changes",
           "saved": "Profile saved",
           "saveFailed": "Failed to save the profile",
@@ -256,6 +263,7 @@
         "methodRejectReason": "The previous request was rejected: {reason}",
         "submitForReview": "Submit for review",
         "saveLanguages": "Save languages",
+        "saveGender": "Save gender",
         "deleteCta": "Delete account",
         "balanceLine": "Your balance is {amount}",
         "withdrawFirst": "Withdraw the funds first"
