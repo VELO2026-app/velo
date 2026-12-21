@@ -34,6 +34,16 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/financePrices')
 
+const media = vi.hoisted(() => ({ max: 1440 }))
+vi.mock('@/composables/useMediaQuery', async () => {
+  const { computed } = await import('vue')
+  return {
+    // A window `media.max` px wide.
+    useMediaQuery: (query: string) =>
+      computed(() => media.max <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? 0)),
+  }
+})
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 const toastInfo = vi.fn()
@@ -204,6 +214,7 @@ async function type(input: HTMLInputElement, value: string): Promise<void> {
 }
 
 beforeEach(() => {
+  media.max = 1440
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-20T12:00:00Z'))
   card = company()
@@ -1046,6 +1057,17 @@ describe('CompanyLimitCard', () => {
 })
 
 describe('CompanyMoney', () => {
+  it.each([
+    [1440, true, '1–15 ноября12 сессий × 1 500 zł18 000 złК выставлению'],
+    [1280, false, '1–15 ноябряК выставлению12 сессий × 1 500 zł18 000 zł'],
+  ])('a %i px window puts the invoice status in its place', async (width, column, row) => {
+    media.max = width
+    await mount()
+
+    expect(text(section('company-invoices')).includes('Статус')).toBe(column)
+    expect(rowTexts('company-invoices')[0]).toBe(row)
+  })
+
   it('lists what each invoice is made of, and leads to Finance', async () => {
     await mount()
 
