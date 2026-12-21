@@ -1112,8 +1112,8 @@ describe('ConsoleMasterDetailView: the topics (FE-382)', () => {
     vi.mocked(adminApi.getMasterById).mockReturnValue(new Promise(() => {}))
     await press(inside(topicsRow(), 'Сохранить'))
 
-    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_s'] })
     await vi.waitFor(() => expect(badges()).toEqual(['Выгорание', 'Перемены · скрыта']))
+    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_s'] })
     expect(toastSuccess).toHaveBeenCalled()
   })
 
@@ -1155,22 +1155,84 @@ describe('ConsoleMasterDetailView: the topics (FE-382)', () => {
     expect(chip('Тревога')).toBeDefined()
   })
 
-  it('a topic hidden under the editor leaves the choice and the next save', async () => {
+  const answerTopics = (change: (topic: AdminTopic) => Partial<AdminTopic>): void => {
+    vi.mocked(topicsApi.getAdminTopics).mockResolvedValue({
+      topics: TOPICS.map((t) => ({ ...t, ...change(t) })),
+    })
+  }
+  const alertText = (): string | undefined =>
+    topicsRow().querySelector('[role="alert"]')?.textContent ?? undefined
+  const hidBurnout = (t: AdminTopic) => (t.id === 't_s' ? { is_active: false } : {})
+
+  it('a new choice hidden under the editor is told, not dropped in silence', async () => {
     await mountWith(['t_a'])
     await openEditor()
     await press(chip('Выгорание'))
-    vi.mocked(adminApi.editMasterProfile).mockRejectedValueOnce(
-      new ApiResponseError(422, 'refused', 'topic_unavailable'),
+    answerTopics(hidBurnout)
+    await press(inside(topicsRow(), 'Сохранить'))
+
+    await vi.waitFor(() =>
+      expect(alertText()).toBe('Тему уже скрыли. Проверьте выбор и сохраните ещё раз'),
     )
-    vi.mocked(topicsApi.getAdminTopics).mockResolvedValue({
-      topics: TOPICS.map((t) => (t.id === 't_s' ? { ...t, is_active: false } : t)),
+    expect(chip('Выгорание')).toBeUndefined()
+    expect(adminApi.editMasterProfile).not.toHaveBeenCalled()
+
+    await press(inside(topicsRow(), 'Сохранить'))
+
+    await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_a'] })
+  })
+
+  it('a topic hidden between the read and the save leaves the choice', async () => {
+    await mountWith(['t_a'])
+    await openEditor()
+    await press(chip('Выгорание'))
+    vi.mocked(adminApi.editMasterProfile).mockImplementationOnce(async () => {
+      answerTopics(hidBurnout)
+      throw new ApiResponseError(422, 'refused', 'topic_unavailable')
     })
     await press(inside(topicsRow(), 'Сохранить'))
-    await vi.waitFor(() => expect(chip('Выгорание')).toBeUndefined())
 
+    await vi.waitFor(() => expect(chip('Выгорание')).toBeUndefined())
+    expect(chip('Тревога')).toBeDefined()
+  })
+
+  it('a hidden topic held, shown again elsewhere, is sent and not lost', async () => {
+    await mountWith(['t_a', 't_h'])
+    await openEditor()
+    // Nothing on this screen reads the list again before Save.
+    answerTopics(() => ({ is_active: true }))
     await press(inside(topicsRow(), 'Сохранить'))
 
-    expect(adminApi.editMasterProfile).toHaveBeenLastCalledWith('m1', { topic_ids: ['t_a'] })
+    await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_a', 't_h'] })
+  })
+
+  it('a list that cannot be read at Save sends nothing', async () => {
+    await mountWith(['t_a'])
+    await openEditor()
+    vi.mocked(topicsApi.getAdminTopics).mockRejectedValueOnce(new Error('down'))
+    await press(inside(topicsRow(), 'Сохранить'))
+
+    await vi.waitFor(() => expect(alertText()).toBe('Не удалось сохранить темы'))
+    expect(adminApi.editMasterProfile).not.toHaveBeenCalled()
+    expect(chip('Тревога')).toBeDefined()
+  })
+
+  it('a failed refresh of the list keeps the card and is told once', async () => {
+    await mountWith(['t_a'])
+    vi.mocked(topicsApi.getAdminTopics).mockRejectedValue(new Error('down'))
+    const askAgain = () =>
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.topics() })
+        .catch(() => {})
+
+    await askAgain()
+    await askAgain()
+
+    expect(badges()).toEqual(['Тревога'])
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(toastError).toHaveBeenCalledWith('Не удалось загрузить темы')
   })
 
   it('a topic shown again under the editor comes up chosen and is not dropped', async () => {
@@ -1184,7 +1246,9 @@ describe('ConsoleMasterDetailView: the topics (FE-382)', () => {
     await nextTick()
     await press(inside(topicsRow(), 'Сохранить'))
 
-    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_a', 't_h'] })
+    await vi.waitFor(() =>
+      expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { topic_ids: ['t_a', 't_h'] }),
+    )
   })
 
   it('a failed load of the list is an error with Retry, and the card stays', async () => {

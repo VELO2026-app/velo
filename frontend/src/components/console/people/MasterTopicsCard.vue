@@ -7,8 +7,9 @@
   The detail carries the ids of every topic held, the hidden ones too; the
   names come from the list (`GET /admin/topics`). The editor offers the shown
   topics only, and the PATCH sends that part: the server keeps the hidden ones
-  held. Whether an empty choice is allowed is the server's to say
-  (`topics_required`, the instance setting).
+  held. The save reads the list anew first, or a topic shown again elsewhere
+  would be neither sent nor kept. Whether an empty choice is allowed is the
+  server's to say (`topics_required`, the instance setting).
 
   An instance with no topics has nothing to show here: the card is absent.
 -->
@@ -156,16 +157,21 @@ function toggle(id: string): void {
 // The PATCH takes the shown part; the held detail gets the hidden ones back.
 const saveMutation = useAdminMutation(
   'editMasterFields',
-  ({ sent }: { sent: string[]; kept: string[] }) =>
-    editMasterProfile(props.master.id, { topic_ids: sent }),
+  ({ userId, sent }: { userId: string; sent: string[]; kept: string[] }) =>
+    editMasterProfile(userId, { topic_ids: sent }),
   {
-    write: (_res, { sent, kept }) =>
-      patchAdminMaster(queryCache, props.master.id, { topic_ids: [...sent, ...kept] }),
+    write: (_res, { userId, sent, kept }) =>
+      patchAdminMaster(queryCache, userId, { topic_ids: [...sent, ...kept] }),
     waitForRefetch: false,
   },
 )
 
-/** The server's refusals of a choice; anything else is a failed save. */
+/**
+ * The server's refusals of a choice; anything else is a failed save. Worded
+ * here, not in api/errorMessages.ts: the registry's phrases (errors.json) load
+ * at startup for everyone, and only the console reads these (admin.json). A
+ * phrase registered there would win over this one in extractApiError.
+ */
 function refusalText(e: unknown): string {
   const code = e instanceof ApiResponseError ? e.code : undefined
   if (code === 'topics_required') return t('console.masters.topics.required')
@@ -177,10 +183,24 @@ async function save(): Promise<void> {
   if (saving.value) return
   saving.value = true
   error.value = ''
-  const sent = shown.value.map((topic) => topic.id).filter((id) => draft.value.includes(id))
-  const kept = hiddenHeld.value.map((topic) => topic.id)
+  // Read before the first await: the card may be handed another master.
+  const { id: userId, topic_ids: heldIds } = props.master
+  const chosen = [...draft.value]
   try {
-    await saveMutation.mutateAsync({ sent, kept })
+    // The list on screen may be old. The server keeps a held topic on its own
+    // only while it is hidden: one shown again elsewhere has to be sent.
+    await list.refetch(true)
+    const shownIds = shown.value.map((topic) => topic.id)
+    // A new choice hidden since cannot be saved: say so instead of dropping it.
+    const gone = chosen.filter((id) => !shownIds.includes(id) && !heldIds.includes(id))
+    if (gone.length) {
+      draft.value = draft.value.filter((id) => !gone.includes(id))
+      error.value = t('console.masters.topics.unavailable')
+      return
+    }
+    const sent = shownIds.filter((id) => chosen.includes(id))
+    const kept = heldIds.filter((id) => !shownIds.includes(id))
+    await saveMutation.mutateAsync({ userId, sent, kept })
     editing.value = false
     toast.success(t('ui.saved'))
   } catch (e) {

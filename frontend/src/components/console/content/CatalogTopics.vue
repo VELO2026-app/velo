@@ -209,7 +209,12 @@ const columns = computed<ConsoleTableColumn[]>(() => [
     : []),
 ])
 
-/** A refused name is told as such; anything else is the action's own failure. */
+/**
+ * A refused name is told as such; anything else is the action's own failure.
+ * Worded here, not in api/errorMessages.ts: the registry's phrases (errors.json)
+ * load at startup for everyone, and only the console reads this one
+ * (admin.json). A phrase registered there would win over it in extractApiError.
+ */
 function failureText(e: unknown, fallback: string): string {
   const taken = e instanceof ApiResponseError && e.code === 'topic_label_taken'
   return extractApiError(e, taken ? t('console.catalog.topics.taken') : fallback)
