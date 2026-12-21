@@ -111,12 +111,18 @@ import CalendarView from '@/views/user/CalendarView.vue'
 import * as practicesApi from '@/api/practices'
 import * as cgApi from '@/api/schools'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as topicsApi from '@/api/topics'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarStore } from '@/stores/calendar'
 import { ApiResponseError } from '@/api/client'
 import type { PracticeResponse, PaginatedPracticesResponse, UserResponse } from '@/api/types'
-// FE-436: the instance's settings never answer here -- the start values hold.
-vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
+// FE-436: the instance's settings never answer unless a test makes them -- the
+// start values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => new Promise(() => {}),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
+vi.mock('@/api/topics')
 
 vi.mock('@/api/practices')
 // Rejected -- both CalendarFilterModal's ensureTaxonomyCatalog() and this
@@ -344,6 +350,9 @@ beforeEach(() => {
     .mockRejectedValue(new Error('offline in test'))
 
   useAuthStore().user = user()
+
+  settingsAnswer.get = () => new Promise(() => {})
+  vi.mocked(topicsApi.getTopics).mockReset().mockResolvedValue({ topics: [] })
 
   routeState.params = {}
   routeState.query = {}
@@ -782,6 +791,92 @@ describe('CalendarView', () => {
 
       expect(store.filters.direction).toBeUndefined()
       expect(store.filters.style).toBeUndefined()
+    })
+  })
+
+  // ===========================================================================
+  describe('the topic facet (FE-383)', () => {
+    const TOPICS = [
+      { id: 'anxiety', label: 'Тревога' },
+      { id: 'burnout', label: 'Выгорание' },
+    ]
+
+    function ask(): void {
+      settingsAnswer.get = () =>
+        Promise.resolve({ ...APP_SETTINGS_START, master_topics_enabled: true })
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: TOPICS })
+    }
+
+    async function openExpanded(): Promise<void> {
+      mount()
+      await flush()
+      // The clock is faked: the answers of the two reads land on its queue.
+      await vi.advanceTimersByTimeAsync(0)
+      await flush()
+      selectPill()?.click()
+      await flush()
+    }
+
+    it('a picked topic narrows the week and is a chip with its name; removing it keeps the rest', async () => {
+      ask()
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.topic = ['anxiety', 'burnout']
+      store.filters.time_of_day = 'morning'
+      await openExpanded()
+
+      expect(activeChipTexts().sort()).toEqual(['Выгорание', 'Тревога', 'Утро'])
+      expect(practicesApi.getPractices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ topic: ['anxiety', 'burnout'] }),
+        100,
+        0,
+      )
+
+      chipByText('Тревога')?.click()
+      await flush()
+
+      expect(store.filters.topic).toEqual(['burnout'])
+      expect(store.filters.time_of_day).toBe('morning')
+      expect(practicesApi.getPractices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ topic: ['burnout'] }),
+        100,
+        0,
+      )
+    })
+
+    it('a topic the list no longer offers leaves the filter', async () => {
+      ask()
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.topic = ['hidden', 'burnout']
+      await openExpanded()
+
+      expect(store.filters.topic).toEqual(['burnout'])
+      expect(activeChipTexts()).toEqual(['Выгорание'])
+    })
+
+    it('where the instance does not ask for topics a held one neither narrows the week nor makes a chip', async () => {
+      settingsAnswer.get = () => Promise.resolve(APP_SETTINGS_START)
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.topic = ['burnout']
+      store.filters.time_of_day = 'morning'
+      await openExpanded()
+
+      expect(practicesApi.getPractices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ topic: undefined, time_of_day: 'morning' }),
+        100,
+        0,
+      )
+      expect(activeChipTexts()).toEqual(['Утро'])
+      expect(topicsApi.getTopics).not.toHaveBeenCalled()
+    })
+
+    it('a list that failed to load keeps the picked topics', async () => {
+      ask()
+      vi.mocked(topicsApi.getTopics).mockRejectedValue(new Error('offline'))
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.topic = ['burnout']
+      await openExpanded()
+
+      expect(store.filters.topic).toEqual(['burnout'])
     })
   })
 

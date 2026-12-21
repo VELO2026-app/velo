@@ -89,11 +89,13 @@ import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { keys } from '@/composables/queries/keys'
 import { loadMasterProfile } from '@/composables/queries/master'
 import EditProfileView from '@/views/user/EditProfileView.vue'
 import * as mastersApi from '@/api/masters'
 import * as usersApi from '@/api/users'
 import * as taxonomyApi from '@/api/taxonomy'
+import * as topicsApi from '@/api/topics'
 import * as settingsApi from '@/api/settings'
 import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { catalogOf, TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
@@ -106,6 +108,7 @@ vi.mock('@/api/users')
 // The catalog the methods picker reads (see banner).
 vi.mock('@/api/taxonomy')
 vi.mock('@/api/settings')
+vi.mock('@/api/topics')
 
 const push = vi.fn()
 const back = vi.fn()
@@ -371,6 +374,8 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (bio) => masterProfile({ bio: bio.trim() || null }))
   vi.mocked(mastersApi.updateMasterGender).mockReset().mockResolvedValue(masterProfile())
+  vi.mocked(mastersApi.updateMasterTopics).mockReset().mockResolvedValue(masterProfile())
+  vi.mocked(topicsApi.getTopics).mockReset().mockResolvedValue({ topics: [] })
   vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
 
@@ -1143,6 +1148,191 @@ describe('EditProfileView', () => {
       expect(toastError).toHaveBeenCalledWith('Не удалось сохранить пол')
       expect(genderRadio('Мужчина')?.getAttribute('aria-checked')).toBe('true')
       expect(buttonByText('Сохранить пол')?.disabled).toBe(false)
+    })
+  })
+
+  // ===========================================================================
+  describe('master: topics block (BE-314)', () => {
+    const asked = { ...APP_SETTINGS_START, master_topics_enabled: true }
+    const ANXIETY = { id: 'anxiety', label: 'Тревога' }
+    const BURNOUT = { id: 'burnout', label: 'Выгорание' }
+
+    function topicChip(label: string): HTMLButtonElement | undefined {
+      return Array.from(
+        host?.querySelectorAll<HTMLButtonElement>('.edit-profile__topics .v-chip') ?? [],
+      ).find((c) => c.textContent?.trim() === label)
+    }
+    const pressed = (label: string) => topicChip(label)?.getAttribute('aria-pressed')
+    const saveTopics = () => buttonByText('Сохранить темы')
+
+    async function open(topicIds: string[], listed = [ANXIETY, BURNOUT]): Promise<void> {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: listed })
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ topic_ids: topicIds }),
+      )
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+    }
+
+    it('is absent where the instance does not ask for topics: the list is not read', async () => {
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY] })
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+
+      expect(saveTopics()).toBeUndefined()
+      expect(topicsApi.getTopics).not.toHaveBeenCalled()
+    })
+
+    it('is absent where the list is empty', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+
+      expect(topicsApi.getTopics).toHaveBeenCalled()
+      expect(saveTopics()).toBeUndefined()
+      expect(text()).not.toContain('Темы')
+    })
+
+    it('a person who is not a master reads no list', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      mount()
+      await flush()
+
+      expect(topicsApi.getTopics).not.toHaveBeenCalled()
+      expect(saveTopics()).toBeUndefined()
+    })
+
+    it('starts from the topics held, saves the new set in the list order and reads again', async () => {
+      await open(['burnout'])
+      expect(pressed('Выгорание')).toBe('true')
+      expect(pressed('Тревога')).toBe('false')
+      expect(saveTopics()?.disabled).toBe(true)
+
+      topicChip('Тревога')?.click()
+      await flush()
+      vi.mocked(mastersApi.getMyMasterProfile).mockClear()
+      requireButton('Сохранить темы').click()
+      await flush()
+
+      expect(mastersApi.updateMasterTopics).toHaveBeenCalledWith(['anxiety', 'burnout'])
+      expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(1)
+      expect(toastInfo).toHaveBeenCalledWith('Темы сохранены')
+    })
+
+    it('the last topic cannot be taken off: Save locks and says why', async () => {
+      await open(['anxiety'])
+
+      topicChip('Тревога')?.click()
+      await flush()
+
+      expect(saveTopics()?.disabled).toBe(true)
+      expect(text()).toContain('Выберите хотя бы одну тему')
+
+      // Another one instead of it is a change like any other.
+      topicChip('Выгорание')?.click()
+      await flush()
+      expect(saveTopics()?.disabled).toBe(false)
+      expect(text()).not.toContain('Выберите хотя бы одну тему')
+    })
+
+    it('a same-tick double click saves once', async () => {
+      await open(['anxiety'])
+      topicChip('Выгорание')?.click()
+      await flush()
+
+      const save = requireButton('Сохранить темы')
+      save.click()
+      save.click()
+      await flush()
+
+      expect(mastersApi.updateMasterTopics).toHaveBeenCalledTimes(1)
+    })
+
+    it('a topic hidden meanwhile leaves the chips, and the master is told', async () => {
+      await open(['anxiety'])
+      topicChip('Выгорание')?.click()
+      await flush()
+      vi.mocked(mastersApi.updateMasterTopics).mockRejectedValue(
+        new ApiResponseError(422, 'Only shown topics can be chosen', 'topic_unavailable'),
+      )
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY] })
+
+      requireButton('Сохранить темы').click()
+      await flush()
+
+      expect(topicChip('Выгорание')).toBeUndefined()
+      expect(toastError).toHaveBeenCalledWith('Список тем изменился. Проверьте выбор')
+      expect(pressed('Тревога')).toBe('true')
+    })
+
+    it('a topic hidden while the app was away leaves the chips on return, the pick stays', async () => {
+      const SLEEP = { id: 'sleep', label: 'Сон' }
+      await open(['anxiety'], [ANXIETY, BURNOUT, SLEEP])
+      topicChip('Сон')?.click()
+      await flush()
+
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY, SLEEP] })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(topicChip('Выгорание')).toBeUndefined())
+
+      expect(pressed('Тревога')).toBe('true')
+      expect(pressed('Сон')).toBe('true')
+      expect(saveTopics()?.disabled).toBe(false)
+    })
+
+    it('a failed save says so and keeps the pick', async () => {
+      vi.mocked(mastersApi.updateMasterTopics).mockRejectedValue(new Error('500'))
+      await open(['anxiety'])
+      topicChip('Выгорание')?.click()
+      await flush()
+
+      requireButton('Сохранить темы').click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Не удалось сохранить темы')
+      expect(pressed('Выгорание')).toBe('true')
+      expect(saveTopics()?.disabled).toBe(false)
+    })
+
+    it('a failed list offers a retry and no Save', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      vi.mocked(topicsApi.getTopics).mockRejectedValueOnce(new Error('offline'))
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+      expect(saveTopics()).toBeUndefined()
+
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY] })
+      requireButton('Повторить').click()
+      await flush()
+
+      expect(topicChip('Тревога')).toBeDefined()
+    })
+
+    it('a profile held from before is read again, so a save keeps what the admin set since', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY, BURNOUT] })
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ topic_ids: ['anxiety'] }),
+      )
+      useAuthStore().user = user({ role: 'master' })
+      host = document.createElement('div')
+      document.body.appendChild(host)
+      app = createApp(EditProfileView).use(createTestI18n())
+      app.use(pinia).use(PiniaColada, coladaOptions)
+      // What the session read before the admin gave the master a topic.
+      app.runWithContext(() =>
+        useQueryCache().setQueryData(keys.masters.profile(), masterProfile({ topic_ids: [] })),
+      )
+      app.mount(host)
+      await flush()
+
+      expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(1)
+      expect(pressed('Тревога')).toBe('true')
     })
   })
 

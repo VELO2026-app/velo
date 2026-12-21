@@ -113,6 +113,7 @@ export type {
   SetSchoolSessionLimitRequest,
   SchoolTransferRef,
   SchoolViewer,
+  TopicRef,
   DefaultPracticePriceResponse,
   DiaryEntryResponse,
   DiaryFeedItem,
@@ -447,6 +448,10 @@ export interface PracticeFilters {
   // repeated query params -- OR within the facet: the practices of masters who
   // list any of them (BE-389).
   language?: string[] | undefined
+  // FE-383: topic ids, sent as repeated query params -- OR within the facet:
+  // the practices of masters who hold any of the shown ones (BE-314). At most
+  // 20 per request.
+  topic?: string[] | undefined
   // FE-488: the psychologist's gender, one value (BE-395). An instance that
   // hides genders answers it with an empty list, so send it only where
   // master_gender_enabled is on.

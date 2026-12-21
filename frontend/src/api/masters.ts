@@ -12,6 +12,7 @@
 //   PATCH  /api/v1/masters/me/bio          -- the About text of my master profile (BE-391)
 //   PATCH  /api/v1/masters/me/payout       -- update payout details (F7)
 //   PATCH  /api/v1/masters/me/gender       -- set my gender (BE-393)
+//   PATCH  /api/v1/masters/me/topics       -- replace my shown topics (BE-314)
 //   POST   /api/v1/masters/me/withdraw     -- create a PAYOUT withdrawal request (F7)
 //   GET    /api/v1/masters/me/withdrawals  -- list my payout withdrawals (F7)
 //   GET    /api/v1/masters/me/default-practice-price  -- a new paid practice's starting price (BE-344)
@@ -121,6 +122,18 @@ export function updateMasterGender(
   gender: NonNullable<MasterProfileResponse['gender']>,
 ): Promise<MasterProfileResponse> {
   return api.patch<MasterProfileResponse>('/api/v1/masters/me/gender', { gender })
+}
+
+/**
+ * Replace the shown part of the master's topics (BE-314, freely editable — no
+ * moderation); the hidden ones he holds stay. Returns the refreshed profile.
+ *
+ * @throws ApiResponseError -- 422 `topic_unavailable` for a topic hidden since
+ *   the list was read, 422 `topics_required` for none where the instance asks
+ *   for topics.
+ */
+export function updateMasterTopics(topicIds: string[]): Promise<MasterProfileResponse> {
+  return api.patch<MasterProfileResponse>('/api/v1/masters/me/topics', { topic_ids: topicIds })
 }
 
 /**
