@@ -248,6 +248,9 @@ const paymentsEnabled = consoleHasPayments()
 // for the backend. A normal build keeps the practices and students counts
 // beside them: the card's own request does not carry them (they arrive null),
 // so the list is the only place they show. The demo has its layout of PR #349.
+/** The methods column of a normal build, px: two lines of an ordinary direction. */
+const METHODS_WIDTH = 130
+
 const columns = computed<ConsoleTableColumn[]>(() => {
   const money = figures.money.value
   const number = (key: string, label: string, width: number) => ({
@@ -261,19 +264,25 @@ const columns = computed<ConsoleTableColumn[]>(() => {
     ...(figures.demo
       ? []
       : [
-          number('practices', t('adminScreens.adminMasters.practicesStat'), 72),
-          number('students', t('adminScreens.adminMasters.studentsStat'), 80),
+          number('practices', t('adminScreens.adminMasters.practicesStat'), 64),
+          number('students', t('adminScreens.adminMasters.studentsStat'), 72),
         ]),
-    number('sessions', figures.sessionsLabel.value, figures.demo ? 130 : 118),
+    number('sessions', figures.sessionsLabel.value, figures.demo ? 130 : 112),
     ...(money ? [number('rate', t('console.masters.figures.rate'), figures.demo ? 100 : 104)] : []),
   ]
   return [
     { key: 'master', label: t('console.masters.columns.master') },
-    { key: 'methods', label: t('console.masters.columns.methods') },
+    // With the four number columns of a normal build the methods get a fixed
+    // width (two lines of directions), so the name takes the free space whole.
+    {
+      key: 'methods',
+      label: t('console.masters.columns.methods'),
+      ...(figures.demo ? {} : { width: METHODS_WIDTH }),
+    },
     { key: 'status', label: t('console.masters.columns.status'), width: 200 },
     ...counted,
     ...(paymentsEnabled && money
-      ? [number('payout', t('adminScreens.adminMasters.toWithdrawStat'), 110)]
+      ? [number('payout', t('adminScreens.adminMasters.toWithdrawStat'), figures.demo ? 110 : 96)]
       : []),
   ]
 })
