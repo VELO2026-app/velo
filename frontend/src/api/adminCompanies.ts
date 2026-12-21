@@ -150,8 +150,10 @@ export const SEARCH_MAX_LENGTH = 100
 /** The most sessions of a limit the API takes. */
 export const SESSION_LIMIT_MAX = 1000
 
-/** The longest requisites the API keeps (BE-365); a longer one is a 422. */
+/** The longest contact address the API keeps (BE-365); a longer one is a 422. */
 export const CONTACT_EMAIL_MAX_LENGTH = 254
+
+/** The longest contract number the API keeps (BE-365); a longer one is a 422. */
 export const CONTRACT_NUMBER_MAX_LENGTH = 100
 
 /** The most one page of an admin list gives. */
