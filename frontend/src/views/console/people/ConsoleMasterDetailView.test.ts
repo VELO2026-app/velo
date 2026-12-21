@@ -9,7 +9,8 @@
 // directions), then the load states. Real Pinia + Pinia Colada and a real
 // router; @/api/admin is the mocked boundary. The method picker and the
 // approval read the server catalog (FE-374), mocked below: a label outside it
-// reads as a custom method.
+// reads as a custom method. The figures of the month on an admitted master's
+// card read @/api/financeReports (FE-369), mocked as well.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -29,6 +30,9 @@ import { ensureTaxonomyKnown } from '@/utils/methodTaxonomy'
 import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import * as pricesApi from '@/api/financePrices'
+import * as reportsApi from '@/api/financeReports'
+import type { MasterMonthAccrual } from '@/api/types'
+import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import * as topicsApi from '@/api/topics'
 import type { AdminTopic } from '@/api/topics'
 import { ApiResponseError } from '@/api/client'
@@ -52,6 +56,11 @@ vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
   return { ...actual, ensureTaxonomyKnown: vi.fn(actual.ensureTaxonomyKnown) }
 })
 vi.mock('@/api/financePrices')
+// Only the request: the rate states are the module's own words.
+vi.mock('@/api/financeReports', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/financeReports')>()),
+  getMasterMonthAccrual: vi.fn(),
+}))
 vi.mock('@/api/topics')
 
 const toastError = vi.fn()
@@ -85,6 +94,24 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     certifications: [],
     topic_ids: [],
     gender: null,
+    ...overrides,
+  }
+}
+
+/** One master's month as the server answers it. */
+function month(overrides: Partial<MasterMonthAccrual> = {}): MasterMonthAccrual {
+  return {
+    master_id: 'm1',
+    month: '2026-12',
+    currency: 'EUR',
+    sessions: 12,
+    sessions_change: 3,
+    attended: 10,
+    late_cancel_and_no_show: 2,
+    events: 0,
+    rate_state: 'single',
+    rate_cents: 150000,
+    accrued_cents: 1800000,
     ...overrides,
   }
 }
@@ -193,6 +220,7 @@ beforeEach(() => {
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
   // No topics: an instance without them has no topics card.
   vi.mocked(topicsApi.getAdminTopics).mockReset().mockResolvedValue({ topics: [] })
+  vi.mocked(reportsApi.getMasterMonthAccrual).mockReset().mockResolvedValue(month())
 })
 
 afterEach(async () => {
@@ -1261,5 +1289,118 @@ describe('ConsoleMasterDetailView: the topics (FE-382)', () => {
     await press(inside(card() ?? undefined, 'Повторить'))
 
     await vi.waitFor(() => expect(badges()).toEqual(['Тревога']))
+  })
+})
+
+describe('ConsoleMasterDetailView: the figures of the month (FE-369)', () => {
+  const tile = (id: string): string =>
+    root?.querySelector(`[data-testid="master-month-${id}"]`)?.textContent?.trim() ?? ''
+  const sum = (cents: number): string => formatReportMoney(cents, 'EUR')
+
+  beforeEach(() => {
+    vi.mocked(pricesApi.getMasterRate)
+      .mockReset()
+      .mockResolvedValue({ currency: 'EUR', today: '2026-12-21', current: null, history: [] })
+  })
+
+  it('shows the paid sessions, the held ones and the sum of a verified master', async () => {
+    serve(master({ master_status: 'verified' }))
+    await mount()
+
+    await vi.waitFor(() => expect(tile('accrued')).toContain(sum(1800000)))
+    expect(tile('sessions')).toContain('12')
+    expect(tile('sessions')).toContain('+3 к прошлому месяцу')
+    expect(tile('attended')).toContain('10')
+    expect(tile('attended')).toContain('неявки и поздние отмены: 2')
+    expect(tile('accrued')).toContain(`ставка ${sum(150000)}`)
+    expect(reportsApi.getMasterMonthAccrual).toHaveBeenCalledWith(
+      'm1',
+      expect.stringMatching(/^\d{4}-\d{2}$/),
+    )
+    expect(root?.textContent).not.toContain('Демо-данные')
+  })
+
+  it('has no sum where a rate is missing, and says so; events are named apart', async () => {
+    vi.mocked(reportsApi.getMasterMonthAccrual).mockResolvedValue(
+      month({ rate_state: 'missing', rate_cents: null, accrued_cents: null, events: 2 }),
+    )
+    serve(master({ master_status: 'suspended' }))
+    await mount()
+
+    await vi.waitFor(() => expect(tile('accrued')).toContain('ставка не задана'))
+    expect(tile('accrued')).toContain('—')
+    expect(tile('accrued')).toContain('мероприятий: 2')
+  })
+
+  it('words fewer sessions, the same count and mixed rates', async () => {
+    vi.mocked(reportsApi.getMasterMonthAccrual).mockResolvedValue(
+      month({ sessions_change: -4, rate_state: 'mixed', rate_cents: null }),
+    )
+    serve(master({ master_status: 'verified' }))
+    await mount()
+
+    await vi.waitFor(() => expect(tile('sessions')).toContain('−4 к прошлому месяцу'))
+    expect(tile('accrued')).toContain('ставки разные')
+
+    vi.mocked(reportsApi.getMasterMonthAccrual).mockResolvedValue(month({ sessions_change: 0 }))
+    await useQueryCache(pinia)
+      .invalidateQueries({ key: adminKeys.financeAccrualsAll() })
+      .catch(() => {})
+    await vi.waitFor(() => expect(tile('sessions')).toContain('как в прошлом месяце'))
+  })
+
+  it('is not on the card of an application, and nothing is asked', async () => {
+    await mount()
+
+    expect(root?.querySelector('[data-testid="master-month"]')).toBeNull()
+    expect(reportsApi.getMasterMonthAccrual).not.toHaveBeenCalled()
+  })
+
+  it('keeps the figures while a refetch runs, then shows what it brings', async () => {
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    await vi.waitFor(() => expect(tile('sessions')).toContain('12'))
+    let release: (answer: MasterMonthAccrual) => void = () => {}
+    vi.mocked(reportsApi.getMasterMonthAccrual).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+
+    const refetch = useQueryCache(pinia)
+      .invalidateQueries({ key: adminKeys.financeAccrualsAll() })
+      .catch(() => {})
+    await vi.waitFor(() => expect(reportsApi.getMasterMonthAccrual).toHaveBeenCalledTimes(2))
+    expect(tile('sessions')).toContain('12')
+
+    release(month({ sessions: 14 }))
+    await refetch
+    await vi.waitFor(() => expect(tile('sessions')).toContain('14'))
+  })
+
+  it('tells a failed first load with a retry, and a failed refetch once over the figures', async () => {
+    vi.mocked(reportsApi.getMasterMonthAccrual).mockRejectedValue(new Error('down'))
+    serve(master({ master_status: 'verified' }))
+    await mount()
+    const retry = () =>
+      inside(root?.querySelector('[data-testid="master-month"]') ?? undefined, 'Повторить')
+
+    await vi.waitFor(() => expect(retry()).toBeDefined())
+    vi.mocked(reportsApi.getMasterMonthAccrual).mockResolvedValue(month())
+    retry()?.click()
+    await vi.waitFor(() => expect(tile('sessions')).toContain('12'))
+    toastError.mockReset()
+
+    vi.mocked(reportsApi.getMasterMonthAccrual).mockRejectedValue(new Error('down'))
+    const ask = () =>
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.financeAccrualsAll() })
+        .catch(() => {})
+    await ask()
+    await ask()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(tile('sessions')).toContain('12')
   })
 })

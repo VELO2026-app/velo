@@ -163,6 +163,13 @@ export const adminKeys = {
   masterSessions: (masters: string) => ['admin', 'masterSessions', { masters }] as const,
   /** The rates of some masters. Under the prices: a new price makes them stale. */
   masterRates: (masters: string) => ['admin', 'financePrices', 'masterRates', { masters }] as const,
+  /**
+   * The rates holding today of some masters, their own or the default
+   * (api/financePrices.ts getMasterRatesToday). Under the prices: a new price
+   * makes them stale.
+   */
+  masterRatesToday: (masters: string) =>
+    ['admin', 'financePrices', 'masterRatesToday', { masters }] as const,
   /** What one master earned and was paid. Under the prices for the same reason. */
   masterMoney: (masterId: string) => ['admin', 'financePrices', 'masterMoney', masterId] as const,
   /** One page of the practices of one master. Under the practices prefix. */
@@ -225,6 +232,9 @@ export const adminKeys = {
   financeAccrualsAll: () => ['admin', 'financeAccruals'] as const,
   /** The masters' accruals of one month (FE-355). */
   financeAccruals: (month: string) => ['admin', 'financeAccruals', month] as const,
+  /** One master's month for the tiles of their card (FE-369), under the accruals' prefix. */
+  financeMasterAccrual: (masterId: string, month: string) =>
+    ['admin', 'financeAccruals', 'master', masterId, { month }] as const,
   /** Prefix of every page of the held payment facts. */
   heldFactsAll: () => ['admin', 'heldFacts'] as const,
   /**

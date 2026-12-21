@@ -104,6 +104,7 @@ import {
   getFinanceInvoice,
   getFinanceInvoices,
   getFinanceMonthReport,
+  getMasterMonthAccrual,
   type FinanceHalf,
 } from '@/api/financeReports'
 import { getEventTerms } from '@/api/financeEvents'
@@ -125,6 +126,7 @@ import {
   getCompanyPrice,
   getFinancePrices,
   getMasterRate,
+  getMasterRatesToday,
   type PriceTarget,
 } from '@/api/financePrices'
 import {
@@ -972,6 +974,15 @@ export const adminFinanceAccrualsQuery = defineQueryOptions((month: string) => (
   staleTime: 0,
 }))
 
+/** Query options for one master's month on their card (BE-249, BE-306). */
+export const adminMasterMonthAccrualQuery = defineQueryOptions(
+  ({ masterId, month }: { masterId: string; month: string }) => ({
+    key: adminKeys.financeMasterAccrual(masterId, month),
+    query: () => getMasterMonthAccrual(masterId, month),
+    staleTime: 0,
+  }),
+)
+
 /** Query options for the terms of an event for a company (api/financeEvents.ts). */
 export const adminEventTermsQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.financeEventTerms(practiceId),
@@ -998,6 +1009,17 @@ export const adminFinancePricesQuery = defineQueryOptions(() => ({
 export const adminMasterRateQuery = defineQueryOptions((masterId: string) => ({
   key: adminKeys.financeMasterRate(masterId),
   query: () => getMasterRate(masterId),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the rates holding today of the masters on a page; off with
+ * none of them.
+ */
+export const adminMasterRatesTodayQuery = defineQueryOptions((masterIds: readonly string[]) => ({
+  key: adminKeys.masterRatesToday(masterIds.join(',')),
+  query: () => getMasterRatesToday(masterIds),
+  enabled: masterIds.length > 0,
   staleTime: 0,
 }))
 

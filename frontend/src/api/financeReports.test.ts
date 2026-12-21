@@ -17,6 +17,7 @@ import {
   getFinanceInvoice,
   getFinanceInvoices,
   getFinanceMonthReport,
+  getMasterMonthAccrual,
   setFinanceInvoiceIssued,
   type FinanceHalf,
 } from '@/api/financeReports'
@@ -93,6 +94,11 @@ describe('a normal build', () => {
       'the accruals',
       () => getFinanceAccruals('2026-11'),
       '/api/v1/admin/finance/accruals?month=2026-11',
+    ],
+    [
+      "one master's month",
+      () => getMasterMonthAccrual('m-1', '2026-11'),
+      '/api/v1/admin/finance/accruals/m-1?month=2026-11',
     ],
   ])('reads %s from the API', async (_name, ask, url) => {
     const get = vi.spyOn(api, 'get').mockResolvedValue('answer')

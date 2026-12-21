@@ -7,16 +7,20 @@
   (console-masters-detail). The tab and the page live in the URL.
 
   DATA IS REAL: GET /admin/masters/list?status= one page at a time; the
-  counts are one-row requests of the same endpoint. Not on the backend yet,
-  so not here: rating. Search and the direction and school filters have no API
+  counts are one-row requests of the same endpoint. The paid sessions of the
+  current month come from GET /admin/finance/accruals?month= (BE-249), the rate
+  per session holding today from GET /admin/finance/masters/{id}/rate per row
+  and the default of GET /admin/finance/prices (BE-246); a master without a
+  rate of their own shows the default, marked so (FE-369). They stand beside
+  the practices and students counts. Not on the backend yet, so not here:
+  rating. Search and the direction and school filters have no API
   either: only a demo build offers them (api/adminListSearch.ts, FE-271) and
   names each master's school under the methods. No export: only the finance
   reports have one (PM-34).
 
-  A demo build also has (api/adminMasterExtras.ts, FE-369), on invented data
-  and marked so: the columns for the month's sessions and the per-session
-  rate, in place of the practices and students counts, and a fourth tab with
-  the invite links. A role that only views Masters gets no invite button; one
+  A demo build answers the sessions and the rate from invented data instead
+  (api/adminMasterExtras.ts, FE-369), marked so, in place of the practices and
+  students counts, and has a fourth tab with the invite links. A role that only views Masters gets no invite button; one
   without Finance gets neither the rate nor the payout balance.
 -->
 
@@ -89,8 +93,18 @@
         <template #cell-practices="{ row }">{{ countText(row.master.practices_count) }}</template>
         <template #cell-students="{ row }">{{ countText(row.master.students_count) }}</template>
         <template #cell-payout="{ row }">{{ payoutText(row.master.available_cents) }}</template>
-        <template #cell-sessions="{ row }">{{ figures?.sessionsText(row.master.id) }}</template>
-        <template #cell-rate="{ row }">{{ figures?.rateText(row.master.id) }}</template>
+        <template #cell-sessions="{ row }">{{ figures.sessionsText(row.master) }}</template>
+        <template #cell-rate="{ row }">
+          <span class="masters-rate">
+            <span>{{ figures.rateText(row.master) }}</span>
+            <span
+              v-if="figures.rateIsDefault(row.master)"
+              class="masters-rate__default"
+              data-testid="master-rate-default"
+              >{{ t('console.masters.figures.defaultRate') }}</span
+            >
+          </span>
+        </template>
         <template #empty>{{ emptyText }}</template>
       </ConsoleTable>
       <ConsolePager
@@ -102,7 +116,7 @@
       />
     </PeopleListCard>
 
-    <p v-if="figures && !onInvites" class="masters-demo" data-testid="masters-demo-note">
+    <p v-if="figures.demo && !onInvites" class="masters-demo" data-testid="masters-demo-note">
       <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
       <span>{{ t('console.masters.figures.listNote') }}</span>
     </p>
@@ -230,11 +244,12 @@ const tabOptions = computed(() =>
 // The payout balance is the payments option's: without it the column is not there.
 const paymentsEnabled = consoleHasPayments()
 
-// FE-264: practices, students and payout stand in for the design's sessions,
-// rating and per-session rate columns until the backend has them (BE-246,
-// BE-249). A demo build has the sessions and the rate, in their places.
+// The design's sessions and per-session rate columns (FE-369); its rating waits
+// for the backend. A normal build keeps the practices and students counts
+// beside them: the card's own request does not carry them (they arrive null),
+// so the list is the only place they show. The demo has its layout of PR #349.
 const columns = computed<ConsoleTableColumn[]>(() => {
-  const money = figures ? figures.money.value : true
+  const money = figures.money.value
   const number = (key: string, label: string, width: number) => ({
     key,
     label,
@@ -242,15 +257,16 @@ const columns = computed<ConsoleTableColumn[]>(() => {
     align: 'end' as const,
     secondary: true,
   })
-  const counted = figures
-    ? [
-        number('sessions', figures.sessionsLabel.value, 130),
-        ...(money ? [number('rate', t('console.masters.figures.rate'), 100)] : []),
-      ]
-    : [
-        number('practices', t('adminScreens.adminMasters.practicesStat'), 80),
-        number('students', t('adminScreens.adminMasters.studentsStat'), 90),
-      ]
+  const counted = [
+    ...(figures.demo
+      ? []
+      : [
+          number('practices', t('adminScreens.adminMasters.practicesStat'), 72),
+          number('students', t('adminScreens.adminMasters.studentsStat'), 80),
+        ]),
+    number('sessions', figures.sessionsLabel.value, figures.demo ? 130 : 118),
+    ...(money ? [number('rate', t('console.masters.figures.rate'), figures.demo ? 100 : 104)] : []),
+  ]
   return [
     { key: 'master', label: t('console.masters.columns.master') },
     { key: 'methods', label: t('console.masters.columns.methods') },
@@ -316,6 +332,17 @@ function open(master: AdminMasterListItem): void {
   flex-wrap: wrap;
   gap: var(--space-1);
   padding: var(--space-2) 0;
+}
+
+.masters-rate {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.masters-rate__default {
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-secondary);
 }
 
 .masters-muted {

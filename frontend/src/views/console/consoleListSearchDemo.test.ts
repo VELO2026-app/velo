@@ -37,6 +37,10 @@ vi.mock('@/api/taxonomy', async () => {
     getFullTaxonomy: vi.fn(async () => catalog),
   }
 })
+// A normal build's masters list reads the month's sessions and the rates
+// (FE-369): never answered here, the figures are not this file's subject.
+vi.mock('@/api/financeReports', () => ({ getFinanceAccruals: () => new Promise(() => {}) }))
+vi.mock('@/api/financePrices', () => ({ getMasterRatesToday: () => new Promise(() => {}) }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }),
 }))

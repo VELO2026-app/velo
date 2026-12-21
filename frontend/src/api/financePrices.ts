@@ -26,7 +26,12 @@
 
 import { api } from '@/api/client'
 import { path, raw } from '@/api/path'
-import type { FinancePricesResponse, PriceChangeRequest, PricedResponse } from '@/api/types'
+import type {
+  FinancePricesResponse,
+  PriceChangeRequest,
+  PricedResponse,
+  PricePeriodResponse,
+} from '@/api/types'
 
 /** Which price or rate a change is for. */
 export type PriceTarget =
@@ -47,6 +52,40 @@ export async function getFinancePrices(): Promise<FinancePricesResponse> {
     return demoPrices()
   }
   return api.get<FinancePricesResponse>(`${BASE}/prices`)
+}
+
+/**
+ * The rate per session holding today for some masters: each one's own, and the
+ * default a master without one of their own is paid (BE-246). Today is the
+ * instance's day the server counts by.
+ */
+export interface MasterRatesToday {
+  /** ISO 4217 code of every amount. */
+  currency: string
+  /** The default rate holding today; null -- none. */
+  defaultRate: PricePeriodResponse | null
+  /** Each master's own rate holding today, by master id; null -- none of their own. */
+  own: Record<string, PricePeriodResponse | null>
+}
+
+/**
+ * The rates holding today of these masters: one request for the default and one
+ * per master (the API has no list of the masters' own rates). A demo build
+ * answers from its invented rates.
+ *
+ * @param masterIds - verified or suspended masters: they have a master profile
+ * @throws ApiResponseError 404 `master_not_found` for one without a profile
+ */
+export async function getMasterRatesToday(masterIds: readonly string[]): Promise<MasterRatesToday> {
+  const [prices, ...rates] = await Promise.all([
+    getFinancePrices(),
+    ...masterIds.map((id) => getMasterRate(id)),
+  ])
+  return {
+    currency: prices.currency,
+    defaultRate: prices.default_master_rate.current,
+    own: Object.fromEntries(masterIds.map((id, i) => [id, rates[i]?.current ?? null])),
+  }
 }
 
 /** One master's rate per session, with its history. */

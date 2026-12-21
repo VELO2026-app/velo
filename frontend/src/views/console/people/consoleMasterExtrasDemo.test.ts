@@ -25,6 +25,7 @@ import type { AdminPracticeListItem } from '@/api/types'
 import * as extrasApi from '@/api/adminMasterExtras'
 import * as accessApi from '@/api/adminAccess'
 import * as pricesApi from '@/api/financePrices'
+import * as reportsApi from '@/api/financeReports'
 import { ApiResponseError } from '@/api/client'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
@@ -246,15 +247,19 @@ const cell = (row: number, header: string): string =>
 const sessionsHeader = (): string => headers().find((h) => h.startsWith('Сессий ·')) ?? ''
 
 describe('the masters list', () => {
-  it('has no month columns and no invitations in a normal build', async () => {
+  it('has the real month columns, no demo mark and no invitations in a normal build', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', false)
+    // A normal build reads the figures from the API (FE-369); the demo's are not asked.
+    vi.spyOn(reportsApi, 'getFinanceAccruals').mockReturnValue(new Promise(() => {}))
+    vi.spyOn(pricesApi, 'getMasterRatesToday').mockReturnValue(new Promise(() => {}))
+    const demoSessions = vi.spyOn(extrasApi, 'getMasterSessions')
     await open('/admin/masters?tab=invites')
     await vi.waitFor(() => expect(rows().length).toBe(2))
 
     expect(tabs()).toHaveLength(3)
-    expect(headers()).toEqual(expect.arrayContaining(['Практик', 'Ученики', 'К выводу']))
-    expect(headers()).not.toContain('Ставка')
+    expect(headers()).toEqual(expect.arrayContaining(['Практик', 'Ученики', 'Ставка', 'К выводу']))
     expect(testid('masters-demo-note')).toBeNull()
+    expect(demoSessions).not.toHaveBeenCalled()
   })
 
   it('shows the sessions of the month and the rate, and a dash for an application', async () => {
@@ -527,11 +532,14 @@ describe('the master card: tabs and figures', () => {
     // The rate is a real request in a normal build. Unmocked, it goes to the
     // network and fails some time later, in the next test (FE-408).
     vi.spyOn(pricesApi, 'getMasterRate').mockReturnValue(new Promise(() => {}))
+    vi.spyOn(reportsApi, 'getMasterMonthAccrual').mockReturnValue(new Promise(() => {}))
     await open('/admin/masters/m1?tab=history')
     await vi.waitFor(() => expect(testid('master-rights-card')).not.toBeNull())
 
     expect(tabs()).toEqual([])
     expect(testid('master-figures')).toBeNull()
+    // The real figures of the month stand in their place (FE-369).
+    expect(testid('master-month')).not.toBeNull()
     expect(testid('master-history')).toBeNull()
     expect(root?.textContent).toContain('К выводу')
   })
