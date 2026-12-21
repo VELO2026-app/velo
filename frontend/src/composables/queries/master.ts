@@ -13,7 +13,7 @@
 // read it on every master-zone navigation, and a refetch per navigation
 // would put a request in front of every screen. Fetched again only where the
 // screen knows it moved: the verdict screen's re-check, after an application,
-// a method change request, a language edit, a withdrawal -- and for an admin,
+// a method change request, a language or topics edit, a withdrawal -- and for an admin,
 // whose profile can flip with no role change, at most every
 // ADMIN_PROFILE_TTL_MS (router/guards.ts); payout details and the About text
 // are written from the answer of their own mutation (setMasterProfile).
