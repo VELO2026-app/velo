@@ -100,6 +100,8 @@ export const adminKeys = {
   catalogExtras: () => ['admin', 'taxonomy', 'extras'] as const,
   /** `GET /admin/service-kinds` -- the service-kind catalog with its retired kinds (FE-396). */
   serviceKinds: () => ['admin', 'serviceKinds'] as const,
+  /** `GET /admin/topics` -- the list of topics with its hidden ones (FE-382). */
+  topics: () => ['admin', 'topics'] as const,
   /** `GET /admin/schools` -- every school of the platform, every page loaded so far. */
   schools: () => ['admin', 'schools'] as const,
   /** Every active school, for the audience of a practice created for a master (FE-451). Under the schools prefix. */

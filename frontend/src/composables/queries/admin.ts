@@ -177,6 +177,7 @@ import {
 } from '@/api/support'
 import { getFullTaxonomy } from '@/api/taxonomy'
 import { getAdminServiceKinds } from '@/api/serviceKinds'
+import { getAdminTopics } from '@/api/topics'
 import { getCatalogExtras } from '@/api/adminCatalogExtras'
 import { withMasterNames } from '@/api/adminWithdrawalNames'
 import { getAnalyticsCharts, getDashboardCharts } from '@/api/adminCharts'
@@ -348,6 +349,12 @@ export const ADMIN_INVALIDATES = {
     keys.serviceKinds.root(),
     adminKeys.financeReportAll(),
   ],
+  /**
+   * `POST /admin/topics`, `PATCH /admin/topics/{id}`: a topic added, renamed,
+   * reordered, hidden or shown again (FE-382) -- the list the catalog edits
+   * and the master's card names topics from.
+   */
+  changeTopics: [adminKeys.topics()],
   /**
    * `PATCH /admin/practices/{id}/service-kind`: the kind of one practice
    * (FE-396) -- its detail in the console, and the master's own practice
@@ -1231,6 +1238,18 @@ export function useServiceKindsMutation<TVars, TData>(mutation: (vars: TVars) =>
 export const adminServiceKindsQuery = defineQueryOptions(() => ({
   key: adminKeys.serviceKinds(),
   query: async () => (await getAdminServiceKinds()).service_kinds,
+  staleTime: 0,
+}))
+
+/** A write to the list of topics (ADMIN_INVALIDATES.changeTopics). */
+export function useTopicsMutation<TVars, TData>(mutation: (vars: TVars) => Promise<TData>) {
+  return useAdminMutation('changeTopics', mutation)
+}
+
+/** Query options for the whole list of topics, hidden ones included (`GET /admin/topics`). */
+export const adminTopicsQuery = defineQueryOptions(() => ({
+  key: adminKeys.topics(),
+  query: async () => (await getAdminTopics()).topics,
   staleTime: 0,
 }))
 

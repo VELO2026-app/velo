@@ -34,15 +34,21 @@
         "displayName": "Public display name",
         "experienceYears": "Years of experience (0–50)",
         "about": "About",
+        "gender": "Gender",
         "languages": "Practice languages",
         "directions": "Practice directions",
         "firstNamePlaceholder": "First name",
         "lastNamePlaceholder": "Last name",
         "aboutPlaceholder": "About"
       },
+      "gender": {
+        "female": "Woman",
+        "male": "Man"
+      },
       "edit": {
         "displayName": "Edit the display name",
         "accountName": "Edit the account name",
+        "gender": "Edit gender",
         "about": "Edit about",
         "email": "Edit email",
         "phone": "Edit phone",
@@ -80,6 +86,7 @@
       "validation": {
         "chooseDirection": "Choose at least one direction",
         "enterDisplayName": "Enter the display name",
+        "chooseGender": "Choose a gender",
         "experienceRange": "Experience: an integer from 0 to 50"
       },
       "verificationError": "Verification error",
@@ -953,7 +960,25 @@
       "tabs": {
         "label": "Catalog sections",
         "directions": "Directions",
+        "topics": "Topics",
         "serviceKinds": "Service types"
+      },
+      "topics": {
+        "title": "Request topics",
+        "label": "Request topics",
+        "name": "Topic",
+        "order": "Order",
+        "visible": "Shown",
+        "actions": "Actions",
+        "add": "Add topic",
+        "newPlaceholder": "Topic name",
+        "edit": "Edit topic {name}",
+        "empty": "No topics yet",
+        "added": "Topic added",
+        "addFailed": "Could not add the topic",
+        "loadFailed": "Could not load the topics",
+        "taken": "A topic with this name already exists",
+        "note": "What clients bring to a consultation. A name is written in one language: everyone reads it as it is. A topic is never deleted: hide it instead. Where it was chosen before, it stays and returns once the topic is shown again."
       },
       "serviceKinds": {
         "title": "Service types",
@@ -1099,6 +1124,17 @@
         "quoted": "“{label}”",
         "reviewViewOnly": "The application is waiting for a decision. Your role only views this module.",
         "rightsLater": "Rights appear once the master has passed verification."
+      },
+      "topics": {
+        "title": "Request topics",
+        "edit": "Edit topics",
+        "hidden": "{name} · hidden",
+        "kept": "Hidden topics stay: {names}",
+        "noneShown": "The catalog has no shown topics",
+        "required": "Choose at least one topic",
+        "unavailable": "A topic has been hidden. Check the choice and save again",
+        "saveFailed": "Could not save the topics",
+        "loadFailed": "Could not load the topics"
       },
       "status": {
         "pending": "Awaiting verification",
