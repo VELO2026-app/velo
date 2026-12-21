@@ -27,7 +27,7 @@
 // keys no longer on screen, the guard loadToken used to keep by hand.
 //
 // Facet filters (direction / difficulty / style / duration_bucket /
-// time_of_day / practice_type / language) are applied SERVER-side via getPractices,
+// time_of_day / practice_type / language / topic) are applied SERVER-side via getPractices,
 // so the loaded week already reflects them.
 //
 // Timezone note: the week boundaries are computed in the user's local
@@ -46,6 +46,7 @@ import { DateTime } from 'luxon'
 import { ref, reactive, computed } from 'vue'
 import type { PracticeFilters, PracticeResponse } from '@/api/types'
 import { isDifficultyShown } from '@/utils/sessionDifficulty'
+import { appSettings } from '@/utils/appSettings'
 
 // Calendar-specific facet filters (excludes pagination/sort/date-range,
 // which the store manages itself). Mirrors the facet subset of
@@ -59,6 +60,7 @@ export interface CalendarFacetFilters {
   duration_bucket?: PracticeFilters['duration_bucket']
   time_of_day?: PracticeFilters['time_of_day']
   language?: PracticeFilters['language']
+  topic?: PracticeFilters['topic']
 }
 
 /**
@@ -270,8 +272,13 @@ export const useCalendarStore = defineStore('calendar', () => {
     return {
       from: from.toISOString(),
       to: to.toISOString(),
-      // A facet the build does not draw must not narrow the week (FE-476).
-      filters: { ...filters, difficulty: isDifficultyShown() ? filters.difficulty : undefined },
+      // A facet that is not drawn must not narrow the week: difficulty by the
+      // build (FE-476), topics by the instance's setting (FE-383).
+      filters: {
+        ...filters,
+        difficulty: isDifficultyShown() ? filters.difficulty : undefined,
+        topic: appSettings().master_topics_enabled ? filters.topic : undefined,
+      },
       master: masterScope.value,
       schoolFilter: masterSchoolFilter.value,
       school: schoolScope.value,
@@ -352,6 +359,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     filters.duration_bucket = next.duration_bucket
     filters.time_of_day = next.time_of_day
     filters.language = next.language
+    filters.topic = next.topic
     quietWindow.value = false
   }
 

@@ -9,9 +9,11 @@
                     where the instance asks for it), email, phone + privacy
                     consent
     2. Experience -- methods (VChip pills + the custom option
-                    (i18n:methodPicker.custom)), experience_years
-                    (VSelect), bio (kept), practice languages
-                    (utils/languages.ts -- sent as experience.languages, E16)
+                    (i18n:methodPicker.custom)), topics (BE-314, at least one,
+                    only where the instance asks for them -- sent as
+                    experience.topic_ids), experience_years (VSelect), bio
+                    (kept), practice languages (utils/languages.ts -- sent as
+                    experience.languages, E16)
     3. Documents -- passport / certificates / profile-photo upload zones
                     (honest stub → Zod E13: tap shows the unavailable toast
                     (i18n:masterScreens.masterApply.upload.unavailable),
@@ -118,6 +120,35 @@
           }}</label>
           <MethodTaxonomyPicker v-model="methods" />
           <VFieldError id="err-methods" :message="errors.methods" size="lg" />
+        </div>
+
+        <!-- Topics (BE-314), only where the instance asks for them; also after a
+             refusal for lack of them, with what there is to say. -->
+        <div v-if="topicsShown || topicsRefused" class="apply-view__field">
+          <span id="apply-topics-label" class="apply-view__label">{{
+            t('masterScreens.masterApply.fields.topics')
+          }}</span>
+          <VLoader v-if="topicsLoading" size="sm" />
+          <LoadErrorState v-else-if="topicsFailed" @retry="reloadTopics" />
+          <p v-else-if="topicList.length === 0" class="apply-view__hint">
+            {{ t('masterScreens.masterApply.fields.noTopics') }}
+          </p>
+          <VCard
+            v-else
+            class="apply-view__topics"
+            padding="none"
+            role="group"
+            aria-labelledby="apply-topics-label"
+          >
+            <VCheckbox
+              v-for="topic in topicList"
+              :key="topic.id"
+              :model-value="checkedTopics.has(topic.id)"
+              :label="topic.label"
+              @update:model-value="toggleTopic(topic.id)"
+            />
+          </VCard>
+          <VFieldError id="err-topics" :message="errors.topics" size="lg" />
         </div>
 
         <VSelect
@@ -291,6 +322,7 @@ import {
   VCheckbox,
   VPaginationDots,
   VRadioGroup,
+  VLoader,
 } from '@/components/ui'
 import { IconCheck, IconFile } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
@@ -301,6 +333,8 @@ import { useAppSettings } from '@/composables/queries/appSettings'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import { useTopics } from '@/composables/queries/topics'
 import { loadMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
 import { useAuthStore } from '@/stores/auth'
@@ -390,6 +424,28 @@ function onGender(value: string): void {
   if (value === 'female' || value === 'male') gender.value = value
 }
 
+// -- Topics (BE-314) ----------------------------------------------------------
+// Asked where the instance's settings say so, at least one there; a refusal of
+// the server (topics_required) shows the field as well, as for gender.
+const topicsRefused = ref(false)
+const {
+  shown: topicsShown,
+  list: topicList,
+  loading: topicsLoading,
+  failed: topicsFailed,
+  reload: reloadTopics,
+} = useTopics({ refused: () => topicsRefused.value })
+const checkedTopics = ref(new Set<string>())
+/** Sent in the admin's order; a topic the list no longer offers is not sent. */
+const selectedTopics = computed((): string[] =>
+  topicList.value.filter((topic) => checkedTopics.value.has(topic.id)).map((topic) => topic.id),
+)
+function toggleTopic(id: string): void {
+  if (!checkedTopics.value.delete(id)) checkedTopics.value.add(id)
+  // Cleared by the person's own tap only: a list read again keeps the message.
+  if (selectedTopics.value.length > 0) errors.topics = ''
+}
+
 // Certificates chip list — empty until E13 file storage ships (no faked data).
 const uploadedCerts = ref<string[]>([])
 
@@ -399,6 +455,7 @@ const errors = reactive({
   gender: '',
   privacy: '',
   methods: '',
+  topics: '',
   experience_years: '',
   bio: '',
   languages: '',
@@ -491,11 +548,18 @@ function goToStep2(): void {
 // -- Step 2 validation and advance --
 function goToStep3(): void {
   errors.methods = ''
+  errors.topics = ''
   errors.experience_years = ''
   errors.bio = ''
   errors.languages = ''
   if (methods.value.length === 0) {
     errors.methods = t('masterScreens.masterApply.validation.chooseDirection')
+    return
+  }
+  // Drawn with its list on the way or failed too: nothing is picked then, and
+  // the field says why.
+  if (topicsShown.value && selectedTopics.value.length === 0) {
+    errors.topics = t('masterScreens.masterApply.validation.chooseTopic')
     return
   }
   if (!experienceLabel.value) {
@@ -552,6 +616,7 @@ async function submit(skipDocuments = false): Promise<void> {
         experience_years: experienceYears.value,
         bio: form.bio.trim() || null,
         certifications: [],
+        ...(selectedTopics.value.length > 0 ? { topic_ids: selectedTopics.value } : {}),
       },
       documents: [],
     })
@@ -589,6 +654,19 @@ async function submit(skipDocuments = false): Promise<void> {
       genderRefused.value = true
       errors.gender = t('masterScreens.masterApply.validation.chooseGender')
       step.value = 1
+      return
+    }
+    if (
+      e instanceof ApiResponseError &&
+      (e.code === 'topics_required' || e.code === 'topic_unavailable')
+    ) {
+      topicsRefused.value = true
+      errors.topics =
+        e.code === 'topics_required'
+          ? t('masterScreens.masterApply.validation.chooseTopic')
+          : t('masterScreens.masterApply.validation.topicsChanged')
+      step.value = 2
+      void reloadTopics()
       return
     }
     toast.error(extractApiError(e, t('masterScreens.masterApply.toast.applicationFailed')))
@@ -728,7 +806,8 @@ async function submit(skipDocuments = false): Promise<void> {
   padding: var(--space-1) var(--space-3);
 }
 
-/* -- Language stub card -- */
+/* -- Checkbox cards: topics and languages -- */
+.apply-view__topics,
 .apply-view__langs {
   display: flex;
   flex-direction: column;

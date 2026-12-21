@@ -178,6 +178,47 @@
         </VButton>
       </div>
 
+      <!-- Topics (master, BE-314): only where the instance asks for them; freely
+           editable, no moderation, the last one cannot be taken off. -->
+      <div v-if="isMaster && masterLoaded && topicsShown" class="edit-profile__methods">
+        <span id="edit-profile-topics-label" class="edit-profile__methods-label">{{
+          t('user.screens.editProfile.topics.title')
+        }}</span>
+        <VLoader v-if="topicsLoading" size="sm" />
+        <LoadErrorState v-else-if="topicsFailed" @retry="reloadTopics" />
+        <template v-else>
+          <div
+            class="edit-profile__methods-chips edit-profile__topics"
+            role="group"
+            aria-labelledby="edit-profile-topics-label"
+          >
+            <VChip
+              v-for="topic in topicList"
+              :key="topic.id"
+              size="md"
+              clickable
+              :active="selectedTopics.includes(topic.id)"
+              :aria-pressed="selectedTopics.includes(topic.id)"
+              @click="toggleTopic(topic.id)"
+            >
+              {{ topic.label }}
+            </VChip>
+          </div>
+          <p v-if="pickedTopics.length === 0" class="edit-profile__methods-note">
+            {{ t('user.screens.editProfile.topics.atLeastOne') }}
+          </p>
+          <VButton
+            variant="secondary"
+            block
+            :disabled="!topicsChanged"
+            :loading="savingTopics"
+            @click="onSaveTopics"
+          >
+            {{ t('user.screens.editProfile.saveTopics') }}
+          </VButton>
+        </template>
+      </div>
+
       <!-- About -->
       <VTextarea
         v-model="form.bio"
@@ -277,13 +318,22 @@ import {
   VBadge,
   VEmptyState,
   VRadioGroup,
+  VLoader,
 } from '@/components/ui'
 import { IconWarning } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useMasterProfile } from '@/composables/queries/master'
 import { extractApiError } from '@/composables/useApiError'
-import { submitMethodChangeRequest, updateMasterGender, updateMasterLanguages } from '@/api/masters'
+import {
+  submitMethodChangeRequest,
+  updateMasterGender,
+  updateMasterLanguages,
+  updateMasterTopics,
+} from '@/api/masters'
+import { ApiResponseError } from '@/api/client'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import { useTopics } from '@/composables/queries/topics'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
@@ -474,6 +524,82 @@ async function onSaveLanguages(): Promise<void> {
   }
 }
 
+// -- Master topics (BE-314): freely editable, no moderation ------------------
+const {
+  asked: topicsAsked,
+  shown: topicsShown,
+  list: topicList,
+  loading: topicsLoading,
+  failed: topicsFailed,
+  reload: reloadTopics,
+} = useTopics({ when: () => isMaster.value })
+
+// An admin writes a master's topics too (FE-382), and the profile is one read a
+// session (queries/master.ts): a copy held from before is read again, or a save
+// would take off a topic the master never saw chosen.
+let topicsRereadDue = masterLoaded.value
+watch(
+  topicsAsked,
+  (asked) => {
+    if (!asked || !topicsRereadDue) return
+    topicsRereadDue = false
+    void reloadMasterProfile()
+  },
+  { immediate: true },
+)
+
+const currentTopics = computed((): string[] => masterProfile.value?.topic_ids ?? [])
+const selectedTopics = ref<string[]>([])
+// Keyed on the contents: a profile read again with the same topics keeps what
+// the master has picked since.
+watch(
+  () => JSON.stringify(currentTopics.value),
+  () => {
+    selectedTopics.value = [...currentTopics.value]
+  },
+  { immediate: true },
+)
+
+function toggleTopic(id: string): void {
+  const idx = selectedTopics.value.indexOf(id)
+  if (idx === -1) selectedTopics.value.push(id)
+  else selectedTopics.value.splice(idx, 1)
+}
+
+/** What a save sends: the picked topics the list offers, in the admin's order. */
+const pickedTopics = computed((): string[] =>
+  topicList.value
+    .filter((topic) => selectedTopics.value.includes(topic.id))
+    .map((topic) => topic.id),
+)
+const topicsChanged = computed((): boolean => {
+  const picked = pickedTopics.value
+  if (picked.length === 0) return false
+  const current = new Set(currentTopics.value)
+  return picked.length !== current.size || picked.some((id) => !current.has(id))
+})
+
+const savingTopics = ref(false)
+async function onSaveTopics(): Promise<void> {
+  if (savingTopics.value || !topicsChanged.value) return
+  savingTopics.value = true
+  try {
+    await updateMasterTopics(pickedTopics.value)
+    await reloadMasterProfile()
+    toast.info(t('user.screens.editProfile.toast.topicsSaved'))
+  } catch (error) {
+    if (error instanceof ApiResponseError && error.code === 'topic_unavailable') {
+      // A topic was hidden meanwhile: the list read again drops its chip.
+      await reloadTopics()
+      toast.error(t('user.screens.editProfile.toast.topicsOutdated'))
+    } else {
+      toast.error(extractApiError(error, t('user.screens.editProfile.toast.topicsFailed')))
+    }
+  } finally {
+    savingTopics.value = false
+  }
+}
+
 const displayName = computed(() => {
   const u = user.value
   if (!u) return ''
@@ -661,6 +787,11 @@ function onConfirmDelete(): void {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* A topic's name is the admin's own, up to 100 characters: it wraps. */
+.edit-profile__topics :deep(.v-chip) {
+  white-space: normal;
 }
 
 .edit-profile__methods-note {

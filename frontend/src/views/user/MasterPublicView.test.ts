@@ -592,6 +592,47 @@ describe('MasterPublicView', () => {
   })
 
   // ===========================================================================
+  describe('topics (BE-314)', () => {
+    function accordionTitles(): string[] {
+      return Array.from(content()?.querySelectorAll('.v-accordion__title') ?? []).map(
+        (title) => title.textContent?.trim() ?? '',
+      )
+    }
+    function topicPills(): string[] {
+      return Array.from(
+        host?.querySelectorAll<HTMLElement>('.master-public__chips--topics .v-tag') ?? [],
+      ).map((pill) => pill.textContent?.trim() ?? '')
+    }
+
+    it("shows the master's topics in the answer's order", async () => {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(
+        masterProfile({
+          topics: [
+            { id: 'burnout', label: 'Выгорание' },
+            { id: 'anxiety', label: 'Тревога' },
+          ],
+        }),
+      )
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+
+      expect(accordionTitles()).toContain('Темы')
+      expect(topicPills()).toEqual(['Выгорание', 'Тревога'])
+    })
+
+    it('has no section where the master has none', async () => {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile({ topics: [] }))
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+
+      expect(accordionTitles()).toContain('Методы')
+      expect(accordionTitles()).not.toContain('Темы')
+    })
+  })
+
+  // ===========================================================================
   describe('the ladder', () => {
     it('loading starts true from setup itself: the loader shows on the very first render, zero ticks after mount()', () => {
       vi.mocked(mastersApi.getPublicMaster).mockReturnValue(new Promise(() => {}))

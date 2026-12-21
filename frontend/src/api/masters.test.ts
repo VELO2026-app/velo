@@ -36,6 +36,7 @@ import {
   resetStudentInvite,
   submitMethodChangeRequest,
   updateMasterLanguages,
+  updateMasterTopics,
   updatePayoutDetails,
   withdrawMasterApplication,
 } from '@/api/masters'
@@ -117,6 +118,11 @@ describe('bodies', () => {
   it('updateMasterLanguages patches the list under `languages`', async () => {
     await updateMasterLanguages(['ru', 'en'])
     expect(api.patch).toHaveBeenCalledWith(`${B}/me/languages`, { languages: ['ru', 'en'] })
+  })
+
+  it('updateMasterTopics patches the list under `topic_ids`', async () => {
+    await updateMasterTopics(['t1', 't2'])
+    expect(api.patch).toHaveBeenCalledWith(`${B}/me/topics`, { topic_ids: ['t1', 't2'] })
   })
 
   it('updatePayoutDetails patches the details as given', async () => {

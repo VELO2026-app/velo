@@ -220,6 +220,10 @@
         "languages": {
           "title": "Мови практик"
         },
+        "topics": {
+          "title": "Теми",
+          "atLeastOne": "Виберіть хоча б одну тему"
+        },
         "gender": {
           "title": "Стать",
           "female": "Жінка",
@@ -241,6 +245,9 @@
           "methodsFailed": "Не вдалося надіслати запит",
           "languagesSaved": "Мови збережено",
           "languagesFailed": "Не вдалося зберегти мови",
+          "topicsSaved": "Теми збережено",
+          "topicsFailed": "Не вдалося зберегти теми",
+          "topicsOutdated": "Перелік тем змінився. Перевірте вибір",
           "genderSaved": "Стать збережено",
           "genderFailed": "Не вдалося зберегти стать",
           "noChanges": "Немає змін",
@@ -263,6 +270,7 @@
         "methodRejectReason": "Минулий запит відхилено: {reason}",
         "submitForReview": "Надіслати на перевірку",
         "saveLanguages": "Зберегти мови",
+        "saveTopics": "Зберегти теми",
         "saveGender": "Зберегти стать",
         "deleteCta": "Видалити акаунт",
         "balanceLine": "На вашому балансі {amount}",
@@ -391,6 +399,7 @@
         "title": "Майстер",
         "actionsAria": "Дії з майстром",
         "methodsSection": "Методи",
+        "topicsSection": "Теми",
         "analyticsSection": "Аналітика",
         "analyticsStub": "Аналітика майстра з'явиться тут після підключення даних.",
         "createPractice": "Створити практику",

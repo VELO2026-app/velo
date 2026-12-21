@@ -112,6 +112,7 @@ export type {
   SetSchoolSessionLimitRequest,
   SchoolTransferRef,
   SchoolViewer,
+  TopicRef,
   DefaultPracticePriceResponse,
   DiaryEntryResponse,
   DiaryFeedItem,
@@ -441,6 +442,10 @@ export interface PracticeFilters {
   // repeated query params -- OR within the facet: the practices of masters who
   // list any of them (BE-389).
   language?: string[] | undefined
+  // FE-383: topic ids, sent as repeated query params -- OR within the facet:
+  // the practices of masters who hold any of the shown ones (BE-314). At most
+  // 20 per request.
+  topic?: string[] | undefined
   status?: 'scheduled' | 'live'
   master_id?: string
   date_from?: string

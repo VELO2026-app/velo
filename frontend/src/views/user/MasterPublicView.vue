@@ -12,6 +12,9 @@
       (i18n:user.screens.masterPublic.reviewsLabel)
     - Methods accordion (i18n:user.screens.masterPublic.methodsSection;
       method chips)
+    - Topics accordion (i18n:user.screens.masterPublic.topicsSection, BE-314):
+      the master's shown topics; no section where there are none (an instance
+      that asks for no topics has none to show)
     - Upcoming-practices nav row
       (i18n:user.screens.masterPublic.sections.upcoming, owner 2026-09-30)
       -> the stacked
@@ -155,6 +158,23 @@
           </VTag>
         </div>
         <p v-else class="master-public__note">{{ t('user.screens.masterPublic.methods.empty') }}</p>
+      </VAccordion>
+
+      <!-- Topics (BE-314): what a client can come with. -->
+      <VAccordion
+        v-if="profile.topics.length"
+        :title="t('user.screens.masterPublic.topicsSection')"
+        default-open
+      >
+        <div class="master-public__chips master-public__chips--topics">
+          <VTag
+            v-for="(topic, i) in profile.topics"
+            :key="topic.id"
+            :variant="TAG_VARIANTS[i % TAG_VARIANTS.length]"
+          >
+            {{ topic.label }}
+          </VTag>
+        </div>
       </VAccordion>
 
       <!-- Upcoming practices
@@ -675,6 +695,11 @@ function goCreatePractice(): void {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+/* A topic's name is the admin's own, up to 100 characters: it wraps. */
+.master-public__chips--topics :deep(.v-tag) {
+  white-space: normal;
 }
 
 /* The change-role popup (owner ruling 2026-09-30): title / who / role picker

@@ -26,6 +26,19 @@ beforeEach(() => {
   vi.mocked(api.get).mockReset().mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 })
 })
 
+describe('getPractices -- the topic facet (FE-383)', () => {
+  it('sends each topic id as its own repeated key', async () => {
+    await getPractices({ topic: ['t1', 't2'] })
+
+    expect(requestedQuery().getAll('topic')).toEqual(['t1', 't2'])
+  })
+
+  it('sends no topic key for an unset facet', async () => {
+    await getPractices({ topic: undefined })
+    expect(requestedQuery().has('topic')).toBe(false)
+  })
+})
+
 describe('getPractices -- the language facet', () => {
   it('sends each language as its own repeated key, the stored endonym encoded', async () => {
     await getPractices({ language: ['English', 'Українська'] })

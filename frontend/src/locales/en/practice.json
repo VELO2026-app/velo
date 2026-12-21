@@ -1,6 +1,8 @@
 {
   "filters": {
     "title": "Filter",
+    "topic": "Topic",
+    "topicLimit": "You can choose up to {max} topics",
     "direction": "Practice direction",
     "style": "Practice style",
     "difficulty": "Difficulty",
