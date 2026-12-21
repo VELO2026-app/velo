@@ -40,6 +40,10 @@ const block = computed(() => consoleBlock(platform.name, large.value))
   display: flex;
   height: 100%;
   min-height: 0;
+  /* The secondary button's fill (VButton) on the console's white cards: the
+     light-blue step, so its text holds 4.5:1 (FE-252; gold #4c6589 on
+     #e2f0fd is 5.13:1, on the glass fill it was 4.16:1). */
+  --velo-glass-blue-60: var(--velo-blue-100);
 }
 
 .console-shell__main {

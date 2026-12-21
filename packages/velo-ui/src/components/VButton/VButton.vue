@@ -140,8 +140,10 @@ const normalizedSize = computed(() => (props.size === 'lg' ? 'md' : props.size))
   color: var(--velo-text-primary);
 }
 
+/* The danger fill is the skin's error colour (FE-245): on gold it is darker
+   than the decorative pink-300, which stays on borders and dots. */
 .v-btn--danger {
-  background: var(--velo-pink-300);
+  background: var(--velo-error);
   color: var(--velo-white);
 }
 

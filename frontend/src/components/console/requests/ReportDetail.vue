@@ -244,7 +244,7 @@ async function onDismiss(): Promise<void> {
 .report-detail__sub {
   margin: var(--space-1) 0 0;
   font-size: var(--velo-fs-12);
-  color: var(--velo-text-primary);
+  color: var(--velo-text-secondary);
 }
 
 .report-detail__parties {
@@ -305,7 +305,7 @@ async function onDismiss(): Promise<void> {
   padding: 0;
   border: none;
   background: none;
-  color: var(--velo-primary);
+  color: var(--velo-primary-dark);
   text-decoration: underline;
   cursor: pointer;
 }

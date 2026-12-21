@@ -138,7 +138,7 @@
 --velo-peach-500           # *legacy-ramp (VConfirmDialog warning panel text/icon, FE-145)
 --velo-peach-700           # *legacy-ramp (VBadge/VTag warning text)
 --velo-pink-100            # *legacy-ramp (VBadge/VTag error bg)
---velo-pink-300            # *legacy-ramp (VBadge error text, VButton danger)
+--velo-pink-300            # *legacy-ramp (VRatingBar story bar; VBadge and VButton left it in FE-245)
 --velo-pink-500            # *legacy-ramp (VStatCard rose value/delta)
 --velo-primary
 --velo-primary-dark
@@ -186,7 +186,7 @@
 --velo-card-letter-spacing-meta # VMoreLink meta label tracking (P8 batch 3)
 --velo-card-padding-x      # VSkeletonPracticeCard paddings
 --velo-card-padding-y
---velo-danger-text         # VMenuRow destructive label
+--velo-danger-text         # VMenuRow destructive label; VBadge error and VTag pink text (FE-245)
 --velo-de-k                # OPTIONAL host layout token: the diary-entry-scale
                            # subtree multiplier (frontend styles/diary-entry-scale.css,
                            # NOT variables.css); VSkeletonBubbles reads it with a

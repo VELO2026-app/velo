@@ -68,9 +68,11 @@ withDefaults(
   color: var(--velo-peach-700);
 }
 
+/* Text on the pink fill is the dark pink of the danger text (FE-245): pink-300
+   on pink-100 is under 4.5:1. */
 .v-badge--error {
   background: var(--velo-pink-100);
-  color: var(--velo-pink-300);
+  color: var(--velo-danger-text);
 }
 
 .v-badge--info {
@@ -81,7 +83,8 @@ withDefaults(
 /* Blue -- calm price / "free" tone (matches VTag blue colours) */
 .v-badge--blue {
   background: var(--velo-blue-100);
-  color: var(--velo-primary);
+  /* The darker primary on the light-blue fill (FE-252): the primary is under 4.5:1 there. */
+  color: var(--velo-primary-dark);
 }
 
 /* Muted -- low-key blue-grey for non-alarming "didn't happen" (no_show).

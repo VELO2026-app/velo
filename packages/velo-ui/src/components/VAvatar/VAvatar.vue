@@ -111,7 +111,8 @@ const initials = computed(() => {
   align-items: center;
   justify-content: center;
   background: var(--velo-bg-subtle);
-  color: var(--velo-primary);
+  /* Initials on the tinted plate: the darker primary holds 4.5:1 there (FE-252). */
+  color: var(--velo-primary-dark);
   flex-shrink: 0;
   overflow: hidden;
 }

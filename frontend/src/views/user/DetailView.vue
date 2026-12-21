@@ -287,8 +287,8 @@ function goBack(): void {
 .detail__date {
   font-size: var(--velo-fs-12);
   letter-spacing: 0.2475px;
-  opacity: 0.6;
-  color: var(--velo-text-primary);
+  /* The secondary text token, not the primary at 60%: that was under 4.5:1 on white (FE-244). */
+  color: var(--velo-text-secondary);
 }
 
 .detail__content {

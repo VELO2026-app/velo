@@ -43,14 +43,16 @@ withDefaults(
   white-space: nowrap;
 }
 
+/* Text on the light fills takes the dark step of its hue: the mid steps are
+   under 4.5:1 there (FE-252, FE-245). */
 .v-tag--blue {
   background: var(--velo-blue-100);
-  color: var(--velo-primary);
+  color: var(--velo-primary-dark);
 }
 
 .v-tag--pink {
   background: var(--velo-pink-100);
-  color: var(--velo-pink-300);
+  color: var(--velo-danger-text);
 }
 
 .v-tag--sand {
