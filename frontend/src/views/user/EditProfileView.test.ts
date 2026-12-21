@@ -363,6 +363,9 @@ beforeEach(() => {
   vi.mocked(mastersApi.getMyMasterProfile).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(mastersApi.submitMethodChangeRequest).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(mastersApi.updateMasterLanguages).mockReset().mockResolvedValue(masterProfile())
+  vi.mocked(mastersApi.updateMasterBio)
+    .mockReset()
+    .mockImplementation(async (bio) => masterProfile({ bio: bio.trim() || null }))
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
 
   useAuthStore().user = user()
@@ -511,6 +514,7 @@ describe('EditProfileView', () => {
       await flush()
 
       expect(usersApi.updateMe).toHaveBeenCalledWith({ bio: '' })
+      expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
     })
 
     it('a trimmed-empty first name is NOT sent (backend rejects empty via min_length)', async () => {
@@ -638,6 +642,7 @@ describe('EditProfileView', () => {
       // "Save languages" would overwrite the real languages with an empty set.
       expect(languagesSaveBtn()).toBeUndefined()
       expect(host?.querySelector('.edit-profile__methods-chips')).toBeNull()
+      expect(host?.querySelector('.v-textarea__field')).toBeNull()
 
       vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
         masterProfile({
@@ -816,6 +821,163 @@ describe('EditProfileView', () => {
       await flush()
 
       expect(languagesSaveBtn()?.disabled).toBe(false)
+    })
+  })
+
+  // ===========================================================================
+  describe('master: About is the master profile text (BE-391)', () => {
+    /** A master whose application text differs from the person's own About. */
+    function asMaster(bio: string | null = 'Веду медитации'): void {
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(masterProfile({ bio }))
+      useAuthStore().user = user({ role: 'master' })
+    }
+
+    it('shows the text of the master profile, not the own About of the person', async () => {
+      asMaster()
+      mount()
+      await flush()
+
+      expect(bioField().value).toBe('Веду медитации')
+    })
+
+    it('saves a changed text to the master profile only, cut at its edges', async () => {
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(bioField(), '  Новый текст \n')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(mastersApi.updateMasterBio).toHaveBeenCalledWith('Новый текст')
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
+      expect(toastInfo).toHaveBeenCalledWith('Профиль сохранён')
+      expect(back).toHaveBeenCalledTimes(1)
+    })
+
+    it('sends the name to the person and the text to the master profile', async () => {
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(bioField(), 'Новый текст')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ first_name: 'Мария' })
+      expect(mastersApi.updateMasterBio).toHaveBeenCalledWith('Новый текст')
+    })
+
+    it('leaves an untouched text out of the save, even one stored with edge spaces', async () => {
+      asMaster(' Веду медитации\n')
+      mount()
+      await flush()
+
+      saveBtn().click()
+      await flush()
+
+      expect(toastInfo).toHaveBeenCalledWith('Нет изменений')
+      expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
+    })
+
+    it('clears the text with an empty string', async () => {
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(bioField(), '')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(mastersApi.updateMasterBio).toHaveBeenCalledWith('')
+    })
+
+    it('shows the saved text when the screen opens again, with no second read', async () => {
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(bioField(), 'Новый текст')
+      await flush()
+      saveBtn().click()
+      await flush()
+      app?.unmount()
+      host?.remove()
+      mount()
+      await flush()
+
+      expect(bioField().value).toBe('Новый текст')
+      expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(1)
+    })
+
+    it('follows a re-read profile while the field is untouched', async () => {
+      asMaster()
+      mount()
+      await flush()
+
+      // Saving the languages reads the profile again.
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ bio: 'Текст от администратора' }),
+      )
+      languageChip('Английский')?.click()
+      await flush()
+      languagesSaveBtn()?.click()
+      await flush()
+
+      expect(bioField().value).toBe('Текст от администратора')
+    })
+
+    it('keeps typed text through a re-read of the profile', async () => {
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(bioField(), 'Мой черновик')
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ bio: 'Текст от администратора' }),
+      )
+      languageChip('Английский')?.click()
+      await flush()
+      languagesSaveBtn()?.click()
+      await flush()
+
+      expect(bioField().value).toBe('Мой черновик')
+    })
+
+    it('a failed save says so, keeps the text and stays on the screen', async () => {
+      vi.mocked(mastersApi.updateMasterBio).mockRejectedValueOnce(new Error('500'))
+      asMaster()
+      mount()
+      await flush()
+
+      setValue(bioField(), 'Новый текст')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Не удалось сохранить профиль')
+      expect(back).not.toHaveBeenCalled()
+      expect(bioField().value).toBe('Новый текст')
+    })
+
+    it('saves the name while the profile is unread, and sends no text', async () => {
+      vi.mocked(mastersApi.getMyMasterProfile).mockRejectedValue(new Error('500'))
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя'), 'Мария')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ first_name: 'Мария' })
+      expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
     })
   })
 
