@@ -43,3 +43,14 @@ describe('getPractices -- the language facet', () => {
     expect(requestedQuery().has('language')).toBe(false)
   })
 })
+
+describe('getPractices -- the gender facet', () => {
+  it('sends the chosen gender, and no gender key when the facet is unset', async () => {
+    await getPractices({ gender: 'female' })
+    expect(requestedQuery().getAll('gender')).toEqual(['female'])
+
+    vi.mocked(api.get).mockClear()
+    await getPractices({ gender: undefined })
+    expect(requestedQuery().has('gender')).toBe(false)
+  })
+})
