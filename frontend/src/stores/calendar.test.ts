@@ -22,6 +22,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useCalendarStore } from '@/stores/calendar'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 import type { PracticeResponse } from '@/api/types'
 
 const NOW_ISO = '2026-06-15T12:00:00.000Z' // mid-day UTC -- today's local midnight is 06-15T00:00Z under the TZ=UTC stub below
@@ -201,6 +202,31 @@ describe('useCalendarStore', () => {
       expect(store.quietWindow).toBe(false)
     })
 
+    it('a gender facet (FE-488) reaches the key only while the instance shows genders', () => {
+      const store = useCalendarStore()
+      applyAppSettings({ ...APP_SETTINGS_START, master_gender_enabled: true })
+      store.applyFilters({ gender: 'female' })
+      expect(store.weekParams.filters.gender).toBe('female')
+
+      // The admin turns the setting off while the facet is on: the backend
+      // would answer it with an empty week.
+      applyAppSettings(APP_SETTINGS_START)
+      expect(store.weekParams.filters.gender).toBeUndefined()
+    })
+
+    it("a master's calendar takes no facet, the tab calendar keeps its own", () => {
+      const store = useCalendarStore()
+      store.init()
+      store.applyFilters({ language: ['English'] })
+
+      store.setMasterScope('master_1')
+      expect(store.weekParams.filters).toEqual({})
+      expect(store.tabWeekParams().filters.language).toEqual(['English'])
+
+      store.setMasterScope(null)
+      expect(store.weekParams.filters.language).toEqual(['English'])
+    })
+
     it('a language facet (FE-482) reaches the key and is cleared by an empty apply', () => {
       const store = useCalendarStore()
 
@@ -256,15 +282,11 @@ describe('useCalendarStore', () => {
       store.init()
       store.nextWeek()
       store.applyFilters({ direction: ['meditation'] })
+      const tabWeek = store.weekParams
       store.setMasterScope('m1', 'g1')
 
-      expect(store.tabWeekParams()).toEqual({
-        ...store.weekParams,
-        master: null,
-        schoolFilter: null,
-        school: null,
-      })
-      expect(store.tabWeekParams().filters).toMatchObject({ direction: ['meditation'] })
+      expect(store.tabWeekParams()).toEqual(tabWeek)
+      expect(tabWeek.filters.direction).toEqual(['meditation'])
       expect(store.quietWindow).toBe(false)
     })
   })

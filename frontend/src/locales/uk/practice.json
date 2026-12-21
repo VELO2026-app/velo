@@ -12,7 +12,12 @@
     "apply": "Застосувати",
     "resetDates": "Скинути дати",
     "timeOfDay": "Час",
-    "language": "Мова"
+    "language": "Мова",
+    "gender": "Стать спеціаліста",
+    "genderChips": {
+      "female": "Жінка",
+      "male": "Чоловік"
+    }
   },
   "calendarCard": {
     "paid": "Оплачено"

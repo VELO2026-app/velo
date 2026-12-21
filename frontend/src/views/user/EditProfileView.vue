@@ -13,12 +13,17 @@
                   backend confirms (BE-265); the profile PATCH no longer takes it.
     - Phone    -> credentials JSONB "phone". Soft, international validation
                   (digits/space/+()-, >=5 digits). Empty string clears it.
-    - About     -> credentials JSONB "bio", max 2000 chars. Empty clears.
+    - About     -> max 2000 chars. A client's is credentials JSONB "bio",
+                  empty clears. A master's is the master profile's (BE-391),
+                  the text of the application that clients read: a stored one
+                  cannot be erased (the application requires it too).
     - Change photo -> stub toast (no upload infra; avatar comes from Telegram).
 
   SAVE: collects only changed fields and sends them via updateProfile (PATCH
   /users/me). phone/bio cleared by sending "" (not null) -- matches the
-  backend variant (b) semantics.
+  backend variant (b) semantics. A master's About goes by its own request
+  (PATCH /masters/me/bio) after the person's one, and the person's own "bio"
+  is left as it is. The two are not one transaction: a failed About says so.
 
   DELETE (Screen D): the red delete CTA
   (i18n:user.screens.editProfile.deleteCta) opens a confirm modal. The
@@ -178,8 +183,9 @@
         </VButton>
       </div>
 
-      <!-- About -->
+      <!-- About. A master's comes with the master profile: none while it is unread. -->
       <VTextarea
+        v-if="!isMaster || masterLoaded"
         v-model="form.bio"
         :label="t('user.screens.editProfile.about.label')"
         :rows="4"
@@ -281,9 +287,15 @@ import {
 import { IconWarning } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { useMasterProfile } from '@/composables/queries/master'
+import { useQueryCache } from '@pinia/colada'
+import { setMasterProfile, useMasterProfile } from '@/composables/queries/master'
 import { extractApiError } from '@/composables/useApiError'
-import { submitMethodChangeRequest, updateMasterGender, updateMasterLanguages } from '@/api/masters'
+import {
+  submitMethodChangeRequest,
+  updateMasterBio,
+  updateMasterGender,
+  updateMasterLanguages,
+} from '@/api/masters'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
@@ -305,6 +317,7 @@ const router = useRouter()
 const { onFieldFocus } = useKeyboardFieldScroll()
 const toast = useToast()
 const authStore = useAuthStore()
+const queryCache = useQueryCache()
 const settings = useAppSettings()
 
 const user = computed(() => authStore.user)
@@ -481,19 +494,36 @@ const displayName = computed(() => {
   return parts.length > 0 ? parts.join(' ') : t('user.screens.editProfile.fallback.user')
 })
 
+/** The About text as stored: a master's in the master profile (BE-391), a client's on the person. */
+const storedBio = computed(
+  () => (isMaster.value ? masterProfile.value?.bio : user.value?.bio) ?? '',
+)
+
 // Editable form, initialised from the current profile. Phone + bio restored to
 // match the «2 Edit Profile» design (the 2026-06-04 trim was unintended).
 const form = reactive({
   firstName: user.value?.first_name ?? '',
   lastName: user.value?.last_name ?? '',
   birthDate: user.value?.birth_date ?? '',
-  bio: user.value?.bio ?? '',
+  bio: storedBio.value,
+})
+
+// The master profile may answer, or answer anew, after the screen is built:
+// an untouched field follows it, typed text stays.
+watch(storedBio, (next, prev) => {
+  if (form.bio === prev) form.bio = next
 })
 
 // -- Validation (mirrors backend soft rules) --------------------------------
-const bioError = computed((): string =>
-  form.bio.length > 2000 ? t('user.screens.editProfile.bioMax') : '',
-)
+const bioError = computed((): string => {
+  if (form.bio.length > 2000) return t('user.screens.editProfile.bioMax')
+  // The front's own rule, as on the application: the server would take an
+  // empty one. A master with no text stored is not held up by it.
+  if (isMaster.value && !form.bio.trim() && storedBio.value.trim()) {
+    return t('user.screens.editProfile.bioRequired')
+  }
+  return ''
+})
 
 const hasErrors = computed(() => !!bioError.value)
 
@@ -526,23 +556,43 @@ async function onSave(): Promise<void> {
   if (form.birthDate !== (user.value?.birth_date ?? '')) {
     body.birth_date = form.birthDate
   }
-  const nextBio = form.bio.trimEnd()
-  if (nextBio !== (user.value?.bio ?? '')) {
+  // The master profile's text is cut at both edges by the server, so the
+  // comparison cuts both sides: an untouched field is never sent.
+  const nextBio = isMaster.value ? form.bio.trim() : form.bio.trimEnd()
+  const bioChanged = nextBio !== (isMaster.value ? storedBio.value.trim() : storedBio.value)
+  if (bioChanged && !isMaster.value) {
     body.bio = nextBio
   }
+  const masterBio = bioChanged && isMaster.value ? nextBio : null
 
-  if (Object.keys(body).length === 0) {
+  const personChanged = Object.keys(body).length > 0
+  if (!personChanged && masterBio === null) {
     toast.info(t('user.screens.editProfile.toast.noChanges'))
     return
   }
 
   saving.value = true
+  let savingAbout = false
   try {
-    await authStore.updateProfile(body)
+    if (personChanged) await authStore.updateProfile(body)
+    if (masterBio !== null) {
+      savingAbout = true
+      const saved = await updateMasterBio(masterBio)
+      setMasterProfile(queryCache, () => saved)
+    }
     toast.info(t('user.screens.editProfile.toast.saved'))
     router.back()
   } catch (error) {
-    toast.error(extractApiError(error, t('user.screens.editProfile.toast.saveFailed')))
+    // The person's fields may already be saved, so the About text is named.
+    // Not through the fallback: a mapped server phrase would replace it.
+    toast.error(
+      savingAbout
+        ? t('user.screens.editProfile.toast.bioFailed', {
+            // Never an empty reason: the trace code is appended to it.
+            reason: extractApiError(error, t('common.tryAgain')),
+          })
+        : extractApiError(error, t('user.screens.editProfile.toast.saveFailed')),
+    )
   } finally {
     saving.value = false
   }

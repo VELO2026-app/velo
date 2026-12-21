@@ -13,7 +13,7 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { APP_SETTINGS_START } from '@/utils/appSettings'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
@@ -268,5 +268,68 @@ describe('CalendarFilterModal -- the language chips', () => {
     await nextTick()
 
     expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ language: undefined }))
+  })
+})
+
+// FE-488: the psychologist's gender, only where the instance shows genders.
+describe('CalendarFilterModal -- the gender chips', () => {
+  afterEach(() => {
+    applyAppSettings(APP_SETTINGS_START)
+  })
+
+  function genderGroup(): HTMLElement | undefined {
+    return Array.from(document.body.querySelectorAll<HTMLElement>('.cal-filter__group')).find(
+      (group) => group.querySelector('h3')?.textContent?.trim() === 'Пол специалиста',
+    )
+  }
+
+  function genderChip(label: string): HTMLButtonElement | undefined {
+    return Array.from(genderGroup()?.querySelectorAll('button') ?? []).find(
+      (b) => b.textContent?.trim() === label,
+    )
+  }
+
+  it('draws no group where the instance hides genders', () => {
+    mount()
+
+    expect(genderGroup()).toBeUndefined()
+    expect(findChip('Женщина')).toBeUndefined()
+  })
+
+  it('applies one gender at a time; a second tap or «Все» of the group clears it', async () => {
+    applyAppSettings({ ...APP_SETTINGS_START, master_gender_enabled: true })
+    mount({ time_of_day: 'morning' })
+
+    genderChip('Женщина')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ gender: 'female' }))
+
+    genderChip('Мужчина')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ gender: 'male' }))
+
+    genderChip('Мужчина')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ gender: undefined }))
+
+    genderChip('Женщина')?.click()
+    await nextTick()
+    genderChip('Все')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(
+      expect.objectContaining({ gender: undefined, time_of_day: 'morning' }),
+    )
+  })
+
+  it('opens with the filter on, and «Сбросить» clears it', async () => {
+    applyAppSettings({ ...APP_SETTINGS_START, master_gender_enabled: true })
+    mount({ gender: 'male' })
+    await nextTick()
+    expect(genderChip('Мужчина')?.className).toContain('v-chip--active')
+
+    findChip('Сбросить')?.click()
+    await nextTick()
+
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ gender: undefined }))
   })
 })

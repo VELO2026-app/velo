@@ -15,6 +15,10 @@
     - Language (i18n:filters.language)     -- All + multi-select chips (FE-482):
                                               the instance's practice languages,
                                               named in the interface language
+    - Gender (i18n:filters.gender)         -- All + single-select chips (FE-488):
+                                              the psychologist's gender, only
+                                              where the instance shows genders
+                                              (master_gender_enabled)
 
   F-8 (2026-05-29):
     1. No apply button (i18n:filters.apply) — every chip click immediately
@@ -195,6 +199,31 @@
         </div>
       </section>
 
+      <!-- Psychologist's gender (single-select, FE-488) -->
+      <section v-if="settings.master_gender_enabled" class="cal-filter__group">
+        <h3 class="cal-filter__label">{{ t('filters.gender') }}</h3>
+        <div class="cal-filter__chips">
+          <VChip
+            size="md"
+            clickable
+            :active="draft.gender === undefined"
+            @click="clearSingle('gender')"
+          >
+            {{ t('common.all') }}
+          </VChip>
+          <VChip
+            v-for="value in GENDERS"
+            :key="value"
+            size="md"
+            clickable
+            :active="draft.gender === value"
+            @click="toggleSingle('gender', value)"
+          >
+            {{ t(`filters.genderChips.${value}`) }}
+          </VChip>
+        </div>
+      </section>
+
       <!-- F-8: Only the reset button (i18n:common.reset). The apply button
            was removed — every chip tap already emits apply. Closing the
            modal = the X in the VModal header. -->
@@ -219,7 +248,7 @@ import { catalogDirectionOptions, catalogStylesForDirection } from '@/utils/prac
 import { directionLabel, resolveStyleLabel } from '@/utils/methodTaxonomy'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import type { CalendarFacetFilters } from '@/stores/calendar'
-import type { PracticeDifficulty, DurationBucket, TimeOfDay } from '@/api/types'
+import type { PracticeDifficulty, DurationBucket, TimeOfDay, MasterGender } from '@/api/types'
 
 // tz-i18n 2.2a: heading/section labels/all-chips/reset via filters.*/common.*.
 
@@ -283,6 +312,8 @@ const languageChips = computed((): { value: string; label: string }[] =>
   LANGUAGES.map((value) => ({ value, label: practiceLanguageName(value) })),
 )
 
+const GENDERS = ['female', 'male'] as const satisfies readonly MasterGender[]
+
 // -- Local draft state (single direction; array kept for type compat) --
 // F-8: style now multi-select (array). buildFilters omits empty axes.
 interface Draft {
@@ -292,6 +323,7 @@ interface Draft {
   duration_bucket: DurationBucket | undefined
   time_of_day: TimeOfDay | undefined
   language: string[]
+  gender: MasterGender | undefined
 }
 
 const draft = reactive<Draft>({
@@ -301,6 +333,7 @@ const draft = reactive<Draft>({
   duration_bucket: undefined,
   time_of_day: undefined,
   language: [],
+  gender: undefined,
 })
 
 /** Convenience accessor: the single selected direction, or undefined for the
@@ -337,6 +370,7 @@ function syncFromProps(): void {
   draft.duration_bucket = props.filters.duration_bucket
   draft.time_of_day = props.filters.time_of_day
   draft.language = [...(props.filters.language ?? [])]
+  draft.gender = props.filters.gender
 }
 
 watch(
@@ -356,6 +390,7 @@ function buildFilters(): CalendarFacetFilters {
     duration_bucket: draft.duration_bucket,
     time_of_day: draft.time_of_day,
     language: draft.language.length ? [...draft.language] : undefined,
+    gender: draft.gender,
   }
 }
 
@@ -424,10 +459,10 @@ function clearLanguage(): void {
   applyNow()
 }
 
-// -- Single-select axes (duration_bucket / time_of_day) --
-type SingleKey = 'duration_bucket' | 'time_of_day'
+// -- Single-select axes (duration_bucket / time_of_day / gender) --
+type SingleKey = 'duration_bucket' | 'time_of_day' | 'gender'
 
-function toggleSingle(key: SingleKey, value: DurationBucket | TimeOfDay): void {
+function toggleSingle(key: SingleKey, value: DurationBucket | TimeOfDay | MasterGender): void {
   draft[key] = (draft[key] === value ? undefined : value) as never
   applyNow()
 }
@@ -447,6 +482,7 @@ function onReset(): void {
   draft.duration_bucket = undefined
   draft.time_of_day = undefined
   draft.language = []
+  draft.gender = undefined
   applyNow()
 }
 </script>
