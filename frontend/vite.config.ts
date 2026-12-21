@@ -383,6 +383,13 @@ export default defineConfig(({ mode }) => {
         // (anything else). The registration script
         // is still auto-injected (registerSW.js) -- no app-side registerSW().
         registerType: 'autoUpdate',
+        // FE-493: the manifest icons reach the precache through globPatterns
+        // alone (PRECACHED_ICONS). The plugin's own pass hashes them from
+        // public/ -- the core's icons -- while the glob hashes dist/, where
+        // skinAssetSpill has put the skin's: one URL, two revisions, and
+        // workbox then refuses the whole worker (no precache, no runtime
+        // caching). build-matrix fails on a URL listed twice.
+        includeManifestIcons: false,
         // Include these file types in precache.
         workbox: {
           // FE-157 s2 (owner decision R1): the precache is the SHELL only --
