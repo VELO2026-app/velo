@@ -1,10 +1,10 @@
 <!--
   VELO Frontend -- PhoneCatalogView (FE-450)
 
-  The catalog on a phone: add, rename, hide and restore directions, styles
-  and service kinds, with the web catalog's own parts, the list of directions
-  as pills above the open one. The order of any of them changes on a computer
-  only (PM-49), so no order field is here. The tab rides the URL.
+  The catalog on a phone: add, rename, hide and restore directions, styles,
+  topics and service kinds, with the web catalog's own parts, the list of
+  directions as pills above the open one. The order of any of them changes on a
+  computer only (PM-49), so no order field is here. The tab rides the URL.
 -->
 
 <template>
@@ -21,7 +21,9 @@
       @update:model-value="setTab"
     />
 
-    <CatalogServiceKinds v-if="tab === 'service-kinds'" :can-manage="canManage" phone />
+    <CatalogTopics v-if="tab === 'topics'" :can-manage="canManage" phone />
+
+    <CatalogServiceKinds v-else-if="tab === 'service-kinds'" :can-manage="canManage" phone />
 
     <ConsoleLoading v-else-if="loading" data-testid="catalog-loading" />
     <VEmptyState
@@ -63,6 +65,7 @@ import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import CatalogDirectionList from '@/components/console/content/CatalogDirectionList.vue'
 import CatalogDirectionPanel from '@/components/console/content/CatalogDirectionPanel.vue'
 import CatalogServiceKinds from '@/components/console/content/CatalogServiceKinds.vue'
+import CatalogTopics from '@/components/console/content/CatalogTopics.vue'
 import PhoneScreen from '@/components/console/phone/PhoneScreen.vue'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
@@ -72,12 +75,13 @@ import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
 
-type CatalogTab = 'directions' | 'service-kinds'
-const TABS: readonly [CatalogTab, ...CatalogTab[]] = ['directions', 'service-kinds']
+type CatalogTab = 'directions' | 'topics' | 'service-kinds'
+const TABS: readonly [CatalogTab, ...CatalogTab[]] = ['directions', 'topics', 'service-kinds']
 
 const { value: tab, set: setTab } = useUrlChoice('tab', TABS, [])
 const tabOptions = computed<SegmentOption[]>(() => [
   { value: 'directions', label: t('console.catalog.tabs.directions') },
+  { value: 'topics', label: t('console.catalog.tabs.topics') },
   { value: 'service-kinds', label: t('console.catalog.tabs.serviceKinds') },
 ])
 
@@ -132,6 +136,7 @@ const selected = computed(
 }
 
 :deep(.catalog-styles__icon),
+:deep(.catalog-topics__icon),
 :deep(.catalog-service-kinds__icon) {
   width: var(--velo-size-44);
   height: var(--velo-size-44);
