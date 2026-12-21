@@ -12,7 +12,7 @@
 // The measure therefore gzips the files with every chunk-name hash replaced by
 // one constant of the same length. The bytes stay the same; only the part that
 // follows from names, not from code, is gone. The number is lower than the
-// download by what the hashes cost: ~4.3 kB, 4320 B on the core build. The
+// download by what the hashes cost: ~4.5 kB, 4528 B on the core build. The
 // gzip ceilings in bundle-budget.json are set for this measure (150 kB as
 // shipped less NAME_COST_LIMIT, scripts/lib/bundle-budget.mjs), and the gate
 // fails when the cost passes the limit (docs/agents/bundle.md).

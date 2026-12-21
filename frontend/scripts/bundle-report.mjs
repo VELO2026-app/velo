@@ -11,7 +11,7 @@
 // one constant (FE-434, scripts/lib/chunk-names.mjs): a CSS edit renames a
 // chunk, and gzip packs the startup chunk by up to ~100 B differently with the
 // same code. The result is the size of the code, lower than the download by
-// the cost of the names (~4.3 kB, 4320 B on the core build); `gzipBuilt` in --json (and "as built" in the
+// the cost of the names (~4.5 kB, 4528 B on the core build at BE-314); `gzipBuilt` in --json (and "as built" in the
 // report) is the gzip of the files as they are. Raw bytes and the precache are
 // not affected.
 //
