@@ -125,6 +125,9 @@
      its own value -- that
      would then be a decision, not a leftover. */
   --velo-error-text: var(--velo-danger-text);
+  /* Destructive menu command, text and icon (FE-495). The core keeps the
+     product's red; a skin may give the menu its own. */
+  --velo-menu-danger: var(--velo-danger-text);
 
   /* Success (green) */
   --velo-success-text: var(--velo-teal-700);
