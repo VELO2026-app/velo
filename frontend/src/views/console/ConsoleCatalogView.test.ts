@@ -26,14 +26,17 @@ import * as taxonomyApi from '@/api/taxonomy'
 import * as extrasApi from '@/api/adminCatalogExtras'
 import * as kindsApi from '@/api/serviceKinds'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
+import * as topicsApi from '@/api/topics'
+import type { AdminTopic } from '@/api/topics'
 import { ApiResponseError } from '@/api/client'
 import type { TaxonomyDirectionItem, TaxonomyStyleItem } from '@/api/taxonomy'
 
 vi.mock('@/api/taxonomy')
 // A demo build only; what it shows is consoleCatalogExtrasDemo.test.ts.
 vi.mock('@/api/adminCatalogExtras')
-// The second tab (FE-396).
+// The other tabs (FE-396, FE-382).
 vi.mock('@/api/serviceKinds')
+vi.mock('@/api/topics')
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -1210,6 +1213,224 @@ describe('ConsoleCatalogView: service kinds tab', () => {
     expect(billing()).toEqual(['За участника', 'За участника', 'За участника'])
     expect(host?.querySelector('[role="checkbox"]')).toBeNull()
     expect(host?.querySelector('button[aria-label^="Изменить вид услуги"]')).toBeNull()
+    vi.unstubAllGlobals()
+  })
+})
+
+// FE-382 (BE-314): the tab of the topics a client comes with.
+describe('ConsoleCatalogView: topics tab', () => {
+  const topic = (over: Partial<AdminTopic>): AdminTopic => ({
+    id: 't_0',
+    label: 'Тема',
+    display_order: 0,
+    is_active: true,
+    ...over,
+  })
+  const ANXIETY = topic({ id: 't_a', label: 'Тревога', display_order: 1 })
+  const STRESS = topic({ id: 't_s', label: 'Выгорание', display_order: 2 })
+  const HIDDEN = topic({ id: 't_h', label: 'Перемены', display_order: 7, is_active: false })
+
+  /** The server's topics; a test changes them to say what a write did. */
+  let topics: AdminTopic[]
+
+  beforeEach(() => {
+    topics = [ANXIETY, STRESS, HIDDEN]
+    vi.mocked(topicsApi.getAdminTopics)
+      .mockReset()
+      .mockImplementation(async () => ({ topics }))
+    vi.mocked(topicsApi.createTopic).mockReset()
+    vi.mocked(topicsApi.updateTopic).mockReset()
+  })
+
+  /** The server takes a PATCH and the next read shows it. */
+  function acceptUpdates(): void {
+    vi.mocked(topicsApi.updateTopic).mockImplementation(async (id, body) => {
+      topics = topics.map((x) => (x.id === id ? { ...x, ...body } : x) as AdminTopic)
+      return topics.find((x) => x.id === id) as AdminTopic
+    })
+  }
+
+  const topicRows = (): string[] => styleRows()
+  const has = (testid: string): boolean => host?.querySelector(`[data-testid="${testid}"]`) != null
+
+  it('the tab lists the topics, hidden ones off, and rides the URL', async () => {
+    await mountAndLoad()
+    expect(has('catalog-topics')).toBe(false)
+    expect(topicsApi.getAdminTopics).not.toHaveBeenCalled()
+
+    await click(button('Темы'))
+
+    expect(router.currentRoute.value.query.tab).toBe('topics')
+    expect(has('direction-item')).toBe(false)
+    expect(topicRows()).toEqual(['Тревога #1 on', 'Выгорание #2 on', 'Перемены #7 off'])
+  })
+
+  it('an empty list says so, and the add control stays', async () => {
+    topics = []
+    await mountAndLoad('/?tab=topics')
+
+    expect(host?.textContent).toContain('Тем пока нет')
+    expect(button('Добавить тему')).toBeTruthy()
+  })
+
+  it('adds a topic last in the order and shows what the refetch returned', async () => {
+    await mountAndLoad('/?tab=topics')
+    vi.mocked(topicsApi.createTopic).mockImplementation(async (body) => {
+      const created = topic({ id: 't_new', ...body })
+      topics = [...topics, created]
+      return created
+    })
+
+    await click(button('Добавить тему'))
+    type(field('Название темы'), '  Самооценка ')
+    await flush()
+    await click(byTestId('topic-add-confirm'))
+
+    expect(topicsApi.createTopic).toHaveBeenCalledWith({ label: 'Самооценка', display_order: 8 })
+    expect(toastSuccess).toHaveBeenCalledWith('Тема добавлена')
+    expect(has('topic-add-row')).toBe(false)
+    expect(topicRows()).toContain('Самооценка #8 on')
+  })
+
+  it('a name already taken is said in words and stays typed', async () => {
+    await mountAndLoad('/?tab=topics')
+    vi.mocked(topicsApi.createTopic).mockRejectedValue(
+      new ApiResponseError(409, 'twin', 'topic_label_taken'),
+    )
+
+    await click(button('Добавить тему'))
+    type(field('Название темы'), 'тревога')
+    await flush()
+    await click(byTestId('topic-add-confirm'))
+
+    expect(toastError).toHaveBeenCalledWith('Тема с таким названием уже есть')
+    expect(field('Название темы').value).toBe('тревога')
+  })
+
+  it('renames and reorders in the row; only the changes are sent', async () => {
+    acceptUpdates()
+    await mountAndLoad('/?tab=topics')
+
+    await click(byLabel('Изменить тему Тревога'))
+    type(field('Порядок'), '4')
+    await flush()
+    await click(byLabel('Сохранить'))
+
+    expect(topicsApi.updateTopic).toHaveBeenCalledWith('t_a', { display_order: 4 })
+
+    await click(byLabel('Изменить тему Выгорание'))
+    type(field('Тема'), 'Стресс и выгорание')
+    await flush()
+    await click(byLabel('Сохранить'))
+
+    expect(topicsApi.updateTopic).toHaveBeenLastCalledWith('t_s', { label: 'Стресс и выгорание' })
+    expect(topicRows()).toContain('Стресс и выгорание #2 on')
+  })
+
+  it('saving an unchanged row sends nothing', async () => {
+    await mountAndLoad('/?tab=topics')
+
+    await click(byLabel('Изменить тему Тревога'))
+    await click(byLabel('Сохранить'))
+
+    expect(topicsApi.updateTopic).not.toHaveBeenCalled()
+  })
+
+  it('Save is off for a blank name or an order the API refuses', async () => {
+    await mountAndLoad('/?tab=topics')
+    await click(byLabel('Изменить тему Тревога'))
+
+    for (const order of ['-1', '1.5', '10001', '']) {
+      type(field('Порядок'), order)
+      await flush()
+      expect(byLabel('Сохранить').disabled, order).toBe(true)
+    }
+    type(field('Порядок'), '10000')
+    type(field('Тема'), '  ')
+    await flush()
+    expect(byLabel('Сохранить').disabled).toBe(true)
+  })
+
+  it('a rename onto another topic is told and keeps the row in edit', async () => {
+    await mountAndLoad('/?tab=topics')
+    vi.mocked(topicsApi.updateTopic).mockRejectedValue(
+      new ApiResponseError(409, 'twin', 'topic_label_taken'),
+    )
+
+    await click(byLabel('Изменить тему Тревога'))
+    type(field('Тема'), 'Выгорание')
+    await flush()
+    await click(byLabel('Сохранить'))
+
+    expect(toastError).toHaveBeenCalledWith('Тема с таким названием уже есть')
+    expect(field('Тема').value).toBe('Выгорание')
+  })
+
+  it('hides and shows with the switch; a failure says so and the switch stays', async () => {
+    acceptUpdates()
+    await mountAndLoad('/?tab=topics')
+
+    await click(byRoleLabel('Видна: Тревога'))
+    expect(topicsApi.updateTopic).toHaveBeenCalledWith('t_a', { is_active: false })
+    expect(topicRows()).toContain('Тревога #1 off')
+
+    vi.mocked(topicsApi.updateTopic).mockRejectedValue(new Error('down'))
+    await click(byRoleLabel('Видна: Перемены'))
+
+    expect(toastError).toHaveBeenCalledWith('Не удалось изменить видимость')
+    expect(topicRows()).toContain('Перемены #7 off')
+  })
+
+  it('a failed first read is an error with Retry, not an empty list', async () => {
+    vi.mocked(topicsApi.getAdminTopics).mockRejectedValueOnce(new Error('down'))
+    await mountAndLoad('/?tab=topics')
+
+    expect(host?.querySelector('.v-empty__title')?.textContent).toBe('Не удалось загрузить темы')
+    expect(host?.textContent).not.toContain('Тем пока нет')
+
+    await click(button('Повторить'))
+
+    expect(topicRows()).toHaveLength(3)
+  })
+
+  it('a refetch on a return keeps the rows, takes the fresh answer and tells a failure', async () => {
+    await mountAndLoad('/?tab=topics')
+    const refetch = async (): Promise<void> => {
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.topics() })
+        .catch(() => {})
+      await flush()
+    }
+
+    topics = [ANXIETY]
+    await refetch()
+    expect(topicRows()).toEqual(['Тревога #1 on'])
+
+    vi.mocked(topicsApi.getAdminTopics).mockRejectedValue(new Error('down'))
+    await refetch()
+
+    expect(topicRows()).toEqual(['Тревога #1 on'])
+    expect(toastError).toHaveBeenCalledWith('Не удалось загрузить темы')
+  })
+
+  it('a role that only views reads the topics without writing controls', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    vi.mocked(extrasApi.getCatalogExtras).mockResolvedValue({ directions: [], styles: [] })
+    mockRoleLevels({ catalog: 'view' })
+    await mountAndLoad('/?tab=topics')
+    await roleLevelsReceived()
+    await flush()
+
+    expect(topicRows()).toHaveLength(3)
+    expect(
+      Array.from(host?.querySelectorAll('button') ?? []).map((b) => b.textContent?.trim()),
+    ).not.toContain('Добавить тему')
+    expect(
+      Array.from(host?.querySelectorAll<HTMLButtonElement>('[role="switch"]') ?? []).map(
+        (el) => el.disabled,
+      ),
+    ).toEqual([true, true, true])
+    expect(host?.querySelector('button[aria-label^="Изменить тему"]')).toBeNull()
     vi.unstubAllGlobals()
   })
 })

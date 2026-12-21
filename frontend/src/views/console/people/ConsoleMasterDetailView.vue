@@ -9,8 +9,9 @@
               directions and the counters the list carries (schools,
               practices, students, payout);
     right  -- the verdict card while the application is pending (approve /
-              reject with a reason), the profile as editable rows, and for a
-              verified master the rights and the revoke card.
+              reject with a reason), the profile as editable rows, the topics
+              (MasterTopicsCard, FE-382), and for a verified master the rights
+              and the revoke card.
 
   DATA IS REAL: GET /admin/masters/{id}, always fetched (no instant paint
   from the list). Not on the backend yet, so not here: rating, writing to the
@@ -133,6 +134,7 @@
         </ConsoleCard>
         <MasterActionsCard v-if="isVerified && canManage" :master-id="master.id" />
         <MasterProfileForm :master="master" :readonly="!canManage" />
+        <MasterTopicsCard :master="master" :readonly="!canManage" />
         <MasterRateCard
           v-if="isVerified && maySeeMoney()"
           :master-id="master.id"
@@ -175,6 +177,7 @@ import MasterActionsCard from '@/components/console/people/MasterActionsCard.vue
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
+import MasterTopicsCard from '@/components/console/people/MasterTopicsCard.vue'
 import { useMasterCardExtras } from '@/components/console/people/useMasterCardExtras'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import MasterRateCard from '@/components/console/finance/MasterRateCard.vue'
