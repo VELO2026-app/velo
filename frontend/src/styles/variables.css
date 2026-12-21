@@ -75,6 +75,9 @@
   /* === Colors: Borders === */
   --velo-border: var(--velo-blue-200);
   --velo-border-light: color-mix(in srgb, var(--velo-blue-200) 30%, transparent);
+  /* Frame and dividers of the open menu (FE-494). The core keeps the shared
+     border; a skin may give the menu its own. */
+  --velo-menu-border: var(--velo-border);
 
   /* === Colors: Semantic base === */
   --velo-success: var(--velo-teal-400);
@@ -125,6 +128,9 @@
      its own value -- that
      would then be a decision, not a leftover. */
   --velo-error-text: var(--velo-danger-text);
+  /* Destructive menu command, text and icon (FE-495). The core keeps the
+     product's red; a skin may give the menu its own. */
+  --velo-menu-danger: var(--velo-danger-text);
 
   /* Success (green) */
   --velo-success-text: var(--velo-teal-700);
