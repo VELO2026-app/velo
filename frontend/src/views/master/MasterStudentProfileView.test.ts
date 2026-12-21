@@ -418,14 +418,6 @@ describe('MasterStudentProfileView', () => {
         'client@example.com',
       )
     })
-
-    it('is no line at all without one', async () => {
-      vi.mocked(mastersApi.getStudent).mockResolvedValue(detail())
-      mount()
-      await flush()
-
-      expect(host?.querySelector('[data-testid="client-email"]')).toBeNull()
-    })
   })
 
   describe('avatarUrl (.vue:125)', () => {

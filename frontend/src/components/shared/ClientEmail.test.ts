@@ -75,7 +75,7 @@ describe('ClientEmail', () => {
     await press(el)
 
     expect(document.getSelection()?.toString()).toBe('client@example.com')
-    expect(toast.error).toHaveBeenCalledWith('Не удалось скопировать почту')
+    expect(toast.error).toHaveBeenCalledWith('Не удалось скопировать. Адрес выделен')
     expect(toast.success).not.toHaveBeenCalled()
   })
 })

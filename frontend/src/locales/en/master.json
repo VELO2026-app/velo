@@ -58,7 +58,7 @@
     "clientEmail": {
       "copy": "Copy email",
       "copied": "Email copied",
-      "copyFailed": "Could not copy the email"
+      "copyFailed": "Could not copy. The address is selected"
     },
     "createPractice": {
       "draft": {

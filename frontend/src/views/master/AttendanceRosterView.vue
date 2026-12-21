@@ -98,7 +98,7 @@
           </h2>
           <div v-for="item in visibleAttended" :key="item.booking_id" class="roster__row">
             <IconCheck :size="24" class="roster__ic roster__ic--ok" />
-            <div class="roster__who">
+            <div class="roster__who" :class="{ 'roster__who--email': item.email }">
               <span class="roster__name">{{ displayName(item) }}</span>
               <ClientEmail :email="item.email" />
             </div>
@@ -115,7 +115,7 @@
           <h2 class="velo-section-title">{{ t('masterScreens.attendanceRoster.missed') }}</h2>
           <div v-for="item in visibleNoShow" :key="item.booking_id" class="roster__row">
             <IconClose :size="24" class="roster__ic roster__ic--no" />
-            <div class="roster__who">
+            <div class="roster__who" :class="{ 'roster__who--email': item.email }">
               <span class="roster__name">{{ displayName(item) }}</span>
               <ClientEmail :email="item.email" />
             </div>
@@ -297,6 +297,10 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+/* Air around the two lines only: a row without an address keeps its own height. */
+.roster__who--email {
   padding-block: var(--space-2);
 }
 

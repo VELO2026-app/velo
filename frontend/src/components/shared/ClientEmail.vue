@@ -12,10 +12,10 @@
     <span ref="text" class="client-email__text">{{ email }}</span>
     <button
       type="button"
-      class="client-email__copy"
+      class="client-email__copy velo-tap-target"
       :aria-label="t('masterScreens.clientEmail.copy')"
       data-testid="client-email-copy"
-      @click.stop="copy"
+      @click="copy"
     >
       <IconCopy :size="16" />
     </button>
@@ -71,7 +71,8 @@ async function copy(): Promise<void> {
   user-select: text;
 }
 
-/* A 32 px target around a 16 px glyph; the negative margin keeps the line its own height. */
+/* A 33 px box around a 16 px glyph, its tap area grown to 44 px by velo-tap-target; the
+   negative margin keeps the box from stretching the line. */
 .client-email__copy {
   display: inline-flex;
   flex-shrink: 0;
