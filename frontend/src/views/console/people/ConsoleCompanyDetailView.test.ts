@@ -512,6 +512,62 @@ describe('ConsoleCompanyDetailView', () => {
     expect(facts()[3]).toEqual(['Контактная почта', '—'])
   })
 
+  // -- The requisites form and the server's bounds (BE-365) --
+  async function openRequisites(): Promise<{
+    form: HTMLFormElement
+    email: HTMLInputElement
+    number: HTMLInputElement
+  }> {
+    button(section('company-requisites'), 'Изменить').click()
+    await flush()
+    const form = document.body.querySelector<HTMLFormElement>('.company-form')
+    const [email, number] = Array.from(form?.querySelectorAll('input') ?? [])
+    if (!form || !email || !number) throw new Error('no requisites form')
+    return { form, email, number }
+  }
+
+  async function submitRequisites(form: HTMLFormElement): Promise<void> {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+  }
+
+  it('takes no more of a requisite than the API keeps', async () => {
+    await mount()
+
+    const { email, number } = await openRequisites()
+
+    expect([email.maxLength, number.maxLength]).toEqual([254, 100])
+  })
+
+  it('writes a refused address at its field and keeps what was typed', async () => {
+    vi.mocked(companiesApi.updateConsoleSchool).mockRejectedValue(
+      new ApiResponseError(422, 'This is not an email address.', 'address_invalid'),
+    )
+    await mount()
+
+    const { form, email } = await openRequisites()
+    // The server refuses what the field's own check lets through.
+    await type(email, 'a,b@example.com')
+    await submitRequisites(form)
+
+    expect(text(form.querySelector('.v-input--error'))).toContain('Проверьте адрес почты')
+    expect(email.value).toBe('a,b@example.com')
+    expect(toastError).not.toHaveBeenCalled()
+    expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('shows the saved requisites even when the card cannot be read again', async () => {
+    await mount()
+    const { form, number } = await openRequisites()
+    await type(number, '15/2026')
+    vi.mocked(companiesApi.getConsoleSchool).mockRejectedValue(new Error('down'))
+
+    await submitRequisites(form)
+
+    expect(toastSuccess).toHaveBeenCalledWith('Реквизиты сохранены')
+    expect(facts()[4]).toEqual(['Договор', '15/2026 · 01.06.2026'])
+  })
+
   it('goes back where it was opened from, or to the table for a direct link', async () => {
     await mount()
     button(host, 'Назад').click()
