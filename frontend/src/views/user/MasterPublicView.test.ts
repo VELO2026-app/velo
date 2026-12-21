@@ -62,6 +62,8 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { setLocale } from '@/locales'
+import { applyInstanceConfig } from '@/platform/instance'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
@@ -629,6 +631,54 @@ describe('MasterPublicView', () => {
 
       expect(accordionTitles()).toContain('Методы')
       expect(accordionTitles()).not.toContain('Темы')
+    })
+  })
+
+  // ===========================================================================
+  describe('practice languages (FE-400, FE-416)', () => {
+    function accordion(title: string): Element | undefined {
+      return Array.from(content()?.querySelectorAll('.v-accordion') ?? []).find(
+        (node) => node.querySelector('.v-accordion__title')?.textContent?.trim() === title,
+      )
+    }
+    function chips(title: string): string[] {
+      return Array.from(accordion(title)?.querySelectorAll('.v-tag') ?? []).map((tag) =>
+        (tag.textContent ?? '').trim(),
+      )
+    }
+    async function mountWith(languages: string[]): Promise<void> {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile({ languages }))
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+    }
+
+    it('names the stored languages in the interface language, in a section of their own', async () => {
+      await mountWith(['English', 'Українська', 'Deutsch'])
+
+      // A value outside the vocabulary comes back as stored.
+      expect(chips('Языки практик')).toEqual(['Английский', 'Украинский', 'Deutsch'])
+      expect(chips('Методы')).toEqual(['Йога-нидра', 'Дыхательные практики'])
+    })
+
+    it('a Ukrainian instance reads them in Ukrainian, its own language first', async () => {
+      applyInstanceConfig({ defaultLocale: 'uk' })
+      await setLocale('uk')
+      try {
+        await mountWith(['Русский', 'English', 'Українська'])
+
+        expect(chips('Мови практик')).toEqual(['Українська', 'Російська', 'Англійська'])
+      } finally {
+        applyInstanceConfig(null)
+        await setLocale('ru')
+      }
+    })
+
+    it('a master who names no language gets no section', async () => {
+      await mountWith([])
+
+      expect(accordion('Методы')).toBeDefined()
+      expect(accordion('Языки практик')).toBeUndefined()
     })
   })
 
