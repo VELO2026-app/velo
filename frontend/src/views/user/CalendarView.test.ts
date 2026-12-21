@@ -106,6 +106,7 @@ import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 import CalendarView from '@/views/user/CalendarView.vue'
 import * as practicesApi from '@/api/practices'
 import * as cgApi from '@/api/schools'
@@ -683,6 +684,31 @@ describe('CalendarView', () => {
       chipByText('Украинский')?.click()
       await flush()
       expect(store.filters.language).toBeUndefined()
+    })
+
+    it('a gender filter (FE-488) is a removable chip only where the instance shows genders', async () => {
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.gender = 'female'
+      store.filters.time_of_day = 'morning'
+      mount()
+      await flush()
+      selectPill()?.click()
+      await flush()
+      expect(activeChipTexts()).toEqual(['Утро'])
+
+      applyAppSettings({ ...APP_SETTINGS_START, master_gender_enabled: true })
+      await flush()
+      expect(activeChipTexts().sort()).toEqual(['Женщина', 'Утро'].sort())
+
+      // Removing another facet keeps the gender one.
+      chipByText('Утро')?.click()
+      await flush()
+      expect(store.filters.gender).toBe('female')
+
+      chipByText('Женщина')?.click()
+      await flush()
+      expect(store.filters.gender).toBeUndefined()
+      applyAppSettings(APP_SETTINGS_START)
     })
 
     it('a saved difficulty makes no chip while the build hides it (FE-476)', async () => {

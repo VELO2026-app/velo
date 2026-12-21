@@ -27,8 +27,8 @@
 // keys no longer on screen, the guard loadToken used to keep by hand.
 //
 // Facet filters (direction / difficulty / style / duration_bucket /
-// time_of_day / practice_type / language) are applied SERVER-side via getPractices,
-// so the loaded week already reflects them.
+// time_of_day / practice_type / language / gender) are applied SERVER-side via
+// getPractices, so the loaded week already reflects them.
 //
 // Timezone note: the week boundaries are computed in the user's local
 // timezone (the browser's) -- this only decides which 7 cells the strip
@@ -46,6 +46,7 @@ import { DateTime } from 'luxon'
 import { ref, reactive, computed } from 'vue'
 import type { PracticeFilters, PracticeResponse } from '@/api/types'
 import { isDifficultyShown } from '@/utils/sessionDifficulty'
+import { appSettings } from '@/utils/appSettings'
 
 // Calendar-specific facet filters (excludes pagination/sort/date-range,
 // which the store manages itself). Mirrors the facet subset of
@@ -59,6 +60,7 @@ export interface CalendarFacetFilters {
   duration_bucket?: PracticeFilters['duration_bucket']
   time_of_day?: PracticeFilters['time_of_day']
   language?: PracticeFilters['language']
+  gender?: PracticeFilters['gender']
 }
 
 /**
@@ -234,6 +236,19 @@ export const useCalendarStore = defineStore('calendar', () => {
   )
 
   /**
+   * The facets the tab calendar sends. A facet its screen does not draw must not
+   * narrow the week: difficulty hidden by the build (FE-476), gender hidden by
+   * the instance (FE-488).
+   */
+  function drawnFacets(): CalendarFacetFilters {
+    return {
+      ...filters,
+      difficulty: isDifficultyShown() ? filters.difficulty : undefined,
+      gender: appSettings().master_gender_enabled ? filters.gender : undefined,
+    }
+  }
+
+  /**
    * The week to load: range, filters and scope -- the week query's key.
    *
    * @remarks
@@ -270,8 +285,9 @@ export const useCalendarStore = defineStore('calendar', () => {
     return {
       from: from.toISOString(),
       to: to.toISOString(),
-      // A facet the build does not draw must not narrow the week (FE-476).
-      filters: { ...filters, difficulty: isDifficultyShown() ? filters.difficulty : undefined },
+      // A master's calendar draws no filter control (CalendarView): a facet of
+      // the tab calendar would narrow it with no way to see or clear it.
+      filters: masterScope.value === null ? drawnFacets() : {},
       master: masterScope.value,
       schoolFilter: masterSchoolFilter.value,
       school: schoolScope.value,
@@ -286,7 +302,13 @@ export const useCalendarStore = defineStore('calendar', () => {
    */
   function tabWeekParams(): CalendarWeekParams {
     if (initialized.value) {
-      return { ...weekParams.value, master: null, schoolFilter: null, school: null }
+      return {
+        ...weekParams.value,
+        filters: drawnFacets(),
+        master: null,
+        schoolFilter: null,
+        school: null,
+      }
     }
     return homeWeekParams()
   }
@@ -352,6 +374,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     filters.duration_bucket = next.duration_bucket
     filters.time_of_day = next.time_of_day
     filters.language = next.language
+    filters.gender = next.gender
     quietWindow.value = false
   }
 
