@@ -220,6 +220,10 @@
         "languages": {
           "title": "Языки практик"
         },
+        "topics": {
+          "title": "Темы",
+          "atLeastOne": "Выберите хотя бы одну тему"
+        },
         "gender": {
           "title": "Пол",
           "female": "Женщина",
@@ -241,6 +245,9 @@
           "methodsFailed": "Не удалось отправить запрос",
           "languagesSaved": "Языки сохранены",
           "languagesFailed": "Не удалось сохранить языки",
+          "topicsSaved": "Темы сохранены",
+          "topicsFailed": "Не удалось сохранить темы",
+          "topicsOutdated": "Список тем изменился. Проверьте выбор",
           "bioFailed": "«О себе» не сохранилось. {reason}",
           "genderSaved": "Пол сохранён",
           "genderFailed": "Не удалось сохранить пол",
@@ -265,6 +272,7 @@
         "methodRejectReason": "Прошлый запрос отклонён: {reason}",
         "submitForReview": "Отправить на проверку",
         "saveLanguages": "Сохранить языки",
+        "saveTopics": "Сохранить темы",
         "saveGender": "Сохранить пол",
         "deleteCta": "Удалить аккаунт",
         "balanceLine": "На вашем балансе {amount}",
@@ -393,6 +401,7 @@
         "title": "Мастер",
         "actionsAria": "Действия с мастером",
         "methodsSection": "Методы",
+        "topicsSection": "Темы",
         "analyticsSection": "Аналитика",
         "analyticsStub": "Аналитика мастера появится здесь после подключения данных.",
         "createPractice": "Создать практику",

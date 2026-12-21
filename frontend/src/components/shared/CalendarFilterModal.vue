@@ -2,6 +2,10 @@
   VELO Frontend -- CalendarFilterModal (Calendar iteration, F-8)
 
   Filter modal for the Calendar feed. Groups (per Figma 22_Calendar filter):
+    - Topic (i18n:filters.topic)           -- All + multi-select chips (FE-383):
+                                              what the client comes with, only
+                                              where the instance asks masters
+                                              for topics; at most 20 at once
     - Direction (i18n:filters.direction)   -- SINGLE-select chips (incl. the
                                               All chip, i18n:common.all)
     - Style (i18n:filters.style)           -- MULTI-select chips, shown ONLY
@@ -53,6 +57,32 @@
   <VModal :open="open" @close="$emit('close')">
     <div class="cal-filter">
       <h2 class="cal-filter__heading">{{ t('filters.title') }}</h2>
+
+      <!-- Topic (multi-select, FE-383): first, a client looks for help with
+           something before a method. -->
+      <section v-if="topicsShown" class="cal-filter__group">
+        <h3 class="cal-filter__label">{{ t('filters.topic') }}</h3>
+        <VLoader v-if="topicsLoading" size="sm" />
+        <LoadErrorState v-else-if="topicsFailed" @retry="reloadTopics" />
+        <div v-else class="cal-filter__chips cal-filter__chips--topics">
+          <VChip size="md" clickable :active="draft.topic.length === 0" @click="clearTopic">
+            {{ t('common.all') }}
+          </VChip>
+          <VChip
+            v-for="topic in topicList"
+            :key="topic.id"
+            size="md"
+            clickable
+            :active="draft.topic.includes(topic.id)"
+            @click="toggleTopic(topic.id)"
+          >
+            {{ topic.label }}
+          </VChip>
+        </div>
+        <p v-if="draft.topic.length >= TOPIC_FILTER_MAX" class="cal-filter__note">
+          {{ t('filters.topicLimit', { max: TOPIC_FILTER_MAX }) }}
+        </p>
+      </section>
 
       <!-- Practice direction (single-select) -->
       <section class="cal-filter__group">
@@ -241,6 +271,7 @@ import { reactive, watch, computed } from 'vue'
 import { VModal, VButton, VChip, VLoader } from '@/components/ui'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { useTaxonomyCatalog } from '@/composables/queries/taxonomy'
+import { useTopics } from '@/composables/queries/topics'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { DIFFICULTY_LABEL, TIME_OF_DAY_LABEL, durationBucketLabel } from '@/utils/displayHelpers'
 import { APP_SETTINGS_START } from '@/utils/appSettings'
@@ -270,6 +301,17 @@ const {
   failed: catalogFailed,
   reload: reloadCatalog,
 } = useTaxonomyCatalog()
+
+// Topic: the instance's list, where it asks masters for them (FE-383). The
+// server takes at most this many in one request (BE-314).
+const TOPIC_FILTER_MAX = 20
+const {
+  shown: topicsShown,
+  list: topicList,
+  loading: topicsLoading,
+  failed: topicsFailed,
+  reload: reloadTopics,
+} = useTopics()
 
 const difficultyShown = isDifficultyShown()
 
@@ -317,6 +359,7 @@ const GENDERS = ['female', 'male'] as const satisfies readonly MasterGender[]
 // -- Local draft state (single direction; array kept for type compat) --
 // F-8: style now multi-select (array). buildFilters omits empty axes.
 interface Draft {
+  topic: string[]
   direction: string[]
   difficulty: PracticeDifficulty[]
   style: string[]
@@ -327,6 +370,7 @@ interface Draft {
 }
 
 const draft = reactive<Draft>({
+  topic: [],
   direction: [],
   difficulty: [],
   style: [],
@@ -362,6 +406,7 @@ const styleChips = computed(() => {
 
 /** Sync the draft from incoming filters whenever the modal opens. */
 function syncFromProps(): void {
+  draft.topic = [...(props.filters.topic ?? [])]
   const incoming = props.filters.direction ?? []
   const first = incoming[0]
   draft.direction = first !== undefined ? [first] : []
@@ -384,6 +429,7 @@ watch(
 // -- Build the facet filters object, omitting empty axes (undefined). --
 function buildFilters(): CalendarFacetFilters {
   return {
+    topic: draft.topic.length ? [...draft.topic] : undefined,
     direction: draft.direction.length ? [...draft.direction] : undefined,
     difficulty: difficultyShown && draft.difficulty.length ? [...draft.difficulty] : undefined,
     style: draft.style.length ? [...draft.style] : undefined,
@@ -397,6 +443,20 @@ function buildFilters(): CalendarFacetFilters {
 /** F-8: apply current draft immediately. Modal stays open. */
 function applyNow(): void {
   emit('apply', buildFilters())
+}
+
+// -- Topic (multi-select) --
+function toggleTopic(id: string): void {
+  const idx = draft.topic.indexOf(id)
+  if (idx !== -1) draft.topic.splice(idx, 1)
+  else if (draft.topic.length < TOPIC_FILTER_MAX) draft.topic.push(id)
+  else return
+  applyNow()
+}
+
+function clearTopic(): void {
+  draft.topic = []
+  applyNow()
 }
 
 // -- Direction (single-select) --
@@ -476,6 +536,7 @@ function clearSingle(key: SingleKey): void {
  *  lenta returns the full feed). Modal stays open — user closes via X
  *  when done. */
 function onReset(): void {
+  draft.topic = []
   draft.direction = []
   draft.difficulty = []
   draft.style = []
@@ -520,6 +581,11 @@ function onReset(): void {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* A topic's name is the admin's own, up to 100 characters: it wraps. */
+.cal-filter__chips--topics :deep(.v-chip) {
+  white-space: normal;
 }
 
 /* (filter chips now provided by <VChip size="md" clickable>) */

@@ -19,6 +19,7 @@ import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import CalendarFilterModal from '@/components/shared/CalendarFilterModal.vue'
 import { getActiveTaxonomy } from '@/api/taxonomy'
+import { getTopics } from '@/api/topics'
 import { coladaOptions } from '@/composables/queries/setup'
 import { catalogOf } from '@/utils/taxonomy.test.fixture'
 import type { CalendarFacetFilters } from '@/stores/calendar'
@@ -28,6 +29,8 @@ const settingsAnswer = vi.hoisted(() => ({
   get: (): Promise<unknown> => new Promise(() => {}),
 }))
 vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
+
+vi.mock('@/api/topics')
 
 vi.mock('@/api/taxonomy', async () => {
   const actual = await vi.importActual<typeof import('@/api/taxonomy')>('@/api/taxonomy')
@@ -80,6 +83,7 @@ function body(): string {
 beforeEach(() => {
   settingsAnswer.get = () => new Promise(() => {})
   vi.mocked(getActiveTaxonomy).mockReset()
+  vi.mocked(getTopics).mockReset().mockResolvedValue({ topics: [] })
   applied.mockReset()
 })
 
@@ -268,6 +272,99 @@ describe('CalendarFilterModal -- the language chips', () => {
     await nextTick()
 
     expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ language: undefined }))
+  })
+})
+
+describe('CalendarFilterModal -- topics (BE-314)', () => {
+  const TOPICS = [
+    { id: 'anxiety', label: 'Тревога' },
+    { id: 'burnout', label: 'Выгорание' },
+  ]
+
+  function ask(): void {
+    settingsAnswer.get = () =>
+      Promise.resolve({ ...APP_SETTINGS_START, master_topics_enabled: true })
+  }
+
+  it('an instance that does not ask for topics reads no list and draws no group', async () => {
+    settingsAnswer.get = () => Promise.resolve(APP_SETTINGS_START)
+    vi.mocked(getTopics).mockResolvedValue({ topics: TOPICS })
+    mount()
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(body()).not.toContain('Тема')
+    expect(getTopics).not.toHaveBeenCalled()
+  })
+
+  it('draws no group where the list is empty', async () => {
+    ask()
+    mount()
+    await vi.waitFor(() => expect(getTopics).toHaveBeenCalled())
+    await nextTick()
+
+    expect(body()).not.toContain('Тема')
+  })
+
+  it('takes several topics, and the all chip and the reset clear them', async () => {
+    ask()
+    vi.mocked(getTopics).mockResolvedValue({ topics: TOPICS })
+    mount()
+    await vi.waitFor(() => expect(findChip('Тревога')).toBeDefined())
+
+    findChip('Тревога')?.click()
+    findChip('Выгорание')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(
+      expect.objectContaining({ topic: ['anxiety', 'burnout'] }),
+    )
+
+    findChip('Тревога')?.click()
+    await nextTick()
+    expect(applied).toHaveBeenLastCalledWith(expect.objectContaining({ topic: ['burnout'] }))
+
+    Array.from(document.body.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Сбросить')
+      ?.click()
+    await nextTick()
+    expect(applied.mock.lastCall?.[0].topic).toBeUndefined()
+
+    findChip('Тревога')?.click()
+    await nextTick()
+    // The topic group is the first one, so its all chip is the first one.
+    findChip('Все')?.click()
+    await nextTick()
+    expect(applied.mock.lastCall?.[0].topic).toBeUndefined()
+  })
+
+  it('takes at most 20 at once and says so', async () => {
+    ask()
+    const many = Array.from({ length: 22 }, (_, i) => ({ id: `t${i}`, label: `Тема №${i}` }))
+    vi.mocked(getTopics).mockResolvedValue({ topics: many })
+    mount()
+    await vi.waitFor(() => expect(findChip('Тема №0')).toBeDefined())
+    expect(body()).not.toContain('не больше 20')
+
+    for (const topic of many) findChip(topic.label)?.click()
+    await nextTick()
+
+    expect(applied.mock.lastCall?.[0].topic).toHaveLength(20)
+    expect(applied).toHaveBeenCalledTimes(20)
+    expect(body()).toContain('Можно выбрать не больше 20 тем')
+  })
+
+  it('a failed list offers a retry', async () => {
+    ask()
+    vi.mocked(getTopics).mockRejectedValueOnce(new Error('offline'))
+    mount()
+    await vi.waitFor(() => expect(body()).toContain('Повторить'))
+
+    vi.mocked(getTopics).mockResolvedValue({ topics: TOPICS })
+    Array.from(document.body.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Повторить')
+      ?.click()
+
+    await vi.waitFor(() => expect(findChip('Тревога')).toBeDefined())
   })
 })
 

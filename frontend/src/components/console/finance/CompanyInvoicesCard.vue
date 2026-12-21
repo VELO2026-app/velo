@@ -5,7 +5,8 @@
   card: what each is made of (the server's counts and sums, as words) and its
   status. A row and the "all invoices" link lead to the Finance screen with
   this company open. A background refetch keeps what is shown; a failed one is
-  told once.
+  told once. Under 1400 px the status goes under the period, as in the invoices
+  list: the card is half the window there, and the breakdown needs the room.
 -->
 
 <template>
@@ -39,6 +40,14 @@
       clickable
       @row-click="open"
     >
+      <template #cell-period="{ row }">
+        <span class="company-invoices__period">
+          <span>{{ row.period }}</span>
+          <ConsoleBadge v-if="medium" :tone="INVOICE_STATUS_TONES[row.status]">
+            {{ t(`console.finance.invoices.status.${row.status}`) }}
+          </ConsoleBadge>
+        </span>
+      </template>
       <template #cell-status="{ row }">
         <ConsoleBadge :tone="INVOICE_STATUS_TONES[row.status]">
           {{ t(`console.finance.invoices.status.${row.status}`) }}
@@ -54,6 +63,7 @@ import { t } from '@/locales'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
+import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { VButton, VEmptyState } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
@@ -74,6 +84,7 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
+const { medium } = useConsoleWidth()
 const toast = useToast()
 const tell = (e: unknown): void => {
   toast.error(extractApiError(e, t('common.loadError')))
@@ -117,12 +128,13 @@ const rows = computed<InvoiceRow[]>(() =>
 
 const columns = computed<ConsoleTableColumn[]>(() => {
   const label = (key: string): string => t(`console.companies.card.columns.${key}`)
+  // 152 is wide enough for the longest status badge: the Ukrainian "to invoice"
+  // one in Goodo's font.
   return [
-    { key: 'period', label: label('period'), width: 140 },
+    { key: 'period', label: label('period'), width: medium.value ? 152 : 140 },
     { key: 'breakdown', label: label('breakdown') },
     { key: 'amount', label: label('amount'), width: 100, align: 'end' },
-    // Wide enough for the longest status badge.
-    { key: 'status', label: label('status'), width: 144 },
+    ...(medium.value ? [] : [{ key: 'status', label: label('status'), width: 152 }]),
   ]
 })
 
@@ -135,6 +147,14 @@ function open(row: InvoiceRow): void {
 </script>
 
 <style scoped>
+.company-invoices__period {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+}
+
 /* The table head is secondary text on the grey strip, under 4.5:1: primary. */
 .company-invoices__table :deep(.console-table__row--head) {
   color: var(--velo-text-primary);
