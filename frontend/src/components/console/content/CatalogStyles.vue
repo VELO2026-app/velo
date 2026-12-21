@@ -115,13 +115,14 @@ import { IconCheck, IconClose, IconPen } from '@/components/icons'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import ConsoleAddRow from '@/components/console/content/ConsoleAddRow.vue'
 import { isWholeNumber, nextDisplayOrder } from '@/utils/console/displayOrder'
-import { newTaxonomySlug } from '@/utils/console/taxonomySlug'
+import { createCatalogAdd } from '@/utils/console/taxonomySlug'
 import { useTaxonomyMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { styleDisplayLabel } from '@/utils/practiceOptions'
 import {
   createTaxonomyStyle,
+  getFullTaxonomy,
   updateTaxonomyStyle,
   type CreateStyleRequest,
   type TaxonomyDirectionItem,
@@ -145,9 +146,17 @@ const props = withDefaults(
 
 const toast = useToast()
 
+// One slug per typed name in a direction: a retry after a lost answer is
+// refused, not a second style (FE-255).
+const addOnce = createCatalogAdd()
 const createStyle = useTaxonomyMutation(
-  ({ directionId, body }: { directionId: string; body: CreateStyleRequest }) =>
-    createTaxonomyStyle(directionId, body),
+  ({ directionId, body }: { directionId: string; body: Omit<CreateStyleRequest, 'value'> }) =>
+    addOnce({
+      parts: [directionId, body.label],
+      create: (value) => createTaxonomyStyle(directionId, { ...body, value }),
+      list: async () =>
+        (await getFullTaxonomy()).directions.find((d) => d.id === directionId)?.styles ?? [],
+    }),
 )
 const updateStyle = useTaxonomyMutation(
   ({ id, body }: { id: string; body: UpdateTaxonomyItemRequest }) => updateTaxonomyStyle(id, body),
@@ -232,7 +241,6 @@ async function addStyle(): Promise<void> {
       directionId: props.direction.id,
       // A new style goes last (the API's default order, 0, would put it first).
       body: {
-        value: newTaxonomySlug(),
         label,
         display_order: nextDisplayOrder(rows.value.map((r) => r.display_order)),
       },

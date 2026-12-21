@@ -80,13 +80,14 @@ import { VButton } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleAddRow from '@/components/console/content/ConsoleAddRow.vue'
 import { nextDisplayOrder } from '@/utils/console/displayOrder'
-import { newTaxonomySlug } from '@/utils/console/taxonomySlug'
+import { createCatalogAdd } from '@/utils/console/taxonomySlug'
 import { useTaxonomyMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { directionDisplayLabel } from '@/utils/practiceOptions'
 import {
   createTaxonomyDirection,
+  getFullTaxonomy,
   type CreateDirectionRequest,
   type TaxonomyDirectionItem,
 } from '@/api/taxonomy'
@@ -122,8 +123,14 @@ const emit = defineEmits<{
 
 const toast = useToast()
 
-const createDirection = useTaxonomyMutation((body: CreateDirectionRequest) =>
-  createTaxonomyDirection(body),
+// One slug per typed name: a retry after a lost answer is refused, not a second direction (FE-255).
+const addOnce = createCatalogAdd()
+const createDirection = useTaxonomyMutation((body: Omit<CreateDirectionRequest, 'value'>) =>
+  addOnce({
+    parts: [body.label],
+    create: (value) => createTaxonomyDirection({ ...body, value }),
+    list: async () => (await getFullTaxonomy()).directions,
+  }),
 )
 const adding = ref(false)
 const newLabel = ref('')
@@ -144,7 +151,6 @@ async function addDirection(): Promise<void> {
   try {
     // A new direction goes last (the API's default order, 0, would put it first).
     const created = await createDirection.mutateAsync({
-      value: newTaxonomySlug(),
       label,
       display_order: nextDisplayOrder(props.directions.map((d) => d.display_order)),
     })

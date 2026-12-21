@@ -174,7 +174,7 @@ import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/Cons
 import ConsoleAddRow from '@/components/console/content/ConsoleAddRow.vue'
 import ServiceKindBilling from '@/components/console/content/ServiceKindBilling.vue'
 import { isWholeNumber, nextDisplayOrder } from '@/utils/console/displayOrder'
-import { newTaxonomySlug } from '@/utils/console/taxonomySlug'
+import { createCatalogAdd } from '@/utils/console/taxonomySlug'
 import {
   adminServiceKindsQuery,
   onFailedRequest,
@@ -186,6 +186,7 @@ import { ApiResponseError } from '@/api/client'
 import { useToast } from '@/composables/useToast'
 import {
   createServiceKind,
+  getAdminServiceKinds,
   updateServiceKind,
   type CreateServiceKindRequest,
   type UpdateServiceKindRequest,
@@ -213,7 +214,16 @@ function retry(): void {
   void catalog.refetch()
 }
 
-const create = useServiceKindsMutation((body: CreateServiceKindRequest) => createServiceKind(body))
+// One slug per typed name and billing: a retry after a lost answer is refused,
+// not a second kind (FE-255).
+const addOnce = createCatalogAdd()
+const create = useServiceKindsMutation((body: Omit<CreateServiceKindRequest, 'value'>) =>
+  addOnce({
+    parts: [body.label, String(body.billed_per_event ?? false)],
+    create: (value) => createServiceKind({ ...body, value }),
+    list: async () => (await getAdminServiceKinds()).service_kinds,
+  }),
+)
 const update = useServiceKindsMutation(
   ({ id, body }: { id: string; body: UpdateServiceKindRequest }) => updateServiceKind(id, body),
 )
@@ -278,7 +288,6 @@ async function addKind(): Promise<void> {
   creating.value = true
   try {
     await create.mutateAsync({
-      value: newTaxonomySlug(),
       label,
       // A new kind goes last (the API's default order, 0, would put it first).
       display_order: nextDisplayOrder(rows.value.map((r) => r.display_order)),
