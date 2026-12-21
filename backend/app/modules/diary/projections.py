@@ -401,8 +401,9 @@ async def project_practice_cancelled(
     refund flow mutates booking statuses, then passes them here. Returns the
     number of events written.
 
-    cancelled_by (BE-21) is "master" or "curator" and goes into the snapshot.
-    The EVENT KIND stays practice_cancelled_by_master for both, and that is a
+    cancelled_by (BE-21) is "master", "curator" or "admin" (BE-398) and goes
+    into the snapshot.
+    The EVENT KIND stays practice_cancelled_by_master for each, and that is a
     weighed decision rather than laziness: diary_events.kind is fenced by the
     ck_diary_event_kind CHECK constraint, so a new kind costs a migration,
     plus both lists in config.py (diary_feed_allowed_kinds and

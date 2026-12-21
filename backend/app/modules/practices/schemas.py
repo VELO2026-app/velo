@@ -456,8 +456,10 @@ class CreatePracticeRequest(BaseModel):
             ) from None
 
 
-class UpdatePracticeRequest(BaseModel):
-    """PATCH /api/v1/practices/{id} -- request body.
+class PracticeEditFields(BaseModel):
+    """The fields of an edit of a practice that every editor sends: its
+    master and the school's curator (UpdatePracticeRequest), and an admin
+    (admin/practices/schemas.py AdminUpdatePracticeRequest, BE-398).
 
     All fields optional. Only provided fields are updated.
     P-02: NOT NULL fields typed as X | None so that "not sent" works
@@ -466,6 +468,15 @@ class UpdatePracticeRequest(BaseModel):
     Calendar taxonomy (direction / difficulty / style) is optional here:
     "not sent" leaves the stored value untouched; if sent, it is validated
     and written into data.taxonomy by the service layer.
+
+    NOT HERE, on purpose: the status (publication, the draft's move to
+    'deleted'), the price and the service kind. They are the master's and
+    the curator's edit only (UpdatePracticeRequest): an admin changes the
+    price and the service kind by their own routes, each with its own rule
+    and its own word to the master (BE-346, BE-318) -- a second path to the
+    same field would be a second rule of it -- and publishes nobody's draft
+    (BE-398 gate, ruling B2). A subclass cannot take a field away (pydantic
+    keeps it in the schema), hence this base.
     """
 
     practice_type: str | None = None
@@ -498,11 +509,6 @@ class UpdatePracticeRequest(BaseModel):
     # and dropping it from the schema removes the attack surface at the
     # edge: with the model's default extra="ignore", a sent
     # parent_practice_id is silently dropped and never reaches setattr.
-    status: str | None = None
-
-    # -- Pricing (Phase 4.3/4.4) --
-    is_free: bool | None = None
-    price_cents: int | None = Field(default=None, ge=0)
 
     # -- Calendar taxonomy (stored in data.taxonomy JSONB) --
     # Optional on update -- only provided fields are written by the service.
@@ -510,14 +516,6 @@ class UpdatePracticeRequest(BaseModel):
     difficulty: str | None = None
     style: str | None = Field(
         default=None, max_length=settings.practice_style_max_length,
-    )
-
-    # -- Service kind (BE-318, a column) --
-    # Not sent: unchanged. Sent: the stored value again is a no-op, a change
-    # (null included) is checked against the catalog by the service
-    # (practices/service_kinds.py check_service_kind_change).
-    service_kind: str | None = Field(
-        default=None, min_length=1, max_length=SERVICE_KIND_VALUE_LENGTH,
     )
 
     # -- Audience (Master GROUPS P5, PROMPT №594) --
@@ -562,7 +560,7 @@ class UpdatePracticeRequest(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def _check_group_ids_match_audience_kind(self) -> "UpdatePracticeRequest":
+    def _check_group_ids_match_audience_kind(self) -> "PracticeEditFields":
         """Only rejects an outright CONTRADICTION sent in this same request
         -- audience_kind explicitly changed away from 'groups' while
         group_ids is also (non-emptily) sent, or explicitly set TO 'groups'
@@ -617,29 +615,6 @@ class UpdatePracticeRequest(BaseModel):
     # if this request also changes direction, else the practice's STORED
     # direction (W-1).
 
-    @field_validator("status")
-    @classmethod
-    def status_must_be_patchable(
-        cls, v: str | None,
-    ) -> str | None:
-        """Validate status against patch-allowed values from config.
-
-        I-04: 'cancelled' is excluded from practice_patch_allowed_statuses
-        (the only path to cancelled is POST /practices/{id}/cancel, which
-        handles refunds). Batch 1: 'live' and 'completed' are excluded too --
-        they are driven by the clock by the lifecycle worker, never by PATCH.
-        Pydantic raises ValueError here -> FastAPI returns 422, signalling
-        schema-level rejection before the service layer.
-        """
-        if v is None:
-            return v
-        allowed = settings.practice_patch_allowed_statuses
-        if v not in allowed:
-            raise ValueError(
-                f"status must be one of {allowed}, got '{v}'"
-            )
-        return v
-
     @field_validator("scheduled_at")
     @classmethod
     def scheduled_at_must_be_future(
@@ -671,6 +646,52 @@ class UpdatePracticeRequest(BaseModel):
             raise ValueError(
                 f"Invalid IANA timezone: {v}"
             ) from None
+
+
+class UpdatePracticeRequest(PracticeEditFields):
+    """PATCH /api/v1/practices/{id} -- request body: the practice's master
+    and the curator of its school (BE-63). The fields every editor sends
+    (PracticeEditFields), and the three that are this path's own: the
+    status (publication; the draft's move to 'deleted'), the price and the
+    service kind.
+    """
+
+    status: str | None = None
+
+    # -- Pricing (Phase 4.3/4.4) --
+    is_free: bool | None = None
+    price_cents: int | None = Field(default=None, ge=0)
+
+    # -- Service kind (BE-318, a column) --
+    # Not sent: unchanged. Sent: the stored value again is a no-op, a change
+    # (null included) is checked against the catalog by the service
+    # (practices/service_kinds.py check_service_kind_change).
+    service_kind: str | None = Field(
+        default=None, min_length=1, max_length=SERVICE_KIND_VALUE_LENGTH,
+    )
+
+    @field_validator("status")
+    @classmethod
+    def status_must_be_patchable(
+        cls, v: str | None,
+    ) -> str | None:
+        """Validate status against patch-allowed values from config.
+
+        I-04: 'cancelled' is excluded from practice_patch_allowed_statuses
+        (the only path to cancelled is POST /practices/{id}/cancel, which
+        handles refunds). Batch 1: 'live' and 'completed' are excluded too --
+        they are driven by the clock by the lifecycle worker, never by PATCH.
+        Pydantic raises ValueError here -> FastAPI returns 422, signalling
+        schema-level rejection before the service layer.
+        """
+        if v is None:
+            return v
+        allowed = settings.practice_patch_allowed_statuses
+        if v not in allowed:
+            raise ValueError(
+                f"status must be one of {allowed}, got '{v}'"
+            )
+        return v
 
 
 class AudiencePreviewRequest(BaseModel):

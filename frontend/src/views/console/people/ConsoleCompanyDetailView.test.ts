@@ -8,9 +8,9 @@
 // employees with binding and excluding, the session limit, the invoices that
 // lead to Finance, and what a missing or failed card looks like. The seams
 // mocked are @/api/adminCompanies and @/api/financePrices; the requests behind
-// them are api/adminCompanies.test.ts. The card runs as a demo build, which has
-// the requisites too, unless a test says it is a normal build
-// (companyCapabilities).
+// them are api/adminCompanies.test.ts. The requisites are the API's in every
+// build (BE-365); until then only a demo build had them, and the tests of a
+// normal build said it had none, rightly.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -33,9 +33,6 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/financePrices')
-
-const caps = vi.hoisted(() => ({ requisites: true }))
-vi.mock('@/utils/console/companyCapabilities', () => ({ companyCapabilities: () => caps }))
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -308,7 +305,6 @@ beforeEach(() => {
 
 afterEach(() => {
   applyInstanceConfig(null)
-  caps.requisites = true
   app?.unmount()
   host?.remove()
   document.body.innerHTML = ''
@@ -325,7 +321,7 @@ describe('ConsoleCompanyDetailView', () => {
     await mount()
 
     expect(text(host?.querySelector('h1'))).toBe('Company one')
-    expect(badges()).toEqual(['Демо-данные', 'компания · B2B', 'Активна'])
+    expect(badges()).toEqual(['компания · B2B', 'Активна'])
     expect(tabs()).toEqual(['Обзор', 'Сотрудники · 21'])
     expect(facts()).toEqual([
       ['Тип', 'компания · B2B'],
@@ -1111,12 +1107,9 @@ describe.each(['manage', 'view'] as const)('a company card at the schools level 
 })
 
 describe('a company card in a normal build', () => {
-  const realOnly = (): void => {
-    caps.requisites = false
-  }
-
-  it('has everything the API has, and no requisites', async () => {
-    realOnly()
+  // Until BE-365 a normal build had no requisites: no facts, no edit button,
+  // and this test said so, rightly. The API keeps them now, in every build.
+  it('has everything the API has, the requisites and their edit button too', async () => {
     card = company({ contact_email: null, contract_number: null, contract_date: null })
     await mount()
 
@@ -1126,17 +1119,18 @@ describe('a company card in a normal build', () => {
       ['Тип', 'компания · B2B'],
       ['Куратор', 'Curator One'],
       ['Telegram', '@curator_one'],
+      ['Контактная почта', '—'],
+      ['Договор', '—'],
       ['Сотрудники', '21'],
       ['Мастеров', '4'],
     ])
     expect(section('company-limit')).not.toBeNull()
     expect(section('company-price')).not.toBeNull()
     expect(section('company-invoices')).not.toBeNull()
-    expect(text(section('company-requisites'))).not.toContain('Изменить')
+    expect(text(section('company-requisites'))).toContain('Изменить')
   })
 
   it('leads to the card of the curator, where the verification is', async () => {
-    realOnly()
     await mount()
 
     const link = section('company-requisites')?.querySelector('a')
@@ -1145,7 +1139,6 @@ describe('a company card in a normal build', () => {
   })
 
   it('tells how many bookings stay outside a school made a company', async () => {
-    realOnly()
     card = company({ kind: 'school' })
     vi.mocked(companiesApi.updateConsoleSchool).mockImplementation(async () => {
       card = { ...card, kind: 'company' }
@@ -1167,7 +1160,6 @@ describe('a company card in a normal build', () => {
   })
 
   it('says nothing of bookings when none stay', async () => {
-    realOnly()
     card = company({ kind: 'school' })
     vi.mocked(companiesApi.updateConsoleSchool).mockImplementation(async () => ({
       ...structuredClone(card),

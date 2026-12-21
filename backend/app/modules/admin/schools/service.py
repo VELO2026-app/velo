@@ -11,7 +11,9 @@
 # its practices are paid (BE-302, set_school_share). A closed school, a
 # company, holds a third (BE-317, set_school_session_limit): how many
 # consultations it pays per employee and period; opening the school clears
-# it.
+# it. And what a company is written down with (BE-365,
+# set_school_requisites): its contact's address and its contract -- any
+# school may hold them, and opening one keeps them.
 #
 # THE READS (BE-331): the list, searched and filtered -- by kind (a company
 # is a closed school) and by is_active -- and one school by id, in the shape
@@ -64,6 +66,7 @@ from app.modules.admin.schools.schemas import (
     SessionLimitEmployee,
     SessionLimitUsageResponse,
     SetSchoolClosedResponse,
+    SetSchoolRequisitesRequest,
 )
 from app.modules.auth.email_login import check_address
 from app.modules.bookings.models import Booking, BookingStatus
@@ -257,6 +260,9 @@ async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
             is_active=school.id in active_ids,
             is_closed=school.is_closed,
             created_at=school.created_at,
+            contact_email=school.contact_email,
+            contract_number=school.contract_number,
+            contract_date=school.contract_date,
         )
         for school, curator in rows
     ]
@@ -448,6 +454,68 @@ async def set_school_share(
         share_percent=share_percent,
         platform_share_percent=platform,
     )
+
+
+# -- The requisites of a company (BE-365) --
+
+
+def _requisites_of(school: School) -> dict:
+    """The school's requisites as the audit writes them."""
+    return {
+        "contact_email": school.contact_email,
+        "contract_number": school.contract_number,
+        "contract_date": (
+            school.contract_date.isoformat()
+            if school.contract_date is not None
+            else None
+        ),
+    }
+
+
+async def set_school_requisites(
+    school_id: UUID,
+    body: SetSchoolRequisitesRequest,
+    admin: User,
+    session: AsyncSession,
+) -> AdminSchoolListItem:
+    """Write down a company's requisites (BE-365), all three at once.
+
+    The address is the account's rule (check_address: trimmed, lower-cased,
+    one address, 422 address_invalid), checked before anything is read; an
+    empty or blank address is null -- "not written down", as the console's
+    form sends an emptied field. The number and the day come checked by the
+    body (SetSchoolRequisitesRequest).
+
+    Any school, open or closed, active or frozen: a contract does not end
+    because a company was opened (BE-398 gate, ruling B9), and opening one
+    (set_school_closed) leaves them. The school row is locked for the
+    write, the lock every admin writer of the school takes. The same
+    requisites again write nothing, no audit either. 404 school_not_found.
+    """
+    address = (body.contact_email or "").strip()
+    contact_email = check_address(address) if address else None
+    school = await session.get(School, school_id, with_for_update=True)
+    if school is None:
+        raise NotFoundError("School not found", code="school_not_found")
+    was = _requisites_of(school)
+    school.contact_email = contact_email
+    school.contract_number = body.contract_number
+    school.contract_date = body.contract_date
+    now = _requisites_of(school)
+    if now != was:
+        await session.flush()
+        await record_audit(
+            event="school_requisites_set",
+            actor_id=admin.id,
+            actor_type="admin",
+            target_type="school",
+            target_id=school_id,
+            data={"requisites": now, "was": was},
+            session=session,
+        )
+    curator = await session.get(User, school.curator_user_id)
+    (item,) = await _items([(school, curator)], session)
+    return item
 
 
 # -- The session limit of a company (BE-317) --

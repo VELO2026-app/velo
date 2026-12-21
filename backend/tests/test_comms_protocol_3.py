@@ -744,6 +744,8 @@ class TestProfileV2:
         # (its rights and the roles' grants); the key set stays exact.
         assert set(doc) == {"version", "types", "oauth"}
         assert doc["version"] == 2
+        # 68 since BE-398 (practice.edited_by_admin / _cancelled_by_admin /
+        # _deleted_by_admin);
         # 65 since BE-368 (practice.one_on_one_assigned / _requested /
         # _declined / _expired);
         # 61 since BE-373 (practice.created_by_admin);
@@ -763,7 +765,7 @@ class TestProfileV2:
         # (practice_created_for_master); 39 after BE-59 B1 (member_demoted);
         # 38 after BE-59 A (master_verification_required,
         # master_offer_closed); 36 before.
-        assert len(doc["types"]) == 65
+        assert len(doc["types"]) == 68
 
     def test_every_record_is_closed(self) -> None:
         """An unknown key refuses comms startup; only x-... is tolerated.
@@ -855,10 +857,11 @@ class TestProfileV2:
         # BE-162 delivery 3 (prompt.rate_support), +2 BE-162 delivery 2
         # (support.ticket_assigned / _released), +1 BE-346
         # (practice.price_set_by_admin), +1 BE-373
-        # (practice.created_by_admin), +4 BE-368 (practice.one_on_one_*). The
-        # llm types are not for people and have no telegram to lose:
-        # test_the_llm_types_are_the_two_translations_and_voice.
-        assert len(velo) == 54
+        # (practice.created_by_admin), +4 BE-368 (practice.one_on_one_*), +3
+        # BE-398 (practice.edited_by_admin / _cancelled_by_admin /
+        # _deleted_by_admin). The llm types are not for people and have no
+        # telegram to lose: test_the_llm_types_are_the_two_translations_and_voice.
+        assert len(velo) == 57
         assert sorted(comms_own) == [
             "msg.participant_message",
             "msg.support_message",
@@ -952,6 +955,7 @@ BYPASS_TYPES = {
     "practice.cancelled",
     "practice.rescheduled",
     "practice.cancelled_by_curator",
+    "practice.cancelled_by_admin",
 }
 
 
@@ -999,7 +1003,10 @@ class TestRecipientSchedule:
         Ten -- and the test said ten, rightly. BE-268 added the eleventh,
         login.email_code: a code that lives ten minutes cannot wait for the
         person's allowed hours (comms deploy/contract/profile.schema.json,
-        recipient_schedule).
+        recipient_schedule). Eleven -- and the test said eleven, rightly.
+        BE-398 added the twelfth, practice.cancelled_by_admin, for BE-171's
+        reason: the master must not come to a practice an admin cancelled,
+        as to one the curator cancelled.
         """
         types = _strict(_profile_dir() / "types.yaml")["types"]
         declaring = {k for k, v in types.items() if "recipient_schedule" in v}
@@ -1010,8 +1017,8 @@ class TestRecipientSchedule:
             assert types[key]["recipient_schedule"] == "bypass", key
         # Pair: everyone else declares nothing, and is there.
         others = set(types) - BYPASS_TYPES
-        assert len(BYPASS_TYPES) == 11
-        assert len(others) == len(types) - 11 > 0
+        assert len(BYPASS_TYPES) == 12
+        assert len(others) == len(types) - 12 > 0
         for key in others:
             assert "recipient_schedule" not in types[key], key
 

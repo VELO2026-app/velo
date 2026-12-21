@@ -1,18 +1,18 @@
 // =============================================================================
-// VELO Frontend -- the data layer of prices (FE-356) and the company demo (FE-357)
+// VELO Frontend -- the data layer of prices (FE-356) and its demo
 // =============================================================================
 //
 // A normal build asks the API for prices and rates (BE-246): the table below
 // pins the request each function sends against the backend's router
 // (backend/app/modules/admin/finance/router.py), because the screens mock this
 // module whole and a wrong path or method would pass every screen test. Only a
-// demo build answers with invented prices, and keeps a company's requisites,
-// which no endpoint keeps; companies themselves are the API's in every build
-// (api/adminCompanies.test.ts). The demo stands in for the backend, so what the
-// screens rely on must hold in it: a new price keeps the values set before it,
-// a past day is taken unless it is settled, a change is seen by every read, the
-// refusals a screen words are the ones it answers with, and the price screen
-// has the API's shape. That the demo chunk is absent from a built dist/ is the
+// demo build answers with invented prices; companies and their requisites are
+// the API's in every build (api/adminCompanies.test.ts; until BE-365 the demo
+// kept the requisites, and this file held that). The demo stands in for the
+// backend, so what the screens rely on must hold in it: a new price keeps the
+// values set before it, a past day is taken unless it is settled, a change is
+// seen by every read, the refusals a screen words are the ones it answers
+// with, and the price screen has the API's shape. That the demo chunk is absent from a built dist/ is the
 // build matrix's check.
 // =============================================================================
 
@@ -25,7 +25,6 @@ import {
   setPrice,
   type PriceTarget,
 } from '@/api/financePrices'
-import { getConsoleSchool, updateConsoleSchool } from '@/api/adminCompanies'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
@@ -223,25 +222,5 @@ describe('the demo', () => {
       'rate_distribution',
     ])
     expect(screen.masters_without_rate).toBeGreaterThan(0)
-  })
-
-  it('keeps the requisites a card writes down, over what the API says', async () => {
-    vi.mocked(api.get).mockResolvedValue({
-      id: 'real-1',
-      name: 'Harbour',
-      curator: { user_id: 'u1', display_name: 'Anna', telegram_username: null },
-      masters_count: 0,
-      students_count: 1,
-      is_active: true,
-      is_closed: true,
-      created_at: '2026-11-01T00:00:00Z',
-    })
-    const before = await getConsoleSchool('real-1')
-
-    const after = await updateConsoleSchool('real-1', { contact_email: 'a@b.test' })
-
-    expect(after).toEqual({ ...before, contact_email: 'a@b.test' })
-    expect(await getConsoleSchool('real-1')).toEqual(after)
-    expect(api.post).not.toHaveBeenCalled()
   })
 })

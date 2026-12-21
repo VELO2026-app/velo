@@ -3,7 +3,9 @@
 # =============================================================================
 #
 # Main router for all admin endpoints. Includes sub-routers:
-#   - masters/      -- verify/reject master applications (Phase 2.3)
+#   - masters/      -- verify/reject master applications (Phase 2.3);
+#                      masters/students_router.py -- a master's «Мои
+#                      ученики» for the admin (BE-398)
 #   - stats/        -- platform statistics (Phase 3.1) + overview (E7)
 #   - users/        -- user and master listings (Phase 3.2)
 #   - reports/      -- report management (Phase 3.3)
@@ -52,6 +54,9 @@ from app.modules.admin.finance.report_router import (  # BE-250
 )
 from app.modules.admin.finance.router import router as finance_router  # BE-246
 from app.modules.admin.masters.router import router as masters_router
+from app.modules.admin.masters.students_router import (  # BE-398
+    router as master_students_router,
+)
 from app.modules.admin.metrics.router import router as metrics_router
 from app.modules.admin.participants.router import router as participants_router
 from app.modules.admin.practices.router import router as practices_router
@@ -85,6 +90,7 @@ logger = structlog.get_logger()
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 router.include_router(masters_router)
+router.include_router(master_students_router)  # BE-398
 router.include_router(stats_router)
 router.include_router(stats_overview_router)  # E7
 router.include_router(users_router)

@@ -3,16 +3,18 @@
 # =============================================================================
 #
 # Master cancels a scheduled/live practice (or a series scope), refunding all
-# active bookings. This is the ONLY path to Practice.status=cancelled (PATCH
-# status=cancelled is intentionally blocked in practices/service.py's
-# _VALID_TRANSITIONS). Imports only master_full_name from the core.
+# active bookings -- or the curator of its school (BE-21, BE-64), or an
+# admin on the admin's route (BE-398). This is the ONLY path to
+# Practice.status=cancelled (PATCH status=cancelled is intentionally
+# blocked in practices/service.py's _VALID_TRANSITIONS). Imports only
+# master_full_name from the core.
 # =============================================================================
 
 from datetime import UTC, datetime
 from uuid import UUID
 
 import structlog
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -26,6 +28,7 @@ from app.modules.practices.models import (
 from app.modules.practices.one_on_one_models import OneOnOneRequestStatus
 from app.modules.practices.service import (
     _manager_of_practice_or_404,
+    _refuse_admin_own_practice,
     master_full_name,
 )
 from app.modules.users.models import User
@@ -46,6 +49,7 @@ async def _cancel_one(
     *,
     occurred_at: datetime | None = None,
     curated_school_id: UUID | None = None,
+    as_admin: bool = False,
 ) -> int:
     """Cancel a single, already-locked + already-validated practice occurrence.
 
@@ -67,8 +71,16 @@ async def _cancel_one(
     here because the caller already had to compute it to decide whether
     the actor was allowed in at all -- asking twice would let the two
     answers drift.
+
+    as_admin (BE-398): the actor is an admin on the admin's route -- his
+    own audit event and the admin's actor type, no school journal row
+    (the journal is of the school's people's acts), everything else the
+    master's: the same refund, the same words to the participants.
     """
     acting_as_curator = curated_school_id is not None
+    cancelled_by = (
+        "curator" if acting_as_curator else "admin" if as_admin else "master"
+    )
     # Diary feed: collect the booked users BEFORE the refund flow runs --
     # refund_all_bookings_for_practice transitions bookings to cancelled, so
     # reading them afterwards would yield an empty set. Inline ORM query
@@ -162,18 +174,26 @@ async def _cancel_one(
     # BE-64: master_id beside school_id, as on every curator act of BE-63
     # (_tell_master_of_act): actor_id is the curator, master_id the
     # practice's owner -- two people, and the audit row must name both.
+    # BE-398: an admin's row names the master and the practice's school (or
+    # none) beside him, as the admin's other acts on a master's practice do
+    # (practices/service.py _tell_master_of_act).
     audit_data: dict[str, object] = {"refunded_bookings": refunded_count}
     if acting_as_curator:
         audit_data["school_id"] = str(curated_school_id)
         audit_data["master_id"] = str(practice.master_id)
+    elif as_admin:
+        audit_data["school_id"] = (
+            str(practice.school_id) if practice.school_id is not None else None
+        )
+        audit_data["master_id"] = str(practice.master_id)
     await record_audit(
         event=(
-            "practice_cancelled_by_curator"
-            if acting_as_curator
+            "practice_cancelled_by_curator" if acting_as_curator
+            else "practice_cancelled_by_admin" if as_admin
             else "practice_cancelled_by_master"
         ),
         actor_id=user.id,
-        actor_type="user",
+        actor_type="admin" if as_admin else "user",
         target_type="practice",
         target_id=practice.id,
         data=audit_data,
@@ -189,7 +209,7 @@ async def _cancel_one(
         practice_id=str(practice.id),
         master_id=str(practice.master_id),
         actor_id=str(user.id),
-        cancelled_by="curator" if acting_as_curator else "master",
+        cancelled_by=cancelled_by,
         refunded_bookings=refunded_count,
     )
 
@@ -211,7 +231,7 @@ async def _cancel_one(
         occurred_at=(
             occurred_at if occurred_at is not None else datetime.now(UTC)
         ),
-        cancelled_by="curator" if acting_as_curator else "master",
+        cancelled_by=cancelled_by,
     )
 
     # Comms (T1, dictionary §2): practice.cancelled to every booked
@@ -407,7 +427,50 @@ async def _tell_master_cancelled_by_curator(
     )
 
 
-def _right_over_sibling(user: User, curated_school_id: UUID | None):
+async def _tell_master_cancelled_by_admin(
+    primary: Practice,
+    cancelled_count: int,
+    session: AsyncSession,
+) -> None:
+    """Tell the practice's master that an admin cancelled it (BE-398) --
+    ONCE per action, as _tell_master_cancelled_by_curator above does for a
+    curator, for the same reasons: the action is one fact, keyed on the
+    PRIMARY occurrence, cancelled exactly once; cancelled_count is every
+    occurrence this action cancelled, the primary included, and its line
+    in the brands' templates is unconditional.
+
+    Its own type, not practice.cancelled_by_curator: that one's words name
+    the school, and a practice an admin cancels may have none -- the
+    admin is not named either, as in the admin's other messages to a
+    master (practice.created_by_admin). An admin who is the practice's
+    master never gets here: the admin's route refuses his own practice.
+    """
+    from app.core.events.notify import emit_notification
+    from app.core.events.reminders import format_event_time, practice_correlation
+
+    # The reader is the master -> the practice's zone (BE-102 notification time).
+    when_text = format_event_time(primary.scheduled_at, primary.timezone)
+    await emit_notification(
+        session,
+        idempotency_key=f"practice-cancelled-by-admin:{primary.id}",
+        type="practice.cancelled_by_admin",
+        target_type="user",
+        target_value=str(primary.master_id),
+        # BE-171: the practice's correlation, like every state of it.
+        correlation=practice_correlation(str(primary.id)),
+        action_data={
+            "action": "open_practice",
+            "params": {"practice_id": str(primary.id)},
+            "practice_title": primary.title,
+            "scheduled_at": when_text,
+            "cancelled_count": cancelled_count,
+        },
+    )
+
+
+def _right_over_sibling(
+    user: User, curated_school_id: UUID | None, as_admin: bool = False,
+):
     """THE ACTOR'S RIGHT OVER EACH OCCURRENCE OF THE SERIES, as a predicate
     -- the one rule (_manager_of_practice_or_404) asked of every row at once:
       - the master (curated_school_id None): Practice.master_id == user.id
@@ -425,7 +488,13 @@ def _right_over_sibling(user: User, curated_school_id: UUID | None):
         that is not the curator's right, and once a series may have
         occurrences of several masters (B2) it would silently narrow the
         cancellation.
+      - an admin (BE-398): every occurrence of the series -- his right is
+        over any master's practice (owner, 15.12, ruling 51), not over a
+        school's or a master's own; the series itself is the root
+        condition _lock_cancel_set puts beside this one.
     """
+    if as_admin:
+        return true()
     return (
         Practice.master_id == user.id
         if curated_school_id is None
@@ -439,6 +508,8 @@ async def _lock_cancel_set(
     curated_school_id: UUID | None,
     scope: str,
     session: AsyncSession,
+    *,
+    as_admin: bool = False,
 ) -> list[Practice]:
     """Lock every practice this cancellation may touch -- in ONE statement,
     ORDER BY id (PRACTICE ROW ORDER, practices/service.py).
@@ -469,7 +540,7 @@ async def _lock_cancel_set(
             wanted,
             and_(
                 root_expr == root_id,
-                _right_over_sibling(user, curated_school_id),
+                _right_over_sibling(user, curated_school_id, as_admin),
                 Practice.status.in_(_CANCELLABLE_PRACTICE_STATUSES),
             ),
         )
@@ -523,6 +594,7 @@ async def cancel_practice(
     session: AsyncSession,
     *,
     scope: str = "this",
+    as_admin: bool = False,
 ) -> Practice:
     """Cancel a scheduled/live practice with full refund to all participants.
 
@@ -554,6 +626,14 @@ async def cancel_practice(
     simply not theirs).
     Raises BadRequestError if the primary practice is not in a cancellable
     state.
+
+    BE-398: as_admin -- an admin cancels any master's practice on the
+    admin's route (owner, 15.12, ruling 51), scope as for the master: his
+    own practice refused (admin_own_practice), every occurrence of the
+    series his to cancel (_right_over_sibling), no school taken -- no
+    journal row is his to write. The refund, the participants' words and
+    the diary are the master's; the master is told once per action
+    (_tell_master_cancelled_by_admin).
     """
     # READ, not lock: the right and the shape of the set are decided on an
     # unlocked copy, and every row is then taken in ONE statement by id
@@ -575,12 +655,16 @@ async def cancel_practice(
     # read: master_id and the school never change (BE-74), and the
     # curator's hold on the school is re-checked under the school lock
     # below.
-    curated_school_id = await _manager_of_practice_or_404(
-        read, user, session,
-    )
+    if as_admin:
+        _refuse_admin_own_practice(read.master_id, user)
+        curated_school_id = None
+    else:
+        curated_school_id = await _manager_of_practice_or_404(
+            read, user, session,
+        )
 
     locked = await _lock_cancel_set(
-        read, user, curated_school_id, scope, session,
+        read, user, curated_school_id, scope, session, as_admin=as_admin,
     )
     primary, siblings = await _primary_and_later(practice_id, locked)
 
@@ -610,11 +694,16 @@ async def cancel_practice(
             session,
             occurred_at=cancel_ts,
             curated_school_id=curated_school_id,
+            as_admin=as_admin,
         )
 
     if curated_school_id is not None:
         await _tell_master_cancelled_by_curator(
             primary, curated_school_id, 1 + len(siblings), session,
+        )
+    elif as_admin:
+        await _tell_master_cancelled_by_admin(
+            primary, 1 + len(siblings), session,
         )
 
     return primary

@@ -10,6 +10,19 @@
 #   PATCH /api/v1/admin/practices/{practice_id}/price -- its price (BE-346)
 #   POST /api/v1/admin/practices                     -- a practice for any
 #                                                    verified master (BE-373)
+#   PATCH /api/v1/admin/practices/{practice_id}      -- edit any master's
+#                                                    practice (BE-398)
+#   POST /api/v1/admin/practices/{practice_id}/audience-preview -- who would
+#                                                    lose it, before (BE-398)
+#   POST /api/v1/admin/practices/{practice_id}/cancel -- cancel it, refunds
+#                                                    as the master's (BE-398)
+#   DELETE /api/v1/admin/practices/{practice_id}     -- delete a master's
+#                                                    draft (BE-398)
+#
+# The four BE-398 routes are the master's own functions with as_admin=True
+# (practices/service.py, cancel_service.py): decided by the route, not by
+# the role. Each answers 400 admin_own_practice for the admin's own
+# practice -- he acts on it on the master's path.
 #
 # ROUTE ORDER: static /practices before dynamic /practices/{id}.
 # AUTH: get_current_admin. SESSION: get_db_reader for a GET, get_db_session
@@ -26,6 +39,7 @@ from app.core.database import get_db_reader, get_db_session
 from app.modules.admin.practices.schemas import (
     AdminCreatePracticeRequest,
     AdminPracticeDetailResponse,
+    AdminUpdatePracticeRequest,
     AdminZoomAttendanceResponse,
     CorrectOutcomeRequest,
     CorrectOutcomeResponse,
@@ -45,10 +59,19 @@ from app.modules.admin.practices.service import (
 from app.modules.auth.dependencies import get_current_admin
 from app.modules.bookings.outcome_models import SessionOutcome
 from app.modules.bookings.outcome_service import correct_session_outcome
-from app.modules.practices.schemas import PracticeResponse
+from app.modules.practices.cancel_service import cancel_practice
+from app.modules.practices.schemas import (
+    AudiencePreviewRequest,
+    AudiencePreviewResponse,
+    CancelPracticeRequest,
+    PracticeResponse,
+)
 from app.modules.practices.service import (
     create_practice,
     created_practice_response,
+    delete_practice,
+    preview_audience_change,
+    update_practice,
 )
 from app.modules.users.models import User
 
@@ -111,6 +134,94 @@ async def practice_detail_endpoint(
     404 if the practice does not exist or is soft-deleted.
     """
     return await get_admin_practice_detail(practice_id, session)
+
+
+@router.patch("/practices/{practice_id}", response_model=PracticeResponse)
+async def update_practice_for_master_endpoint(
+    practice_id: UUID,
+    body: AdminUpdatePracticeRequest,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> PracticeResponse:
+    """Edit any master's practice (BE-398; owner 15.12: «Админ -- вообще
+    везде»): the master's own edit (practices/service.py update_practice)
+    with the admin as the one who acted -- the same rules and the same
+    words to the participants (a move, the waitlist, the addressee); the
+    master is told once (practice.edited_by_admin) when the edit wrote
+    something, and an edit that wrote nothing tells nobody. 404 -- no such
+    practice; 400 admin_own_practice -- the admin's own; 400 -- a deleted
+    practice and the master's refusals; 422 -- a field of the body's form
+    or not of it (the status, the price, the service kind)."""
+    practice = await update_practice(
+        practice_id, admin, body, session, as_admin=True,
+    )
+    return await created_practice_response(practice, admin, False, session)
+
+
+@router.post(
+    "/practices/{practice_id}/audience-preview",
+    response_model=AudiencePreviewResponse,
+)
+async def preview_audience_change_for_master_endpoint(
+    practice_id: UUID,
+    body: AudiencePreviewRequest,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+) -> AudiencePreviewResponse:
+    """How many of the practice's active bookers a proposed audience would
+    leave outside -- the master's preview (owner Q15) before the admin's
+    edit, read-only (BE-398). 404 -- no such practice; 400
+    admin_own_practice -- the admin's own; 400 -- a group not the master's,
+    an audience the practice's school refuses."""
+    stranded_count = await preview_audience_change(
+        practice_id,
+        admin,
+        body.audience_kind.value,
+        body.group_ids,
+        session,
+        as_admin=True,
+    )
+    return AudiencePreviewResponse(stranded_count=stranded_count)
+
+
+@router.post(
+    "/practices/{practice_id}/cancel", response_model=PracticeResponse,
+)
+async def cancel_practice_for_master_endpoint(
+    practice_id: UUID,
+    body: CancelPracticeRequest | None = None,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> PracticeResponse:
+    """Cancel any master's practice (BE-398): the master's cancellation
+    (cancel_service.py cancel_practice) -- the same refunds, the same words
+    to the participants and the queue, the same scope ("this", the
+    default, or "this_and_future" for a series) -- and the master told
+    once per action (practice.cancelled_by_admin). 404 -- no such practice;
+    400 admin_own_practice -- the admin's own; 400 -- not scheduled or
+    live."""
+    scope = (body or CancelPracticeRequest()).scope
+    practice = await cancel_practice(
+        practice_id, admin, session, scope=scope, as_admin=True,
+    )
+    return await created_practice_response(practice, admin, False, session)
+
+
+@router.delete("/practices/{practice_id}", response_model=PracticeResponse)
+async def delete_practice_for_master_endpoint(
+    practice_id: UUID,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> PracticeResponse:
+    """Delete a master's draft (BE-398): the master's deletion
+    (practices/service.py delete_practice), the master told
+    (practice.deleted_by_admin). 404 -- no such practice; 400
+    admin_own_practice -- the admin's own; 400 -- not a draft (a published
+    practice is cancelled), nothing written."""
+    practice = await delete_practice(
+        practice_id, admin, session, as_admin=True,
+    )
+    return await created_practice_response(practice, admin, False, session)
 
 
 @router.get(

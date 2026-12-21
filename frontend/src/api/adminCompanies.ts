@@ -8,6 +8,8 @@
 //   GET    /api/v1/admin/schools?search=&kind=&is_active=   the table (BE-331)
 //   GET    /api/v1/admin/schools/{id}                       the card (BE-331)
 //   PATCH  /api/v1/admin/schools/{id}                       the type (BE-247)
+//   PUT    /api/v1/admin/schools/{id}/requisites            the contact and
+//                                                           contract (BE-365)
 //   GET    /api/v1/admin/schools/{id}/employees             the people (BE-315)
 //   POST   /api/v1/admin/schools/{id}/employees             bind by email
 //   DELETE /api/v1/admin/schools/{id}/employees/{user_id}   exclude
@@ -18,11 +20,6 @@
 //
 // The API gives one half-month of a company's invoice at a time, so the card
 // asks for the latest halves one by one.
-//
-// The requisites of a company (contact address, contract) have no endpoint.
-// Only a demo build (VITE_FINANCE_DEMO=true at build time) has them, kept in
-// memory by a lazy module a normal build does not contain
-// (utils/console/companyCapabilities.ts).
 //
 // Nothing here counts or sums: every figure is the server's.
 // =============================================================================
@@ -49,10 +46,16 @@ import type {
   SessionLimitUsageResponse,
   SetSchoolClosedRequest,
   SetSchoolClosedResponse,
+  SetSchoolRequisitesRequest,
   SetSchoolSessionLimitRequest,
 } from '@/api/types'
 
-export type { AdminEmployeeStatus, SessionLimitEmployee, SetSchoolSessionLimitRequest }
+export type {
+  AdminEmployeeStatus,
+  SessionLimitEmployee,
+  SetSchoolRequisitesRequest,
+  SetSchoolSessionLimitRequest,
+}
 
 /** One employee of a company. */
 export type CompanyEmployee = AdminCompanyEmployee
@@ -106,16 +109,8 @@ export interface ConsoleSchoolCounts {
   frozen: number
 }
 
-/** The requisites a company is written down with; no endpoint keeps them yet. */
-export interface SchoolRequisites {
-  contact_email: string | null
-  contract_number: string | null
-  /** `YYYY-MM-DD`. */
-  contract_date: string | null
-}
-
-/** What the card of one school or company shows. */
-export interface ConsoleSchoolDetail extends ConsoleSchool, SchoolRequisites {
+/** What the card of one school or company shows, with its requisites (`contract_date` -- `YYYY-MM-DD`). */
+export interface ConsoleSchoolDetail extends ConsoleSchool, SetSchoolRequisitesRequest {
   /**
    * The confirmed future bookings of the school's students outside it, which
    * stay when a school is made a company; set only by that answer.
@@ -123,8 +118,8 @@ export interface ConsoleSchoolDetail extends ConsoleSchool, SchoolRequisites {
   bookings_outside?: number
 }
 
-/** A change of the type or of the requisites. */
-export type SchoolPatch = Partial<SchoolRequisites> & { kind?: SchoolKind }
+/** A change of the type, or the requisites written down, all three at once. */
+export type SchoolPatch = { kind: SchoolKind } | SetSchoolRequisitesRequest
 
 /** What a company's employees are asked for. */
 export interface CompanyEmployeesQuery {
@@ -161,11 +156,6 @@ const PAGE_LIMIT_MAX = 100
 /** How many half-months back a company's card lists its invoices: three months. */
 const HISTORY_HALVES = 6
 
-/** A normal build has no source of what the API lacks. */
-function noSource(): never {
-  throw new Error('companies: this build has no data source')
-}
-
 /** The search as the API takes it; undefined -- no search. */
 function searchParam(search: string | undefined): string | undefined {
   return search?.trim().slice(0, SEARCH_MAX_LENGTH) || undefined
@@ -185,20 +175,14 @@ function schoolOf(school: AdminSchoolListItem): ConsoleSchool {
   }
 }
 
-/** A school as its card, with the requisites a demo build keeps. */
-async function detailOf(school: AdminSchoolListItem): Promise<ConsoleSchoolDetail> {
-  const detail: ConsoleSchoolDetail = {
+/** A school as its card, with its requisites. */
+function detailOf(school: AdminSchoolListItem): ConsoleSchoolDetail {
+  return {
     ...schoolOf(school),
-    contact_email: null,
-    contract_number: null,
-    contract_date: null,
+    contact_email: school.contact_email,
+    contract_number: school.contract_number,
+    contract_date: school.contract_date,
   }
-  // The literal guards each import: a normal build drops the demo chunk.
-  if (__FINANCE_DEMO__) {
-    const { demoRequisites } = await import('@/components/console/finance/financeCompaniesDemo')
-    return { ...detail, ...demoRequisites(school.id) }
-  }
-  return detail
 }
 
 /** One page of the schools list under the API's own filters. */
@@ -257,25 +241,25 @@ export async function getConsoleSchool(id: string): Promise<ConsoleSchoolDetail>
 }
 
 /**
- * Change the type or the requisites. A company is a closed school, and the
- * answer says how many future bookings outside it its students keep. The
- * requisites have no endpoint: a demo build keeps them.
+ * Change the type, or write the requisites down. A company is a closed school,
+ * and the answer to a change of type says how many future bookings outside it
+ * its students keep. The requisites go all three at once; null clears one.
+ *
+ * @throws ApiResponseError 404 `school_not_found`; 422 `address_invalid` -- the
+ *   contact is not an address
  */
 export async function updateConsoleSchool(
   id: string,
   patch: SchoolPatch,
 ): Promise<ConsoleSchoolDetail> {
-  if (patch.kind !== undefined) {
+  if ('kind' in patch) {
     const body: SetSchoolClosedRequest = { is_closed: patch.kind === 'company' }
     const answer = await api.patch<SetSchoolClosedResponse>(path`/api/v1/admin/schools/${id}`, body)
-    return { ...(await detailOf(answer.school)), bookings_outside: answer.bookings_outside }
+    return { ...detailOf(answer.school), bookings_outside: answer.bookings_outside }
   }
-  if (__FINANCE_DEMO__) {
-    const { demoSetRequisites } = await import('@/components/console/finance/financeCompaniesDemo')
-    demoSetRequisites(id, patch)
-    return getConsoleSchool(id)
-  }
-  return noSource()
+  return detailOf(
+    await api.put<AdminSchoolListItem>(path`/api/v1/admin/schools/${id}/requisites`, patch),
+  )
 }
 
 /** One page of a company's employees, members and excluded, newest first. */

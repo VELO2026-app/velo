@@ -1,10 +1,9 @@
 <!--
   VELO Frontend -- CompanyModal (FE-357)
 
-  The requisites of a company: contact address and contract. No endpoint keeps
-  them, so the form exists only in a demo build
-  (utils/console/companyCapabilities.ts). A refusal is one toast and the form
-  stays as it was. Leaving a changed form asks first.
+  The requisites of a company: contact address and contract, written down all
+  three at once (PUT /admin/schools/{id}/requisites, BE-365). A refusal is one
+  toast and the form stays as it was. Leaving a changed form asks first.
 -->
 
 <template>
@@ -61,7 +60,7 @@ import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import {
   updateConsoleSchool,
   type ConsoleSchoolDetail,
-  type SchoolRequisites,
+  type SetSchoolRequisitesRequest,
 } from '@/api/adminCompanies'
 import { useAdminMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
@@ -133,7 +132,7 @@ const guard = useDiscardGuard({
 })
 
 /** An empty field is "not written down". */
-function requisites(): SchoolRequisites {
+function requisites(): SetSchoolRequisitesRequest {
   return {
     contact_email: form.email.trim() || null,
     contract_number: form.contractNumber.trim() || null,
