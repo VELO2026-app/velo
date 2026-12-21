@@ -101,6 +101,42 @@ describe('ConsoleTable', () => {
     ])
   })
 
+  it('marks a wide column in the header and in every row, for the wide-window rule', () => {
+    const el = mount({
+      columns: [
+        { key: 'name', label: 'Name' },
+        { ...columns[1], secondary: true, wide: true },
+      ],
+      rows,
+    })
+
+    const wide = (node: Element | null | undefined) =>
+      Array.from(node?.querySelectorAll('.console-table__cell') ?? []).map((c) =>
+        c.classList.contains('console-table__cell--wide'),
+      )
+    expect(wide(el.querySelector('[role="row"]'))).toEqual([false, true])
+    expect(rowEls().map((r) => wide(r))).toEqual([
+      [false, true],
+      [false, true],
+    ])
+  })
+
+  it('gives a column without a width its share of the free space; a width wins', () => {
+    const el = mount({
+      columns: [
+        { key: 'name', label: 'Name', grow: 2 },
+        { key: 'id', label: 'Id' },
+        { ...columns[1], grow: 3 },
+      ],
+      rows,
+    })
+
+    const flex = Array.from(el.querySelectorAll<HTMLElement>('[role="columnheader"]')).map(
+      (c) => c.style.flex,
+    )
+    expect(flex).toEqual(['2 1 0px', '', '0 0 80px'])
+  })
+
   it('marks the selected row', () => {
     mount({ columns, rows, selected: 'b' })
 

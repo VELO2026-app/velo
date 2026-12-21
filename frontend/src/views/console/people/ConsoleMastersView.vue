@@ -248,37 +248,37 @@ const paymentsEnabled = consoleHasPayments()
 // for the backend. A normal build keeps the practices and students counts
 // beside them: the card's own request does not carry them (they arrive null),
 // so the list is the only place they show. The demo has its layout of PR #349.
-/** The methods column of a normal build, px: two lines of an ordinary direction. */
-const METHODS_WIDTH = 130
-
 const columns = computed<ConsoleTableColumn[]>(() => {
   const money = figures.money.value
-  const number = (key: string, label: string, width: number) => ({
+  const number = (key: string, label: string, width: number, wide = false) => ({
     key,
     label,
     width,
     align: 'end' as const,
     secondary: true,
+    wide,
   })
   const counted = [
     ...(figures.demo
       ? []
       : [
-          number('practices', t('adminScreens.adminMasters.practicesStat'), 64),
-          number('students', t('adminScreens.adminMasters.studentsStat'), 72),
+          // Only a wide screen has room for them beside the figures of the month.
+          number('practices', t('adminScreens.adminMasters.practicesStat'), 64, true),
+          number('students', t('adminScreens.adminMasters.studentsStat'), 72, true),
         ]),
     number('sessions', figures.sessionsLabel.value, figures.demo ? 130 : 112),
-    ...(money ? [number('rate', t('console.masters.figures.rate'), figures.demo ? 100 : 104)] : []),
+    ...(money ? [number('rate', t('console.masters.figures.rate'), figures.demo ? 100 : 120)] : []),
   ]
   return [
-    { key: 'master', label: t('console.masters.columns.master') },
-    // With the four number columns of a normal build the methods get a fixed
-    // width (two lines of directions), so the name takes the free space whole.
+    // Beside the number columns of a normal build the name takes three shares of
+    // the free space to the methods' one: a name is read whole, the methods
+    // wrap to two lines.
     {
-      key: 'methods',
-      label: t('console.masters.columns.methods'),
-      ...(figures.demo ? {} : { width: METHODS_WIDTH }),
+      key: 'master',
+      label: t('console.masters.columns.master'),
+      ...(figures.demo ? {} : { grow: 3 }),
     },
+    { key: 'methods', label: t('console.masters.columns.methods') },
     { key: 'status', label: t('console.masters.columns.status'), width: 200 },
     ...counted,
     ...(paymentsEnabled && money

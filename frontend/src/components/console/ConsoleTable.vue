@@ -2,10 +2,12 @@
   VELO Frontend -- ConsoleTable (FE-262)
 
   The data table of the web console: a header row, then one row per item.
-  A column is a key, a header label, an optional fixed width and alignment,
-  and may be `secondary`: below 1200 px (where the menu folds to icons) a
-  secondary column is hidden, header and cells, so a tablet keeps the columns
-  that identify a row; a cell shows `row[key]` as text unless the screen fills it through the
+  A column is a key, a header label, an optional fixed width (or, without one,
+  its share of the free space, `grow`) and alignment, and may be `secondary`:
+  below 1200 px (where the menu folds to icons) a secondary column is hidden,
+  header and cells, so a tablet keeps the columns that identify a row; a `wide`
+  column is hidden below 1440 px as well, where a table of many columns would
+  squeeze the ones that identify a row; a cell shows `row[key]` as text unless the screen fills it through the
   `cell-<key>` slot. With `clickable` a row is a focusable control that
   emits `row-click` (mouse, or Enter / Space on the focused row); `selected`
   marks the row whose detail is open next to the table. `footer` is one more
@@ -89,10 +91,14 @@ export interface ConsoleTableColumn {
   label: string
   /** Fixed width in px; none -- the column takes the free space. */
   width?: number
+  /** Share of the free space against the other columns without a width (default 1). */
+  grow?: number
   /** Cell alignment (numbers and money: end). */
   align?: 'start' | 'end'
   /** Hidden below 1200 px: a column a row can be told apart without. */
   secondary?: boolean
+  /** Hidden below 1440 px: a column only a wide screen has room for. */
+  wide?: boolean
 }
 
 const props = defineProps<{
@@ -122,11 +128,13 @@ function cellClass(col: ConsoleTableColumn): string[] {
   return [
     `console-table__cell--${col.align ?? 'start'}`,
     ...(col.secondary ? ['console-table__cell--secondary'] : []),
+    ...(col.wide ? ['console-table__cell--wide'] : []),
   ]
 }
 
 function cellStyle(col: ConsoleTableColumn): Record<string, string> | undefined {
-  return col.width === undefined ? undefined : { flex: `0 0 ${col.width}px` }
+  if (col.width !== undefined) return { flex: `0 0 ${col.width}px` }
+  return col.grow === undefined ? undefined : { flex: `${col.grow} 1 0` }
 }
 </script>
 
@@ -191,6 +199,13 @@ function cellStyle(col: ConsoleTableColumn): Record<string, string> | undefined 
 .console-table__cell--end {
   justify-content: flex-end;
   text-align: right;
+}
+
+/* Below a wide screen a table of many columns keeps the ones that identify a row. */
+@media (max-width: 1439px) {
+  .console-table__cell--wide {
+    display: none;
+  }
 }
 
 /* The breakpoint where the menu folds to icons (ConsoleSidebar.vue). */
