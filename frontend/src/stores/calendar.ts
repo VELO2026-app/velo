@@ -236,6 +236,19 @@ export const useCalendarStore = defineStore('calendar', () => {
   )
 
   /**
+   * The facets the tab calendar sends. A facet its screen does not draw must not
+   * narrow the week: difficulty hidden by the build (FE-476), gender hidden by
+   * the instance (FE-488).
+   */
+  function drawnFacets(): CalendarFacetFilters {
+    return {
+      ...filters,
+      difficulty: isDifficultyShown() ? filters.difficulty : undefined,
+      gender: appSettings().master_gender_enabled ? filters.gender : undefined,
+    }
+  }
+
+  /**
    * The week to load: range, filters and scope -- the week query's key.
    *
    * @remarks
@@ -272,13 +285,9 @@ export const useCalendarStore = defineStore('calendar', () => {
     return {
       from: from.toISOString(),
       to: to.toISOString(),
-      // A facet the screen does not draw must not narrow the week: difficulty
-      // hidden by the build (FE-476), gender hidden by the instance (FE-488).
-      filters: {
-        ...filters,
-        difficulty: isDifficultyShown() ? filters.difficulty : undefined,
-        gender: appSettings().master_gender_enabled ? filters.gender : undefined,
-      },
+      // A master's calendar draws no filter control (CalendarView): a facet of
+      // the tab calendar would narrow it with no way to see or clear it.
+      filters: masterScope.value === null ? drawnFacets() : {},
       master: masterScope.value,
       schoolFilter: masterSchoolFilter.value,
       school: schoolScope.value,
@@ -293,7 +302,13 @@ export const useCalendarStore = defineStore('calendar', () => {
    */
   function tabWeekParams(): CalendarWeekParams {
     if (initialized.value) {
-      return { ...weekParams.value, master: null, schoolFilter: null, school: null }
+      return {
+        ...weekParams.value,
+        filters: drawnFacets(),
+        master: null,
+        schoolFilter: null,
+        school: null,
+      }
     }
     return homeWeekParams()
   }

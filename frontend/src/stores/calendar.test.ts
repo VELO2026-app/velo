@@ -214,6 +214,19 @@ describe('useCalendarStore', () => {
       expect(store.weekParams.filters.gender).toBeUndefined()
     })
 
+    it("a master's calendar takes no facet, the tab calendar keeps its own", () => {
+      const store = useCalendarStore()
+      store.init()
+      store.applyFilters({ language: ['English'] })
+
+      store.setMasterScope('master_1')
+      expect(store.weekParams.filters).toEqual({})
+      expect(store.tabWeekParams().filters.language).toEqual(['English'])
+
+      store.setMasterScope(null)
+      expect(store.weekParams.filters.language).toEqual(['English'])
+    })
+
     it('a language facet (FE-482) reaches the key and is cleared by an empty apply', () => {
       const store = useCalendarStore()
 
@@ -269,15 +282,11 @@ describe('useCalendarStore', () => {
       store.init()
       store.nextWeek()
       store.applyFilters({ direction: ['meditation'] })
+      const tabWeek = store.weekParams
       store.setMasterScope('m1', 'g1')
 
-      expect(store.tabWeekParams()).toEqual({
-        ...store.weekParams,
-        master: null,
-        schoolFilter: null,
-        school: null,
-      })
-      expect(store.tabWeekParams().filters).toMatchObject({ direction: ['meditation'] })
+      expect(store.tabWeekParams()).toEqual(tabWeek)
+      expect(tabWeek.filters.direction).toEqual(['meditation'])
       expect(store.quietWindow).toBe(false)
     })
   })
