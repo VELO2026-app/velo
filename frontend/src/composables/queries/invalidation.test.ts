@@ -53,6 +53,7 @@ const SAMPLE = {
   // The admin zone (FE-181): no user-zone mutation may reach it.
   adminStats: adminKeys.stats() as EntryKey,
   adminSettings: adminKeys.settings() as EntryKey,
+  adminMeetingPlatform: adminKeys.meetingPlatform() as EntryKey,
   appSettings: keys.settings.app() as EntryKey,
   adminMyAccess: adminKeys.myAccess() as EntryKey,
   adminRoles: adminKeys.roles() as EntryKey,
@@ -184,6 +185,7 @@ const SUMS: Domain[] = [
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeSettings: ['adminSettings', 'adminPractice', 'appSettings'],
+  changeMeetingPlatform: ['adminMeetingPlatform', 'adminSettings', 'adminPractice'],
   changeTaxonomy: ['adminTaxonomy', 'taxonomy'],
   changeServiceKinds: ['adminServiceKinds', 'serviceKinds', 'adminFinanceReport'],
   changeTopics: ['adminTopics', 'topics'],

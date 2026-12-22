@@ -30,6 +30,8 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/api/adminSettings', () => ({
   getAdminSettings: () => new Promise(() => {}),
   changeAdminSettings: () => new Promise(() => {}),
+  getMeetingPlatform: () => new Promise(() => {}),
+  changeMeetingPlatform: () => new Promise(() => {}),
 }))
 
 let app: App | null = null

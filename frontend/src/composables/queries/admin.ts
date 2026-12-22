@@ -101,7 +101,7 @@ import {
 import type { AdminMasterDocumentResponse } from '@/api/types'
 import { getUserPackages } from '@/api/adminPackages'
 import { getAdminPracticeRecord, getMasterGroupsForAdmin } from '@/api/adminPracticeActs'
-import { getAdminSettings } from '@/api/adminSettings'
+import { getAdminSettings, getMeetingPlatform } from '@/api/adminSettings'
 import {
   getFinanceAccruals,
   getFinanceInvoice,
@@ -192,6 +192,7 @@ import type {
   FeedbackMetricResponse,
   EventTermsResponse,
   FinancePricesResponse,
+  MeetingPlatformState,
   PaginatedAdminPracticesResponse,
   PaginatedAdminCompanyEmployees,
   PaginatedMethodChangeRequestsResponse,
@@ -331,6 +332,16 @@ export const ADMIN_INVALIDATES = {
    * deadline, and the settings the admin's own user zone reads (./appSettings.ts).
    */
   changeSettings: [adminKeys.settings(), adminKeys.practiceAll(), keys.settings.root()],
+  /**
+   * `PUT /admin/settings/meeting-platform`: another platform for new meetings
+   * (FE-448) -- its own read, the settings that carry the same value, and the
+   * practices, whose meetings may move with it.
+   */
+  changeMeetingPlatform: [
+    adminKeys.meetingPlatform(),
+    adminKeys.settings(),
+    adminKeys.practiceAll(),
+  ],
   /**
    * `POST /admin/taxonomy/directions`, `POST /admin/taxonomy/directions/{id}/styles`,
    * `PATCH /admin/taxonomy/directions/{id}`, `PATCH /admin/taxonomy/styles/{id}`:
@@ -769,6 +780,18 @@ export const adminSettingsQuery = defineQueryOptions(() => ({
 /** Write the answer of a change of the values into their entry. */
 export function writeSettings(queryCache: QueryCache, values: AdminSettings): void {
   queryCache.setQueryData(adminKeys.settings(), values)
+}
+
+/** Query options for the platform of new meetings (api/adminSettings.ts). */
+export const adminMeetingPlatformQuery = defineQueryOptions(() => ({
+  key: adminKeys.meetingPlatform(),
+  query: () => getMeetingPlatform(),
+  staleTime: 0,
+}))
+
+/** Write the answer of a change of the platform into its entry. */
+export function writeMeetingPlatform(queryCache: QueryCache, state: MeetingPlatformState): void {
+  queryCache.setQueryData(adminKeys.meetingPlatform(), state)
 }
 
 /** Query options for the admin counters (see the header). */

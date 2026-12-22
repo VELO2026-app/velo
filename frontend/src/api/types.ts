@@ -294,6 +294,9 @@ export type {
   AdminSettings,
   AppSettings,
   SettingsChange,
+  // FE-448: the platform new meetings are made on (BE-372).
+  MeetingPlatformChange,
+  MeetingPlatformState,
   BlockStudentResponse,
   DistinctTagsResponse,
   GroupInviteResponse,

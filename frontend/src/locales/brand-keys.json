@@ -132,6 +132,18 @@
     "console.companies.employees.note.eraseConfirm",
     "console.companies.employees.note.saved",
     "console.companies.employees.note.erased",
-    "console.companies.employees.note.failed"
+    "console.companies.employees.note.failed",
+    "console.settings.platform.title",
+    "console.settings.platform.hint",
+    "console.settings.platform.meet",
+    "console.settings.platform.zoom",
+    "console.settings.platform.none",
+    "console.settings.platform.moving",
+    "console.settings.platform.ask",
+    "console.settings.platform.askHint",
+    "console.settings.platform.onlyNew",
+    "console.settings.platform.newAndScheduled",
+    "console.settings.platform.saved",
+    "console.settings.platform.failed"
   ]
 }

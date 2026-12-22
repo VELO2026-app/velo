@@ -1,8 +1,9 @@
 <!--
   VELO Frontend -- InstancePanel (FE-368)
 
-  The "instance" tab of the settings. First the values the admin changes on
-  the fly (InstanceValues.vue, FE-436). Then what this instance was rolled out
+  The "instance" tab of the settings. First the platform of the meetings
+  (MeetingPlatformCard.vue, FE-448) and the values the admin changes on the
+  fly (InstanceValues.vue, FE-436). Then what this instance was rolled out
   with, to read and not to change: options, languages and the bot come from
   the instance passport (platform/instance.ts), and so does the currency
   (BE-295), written as its ISO 4217 code; the name and the support address
@@ -14,6 +15,8 @@
 
 <template>
   <div class="instance">
+    <MeetingPlatformCard :can-manage="canManage" />
+
     <InstanceValues :can-manage="canManage" />
 
     <p class="instance__note">{{ t('console.settings.instance.note') }}</p>
@@ -54,6 +57,7 @@ import { SKIN_BRAND, SKIN_SUPPORT_EMAIL } from 'virtual:skin-brand'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import InstanceValues from '@/components/console/settings/InstanceValues.vue'
+import MeetingPlatformCard from '@/components/console/settings/MeetingPlatformCard.vue'
 import { DASH } from '@/components/console/people/peopleTable'
 import { INSTANCE, isOptionEnabled, OPTION_NAMES, type Locale } from '@/platform/instance'
 
