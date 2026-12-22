@@ -9,6 +9,8 @@
     - user_display_name / user_avatar_url identify the participant
     - checkin = their PRE check-in for this practice (mood 1..10 + comment), or null
     - status (attended / no_show / pending / confirmed)
+    - email / request: the client's address (FE-489) and what he comes with
+      (FE-483), null where the instance's settings keep them from the master
 
   Layout:
     - Header "Check-ins" + count badge (checked-in / total).
@@ -93,6 +95,9 @@
             <div v-else class="checkins__meta">
               {{ t('masterScreens.attendance.awaitingCheckin') }}
             </div>
+            <!-- What the client comes with (FE-483): next to the check-in, where the
+                 instance lets a master see it. -->
+            <ClientRequest :request="item.request" class="checkins__request" />
           </div>
         </div>
 
@@ -112,6 +117,7 @@ import { VHeader } from '@/components/layout'
 import { VButton, VLoader, VEmptyState, VCard } from '@/components/ui'
 import { IconClose } from '@/components/icons'
 import ClientEmail from '@/components/shared/ClientEmail.vue'
+import ClientRequest from '@/components/shared/ClientRequest.vue'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import { cachedMyPractice } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
@@ -309,5 +315,9 @@ onMounted(load)
   font-size: var(--velo-fs-12);
   color: var(--velo-text-muted);
   margin-top: var(--velo-gap-3);
+}
+
+.checkins__request {
+  margin-top: var(--space-2);
 }
 </style>

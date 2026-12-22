@@ -60,6 +60,9 @@
       "copied": "Почта скопирована",
       "copyFailed": "Не удалось скопировать. Адрес выделен"
     },
+    "clientRequest": {
+      "title": "Цели"
+    },
     "createPractice": {
       "draft": {
         "resumeConfirm": "Продолжить черновик?",

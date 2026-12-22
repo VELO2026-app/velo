@@ -851,6 +851,32 @@ describe('MasterPracticeDetailView', () => {
       expect([...lines].map((line) => line.textContent)).toEqual(['client@example.com'])
     })
 
+    it("shows a participant's request under the name, only where the server sent one (FE-483)", async () => {
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
+        attendance({
+          items: [
+            rosterItem(1, {
+              email: 'client@example.com',
+              request: { topics: [{ id: 'sleep', label: 'Сон' }], text: 'Плохо сплю' },
+            }),
+            rosterItem(2),
+            rosterItem(3, { request: { topics: [], text: null } }),
+          ],
+        }),
+      )
+      mount()
+      await flush()
+
+      const blocks = document.querySelectorAll('[data-testid="client-request"]')
+      expect([...blocks].map((block) => block.textContent)).toEqual(['Цели: СонПлохо сплю'])
+      // The row of the first participant: the name, the address, then the request.
+      const who = blocks[0]?.parentElement
+      expect(who?.querySelector('[data-testid="client-email"]')?.textContent).toBe(
+        'client@example.com',
+      )
+      expect(who?.lastElementChild).toBe(blocks[0])
+    })
+
     it('falls back to a short user id when the participant has no name', async () => {
       // displayName (.vue:429-431). A blank row would be a participant the
       // master cannot identify at the door.

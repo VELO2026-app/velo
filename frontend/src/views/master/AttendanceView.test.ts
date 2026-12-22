@@ -449,6 +449,37 @@ describe('AttendanceView', () => {
     })
   })
 
+  describe('the client request (FE-483)', () => {
+    it('stands in the row next to the check-in of the participant the server sends one for', async () => {
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
+        attendanceResponse({
+          items: [
+            attendanceItem({
+              booking_id: 'b1',
+              user_display_name: 'С Запросом',
+              request: {
+                topics: [
+                  { id: 'sleep', label: 'Сон' },
+                  { id: 'anxiety', label: 'Тревога' },
+                ],
+                text: 'Плохо сплю',
+              },
+            }),
+            attendanceItem({ booking_id: 'b2', user_display_name: 'Без Запроса' }),
+          ],
+        }),
+      )
+      mount()
+      await flush()
+
+      const shown = rowByName('С Запросом')?.querySelector('[data-testid="client-request"]')
+      expect(shown?.textContent).toContain('Цели: Сон, Тревога')
+      expect(shown?.textContent).toContain('Плохо сплю')
+      expect(shown?.classList.contains('ph-no-capture')).toBe(true)
+      expect(rowByName('Без Запроса')?.querySelector('[data-testid="client-request"]')).toBeNull()
+    })
+  })
+
   describe('per-status body content (.vue:74-84)', () => {
     it('checked in WITH a comment: shows the comment, not a status line', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(

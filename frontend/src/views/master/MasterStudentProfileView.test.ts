@@ -421,6 +421,43 @@ describe('MasterStudentProfileView', () => {
     })
   })
 
+  describe('the client request (FE-483)', () => {
+    it('is a section of its own before the check-ins when the server sends one', async () => {
+      vi.mocked(mastersApi.getStudent).mockResolvedValue(
+        detail({
+          request: {
+            topics: [
+              { id: 'sleep', label: 'Сон' },
+              { id: 'anxiety', label: 'Тревога' },
+            ],
+            text: 'Плохо сплю',
+          },
+        }),
+      )
+      mount()
+      await flush()
+
+      const titles = Array.from(host?.querySelectorAll('.velo-section-title') ?? []).map((h) =>
+        h.textContent?.trim(),
+      )
+      expect(titles.indexOf('Цели')).toBeGreaterThanOrEqual(0)
+      expect(titles.indexOf('Цели')).toBeLessThan(titles.indexOf('Последние check-ins'))
+      const block = host?.querySelector('.profile__request')
+      expect(block?.textContent).toContain('Сон, Тревога')
+      expect(block?.textContent).toContain('Плохо сплю')
+      // The section title names it: no second label inside.
+      expect(block?.querySelector('.client-request__label')).toBeNull()
+    })
+
+    it('is absent when the server sends none', async () => {
+      mount()
+      await flush()
+
+      expect(host?.querySelector('[data-testid="client-request"]')).toBeNull()
+      expect(host?.textContent).not.toContain('Цели')
+    })
+  })
+
   describe('avatarUrl (.vue:125)', () => {
     it('renders the returned avatar as an <img>', async () => {
       vi.mocked(mastersApi.getStudent).mockResolvedValue(
