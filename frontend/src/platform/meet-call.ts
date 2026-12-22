@@ -11,8 +11,8 @@
 // One session = one entry. A lost session is left and a new one is opened
 // with a new entry: the token lives minutes, and the server decides anew.
 //
-// NOTHING OF THE ENTRY STAYS. The token goes into the connection and is not
-// kept, logged or put into an error message here.
+// NOTHING OF THE ENTRY STAYS after the session. The token goes into the
+// connection; it is never stored, logged or put into an error message here.
 //
 // THE HOST'S ABSENCE is not a failure: the room exists but is closed to
 // members until the host comes (MEMBERS_ONLY_ERROR). The same conference
@@ -60,6 +60,10 @@ export interface MeetSessionEvents {
   full: () => void
   /** The host removed this person. */
   removed: () => void
+  /** The same person came in from another device, and this one was let go. */
+  replaced: () => void
+  /** The server keeps a door nobody can open from here (a lobby). */
+  closed: () => void
   /** The session is dead for any other reason; only a new one helps. */
   lost: () => void
   /** The picture and sound stalled (true) or came back (false) on their own. */
@@ -211,8 +215,13 @@ export async function joinMeet(
 
   function onFailed(error: string, ...details: unknown[]): void {
     if (over) return
-    if (error === failed.MEMBERS_ONLY_ERROR) events.waitingForHost()
-    else if (error === failed.RESERVATION_ERROR) events.refused(String(details[0]))
+    if (error === failed.MEMBERS_ONLY_ERROR) {
+      // A lobby (its room is named) without the mark of an absent host: the
+      // host is inside and has no way to let anybody in from our screen.
+      const [lobby, noHost] = details
+      if (lobby && !noHost) finish(events.closed)
+      else events.waitingForHost()
+    } else if (error === failed.RESERVATION_ERROR) events.refused(String(details[0]))
     else if (error === failed.CONFERENCE_DESTROYED) finish(events.ended)
     else if (error === failed.CONFERENCE_MAX_USERS) finish(events.full)
     else finish(events.lost)
@@ -232,7 +241,9 @@ export async function joinMeet(
       tellPeople()
     })
     listen(on.CONFERENCE_FAILED, onFailed)
-    listen(on.KICKED, () => finish(events.removed))
+    listen(on.KICKED, (_by: unknown, _reason: unknown, movedToOtherDevice?: boolean) =>
+      finish(movedToOtherDevice ? events.replaced : events.removed),
+    )
     // The computer slept: every connection of the page is stale.
     listen(on.SUSPEND_DETECTED, () => finish(events.lost))
     listen(on.CONNECTION_INTERRUPTED, () => {

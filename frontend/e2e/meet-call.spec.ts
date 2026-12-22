@@ -157,3 +157,40 @@ test('removed by the host and let in again: with a working camera and microphone
   await page.getByTestId('meet-camera').click()
   await expect(self).toHaveCount(0)
 })
+
+test('too early: back at the check when the door opens, with the camera off until a press', async ({
+  page,
+  crashes,
+}) => {
+  crashes.allow({
+    reason: 'the refusal is the scenario',
+    api: [{ method: 'POST', path: /\/meet\/entry$/, status: 409 }],
+  })
+  await page.clock.install()
+  const { api } = await openCall(page, { people: [MARINA] })
+  const opensAt = new Date(Date.now() + 10 * 60_000).toISOString()
+  api.on('POST', ENTRY_PATH, () => ({
+    status: 409,
+    body: { error: 'meet_too_early', message: 'x', opens_at: opensAt },
+  }))
+  await enter(page)
+  await expect(phase(page, 'tooEarly')).toBeVisible()
+  api.on('POST', ENTRY_PATH, ENTRY)
+  await page.clock.fastForward(11 * 60_000)
+  await expect(phase(page, 'check')).toBeVisible()
+  await expect(page.locator('video')).toHaveCount(0)
+  expect(api.calls.filter((c) => c.startsWith(`POST ${ENTRY_PATH}`))).toHaveLength(1)
+
+  await page.getByTestId('meet-camera').click()
+  await expect(page.getByTestId('meet-preview').locator('video')).toBeVisible()
+  await enter(page)
+  await expect(phase(page, 'inCall')).toBeVisible()
+})
+
+test('the call page tells PostHog nothing: the mark is on while it is open', async ({ page }) => {
+  await openCall(page, { people: [MARINA] })
+  await expect(page.locator('html')).toHaveClass(/velo-meet-call/)
+  await page.getByTestId('meet-call').getByRole('button').first().click()
+  await expect(page.getByTestId('meet-call')).toHaveCount(0)
+  await expect(page.locator('html')).not.toHaveClass(/velo-meet-call/)
+})

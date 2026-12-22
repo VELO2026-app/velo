@@ -2,8 +2,8 @@
   VELO Frontend -- MeetEnd: the call is over or did not start (FE-197)
 
   One calm screen for every such state: what happened, in a person's words,
-  and the one thing to do about it. States that pass by themselves (too
-  early) say so; states a press can fix offer the press.
+  and the one thing to do about it. "Too early" goes
+  back to the check by itself when the time comes; states a press can fix offer the press.
 -->
 
 <template>
@@ -92,6 +92,11 @@ function wordsOf(): { title: string; text: string } {
       return {
         title: t('user.screens.meetCall.end.removed.title'),
         text: t('user.screens.meetCall.end.removed.text'),
+      }
+    case 'replaced':
+      return {
+        title: t('user.screens.meetCall.end.replaced.title'),
+        text: t('user.screens.meetCall.end.replaced.text'),
       }
     case 'unavailable':
       return {

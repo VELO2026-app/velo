@@ -67,6 +67,8 @@ export interface MeetMedia {
   open: (start: MeetMediaStart) => Promise<void>
   /** Ask again after close(), as the person had them. */
   reopen: () => Promise<void>
+  /** After close(): the buttons work, but nothing opens without a press. */
+  rest: () => void
   toggle: (kind: MeetDeviceKind) => Promise<void>
   choose: (kind: MeetDeviceKind, deviceId: string) => Promise<void>
   chooseSpeaker: (deviceId: string) => Promise<void>
@@ -242,13 +244,30 @@ export function useMeetMedia(onSwap: MeetTrackSwap): MeetMedia {
         slots.camera.busy.value = false
       }
     }
-    if (!current(mine)) return
+    if (current(mine)) await follow(mine)
+  }
+
+  /** Know the devices of this computer, and what is plugged in and out. */
+  async function follow(mine: number): Promise<void> {
     // Names of devices are readable only after the permission.
     await refreshDevices()
     speakerId.value = await currentMeetSpeaker()
     const unwatch = await watchMeetDevices(() => void refreshDevices())
     if (current(mine)) unwatchDevices = unwatch
     else unwatch()
+  }
+
+  /**
+   * Buttons that work, devices that are off: nothing is opened until a press.
+   * Where the page comes back by itself, nobody has agreed to be seen.
+   */
+  function rest(): void {
+    close()
+    life += 1
+    closed = false
+    wish = { ...wish, mic: false, camera: false }
+    for (const slot of Object.values(slots)) slot.problem.value = null
+    void follow(life).catch(() => undefined)
   }
 
   /** One change of a device at a time: a second press waits for nothing. */
@@ -289,7 +308,9 @@ export function useMeetMedia(onSwap: MeetTrackSwap): MeetMedia {
     return exclusively(slot, async (mine) => {
       const track = slot.track.value
       if (!track) {
-        await openInto(slot, undefined, true, mine)
+        // The one the person had, if it is still there.
+        const known = devices.value[kind].some((d) => d.id === slot.deviceId.value)
+        await openInto(slot, known ? slot.deviceId.value : undefined, true, mine)
         void refreshDevices()
         return
       }
@@ -386,7 +407,11 @@ export function useMeetMedia(onSwap: MeetTrackSwap): MeetMedia {
     devices,
     speakerId,
     open,
-    reopen: () => open(wish),
+    reopen: async () => {
+      if (wish.mic || wish.camera) await open(wish)
+      else rest()
+    },
+    rest,
     toggle,
     choose,
     chooseSpeaker,

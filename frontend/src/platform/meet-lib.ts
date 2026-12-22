@@ -219,8 +219,3 @@ async function load(): Promise<MeetLibrary> {
   })
   return lib
 }
-
-/** Test seam: forget the loaded library. */
-export function _resetMeetLibraryForTest(): void {
-  library = null
-}

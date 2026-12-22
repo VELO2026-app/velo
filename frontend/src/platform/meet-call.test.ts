@@ -34,6 +34,8 @@ const events = {
   ended: vi.fn(),
   full: vi.fn(),
   removed: vi.fn(),
+  replaced: vi.fn(),
+  closed: vi.fn(),
   lost: vi.fn(),
   stalled: vi.fn(),
   people: vi.fn(),
@@ -117,6 +119,22 @@ describe('what happens to a session', () => {
     expect(events[event]).toHaveBeenCalledTimes(1)
     const others = [events.ended, events.full, events.lost, events.removed]
     expect(others.reduce((n, spy) => n + spy.mock.calls.length, 0)).toBe(1)
+  })
+
+  it('a lobby with the host inside is a closed door, not a wait without end', async () => {
+    await open()
+    fail('MEMBERS_ONLY_ERROR', 'lobby@rooms.example', true)
+    expect(events.waitingForHost).toHaveBeenCalledTimes(1)
+    fail('MEMBERS_ONLY_ERROR', 'lobby@rooms.example', false)
+    expect(events.waitingForHost).toHaveBeenCalledTimes(1)
+    expect(events.closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('let go because the person came in from another device', async () => {
+    await open()
+    fire('KICKED', undefined, '', true)
+    expect(events.replaced).toHaveBeenCalledTimes(1)
+    expect(events.removed).not.toHaveBeenCalled()
   })
 
   it('removed by the host is not a lost connection', async () => {

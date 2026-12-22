@@ -34,7 +34,7 @@ import {
 import { MeetUnavailableError } from '@/platform/meet-lib'
 import type { MeetLocalTrack } from '@/platform/meet-media'
 
-/** Where the call is. The last nine are ends: only a press goes on from them. */
+/** Where the call is. The last ten are ends: only a press goes on from them. */
 export type MeetPhase =
   | 'idle'
   | 'connecting'
@@ -47,6 +47,7 @@ export type MeetPhase =
   | 'busy'
   | 'changed'
   | 'removed'
+  | 'replaced'
   | 'unavailable'
   | 'unsupported'
   | 'failed'
@@ -63,6 +64,8 @@ export const RECONNECT_DELAYS_MS = [0, 2_000, 5_000, 10_000, 15_000] as const
 export const STABLE_CALL_MS = 20_000
 /** The wait after 429 when the server names none. */
 const LIMIT_WAIT_MS = 30_000
+/** "Too early" stays on screen at least this long. */
+const EARLY_READ_MS = 10_000
 /** "End for everybody" went unanswered for this long: it did not happen. */
 const END_LIMIT_MS = 10_000
 
@@ -293,14 +296,17 @@ export function useMeetCall(options: {
     else stop('failed')
   }
 
-  /** Let the person in by itself once the door opens. */
+  /**
+   * Back to the check once the door opens. Not in: whoever left the screen
+   * open is not there to agree to being seen and heard.
+   */
   function openOnTime(): void {
     const at = opensAt.value ? new Date(opensAt.value).getTime() : NaN
     const wait = at - Date.now()
     // A screen left open for half a day is not waiting any more.
     if (!Number.isFinite(wait) || wait > 12 * 3_600_000) return
-    // Not all in the same second: a group waits at the same door.
-    after(Math.max(wait, 0) + 500 + Math.random() * 2_500, enter)
+    // A clock that runs ahead says "open" at once: leave time to read why not.
+    after(Math.max(wait, EARLY_READ_MS), () => stop('idle'))
   }
 
   /** Refused with '409': the server is asked once what that means. */
@@ -369,6 +375,8 @@ export function useMeetCall(options: {
       }),
       full: live(() => stop('full')),
       removed: live(() => stop('removed')),
+      replaced: live(() => stop('replaced')),
+      closed: live(() => stop('unavailable')),
       lost: live(onLost),
       stalled: live((on: boolean) => {
         stalled.value = on

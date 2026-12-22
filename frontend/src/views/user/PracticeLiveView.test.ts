@@ -130,6 +130,8 @@ vi.mock('@/api/practices', () => ({
   joinZoomSdk: (...args: Parameters<typeof joinZoomSdk>) => joinZoomSdk(...args),
 }))
 
+/** Whether the call screen's own chunk fails to load. */
+const callChunk = { lost: false }
 /** The call screen of a practice on meet: what it was given, and its exit. */
 const meetCallProps: {
   current:
@@ -148,7 +150,14 @@ vi.mock('@/views/user/meetCall/MeetCall.vue', async () => {
     meetCallProps.current = camel as unknown as typeof meetCallProps.current
     return h('div', { 'data-testid': 'call' })
   }
-  return { __esModule: true, default: Object.assign(stub, { inheritAttrs: false }) }
+  const screen = Object.assign(stub, { inheritAttrs: false })
+  return {
+    __esModule: true,
+    get default() {
+      if (callChunk.lost) throw new Error('Failed to fetch dynamically imported module')
+      return screen
+    },
+  }
 })
 
 const openLink = vi.fn()
@@ -684,6 +693,24 @@ describe('PracticeLiveView', () => {
         expect(joinBooking).not.toHaveBeenCalled()
         await meetCallProps.current?.prepare()
         expect(joinBooking).toHaveBeenCalledTimes(1)
+      })
+
+      it('the screen did not load: said so, and the button works again', async () => {
+        practicesState.selected = practice()
+        bookingsState.bookings = [booking()]
+        resolveEntry.mockResolvedValue({ kind: 'personal', platform: 'meet' })
+        mount()
+        await flush()
+        callChunk.lost = true
+        buttonByText('Войти')?.click()
+        await vi.waitFor(() =>
+          expect(toastError).toHaveBeenCalledWith('user.screens.meetCall.end.failed.title'),
+        )
+        await flush()
+        expect(call()).toBeNull()
+        expect(buttonByText('Войти')?.disabled).toBe(false)
+        callChunk.lost = false
+        await openCall('Войти')
       })
 
       it('the host opens it as the host, with no booking to mark', async () => {

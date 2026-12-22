@@ -60,8 +60,9 @@
          Uses the shared DS back button (arrow-only pill, same as the diary). -->
     <VBackButton class="live__back" @click="goBack" />
 
-    <MeetCall
-      v-if="callOpen"
+    <component
+      :is="MeetCall"
+      v-if="callOpen && MeetCall"
       :practice-id="practiceId"
       :title="practice?.title ?? t('user.screens.practiceLive.titleFallback')"
       :is-host="zoomEntry?.kind === 'host'"
@@ -250,7 +251,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed, defineAsyncComponent, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, shallowRef, watch } from 'vue'
 import { useNow } from '@/composables/useNow'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
@@ -277,7 +278,7 @@ import { ApiResponseError, isGoneError } from '@/api/client'
 import type { EntryResolveResponse } from '@/api/types'
 
 /** The call screen comes with the first press: a Zoom practice never loads it. */
-const MeetCall = defineAsyncComponent(() => import('./meetCall/MeetCall.vue'))
+const MeetCall = shallowRef<typeof import('./meetCall/MeetCall.vue').default | null>(null)
 
 /** Owner decision 11, verbatim. */
 const CAMERA_HINT = t('user.screens.practiceLive.desktopCameraHint')
@@ -516,6 +517,23 @@ async function onCallClosed(attended: boolean): Promise<void> {
 }
 
 /**
+ * Open the call screen. Its code loads under the button's own spinner; when it
+ * does not come, the button is there again and says why. (chunk-reload.ts
+ * reloads the page first, once a minute at most.)
+ */
+async function openCall(): Promise<void> {
+  entering.value = true
+  try {
+    MeetCall.value ??= (await import('./meetCall/MeetCall.vue')).default
+    callOpen.value = true
+  } catch {
+    toast.error(t('user.screens.meetCall.end.failed.title'))
+  } finally {
+    entering.value = false
+  }
+}
+
+/**
  * Enter (the join button, i18n:user.screens.practiceLive.join, personal):
  * mark the booking, then enter. On meet the call screen opens first and marks
  * it when the person goes in from there.
@@ -523,7 +541,7 @@ async function onCallClosed(attended: boolean): Promise<void> {
 async function onEnter(): Promise<void> {
   if (!canJoin.value || entering.value) return
   if (onMeet.value) {
-    callOpen.value = true
+    await openCall()
     return
   }
   entering.value = true
@@ -545,7 +563,7 @@ async function onEnter(): Promise<void> {
 async function onStart(): Promise<void> {
   if (zoomEntry.value?.kind !== 'host' || entering.value) return
   if (onMeet.value) {
-    callOpen.value = true
+    await openCall()
     return
   }
   entering.value = true

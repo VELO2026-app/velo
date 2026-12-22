@@ -480,36 +480,39 @@ describe('startPosthog', () => {
     vi.unstubAllGlobals()
   })
 
-  it('a meeting on <html> shuts before_send; its end discards the pending heatmap points', () => {
-    let changed: () => void = () => {}
-    vi.stubGlobal(
-      'MutationObserver',
-      class {
-        constructor(callback: () => void) {
-          changed = callback
-        }
-        observe = vi.fn()
-      },
-    )
-    startPosthog(TARGET, () => ({ id: 'u-1', role: 'user' }))
-    const config = posthogMock.init.mock.calls[0]?.[1] as {
-      before_send: (e: CaptureResult) => unknown
-    }
-    const tap = event({}, { event: '$autocapture' })
+  it.each(['velo-zoom-meeting', 'velo-meet-call'])(
+    '%s on <html> shuts before_send; its end discards the pending heatmap points',
+    (mark) => {
+      let changed: () => void = () => {}
+      vi.stubGlobal(
+        'MutationObserver',
+        class {
+          constructor(callback: () => void) {
+            changed = callback
+          }
+          observe = vi.fn()
+        },
+      )
+      startPosthog(TARGET, () => ({ id: 'u-1', role: 'user' }))
+      const config = posthogMock.init.mock.calls[0]?.[1] as {
+        before_send: (e: CaptureResult) => unknown
+      }
+      const tap = event({}, { event: '$autocapture' })
 
-    pageClasses.add('velo-zoom-meeting')
-    changed()
-    expect(config.before_send(tap)).toBeNull()
-    expect(config.before_send(event({}, { event: '$$heatmap' }))).toBeNull()
-    expect(posthogMock.stopSessionRecording).toHaveBeenCalledTimes(1)
-    expect(posthogMock.heatmaps.discardPending).not.toHaveBeenCalled()
+      pageClasses.add(mark)
+      changed()
+      expect(config.before_send(tap)).toBeNull()
+      expect(config.before_send(event({}, { event: '$$heatmap' }))).toBeNull()
+      expect(posthogMock.stopSessionRecording).toHaveBeenCalledTimes(1)
+      expect(posthogMock.heatmaps.discardPending).not.toHaveBeenCalled()
 
-    pageClasses.delete('velo-zoom-meeting')
-    changed()
-    expect(posthogMock.heatmaps.discardPending).toHaveBeenCalledTimes(1)
-    expect(config.before_send(tap)).not.toBeNull()
-    vi.unstubAllGlobals()
-  })
+      pageClasses.delete(mark)
+      changed()
+      expect(posthogMock.heatmaps.discardPending).toHaveBeenCalledTimes(1)
+      expect(config.before_send(tap)).not.toBeNull()
+      vi.unstubAllGlobals()
+    },
+  )
 })
 
 describe('the blocks a recording never has (ph-no-capture in the templates)', () => {

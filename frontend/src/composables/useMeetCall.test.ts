@@ -39,9 +39,7 @@ vi.mock('@/platform/meet-call', () => ({
 
 const {
   useMeetCall,
-  CREATING_LIMIT_MS,
   ANSWER_LIMIT_MS,
-  REJOIN_EVERY_MS,
   RECONNECT_DELAYS_MS,
   STABLE_CALL_MS,
   SPEECH_HOLD_MS,
@@ -162,19 +160,6 @@ describe('entering', () => {
     expect(enterMeet).toHaveBeenCalledTimes(1)
   })
 
-  it('too early: says when, and enters by itself once the door opens', async () => {
-    enterMeet.mockRejectedValueOnce(refusal('meet_too_early', { opens_at: '2026-12-23T10:10:00Z' }))
-    call.enter()
-    await settle()
-    expect(call.phase.value).toBe('tooEarly')
-    expect(call.opensAt.value).toBe('2026-12-23T10:10:00Z')
-    await wait(10 * 60_000 - 1)
-    expect(enterMeet).toHaveBeenCalledTimes(1)
-    await wait(4_000)
-    expect(enterMeet).toHaveBeenCalledTimes(2)
-    expect(call.phase.value).toBe('connecting')
-  })
-
   it('too early and left: does not enter behind the person', async () => {
     enterMeet.mockRejectedValueOnce(refusal('meet_too_early', { opens_at: '2026-12-23T10:01:00Z' }))
     call.enter()
@@ -232,7 +217,7 @@ describe('waiting for the host', () => {
     last().events.waitingForHost()
     expect(call.phase.value).toBe('waitingForHost')
     for (let n = 1; n <= 3; n += 1) {
-      await wait(REJOIN_EVERY_MS)
+      await wait(5_000)
       expect(last().join).toHaveBeenCalledTimes(n)
       last().events.waitingForHost()
     }
@@ -278,10 +263,10 @@ describe("a reservation refused with '409'", () => {
   it('the server still gives an entry: knocks every five seconds and asks it no more', async () => {
     await refused()
     expect(enterMeet).toHaveBeenCalledTimes(2)
-    await wait(REJOIN_EVERY_MS)
+    await wait(5_000)
     expect(last().join).toHaveBeenCalledTimes(1)
     last().events.refused('409')
-    await wait(REJOIN_EVERY_MS)
+    await wait(5_000)
     expect(last().join).toHaveBeenCalledTimes(2)
     expect(enterMeet).toHaveBeenCalledTimes(2)
     last().events.joined()
@@ -292,12 +277,12 @@ describe("a reservation refused with '409'", () => {
     await refused()
     let knocks = 0
     while (call.phase.value === 'connecting' && knocks < 40) {
-      await wait(REJOIN_EVERY_MS)
+      await wait(5_000)
       knocks += 1
       last().events.refused('409')
     }
     expect(call.phase.value).toBe('failed')
-    expect(knocks * REJOIN_EVERY_MS).toBe(CREATING_LIMIT_MS)
+    expect(knocks).toBe(90 / 5)
   })
 
   it('an unreachable server says nothing about the meeting: the knocking goes on', async () => {
@@ -306,7 +291,7 @@ describe("a reservation refused with '409'", () => {
       .mockRejectedValueOnce(refusal('rate_limited', {}, 429))
     await refused()
     expect(call.phase.value).toBe('connecting')
-    await wait(REJOIN_EVERY_MS)
+    await wait(5_000)
     expect(last().join).toHaveBeenCalledTimes(1)
   })
 
@@ -503,4 +488,46 @@ it('calls cannot be made here: said so without spending an entry', () => {
   call.giveUp('unsupported')
   expect(call.phase.value).toBe('unsupported')
   expect(enterMeet).not.toHaveBeenCalled()
+})
+
+describe('too early', () => {
+  async function early(opensAt: string): Promise<void> {
+    vi.setSystemTime(new Date('2026-12-23T10:00:00Z'))
+    enterMeet.mockRejectedValueOnce(refusal('meet_too_early', { opens_at: opensAt }))
+    call.enter()
+    await settle()
+    expect(call.phase.value).toBe('tooEarly')
+  }
+
+  it('when the door opens: back to the check, and no entry without a press', async () => {
+    await early('2026-12-23T10:10:00Z')
+    await wait(9 * 60_000)
+    expect(call.phase.value).toBe('tooEarly')
+    await wait(60_000)
+    expect(call.phase.value).toBe('idle')
+    await wait(10 * 60_000)
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+  })
+
+  it('a clock that runs ahead: time to read, then the check, never a loop of entries', async () => {
+    await early('2026-12-23T09:58:00Z')
+    await wait(9_000)
+    expect(call.phase.value).toBe('tooEarly')
+    await wait(1_000)
+    expect(call.phase.value).toBe('idle')
+    await wait(60_000)
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+  })
+})
+
+it.each([
+  ['replaced', 'replaced'],
+  ['closed', 'unavailable'],
+] as const)('%s: the call stops as %s and does not come back by itself', async (event, phase) => {
+  call.enter()
+  await settle()
+  last().events[event]()
+  expect(call.phase.value).toBe(phase)
+  await wait(120_000)
+  expect(enterMeet).toHaveBeenCalledTimes(1)
 })

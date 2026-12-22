@@ -200,6 +200,48 @@ describe('what goes wrong with a device', () => {
   })
 })
 
+describe('at rest', () => {
+  it('nothing opens without a press; a press opens that one device only', async () => {
+    await media.open(START)
+    media.close()
+    await vi.waitFor(() => expect(camera.dispose).toHaveBeenCalled())
+    device.openMeetDevices.mockClear()
+    media.rest()
+    await vi.waitFor(() => expect(device.listMeetDevices).toHaveBeenCalledTimes(2))
+    expect(device.openMeetDevices).not.toHaveBeenCalled()
+    expect(device.openMeetDevice).not.toHaveBeenCalled()
+    expect(media.tracks()).toEqual([])
+
+    const again = new FakeTrack('video')
+    device.openMeetDevice.mockResolvedValue(again)
+    await media.toggle('camera')
+    expect(media.tracks()).toEqual([again])
+    expect(media.mic.on.value).toBe(false)
+  })
+
+  it('left off, it is not opened by the next try either', async () => {
+    await media.open(START)
+    media.rest()
+    media.close()
+    device.openMeetDevices.mockClear()
+    await media.reopen()
+    expect(device.openMeetDevices).not.toHaveBeenCalled()
+  })
+
+  it('a press opens the camera the person had chosen, if it is still there', async () => {
+    device.listMeetDevices.mockResolvedValue({
+      mic: [],
+      camera: [{ id: 'cam-1', label: '' }],
+      speaker: [],
+    })
+    await media.open(START)
+    media.rest()
+    device.openMeetDevice.mockResolvedValue(new FakeTrack('video', null, 'cam-1'))
+    await media.toggle('camera')
+    expect(device.openMeetDevice).toHaveBeenCalledWith('camera', 'cam-1')
+  })
+})
+
 it('closed and opened again: as the person had them', async () => {
   await media.open(START)
   await media.toggle('mic')

@@ -83,6 +83,8 @@
     "user.screens.meetCall.end.busy.text",
     "user.screens.meetCall.end.changed.title",
     "user.screens.meetCall.end.changed.text",
+    "user.screens.meetCall.end.replaced.text",
+    "user.screens.meetCall.end.replaced.title",
     "user.screens.meetCall.end.removed.title",
     "user.screens.meetCall.end.removed.text",
     "user.screens.meetCall.end.unavailable.title",

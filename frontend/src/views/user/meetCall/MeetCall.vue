@@ -91,7 +91,7 @@
             v-else
             :phase="phase"
             :opens-at="call.opensAt.value"
-            :attended="call.wasInCall.value"
+            :attended="attended"
             :is-host="isHost"
             @retry="enter"
             @close="close"
@@ -240,6 +240,7 @@ function placeOf(): 'lobby' | 'stage' | 'end' {
     case 'busy':
     case 'changed':
     case 'removed':
+    case 'replaced':
     case 'unavailable':
     case 'unsupported':
     case 'failed':
@@ -247,6 +248,9 @@ function placeOf(): 'lobby' | 'stage' | 'end' {
   }
 }
 const place = computed(placeOf)
+
+/** The person's call is over. Moved to another device, it goes on there. */
+const attended = computed(() => call.wasInCall.value && phase.value !== 'replaced')
 
 // -- Entering --
 
@@ -364,26 +368,32 @@ function leaveNow(): void {
 async function endForAll(): Promise<void> {
   ending.value = true
   endFailed.value = false
-  const ended = await call.endForAll()
-  ending.value = false
-  if (ended) leaveOpen.value = false
-  else endFailed.value = true
+  try {
+    if (await call.endForAll()) leaveOpen.value = false
+    else endFailed.value = true
+  } catch {
+    endFailed.value = true
+  } finally {
+    ending.value = false
+  }
 }
 
 function close(): void {
   gone.value = true
-  const attended = call.wasInCall.value
+  const was = attended.value
   call.leave()
   media.close()
-  emit('close', attended)
+  emit('close', was)
 }
 
 // The call ended under an open dialog: it has nothing left to ask.
 watch(place, (now, before) => {
   if (gone.value) return
   if (before === 'end') {
+    // Back at the check by the clock, not by a press: the camera stays off.
+    if (phase.value === 'idle') media.rest()
     // What does not open now is told by the entry itself.
-    void media.reopen().catch(() => undefined)
+    else void media.reopen().catch(() => undefined)
   }
   if (now !== 'end') return
   leaveOpen.value = false
