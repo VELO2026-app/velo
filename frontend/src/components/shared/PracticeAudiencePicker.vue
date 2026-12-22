@@ -133,9 +133,10 @@ const props = defineProps<{
   schoolsLoading?: boolean | undefined
   /** Single validation-error line, shown for whichever kind is active. */
   error?: string | undefined
-  /** T24-24 (PROMPT №639): Create relabels the 'students' option
-   *  (i18n:masterScreens.createPractice.audience.allMyStudents) LOCALLY; Edit
-   *  keeps the shared label (i18n:practice.audience.students). A narrow seam,
+  /** T24-24 (PROMPT №639): the master's own Create and Edit relabel the
+   *  'students' option (i18n:masterScreens.createPractice.audience.allMyStudents;
+   *  Edit too since FE-192, so the two screens name it alike); without it the
+   *  shared label (i18n:practice.audience.students) stays. A narrow seam,
    *  not a second options list -- everything else is identical. */
   studentsLabel?: string | undefined
   /** FE-92: only these audience kinds are offered. A practice a curator

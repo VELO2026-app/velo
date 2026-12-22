@@ -32,6 +32,7 @@ import { DIRECTION_ICON, DIRECTION_ICON_FALLBACK } from '@/utils/displayHelpers'
 import {
   customMethodLabel,
   directionLabel,
+  DISPLAY_PARSE,
   parseMethods,
   resolveStyleLabel,
 } from '@/utils/methodTaxonomy'
@@ -66,7 +67,7 @@ export function shortStyleLabel(direction: string, style: string): string {
 
 /** `One stored method string -> the chip's icon + short label.` */
 export function methodChipFor(method: string): MethodChip {
-  const parsed = parseMethods([method])
+  const parsed = parseMethods([method], DISPLAY_PARSE)
   const dir = parsed.directions[0]
   if (!dir) {
     return { icon: DIRECTION_ICON_FALLBACK, label: customMethodLabel(parsed.customText || method) }
