@@ -49,7 +49,10 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { VButton, VModal } from '@/components/ui'
-import type { MeetingPlatformScope } from '@/components/console/settings/meetingPlatform'
+import type {
+  MeetingPlatformScope,
+  MeetingPlatformSending,
+} from '@/components/console/settings/meetingPlatform'
 
 defineProps<{
   open: boolean
@@ -58,7 +61,7 @@ defineProps<{
   /** How many meetings are scheduled on the other one. */
   count: number
   /** The choice being sent; null while there is none. */
-  sending: MeetingPlatformScope | 'asked' | null
+  sending: MeetingPlatformSending
 }>()
 
 const emit = defineEmits<{

@@ -28,6 +28,20 @@ let host: HTMLElement | null = null
 /** What the server holds: a PUT writes into it, a GET answers it. */
 let stored: MeetingPlatformState
 
+/** The server's PUT: the start it already holds changes nothing, whatever the scope. */
+function change({ start, scope }: MeetingPlatformChange): Promise<MeetingPlatformState> {
+  if (start !== stored.start) {
+    const queued = scope === 'new_and_scheduled' ? stored.scheduled[stored.start] : 0
+    stored = { ...stored, start, transferring: stored.transferring + queued }
+  }
+  return Promise.resolve(structuredClone(stored))
+}
+/** The change is written and its answer is lost on the way. */
+async function lost(body: MeetingPlatformChange): Promise<MeetingPlatformState> {
+  await change(body)
+  throw new TypeError('Failed to fetch')
+}
+
 function mount(canManage = true): void {
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -96,16 +110,11 @@ beforeEach(() => {
   stored = { start: 'zoom', scheduled: { meet: 1, zoom: 12 }, transferring: 0 }
   toast.error.mockClear()
   toast.success.mockClear()
+  toast.info.mockClear()
   vi.mocked(getMeetingPlatform)
     .mockReset()
     .mockImplementation(() => Promise.resolve(structuredClone(stored)))
-  vi.mocked(changeMeetingPlatform)
-    .mockReset()
-    .mockImplementation(({ start, scope }: MeetingPlatformChange) => {
-      const moved = scope === 'new_and_scheduled' ? stored.scheduled.zoom : 0
-      stored = { ...stored, start, transferring: moved }
-      return Promise.resolve(structuredClone(stored))
-    })
+  vi.mocked(changeMeetingPlatform).mockReset().mockImplementation(change)
 })
 
 afterEach(() => {
@@ -203,6 +212,95 @@ describe('MeetingPlatformCard', () => {
     expect(dialog()).toContain('many 12 Jitsi')
     expect(selected()).toBe('Zoom')
     expect((by('platform-only-new') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it.each([
+    ['platform-only-new', 0],
+    ['platform-with-scheduled', 12],
+  ] as const)(
+    '%s written with its answer lost: reads again and tells it done',
+    async (button, moving) => {
+      vi.mocked(changeMeetingPlatform).mockImplementationOnce(lost)
+      mount()
+      await loaded()
+      await pick('Jitsi')
+
+      await press(button)
+
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(selected()).toBe('Jitsi')
+      expect(toast.success).toHaveBeenCalledWith('now Jitsi')
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(by('platform-moving')?.textContent?.trim() ?? null).toBe(
+        moving ? `left ${moving}` : null,
+      )
+    },
+  )
+
+  it.each([
+    ['platform-only-new', 'platform-with-scheduled', null],
+    ['platform-with-scheduled', 'platform-only-new', 'left 12'],
+  ] as const)(
+    '%s written unseen, then %s: no success for a choice the server did not take',
+    async (first, second, moving) => {
+      vi.mocked(changeMeetingPlatform).mockImplementationOnce(lost)
+      mount()
+      await loaded()
+      await pick('Jitsi')
+      vi.mocked(getMeetingPlatform).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await press(first)
+      await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('not switched'))
+
+      await press(second)
+
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(toast.info).toHaveBeenCalledWith('now Jitsi')
+      expect(selected()).toBe('Jitsi')
+      expect(by('platform-moving')?.textContent?.trim() ?? null).toBe(moving)
+    },
+  )
+
+  it('promises no move when another admin had switched the platform before', async () => {
+    mount()
+    await loaded()
+    await pick('Jitsi')
+    stored.start = 'meet'
+
+    await press('platform-with-scheduled')
+
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.info).toHaveBeenCalledWith('now Jitsi')
+    expect(by('platform-moving')).toBeNull()
+  })
+
+  it('reads again after a change that left the count of a stuck move as it was', async () => {
+    stored = { start: 'zoom', scheduled: { meet: 0, zoom: 0 }, transferring: 3 }
+    mount()
+    await loaded()
+    await vi.advanceTimersByTimeAsync(5000 * 40)
+
+    await pick('Jitsi')
+    await vi.advanceTimersByTimeAsync(0)
+    const reads = vi.mocked(getMeetingPlatform).mock.calls.length
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(getMeetingPlatform).toHaveBeenCalledTimes(reads + 1)
+  })
+
+  it('keeps one loop of reads when a meeting moved', async () => {
+    stored.transferring = 3
+    mount()
+    await loaded()
+    stored.transferring = 2
+    await vi.advanceTimersByTimeAsync(5000)
+    await vi.waitFor(() => expect(by('platform-moving')?.textContent).toContain('left 2'))
+    const reads = vi.mocked(getMeetingPlatform).mock.calls.length
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(getMeetingPlatform).toHaveBeenCalledTimes(reads + 2)
   })
 
   it('counts the meetings being moved and reads again until none is left', async () => {

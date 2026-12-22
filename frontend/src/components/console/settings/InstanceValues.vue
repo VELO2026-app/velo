@@ -1,8 +1,8 @@
 <!--
   VELO Frontend -- InstanceValues (FE-436)
 
-  The values of the instance the admin changes on the fly (BE-360), at the top
-  of the "instance" tab: they act at once, without a rebuild. A yes/no value
+  The values of the instance the admin changes on the fly (BE-360), in the
+  "instance" tab, under the platform of the meetings: they act at once, without a rebuild. A yes/no value
   (BE-397) is a switch, saved with its card like the rest. One card per
   group (settingFields.ts), saved on its own; a save sends only what changed.
   "Changed" is against the value the field was filled with: a field nobody typed

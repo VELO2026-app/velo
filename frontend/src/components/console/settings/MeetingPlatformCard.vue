@@ -8,6 +8,12 @@
   server decides which it is: a change sent without a scope while some are
   scheduled (they appeared after the last read) comes back as a question.
 
+  A failed change may still have been written (a lost answer), and one answered
+  200 may have done nothing (the platform was switched before it): the card
+  reads the state again after a failure and tells success only when the state is
+  what was chosen (choiceApplied). Otherwise it says where new meetings are made
+  and promises nothing about the scheduled ones.
+
   Only the platforms whose option is on can be chosen. The server's list is
   "Jitsi, then Zoom" from the chosen start on, so with Jitsi off the start
   "meet" means Zoom, and with Zoom off the start "zoom" means no meeting at
@@ -87,15 +93,17 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import MeetingPlatformModal from '@/components/console/settings/MeetingPlatformModal.vue'
 import {
+  choiceApplied,
   MEETING_PLATFORMS,
   platformInUse,
   scheduledElsewhere,
   type MeetingPlatform,
   type MeetingPlatformScope,
+  type MeetingPlatformSending,
 } from '@/components/console/settings/meetingPlatform'
 import { ApiResponseError } from '@/api/client'
 import { changeMeetingPlatform } from '@/api/adminSettings'
-import type { MeetingPlatformChange } from '@/api/types'
+import type { MeetingPlatformChange, MeetingPlatformState } from '@/api/types'
 import {
   adminFigures,
   adminMeetingPlatformQuery,
@@ -142,8 +150,7 @@ function name(platform: MeetingPlatform): string {
 }
 const options = platforms.map((platform) => ({ value: platform, label: name(platform) }))
 
-/** What is being sent: the scope chosen in the dialog, or `asked` for a change sent without one. */
-const sending = ref<MeetingPlatformScope | 'asked' | null>(null)
+const sending = ref<MeetingPlatformSending>(null)
 /** The platform of a change in flight: the switch shows it at once. */
 const pending = ref<MeetingPlatform | null>(null)
 const shown = computed(() => pending.value ?? current.value ?? '')
@@ -177,21 +184,37 @@ function scopeWanted(e: unknown): number | null {
   return typeof e.extra.scheduled === 'number' ? e.extra.scheduled : null
 }
 
+/** Tell where the new meetings are made: a success only when all that was chosen is so. */
+function tell(
+  now: MeetingPlatformState,
+  start: MeetingPlatform,
+  scope: MeetingPlatformScope | undefined,
+): void {
+  asking.value = false
+  const text = t('console.settings.platform.saved', { platform: name(start) })
+  if (choiceApplied(now, start, scope)) toast.success(text)
+  else toast.info(text)
+}
+
 async function send(start: MeetingPlatform, scope?: MeetingPlatformScope): Promise<void> {
   if (sending.value !== null) return
   sending.value = scope ?? 'asked'
   if (!scope) pending.value = start
   try {
-    await mutateAsync(scope ? { start, scope } : { start })
-    asking.value = false
-    toast.success(t('console.settings.platform.saved', { platform: name(start) }))
+    tell(await mutateAsync(scope ? { start, scope } : { start }), start, scope)
   } catch (e) {
     const count = scopeWanted(e)
-    if (count !== null) ask(start, count)
+    if (count !== null) {
+      ask(start, count)
+      return
+    }
+    await query.refetch()
+    if (state.value?.start === start) tell(state.value, start, scope)
     else toast.error(extractApiError(e, t('console.settings.platform.failed')))
   } finally {
     sending.value = null
     pending.value = null
+    restartPolling()
   }
 }
 
@@ -212,15 +235,14 @@ function schedulePoll(): void {
   }, MOVING_POLL_MS)
 }
 
-// One that moved starts the count again: only a stuck move is given up on.
-watch(
-  moving,
-  () => {
-    polls = 0
-    schedulePoll()
-  },
-  { immediate: true },
-)
+function restartPolling(): void {
+  polls = 0
+  schedulePoll()
+}
+
+// One that moved, or a change sent (send), starts the count again: only a stuck
+// move is given up on.
+watch(moving, restartPolling, { immediate: true })
 onScopeDispose(() => {
   left = true
   clearTimeout(timer)
