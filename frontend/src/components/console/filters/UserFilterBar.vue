@@ -32,6 +32,7 @@ const selects = computed(() => [
   {
     key: 'reg',
     label: t('console.search.registered'),
+    wide: true,
     value: filters.value.registered,
     options: [
       { value: '', label: t('console.search.registeredAny') },

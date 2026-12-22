@@ -22,7 +22,12 @@
         data-testid="filters-search"
       />
     </div>
-    <div v-for="select in selects" :key="select.key" class="console-filters__select">
+    <div
+      v-for="select in selects"
+      :key="select.key"
+      class="console-filters__select"
+      :class="{ 'console-filters__select--wide': select.wide }"
+    >
       <VSelect
         flush
         outlined
@@ -73,6 +78,8 @@ export interface FilterSelect {
   label: string
   value: string
   options: { value: string; label: string }[]
+  /** Its options are long phrases: a wider field. */
+  wide?: boolean
 }
 
 const EDGES = ['from', 'to'] as const
@@ -155,6 +162,10 @@ useDebouncedSearch(
 
 .console-filters__select {
   width: 240px;
+}
+
+.console-filters__select--wide {
+  width: 300px;
 }
 
 .console-filters__end {
