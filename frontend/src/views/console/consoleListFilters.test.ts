@@ -322,6 +322,20 @@ describe('the masters', () => {
     expect(adminApi.getActiveSchools).not.toHaveBeenCalled()
   })
 
+  it('keep the totals on the tabs while the ones of a new filter load', async () => {
+    await mount(ConsoleMastersView, '/list')
+    await vi.waitFor(() => expect(tabs()[0]).toContain('9'))
+    const before = tabs()
+    vi.mocked(adminApi.getMastersCounts).mockReturnValue(new Promise(() => {}))
+
+    await choose('school', SCHOOL)
+
+    await vi.waitFor(() =>
+      expect(adminApi.getMastersCounts).toHaveBeenLastCalledWith({ ...NO_MASTER, school: SCHOOL }),
+    )
+    expect(tabs()).toEqual(before)
+  })
+
   it('say when none matches', async () => {
     vi.mocked(adminApi.getMastersList).mockResolvedValue(page([]))
     await mount(ConsoleMastersView, '/list?q=nobody')
@@ -384,6 +398,22 @@ describe('the practices', () => {
         ),
       ).toEqual(['Все мастера', 'Anna Lebedeva', 'Boris Orlov']),
     )
+  })
+
+  it('keep the totals on the tabs while the ones of a new filter load', async () => {
+    await mount(ConsolePracticesView, '/list')
+    await vi.waitFor(() => expect(tab('Все')?.textContent).toContain('6'))
+    vi.mocked(adminApi.getAdminPracticesCounts).mockReturnValue(new Promise(() => {}))
+
+    await choose('master', BORIS)
+
+    await vi.waitFor(() =>
+      expect(adminApi.getAdminPracticesCounts).toHaveBeenLastCalledWith({
+        ...NO_PRACTICE,
+        master: BORIS,
+      }),
+    )
+    expect(tab('Все')?.textContent).toContain('6')
   })
 
   it('say when none matches', async () => {
