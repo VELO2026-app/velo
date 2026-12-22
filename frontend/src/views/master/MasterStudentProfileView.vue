@@ -10,7 +10,9 @@
 
   LIVE (E5): getStudent(id) → GET /api/v1/masters/me/students/{id} →
   StudentDetailResponse { name, avatar_url, practices_count, hours,
-  satisfaction_pct, recent_checkins[], feedbacks[], blocked, can_add_to_group }.
+  satisfaction_pct, recent_checkins[], feedbacks[], blocked, can_add_to_group,
+  email, request }. The request (FE-483) is a section of its own above the
+  check-ins, only when the server sends one (instance setting, BE-390).
   Reuses the real MoodAvatar (diary mood faces) for check-ins. The write-message action
   (i18n:common.writeMessage)
   posts into the eternal DM with THIS student (SendMessageModal --
@@ -145,6 +147,13 @@
           />
           <VStatCard :value="hours" :label="t('masterScreens.masterStudentProfile.hoursStat')" />
         </div>
+
+        <!-- What the client comes with (FE-483), next to the check-ins: only where the
+             instance lets a master see it (the server sends null otherwise). -->
+        <template v-if="hasClientRequest(detail?.request)">
+          <h2 class="velo-section-title">{{ t('masterScreens.clientRequest.title') }}</h2>
+          <ClientRequest :request="detail?.request" :labelled="false" class="profile__request" />
+        </template>
 
         <!-- Recent check-ins (cap 3; rest behind the show-more pill
              i18n:masterScreens.masterStudentProfile.showMore — PROMPT №157) -->
@@ -348,6 +357,7 @@ import {
   VMenuItem,
 } from '@/components/ui'
 import ClientEmail from '@/components/shared/ClientEmail.vue'
+import ClientRequest, { hasClientRequest } from '@/components/shared/ClientRequest.vue'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import SendMessageModal from '@/components/shared/SendMessageModal.vue'
 import ReportUserSheet from '@/components/shared/ReportUserSheet.vue'
@@ -665,6 +675,13 @@ async function onUnblockConfirm(): Promise<void> {
 /* -- Section title -- */
 
 /* -- Check-in card -- */
+.profile__request {
+  background: var(--velo-bg-card-solid);
+  border: 1px solid var(--velo-border-card);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+
 .profile__ci {
   display: flex;
   align-items: center;

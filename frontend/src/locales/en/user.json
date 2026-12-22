@@ -224,6 +224,10 @@
           "title": "Topics",
           "atLeastOne": "Choose at least one topic"
         },
+        "request": {
+          "title": "My goals",
+          "hint": "Masters you book with can see them"
+        },
         "gender": {
           "title": "Gender",
           "female": "Woman",

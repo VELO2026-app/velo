@@ -60,6 +60,9 @@
       "copied": "Пошту скопійовано",
       "copyFailed": "Не вдалося скопіювати. Адресу виділено"
     },
+    "clientRequest": {
+      "title": "Цілі"
+    },
     "createPractice": {
       "draft": {
         "resumeConfirm": "Продовжити чернетку?",
