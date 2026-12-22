@@ -223,7 +223,7 @@ const step = computed(() => {
   return phase.value === 'idle' ? ('check' as const) : ('entering' as const)
 })
 
-const place = computed(() => {
+function placeOf(): 'lobby' | 'stage' | 'end' {
   switch (phase.value) {
     case 'idle':
     case 'connecting':
@@ -245,7 +245,8 @@ const place = computed(() => {
     case 'failed':
       return 'end'
   }
-})
+}
+const place = computed(placeOf)
 
 // -- Entering --
 

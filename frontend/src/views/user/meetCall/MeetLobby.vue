@@ -99,7 +99,7 @@ const hearing = computed(() => {
     : t('user.screens.meetCall.saySomething')
 })
 
-const words = computed(() => {
+function wordsOf(): { title: string; text: string } {
   switch (props.step) {
     case 'waiting':
       return {
@@ -117,7 +117,8 @@ const words = computed(() => {
         text: t('user.screens.meetCall.check.text'),
       }
   }
-})
+}
+const words = computed(wordsOf)
 </script>
 
 <style scoped>

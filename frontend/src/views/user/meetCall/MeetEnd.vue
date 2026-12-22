@@ -55,7 +55,7 @@ const retryable = computed(() =>
 /** For the crash detector of the e2e runs: these mean something is broken. */
 const failure = computed(() => props.phase === 'failed' || props.phase === 'unavailable')
 
-const words = computed(() => {
+function wordsOf(): { title: string; text: string } {
   switch (props.phase) {
     case 'tooEarly':
       return {
@@ -115,7 +115,8 @@ const words = computed(() => {
         text: t('user.screens.meetCall.end.failed.text'),
       }
   }
-})
+}
+const words = computed(wordsOf)
 
 const wayOn = computed(() => {
   if (!props.attended) return t('user.screens.meetCall.end.back')
