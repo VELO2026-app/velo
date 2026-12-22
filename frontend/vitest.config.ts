@@ -26,6 +26,8 @@ const DOM_TESTS = [
   'src/platform/chunk-reload.test.ts',
   'src/platform/error-reporter.test.ts',
   'src/platform/launch.test.ts',
+  'src/platform/meet-lib.test.ts',
+  'src/platform/meet-media.test.ts',
   'src/platform/pdf.test.ts',
   'src/platform/session-token.test.ts',
   'src/platform/sw-caches.test.ts',
