@@ -149,7 +149,9 @@ async def apply_master(
 ) -> MasterApplyResponse:
     """Submit a master application.
 
-    Collects profile, experience, and documents from a 3-step form.
+    Collects profile and experience of a 3-step form; the education
+    documents uploaded before (POST /masters/me/documents) go with it. 422
+    education_document_required with none, where the instance asks for one.
     Creates a MasterProfile with status "pending". If a previous
     application was rejected, updates the existing profile.
     """

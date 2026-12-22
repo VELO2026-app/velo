@@ -97,7 +97,6 @@ async def _master(client: AsyncClient, db: AsyncSession) -> tuple[UUID, dict]:
             "experience": {
                 "methods": ["meditation"], "experience_years": 5, "bio": "B",
             },
-            "documents": [],
         },
         headers=auth_headers(auth["session_token"]),
     )

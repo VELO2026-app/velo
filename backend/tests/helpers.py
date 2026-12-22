@@ -60,6 +60,7 @@ from app.core.instance_settings import read_instance_settings
 from app.modules.auth.models import MiniAppSignatureSeen
 from app.modules.bookings.models import Booking
 from app.modules.diary.models import Checkin, DiaryEvent, Feedback, Reflection
+from app.modules.masters.documents_models import MasterDocument
 from app.modules.masters.groups_models import (
     GroupInvite,
     MasterGroup,
@@ -624,6 +625,11 @@ async def full_cleanup_range(
     )
     await session.execute(
         delete(MasterProfile).where(MasterProfile.user_id.in_(user_ids_subq))
+    )
+    # BE-137: of the person, not of the profile (FK -> users.id, CASCADE) --
+    # a file that keeps its users keeps no document of theirs.
+    await session.execute(
+        delete(MasterDocument).where(MasterDocument.user_id.in_(user_ids_subq))
     )
 
     # -----------------------------------------------------------------------

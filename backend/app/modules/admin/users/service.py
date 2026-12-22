@@ -41,6 +41,8 @@ from app.modules.admin.users.schemas import (
     PaginatedUsersResponse,
 )
 from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.masters.documents_schemas import admin_document
+from app.modules.masters.documents_service import list_sent_documents
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.service import emit_master_verified
 from app.modules.practices.models import Practice, PracticeStatus
@@ -342,12 +344,16 @@ async def get_master_by_id(
         experience_years=prof.get("experience_years", 0),
         bio=prof.get("bio"),
         # Batch H: additional admin-editable fields (display_name = визитка;
-        # email/phone/certifications admin-only, not public).
+        # email/phone admin-only, not public).
         display_name=prof.get("display_name"),
         email=prof.get("email"),
         phone=prof.get("phone"),
         languages=prof.get("languages", []),
-        certifications=prof.get("certifications", []),
+        # BE-137: what was sent, never a draft.
+        documents=[
+            admin_document(row)
+            for row in await list_sent_documents(session, user.id)
+        ],
         topic_ids=prof.get("topic_ids", []),
         gender=prof.get("gender"),
         # GT-15: inherited from AdminMasterListItem, so it has to be filled
@@ -410,9 +416,7 @@ def _admin_make_master_data(user: User, admin: User) -> dict:
             "bio": _MAKE_MASTER_EDIT,
             "methods": [],
             "experience_years": 0,
-            "certifications": [],
         },
-        "documents": [],
         "availability": {"is_accepting": True, "note": None},
         "settings": {
             "auto_confirm_bookings": True,

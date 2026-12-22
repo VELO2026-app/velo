@@ -75,7 +75,7 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     avatar_url: null,
     master_status: 'pending',
     methods: [],
-    certificates: [],
+    documents: [],
     topic_ids: [],
     ...overrides,
   } as AdminMasterDetail

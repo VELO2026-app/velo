@@ -126,6 +126,7 @@ function masterProfile(overrides: Partial<MasterPublicResponse> = {}): MasterPub
     topics: [],
     gender: null,
     experience_years: 5,
+    education_documents: [],
     avatar_url: null,
     practices_count: 7,
     reviews_count: 23,

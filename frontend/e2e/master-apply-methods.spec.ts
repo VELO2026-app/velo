@@ -40,6 +40,8 @@ test('the application sends a catalog suggestion and two own variants', async ({
   const api = await mockApi(page)
   mockSignedIn(api, makeUser({ language: 'ru' }))
   api.on('GET', '/api/v1/taxonomy', catalogBody())
+  // Step 3 asks what the applicant has uploaded (BE-137).
+  api.on('GET', '/api/v1/masters/me/documents', { documents: [] })
   api.on('POST', '/api/v1/masters/apply', { status: 201, body: { status: 'pending' } })
   await seedSession(page)
 

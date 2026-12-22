@@ -380,6 +380,20 @@ describe('api.request options: timeoutMs and signal (FE-157)', () => {
     })
   })
 
+  it('sends a form as it is: the browser writes its Content-Type (BE-137)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok())
+    vi.stubGlobal('fetch', fetchMock)
+    setAuthToken('tok_1')
+    const body = new FormData()
+    body.append('title', 'T')
+
+    await api.request('POST', '/x', { body })
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(init.body).toBe(body)
+    expect(init.headers).toEqual({ Authorization: 'Bearer tok_1' })
+  })
+
   it('timeoutMs replaces the default 15 seconds', async () => {
     vi.useFakeTimers()
     hangingFetch()

@@ -47,7 +47,6 @@ def _apply_body(languages: list[str] | None = None) -> dict:
         "methods": ["Медитация"],
         "experience_years": 3,
         "bio": "hi",
-        "certifications": [],
     }
     if languages is not None:
         experience["languages"] = languages
@@ -58,7 +57,6 @@ def _apply_body(languages: list[str] | None = None) -> dict:
             "phone": None,
         },
         "experience": experience,
-        "documents": [],
     }
 
 

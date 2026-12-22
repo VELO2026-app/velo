@@ -103,7 +103,7 @@ async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 def _apply_body(*, full: bool = True) -> dict:
     if not full:
         # Only what MasterApplyRequest requires: no email, phone, bio,
-        # certifications, languages or documents.
+        # languages.
         return {
             "profile": {"display_name": "Bare"},
             "experience": {"methods": ["meditation"], "experience_years": 0},
@@ -118,9 +118,7 @@ def _apply_body(*, full: bool = True) -> dict:
             "methods": ["meditation"],
             "experience_years": 3,
             "bio": "bio",
-            "certifications": ["Cert"],
         },
-        "documents": [{"type": "certificate", "number": "C-1"}],
     }
 
 

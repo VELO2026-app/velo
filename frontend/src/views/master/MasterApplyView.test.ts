@@ -5,7 +5,7 @@
 // 628 lines. THE MASTER APPLICATION -- the other end of the console's master card
 // (MasterReviewCard; №482/№483/№486): what this screen submits is exactly what an admin later
 // reviews. PATTERN = a THREE-STEP WIZARD over local reactive state (`step`,
-// `form`, `methods`, `experienceLabel`, `checkedLanguages`, `uploadedCerts`) +
+// `form`, `methods`, `experienceLabel`, `checkedLanguages`, `documents`) +
 // ONE mutating seam (applyMaster, @/api/masters). Real Pinia and Colada: the
 // master profile (getMyMasterProfile mocked, only called on the
 // verified/self-provision path) and
@@ -81,11 +81,11 @@
 // the "both invalid" case asserted to show only the FIRST rule's error (early
 // return).
 //
-// skipDocuments (.vue:370,374): the ONLY difference from a normal submit is
-// whether `form.docsConsent` is enforced -- the assembled payload
-// (`documents: []`, `certifications: []` always, since there is no file
-// storage yet) is IDENTICAL either way. Asserted directly: same payload
-// shape reaches applyMaster via both buttons.
+// skipDocuments: the ONLY difference from a normal submit is whether
+// `form.docsConsent` is enforced -- the request names no document either way
+// (they are uploaded apart, components/shared/EducationDocuments.vue), so its
+// shape is IDENTICAL. The button is there only while none is uploaded and none
+// is required.
 //
 // Cyrillic fixtures/expected strings below were typed via the Write tool,
 // never a shell heredoc.
@@ -108,7 +108,12 @@ import { coladaOptions } from '@/composables/queries/setup'
 import { cachedMasterProfile, loadMasterProfile } from '@/composables/queries/master'
 import { useAuthStore } from '@/stores/auth'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
-import type { MasterApplyResponse, MasterProfileResponse, UserResponse } from '@/api/types'
+import type {
+  MasterApplyResponse,
+  MasterDocumentResponse,
+  MasterProfileResponse,
+  UserResponse,
+} from '@/api/types'
 
 vi.mock('@/api/masters')
 vi.mock('@/api/taxonomy')
@@ -248,6 +253,11 @@ function checkboxByLabel(labelSubstr: string): HTMLButtonElement {
   return btn
 }
 
+/** The words of the consent are the brand's: without a package its key shows. */
+function consentBox(): HTMLButtonElement {
+  return checkboxByLabel('step3.docsConsent')
+}
+
 function chipByText(t: string): HTMLElement | undefined {
   return Array.from(host?.querySelectorAll<HTMLElement>('.v-chip') ?? []).find(
     (c) => c.textContent?.trim() === t,
@@ -337,6 +347,7 @@ beforeEach(() => {
   vi.mocked(mastersApi.applyMaster).mockReset().mockResolvedValue(applyResponse())
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue(TEST_CATALOG)
   vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
+  vi.mocked(mastersApi.getMyDocuments).mockReset().mockResolvedValue({ documents: [] })
   vi.mocked(topicsApi.getTopics).mockReset().mockResolvedValue({ topics: [] })
 
   useAuthStore().user = user()
@@ -660,13 +671,13 @@ describe('MasterApplyView', () => {
 
   // ===========================================================================
   describe('submit payload shape (.vue:381-395)', () => {
-    it('assembles the exact payload: methods, only the picked language, mapped experience_years, trimmed bio, empty certifications/documents', async () => {
+    it('assembles the exact payload: methods, only the picked language, mapped experience_years, trimmed bio, and no word of the documents', async () => {
       mount()
       await flush()
       await fillStep1('Анна Иванова')
       await fillStep2()
 
-      checkboxByLabel('обработку загруженных документов').click()
+      consentBox().click()
       await flush()
       submitBtn().click()
       await flush()
@@ -678,9 +689,7 @@ describe('MasterApplyView', () => {
           languages: ['Українська'],
           experience_years: 2,
           bio: 'Практикую 5 лет, веду группы для начинающих.',
-          certifications: [],
         },
-        documents: [],
       })
     })
 
@@ -698,7 +707,7 @@ describe('MasterApplyView', () => {
       nextBtn().click()
       await flush()
       await fillStep2()
-      checkboxByLabel('обработку загруженных документов').click()
+      consentBox().click()
       await flush()
       submitBtn().click()
       await flush()
@@ -780,10 +789,8 @@ describe('MasterApplyView', () => {
       skipBtn().click() // docsConsent still false
       await flush()
 
-      expect(mastersApi.applyMaster).toHaveBeenCalledWith(
-        expect.objectContaining({ documents: [] }),
-      )
       expect(mastersApi.applyMaster).toHaveBeenCalledTimes(1)
+      expect(Object.keys(firstApplication()).sort()).toEqual(['experience', 'profile'])
     })
   })
 
@@ -914,7 +921,7 @@ describe('MasterApplyView', () => {
       await flush()
       await fillStep1()
       await fillStep2()
-      checkboxByLabel('обработку загруженных документов').click()
+      consentBox().click()
       await flush()
 
       const btn = submitBtn()
@@ -939,7 +946,7 @@ describe('MasterApplyView', () => {
       await flush()
       await fillStep1()
       await fillStep2()
-      checkboxByLabel('обработку загруженных документов').click()
+      consentBox().click()
       await flush()
 
       submitBtn().click()
@@ -963,7 +970,7 @@ describe('MasterApplyView', () => {
       await flush()
       await fillStep1()
       await fillStep2()
-      checkboxByLabel('обработку загруженных документов').click()
+      consentBox().click()
       await flush()
 
       submitBtn().click()
@@ -975,19 +982,110 @@ describe('MasterApplyView', () => {
   })
 
   // ===========================================================================
-  describe('onUpload (.vue:310-312) -- an honest stub, shared by all three upload buttons', () => {
-    it('clicking the passport upload toasts the stub; uploadedCerts stays empty, no api call', async () => {
+  describe('onUpload -- an honest stub of the profile photo alone', () => {
+    it('clicking the photo zone toasts the stub, no api call', async () => {
       mount()
       await flush()
       await fillStep1()
       await fillStep2()
 
-      uploadButtonByText('Загрузить документ')?.click()
+      uploadButtonByText('Загрузить фото')?.click()
       await flush()
 
       expect(toastInfo).toHaveBeenCalledWith('Загрузка файлов пока недоступна')
-      expect(host?.querySelectorAll('.apply-view__filechip')).toHaveLength(0)
       expect(mastersApi.applyMaster).not.toHaveBeenCalled()
+    })
+  })
+
+  // ===========================================================================
+  describe('the education documents (BE-137, BE-338)', () => {
+    const DOCUMENT: MasterDocumentResponse = {
+      id: 'd1',
+      title: 'Диплом',
+      institution: 'КНУ',
+      year: 2015,
+      content_type: 'application/pdf',
+      size_bytes: 10,
+      status: 'draft',
+      created_at: '2026-12-22T10:00:00Z',
+    }
+    const REQUIRED = 'document.required'
+
+    async function toStep3(): Promise<void> {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2()
+    }
+
+    it('asks for no identity document', async () => {
+      await toStep3()
+      expect(host?.textContent).not.toMatch(/паспорт|удостоверени|passport/i)
+      // The pair: the step and its zone are there.
+      expect(host?.querySelector('.edu-docs')).not.toBeNull()
+    })
+
+    it('one uploaded: no way round the consent to process it', async () => {
+      vi.mocked(mastersApi.getMyDocuments).mockResolvedValue({ documents: [DOCUMENT] })
+      await toStep3()
+
+      expect(host?.textContent).toContain('Диплом, КНУ, 2015')
+      expect(buttonByText('Пропустить')).toBeUndefined()
+      submitBtn().click()
+      await flush()
+      expect(mastersApi.applyMaster).not.toHaveBeenCalled()
+
+      consentBox().click()
+      await flush()
+      submitBtn().click()
+      await flush()
+      expect(mastersApi.applyMaster).toHaveBeenCalledTimes(1)
+    })
+
+    it('required and none uploaded: says so, sends nothing, offers no skip', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue({
+        ...APP_SETTINGS_START,
+        education_document_required: true,
+      })
+      await toStep3()
+
+      expect(buttonByText('Пропустить')).toBeUndefined()
+      consentBox().click()
+      await flush()
+      submitBtn().click()
+      await flush()
+      expect(fieldErrorText(REQUIRED)).toBeDefined()
+      expect(mastersApi.applyMaster).not.toHaveBeenCalled()
+    })
+
+    it('required and the list did not load: the server is asked', async () => {
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue({
+        ...APP_SETTINGS_START,
+        education_document_required: true,
+      })
+      vi.mocked(mastersApi.getMyDocuments).mockRejectedValue(new Error('offline'))
+      await toStep3()
+
+      consentBox().click()
+      await flush()
+      submitBtn().click()
+      await flush()
+      expect(mastersApi.applyMaster).toHaveBeenCalledTimes(1)
+    })
+
+    it('the setting turned on meanwhile: the refusal is said at the documents, skip goes', async () => {
+      vi.mocked(mastersApi.applyMaster).mockRejectedValue(
+        new ApiResponseError(422, 'required', 'education_document_required'),
+      )
+      await toStep3()
+
+      skipBtn().click()
+      await flush()
+      expect(fieldErrorText(REQUIRED)).toBeDefined()
+      expect(stepTitle()).toBe('Шаг 3: Документы *')
+      expect(buttonByText('Пропустить')).toBeUndefined()
+      expect(toastError).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
     })
   })
 })

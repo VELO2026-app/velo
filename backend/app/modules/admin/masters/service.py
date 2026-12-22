@@ -915,7 +915,6 @@ _EDITABLE_PROFILE_KEYS = (
     "bio",
     "methods",
     "experience_years",
-    "certifications",
     "languages",
     "gender",
 )

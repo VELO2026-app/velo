@@ -121,7 +121,7 @@ class AdminMasterProfileUpdate(BaseModel):
 
     Field homes:
       display_name / email / phone / bio / methods / experience_years /
-      certifications / languages / gender / topic_ids
+      languages / gender / topic_ids
                                   -> MasterProfile.data.profile.*
       first_name / last_name      -> User.* (the account name shown in admin lists)
 
@@ -144,11 +144,10 @@ class AdminMasterProfileUpdate(BaseModel):
     # List fields use default_factory (not | None) so the generated TS type is
     # `string[]` (matching the apply schemas + MasterLanguagesUpdate). A partial
     # PATCH still omits an unsent list via exclude_unset; sending [] for methods
-    # is rejected (min 1, the apply rule); [] clears languages/certifications.
+    # is rejected (min 1, the apply rule); [] clears languages.
     methods: list[ShortStr] = Field(
         default_factory=list, min_length=1, max_length=20
     )
-    certifications: list[ShortStr] = Field(default_factory=list, max_length=20)
     languages: list[ShortStr] = Field(default_factory=list, max_length=10)
     topic_ids: list[UUID] = Field(default_factory=list, max_length=TOPICS_PER_SAVE)
     gender: Gender = Field(default=None)

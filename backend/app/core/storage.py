@@ -5,6 +5,10 @@ What the backend can do with an object, and nothing more:
 * ``put_object``      -- store bytes under ``<owner uuid>/<object uuid>``;
 * ``object_exists``   -- True / False, and ``BucketMissingError`` when the bucket
                          itself is gone (the two are different answers);
+* ``get_object``      -- the bytes, for bucket types whose registry reader is
+                         ``api``: the backend hands them over itself, after
+                         its own check of the right; ``ObjectMissingError``
+                         when the object is not there;
 * ``delete_object``   -- idempotent, as in S3: deleting what is not there is
                          not an error;
 * ``signed_read_link``-- a presigned GET on the storage's endpoint, signed LOCALLY
@@ -72,6 +76,10 @@ class StorageUnavailableError(StorageError):
 
 class BucketMissingError(StorageError):
     """The bucket does not exist on the storage."""
+
+
+class ObjectMissingError(StorageError):
+    """The bucket is there, the object is not."""
 
 
 class SignedLinkNotAllowedError(StorageError):
@@ -197,6 +205,32 @@ async def object_exists(where: Bucket, owner_id: UUID, object_id: UUID) -> bool:
                     raise BucketMissingError(where.name) from None
                 raise
             return False
+    except StorageError:
+        raise
+    except (ClientError, BotoCoreError, OSError) as exc:
+        raise _translate(exc, where) from None
+
+
+async def get_object(where: Bucket, owner_id: UUID, object_id: UUID) -> bytes:
+    """The object's bytes, whole: what is read through the API is capped at
+    its upload (masters/documents_service.py MAX_FILE_BYTES).
+
+    ObjectMissingError when it is not there. Unlike HEAD, GET carries the
+    error's body, so a missing object and a missing bucket are told apart by
+    the S3 code.
+    """
+    key = object_key(owner_id, object_id)
+    try:
+        async with _client() as client:
+            try:
+                answer = await client.get_object(Bucket=where.name, Key=key)
+            except ClientError as exc:
+                if _code(exc) == "NoSuchKey":
+                    raise ObjectMissingError(where.name) from None
+                raise
+            async with answer["Body"] as stream:
+                body: bytes = await stream.read()
+            return body
     except StorageError:
         raise
     except (ClientError, BotoCoreError, OSError) as exc:

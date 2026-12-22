@@ -4,8 +4,7 @@
 //
 // The editors of the master card's profile that the screen test
 // (views/console/people/ConsoleMasterDetailView.test.ts) does not walk: the
-// account name, the about text, the language chips, the certificate list, the
-// display-name rule, and cancelling an editor. One editor is open at a time and
+// account name, the about text, the language chips, the display-name rule, and cancelling an editor. One editor is open at a time and
 // every save sends only its own keys. Real Pinia + Pinia Colada; @/api/admin is
 // the mocked boundary.
 // =============================================================================
@@ -57,7 +56,7 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     email: 'anna@example.com',
     phone: '+491512345678',
     languages: [LANGUAGES[0]],
-    certifications: ['Instructor'],
+    documents: [],
     topic_ids: [],
     gender: null,
     ...overrides,
@@ -225,34 +224,11 @@ describe('MasterProfileForm', () => {
     ).toEqual(['Украинский', 'Русский'])
   })
 
-  it('adds a certificate once, removes another, and sends the list', async () => {
+  it('has no row of certificates typed as text (BE-137)', () => {
     mount()
-
-    pen('Сертификаты')
-    await vi.waitFor(() => expect(row('Сертификаты').querySelector('input')).not.toBeNull())
-    const addButton = () =>
-      Array.from(row('Сертификаты').querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Добавить',
-      )
-    // The add button waits for text.
-    expect(addButton()?.disabled).toBe(true)
-    // The second add of the same text changes nothing.
-    for (let n = 0; n < 2; n++) {
-      fill(row('Сертификаты').querySelector('input'), 'Breathwork')
-      await vi.waitFor(() => expect(addButton()?.disabled).toBe(false))
-      addButton()?.click()
-      await vi.waitFor(() => expect(row('Сертификаты').querySelector('input')?.value).toBe(''))
-    }
-    Array.from(row('Сертификаты').querySelectorAll<HTMLElement>('.v-chip'))
-      .find((c) => c.textContent?.includes('Instructor'))
-      ?.click()
-    press('Сертификаты', 'Сохранить')
-
-    await vi.waitFor(() =>
-      expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', {
-        certifications: ['Breathwork'],
-      }),
-    )
+    expect(document.body.textContent).not.toContain('Сертификат')
+    // The pair: the form itself is there.
+    expect(row('Язык практик')).toBeDefined()
   })
 
   it('has no gender row where the instance does not ask for it (BE-393)', async () => {

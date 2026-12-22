@@ -86,7 +86,6 @@ def _valid_apply_body() -> dict:
             "experience_years": 5,
             "bio": "Attendance test master",
         },
-        "documents": [],
     }
 
 

@@ -40,6 +40,7 @@ from app.modules.reports.models import Report  # noqa: F401
 from app.modules.users.models import User  # noqa: F401
 from app.modules.masters.models import MasterProfile  # noqa: F401
 from app.modules.masters.bio_translation_models import MasterBioTranslation  # noqa: F401  # BE-394
+from app.modules.masters.documents_models import MasterDocument  # noqa: F401  # BE-137
 from app.modules.practices.models import Practice  # noqa: F401
 from app.modules.bookings.models import Booking  # noqa: F401
 from app.modules.waitlist.models import Waitlist  # noqa: F401  # Phase 5.3

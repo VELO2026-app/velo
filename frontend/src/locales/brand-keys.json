@@ -4,6 +4,21 @@
     "adminScreens.adminSupportDetail.translation.quota",
     "adminScreens.adminSupportDetail.translation.translate",
     "console.settings.values.field.support_translation_daily_limit.label",
-    "console.settings.values.field.bio_translation_daily_versions.label"
+    "console.settings.values.field.bio_translation_daily_versions.label",
+    "masterScreens.masterApply.step3.privacyNote",
+    "masterScreens.masterApply.step3.docsConsent",
+    "masterScreens.masterApply.document.title",
+    "masterScreens.masterApply.document.institution",
+    "masterScreens.masterApply.document.year",
+    "masterScreens.masterApply.document.remove",
+    "masterScreens.masterApply.document.required",
+    "masterScreens.masterApply.document.fillCaption",
+    "masterScreens.masterApply.document.wrongYear",
+    "masterScreens.masterApply.document.wrongFile",
+    "masterScreens.masterApply.document.tooLarge",
+    "masterScreens.masterApply.document.tooMany",
+    "masterScreens.masterApply.document.failed",
+    "console.settings.values.field.education_document_required.label",
+    "console.settings.values.field.education_documents_public.label"
   ]
 }

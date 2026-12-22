@@ -2,7 +2,7 @@
   VELO Frontend -- MasterProfileForm (FE-262)
 
   The "Profile" card of the web master card: every master-authored field as
-  a row you can edit in place, one editor open at a time. Nine fields go
+  a row you can edit in place, one editor open at a time. Eight fields go
   through PATCH /admin/masters/{id}/profile (each save sends only its own
   keys); the practice directions have their own endpoint
   (PATCH /admin/masters/{id}/methods) and the two-level taxonomy picker.
@@ -209,46 +209,6 @@
         </div>
         <span v-else class="profile-form__muted">{{ DASH }}</span>
       </ConsoleFieldRow>
-
-      <ConsoleFieldRow
-        :label="t('adminScreens.adminMasterReview.certificates')"
-        :edit-label="t('adminScreens.adminMasterReview.edit.certificates')"
-        :error="fieldError"
-        v-bind="rowBind('certifications')"
-        @start="startField('certifications')"
-        @cancel="cancelField"
-        @save="saveField"
-      >
-        <template #edit>
-          <div v-if="draftCerts.length" class="profile-form__chips">
-            <VChip
-              v-for="(c, i) in draftCerts"
-              :key="`${c}-${i}`"
-              size="md"
-              clickable
-              :aria-label="t('console.masters.detail.removeCertificate', { name: c })"
-              @click="draftCerts.splice(i, 1)"
-            >
-              {{ c }}
-              <IconClose :size="12" aria-hidden="true" />
-            </VChip>
-          </div>
-          <div class="profile-form__cert-add">
-            <VInput
-              v-model="certInput"
-              :placeholder="t('adminScreens.adminMasterReview.certificateEnter')"
-              @keydown.enter.prevent="addCert"
-            />
-            <VButton variant="ghost" size="sm" :disabled="!certInput.trim()" @click="addCert">{{
-              t('ui.add')
-            }}</VButton>
-          </div>
-        </template>
-        <div v-if="certifications.length" class="profile-form__chips">
-          <ConsoleBadge v-for="(c, i) in certifications" :key="`${c}-${i}`">{{ c }}</ConsoleBadge>
-        </div>
-        <span v-else class="profile-form__muted">{{ DASH }}</span>
-      </ConsoleFieldRow>
     </div>
   </ConsoleCard>
 </template>
@@ -257,8 +217,7 @@
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
 import { useQueryCache } from '@pinia/colada'
-import { VButton, VChip, VInput, VRadioGroup, VTextarea } from '@/components/ui'
-import { IconClose } from '@/components/icons'
+import { VChip, VInput, VRadioGroup, VTextarea } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleFieldRow from '@/components/console/people/ConsoleFieldRow.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
@@ -291,7 +250,6 @@ const queryCache = useQueryCache()
 const settings = useAppSettings()
 
 const languages = computed<string[]>(() => props.master.languages ?? [])
-const certifications = computed<string[]>(() => props.master.certifications ?? [])
 const methods = computed<string[]>(() => props.master.methods ?? [])
 // True when a method maps to the direction/style taxonomy: then the two-level
 // readonly picker has something to show; otherwise verbatim chips.
@@ -373,8 +331,6 @@ const draftFirst = ref('') // account name
 const draftLast = ref('')
 const draftGender = ref<'' | 'female' | 'male'>('')
 const draftLangs = ref<string[]>([])
-const draftCerts = ref<string[]>([])
-const certInput = ref('')
 
 function startField(field: ProfileField): void {
   editingMethods.value = false // one editor at a time
@@ -407,10 +363,6 @@ function startField(field: ProfileField): void {
     case 'languages':
       draftLangs.value = [...languages.value]
       break
-    case 'certifications':
-      draftCerts.value = [...certifications.value]
-      certInput.value = ''
-      break
   }
 }
 
@@ -435,12 +387,6 @@ function onGender(value: string): void {
   if (value === 'female' || value === 'male') draftGender.value = value
 }
 
-function addCert(): void {
-  const v = certInput.value.trim()
-  if (v && !draftCerts.value.includes(v)) draftCerts.value.push(v)
-  certInput.value = ''
-}
-
 function problemText(problem: PatchProblem): string {
   switch (problem) {
     case 'displayNameRequired':
@@ -461,7 +407,6 @@ async function saveField(): Promise<void> {
     last: draftLast.value,
     gender: draftGender.value,
     languages: draftLangs.value,
-    certifications: draftCerts.value,
   })
   if ('problem' in built) {
     fieldError.value = problemText(built.problem)
@@ -490,12 +435,6 @@ async function saveField(): Promise<void> {
 .profile-form__chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.profile-form__cert-add {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
 }
 

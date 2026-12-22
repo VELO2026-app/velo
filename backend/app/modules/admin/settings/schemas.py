@@ -75,6 +75,10 @@ FLAGS: tuple[str, ...] = (
     "master_gender_enabled",
     # BE-390: a master sees his client's request (ruling 77).
     "master_sees_client_request",
+    # BE-338: an application needs a document of education (ruling 92).
+    "education_document_required",
+    # BE-338: clients see a master's verified documents (ruling 92).
+    "education_documents_public",
 )
 
 # Values bound to each other: (lower, higher), the lower strictly below the
@@ -154,7 +158,12 @@ class AppSettings(BaseModel):
     them.
 
     master_sees_client_request (BE-390): whether a master sees his clients'
-    request, apart from the email; off, the answers carry null."""
+    request, apart from the email; off, the answers carry null.
+
+    education_document_required (BE-338): whether the application is refused
+    without a document of education -- the application form reads it.
+    education_documents_public is not here: no form asks by it, and a
+    master's public profile carries the documents or an empty list."""
 
     checkin_window_hours: int
     feedback_window_hours: int
@@ -168,3 +177,4 @@ class AppSettings(BaseModel):
     master_topics_enabled: bool
     master_gender_enabled: bool
     master_sees_client_request: bool
+    education_document_required: bool

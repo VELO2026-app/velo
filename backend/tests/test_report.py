@@ -111,7 +111,8 @@ async def test_health_is_the_eleven_fields_and_details(client: AsyncClient) -> N
         "provides": list(report.PROVIDES),
         "requires_satisfied": report.seams().requires_satisfied,
     }
-    assert doc["limits"] == {"max_upload_mb": 3}
+    # 3 was right until BE-137 took files of up to 10 MB (primer.yaml max_body).
+    assert doc["limits"] == {"max_upload_mb": 11}
     # BE-182: the options on, sorted, from the flags (protocol 9.1 details).
     assert doc["details"] == {"options": settings.enabled_options}
     assert doc["details"]["options"]  # the suite runs with options on

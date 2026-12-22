@@ -92,6 +92,26 @@ async def test_every_registry_type_round_trips(
     assert await storage.object_exists(where, owner, obj) is False
 
 
+@pytest.mark.parametrize("body", [b"", b"%PDF-1.7 " + bytes(range(256)) * 8192])
+async def test_get_object_gives_the_bytes_back(
+    ids: tuple[UUID, UUID], body: bytes
+) -> None:
+    """BE-137: what a bucket with the reader `api` is read by. Whole, binary,
+    and an empty object is an empty answer, not a missing one."""
+    where = storage.bucket("master-documents", test=True)
+    await storage.put_object(where, *ids, body, "application/pdf")
+    try:
+        assert await storage.get_object(where, *ids) == body
+    finally:
+        await storage.delete_object(where, *ids)
+
+
+async def test_get_object_tells_a_missing_object(ids: tuple[UUID, UUID]) -> None:
+    where = storage.bucket("master-documents", test=True)
+    with pytest.raises(storage.ObjectMissingError):
+        await storage.get_object(where, *ids)
+
+
 async def test_delete_twice_is_not_an_error(ids: tuple[UUID, UUID]) -> None:
     """REPEAT: S3 delete is idempotent, and so is ours."""
     where = storage.bucket("voice", test=True)
@@ -213,7 +233,7 @@ async def test_link_to_a_deleted_object_is_404(ids: tuple[UUID, UUID]) -> None:
 
 
 async def test_api_only_type_gets_no_signed_link(ids: tuple[UUID, UUID]) -> None:
-    """master-documents: only an admin through the VELO API, never a link."""
+    """master-documents: through the VELO API alone, never a link."""
     where = storage.bucket("master-documents", test=True)
     with pytest.raises(storage.SignedLinkNotAllowedError):
         await storage.signed_read_link(where, *ids, 60)
@@ -290,6 +310,8 @@ async def test_storage_down_put_is_unavailable_but_link_is_signed(
     assert link.startswith("http://127.0.0.1:9/voice-test/")
     with pytest.raises(storage.StorageUnavailableError):
         await storage.put_object(where, *ids, b"x")
+    with pytest.raises(storage.StorageUnavailableError):
+        await storage.get_object(where, *ids)
 
 
 async def test_bucket_outside_the_registry_is_denied_not_missing(

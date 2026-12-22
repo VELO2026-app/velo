@@ -64,7 +64,6 @@ def _apply_body(methods: list[str]) -> dict:
         "experience": {
             "methods": methods, "experience_years": 5, "bio": "Practitioner",
         },
-        "documents": [],
     }
 
 

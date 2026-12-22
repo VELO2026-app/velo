@@ -8,7 +8,7 @@
 # JSONB DATA STRUCTURE:
 #   data.account     -- status, verification info, rejection history
 #   data.availability -- accepting bookings flag, availability note
-#   data.profile     -- bio, methods, experience, certifications
+#   data.profile     -- bio, methods, experience, languages
 #   data.settings    -- auto-confirm, default max participants
 #   data.stats       -- computed counters (total practices, avg rating)
 #

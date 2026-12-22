@@ -121,7 +121,10 @@ export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
 /** Per-request options for `api.request`. */
 export interface RequestOptions {
-  /** JSON body; omitted means no body and no Content-Type. */
+  /**
+   * JSON body; omitted means no body and no Content-Type. A FormData goes as
+   * it is (an upload): the browser writes its Content-Type, boundary included.
+   */
   body?: unknown
   /** Extra headers (e.g. `Idempotency-Key`); Authorization is the client's own. */
   headers?: Record<string, string>
@@ -238,7 +241,8 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
     headers['Authorization'] = `Bearer ${sentToken}`
   }
 
-  if (body !== undefined) {
+  const form = body instanceof FormData ? body : null
+  if (body !== undefined && !form) {
     headers['Content-Type'] = 'application/json'
   }
 
@@ -261,7 +265,7 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
       headers,
       // null, not undefined: exactOptionalPropertyTypes forbids an explicit
       // undefined, and a null body sends no body (same as an absent one).
-      body: body !== undefined ? JSON.stringify(body) : null,
+      body: form ?? (body !== undefined ? JSON.stringify(body) : null),
       signal: controller.signal,
     })
   } catch {

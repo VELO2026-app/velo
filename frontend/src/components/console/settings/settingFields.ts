@@ -69,6 +69,9 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { name: 'master_topics_enabled', kind: 'flag', hint: true },
       { name: 'master_gender_enabled', kind: 'flag', hint: true },
       { name: 'master_sees_client_request', kind: 'flag', hint: true },
+      // BE-338: their labels are the brand packages' own (texts/ui).
+      { name: 'education_document_required', kind: 'flag' },
+      { name: 'education_documents_public', kind: 'flag' },
     ],
   },
   {

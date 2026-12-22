@@ -155,7 +155,8 @@ STARTS: dict[str, object] = {
 # master_topics_enabled and master_gender_enabled (be314a1b2c3d, BE-314,
 # BE-393), master_sees_client_request (be390a1b2c3d, BE-390),
 # support_translation_daily_limit and bio_translation_daily_versions
-# (be409a1b2c3d, BE-409).
+# (be409a1b2c3d, BE-409), education_document_required and
+# education_documents_public (be137a1b2c3d, BE-338).
 LATER_STARTS: dict[str, object] = {
     "package_max_sessions": 20,
     "master_sees_client_email": False,
@@ -164,6 +165,8 @@ LATER_STARTS: dict[str, object] = {
     "master_sees_client_request": False,
     "support_translation_daily_limit": 50,
     "bio_translation_daily_versions": 5,
+    "education_document_required": False,
+    "education_documents_public": False,
 }
 
 APP_NAMES = {
@@ -182,6 +185,8 @@ APP_NAMES = {
     "master_gender_enabled",
     # BE-390: whether a master sees his clients' request.
     "master_sees_client_request",
+    # BE-338: whether the application needs a document of education.
+    "education_document_required",
 }
 
 
@@ -419,12 +424,14 @@ async def test_the_store_holds_the_starting_values(
     until BE-390 added master_sees_client_request (be390a1b2c3d, start
     false, ruling 77): 32. 32 was right until BE-409 added
     support_translation_daily_limit and bio_translation_daily_versions
-    (be409a1b2c3d, starting 50 and 5): 34."""
+    (be409a1b2c3d, starting 50 and 5): 34. 34 was right until BE-338
+    added education_document_required and education_documents_public
+    (be137a1b2c3d, both starting false, ruling 92): 36."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 34
+    assert len(NAMES) == 36
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )
@@ -1081,7 +1088,10 @@ async def test_the_app_reads_its_values_and_the_next_request_sees_a_change(
     master_topics_enabled and master_gender_enabled (the application form
     and the catalog's filter read them): eleven, and eleven was right until
     BE-390 added master_sees_client_request (the request's own switch,
-    ruling 77): twelve, and the exact comparison stays."""
+    ruling 77): twelve, and twelve was right until BE-338 gave the app
+    education_document_required (the application form reads it; what clients
+    see is no form's question, so education_documents_public is not here):
+    thirteen, and the exact comparison stays."""
     user = await _person(client, 1)
     assert (await client.get(APP_SETTINGS)).status_code == 401
     resp = await client.get(APP_SETTINGS, headers=user["h"])

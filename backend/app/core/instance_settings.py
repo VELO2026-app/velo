@@ -169,6 +169,19 @@ class InstanceSettings(Base):
         Boolean, nullable=False,
     )
 
+    # -- Education documents of a master (BE-338, ruling 92) --
+    # An application is refused without a document of education
+    # (masters/service.py apply_for_master). Starts false on every server.
+    education_document_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False,
+    )
+    # A client sees a master's VERIFIED documents of education and opens
+    # them; off, he is shown none (masters/documents_service.py). Starts
+    # false on every server.
+    education_documents_public: Mapped[bool] = mapped_column(
+        Boolean, nullable=False,
+    )
+
 
 async def read_instance_settings(
     session: AsyncSession,

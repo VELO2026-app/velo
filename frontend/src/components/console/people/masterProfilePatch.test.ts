@@ -11,7 +11,6 @@ const drafts = (over: Partial<ProfileDrafts> = {}): ProfileDrafts => ({
   last: '',
   gender: '',
   languages: [],
-  certifications: [],
   ...over,
 })
 
@@ -70,8 +69,5 @@ describe('buildProfilePatch', () => {
     const result = buildProfilePatch('languages', drafts({ languages }))
     expect(result).toEqual({ patch: { languages: ['ru', 'en'] } })
     expect('patch' in result && result.patch.languages).not.toBe(languages)
-    expect(buildProfilePatch('certifications', drafts({ certifications: ['A'] }))).toEqual({
-      patch: { certifications: ['A'] },
-    })
   })
 })

@@ -207,7 +207,7 @@ export function editMasterMethods(
  * Admin edits any master-authored profile field (batch H). Partial update:
  * only the keys present in `body` are applied — to both MasterProfile.data.profile
  * (display_name / bio / email / phone / methods / experience_years /
- * certifications / languages) and the User account name (first_name / last_name).
+ * languages) and the User account name (first_name / last_name).
  * Works on a master in ANY status.
  */
 export function editMasterProfile(

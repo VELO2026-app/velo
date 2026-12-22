@@ -38,6 +38,9 @@ from app.modules.auth.email_router import router as auth_email_router
 from app.modules.auth.pending_router import router as auth_pending_router
 from app.modules.auth.router import router as auth_router
 from app.modules.masters.router import router as masters_router
+from app.modules.masters.documents_router import (  # BE-137
+    router as masters_documents_router,
+)
 from app.modules.masters.finance_router import (                  # E2
     router as masters_finance_router,
 )
@@ -428,6 +431,7 @@ app.include_router(account_router)            # BE-270
 app.include_router(auth_pending_router)       # BE-272
 app.include_router(users_router)
 app.include_router(masters_router)
+app.include_router(masters_documents_router)      # BE-137
 app.include_router(masters_finance_router)        # E2
 app.include_router(masters_accruals_router)       # BE-306
 app.include_router(packages_router)               # BE-307

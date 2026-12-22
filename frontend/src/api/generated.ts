@@ -253,9 +253,25 @@ export interface AdminMasterDetail {
   email?: string | null
   phone?: string | null
   languages?: string[]
-  certifications?: string[]
+  documents: AdminMasterDocumentResponse[]
   topic_ids: string[]
   gender: 'female' | 'male' | null
+}
+
+/** The same for an admin, never a draft: who put the file in (the person or an admin), who verified it and when. */
+export interface AdminMasterDocumentResponse {
+  id: string
+  title: string
+  institution: string
+  year: number
+  content_type: string
+  size_bytes: number
+  status: 'draft' | 'on_review' | 'verified'
+  created_at: string
+  uploaded_by: string
+  submitted_at: string
+  verified_at: string | null
+  verified_by: string | null
 }
 
 /** Single item in admin masters list -- user data + master status. CR-01: role narrowed from str to UserRole for type safety. R8: rich-card fields, additive over the F8-fix shape. - methods: read straight off the already-joined MasterProfile.data.profile (zero extra cost -- see list_masters). - practices_count / students_count: real all-time aggregates, computed in ONE batched query each over the page's master_ids (no N+1, mirrors practices/enrichment_service.py attendance_counts_for_practices). None only if a master somehow falls outside the batch (should not happen; honest stub -- FE shows "-"). - available_cents: MasterProfile.available_cents, a plain column already loaded by the list_masters join -- zero extra cost. P4/GT-9: - schools_count: how many schools this master OWNS, in the same batched shape as the two counts above. Counts ACTIVE AND FROZEN alike: revoking a master's verification does not dissolve their schools, and an admin looking at the person needs to see what is still attached to them. Same None semantics as its neighbours -- null only if a master somehow falls outside the batch, which should not happen; the FE shows "-". GT-15: - can_create_schools: whether the admin has granted this master the right to FOUND schools. Read off the profile row the list already joined -- zero extra cost, like methods and available_cents. ITS NONE-SEMANTICS DELIBERATELY DIFFER FROM ITS NEIGHBOURS above, which is why this says so out loud. Those are `int | None` because a count can genuinely be unknown: null means "this master fell outside the batch". A right cannot be unknown here -- the profile is in hand on every row -- so this is a plain bool defaulting to false, and false always means "no right", never "could not tell". A `| None` would invent a third state that the data cannot produce, and the FE would need a "-" branch that never renders. Distinct from schools_count next to it: the count says what this master already owns (schools survive both a revoked right and a revoked verification), the flag says what they may found next. A master with three schools and no flag is a normal state. */
@@ -277,7 +293,7 @@ export interface AdminMasterListItem {
   can_create_schools?: boolean
 }
 
-/** PATCH /admin/masters/{user_id}/profile -- partial admin edit of EVERY master-authored field (batch H). ALL fields optional; only the keys the client actually SENDS are applied (the service reads model_dump(exclude_unset=True)), so a partial PATCH never clobbers an unsent sibling. Constraints are reused from the apply form (MasterApplyProfile / MasterApplyExperience, masters/schemas.py:49-70) and users/me (UserUpdate first/last, users/schemas.py:577-578) so admin-edit validation can never drift from what the master could originally submit. Field homes: display_name / email / phone / bio / methods / experience_years / certifications / languages / gender / topic_ids -> MasterProfile.data.profile.* first_name / last_name -> User.* (the account name shown in admin lists) bio is BioText, the one rule of «О себе» of the three writers (BE-391). topic_ids (BE-314) is the shown part of the master's topics, through the same rule as his own PATCH (topics/service.py resolve_topic_ids): the hidden ones he holds stay. gender (BE-393) is never null -- a null is a 422; the admin fills it for the masters who came before the setting. */
+/** PATCH /admin/masters/{user_id}/profile -- partial admin edit of EVERY master-authored field (batch H). ALL fields optional; only the keys the client actually SENDS are applied (the service reads model_dump(exclude_unset=True)), so a partial PATCH never clobbers an unsent sibling. Constraints are reused from the apply form (MasterApplyProfile / MasterApplyExperience, masters/schemas.py:49-70) and users/me (UserUpdate first/last, users/schemas.py:577-578) so admin-edit validation can never drift from what the master could originally submit. Field homes: display_name / email / phone / bio / methods / experience_years / languages / gender / topic_ids -> MasterProfile.data.profile.* first_name / last_name -> User.* (the account name shown in admin lists) bio is BioText, the one rule of «О себе» of the three writers (BE-391). topic_ids (BE-314) is the shown part of the master's topics, through the same rule as his own PATCH (topics/service.py resolve_topic_ids): the hidden ones he holds stay. gender (BE-393) is never null -- a null is a 422; the admin fills it for the masters who came before the setting. */
 export interface AdminMasterProfileUpdate {
   display_name?: string | null
   email?: string | null
@@ -285,7 +301,6 @@ export interface AdminMasterProfileUpdate {
   bio?: string | null
   experience_years?: number
   methods?: string[]
-  certifications?: string[]
   languages?: string[]
   topic_ids?: string[]
   gender?: 'female' | 'male'
@@ -469,6 +484,8 @@ export interface AdminSettings {
   master_topics_enabled: boolean
   master_gender_enabled: boolean
   master_sees_client_request: boolean
+  education_document_required: boolean
+  education_documents_public: boolean
 }
 
 /** GET /api/v1/admin/stats/overview?period=week|month. */
@@ -563,7 +580,7 @@ export interface AnnouncementRequest {
   audience?: 'all' | 'masters'
 }
 
-/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. master_sees_client_email (BE-397): whether a master sees his clients' email and companies on this instance -- the rule, not a secret; the answers themselves carry null and [] when it is off. master_topics_enabled, master_gender_enabled (BE-314, BE-393): whether the application asks for topics and for gender, and whether a master's gender is shown -- the application form and the catalog's filter read them. master_sees_client_request (BE-390): whether a master sees his clients' request, apart from the email; off, the answers carry null. */
+/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. master_sees_client_email (BE-397): whether a master sees his clients' email and companies on this instance -- the rule, not a secret; the answers themselves carry null and [] when it is off. master_topics_enabled, master_gender_enabled (BE-314, BE-393): whether the application asks for topics and for gender, and whether a master's gender is shown -- the application form and the catalog's filter read them. master_sees_client_request (BE-390): whether a master sees his clients' request, apart from the email; off, the answers carry null. education_document_required (BE-338): whether the application is refused without a document of education -- the application form reads it. education_documents_public is not here: no form asks by it, and a master's public profile carries the documents or an empty list. */
 export interface AppSettings {
   checkin_window_hours: number
   feedback_window_hours: number
@@ -577,6 +594,7 @@ export interface AppSettings {
   master_topics_enabled: boolean
   master_gender_enabled: boolean
   master_sees_client_request: boolean
+  education_document_required: boolean
 }
 
 /** POST /admin/masters/{user_id}/method-change-request/approve -- body. R5 stage 4 (operator decision 3=B): promote is OPTIONAL and defaults to empty, so a bare `{}` body (every caller before this stage, and every approval where the admin didn't pick "add to catalog") behaves exactly as before -- no catalog write. Each entry becomes a new custom direction in the taxonomy catalog (deduped against existing rows). */
@@ -664,6 +682,21 @@ export interface BlockStudentResponse {
 export interface Body_public_practice_guest_enter_endpoint_z__code__guest_post {
   name?: string | null
   guest_name_id?: string | null
+}
+
+export interface Body_put_in_document_endpoint_api_v1_admin_masters__user_id__documents_post {
+  replaces?: string | null
+  title: string
+  institution: string
+  year: number
+  file: string
+}
+
+export interface Body_upload_my_document_api_v1_masters_me_documents_post {
+  title: string
+  institution: string
+  year: number
+  file: string
 }
 
 /** Booking with full practice details for single-booking view. Used by GET /api/v1/bookings/{id}. Returns the complete PracticeResponse so the frontend can render a full detail page (deep link from notification, master dashboard, etc.). */
@@ -1373,7 +1406,6 @@ export interface MasterApplyExperience {
   methods: string[]
   experience_years: number
   bio?: string | null
-  certifications?: string[]
   languages?: string[]
   topic_ids?: string[]
 }
@@ -1386,11 +1418,10 @@ export interface MasterApplyProfile {
   gender?: 'female' | 'male' | null
 }
 
-/** Combined 3-step master application form. */
+/** The master application's two steps of fields; the third, the education documents, is uploaded apart (module header). */
 export interface MasterApplyRequest {
   profile: MasterApplyProfile
   experience: MasterApplyExperience
-  documents?: Record<string, unknown>[]
 }
 
 /** Response after submitting master application. */
@@ -1403,6 +1434,23 @@ export interface MasterApplyResponse {
 /** PATCH /api/v1/masters/me/bio -- «О себе» of the master's profile, no moderation (BE-391). The person's own «О себе» (users.credentials.bio, PATCH /users/me) is another field and is not touched. */
 export interface MasterBioUpdate {
   bio: string | null
+}
+
+/** GET /masters/me/documents -- my documents, the oldest first. */
+export interface MasterDocumentListResponse {
+  documents: MasterDocumentResponse[]
+}
+
+/** An education document as its owner sees it. status: draft -- uploaded, the application not sent yet; on_review -- sent, or put in by an admin; verified. */
+export interface MasterDocumentResponse {
+  id: string
+  title: string
+  institution: string
+  year: number
+  content_type: string
+  size_bytes: number
+  status: 'draft' | 'on_review' | 'verified'
+  created_at: string
 }
 
 /** PATCH /api/v1/masters/me/gender -- no moderation (BE-393). There is no clearing it: null is a 422. */
@@ -1464,6 +1512,7 @@ export interface MasterPublicResponse {
   topics: TopicRef[]
   gender: 'female' | 'male' | null
   experience_years?: number | null
+  education_documents: PublicMasterDocument[]
   avatar_url?: string | null
   practices_count: number
   reviews_count: number
@@ -2185,6 +2234,15 @@ export interface PromoResponse {
   updated_at: string | null
 }
 
+/** A verified document of a verified master, as a client sees it. The file: GET /masters/{user_id}/documents/{id}/file. */
+export interface PublicMasterDocument {
+  id: string
+  title: string
+  institution: string
+  year: number
+  content_type: string
+}
+
 /** POST /api/v1/practices/{id}/purchase -- optional request body. promo_code is optional. If omitted or null, no promo is applied. Existing clients that send no body continue to work (all fields optional). */
 export interface PurchaseRequest {
   promo_code?: string | null
@@ -2732,6 +2790,11 @@ export interface SessionsClosedResponse {
   closed: number
 }
 
+/** PUT /admin/masters/{user_id}/documents/{document_id}/verified. */
+export interface SetDocumentVerifiedRequest {
+  verified: boolean
+}
+
 /** Set the mark "refund made", or take it back. */
 export interface SetHeldFactRefundedRequest {
   refunded: boolean
@@ -2827,6 +2890,8 @@ export interface SettingsChange {
   master_topics_enabled?: boolean
   master_gender_enabled?: boolean
   master_sees_client_request?: boolean
+  education_document_required?: boolean
+  education_documents_public?: boolean
 }
 
 export interface StatusIn {

@@ -58,11 +58,13 @@ REDIS = "redis"
 CHECK_TIMEOUT_S = 2.0
 """How long one check may take before it is `error` (protocol 9.5: 1-2 s)."""
 
-MAX_UPLOAD_MB = 3
+MAX_UPLOAD_MB = 11
 """The largest request body velo takes, in MB. The backend holds no limit
 of its own: the machine's nginx does, by `max_body` of the API route in
 primer.yaml, and compares it with this value in /health (protocol 9.1).
-The two are kept equal by tests/test_report.py."""
+The two are kept equal by tests/test_report.py. 11 is the largest file velo
+takes, 10 MB (modules/masters/documents_service.py MAX_FILE_BYTES), and the
+form around it."""
 
 
 class _Closed(BaseModel):

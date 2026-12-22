@@ -60,7 +60,7 @@ function master(): AdminMasterDetail {
     email: 'anna@example.com',
     phone: '+491512345678',
     languages: [],
-    certifications: [],
+    documents: [],
     topic_ids: [],
     gender: null,
   }

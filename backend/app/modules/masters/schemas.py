@@ -16,10 +16,9 @@
 #   withdrawal_fee_cents (the instance's settings). Frontend no longer
 #   needs to hardcode these values in utils/constants.ts.
 #
-# DOCUMENTS: list[dict] for now (JSONB sandbox). Each dict is freeform --
-#   could be {"type": "certificate", "number": "123"} or
-#   {"type": "link", "url": "https://..."}.
-#   TODO: Replace with file upload when S3/storage is ready.
+# DOCUMENTS (BE-137): not in the application's body. The files are uploaded
+#   one by one before it (POST /masters/me/documents, documents_router.py)
+#   and go with it when it is sent (documents_service.py submit_drafts).
 #
 # PUBLIC PROFILE (Calendar iteration, S-4):
 #   MasterPublicResponse -- the user-facing master profile shown when a
@@ -38,9 +37,10 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
 
+from app.modules.masters.documents_schemas import PublicMasterDocument
 from app.modules.topics.schemas import TopicRef
 
-# Constrained string for list items (methods, certifications) to prevent
+# Constrained string for list items (methods, languages) to prevent
 # oversized payloads. Must be 1-200 characters.
 ShortStr = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
@@ -88,7 +88,6 @@ class MasterApplyExperience(BaseModel):
     methods: list[ShortStr] = Field(min_length=1, max_length=20)
     experience_years: int = Field(ge=0, le=50)
     bio: BioText = None
-    certifications: list[ShortStr] = Field(default_factory=list, max_length=20)
     # E16: languages the master runs practices in -- the stored values of the
     # front's one dictionary of languages (endonyms); the back holds no
     # dictionary. Flat string list, optional at apply time (default []).
@@ -100,21 +99,14 @@ class MasterApplyExperience(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Step 3: Documents (JSONB sandbox)
-# ---------------------------------------------------------------------------
-# Freeform dicts for now. Structure will solidify when file upload is added.
-# TODO: Replace with typed schema + file upload (S3) in future phase.
-
-
-# ---------------------------------------------------------------------------
 # Full application request
 # ---------------------------------------------------------------------------
 class MasterApplyRequest(BaseModel):
-    """Combined 3-step master application form."""
+    """The master application's two steps of fields; the third, the
+    education documents, is uploaded apart (module header)."""
 
     profile: MasterApplyProfile
     experience: MasterApplyExperience
-    documents: list[dict] = Field(default_factory=list, max_length=50)
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +332,10 @@ class MasterPublicResponse(BaseModel):
     # is stored.
     gender: Gender | None
     experience_years: int | None = None
+    # BE-338: his VERIFIED documents of education, where
+    # education_documents_public is on; [] otherwise. A file is opened at
+    # GET /masters/{user_id}/documents/{id}/file.
+    education_documents: list[PublicMasterDocument]
     # Master avatar (User.avatar_url, synced from Telegram photo_url).
     avatar_url: str | None = None
     # Live ORM aggregate counters (see class docstring).

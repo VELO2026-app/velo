@@ -19,7 +19,6 @@ export type ProfileField =
   | 'phone'
   | 'experience_years'
   | 'languages'
-  | 'certifications'
 
 /** What the open editor holds. */
 export interface ProfileDrafts {
@@ -32,7 +31,6 @@ export interface ProfileDrafts {
   /** '' while none is picked. */
   gender: '' | 'female' | 'male'
   languages: readonly string[]
-  certifications: readonly string[]
 }
 
 /** Why a draft cannot be sent (the screen turns it into text). */
@@ -75,7 +73,5 @@ export function buildProfilePatch(
       return drafts.gender ? { patch: { gender: drafts.gender } } : { problem: 'genderRequired' }
     case 'languages':
       return { patch: { languages: [...drafts.languages] } }
-    case 'certifications':
-      return { patch: { certifications: [...drafts.certifications] } }
   }
 }

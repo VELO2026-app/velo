@@ -77,9 +77,7 @@ def _valid_apply_body() -> dict:
             "methods": ["meditation", "mindfulness"],
             "experience_years": 10,
             "bio": "10 years of meditation practice.",
-            "certifications": ["MBSR"],
         },
-        "documents": [],
     }
 
 

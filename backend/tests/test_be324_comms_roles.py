@@ -82,9 +82,7 @@ def _apply_body(name: str) -> dict:
             "methods": ["meditation"],
             "experience_years": 5,
             "bio": "comms roles test master",
-            "certifications": [],
         },
-        "documents": [],
     }
 
 

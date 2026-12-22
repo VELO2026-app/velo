@@ -82,9 +82,7 @@ def _valid_apply_body(methods: list[str] | None = None) -> dict:
             "methods": methods or ["meditation"],
             "experience_years": 5,
             "bio": "Test master for admin verification",
-            "certifications": ["Cert A"],
         },
-        "documents": [{"type": "certificate", "number": "CERT-001"}],
     }
 
 
@@ -886,7 +884,11 @@ async def test_master_detail_carries_all_editable_fields(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """The detail endpoint returns email / phone / languages / certifications."""
+    """The detail endpoint returns email / phone / languages.
+
+    It returned `certifications` too, the certificates typed as text; the
+    field went with BE-137, and what stands for it is `documents` -- the
+    education documents themselves, none sent here."""
     applicant_auth, _ = await _create_applicant(client, telegram_id=56050)
     _, admin_token = await _make_admin(client, db_session)
     user_id = applicant_auth["user"]["id"]
@@ -896,11 +898,12 @@ async def test_master_detail_carries_all_editable_fields(
     )
     assert resp.status_code == 200
     data = resp.json()
-    # _valid_apply_body seeds display_name/email/phone/certifications; languages [].
+    # _valid_apply_body seeds display_name/email/phone; languages [].
     assert data["display_name"] == "Verify Test Master"
     assert data["email"] == "verify@test.com"
     assert data["phone"] == "+1234567890"
-    assert data["certifications"] == ["Cert A"]
+    assert "certifications" not in data
+    assert data["documents"] == []
     assert data["languages"] == []
 
 
@@ -930,12 +933,11 @@ async def test_edit_profile_partial_update_preserves_siblings(
     # Sent keys applied.
     assert prof["display_name"] == "New Name"
     assert prof["bio"] == "Rewritten bio"
-    # Unsent siblings untouched (methods/experience/email/phone/certifications).
+    # Unsent siblings untouched (methods/experience/email/phone).
     assert prof["methods"] == ["meditation"]
     assert prof["experience_years"] == 5
     assert prof["email"] == "verify@test.com"
     assert prof["phone"] == "+1234567890"
-    assert prof["certifications"] == ["Cert A"]
     # account block (status) never touched by a profile edit.
     assert profile.data["account"]["status"] == "pending"
 
@@ -959,7 +961,6 @@ async def test_edit_profile_all_fields(
             "bio": "Full bio",
             "methods": ["yoga", "breathwork"],
             "experience_years": 12,
-            "certifications": ["Cert X", "Cert Y"],
             "languages": ["Русский", "English"],
         },
         headers=auth_headers(admin_token),
@@ -974,7 +975,6 @@ async def test_edit_profile_all_fields(
     assert prof["bio"] == "Full bio"
     assert prof["methods"] == ["yoga", "breathwork"]
     assert prof["experience_years"] == 12
-    assert prof["certifications"] == ["Cert X", "Cert Y"]
     assert prof["languages"] == ["Русский", "English"]
 
 

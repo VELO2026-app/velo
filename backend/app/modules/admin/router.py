@@ -6,6 +6,8 @@
 #   - masters/      -- verify/reject master applications (Phase 2.3);
 #                      masters/students_router.py -- a master's «Мои
 #                      ученики» for the admin (BE-398);
+#                      masters/documents_router.py -- a master's education
+#                      documents (BE-137);
 #                      masters/groups_router.py -- a master's groups for
 #                      the admin (BE-404)
 #   - stats/        -- platform statistics (Phase 3.1) + overview (E7)
@@ -55,6 +57,9 @@ from app.modules.admin.finance.report_router import (  # BE-250
     router as finance_report_router,
 )
 from app.modules.admin.finance.router import router as finance_router  # BE-246
+from app.modules.admin.masters.documents_router import (  # BE-137
+    router as master_documents_router,
+)
 from app.modules.admin.masters.groups_router import (  # BE-404
     router as master_groups_router,
 )
@@ -95,6 +100,7 @@ logger = structlog.get_logger()
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 router.include_router(masters_router)
+router.include_router(master_documents_router)
 router.include_router(master_students_router)  # BE-398
 router.include_router(master_groups_router)  # BE-404
 router.include_router(stats_router)

@@ -178,9 +178,7 @@ async def _create_applicant(
                 "methods": ["meditation"],
                 "experience_years": 5,
                 "bio": "applicant for the school-right tests",
-                "certifications": ["Cert A"],
             },
-            "documents": [{"type": "certificate", "number": "CERT-001"}],
         },
         headers=auth_headers(auth["session_token"]),
     )

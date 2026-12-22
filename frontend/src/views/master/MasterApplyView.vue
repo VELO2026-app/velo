@@ -14,11 +14,14 @@
                     experience.topic_ids), experience_years (VSelect), bio
                     (kept), practice languages (utils/languages.ts -- sent as
                     experience.languages, E16)
-    3. Documents -- passport / certificates / profile-photo upload zones
+    3. Documents -- diplomas and certificates (EducationDocuments, BE-137:
+                    uploaded one by one, at least one where the instance
+                    requires it), the profile-photo zone
                     (honest stub → Zod E13: tap shows the unavailable toast
                     (i18n:masterScreens.masterApply.upload.unavailable),
                     no file POST)
-                    + privacy paragraph + processing consent
+                    + privacy paragraph + processing consent (both texts are
+                    the brand package's, the core has none)
 
   FORKS (operator-locked): NO password fields (Telegram initData auth, F1) ·
   bio retained (F2) · language sent (F3, E16) · full method list incl.
@@ -26,7 +29,7 @@
   canonical VPaginationDots (top-left).
 
   All collected data is sent as one POST /api/v1/masters/apply on step-3 submit
-  (uploaded files are NOT in the request yet -- documents: [], Zod E13). On
+  (the uploaded documents go with it on the server, the request names none). On
   success -> /master/pending.
 
   Back on step 1 -> backOrHome (typically /user/profile); steps 2-3 -> prev step.
@@ -192,7 +195,7 @@
       </template>
 
       <!-- ================================================================
-           STEP 3: DOCUMENTS (upload = honest stub, Zod E13)
+           STEP 3: DOCUMENTS (education: BE-137; the photo = honest stub, Zod E13)
            ================================================================ -->
       <template v-else>
         <h2 class="apply-view__step-title">
@@ -202,36 +205,8 @@
           {{ t('masterScreens.masterApply.step3.privacyNote') }}
         </p>
 
-        <!-- Documents are OPTIONAL right now: file upload/storage is not built
-             yet (E13 / S3 — SELF-later, see the onUpload stub + submit()). The
-             applicant MUST be able to proceed without uploading, otherwise the
-             required-looking passport "*" + a disabled upload traps them and
-             nobody can become a master. The skip button (i18n:common.skip)
-             below submits with an
-             empty documents list (the backend already accepts that). -->
-        <VCard class="apply-view__skip-note" padding="none">
-          {{ t('masterScreens.masterApply.step3.docsUnavailable') }}
-        </VCard>
-
-        <!-- Passport -->
-        <div class="apply-view__field">
-          <label class="apply-view__label">{{
-            t('masterScreens.masterApply.fields.passport')
-          }}</label>
-          <p class="apply-view__hint">
-            {{ t('masterScreens.masterApply.fields.passportHint') }}
-          </p>
-          <VCard class="apply-view__upload-card" padding="sm">
-            <button type="button" class="apply-view__upload" @click="onUpload">
-              <IconFile :size="26" class="apply-view__upload-icon" />
-              <span class="apply-view__upload-text">{{
-                t('masterScreens.masterApply.upload.document')
-              }}</span>
-            </button>
-          </VCard>
-        </div>
-
-        <!-- Certificates (multi-file UI; chip list renders once E13 stores files) -->
+        <!-- Diplomas and certificates (BE-137): uploaded one by one, sent with
+             the application. No identity document is asked for (owner's ruling). -->
         <div class="apply-view__field">
           <label class="apply-view__label">{{
             t('masterScreens.masterApply.fields.certificates')
@@ -239,18 +214,7 @@
           <p class="apply-view__hint">
             {{ t('masterScreens.masterApply.upload.multiHint') }}
           </p>
-          <div v-for="cert in uploadedCerts" :key="cert" class="apply-view__filechip">
-            <IconCheck :size="18" />
-            <span class="apply-view__filechip-name">{{ cert }}</span>
-          </div>
-          <VCard class="apply-view__upload-card" padding="sm">
-            <button type="button" class="apply-view__upload" @click="onUpload">
-              <IconFile :size="26" class="apply-view__upload-icon" />
-              <span class="apply-view__upload-text">{{
-                t('masterScreens.masterApply.upload.addCertificate')
-              }}</span>
-            </button>
-          </VCard>
+          <EducationDocuments v-model="documents" :error="errors.documents" />
         </div>
 
         <!-- Profile photo -->
@@ -287,11 +251,10 @@
           {{ t('common.submitSend') }}
         </VButton>
 
-        <!-- Skip the (currently unavailable) document upload. Submits with an
-             empty documents list; bypasses the docs-consent gate since there is
-             nothing uploaded to consent to. Steps 1-2 (name/methods/experience)
-             stay mandatory. Remove this button once E13 file upload ships. -->
+        <!-- Without documents, and so without the consent to process them:
+             gone where the instance requires one, and once one is uploaded. -->
         <VButton
+          v-if="canSkipDocuments"
           variant="ghost"
           block
           size="lg"
@@ -324,14 +287,16 @@ import {
   VRadioGroup,
   VLoader,
 } from '@/components/ui'
-import { IconCheck, IconFile } from '@/components/icons'
+import { IconFile } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
 import { applyMaster } from '@/api/masters'
+import type { MasterDocumentResponse } from '@/api/types'
 import { extractApiError } from '@/composables/useApiError'
 import { ApiResponseError } from '@/api/client'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
+import EducationDocuments from '@/components/shared/EducationDocuments.vue'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { useTopics } from '@/composables/queries/topics'
@@ -446,8 +411,16 @@ function toggleTopic(id: string): void {
   if (selectedTopics.value.length > 0) errors.topics = ''
 }
 
-// Certificates chip list — empty until E13 file storage ships (no faked data).
-const uploadedCerts = ref<string[]>([])
+// -- Education documents (BE-137, BE-338) --------------------------------------
+// What the server holds of the applicant's; null while it is not known. One is
+// required where the instance's settings say so, and a refusal of the server
+// (education_document_required) says it as well, as for gender.
+const documents = ref<MasterDocumentResponse[] | null>(null)
+const documentRefused = ref(false)
+const documentRequired = computed(
+  () => settings.value.education_document_required || documentRefused.value,
+)
+const canSkipDocuments = computed(() => !documentRequired.value && !documents.value?.length)
 
 // -- Validation errors --
 const errors = reactive({
@@ -459,6 +432,7 @@ const errors = reactive({
   experience_years: '',
   bio: '',
   languages: '',
+  documents: '',
   docs: '',
 })
 
@@ -494,6 +468,9 @@ watch(
 watch(selectedLanguages, (list) => {
   if (errors.languages && list.length > 0) errors.languages = ''
 })
+watch(documents, (list) => {
+  if (errors.documents && list?.length) errors.documents = ''
+})
 watch(
   () => form.docsConsent,
   (v) => {
@@ -507,7 +484,7 @@ const experienceYears = computed((): number => {
   return opt ? parseInt(opt.value, 10) : 0
 })
 
-// -- Upload stub (Zod E13: no file storage yet) --
+// -- Upload stub of the profile photo (Zod E13) --
 function onUpload(): void {
   toast.info(t('masterScreens.masterApply.upload.unavailable'))
 }
@@ -583,19 +560,21 @@ function goToStep3(): void {
 //
 // `skipDocuments` (the skip button, i18n:common.skip): the applicant proceeds
 // WITHOUT
-// documents. File upload/storage is not built yet (E13 / S3 — SELF-later; the
-// onUpload() stub only toasts the unavailable notice
-// (i18n:masterScreens.masterApply.upload.unavailable)), so requiring a
-// document — or the
-// consent-to-process-documents checkbox — would trap every applicant. The
-// backend already accepts an empty documents list, so skip is a pure
-// client-side path: it bypasses the docs-consent gate. Steps 1-2
+// documents, so there is nothing to consent to: it bypasses the docs-consent
+// gate. The button is there only while no document is uploaded and none is
+// required (canSkipDocuments). Steps 1-2
 // (name / methods / experience) were already enforced by goToStep2 /
 // goToStep3 and are untouched.
 async function submit(skipDocuments = false): Promise<void> {
   if (submitting.value) return
 
   errors.docs = ''
+  errors.documents = ''
+  // A list that did not load is no reason to stop: the server counts.
+  if (documentRequired.value && documents.value?.length === 0) {
+    errors.documents = t('masterScreens.masterApply.document.required')
+    return
+  }
   if (!skipDocuments && !form.docsConsent) {
     errors.docs = t('masterScreens.masterApply.validation.consentRequired')
     return
@@ -615,10 +594,8 @@ async function submit(skipDocuments = false): Promise<void> {
         languages: selectedLanguages.value,
         experience_years: experienceYears.value,
         bio: form.bio.trim() || null,
-        certifications: [],
         ...(selectedTopics.value.length > 0 ? { topic_ids: selectedTopics.value } : {}),
       },
-      documents: [],
     })
 
     if (res.status === 'verified') {
@@ -654,6 +631,11 @@ async function submit(skipDocuments = false): Promise<void> {
       genderRefused.value = true
       errors.gender = t('masterScreens.masterApply.validation.chooseGender')
       step.value = 1
+      return
+    }
+    if (e instanceof ApiResponseError && e.code === 'education_document_required') {
+      documentRefused.value = true
+      errors.documents = t('masterScreens.masterApply.document.required')
       return
     }
     if (
@@ -784,8 +766,7 @@ async function submit(skipDocuments = false): Promise<void> {
 .apply-view__hint {
   font-size: var(--velo-fs-14);
   /* MA2 (operator 2026-07-12): brightened to match .apply-view__intro so the
-     Step-3 upload captions (passport / certificates / profile photo:
-     i18n:masterScreens.masterApply.fields.passport,
+     Step-3 upload captions (certificates / profile photo:
      i18n:masterScreens.masterApply.fields.certificates,
      i18n:masterScreens.masterApply.fields.photo) read at the same
      legibility as the top privacy paragraph, not the fainter muted tone. */
@@ -815,7 +796,7 @@ async function submit(skipDocuments = false): Promise<void> {
   padding: var(--space-3);
 }
 
-/* -- Upload zones (stub) — each wrapped in a white VCard backing plate (J3b) -- */
+/* -- The photo's upload zone (stub), in a white VCard backing plate (J3b) -- */
 .apply-view__upload-card {
   /* The white plate; the bespoke dropzone button sits inside it. */
   padding: var(--space-2);
@@ -850,28 +831,6 @@ async function submit(skipDocuments = false): Promise<void> {
   letter-spacing: 0.02em;
 }
 
-/* -- Uploaded-file chip (teal; renders once E13 stores files) -- */
-.apply-view__filechip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--velo-size-44);
-  padding: 0 var(--space-3);
-  border-radius: var(--velo-radius-9);
-  background: var(--velo-glass-teal-30);
-  border: 1px solid var(--velo-teal-400);
-  color: var(--velo-teal-700);
-}
-
-.apply-view__filechip-name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--velo-fs-18);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* -- Consent cards -- */
 .apply-view__consent {
   padding: var(--space-3);
@@ -879,14 +838,6 @@ async function submit(skipDocuments = false): Promise<void> {
 
 .apply-view__next {
   margin-top: auto;
-}
-
-/* Skip-documents info note (documents optional until E13 upload ships). */
-.apply-view__skip-note {
-  padding: var(--space-3);
-  font-size: var(--velo-fs-16);
-  color: var(--velo-text-muted);
-  line-height: 1.4;
 }
 
 /* Skip (i18n:common.skip) — secondary path directly under submit

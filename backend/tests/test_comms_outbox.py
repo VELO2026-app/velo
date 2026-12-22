@@ -870,9 +870,7 @@ def _apply_body(name: str) -> dict:
             "methods": ["meditation"],
             "experience_years": 5,
             "bio": "comms sync test master",
-            "certifications": [],
         },
-        "documents": [],
     }
 
 async def _make_admin(db_session, telegram_id: int) -> User:

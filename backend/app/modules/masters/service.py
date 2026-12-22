@@ -6,6 +6,7 @@
 #
 # APPLY FLOW:
 #   1. Check user.role == USER (masters can't reapply)
+#      (first of all the person's users row is taken: RACE CONDITION GUARD)
 #   2. Check if MasterProfile exists:
 #      a) No profile -> create with status "pending"
 #      b) Profile with any other status but "pending"/"verified" --
@@ -15,12 +16,16 @@
 #      d) Profile with status "verified" -> should not happen (role=master)
 #   3. Notify (BE-104): master.application_received to group:admins and
 #      master.application_submitted to the applicant, same transaction
-#   4. Return updated/created MasterProfile
+#   4. Send the uploaded education documents with it: every draft becomes
+#      "on review" (BE-137, masters/documents_service.py)
+#   5. Return updated/created MasterProfile
 #
 # RACE CONDITION GUARD:
-#   Two concurrent apply requests may both pass the SELECT check (no profile).
-#   Both try INSERT with the same user_id (PK) -> one gets IntegrityError.
-#   We catch IntegrityError after flush() and convert to ConflictError.
+#   apply_for_master takes the person's users row FIRST (lock_user_row, LOCK
+#   ORDER of users/service.py), on each of its paths. Two applications of one
+#   person go one after another: the second finds the profile of the first.
+#   So do an application and an upload or a deletion of a draft (BE-137):
+#   what the application counts is what it sends.
 #
 #   RACE-06: Reapplication path (status=rejected -> pending) now uses
 #   SELECT ... FOR UPDATE. Without this, two concurrent reapplications
@@ -46,6 +51,8 @@
 #     application where master_gender_enabled is on, and shown to others
 #     only then (ruling 78);
 #   - «О себе» (data.profile.bio) -- one rule of the schema (BioText).
+#   And, where education_document_required is on (BE-338), at least one
+#   education document of the person -- a draft or one sent before.
 #   The application checks them ONCE, in apply_for_master before its three
 #   paths part (first application, self-provision, reapplication), so none
 #   of them passes by.
@@ -70,7 +77,6 @@ from uuid import UUID, uuid4
 
 import structlog
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -85,6 +91,12 @@ from app.core.instance_settings import read_instance_settings
 from app.core.redis import get_redis
 from app.modules.diary.models import Feedback
 from app.modules.masters.bio_translation import shown_translation
+from app.modules.masters.documents_schemas import public_document
+from app.modules.masters.documents_service import (
+    count_documents,
+    list_public_documents,
+    submit_drafts,
+)
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import MasterApplyRequest, MasterPublicResponse
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
@@ -129,9 +141,7 @@ def _build_data(body: MasterApplyRequest, topic_ids: list[str]) -> dict:
             "topic_ids": topic_ids,
             "gender": body.profile.gender,
             "experience_years": body.experience.experience_years,
-            "certifications": body.experience.certifications,
         },
-        "documents": list(body.documents),
         "availability": {
             "is_accepting": False,
             "note": None,
@@ -198,12 +208,23 @@ def _build_reapply_data(
 
 
 async def _application_fields(
-    body: MasterApplyRequest, session: AsyncSession,
+    user_id: UUID, body: MasterApplyRequest, session: AsyncSession,
 ) -> list[str]:
     """The application's topics as stored; refuses a missing gender where
-    master_gender_enabled is on. Nothing held to carry: an application
-    writes the profile anew."""
+    master_gender_enabled is on, and no education document where
+    education_document_required is (BE-338) -- counted under the person's
+    users row. Nothing held to carry: an application writes the profile
+    anew."""
     instance = await read_instance_settings(session)
+    if (
+        instance.education_document_required
+        and await count_documents(session, user_id) == 0
+    ):
+        raise VeloError(
+            "An education document is required",
+            code="education_document_required",
+            status_code=422,
+        )
     if instance.master_gender_enabled and body.profile.gender is None:
         raise VeloError(
             "Gender is required",
@@ -227,9 +248,15 @@ async def apply_for_master(
 
     Creates a new MasterProfile or updates an existing rejected one.
     """
-    # BE-314 / BE-393: the instance's rules for topics and gender, checked
-    # here, before the three paths part (module header).
-    topic_ids = await _application_fields(body, session)
+    # The person's users row before anything is read: LOCK ORDER users ->
+    # master_profiles (users/service.py). The self-provision writes it (the
+    # comms roles, BE-324); every path counts and sends the person's
+    # education documents under it (BE-137, module header).
+    await lock_user_row(session, user.id)
+    # BE-314 / BE-393 / BE-338: the instance's rules for topics, gender and
+    # the education document, checked here, before the three paths part
+    # (module header).
+    topic_ids = await _application_fields(user.id, body, session)
 
     # Self-provision (PROMPT №307): a role=master account WITHOUT a profile --
     # an admin who switched into master mode -- fills this same form and gets
@@ -238,10 +265,6 @@ async def apply_for_master(
     # (invite -> apply -> approve -> switch) always have a profile, so they never
     # reach the verified-create branch.
     if user.role == UserRole.MASTER:
-        # BE-324: the self-provision writes the users row (the comms roles,
-        # sync_membership_delta) -- the row first, then the profile: LOCK
-        # ORDER users -> master_profiles (users/service.py).
-        await lock_user_row(session, user.id)
         stmt = (
             select(MasterProfile)
             .where(MasterProfile.user_id == user.id)
@@ -257,13 +280,8 @@ async def apply_for_master(
             data=_build_verified_data(body, topic_ids),
         )
         session.add(profile)
-        try:
-            async with session.begin_nested():
-                await session.flush()
-        except IntegrityError:
-            raise ConflictError(
-                message="Already a master", code="already_master"
-            )
+        await session.flush()
+        await submit_drafts(session, user.id)
         # Phase 6 / T0: self-provision creates a VERIFIED profile out
         # of nothing -- a master-capability gain (had none: the guard
         # above 409s when a profile exists). Same transaction (ID-2).
@@ -318,6 +336,7 @@ async def apply_for_master(
         existing.set_jsonb(
             "data", _build_reapply_data(existing.data, body, topic_ids),
         )
+        await submit_drafts(session, user.id)
         applied_at = existing.data["account"]["applied_at"]
         await _emit_application_received(session, user, applied_at=applied_at)
         await _emit_application_submitted(
@@ -329,21 +348,15 @@ async def apply_for_master(
         )
         return existing
 
-    # No existing profile -- create new one.
-    # Race condition guard: two concurrent requests may both reach this point.
-    # flush() triggers INSERT; if user_id PK already exists, IntegrityError
-    # is raised and converted to ConflictError.
+    # No existing profile -- create new one. Nobody else is creating it: the
+    # users row is held (RACE CONDITION GUARD, module header).
     profile = MasterProfile(
         user_id=user.id,
         data=_build_data(body, topic_ids),
     )
     session.add(profile)
-
-    try:
-        async with session.begin_nested():
-            await session.flush()
-    except IntegrityError:
-        raise ConflictError("Application already pending")
+    await session.flush()
+    await submit_drafts(session, user.id)
 
     applied_at = profile.data["account"]["applied_at"]
     await _emit_application_received(session, user, applied_at=applied_at)
@@ -820,6 +833,10 @@ async def get_public_master_profile(
         topics=await shown_topic_refs(session, prof.get("topic_ids", [])),
         gender=prof.get("gender") if instance.master_gender_enabled else None,
         experience_years=prof.get("experience_years"),
+        education_documents=[
+            public_document(row)
+            for row in await list_public_documents(session, user_id, instance)
+        ],
         avatar_url=avatar_url,
         practices_count=practices_count,
         reviews_count=reviews_count,

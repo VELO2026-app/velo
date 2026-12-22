@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.modules.masters.documents_schemas import AdminMasterDocumentResponse
 from app.modules.masters.schemas import Gender
 from app.modules.users.models import UserRole
 from app.modules.users.schemas import UserResponse
@@ -101,14 +102,16 @@ class AdminMasterDetail(AdminMasterListItem):
     bio: str | None = None
     # Batch H: the remaining master-authored fields the admin edits, read from
     # data.profile. display_name is the profile «визитка» name (distinct from the
-    # account first/last on the base item). email/phone/certifications are
+    # account first/last on the base item). email/phone are
     # ADMIN-ONLY -- they MUST NOT be added to the public MasterPublicResponse
     # (test_master_public forbids them on GET /masters/{id}).
     display_name: str | None = None
     email: str | None = None
     phone: str | None = None
     languages: list[str] = Field(default_factory=list)
-    certifications: list[str] = Field(default_factory=list)
+    # BE-137 / BE-338: his education documents -- the review of an application
+    # and the master's card read them here. A draft is not in the list.
+    documents: list[AdminMasterDocumentResponse]
     # BE-314: EVERY topic the master holds, the hidden ones too -- the admin's
     # list (GET /admin/topics) names them all; the master's own profile shows
     # only the shown ones.

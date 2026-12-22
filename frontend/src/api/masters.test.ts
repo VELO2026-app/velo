@@ -18,12 +18,14 @@ import {
   applyMaster,
   claimMasterInvite,
   createWithdrawal,
+  deleteMyDocument,
   deletePayout,
   getDefaultPracticePrice,
   getIncome,
   getMasterAnalytics,
   getMasterReviews,
   getMasterStats,
+  getMyDocuments,
   getMyMasterProfile,
   getMyPractices,
   getMyWithdrawals,
@@ -38,6 +40,7 @@ import {
   updateMasterLanguages,
   updateMasterTopics,
   updatePayoutDetails,
+  uploadMyDocument,
   withdrawMasterApplication,
 } from '@/api/masters'
 import { api } from '@/api/client'
@@ -69,6 +72,8 @@ beforeEach(() => {
 
 describe.each([
   ['getMyMasterProfile', () => getMyMasterProfile(), 'get', `${B}/me`],
+  ['getMyDocuments', () => getMyDocuments(), 'get', `${B}/me/documents`],
+  ['deleteMyDocument', () => deleteMyDocument('d1'), 'delete', `${B}/me/documents/d1`],
   ['getPublicMaster', () => getPublicMaster('u1'), 'get', `${B}/u1`],
   ['getStudent', () => getStudent('s1'), 'get', `${B}/me/students/s1`],
   ['getStudents', () => getStudents(), 'get', `${B}/me/students?limit=50&offset=0`],
@@ -103,6 +108,23 @@ describe('bodies', () => {
     const body = { methods: ['yoga'] } as unknown as MasterApplyRequest
     await applyMaster(body)
     expect(api.post).toHaveBeenCalledWith(`${B}/apply`, body)
+  })
+
+  it('uploadMyDocument sends the file and its caption as a form, with time for 10 MB', async () => {
+    const file = new File(['%PDF-'], 'diploma.pdf', { type: 'application/pdf' })
+    await uploadMyDocument(file, { title: 'T', institution: 'I', year: 2015 })
+
+    const [method, url, options] = vi.mocked(api.request).mock.calls[0] ?? []
+    expect([method, url]).toEqual(['POST', `${B}/me/documents`])
+    expect(options?.timeoutMs).toBeGreaterThan(15_000)
+    const form = options?.body as FormData
+    expect(form).toBeInstanceOf(FormData)
+    expect([form.get('title'), form.get('institution'), form.get('year')]).toEqual([
+      'T',
+      'I',
+      '2015',
+    ])
+    expect(form.get('file')).toBe(file)
   })
 
   it('joinStudentInvite wraps the token', async () => {

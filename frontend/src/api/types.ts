@@ -145,6 +145,8 @@ export type {
   MasterApplyProfile,
   MasterApplyRequest,
   MasterApplyResponse,
+  MasterDocumentListResponse,
+  MasterDocumentResponse,
   MasterMonthAccrual,
   MasterSchoolRightResponse,
   MasterProfileResponse,

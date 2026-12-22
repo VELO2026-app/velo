@@ -72,7 +72,6 @@ async def _make_verified_master(
             "experience": {
                 "methods": methods, "experience_years": 5, "bio": "Practitioner",
             },
-            "documents": [],
         },
         headers=auth_headers(auth["session_token"]),
     )

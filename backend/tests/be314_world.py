@@ -156,9 +156,8 @@ def apply_body(**over: object) -> dict:
     experience: dict = {
         "methods": ["Медитация"],
         "experience_years": 3,
-        "certifications": [],
     }
     for key, value in over.items():
         part, _, name = key.partition("_")
         (profile if part == "profile" else experience)[name] = value
-    return {"profile": profile, "experience": experience, "documents": []}
+    return {"profile": profile, "experience": experience}

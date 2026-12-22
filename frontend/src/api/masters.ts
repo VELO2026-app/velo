@@ -7,6 +7,9 @@
 // Backend endpoints:
 //   POST   /api/v1/masters/apply           -- submit application (role=user)
 //   DELETE /api/v1/masters/me/application  -- withdraw a pending application (F4)
+//   GET    /api/v1/masters/me/documents    -- my education documents (BE-137)
+//   POST   /api/v1/masters/me/documents    -- upload one, a draft until I apply
+//   DELETE /api/v1/masters/me/documents/{id}  -- delete a draft
 //   GET    /api/v1/masters/me              -- my master profile (role=master)
 //   GET    /api/v1/masters/me/practices    -- my practices list (role=master)
 //   PATCH  /api/v1/masters/me/bio          -- the About text of my master profile (BE-391)
@@ -29,6 +32,8 @@ import type {
   DefaultPracticePriceResponse,
   MasterApplyRequest,
   MasterApplyResponse,
+  MasterDocumentListResponse,
+  MasterDocumentResponse,
   MasterProfileResponse,
   MasterPublicResponse,
   PaginatedPracticesResponse,
@@ -48,11 +53,51 @@ import type {
 import { path } from '@/api/path'
 
 /**
- * Submit a master application (3-step form).
+ * Submit a master application; the education documents uploaded before go with it.
  * Only callable by users with role='user'.
  */
 export function applyMaster(body: MasterApplyRequest): Promise<MasterApplyResponse> {
   return api.post<MasterApplyResponse>('/api/v1/masters/apply', body)
+}
+
+/** The caption of an education document; every part is required. */
+export interface DocumentCaption {
+  title: string
+  institution: string
+  year: number
+}
+
+/** A 10 MB scan over a phone's link does not fit the default 15 seconds. */
+const UPLOAD_TIMEOUT_MS = 120_000
+
+/** My education documents with their statuses, drafts included (BE-137). */
+export function getMyDocuments(): Promise<MasterDocumentListResponse> {
+  return api.get<MasterDocumentListResponse>('/api/v1/masters/me/documents')
+}
+
+/**
+ * Upload a diploma or a certificate: a draft until the application is sent.
+ * The server reads the type from the content (PDF, JPEG, PNG) and refuses more
+ * than 10 MB.
+ */
+export function uploadMyDocument(
+  file: File,
+  caption: DocumentCaption,
+): Promise<MasterDocumentResponse> {
+  const body = new FormData()
+  body.append('title', caption.title)
+  body.append('institution', caption.institution)
+  body.append('year', String(caption.year))
+  body.append('file', file)
+  return api.request<MasterDocumentResponse>('POST', '/api/v1/masters/me/documents', {
+    body,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  })
+}
+
+/** Delete a draft of mine; what was sent is changed through support (409). */
+export function deleteMyDocument(documentId: string): Promise<void> {
+  return api.delete(path`/api/v1/masters/me/documents/${documentId}`)
 }
 
 /**

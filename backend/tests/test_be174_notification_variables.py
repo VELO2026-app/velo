@@ -75,7 +75,6 @@ async def _verified_master(client: AsyncClient, db_session: AsyncSession) -> dic
                 "experience_years": 5,
                 "bio": "be174",
             },
-            "documents": [],
         },
         headers=auth_headers(master["session_token"]),
     )

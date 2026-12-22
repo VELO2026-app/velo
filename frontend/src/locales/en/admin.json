@@ -54,10 +54,8 @@
         "phone": "Edit phone",
         "experience": "Edit experience",
         "languages": "Edit languages",
-        "directions": "Edit directions",
-        "certificates": "Edit certificates"
+        "directions": "Edit directions"
       },
-      "certificateEnter": "Add a certificate + Enter",
       "allowSchoolCreation": "Allow creating schools",
       "notFound": "Application not found",
       "notFoundHint": "It may have been deleted or already processed",
@@ -69,7 +67,6 @@
       "accountNameTitle": "Account name",
       "phone": "Phone",
       "experience": "Experience",
-      "certificates": "Certificates",
       "nonZeroBalance": "non-zero balance",
       "revokedToUser": "The master is revoked — the account became a user",
       "toast": {
@@ -1117,7 +1114,6 @@
         "revokeText": "The master becomes a regular user again and their schools freeze. Data is kept; access can be restored with \"Make a master\".",
         "email": "Email",
         "accountEmail": "Account email",
-        "removeCertificate": "Remove certificate: {name}",
         "quoted": "“{label}”",
         "reviewViewOnly": "The application is waiting for a decision. Your role only views this module.",
         "rightsLater": "Rights appear once the master has passed verification."

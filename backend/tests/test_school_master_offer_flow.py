@@ -120,9 +120,7 @@ def _apply_body() -> dict:
             "methods": ["meditation"],
             "experience_years": 3,
             "bio": "candidate",
-            "certifications": [],
         },
-        "documents": [{"type": "certificate", "number": "C-1"}],
     }
 
 

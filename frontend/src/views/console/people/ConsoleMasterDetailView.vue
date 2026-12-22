@@ -14,8 +14,9 @@
               and the revoke card.
 
   DATA IS REAL: GET /admin/masters/{id}, always fetched (no instant paint
-  from the list). Not on the backend yet, so not here: rating, writing to the
-  master and documents.
+  from the list). Not on the backend yet, so not here: rating and writing to the
+  master. The education documents are in the answer (BE-137) and have no screen
+  here yet (FE-406).
 
   A verified master has the actions card (FE-451): create a practice for them
   and copy their link into their students (BE-373), for a role that manages

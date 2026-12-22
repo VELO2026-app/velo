@@ -42,12 +42,18 @@ buckets:
     reader: signed_link
 
   master-documents:
-    # Documents of master candidates (BE-137). How long they live is the
-    # owner's decision, still open in BE-137 -- so no expiry rule at all.
+    # Education documents of masters and candidates -- diplomas and
+    # certificates, never an identity document (BE-137, BE-338; owner's
+    # ruling 93). They live as long as the master is on the platform, so no
+    # expiry rule: the backend deletes an object with its row
+    # (modules/masters/documents_service.py).
     expire_days: null
     # Personal data that a reinstall cannot recreate (BE-131 backs it up).
     backup: true
-    # Only an admin, through the VELO API. No signed link is ever issued.
+    # Through the VELO API alone, which checks the right: the admin, the
+    # person himself, and a client -- a verified document of a verified
+    # master, where education_documents_public is on. No signed link is ever
+    # issued.
     reader: api
 
 service_keys:

@@ -101,7 +101,6 @@ def _valid_apply_body() -> dict:
             "experience_years": 5,
             "bio": "Waitlist test master",
         },
-        "documents": [],
     }
 
 

@@ -337,8 +337,6 @@
         "topics": "Client topics *",
         "noTopics": "No topics have been added yet. Contact support.",
         "language": "Practice language",
-        "passport": "Passport (scan or photo) *",
-        "passportHint": "For identity verification. Not published.",
         "certificates": "Certificates",
         "photo": "Profile photo",
         "phone": "Phone"
@@ -356,13 +354,9 @@
       },
       "step3": {
         "title": "Step 3: Documents ",
-        "privacyNote": "Certificates are stored encrypted and used for internal verification of your qualifications. The ID is only used to confirm your identity and is automatically deleted 30 days after verification.",
-        "docsUnavailable": "Document upload is not available yet. You can submit the application without documents and complete verification later — tap \"Skip\".",
-        "photoNote": "It will be used on the platform, publicly visible to participants.",
-        "docsConsent": "I consent to the processing of the uploaded documents for verification"
+        "photoNote": "It will be used on the platform, publicly visible to participants."
       },
       "upload": {
-        "document": "Upload a document",
         "multiHint": "You can upload several files.",
         "addCertificate": "Add a certificate",
         "photo": "Upload a photo",

@@ -102,9 +102,7 @@ def _valid_apply_body() -> dict:
             "methods": ["Медитация", "Йога"],
             "experience_years": 5,
             "bio": "Practicing for years.",
-            "certifications": [],
         },
-        "documents": [],
     }
 
 

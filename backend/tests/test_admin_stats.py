@@ -58,9 +58,7 @@ def _valid_apply_body() -> dict:
             "methods": ["meditation"],
             "experience_years": 5,
             "bio": "Test master for stats",
-            "certifications": ["Cert A"],
         },
-        "documents": [{"type": "certificate", "number": "CERT-001"}],
     }
 
 

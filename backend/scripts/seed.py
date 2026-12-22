@@ -275,9 +275,7 @@ def _verified_profile_data(fields: dict) -> dict:
             "bio": fields.get("bio"),
             "methods": fields.get("methods", []),
             "experience_years": fields.get("experience_years", 0),
-            "certifications": [],
         },
-        "documents": [],
         "availability": {"is_accepting": True, "note": None},
         "settings": {
             "auto_confirm_bookings": True,

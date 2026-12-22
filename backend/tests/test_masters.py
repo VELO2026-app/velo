@@ -52,11 +52,7 @@ def _valid_apply_body() -> dict:
             "methods": ["meditation"],
             "experience_years": 3,
             "bio": "Experienced meditation teacher",
-            "certifications": ["Cert A"],
         },
-        "documents": [
-            {"type": "certificate", "number": "ABC-123"},
-        ],
     }
 
 
