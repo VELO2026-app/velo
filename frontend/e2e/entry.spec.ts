@@ -165,6 +165,9 @@ test.describe('inside Telegram', () => {
     mockSignedIn(api, fresh)
     api.on('POST', '/api/v1/auth/telegram', { session_token: 'tg-token', user: fresh })
     api.on('PATCH', '/api/v1/users/me', makeUser({ onboarding_completed: true }))
+    // The onboarding's request step reads the shown topics (BE-390); an empty
+    // list leaves its own-variant pick alone, and Done passes with no pick.
+    api.on('GET', '/api/v1/topics', { topics: [] })
 
     await page.goto(await stubTelegram(page))
 
