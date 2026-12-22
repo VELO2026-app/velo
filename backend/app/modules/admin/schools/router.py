@@ -14,9 +14,13 @@
 #         employees' use of it (BE-317)
 #   PUT   /api/v1/admin/schools/{id}/requisites -- a company's contact
 #         address and contract, all three at once (BE-365)
+#   POST  /api/v1/admin/schools/{id}/invite -- a company's one link, made
+#         when there is none (BE-375)
+#   POST  /api/v1/admin/schools/{id}/invite/rotate -- a new link in its
+#         place (BE-375)
 #   The company's employees -- GET, POST, DELETE
-#   /api/v1/admin/schools/{id}/employees -- are in employees_router.py
-#   (BE-315).
+#   /api/v1/admin/schools/{id}/employees and PUT .../{user_id}/note -- are in
+#   employees_router.py (BE-315, BE-392).
 #
 # NO DELETE AND NO RENAME, BY DECISION (TZ 1, Q-ADMINDEL): a school belongs
 # to its curator, and the admin's job is to see it, not to run it. The one
@@ -25,7 +29,8 @@
 # second (owner 07.12, BE-302): the school's share of what its practices
 # are paid -- the platform's terms with the school, not the curator's. The
 # third (owner 10.12, BE-317): a closed school's -- a company's -- session
-# limit. The fourth (owner 21.12, BE-365): a company's requisites.
+# limit. The fourth (owner 21.12, BE-365): a company's requisites. The
+# fifth (BE-375): a company's link, which Goodo hands to the company itself.
 #
 # AUTH: get_current_admin, like every other endpoint under this prefix.
 # SESSION: get_db_reader for the reads; get_db_session for the writes.
@@ -57,6 +62,8 @@ from app.modules.admin.schools.schemas import (
     SetSchoolShareRequest,
 )
 from app.modules.admin.schools.service import (
+    change_company_invite,
+    get_company_invite,
     get_school_for_admin,
     get_school_session_limit,
     list_schools_for_admin,
@@ -66,6 +73,7 @@ from app.modules.admin.schools.service import (
     set_school_share,
 )
 from app.modules.auth.dependencies import get_current_admin
+from app.modules.schools.schemas import SchoolInviteResponse
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -209,4 +217,35 @@ async def get_school_session_limit_endpoint(
         session,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.post("/{school_id}/invite", response_model=SchoolInviteResponse)
+async def get_company_invite_endpoint(
+    school_id: UUID,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> SchoolInviteResponse:
+    """The company's one invite link (BE-375): the very url its curator has
+    in the app. A POST, not a GET: a company without a link gets one here.
+
+    404 school_not_found; 409 school_not_closed -- an open school is no
+    company; 503 bot_url_not_configured."""
+    return SchoolInviteResponse(
+        invite_url=await get_company_invite(school_id, admin, session),
+    )
+
+
+@router.post("/{school_id}/invite/rotate", response_model=SchoolInviteResponse)
+async def change_company_invite_endpoint(
+    school_id: UUID,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> SchoolInviteResponse:
+    """Change the company's invite link (BE-375): the old one opens nothing
+    from now on, who joined by it stays, the curator gets the new one. Every
+    call is a change. Without a link -- one is made. The refusals are the
+    link's own (POST .../invite) and leave the old link working."""
+    return SchoolInviteResponse(
+        invite_url=await change_company_invite(school_id, admin, session),
     )

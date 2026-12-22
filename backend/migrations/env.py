@@ -67,6 +67,7 @@ from app.modules.schools.models import (  # noqa: F401  # Curator GROUPS P1
     SchoolEvent,
     SchoolInvite,
     SchoolMember,
+    SchoolMemberNote,
     SchoolTransfer,
 )
 from app.modules.zoom.models import (  # noqa: F401  # E21 + GT-21

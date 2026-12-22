@@ -56,6 +56,7 @@ function queue(): AdminMethodChangeItem[] {
       current_methods: ['Медитация'],
       proposed_methods: ['Медитация'],
       comment: null,
+      document: null,
       submitted_at: new Date(Date.now() - 3600000).toISOString(),
     },
     {
@@ -64,6 +65,7 @@ function queue(): AdminMethodChangeItem[] {
       current_methods: ['Медитация'],
       proposed_methods: ['Медитация'],
       comment: null,
+      document: null,
       submitted_at: new Date(Date.now() - 7200000).toISOString(),
     },
   ]

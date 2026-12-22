@@ -8,7 +8,7 @@
 //   POST   /api/v1/masters/apply           -- submit application (role=user)
 //   DELETE /api/v1/masters/me/application  -- withdraw a pending application (F4)
 //   GET    /api/v1/masters/me/documents    -- my education documents (BE-137)
-//   POST   /api/v1/masters/me/documents    -- upload one, a draft until I apply
+//   POST   /api/v1/masters/me/documents    -- upload one, a draft until it is sent
 //   DELETE /api/v1/masters/me/documents/{id}  -- delete a draft
 //   GET    /api/v1/masters/me/documents/{id}/file    -- the file of mine
 //   GET    /api/v1/masters/{id}/documents/{id}/file  -- a verified one, for a client

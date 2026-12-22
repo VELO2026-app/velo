@@ -47,6 +47,7 @@ _OLD = "%curator_group%"
 _TABLES = {
     "school",
     "school_member",
+    "school_member_note",
     "school_block",
     "school_invite",
     "school_transfer",
@@ -60,9 +61,11 @@ async def _strings(session: AsyncSession, sql: str) -> set[str]:
 
 
 @pytest.mark.asyncio
-async def test_the_seven_school_tables_exist_and_none_has_the_old_name(
+async def test_the_school_tables_exist_and_none_has_the_old_name(
     db_session: AsyncSession,
 ):
+    """Seven tables of the rename (BE-90) and school_member_note, which was
+    born after it (BE-392)."""
     tables = await _strings(
         db_session,
         "SELECT c.relname FROM pg_class c"

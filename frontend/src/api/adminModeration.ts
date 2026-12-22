@@ -3,9 +3,12 @@
 // =============================================================================
 //
 // Names: the API answers `reporter_name`, `target_name` and a request's
-// `comment` (BE-258); the screens show the names, the comment only in a demo
-// build yet. PROPOSED CONTRACT, NOT AN EXISTING API, for the rest:
-//   BE-258  a method-change request carries the master's `attachment`.
+// `comment` and `document` (BE-258); the screens show the names, the comment only
+// in a demo build yet. The API's `document` is a document of the master's card
+// (title, institution, year, size) and not the `attachment` invented below for
+// the demo: it has no file name and no address, the file is
+// `GET /admin/masters/{user_id}/documents/{id}/file`.
+// PROPOSED CONTRACT, NOT AN EXISTING API, for the rest:
 //   BE-227  `GET /admin/reports?category=`: here a category is one of the
 //           reason codes of the report sheet (utils/reportReasons.ts), the only
 //           classification a complaint has.
@@ -35,7 +38,7 @@ export type NamedReport = ReportResponse & {
 /** One page of the complaints with their names. */
 export type NamedReportsPage = Omit<PaginatedReportsResponse, 'items'> & { items: NamedReport[] }
 
-/** The file a master attached to a method-change request. */
+/** The invented file of a demo build's method-change request; the API answers `document`. */
 export interface MethodChangeAttachment {
   file_name: string
   size_bytes: number

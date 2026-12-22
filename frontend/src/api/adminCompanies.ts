@@ -13,6 +13,12 @@
 //   GET    /api/v1/admin/schools/{id}/employees             the people (BE-315)
 //   POST   /api/v1/admin/schools/{id}/employees             bind by email
 //   DELETE /api/v1/admin/schools/{id}/employees/{user_id}   exclude
+//   PUT    /api/v1/admin/schools/{id}/employees/{user_id}/note   the admins'
+//                                                           note (BE-392); no
+//                                                           screen yet (FE-484)
+//   POST   /api/v1/admin/schools/{id}/invite                the invite link and
+//   POST   /api/v1/admin/schools/{id}/invite/rotate         its change (BE-375);
+//                                                           no screen yet (FE-456)
 //   GET    /api/v1/admin/schools/{id}/session-limit         the limit and its
 //   PUT    /api/v1/admin/schools/{id}/session-limit         use (BE-317)
 //   GET    /api/v1/admin/finance/prices                     prices in the table

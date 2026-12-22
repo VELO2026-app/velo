@@ -70,8 +70,9 @@ def caption_form(
 class MasterDocumentResponse(BaseModel):
     """An education document as its owner sees it.
 
-    status: draft -- uploaded, the application not sent yet; on_review --
-    sent, or put in by an admin; verified."""
+    status: draft -- uploaded, neither an application nor a method
+    change-request has taken it yet; on_review -- sent, or put in by an
+    admin; verified."""
 
     id: UUID
     title: str

@@ -76,6 +76,7 @@ const person = (n: number, over: Partial<CompanyEmployee> = {}): CompanyEmployee
   joined_at: '2026-11-01T10:00:00Z',
   status: 'member',
   excluded_at: null,
+  note: null,
   ...over,
 })
 

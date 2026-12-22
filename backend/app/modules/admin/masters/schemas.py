@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
 from app.core.config import settings
+from app.modules.masters.documents_schemas import AdminMasterDocumentResponse
 from app.modules.masters.schemas import (
     TOPICS_PER_SAVE,
     BioText,
@@ -256,6 +257,9 @@ class AdminMethodChangeItem(BaseModel):
     proposed_methods: list[str] = Field(default_factory=list)
     # BE-258: the master's words about the request; null -- none.
     comment: str | None
+    # BE-258: the document he sent with it; null -- none, or an admin has
+    # deleted it since. The file: GET /admin/masters/{user_id}/documents/{id}/file.
+    document: AdminMasterDocumentResponse | None
     submitted_at: datetime
 
 

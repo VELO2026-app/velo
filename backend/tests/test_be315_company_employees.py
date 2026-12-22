@@ -408,6 +408,8 @@ async def test_the_list_carries_every_employee_and_no_master(
         "joined_at": row["joined_at"],
         "status": "member",
         "excluded_at": None,
+        # BE-392: the admins' note; tests/test_be392_employee_note.py.
+        "note": None,
     }
     assert str(world["master"]["id"]) not in {r["user_id"] for r in body["items"]}
 
