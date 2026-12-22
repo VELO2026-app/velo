@@ -140,6 +140,8 @@ export interface RequestOptions {
    * otherwise), never with ApiTimeoutError.
    */
   signal?: AbortSignal
+  /** The answer is a file: resolve with its Blob. A refusal is still read as JSON. */
+  blob?: boolean
 }
 
 // -- Token management (separate from Pinia to avoid circular imports) --
@@ -256,8 +258,15 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
   }, timeoutMs)
   const forwardAbort = (): void => controller.abort()
   signal?.addEventListener('abort', forwardAbort)
+  const release = (): void => {
+    clearTimeout(timeoutId)
+    signal?.removeEventListener('abort', forwardAbort)
+  }
 
   let response: Response
+  // A file's body is most of its way: the timeout and the cancel hold until it
+  // is read, not until the headers.
+  let fileComing = false
 
   try {
     response = await fetch(`${BASE_URL}${path}`, {
@@ -268,18 +277,21 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
       body: form ?? (body !== undefined ? JSON.stringify(body) : null),
       signal: controller.signal,
     })
+    fileComing = options.blob === true && response.ok && response.status !== 204
   } catch {
     if (signal?.aborted) throw abortReason(signal)
     if (timedOut) throw new ApiTimeoutError(timeoutMs)
     throw new ApiNetworkError()
   } finally {
-    clearTimeout(timeoutId)
-    signal?.removeEventListener('abort', forwardAbort)
+    if (!fileComing) release()
   }
 
   // A cancel that lands after the headers still means the caller does not
   // want the answer.
-  if (signal?.aborted) throw abortReason(signal)
+  if (signal?.aborted) {
+    release()
+    throw abortReason(signal)
+  }
 
   // W29-trimmed: read once, right after the fetch, so every ApiResponseError
   // construction below can use it. Absent for ApiNetworkError/ApiTimeoutError
@@ -307,9 +319,10 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
 
   let data: unknown
   try {
-    data = await response.json()
+    data = await (fileComing ? response.blob() : response.json())
   } catch {
     if (signal?.aborted) throw abortReason(signal)
+    if (timedOut) throw new ApiTimeoutError(timeoutMs)
     throw withRequestId(
       requestId,
       new ApiResponseError(
@@ -317,6 +330,8 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
         suffixWithRequestId('Invalid response from server', requestId),
       ),
     )
+  } finally {
+    release()
   }
 
   // A cancel that lands while the body is read: the caller still gets the

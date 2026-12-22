@@ -25,10 +25,12 @@ import {
   getMasterAnalytics,
   getMasterReviews,
   getMasterStats,
+  getMyDocumentFile,
   getMyDocuments,
   getMyMasterProfile,
   getMyPractices,
   getMyWithdrawals,
+  getPublicDocumentFile,
   getPublicMaster,
   getStudent,
   getStudentInvite,
@@ -110,7 +112,23 @@ describe('bodies', () => {
     expect(api.post).toHaveBeenCalledWith(`${B}/apply`, body)
   })
 
+  it.each([
+    ['mine', () => getMyDocumentFile('d1'), `${B}/me/documents/d1/file`],
+    ["a client's view", () => getPublicDocumentFile('u1', 'd1'), `${B}/u1/documents/d1/file`],
+  ])(
+    'the file of a document, %s: asked for as a file, with time for 10 MB',
+    async (_, call, url) => {
+      vi.mocked(api.request).mockClear()
+      await call()
+      expect(api.request).toHaveBeenCalledExactlyOnceWith('GET', url, {
+        blob: true,
+        timeoutMs: 120_000,
+      })
+    },
+  )
+
   it('uploadMyDocument sends the file and its caption as a form, with time for 10 MB', async () => {
+    vi.mocked(api.request).mockClear()
     const file = new File(['%PDF-'], 'diploma.pdf', { type: 'application/pdf' })
     await uploadMyDocument(file, { title: 'T', institution: 'I', year: 2015 })
 

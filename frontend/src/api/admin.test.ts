@@ -45,7 +45,9 @@ vi.mock('@/api/client', async (importOriginal) => {
       get: vi.fn(),
       post: vi.fn(),
       patch: vi.fn(),
+      put: vi.fn(),
       delete: vi.fn(),
+      request: vi.fn(),
     },
   }
 })
@@ -391,5 +393,42 @@ describe('getActiveSchools (FE-451)', () => {
 
     expect(await admin.getActiveSchools()).toHaveLength(1)
     expect(api.get).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('education documents of a master (FE-406)', () => {
+  const D = '/api/v1/admin/masters/m_1/documents'
+  const file = new File(['%PDF-'], 'd.pdf', { type: 'application/pdf' })
+  const caption = { title: 'T', institution: 'I', year: 2015 }
+
+  it.each([
+    ['a new one', undefined, null],
+    ['in the place of another', 'd1', 'd1'],
+  ])('upload, %s: a form with the caption', async (_name, replaces, sent) => {
+    vi.mocked(api.request).mockReset()
+    await admin.uploadMasterDocument('m_1', file, caption, replaces)
+    const [method, url, options] = vi.mocked(api.request).mock.calls[0] ?? []
+    expect([method, url, options?.timeoutMs]).toEqual(['POST', D, 120_000])
+    const form = options?.body as FormData
+    expect([form.get('title'), form.get('institution'), form.get('year')]).toEqual([
+      'T',
+      'I',
+      '2015',
+    ])
+    expect(form.get('file')).toBeInstanceOf(File)
+    expect(form.get('replaces')).toBe(sent)
+  })
+
+  it('the file, the mark and the deletion', async () => {
+    vi.mocked(api.request).mockReset()
+    await admin.getMasterDocumentFile('m_1', 'd1')
+    await admin.setMasterDocumentVerified('m_1', 'd1', false)
+    await admin.deleteMasterDocument('m_1', 'd1')
+    expect(api.request).toHaveBeenCalledWith('GET', `${D}/d1/file`, {
+      blob: true,
+      timeoutMs: 120_000,
+    })
+    expect(api.put).toHaveBeenCalledWith(`${D}/d1/verified`, { verified: false })
+    expect(api.delete).toHaveBeenCalledWith(`${D}/d1`)
   })
 })

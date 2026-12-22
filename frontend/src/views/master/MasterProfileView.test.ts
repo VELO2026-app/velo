@@ -60,10 +60,13 @@ import { masterWebFrame } from '@/utils/masterWeb'
 import { applyInstanceConfig } from '@/platform/instance'
 import * as mastersApi from '@/api/masters'
 import * as chatsApi from '@/api/chats'
+import * as settingsApi from '@/api/settings'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import type { MasterProfileResponse, UserResponse } from '@/api/types'
 
 vi.mock('@/api/masters')
 vi.mock('@/api/chats')
+vi.mock('@/api/settings')
 
 const push = vi.fn()
 const replace = vi.fn()
@@ -187,6 +190,7 @@ beforeEach(() => {
     threads_with_unread: 0,
     unread_messages: 0,
   })
+  vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
   push.mockReset()
   replace.mockReset()
 
@@ -340,6 +344,21 @@ describe('MasterProfileView', () => {
       await flush()
 
       expect(push).toHaveBeenCalledWith(target)
+    })
+
+    it('FE-405: the documents have a row only where the instance asks for them', async () => {
+      mount()
+      await flush()
+      expect(rowByLabel('education.title')).toBeUndefined()
+
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue({
+        ...APP_SETTINGS_START,
+        education_document_required: true,
+      })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(rowByLabel('education.title')).toBeDefined())
+      rowByLabel('education.title')?.click()
+      expect(push).toHaveBeenCalledWith({ name: 'master-education' })
     })
 
     it('FE-281: with the login_email option off there is no sign-in and security row', async () => {

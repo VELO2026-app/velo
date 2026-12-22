@@ -68,7 +68,7 @@ async function fill(wrapper: VueWrapper, title: string, place: string, year: str
 async function tapZone(wrapper: VueWrapper): Promise<boolean> {
   const input = wrapper.find('input[type="file"]').element as HTMLInputElement
   const click = vi.spyOn(input, 'click').mockImplementation(() => {})
-  await wrapper.find('.edu-docs__upload').trigger('click')
+  await wrapper.find('.edu-form__upload').trigger('click')
   const opened = click.mock.calls.length > 0
   click.mockRestore()
   return opened
@@ -199,12 +199,12 @@ describe('the file', () => {
     const wrapper = await open()
     await fill(wrapper, 'Diploma', 'KNU', '2015')
     await pick(wrapper, PDF)
-    expect(wrapper.find('.edu-docs__upload').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.edu-form__upload').attributes('disabled')).toBeDefined()
     await pick(wrapper, PDF)
     expect(mastersApi.uploadMyDocument).toHaveBeenCalledTimes(1)
     done(document_())
     await flushPromises()
-    expect(wrapper.find('.edu-docs__upload').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('.edu-form__upload').attributes('disabled')).toBeUndefined()
   })
 })
 
