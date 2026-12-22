@@ -94,6 +94,8 @@ Not part of the DS and not in the map: they are assembled from the components ab
 
 `DiaryThreadCardAlt` (FE-303): the diary's thread card in the alt layout, chosen by `DiaryTimeline` when the skin's `layouts.diary` is `alt`; it shares the model (`useDiaryCardModel`) and the bubble silhouette (`DiaryBubbleShape`) with `DiaryThreadCard`, sizes are the design's px, text takes the `.velo-type-*` roles.
 
+`LegalDocumentViewer` (FE-194): a legal document of the brand on the whole screen, over the form it was opened from; `v-model` is the document's id, the text comes from `/texts/legal/`. Approved by the owner 2026-12-22, Figma 5120:11023. The scans of a master's papers are `DocumentViewer`'s.
+
 Registered new ones (registry `tz-curator.md` §7.2):
 
 | Component               | Purpose                                                                                                                                                                                                                                                                                | Note                                                                                                                                                                                                                                                                                         |

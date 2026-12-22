@@ -163,6 +163,14 @@ export const keys = {
     /** `GET /settings`. */
     app: () => ['settings', 'app'] as const,
   },
+  /** The brand's legal documents (composables/queries/legal.ts, FE-194). */
+  legal: {
+    /** `/texts/legal/index.json` -- every document in force. */
+    index: () => ['legal', 'index'] as const,
+    /** `/texts/legal/<id>/<version>/<lang>.md` -- one version of one document in one language. */
+    text: (id: string, version: string, language: string) =>
+      ['legal', 'text', { id, version, language }] as const,
+  },
   /** The user-zone bell. */
   notifications: {
     /** Prefix of every notification key. */
