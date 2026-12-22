@@ -877,6 +877,26 @@ describe('EditProfileView', () => {
       expect(mastersApi.getMyDocuments).toHaveBeenCalledTimes(2)
     })
 
+    it('holds the request while a document is on its way', async () => {
+      await openDocuments()
+      radio('Diploma, KNU, 2015')?.click()
+      await flush()
+      consent()?.click()
+      vi.mocked(mastersApi.uploadMyDocument).mockReturnValueOnce(new Promise(() => {}))
+      const fields = host?.querySelectorAll<HTMLInputElement>('.edu-form .v-input__field')
+      for (const [i, value] of ['Course', 'KNU', '2020'].entries())
+        setValue(fields?.[i] as HTMLInputElement, value)
+      await flush()
+      const input = host?.querySelector<HTMLInputElement>('.edu-form input[type="file"]')
+      Object.defineProperty(input, 'files', { value: [new File(['x'], 'a.pdf')] })
+      input?.dispatchEvent(new Event('change'))
+      // Before the button is disabled, and after.
+      methodsSubmitBtn()?.click()
+      await flush()
+      expect(methodsSubmitBtn()?.disabled).toBe(true)
+      expect(mastersApi.submitMethodChangeRequest).not.toHaveBeenCalled()
+    })
+
     it('asks for no consent when the master takes the document back', async () => {
       await openDocuments()
       radio('Diploma, KNU, 2015')?.click()

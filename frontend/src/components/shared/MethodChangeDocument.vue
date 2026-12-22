@@ -49,7 +49,7 @@
       data-testid="method-document-remove"
       @click="onRemove(pickedDraft.id)"
     >
-      {{ t('masterScreens.masterApply.document.remove', { name: pickedDraft.title }) }}
+      {{ t('user.screens.editProfile.methods.document.remove') }}
     </VButton>
 
     <EducationDocumentForm
@@ -132,8 +132,12 @@ async function send(file: File, caption: DocumentCaption): Promise<void> {
   picked.value = added.id
 }
 
+// `busy` is the caller's and comes back with the next render: a second tap
+// before it is stopped by the component's own flag.
+let removing = false
 async function onRemove(id: string): Promise<void> {
-  if (busy.value) return
+  if (removing) return
+  removing = true
   busy.value = true
   problem.value = ''
   try {
@@ -143,6 +147,7 @@ async function onRemove(id: string): Promise<void> {
   } catch (e) {
     problem.value = documentRefusal(e)
   } finally {
+    removing = false
     busy.value = false
   }
 }
@@ -174,7 +179,12 @@ async function onRemove(id: string): Promise<void> {
   line-height: 1.4;
 }
 
-/* A diploma's name is long, and it is what the master looks for: it wraps. */
+/* A diploma's name is long, and it is what the master looks for: it wraps, and
+   the gap tells one wrapped name from the next. */
+.method-doc__list {
+  gap: var(--space-2);
+}
+
 .method-doc__list :deep(.v-radio__label) {
   min-width: 0;
   overflow-wrap: anywhere;

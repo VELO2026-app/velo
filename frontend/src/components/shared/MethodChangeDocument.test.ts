@@ -153,6 +153,16 @@ describe('a new document', () => {
     expect(radios()).toHaveLength(4)
   })
 
+  it('sent while the list could not be read brings the whole list with it', async () => {
+    vi.mocked(mastersApi.getMyDocuments).mockRejectedValueOnce(new ApiResponseError(500, 'down'))
+    await open()
+    vi.mocked(mastersApi.getMyDocuments).mockResolvedValue({ documents: [SENT, DRAFT, NEW] })
+    await upload()
+    await flushPromises()
+    expect(picked()).toBe('new')
+    expect(radios()).toHaveLength(4)
+  })
+
   it('holds the request while it is on its way, and a refusal picks nothing', async () => {
     await open()
     let refuse: (error: unknown) => void = () => {}
@@ -177,7 +187,10 @@ describe('deleting', () => {
     expect(removeButton().exists()).toBe(false)
 
     await pick('Diploma draft')
-    await removeButton().trigger('click')
+    // A double tap: the second one comes before the button is disabled.
+    const button = removeButton().element as HTMLButtonElement
+    button.click()
+    button.click()
     await flushPromises()
     expect(mastersApi.deleteMyDocument).toHaveBeenCalledExactlyOnceWith('draft')
     expect(picked()).toBeNull()
@@ -193,5 +206,9 @@ describe('deleting', () => {
     expect(picked()).toBe('draft')
     expect(prop('busy')).toBe(false)
     expect(wrapper.text()).toContain('masterScreens.masterApply.document.failed')
+
+    await removeButton().trigger('click')
+    await flushPromises()
+    expect(mastersApi.deleteMyDocument).toHaveBeenCalledTimes(2)
   })
 })

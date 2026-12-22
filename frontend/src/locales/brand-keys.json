@@ -129,6 +129,7 @@
     "user.screens.editProfile.methods.document.hint",
     "user.screens.editProfile.methods.document.none",
     "user.screens.editProfile.methods.document.upload",
+    "user.screens.editProfile.methods.document.remove",
     "user.screens.editProfile.methods.document.consentRequired"
   ]
 }
