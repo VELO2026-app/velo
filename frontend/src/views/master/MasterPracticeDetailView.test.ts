@@ -1377,6 +1377,21 @@ describe('MasterPracticeDetailView', () => {
       expect(dialogText()).toContain('Оплаты вернутся автоматически')
     })
 
+    it.each([
+      ['a free practice', { is_free: true, price_cents: 0, current_participants: 4 }],
+      ['a paid practice nobody booked', { current_participants: 0 }],
+    ])('FE-192: %s has no payment to return, so no refund line', async (_name, fields) => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ status: 'scheduled', ...fields }),
+      )
+      mount()
+      await flush()
+      await openDestructive()
+
+      expect(dialogText()).toContain('Участникам будет отправлено уведомление.')
+      expect(dialogText()).not.toContain('Оплаты вернутся')
+    })
+
     it('confirming hits cancelPractice with THIS id and scope «this» for a non-series', async () => {
       routeParams.id = 'p42'
       vi.mocked(practicesApi.getPractice).mockResolvedValue(
@@ -1410,6 +1425,38 @@ describe('MasterPracticeDetailView', () => {
       await flush()
 
       expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p1', 'this')
+    })
+
+    it('FE-192: a paid series with nobody on this date names the refund only for «Эту и будущие»', async () => {
+      // The future dates hold bookings this card does not count.
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({
+          status: 'scheduled',
+          practice_type: 'series',
+          recurrence_days: [1, 3],
+          current_participants: 0,
+        }),
+      )
+      mount()
+      await flush()
+      await openDestructive()
+
+      expect(dialogText()).not.toContain('Оплаты вернутся')
+      Array.from(
+        document.body.querySelectorAll<HTMLButtonElement>('.v-modal__overlay [role="radio"]'),
+      )
+        .find((b) => b.textContent?.includes('Эту и будущие'))
+        ?.click()
+      await flush()
+      expect(dialogText()).toContain('Оплаты вернутся автоматически.')
+
+      Array.from(
+        document.body.querySelectorAll<HTMLButtonElement>('.v-modal__overlay [role="radio"]'),
+      )
+        .find((b) => b.textContent?.includes('Только эту'))
+        ?.click()
+      await flush()
+      expect(dialogText()).not.toContain('Оплаты вернутся')
     })
 
     it('choosing «Эту и будущие» sends scope «this_and_future»', async () => {

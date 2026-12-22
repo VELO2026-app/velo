@@ -690,7 +690,8 @@
       "scope": {
         "upcoming": "Upcoming",
         "past": "Past",
-        "all": "All"
+        "all": "All",
+        "draft": "Drafts"
       },
       "scopesLabel": "Practices to show",
       "tableLabel": "Platform practices",
@@ -702,6 +703,7 @@
         "price": "Price"
       },
       "empty": "No practices here yet",
+      "emptyDraft": "No drafts yet",
       "loadFailed": "Failed to load the practices",
       "detail": {
         "back": "To the practices",
@@ -883,8 +885,6 @@
           "zoneNote": "Date and time are in {zone}",
           "addresseeUnnamed": "A person is chosen, with no booking",
           "seriesAudience": "This is one occurrence of a series: who it is for is set on the whole series.",
-          "keepGroups": "Groups only: {names}",
-          "groupsNote": "Only the master can choose other groups.",
           "priceNotSaved": "Everything else is saved, the price is not. {reason}"
         }
       },

@@ -164,6 +164,17 @@ export async function primeMethodTaxonomyCatalog(): Promise<void> {
 
 // -- Display ------------------------------------------------------------------
 
+/**
+ * How a stored method is read for DISPLAY: a catalog value counts as well as
+ * a label.
+ *
+ * @remarks FE-192: a master written by a seed or straight through the API
+ * stores values ("meditation — presence", "sound_healing"); without this they
+ * read as raw slugs. A value names one catalog row in every language, so the
+ * screen shows that row's label. Storage still writes labels (flattenMethods).
+ */
+export const DISPLAY_PARSE: ParseMethodsOptions = { acceptValues: true }
+
 /** `style value -> label` under a direction, for DISPLAY: the translation key
  *  first (live locale), the server catalog second, a neutral phrase last --
  *  a style the catalog no longer lists must not read as its raw slug. */
@@ -209,7 +220,7 @@ export function customMethodLabel(text: string): string {
  * DISPLAY-ONLY: the stored string itself is never re-written to the live words.
  */
 export function methodDisplayLabel(stored: string): string {
-  const parsed = parseMethods([stored])
+  const parsed = parseMethods([stored], DISPLAY_PARSE)
   const dir = parsed.directions[0]
   if (!dir) return customMethodLabel(stored)
   const style = parsed.styles[dir]?.[0]
@@ -229,7 +240,8 @@ export function methodDisplayLabel(stored: string): string {
  * the backend adds no second direction with the same label.
  */
 export function newDirectionCandidates(methods: string[]): string[] {
-  return parseMethods(methods).custom.filter((text) => !text.includes(SEP))
+  // A catalog value ("sound_healing", FE-192) names a row that exists: not new.
+  return parseMethods(methods, DISPLAY_PARSE).custom.filter((text) => !text.includes(SEP))
 }
 
 // -- Storage ------------------------------------------------------------------

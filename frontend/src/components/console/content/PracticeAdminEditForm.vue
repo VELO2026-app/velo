@@ -10,9 +10,11 @@
     - the addressee of a personal practice: the master's students (admin route). The
       API gives no name of the stored person, so a locked one is named from the
       roster;
-    - audience: everyone or the master's students; a school practice keeps its
-      school; a "specific groups" one can stay or widen -- the API gives no
-      admin the master's groups; a series occurrence has none of its own;
+    - audience: everyone, the master's students or the master's groups (FE-506,
+      BE-404: the admin's read of the master's groups; the record names its
+      groups by name, so the chosen ones are matched by name among the master's
+      own groups); a school practice keeps its school; a series occurrence has
+      none of its own;
     - no service kind here: the card changes it (FE-396).
 
   Only what changed is sent (toPracticePatch), by the admin's routes: the edit,
@@ -121,26 +123,20 @@
           :allowed-kinds="SCHOOL_AUDIENCE_KINDS"
           school-locked
         />
-        <template v-else-if="storedGroups">
-          <VRadioGroup v-model="form.audience_kind" :options="groupsKindOptions" />
-          <p class="practice-admin-edit__note practice-admin-edit__note--inset">
-            {{ t('console.practices.detail.edit.groupsNote') }}
-          </p>
-        </template>
-        <template v-else>
-          <PracticeAudiencePicker
-            v-model:kind="form.audience_kind"
-            v-model:group-ids="form.audience_group_ids"
-            :school-id="null"
-            :groups="[]"
-            :schools="[]"
-            :allowed-kinds="AUDIENCE_KINDS"
-            :students-label="t('console.masters.newPractice.students')"
-          />
-          <p class="practice-admin-edit__note practice-admin-edit__note--inset">
-            {{ t('console.masters.newPractice.noGroups') }}
-          </p>
-        </template>
+        <PracticeAudiencePicker
+          v-else
+          v-model:kind="form.audience_kind"
+          v-model:group-ids="form.audience_group_ids"
+          :school-id="null"
+          :groups="groups"
+          :schools="[]"
+          :allowed-kinds="AUDIENCE_KINDS"
+          :students-label="t('console.masters.newPractice.students')"
+          :groups-failed="groupsFailed"
+          :groups-loading="groupsLoading"
+          :error="errors.audience_group_ids"
+          @retry-groups="retryGroups"
+        />
       </VCard>
     </div>
 
@@ -209,15 +205,7 @@
 import { t } from '@/locales'
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryCache } from '@pinia/colada'
-import {
-  VButton,
-  VCard,
-  VConfirmDialog,
-  VInput,
-  VRadioGroup,
-  VSelect,
-  VTextarea,
-} from '@/components/ui'
+import { VButton, VCard, VConfirmDialog, VInput, VSelect, VTextarea } from '@/components/ui'
 import PracticeAddresseePicker from '@/components/shared/PracticeAddresseePicker.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
 import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
@@ -241,7 +229,9 @@ import type {
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useAdminTaxonomyCatalog } from '@/composables/console/useAdminTaxonomyCatalog'
 import {
+  adminMasterGroupsQuery,
   adminMasterQuery,
+  onFailedRequest,
   useAdminMutation,
   writePracticeRecord,
 } from '@/composables/queries/admin'
@@ -280,8 +270,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-// "Specific groups" is left out: the API gives an admin no master's groups.
-const AUDIENCE_KINDS: PracticeAudienceKind[] = ['public', 'students']
+const AUDIENCE_KINDS: PracticeAudienceKind[] = ['public', 'students', 'groups']
 
 const toast = useToast()
 const queryCache = useQueryCache()
@@ -289,10 +278,54 @@ const now = useNow(60_000)
 const { maySeeMoney } = useConsoleAccess()
 const priceShown = maySeeMoney()
 
+// -- The master's groups (FE-506, BE-404) --
+// Read where the picker of groups is drawn: not for a personal practice, an
+// occurrence of a series (its audience is the series') or a school's (its
+// audience is the school's pair).
+const groupsShown = computed(
+  () =>
+    !props.record.school_id &&
+    !props.record.parent_practice_id &&
+    props.record.practice_type !== 'one_on_one',
+)
+const groupsQuery = useQuery(() => ({
+  ...adminMasterGroupsQuery(props.record.master_id),
+  enabled: groupsShown.value,
+}))
+const { loading: groupsLoading, failed: groupsFailed } = screenQueryState(groupsQuery)
+// The two groups every master has ("Students", "Deleted") are not a target of a
+// practice, and a group of the master's own may be called like one of them: only
+// the master's own are offered and matched.
+const groups = computed(() => (groupsQuery.data.value ?? []).filter((g) => g.kind === 'custom'))
+// A failed refetch over the groups shown (a return to the app) is told once; a
+// first read that failed is the picker's own error with Retry.
+onFailedRequest(groupsQuery, () => {
+  if (groupsQuery.data.value !== undefined)
+    toast.error(t('masterScreens.createPractice.error.loadGroups'))
+})
+function retryGroups(): void {
+  void groupsQuery.refetch()
+}
+
+/**
+ * The ids of the groups the record names. It names them by name, and the name
+ * of a master's own group is unique among those: nothing is matched until the
+ * groups are read.
+ */
+function savedGroupIds(record: PracticeResponse): string[] {
+  if (record.audience_kind !== 'groups') return []
+  const names = new Set(record.audience_group_names ?? [])
+  return groups.value.filter((g) => names.has(g.name)).map((g) => g.id)
+}
+
 // A practice stored without a difficulty takes one, so that the validation of a
 // field this form does not show stays quiet; an unchanged one is not sent.
 function formOf(record: PracticeResponse): PracticeFormValues {
-  return { ...practiceToForm(record), difficulty: record.difficulty ?? 'beginner' }
+  return {
+    ...practiceToForm(record),
+    difficulty: record.difficulty ?? 'beginner',
+    audience_group_ids: savedGroupIds(record),
+  }
 }
 
 let baseline = formOf(props.record)
@@ -312,8 +345,11 @@ function changedLimits(v: PracticeFormValues): PracticeFormLimits {
 const { form, errors, validate } = usePracticeForm(formOf(props.record), (v) => ({
   checkFuture: scheduleChanged(v, baseline),
   limits: changedLimits(v),
-  // The stored "specific groups" audience has no ids here: kept as it is.
-  groupsUnread: v.audience_kind === props.record.audience_kind,
+  // While the groups are not read, or are not drawn, the stored "groups" audience
+  // cannot be matched to ids: that must not block an unrelated save.
+  groupsUnread:
+    v.audience_kind === props.record.audience_kind &&
+    (!groupsShown.value || groupsFailed.value || groupsLoading.value),
   directionOptional: !props.record.direction,
   addresseeOptional: !props.record.addressee_user_id,
   priceUntouched: !priceChanged(v, baseline),
@@ -335,6 +371,16 @@ watch(
     baseline = snapshotPracticeForm(next)
   },
 )
+
+// The chosen groups are known once the master's groups are read (and again when
+// they are renamed): taken over what was not typed over.
+watch(groups, () => {
+  const saved = savedGroupIds(props.record)
+  if (JSON.stringify(form.audience_group_ids) === JSON.stringify(baseline.audience_group_ids)) {
+    form.audience_group_ids = saved
+  }
+  baseline.audience_group_ids = [...saved]
+})
 
 // -- Direction and style: the master's confirmed methods --
 // The record of a public practice carries them; the admin's own answers (a
@@ -412,22 +458,16 @@ const addresseeName = computed(() => {
 const readStudents = (limit: number, offset: number, signal: AbortSignal) =>
   getMasterStudentsForAdmin(props.record.master_id, limit, offset, signal)
 
-// -- "Specific groups", stored: keep it or widen it --
-const storedGroups = computed(() => props.record.audience_kind === 'groups')
-const groupsKindOptions = computed(() => [
-  {
-    value: 'groups',
-    label: t('console.practices.detail.edit.keepGroups', {
-      names: (props.record.audience_group_names ?? []).join(', '),
-    }),
-  },
-  { value: 'public', label: t('practice.audience.public') },
-  { value: 'students', label: t('console.masters.newPractice.students') },
-])
-
 // A personal practice and an occurrence of a series draw no picker, so theirs never differs.
 function audienceChanged(): boolean {
-  return form.audience_kind !== (props.record.audience_kind ?? 'public')
+  if (form.audience_kind !== (props.record.audience_kind ?? 'public')) return true
+  if (form.audience_kind !== 'groups') return false
+  // The saved groups again from the record, not from the form: it may be typed over.
+  const saved = new Set(savedGroupIds(props.record))
+  return (
+    form.audience_group_ids.length !== saved.size ||
+    form.audience_group_ids.some((id) => !saved.has(id))
+  )
 }
 
 // -- Save --
@@ -486,7 +526,7 @@ async function save(): Promise<void> {
     try {
       const preview = await previewAudienceForMaster(props.record.id, {
         audience_kind: form.audience_kind,
-        group_ids: [],
+        group_ids: form.audience_kind === 'groups' ? form.audience_group_ids : [],
       })
       if (preview.stranded_count > 0) {
         stranded.value = preview.stranded_count

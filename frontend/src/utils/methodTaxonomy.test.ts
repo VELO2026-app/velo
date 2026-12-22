@@ -193,8 +193,32 @@ describe('display of a value the catalog does not list', () => {
   })
 })
 
+// FE-192: a seed (goodo-brand seeds/demo.json) or a client of the API stores
+// catalog values, not labels; on screen they read as the catalog's rows.
+describe('display of a stored catalog value', () => {
+  beforeEach(() => applyTaxonomyCatalog(TEST_CATALOG))
+
+  it('reads a value pair and a bare value as their labels', () => {
+    expect(methodDisplayLabel('meditation — presence')).toBe('Медитация — Медитация присутствия')
+    expect(methodDisplayLabel('breathwork')).toBe('Дыхательные практики')
+  })
+
+  it('still reads a label pair, and keeps an unknown value verbatim', () => {
+    expect(methodDisplayLabel('Йога — Хатха-йога')).toBe('Йога — Хатха-йога')
+    expect(methodDisplayLabel('sound_healing')).toBe('sound_healing')
+  })
+
+  it('leaves storage on labels: the plain parse still surfaces a value as own text', () => {
+    expect(parseMethods(['breathwork']).custom).toEqual(['breathwork'])
+  })
+})
+
 describe('newDirectionCandidates', () => {
   beforeEach(() => applyTaxonomyCatalog(TEST_CATALOG))
+
+  it('never offers a catalog value: its row exists (FE-192)', () => {
+    expect(newDirectionCandidates(['breathwork', 'терапия'])).toEqual(['терапия'])
+  })
 
   it('offers the bare strings the catalog does not list', () => {
     expect(newDirectionCandidates(['Йога', 'терапия', 'пилатес'])).toEqual(['терапия', 'пилатес'])

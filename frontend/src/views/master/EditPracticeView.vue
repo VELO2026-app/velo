@@ -252,7 +252,8 @@
             <!-- A practice without a school: the classic three kinds. No
                  schools are offered -- a school cannot be given to an
                  existing practice -- so the picker's school model is a
-                 constant null that never changes. -->
+                 constant null that never changes. Only its master edits
+                 it here, so the 'students' kind reads as on Create (FE-192). -->
             <PracticeAudiencePicker
               v-else
               v-model:kind="form.audience_kind"
@@ -263,6 +264,7 @@
               :groups-failed="customGroupsFailed"
               :groups-loading="customGroupsLoading"
               :error="errors.audience_group_ids"
+              :students-label="t('masterScreens.createPractice.audience.allMyStudents')"
               @retry-groups="reloadCustomGroups"
             />
           </div>

@@ -518,12 +518,13 @@ describe('UserDashboardView', () => {
     })
 
     it('error: shows the load error with Retry, NOT the empty copy, and toasts the fallback (FE-242)', async () => {
-      // B8 (PROMPT №747): 'service_unavailable' is not a real backend code --
-      // unmapped, lands on bookings.ts's own fallback (:150).
+      // B8 (PROMPT №747): an unmapped code lands on bookings.ts's own
+      // fallback. (FE-192 gave 'service_unavailable' a phrase, so the
+      // fixture names a code the catalog does not carry.)
       // FE-242 supersedes W15's "same DOM as empty": an error that reads as
       // "nothing upcoming" hides a practice the user may have booked.
       vi.mocked(bookingsApi.getUpcomingBookings).mockRejectedValueOnce(
-        new ApiResponseError(503, 'Сервис бронирований недоступен', 'service_unavailable'),
+        new ApiResponseError(503, 'Сервис бронирований недоступен', 'bookings_down'),
       )
       mount()
       await flush()

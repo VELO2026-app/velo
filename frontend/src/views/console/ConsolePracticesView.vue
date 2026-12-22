@@ -1,15 +1,18 @@
 <!--
   VELO Frontend -- ConsolePracticesView (FE-262, slice 3)
 
-  The practices module of the web console: every practice of the platform
-  (not drafts, not deleted) in one table, a tab per scope (upcoming / past /
-  all) and a pager. A row opens the practice (console-practices-detail).
+  The practices module of the web console: every published practice of the
+  platform in one table, a tab per scope (upcoming / past / all) and a pager,
+  and a tab of the masters' drafts (FE-506, BE-404) -- the one place a draft is
+  found, to be deleted from its card. A row opens the practice
+  (console-practices-detail).
 
   Data: `GET /admin/practices?scope=&limit=&offset=`, one Colada entry per
   scope and page (composables/queries/admin.ts). The scope and the page live
   in the URL (`?scope=past&page=2`), so a reload and the back button keep
-  them. The API lists newest first, so the upcoming scope is paged from the
-  end to put the nearest practices on page 1 (loadPracticesPage). The API has
+  them. The API lists newest first (the drafts by their creation), so the
+  upcoming scope is paged from the end to put the nearest practices on page 1
+  (loadPracticesPage). The API has
   no search, filter by direction / master / date, or price: the table shows
   what the answer carries. A demo build (api/adminListSearch.ts, FE-271) adds
   the search and the filters, names each practice's type and counts every tab.
@@ -93,7 +96,9 @@
           <template #empty>{{
             search?.filtered.value
               ? t('adminScreens.adminReports.filterNoHits')
-              : t('console.practices.empty')
+              : scope === 'draft'
+                ? t('console.practices.emptyDraft')
+                : t('console.practices.empty')
           }}</template>
         </ConsoleTable>
         <ConsolePager
@@ -146,7 +151,7 @@ const router = useRouter()
 const toast = useToast()
 const directionName = useDirectionName()
 
-const SCOPES: readonly AdminPracticeScope[] = ['upcoming', 'past', 'all']
+const SCOPES: readonly AdminPracticeScope[] = ['upcoming', 'past', 'all', 'draft']
 
 // The URL is the state; a value it does not know falls back to the default.
 const scope = computed<AdminPracticeScope>(() => {

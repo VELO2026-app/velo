@@ -490,8 +490,13 @@ export function getReturnMetric(
 // Oversight: practices (list + detail/roster) (E9)
 // ============================================================================
 
-/** Scope filter for the global practices list (backend: ?scope=). */
-export type AdminPracticeScope = 'all' | 'upcoming' | 'past'
+/**
+ * Scope filter for the global practices list (backend: ?scope=). `all`,
+ * `upcoming` and `past` list the published practices; `draft` (BE-404) lists
+ * the drafts of every master only, newest created first, each item's `status`
+ * being `"draft"` (elsewhere it is upcoming or past by time).
+ */
+export type AdminPracticeScope = 'all' | 'upcoming' | 'past' | 'draft'
 
 /** Global practices oversight list, scope-filtered and paginated. */
 export function getAdminPractices(
