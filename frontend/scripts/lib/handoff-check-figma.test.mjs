@@ -68,7 +68,7 @@ function section(noteLines, fillOpacity) {
   screen.appendChild(
     new Node('TEXT', 'title', {
       characters: 'Привет',
-      fontName: { family: 'Marmelad', style: 'Regular' },
+      fontName: { family: 'VELO Marmelad', style: 'Regular' },
       textStyleId: 'style:fs-16',
     }),
   )
@@ -101,13 +101,69 @@ function check(noteLines, tokenRequests, fillOpacity) {
 
 const TOKEN_LINE = 'Новые токены: accent/mint = #a1e0c7, gap 13px — FE-231'
 
-test('H-10: an instance of a master on «Kit и токены» passes; one from «User App» is an error', async () => {
-  /** @param {string} pageName */
-  const run = (pageName) => {
+/**
+ * Runs HANDOFF_CHECK on a section whose title has the given font family and text style.
+ * @param {string | null} family null = several fonts in one layer (figma.mixed)
+ * @param {string | null} style
+ */
+function checkText(family, style) {
+  const sec = section([TOKEN_LINE], undefined)
+  const mixed = Symbol('mixed')
+  /** @type {any} */
+  const title = sec.children[0].children[0]
+  title.fontName = family === null ? mixed : { family, style: 'Regular' }
+  title.textStyleId = style === null ? '' : 'style:x'
+  const figma = {
+    mixed,
+    getNodeByIdAsync: (id) => Promise.resolve(id === sec.id ? sec : null),
+    getStyleByIdAsync: () => Promise.resolve({ name: style }),
+  }
+  const fn = runInNewContext(`${CHECK}\n;HANDOFF_CHECK`, { figma })
+  return fn(sec.id, { tokenRequests: { 'FE-231': 'done' } })
+}
+
+test('H-05: the product font with its own text styles passes (gold: VELO Marmelad, Goodo: Manrope)', async () => {
+  for (const [family, style] of [
+    ['VELO Marmelad', 'velo/fs-16'],
+    ['VELO Marmelad', 'velo/fs-18 · Bold'],
+    ['VELO Marmelad', 'velo/fs-16/lh 24'],
+    ['Manrope', 'goodo/app/text/Body 16'],
+    ['Manrope', 'goodo/app/text/DSGN-32/Heading'],
+  ]) {
+    const r = await checkText(family, style)
+    assert.equal(r.errors['H-05'], undefined, `${family} | ${style}`)
+    assert.equal(r.ready, true, `${family} | ${style}`)
+  }
+})
+
+test("H-05: the font before DSGN-39, another font, no style or the other product's style is an error", async () => {
+  for (const [family, style] of [
+    ['Marmelad', 'velo/fs-16'],
+    ['Inter', 'velo/fs-16'],
+    ['Montserrat', 'goodo/text/Body 16'],
+    ['VELO Marmelad', null],
+    ['VELO Marmelad', 'doc/body'],
+    ['VELO Marmelad', 'goodo/app/text/Body 16'],
+    ['Manrope', 'velo/fs-16'],
+    ['Manrope', null],
+    [null, 'velo/fs-16'],
+  ]) {
+    const r = await checkText(family, style)
+    assert.equal(r.errors['H-05'], 1, `${family} | ${style}`)
+    assert.equal(r.ready, false, `${family} | ${style}`)
+  }
+})
+
+test('H-10: only the kit, the Goodo library sets and the app background are known masters', async () => {
+  /**
+   * @param {string} pageName
+   * @param {string} component
+   */
+  const run = async (pageName, component) => {
     const sec = section([TOKEN_LINE], undefined)
-    const master = new Node('PAGE', pageName).appendChild(new Node('COMPONENT', 'VButton'))
+    const master = new Node('PAGE', pageName).appendChild(new Node('COMPONENT', component))
     /** @type {any} */
-    const inst = new Node('INSTANCE', 'VButton')
+    const inst = new Node('INSTANCE', component)
     inst.getMainComponentAsync = () => Promise.resolve(master)
     sec.children[0].appendChild(inst)
     const figma = {
@@ -116,11 +172,16 @@ test('H-10: an instance of a master on «Kit и токены» passes; one from 
       getStyleByIdAsync: () => Promise.resolve({ name: 'velo/fs-16' }),
     }
     const fn = runInNewContext(`${CHECK}\n;HANDOFF_CHECK`, { figma })
-    return fn(sec.id, { tokenRequests: { 'FE-231': 'Done' } })
+    return (await fn(sec.id, { tokenRequests: { 'FE-231': 'done' } })).errors['H-10']
   }
-  assert.equal((await run('Kit и токены')).errors['H-10'], undefined)
-  assert.equal((await run('User App')).errors['H-10'], 1)
-  assert.equal((await run('Фронт · Kit и токены')).errors['H-10'], 1)
+  assert.equal(await run('Kit и токены', 'VButton'), undefined)
+  assert.equal(await run('Goodo · Библиотека', 'Goodo / VButton'), undefined)
+  assert.equal(await run('Скины', 'Asset / App background (skin gold)'), undefined)
+  assert.equal(await run('Goodo · Библиотека', 'VButton'), 1)
+  assert.equal(await run('Скины', 'Logo'), 1)
+  assert.equal(await run('User App', 'VButton'), 1)
+  assert.equal(await run('User App', 'Goodo / VButton'), 1)
+  assert.equal(await run('Фронт · Kit и токены', 'VButton'), 1)
 })
 
 test('H-06/H-08: a raw value with no note line is an error', async () => {
@@ -481,4 +542,32 @@ test('DESIGNER.startExperiment: the copy keeps the mode its source showed (gold 
   assert.equal(r.created.length, 1)
   assert.deepEqual(copy.explicitVariableModes, { c1: 'g' })
   assert.equal(DESIGNER.version > 2026112400, true)
+})
+
+test('DESIGNER.fix: assigns the text styles H-05 accepts and refuses any other', async () => {
+  const LIB = script('designer-lib.figma.js')
+  /** @param {string} textStyle */
+  const run = async (textStyle) => {
+    const page = new Node('PAGE', 'Эксперименты · Тест')
+    /** @type {any} */ const pageData = page
+    pageData.setPluginData = (k, v) => (page.data[k] = v)
+    /** @type {any} */
+    const text = page.appendChild(new Node('TEXT', 'title'))
+    let applied = null
+    text.setTextStyleIdAsync = (id) => Promise.resolve(void (applied = id))
+    const figma = {
+      getNodeByIdAsync: () => Promise.resolve(text),
+      getLocalTextStylesAsync: () =>
+        Promise.resolve([{ id: 'S:1', name: textStyle, fontName: { family: 'X', style: 'Y' } }]),
+      loadFontAsync: () => Promise.resolve(),
+      saveVersionHistoryAsync: () => Promise.resolve(),
+    }
+    const DESIGNER = runInNewContext(`${LIB}\n;DESIGNER`, { figma, Object, JSON, Date })
+    await DESIGNER.fix([{ id: text.id, textStyle }])
+    return applied
+  }
+  assert.equal(await run('velo/fs-16'), 'S:1')
+  assert.equal(await run('goodo/app/text/Body 16'), 'S:1')
+  await assert.rejects(run('goodo/text/Body 16'), /only velo\/fs-\* and goodo\/app\/text\/\*/)
+  await assert.rejects(run('doc/body'), /only velo\/fs-\*/)
 })

@@ -13,7 +13,8 @@
  *   H-02 error  screen frame name `<Title> / <State> / 402`, width 402
  *   H-03 error  generic layer names (Frame 12, Group 3, Rectangle 84, Vector …)
  *   H-04 error  groups (allowed only as `Art / <name>` vector art)
- *   H-05 error  product text: font Marmelad, text style velo/fs-*
+ *   H-05 error  product text: the product's font with its own text style (PRODUCT_TEXT):
+ *               gold `VELO Marmelad` + velo/fs-*, Goodo `Manrope` + goodo/app/text/*
  *   H-06 error  solid fill/stroke without a variable; WARN only when the hex is on a
  *               `Новое` note line that links a token request FE-NNN whose status is
  *               approved or done (opts.tokenRequests, protocol §10)
@@ -21,7 +22,8 @@
  *   H-08 error  gap / padding (any side) / radius > 0 without a variable; WARN under
  *               the same approved-request rule as H-06
  *   H-09 error  hidden layers
- *   H-10 error  instance of a component that is not in the Kit (missing or remote/unknown main)
+ *   H-10 error  instance of a component that is not a mirror master (MASTERS: the kit, the
+ *               `Goodo / …` library sets, the app background) or whose main is missing / remote
  *   H-11 error  raw values or unknown components without a `Новое` note
  *   H-12 error  new icon: COMPONENT `icon/<name>`, square, one colour
  *
@@ -34,11 +36,15 @@
  * Layers inside the note (`Новое`, `Note …`) are not checked.
  */
 const HANDOFF_CHECK = async (nodeId, opts) => {
-  const o = Object.assign({ limit: 6, width: 402, kitPages: /^Kit и токены$/, tokenRequests: {} }, opts || {});
+  const o = Object.assign({ limit: 6, width: 402, tokenRequests: {} }, opts || {});
   const root = await figma.getNodeByIdAsync(nodeId);
   if (!root) return { error: 'node not found: ' + nodeId };
 
   const GENERIC = /^(Frame|Group|Rectangle|Ellipse|Vector|Line|Text|Component|Instance|Union|Polygon|Star|Boolean|Subtract|Intersect|Exclude|Image|image|Slice) ?[\d ]*$/;
+  // H-05: font family -> its text styles (DSGN-39: gold moved from `Marmelad` to `VELO Marmelad`)
+  const PRODUCT_TEXT = new Map([['VELO Marmelad', /^velo\/fs-/], ['Manrope', /^goodo\/app\/text\//]]);
+  // H-10: page -> the masters a screen may use from it (page names: protocol §2)
+  const MASTERS = new Map([['Kit и токены', /./], ['Goodo · Библиотека', /^Goodo \/ /], ['Скины', /^Asset \/ App background/]]);
   // the same list as protocol §5 H-07
   const ABS_OK = /^(Background|TabBar|Overlay|Art \/|Badge|Dot|Note|Новое)/;
   const NOTE = /^(Новое|Note)/;
@@ -149,7 +155,8 @@ const HANDOFF_CHECK = async (nodeId, opts) => {
       fonts[fam] = (fonts[fam] || 0) + 1;
       let style = null;
       if (n.textStyleId && n.textStyleId !== figma.mixed) { const s = await figma.getStyleByIdAsync(n.textStyleId); style = s && s.name; }
-      if (fam !== 'Marmelad' || !style || !/^velo\/fs-/.test(style)) E('H-05', n, { font: fam, style });
+      const styles = PRODUCT_TEXT.get(fam);
+      if (!styles || !style || !styles.test(style)) E('H-05', n, { font: fam, style });
     }
     if ('layoutMode' in n && n.type !== 'INSTANCE') {
       if (n.layoutMode === 'NONE' && n.children && n.children.length >= 2 && !ABS_OK.test(n.name) && !STATE_FRAME.test(n.name)) W('H-07', n, { children: n.children.length });
@@ -173,7 +180,8 @@ const HANDOFF_CHECK = async (nodeId, opts) => {
       const page = p && p.name;
       const name = mc ? ((mc.parent && mc.parent.type === 'COMPONENT_SET') ? mc.parent.name : mc.name) : '?';
       mains[name] = (mains[name] || 0) + 1;
-      if (!mc || mc.remote || !page || !o.kitPages.test(page)) { unknownMains++; E('H-10', n, { component: name, page }); }
+      const masters = MASTERS.get(page);
+      if (!mc || mc.remote || !masters || !masters.test(name)) { unknownMains++; E('H-10', n, { component: name, page }); }
       return; // instance internals belong to the master
     }
     if ('children' in n) for (const c of n.children) await visit(c, depth + 1);
