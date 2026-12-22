@@ -121,6 +121,15 @@
     "education.admin.replacing",
     "education.admin.removeConfirm",
     "console.settings.instance.option.meet.title",
-    "console.settings.instance.option.meet.hint"
+    "console.settings.instance.option.meet.hint",
+    "console.companies.employees.note.label",
+    "console.companies.employees.note.edit",
+    "console.companies.employees.note.editName",
+    "console.companies.employees.note.placeholder",
+    "console.companies.employees.note.erase",
+    "console.companies.employees.note.eraseConfirm",
+    "console.companies.employees.note.saved",
+    "console.companies.employees.note.erased",
+    "console.companies.employees.note.failed"
   ]
 }

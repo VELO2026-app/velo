@@ -336,6 +336,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     ...SUMS,
   ],
   changeEmployees: ['adminSchools', 'adminSchoolCard', 'adminPractices', 'adminPractice'],
+  setEmployeeNote: ['adminSchools', 'adminSchoolCard'],
   setCompanyLimit: ['adminSchools', 'adminSchoolCard'],
   setRoleAccess: ['adminRoles', 'adminMyAccess', 'adminAudit'],
   createRole: ['adminRoles', 'adminAudit'],

@@ -7,8 +7,13 @@
   member shows the sessions left in the current period. The status filter, the
   search and the page live in the URL, and the server applies them.
 
+  The admins' note about a person (BE-392, CompanyNoteModal) is one line of the
+  table, cut when it is long and whole in its dialog; the search finds by it.
+  It is personal data: it is shown here and sent to its own request, never put
+  into a toast or a log.
+
   Background refetch keeps the table; a failed one is told once. Read-only (a
-  role that only views the schools): the table alone. A write that finds the
+  role that only views the schools): the table and the notes to read. A write that finds the
   school open again (409 school_not_closed) asks for the card to be re-read.
 -->
 
@@ -76,6 +81,31 @@
         <template #cell-name="{ row }">
           <PersonCell :name="row.person.display_name || DASH" :sub="contacts(row.person)" />
         </template>
+        <template #cell-note="{ row }">
+          <div class="company-employees__stack company-employees__note-cell">
+            <button
+              v-if="row.person.note"
+              type="button"
+              class="company-employees__note"
+              @click="openNote(row.person)"
+            >
+              {{ row.person.note }}
+            </button>
+            <span v-else>{{ DASH }}</span>
+            <!-- Not a kit button: the glow of one lies over the line above it (gold). -->
+            <button
+              v-if="!readonly"
+              type="button"
+              class="company-employees__note-edit"
+              :aria-label="
+                t('console.companies.employees.note.editName', { name: row.person.display_name })
+              "
+              @click="openNote(row.person)"
+            >
+              {{ t('console.companies.employees.note.edit') }}
+            </button>
+          </div>
+        </template>
         <template #cell-joined="{ row }">{{ formatDay(row.person.joined_at) }}</template>
         <template #cell-status="{ row }">
           <div class="company-employees__stack">
@@ -130,6 +160,15 @@
       @confirm="exclude"
       @cancel="target = null"
     />
+    <CompanyNoteModal
+      v-if="noted"
+      :open="noteOpen"
+      :person="noted"
+      :readonly="readonly"
+      :saving="savingNote"
+      @save="saveNote"
+      @close="noteOpen = false"
+    />
   </div>
 </template>
 
@@ -137,11 +176,12 @@
 import { t } from '@/locales'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@pinia/colada'
+import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VConfirmDialog, VInput, VSegment } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsolePager from '@/components/console/ConsolePager.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
+import CompanyNoteModal from '@/components/console/companies/CompanyNoteModal.vue'
 import { sessionLimitLine, telegramHandle } from '@/components/console/companies/companyText'
 import { formatDay } from '@/components/console/finance/financeFormat'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
@@ -151,10 +191,12 @@ import {
   bindCompanyEmployee,
   excludeCompanyEmployee,
   SEARCH_MAX_LENGTH,
+  setCompanyEmployeeNote,
   type CompanyEmployee,
   type SessionLimitEmployee,
 } from '@/api/adminCompanies'
 import { ApiResponseError } from '@/api/client'
+import type { PaginatedAdminCompanyEmployees } from '@/api/types'
 import {
   CONSOLE_PAGE_SIZE,
   consoleCompanyEmployeesQuery,
@@ -162,6 +204,7 @@ import {
   onFailedRequest,
   useAdminMutation,
 } from '@/composables/queries/admin'
+import { adminKeys } from '@/composables/queries/adminKeys'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { lastPageOf } from '@/composables/console/useRouteListState'
 import { useClampedPage } from '@/composables/console/useUrlPage'
@@ -257,7 +300,8 @@ const rows = computed(() =>
 const total = computed(() => query.data.value?.total ?? 0)
 
 const columns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'name', label: t('console.companies.employees.name') },
+  { key: 'name', label: t('console.companies.employees.name'), grow: 1.4 },
+  { key: 'note', label: t('console.companies.employees.note.label') },
   { key: 'joined', label: t('console.companies.employees.joined'), width: 120, secondary: true },
   { key: 'status', label: t('console.companies.employees.statusColumn'), width: 140 },
   ...(limited.value
@@ -345,6 +389,57 @@ async function exclude(): Promise<void> {
     toast.error(extractApiError(e, t('console.companies.employees.excludeFailed')))
   }
 }
+
+// The person stays while the dialog closes, so its words do not blink.
+const noted = ref<CompanyEmployee | null>(null)
+const noteOpen = ref(false)
+function openNote(person: CompanyEmployee): void {
+  noted.value = person
+  noteOpen.value = true
+}
+
+const queryCache = useQueryCache()
+const noteMutation = useAdminMutation(
+  'setEmployeeNote',
+  ({ userId, note }: { userId: string; note: string | null }) =>
+    setCompanyEmployeeNote(props.companyId, userId, note),
+  {
+    write: (saved) =>
+      queryCache.setQueryData(
+        adminKeys.companyEmployees(props.companyId, asked.value, status.value, page.value),
+        (held: PaginatedAdminCompanyEmployees | undefined) =>
+          held && {
+            ...held,
+            items: held.items.map((p) => (p.user_id === saved.user_id ? saved : p)),
+          },
+      ),
+    waitForRefetch: false,
+  },
+)
+const savingNote = computed(() => noteMutation.asyncStatus.value === 'loading')
+
+async function saveNote(note: string | null): Promise<void> {
+  if (savingNote.value || !noted.value) return
+  try {
+    await noteMutation.mutateAsync({ userId: noted.value.user_id, note })
+    noteOpen.value = false
+    toast.success(
+      note === null
+        ? t('console.companies.employees.note.erased')
+        : t('console.companies.employees.note.saved'),
+    )
+  } catch (e) {
+    const code = e instanceof ApiResponseError ? e.code : ''
+    if (code === 'employee_not_found' || code === 'school_not_closed') {
+      noteOpen.value = false
+      toast.error(refusal(code))
+      if (code === 'school_not_closed') emit('not-company')
+      else void query.refetch()
+      return
+    }
+    toast.error(extractApiError(e, t('console.companies.employees.note.failed')))
+  }
+}
 </script>
 
 <style scoped>
@@ -398,6 +493,43 @@ async function exclude(): Promise<void> {
 
 .company-employees__stack--end {
   align-items: flex-end;
+}
+
+.company-employees__note-cell {
+  gap: 0;
+  width: 100%;
+}
+
+/* One line of the note; the whole of it is in the dialog the line opens. */
+.company-employees__note {
+  overflow: hidden;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.company-employees__note-edit {
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--velo-fs-12);
+  color: var(--velo-text-primary);
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.company-employees__note:focus-visible,
+.company-employees__note-edit:focus-visible {
+  outline: 2px solid var(--velo-primary);
 }
 
 .company-employees__sub {
