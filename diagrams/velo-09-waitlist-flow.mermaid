@@ -62,16 +62,23 @@ sequenceDiagram
     Note over U3: User has 30 minutes to respond
 
     alt User confirms in time
-        U3->>API: POST /bookings (from waitlist)
-        API->>DB: INSERT booking (user_3)
+        U3->>API: POST /waitlist/{id}/confirm
+        API->>DB: Recheck capacity (practice locked)
+        API->>DB: INSERT booking (user_3) + purchase
         API->>DB: UPDATE practice (current = 2)
         API->>DB: UPDATE waitlist (status=converted)
         API-->>U3: ✓ Booking confirmed!
 
         Note over DB: Practice FULL again (2/2)
 
+    else Someone booked the spot first
+        U3->>API: POST /waitlist/{id}/confirm
+        API->>DB: Recheck capacity: FULL
+        API->>DB: UPDATE waitlist (status=waiting, same position)
+        API-->>U3: 400 Spot is no longer available, returned to waitlist
+
     else User declines
-        U3->>API: POST /waitlist/{id}/decline
+        U3->>API: DELETE /waitlist/{id}
         API->>DB: UPDATE waitlist (status=declined)
         API->>DB: SELECT next from waitlist
         DB-->>API: (no more users)
@@ -79,11 +86,13 @@ sequenceDiagram
 
         Note over DB: Practice has 1 spot open
 
-    else User doesn't respond (30 min timeout)
-        Note over Bot: 30 minutes elapsed
+    else User confirms after the 30 min window
+        Note over API,DB: No timer: only a late confirm sets expired<br/>until then the entry stays notified, unless the user declines,<br/>the practice is cancelled or the user is blocked
+        U3->>API: POST /waitlist/{id}/confirm
         API->>DB: UPDATE waitlist (status=expired)
         API->>DB: SELECT next from waitlist
         DB-->>API: (no more users)
+        API-->>U3: 400 Waitlist offer has expired
         Bot->>U3: ⏰ Waitlist spot expired
 
         Note over DB: Practice has 1 spot open
@@ -100,10 +109,24 @@ sequenceDiagram
         Note over API,Bot: Process waitlist in order:<br/>1. Notify user_4 (position=1)<br/>2. If user_4 declines/expires → notify user_5<br/>3. If user_5 declines/expires → notify user_6<br/>4. If all decline/expire → spot stays open
     end
 
+    %% Other ways out of the queue
+    rect rgb(255, 243, 224)
+        Note over U1,DB: Other ways out of the queue
+
+        U3->>API: DELETE /waitlist/{id} while waiting
+        API->>DB: UPDATE waitlist (status=left)
+
+        Note over API,DB: Practice cancelled:<br/>every waiting or notified entry → left
+
+        Note over API,DB: Person blocked by the master or in the school:<br/>waiting or notified entry → removed<br/>if it was notified, the next one is notified
+
+        Note over U3,DB: left, declined, expired, converted, removed can join again:<br/>the same row → waiting, at the end of the queue
+    end
+
     %% Waitlist model
     rect rgb(227, 242, 253)
         Note over DB: Waitlist Table Schema
-        Note over DB: • id<br/>• practice_id<br/>• user_id<br/>• position (auto-increment)<br/>• status (waiting|notified|converted|declined|expired)<br/>• joined_at<br/>• notified_at<br/>• expires_at (notified_at + 30 min)<br/>• created_at
+        Note over DB: • id<br/>• practice_id<br/>• user_id<br/>• position (MAX + 1 within the practice)<br/>• status (waiting|notified|converted|left|declined|expired|removed)<br/>• joined_at<br/>• notified_at<br/>• expires_at (notified_at + 30 min)<br/>• created_at, updated_at<br/>• one row per practice and user
     end
 
     Note over U1,Bot: Waitlist ensures fair access + automatic notifications

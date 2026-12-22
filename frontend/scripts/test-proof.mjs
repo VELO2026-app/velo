@@ -103,7 +103,9 @@ async function runTests(tree, member, files) {
     ...['--reporter=json', '--includeTaskLocation', '--passWithNoTests', `--outputFile=${report}`],
   ]
   // As CI runs them: a missing snapshot fails instead of being written.
-  const env = { ...cleanEnv(), CI: 'true' }
+  // That CI flag lifts the local worker cap of vitest.config.ts, so the cap is set here.
+  const cap = process.env.CI ? {} : { VITEST_MAX_WORKERS: '4' }
+  const env = { ...cap, ...cleanEnv(), CI: 'true' }
   const { output } = await command('pnpm', args, join(tree, member), env)
   if (!existsSync(report)) throw new Error(`vitest wrote no report:\n${output}`)
   const root = realpathSync(tree)

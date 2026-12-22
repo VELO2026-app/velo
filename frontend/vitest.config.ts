@@ -117,6 +117,9 @@ export default defineConfig({
     // throws without one); the suite runs as an instance in euros. A test of
     // another currency stubs VITE_CURRENCY.
     env: { VITE_CURRENCY: 'eur' },
+    // Parallel agent threads share one machine: an uncapped local run times tests out.
+    // VITEST_MAX_WORKERS overrides the cap; CI keeps the default.
+    ...(process.env.CI ? {} : { maxWorkers: 4 }),
     // Two projects (FE-157 5C): the happy-dom environment cost 77 of 99 s.
     // Pure utils/platform tests need no DOM and run under plain node.
     projects: [

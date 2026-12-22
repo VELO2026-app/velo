@@ -16,7 +16,7 @@ sequenceDiagram
 
         Note over M: Practice happens
 
-        M->>API: Mark practice completed
+        Note over API: Background worker completes the practice<br/>once its end + buffer has passed
         API->>DB: master_ledger: UPDATE frozen→available
         API->>DB: master_ledger: -7.50 (commission)
         API->>DB: company_ledger: +7.50
@@ -34,7 +34,7 @@ sequenceDiagram
 
         Note over M: Practice happens
 
-        M->>API: Mark practice completed
+        Note over API: Background worker completes the practice<br/>once its end + buffer has passed
         API->>DB: master_ledger: UPDATE frozen→available
         Note over DB: NO commission entry!
 
@@ -52,7 +52,7 @@ sequenceDiagram
 
         Note over M: Practice happens
 
-        M->>API: Mark practice completed
+        Note over API: Background worker completes the practice<br/>once its end + buffer has passed
         API->>DB: master_ledger: UPDATE frozen→available
         Note over DB: NO commission!
 
@@ -69,7 +69,7 @@ sequenceDiagram
 
         Note over M: Practice happens
 
-        M->>API: Mark practice completed
+        Note over API: Background worker completes the practice<br/>once its end + buffer has passed
         API->>DB: master_ledger: UPDATE frozen→available
         API->>DB: master_ledger: -3.75 (commission)
         API->>DB: company_ledger: +3.75

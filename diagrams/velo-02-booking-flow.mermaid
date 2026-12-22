@@ -28,7 +28,7 @@ sequenceDiagram
     %% 4. Top up if needed
     alt Balance insufficient
         U->>API: POST /payments/topup {amount: 50}
-        Note over U,API: Top-up is velpay, by its contract; until it is connected: 503 no_payment_service
+        Note over U,API: Top-up is velpay, by its contract. Until it is connected: 503 no_payment_service
     end
 
     %% 5. Purchase practice
@@ -66,7 +66,7 @@ sequenceDiagram
     API-->>U: Joined practice
 
     %% 9. Practice completes
-    Note over API,DB: Master marks practice as completed
+    Note over API,DB: Background worker completes the practice<br/>once its end + buffer has passed
 
     rect rgb(232, 245, 233)
         Note over API,DB: Unfreeze + Commission
