@@ -9,8 +9,9 @@
 #
 # The list is AdminMasterDetail.documents (GET /admin/masters/{user_id}): the
 # review of an application and the master's card read the same answer. Every
-# change is written to the audit (masters/documents_service.py). A draft of
-# an application not sent yet is no document here: 404.
+# change is written to the audit (masters/documents_service.py). A draft not
+# sent yet is no document here: 404. The document of a method change-request
+# (BE-258, GET /admin/masters/method-change-requests) is one of these.
 # =============================================================================
 from typing import Annotated
 from uuid import UUID

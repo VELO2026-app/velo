@@ -78,6 +78,7 @@ const request = (
   current_methods: [],
   proposed_methods: [],
   comment,
+  document: null,
   submitted_at: '2026-12-01T10:00:00Z',
 })
 

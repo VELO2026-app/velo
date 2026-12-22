@@ -88,6 +88,7 @@ function request(overrides: Partial<AdminMethodChangeItem> = {}): AdminMethodCha
     current_methods: ['Медитация'],
     proposed_methods: ['Медитация'],
     comment: null,
+    document: null,
     submitted_at: new Date(Date.now() - 3600000).toISOString(),
     ...overrides,
   }

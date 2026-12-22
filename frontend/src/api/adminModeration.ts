@@ -2,18 +2,21 @@
 // VELO Frontend -- the file of a method-change request (FE-271, BE-258)
 // =============================================================================
 //
-// PROPOSED CONTRACT, NOT AN EXISTING API: a method-change request carries the
-// master's `attachment`. Everything else of BE-258 and BE-227 (the names, the
-// comment, the reason filter) is in the API. The screen reads the field as
-// optional, so an answer without it shows no file.
+// INVENTED, NOT THE API'S: the `attachment` of a demo build. The API answers
+// `document` (BE-258), a document of the master's card (title, institution,
+// year, size): it has no file name and no address, the file is
+// `GET /admin/masters/{user_id}/documents/{id}/file`. No screen reads it yet.
+// Everything else of BE-258 and BE-227 (the names, the comment, the reason
+// filter) comes from the API as it is.
 //
-// Until the API ships only a demo build answers (VITE_FINANCE_DEMO=true at
-// build time) from a lazy module that a normal build does not contain.
+// Until a screen shows `document`, only a demo build has a file
+// (VITE_FINANCE_DEMO=true at build time), from a lazy module that a normal
+// build does not contain.
 // =============================================================================
 
 import type { AdminMethodChangeItem, PaginatedMethodChangeRequestsResponse } from '@/api/types'
 
-/** The file a master attached to a method-change request. */
+/** The invented file of a demo build's method-change request; the API answers `document`. */
 export interface MethodChangeAttachment {
   file_name: string
   size_bytes: number

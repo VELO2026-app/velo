@@ -11,9 +11,13 @@
 
 import enum
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+
+from app.core.text import blank_is_none, no_nul
+from app.modules.schools.models import MEMBER_NOTE_LENGTH
 
 
 class AdminEmployeeStatus(enum.StrEnum):
@@ -34,7 +38,8 @@ class AdminCompanyEmployee(BaseModel):
     the one reader's form (users/helpers.py telegram_username); null when
     there is none. joined_at -- when the person joined the school; a block
     carries it over. excluded_at -- when the person was blocked; null for a
-    member.
+    member. note -- the admins' own words about the person (BE-392), null --
+    none; nobody but an admin is ever shown it.
     """
 
     user_id: UUID
@@ -44,6 +49,7 @@ class AdminCompanyEmployee(BaseModel):
     joined_at: datetime
     status: AdminEmployeeStatus
     excluded_at: datetime | None
+    note: str | None
 
 
 class PaginatedAdminCompanyEmployees(BaseModel):
@@ -64,6 +70,27 @@ class BindEmployeeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str
+
+
+# Cut at its edges, at most 500 long after the cut, nothing left -> null.
+EmployeeNote = Annotated[
+    Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, max_length=MEMBER_NOTE_LENGTH),
+    ]
+    | None,
+    AfterValidator(blank_is_none),
+    AfterValidator(no_nul),
+]
+
+
+class SetEmployeeNoteRequest(BaseModel):
+    """PUT /api/v1/admin/schools/{school_id}/employees/{user_id}/note. Null,
+    empty or blank erases the note."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: EmployeeNote
 
 
 class BindOutcome(enum.StrEnum):

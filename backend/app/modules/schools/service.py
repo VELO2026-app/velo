@@ -175,14 +175,16 @@
 # there refuses (409 school_not_closed) and is rolled back. The exclusion
 # is the block's core (_block_member_core) with kind='student'; a binding
 # of an excluded person is the unblock's core; a new binding takes the
-# school before it INSERTs the member row and the journal.
+# school before it INSERTs the member row and the journal. The company's
+# link (BE-375) has the same two doors: company_invite and
+# rotate_company_invite for the admin.
 #
 # =============================================================================
 
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -3038,6 +3040,84 @@ async def _company_email_or_409(user_id: UUID, session: AsyncSession) -> None:
         )
 
 
+def _refuse_without_bot_url() -> None:
+    """Asked FIRST by everybody who hands a link out, before the school is
+    even resolved -- same order as get_or_create_group_invite, and for the
+    same reason: composing a link with an empty prefix produces a broken url
+    that looks like a working one, which is worse than an honest 503. And a
+    change must not kill the old link for a url it cannot give."""
+    if not settings.telegram_bot_url:
+        raise VeloError(
+            message="telegram_bot_url is not configured",
+            code="bot_url_not_configured",
+            status_code=503,
+        )
+
+
+async def _invite_token(school_id: UUID, session: AsyncSession) -> str | None:
+    return (
+        await session.execute(
+            select(SchoolInvite.token).where(SchoolInvite.school_id == school_id)
+        )
+    ).scalar_one_or_none()
+
+
+def _mint_invite(school_id: UUID, actor: User, session: AsyncSession) -> str:
+    """Write the school's link. The caller holds the school's lock and has
+    seen under it that there is none.
+
+    GT-16: the journal line goes with the row -- a link was actually minted.
+    THE TOKEN IS NOT RECORDED, HERE OR ANYWHERE. It is a raw secret and the
+    journal is a readable, paginated list. GT-27: the link's kind used to be
+    the one thing that DID go in -- with one link there is nothing left to
+    record but the fact, so the event carries no data at all. Do not add the
+    token for debugging -- see the model docstring.
+    """
+    token = secrets.token_urlsafe(32)
+    session.add(SchoolInvite(school_id=school_id, token=token))
+    _record_school_event(
+        school_id, actor, SchoolEventKind.INVITE_CREATED, session,
+    )
+    return token
+
+
+async def _get_or_create_invite(
+    school_id: UUID,
+    session: AsyncSession,
+    *,
+    actor: User,
+    relock: Callable[[], Awaitable[None]],
+) -> tuple[str, bool]:
+    """The school's ONE link after the caller's door: (token, was it made
+    now).
+
+    TWO DOORS (BE-375), as the block's core: the curator's
+    (get_or_create_school_invite) re-checks his ownership in `relock`, the
+    admin's (company_invite) that the school is still a company.
+
+    An existing link is returned without a lock and writes nothing -- the
+    second press of «Пригласить» adds no line to the feed.
+
+    THE LINK IS LOOKED FOR AGAIN UNDER THE SCHOOL LOCK, and every INSERT of a
+    link stands behind that look (rotate_company_invite's as well): two
+    creators go one after another and the second finds the first's row, so no
+    INSERT ever meets a row. It used to insert blindly and read the winner
+    from the IntegrityError; with a rotation, which holds the link's row and
+    then asks for the school, that INSERT -- the school held, waiting for
+    the row -- closed a deadlock.
+    """
+    token = await _invite_token(school_id, session)
+    if token is not None:
+        return token, False
+    await relock()
+    token = await _invite_token(school_id, session)
+    if token is not None:
+        return token, False
+    token = _mint_invite(school_id, actor, session)
+    await session.flush()
+    return token, True
+
+
 async def get_or_create_school_invite(
     curator_user_id: UUID,
     school_id: UUID,
@@ -3055,87 +3135,108 @@ async def get_or_create_school_invite(
     Idempotent by design, not by accident: the curator taps «Пригласить»
     again expecting the link they already pasted into a channel to keep
     working, not a fresh one that silently kills it. Rotating is a separate,
-    explicit action (revoke, then create).
-
-    The bot-url guard runs FIRST, before the school is even resolved -- same
-    order as get_or_create_group_invite, and for the same reason: composing
-    a link with an empty prefix produces a broken url that looks like a
-    working one, which is worse than an honest 503.
+    explicit action (revoke, then create; for a company, the admin's
+    rotate_company_invite as well).
 
     Raises:
         VeloError 503 (bot_url_not_configured): telegram_bot_url unset.
         NotFoundError: the school is not this curator's, or does not exist.
     """
-    if not settings.telegram_bot_url:
-        raise VeloError(
-            message="telegram_bot_url is not configured",
-            code="bot_url_not_configured",
-            status_code=503,
-        )
-
+    _refuse_without_bot_url()
     school = await _get_school_or_404(curator_user_id, school_id, session)
 
-    existing = (
-        await session.execute(
-            select(SchoolInvite).where(
-                SchoolInvite.school_id == school.id,
-            )
-        )
-    ).scalar_one_or_none()
-
-    if existing is None:
+    async def relock() -> None:
         # BE-95: ownership re-checked under the school lock, before the
         # INSERT (header) -- only where something is about to be written.
         if not await _lock_school_as_owner(curator_user_id, school.id, session):
             raise NotFoundError("School not found")
-        token = secrets.token_urlsafe(32)
-        invite = SchoolInvite(school_id=school.id, token=token)
-        try:
-            async with session.begin_nested():
-                session.add(invite)
-                await session.flush()
-            # GT-16: ONLY when a link was actually minted. This endpoint is
-            # create-or-return, so the curator's second press of «Пригласить»
-            # returns the same token and must not add a line to the feed.
-            #
-            # THE TOKEN IS NOT RECORDED, HERE OR ANYWHERE. It is a raw
-            # secret and the journal is a readable, paginated list. GT-27:
-            # the link's kind used to be the one thing that DID go in --
-            # with one link there is nothing left to record but the fact,
-            # so the event carries no data at all. Do not add the token for
-            # debugging -- see the model docstring.
-            _record_school_event(
-                school.id,
-                actor,
-                SchoolEventKind.INVITE_CREATED,
-                session,
-            )
-        except IntegrityError:
-            # Lost a concurrent create race for this school. The winner's row
-            # is the answer -- returning a second token would mean two live
-            # links where the constraint allows one.
-            existing = (
-                await session.execute(
-                    select(SchoolInvite).where(
-                        SchoolInvite.school_id == school.id,
-                    )
-                )
-            ).scalar_one_or_none()
-            if existing is None:
-                # BE-95 F4: NO WINNER -- the winner's link was revoked
-                # between its commit and this read. scalar_one() answered
-                # that with NoResultFound, a 500. (The other way to get
-                # here, an FK failure because the school was deleted, no
-                # longer reaches this line: the school lock above makes a
-                # delete wait for this request instead.)
-                raise NotFoundError("School not found") from None
-            token = existing.token
-    else:
-        token = existing.token
 
+    token, _created = await _get_or_create_invite(
+        school.id, session, actor=actor, relock=relock,
+    )
     # BE-267: the /i/ page (core/app_links.py) -- Telegram or the browser;
     # the school kind and why it is the short one live there too.
     return {"invite_url": invite_url(SCHOOL_INVITE, token)}
+
+
+async def company_invite(
+    school_id: UUID, session: AsyncSession, *, actor: User,
+) -> tuple[str, bool]:
+    """The admin's door to a company's link (BE-375): the very link its
+    curator has, made when there is none. (url, was it made now).
+
+    A frozen company's link is given as well: nobody joins by it until the
+    curator is verified again (_resolve_invite_or_404), and then it works.
+
+    Raises: 503 bot_url_not_configured; 404 school_not_found; 409
+    school_not_closed -- an open school's link is its curator's alone.
+    """
+    _refuse_without_bot_url()
+    school = await _company_or_error(school_id, session)
+    token, created = await _get_or_create_invite(
+        school.id,
+        session,
+        actor=actor,
+        relock=lambda: _lock_company(school.id, session),
+    )
+    return invite_url(SCHOOL_INVITE, token), created
+
+
+async def rotate_company_invite(
+    school_id: UUID, session: AsyncSession, *, actor: User,
+) -> tuple[str, Literal["rotated", "created"] | None]:
+    """The admin changes a company's link (BE-375): the old one stops
+    working, everybody who joined stays. (url, what was done).
+
+    THE TOKEN IS CHANGED IN THE ROW ITSELF, so there is no moment with two
+    links or with none. The link's row first, the school after it -- the
+    module's order, revoke_school_invite's too. Of two changes at once the
+    second waits for the first and replaces its link: one lives, the last.
+
+    "rotated" -- the journal gets both lines, the old link's end and the new
+    one: the curator reads there why his link died. "created" -- there was
+    none. None -- there was none, and somebody made one while this request
+    waited for the school: nobody has the old link to be cut off, so that
+    one is the answer.
+
+    A join that read the old link before this committed is a join by a live
+    link; a curator who asks at the same moment gets the old one or the new
+    one, as if a moment earlier or later.
+
+    Raises: as company_invite; a refusal leaves the old link working.
+    """
+    _refuse_without_bot_url()
+    school = await _company_or_error(school_id, session)
+    token = secrets.token_urlsafe(32)
+    rotated = (
+        await session.execute(
+            update(SchoolInvite)
+            .where(SchoolInvite.school_id == school.id)
+            .values(token=token, created_at=func.now())
+            .returning(SchoolInvite.id)
+            .execution_options(synchronize_session=False)
+        )
+    ).first()
+    await _lock_company(school.id, session)
+    change: Literal["rotated", "created"] | None
+    if rotated is not None:
+        change = "rotated"
+        _record_school_event(
+            school.id, actor, SchoolEventKind.INVITE_REVOKED, session,
+        )
+        _record_school_event(
+            school.id, actor, SchoolEventKind.INVITE_CREATED, session,
+        )
+    else:
+        made_meanwhile = await _invite_token(school.id, session)
+        if made_meanwhile is not None:
+            change = None
+            token = made_meanwhile
+        else:
+            change = "created"
+            token = _mint_invite(school.id, actor, session)
+    await session.flush()
+    return invite_url(SCHOOL_INVITE, token), change
 
 
 async def revoke_school_invite(

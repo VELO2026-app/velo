@@ -93,11 +93,12 @@ async def upload_my_document(
     body: bytes = Depends(file_bytes),
     user: User = Depends(get_current_user),
 ) -> MasterDocumentResponse:
-    """Upload a diploma or a certificate for the application: a draft until
-    the application is sent. PDF, JPEG or PNG by the content, 10 MB at most.
+    """Upload a diploma or a certificate for the application, or, a master's,
+    for a method change-request: a draft until the one or the other is sent.
+    PDF, JPEG or PNG by the content, 10 MB at most.
 
     400 document_empty / document_too_large / document_type_unsupported;
-    409 documents_locked -- the application is open or I am a master;
+    409 documents_locked -- the application is open;
     409 documents_limit; 503 storage_unavailable."""
     return own_document(await upload_draft(user, caption, body))
 

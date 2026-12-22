@@ -37,7 +37,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
 
-from app.core.text import no_nul
+from app.core.text import blank_is_none, no_nul
 from app.modules.masters.documents_schemas import PublicMasterDocument
 from app.modules.topics.schemas import TopicRef
 
@@ -46,17 +46,13 @@ from app.modules.topics.schemas import TopicRef
 ShortStr = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 
-def _blank_is_none(value: str | None) -> str | None:
-    return value or None
-
-
 # «О себе» of a master (data.profile.bio) -- ONE rule for its three writers,
 # the application, the master himself and the admin (BE-391 gate, B-4): cut
 # at its edges, at most 2000 long after the cut, nothing left -> null.
 BioText = Annotated[
     Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
     | None,
-    AfterValidator(_blank_is_none),
+    AfterValidator(blank_is_none),
 ]
 
 
@@ -66,7 +62,7 @@ BioText = Annotated[
 MethodChangeComment = Annotated[
     Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
     | None,
-    AfterValidator(_blank_is_none),
+    AfterValidator(blank_is_none),
     AfterValidator(no_nul),
 ]
 
@@ -232,6 +228,9 @@ class MethodChangeRequestSubmit(BaseModel):
 
     proposed_methods: list[ShortStr] = Field(min_length=1, max_length=20)
     comment: MethodChangeComment = None
+    # BE-258: a document of mine that goes with the request -- a draft
+    # uploaded for it (POST /masters/me/documents), or one sent before.
+    document_id: UUID | None = None
 
 
 class MethodChangeRequest(BaseModel):
@@ -243,12 +242,14 @@ class MethodChangeRequest(BaseModel):
     means the master has no outstanding or recently-rejected request.
 
     comment (BE-258): the master's own words to the admin; null -- none, or a
-    request from before the field.
+    request from before the field. document_id (BE-258): the document sent
+    with it, as he sent it -- an admin may have deleted it since.
     """
 
     status: str
     proposed_methods: list[str] = Field(default_factory=list)
     comment: str | None = None
+    document_id: UUID | None = None
     submitted_at: datetime
     decided_at: datetime | None = None
     decided_by: UUID | None = None

@@ -26,8 +26,9 @@ export const myDocumentsQuery = defineQueryOptions(() => ({
 }))
 
 /**
- * The documents an admin has or had to check: a draft is a file of an
- * application that was never sent, and nobody but its form shows it.
+ * The documents an admin has or had to check: a draft is a file that neither
+ * an application nor a method change-request (BE-258) has taken yet, and nobody
+ * but its form shows it.
  */
 export function useSentDocuments() {
   const query = useQuery(() => myDocumentsQuery())

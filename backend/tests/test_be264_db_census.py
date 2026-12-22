@@ -78,6 +78,7 @@ NEW_ONLY = {
     "support_spam_tombstones",
     "support_thread_purges",
     "mini_app_signature_seen",
+    "school_member_note",
 }
 
 # Tables the head does not have: never counted either. `payments` was
