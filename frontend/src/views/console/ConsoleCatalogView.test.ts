@@ -23,17 +23,14 @@ import ConsoleCatalogView from '@/views/console/ConsoleCatalogView.vue'
 import { setLocale, t } from '@/locales'
 import * as accessApi from '@/api/adminAccess'
 import * as taxonomyApi from '@/api/taxonomy'
-import * as extrasApi from '@/api/adminCatalogExtras'
 import * as kindsApi from '@/api/serviceKinds'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
 import * as topicsApi from '@/api/topics'
 import type { AdminTopic } from '@/api/topics'
 import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
-import type { TaxonomyDirectionItem, TaxonomyStyleItem } from '@/api/taxonomy'
+import type { AdminTaxonomyDirectionItem, AdminTaxonomyStyleItem } from '@/api/taxonomy'
 
 vi.mock('@/api/taxonomy')
-// A demo build only; what it shows is consoleCatalogExtrasDemo.test.ts.
-vi.mock('@/api/adminCatalogExtras')
 // The other tabs (FE-396, FE-382).
 vi.mock('@/api/serviceKinds')
 vi.mock('@/api/topics')
@@ -44,7 +41,7 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, info: vi.fn(), success: toastSuccess }),
 }))
 
-function style(overrides: Partial<TaxonomyStyleItem>): TaxonomyStyleItem {
+function style(overrides: Partial<AdminTaxonomyStyleItem>): AdminTaxonomyStyleItem {
   return {
     id: 'st_0',
     direction_id: 'dir_a',
@@ -53,11 +50,13 @@ function style(overrides: Partial<TaxonomyStyleItem>): TaxonomyStyleItem {
     display_order: 0,
     is_active: true,
     source: 'seed',
+    practices_count: 0,
+    masters_count: 0,
     ...overrides,
   }
 }
 
-function direction(overrides: Partial<TaxonomyDirectionItem>): TaxonomyDirectionItem {
+function direction(overrides: Partial<AdminTaxonomyDirectionItem>): AdminTaxonomyDirectionItem {
   return {
     id: 'dir_0',
     value: 'direction',
@@ -66,6 +65,8 @@ function direction(overrides: Partial<TaxonomyDirectionItem>): TaxonomyDirection
     display_order: 0,
     is_active: true,
     source: 'seed',
+    practices_count: 0,
+    masters_count: 0,
     styles: [],
     ...overrides,
   }
@@ -100,7 +101,7 @@ vi.mock('@/composables/useConsoleWidth', async () => {
 const SLUG = /^[a-z][a-z0-9_]{1,49}$/
 
 /** The server's catalog; a test changes it to say what a write did. */
-let catalog: TaxonomyDirectionItem[]
+let catalog: AdminTaxonomyDirectionItem[]
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -181,7 +182,7 @@ function styleRows(): string[] {
     host?.querySelectorAll('[role="table"] [data-testid="console-table-row"]') ?? [],
   ).map((row) => {
     const cells = Array.from(row.querySelectorAll('[role="cell"]'))
-    // The switch is looked for in the row: a demo build has columns before it.
+    // The switch is looked for in the row: the columns of the counts sit before it.
     return `${cells[0]?.textContent?.trim()} #${cells[1]?.textContent?.trim()} ${
       row.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true' ? 'on' : 'off'
     }`
@@ -221,9 +222,9 @@ describe('ConsoleCatalogView', () => {
       await mountAndLoad()
 
       expect(directionItems()).toEqual([
-        'Медитация | 2 стиля',
-        'Йога | Скрыто | 1 стиль',
-        'Дыхание | 0 стилей',
+        'Медитация | 2 стиля · 0 практик · 0 мастеров',
+        'Йога | Скрыто | 1 стиль · 0 практик · 0 мастеров',
+        'Дыхание | 0 стилей · 0 практик · 0 мастеров',
       ])
       expect(selectedDirection()).toBe('Медитация')
       expect(field('Название').value).toBe('Медитация')
@@ -336,7 +337,7 @@ describe('ConsoleCatalogView', () => {
     it('keeps the tree on screen while it runs, then shows the fresh answer', async () => {
       await mountAndLoad()
 
-      let resolveFresh!: (value: { directions: TaxonomyDirectionItem[] }) => void
+      let resolveFresh!: (value: { directions: AdminTaxonomyDirectionItem[] }) => void
       vi.mocked(taxonomyApi.getFullTaxonomy).mockImplementation(
         () =>
           new Promise((resolve) => {
@@ -350,7 +351,7 @@ describe('ConsoleCatalogView', () => {
 
       resolveFresh({ directions: [DIR_C] })
       await flush()
-      expect(directionItems()).toEqual(['Дыхание | 0 стилей'])
+      expect(directionItems()).toEqual(['Дыхание | 0 стилей · 0 практик · 0 мастеров'])
       expect(toastError).not.toHaveBeenCalled()
     })
 
@@ -572,11 +573,11 @@ describe('ConsoleCatalogView', () => {
     it('Save stays off until something changed, then sends only what changed', async () => {
       vi.mocked(taxonomyApi.updateTaxonomyDirection).mockImplementation(async (_id, body) => {
         catalog = [
-          { ...DIR_A, ...body, label: body.label ?? DIR_A.label } as TaxonomyDirectionItem,
+          { ...DIR_A, ...body, label: body.label ?? DIR_A.label } as AdminTaxonomyDirectionItem,
           DIR_B,
           DIR_C,
         ]
-        return catalog[0] as TaxonomyDirectionItem
+        return catalog[0] as AdminTaxonomyDirectionItem
       })
       await mountAndLoad()
       expect(byTestId('direction-save').disabled).toBe(true)
@@ -597,7 +598,7 @@ describe('ConsoleCatalogView', () => {
       expect(taxonomyApi.updateTaxonomyDirection).toHaveBeenLastCalledWith('dir_a', {
         label: 'Медитации',
       })
-      expect(directionItems()[0]).toBe('Медитации | 2 стиля')
+      expect(directionItems()[0]).toBe('Медитации | 2 стиля · 0 практик · 0 мастеров')
     })
 
     it('Save stays off for a blank name or an order that is not a whole number', async () => {
@@ -632,7 +633,7 @@ describe('ConsoleCatalogView', () => {
     it('is hidden and shown again with the visibility switch', async () => {
       vi.mocked(taxonomyApi.updateTaxonomyDirection).mockImplementation(async (_id, body) => {
         catalog = [{ ...DIR_A, is_active: body.is_active ?? true }, DIR_B, DIR_C]
-        return catalog[0] as TaxonomyDirectionItem
+        return catalog[0] as AdminTaxonomyDirectionItem
       })
       await mountAndLoad()
 
@@ -641,7 +642,7 @@ describe('ConsoleCatalogView', () => {
       expect(taxonomyApi.updateTaxonomyDirection).toHaveBeenCalledWith('dir_a', {
         is_active: false,
       })
-      expect(directionItems()[0]).toBe('Медитация | Скрыто | 2 стиля')
+      expect(directionItems()[0]).toBe('Медитация | Скрыто | 2 стиля · 0 практик · 0 мастеров')
     })
   })
 
@@ -679,8 +680,8 @@ describe('ConsoleCatalogView', () => {
     it('is renamed and reordered in its row; only the changes are sent', async () => {
       vi.mocked(taxonomyApi.updateTaxonomyStyle).mockImplementation(async (id, body) => {
         const styles = (DIR_A.styles ?? []).map((s) => (s.id === id ? { ...s, ...body } : s))
-        catalog = [{ ...DIR_A, styles } as TaxonomyDirectionItem, DIR_B, DIR_C]
-        return styles[0] as TaxonomyStyleItem
+        catalog = [{ ...DIR_A, styles } as AdminTaxonomyDirectionItem, DIR_B, DIR_C]
+        return styles[0] as AdminTaxonomyStyleItem
       })
       await mountAndLoad()
 
@@ -725,8 +726,8 @@ describe('ConsoleCatalogView', () => {
     it('Enter in the order field saves only the new order', async () => {
       vi.mocked(taxonomyApi.updateTaxonomyStyle).mockImplementation(async (id, body) => {
         const styles = (DIR_A.styles ?? []).map((s) => (s.id === id ? { ...s, ...body } : s))
-        catalog = [{ ...DIR_A, styles } as TaxonomyDirectionItem, DIR_B, DIR_C]
-        return styles[0] as TaxonomyStyleItem
+        catalog = [{ ...DIR_A, styles } as AdminTaxonomyDirectionItem, DIR_B, DIR_C]
+        return styles[0] as AdminTaxonomyStyleItem
       })
       await mountAndLoad()
 
@@ -833,8 +834,8 @@ describe('ConsoleCatalogView', () => {
     it('is hidden with its visibility switch', async () => {
       vi.mocked(taxonomyApi.updateTaxonomyStyle).mockImplementation(async (id, body) => {
         const styles = (DIR_A.styles ?? []).map((s) => (s.id === id ? { ...s, ...body } : s))
-        catalog = [{ ...DIR_A, styles } as TaxonomyDirectionItem, DIR_B, DIR_C]
-        return styles[0] as TaxonomyStyleItem
+        catalog = [{ ...DIR_A, styles } as AdminTaxonomyDirectionItem, DIR_B, DIR_C]
+        return styles[0] as AdminTaxonomyStyleItem
       })
       await mountAndLoad()
 
@@ -850,7 +851,6 @@ describe('ConsoleCatalogView', () => {
 describe('ConsoleCatalogView for a role of a demo build', () => {
   beforeEach(() => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    vi.mocked(extrasApi.getCatalogExtras).mockResolvedValue({ directions: [], styles: [] })
   })
 
   afterEach(() => {
@@ -1435,7 +1435,6 @@ describe('ConsoleCatalogView: service kinds tab', () => {
 
   it('a role that only views reads the kinds without writing controls', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    vi.mocked(extrasApi.getCatalogExtras).mockResolvedValue({ directions: [], styles: [] })
     mockRoleLevels({ catalog: 'view' })
     await mountAndLoad('/?tab=service-kinds')
     await roleLevelsReceived()
@@ -1655,7 +1654,6 @@ describe('ConsoleCatalogView: topics tab', () => {
 
   it('a role that only views reads the topics without writing controls', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', true)
-    vi.mocked(extrasApi.getCatalogExtras).mockResolvedValue({ directions: [], styles: [] })
     mockRoleLevels({ catalog: 'view' })
     await mountAndLoad('/?tab=topics')
     await roleLevelsReceived()

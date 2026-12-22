@@ -68,13 +68,15 @@ let root: HTMLElement | null = null
 let router: Router
 let pinia: Pinia
 
-/** The server: every user, or one role, or only the active; and the one-row total request. */
+const NO_FILTERS = { q: '', registered: '' }
+
+/** The server: every user, or one role, or only the active. */
 async function serve(role?: string, limit?: number, _offset?: number, isActive?: boolean) {
   const items = ALL.filter(
     (u) => (role === undefined || u.role === role) && (isActive === undefined || isActive),
   )
   return {
-    items: limit === 1 ? [] : items,
+    items,
     total: items.length,
     limit: limit ?? 100,
     offset: 0,
@@ -128,6 +130,9 @@ beforeEach(() => {
   toastError.mockReset()
   toastSuccess.mockReset()
   vi.mocked(adminApi.getUsersList).mockReset().mockImplementation(serve)
+  vi.mocked(adminApi.getUsersCounts)
+    .mockReset()
+    .mockResolvedValue({ all: 3, user: 1, master: 1, admin: 1 })
   vi.mocked(adminApi.makeMaster).mockReset()
 })
 
@@ -147,18 +152,17 @@ describe('ConsoleUsersView', () => {
     it('keeps the table on screen while a refetch runs, then shows what it brings', async () => {
       await mount()
       let release: (page: Awaited<ReturnType<typeof serve>>) => void = () => {}
-      vi.mocked(adminApi.getUsersList).mockImplementation((role, limit, offset, isActive) =>
-        limit === 1
-          ? serve(role, limit, offset, isActive)
-          : new Promise((resolve) => {
-              release = resolve
-            }),
+      vi.mocked(adminApi.getUsersList).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve
+          }),
       )
 
       vi.mocked(adminApi.getUsersList).mockClear()
       const refetch = askAgain()
       await vi.waitFor(() =>
-        expect(adminApi.getUsersList).toHaveBeenCalledWith(undefined, 20, 0, undefined),
+        expect(adminApi.getUsersList).toHaveBeenCalledWith(undefined, 20, 0, undefined, NO_FILTERS),
       )
 
       expect(rows()).toHaveLength(3)
@@ -172,11 +176,7 @@ describe('ConsoleUsersView', () => {
     it('failing again and again is told once, until an answer arrives', async () => {
       await mount()
       const fail = () =>
-        vi
-          .mocked(adminApi.getUsersList)
-          .mockImplementation((role, limit, offset, isActive) =>
-            limit === 1 ? serve(role, limit, offset, isActive) : Promise.reject(new Error('down')),
-          )
+        vi.mocked(adminApi.getUsersList).mockImplementation(() => Promise.reject(new Error('down')))
       fail()
 
       await askAgain()
@@ -195,12 +195,11 @@ describe('ConsoleUsersView', () => {
 
   it('a first load shows the loader, then the users (FE-260)', async () => {
     let answer: (page: Awaited<ReturnType<typeof serve>>) => void = () => {}
-    vi.mocked(adminApi.getUsersList).mockImplementation((role, limit, offset, isActive) =>
-      limit === 1
-        ? serve(role, limit, offset, isActive)
-        : new Promise((resolve) => {
-            answer = resolve
-          }),
+    vi.mocked(adminApi.getUsersList).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        }),
     )
     await mount('/admin/users', false)
     await vi.waitFor(() =>
@@ -216,7 +215,7 @@ describe('ConsoleUsersView', () => {
 
   it('cuts nothing: past one page the pager reaches every user (FE-260)', async () => {
     vi.mocked(adminApi.getUsersList).mockImplementation(async (_role, limit = 100, offset = 0) => ({
-      items: limit === 1 ? [] : ALL,
+      items: ALL,
       total: 45,
       limit,
       offset,
@@ -231,7 +230,7 @@ describe('ConsoleUsersView', () => {
     pages[2]?.click()
 
     await vi.waitFor(() =>
-      expect(adminApi.getUsersList).toHaveBeenCalledWith(undefined, 20, 40, undefined),
+      expect(adminApi.getUsersList).toHaveBeenCalledWith(undefined, 20, 40, undefined, NO_FILTERS),
     )
     expect(router.currentRoute.value.query.page).toBe('3')
   })
@@ -257,7 +256,7 @@ describe('ConsoleUsersView', () => {
 
     await vi.waitFor(() => expect(rows().length).toBe(1))
     expect(rows()[0]?.textContent).toContain('Anna Lebedeva')
-    expect(adminApi.getUsersList).toHaveBeenCalledWith('master', 20, 0, undefined)
+    expect(adminApi.getUsersList).toHaveBeenCalledWith('master', 20, 0, undefined, NO_FILTERS)
     expect(router.currentRoute.value.query).toEqual({ tab: 'master' })
   })
 
@@ -276,10 +275,10 @@ describe('ConsoleUsersView', () => {
       select.dispatchEvent(new Event('change'))
 
       await vi.waitFor(() =>
-        expect(adminApi.getUsersList).toHaveBeenCalledWith(undefined, 20, 0, flag),
+        expect(adminApi.getUsersList).toHaveBeenCalledWith(undefined, 20, 0, flag, NO_FILTERS),
       )
       // The tab totals ask under the same filter.
-      expect(adminApi.getUsersList).toHaveBeenCalledWith('master', 1, 0, flag)
+      expect(adminApi.getUsersCounts).toHaveBeenLastCalledWith(flag, NO_FILTERS)
       expect(router.currentRoute.value.query).toEqual({ active: mark })
     },
   )
@@ -294,7 +293,7 @@ describe('ConsoleUsersView', () => {
     function serveUsers(items: AdminUserListItem[]): void {
       vi.mocked(adminApi.getUsersList).mockImplementation(
         async (_role, limit = 100, offset = 0) => ({
-          items: limit === 1 ? [] : items,
+          items,
           total: items.length,
           limit,
           offset,

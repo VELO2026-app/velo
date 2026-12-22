@@ -6,17 +6,16 @@
   "Invite a master" button. A row opens the master's card
   (console-masters-detail). The tab and the page live in the URL.
 
-  DATA IS REAL: GET /admin/masters/list?status= one page at a time; the
-  counts are one-row requests of the same endpoint. The paid sessions of the
+  DATA IS REAL: GET /admin/masters/list one page at a time, under the search
+  and the direction and school filters of the URL (MasterFilterBar, BE-254); the
+  counts of the tabs come from GET /admin/masters/counts under the same filters.
+  A master's schools and companies stand under the methods. The paid sessions of the
   current month come from GET /admin/finance/accruals?month= (BE-249), the rate
   per session holding today from GET /admin/finance/masters/{id}/rate per row
   and the default of GET /admin/finance/prices (BE-246); a master without a
   rate of their own shows the default, marked so (FE-369). They stand beside
   the practices and students counts. Not on the backend yet, so not here:
-  rating. Search and the direction and school filters have no API
-  either: only a demo build offers them (api/adminListSearch.ts, FE-271) and
-  names each master's school under the methods. No export: only the finance
-  reports have one (PM-34).
+  rating. No export: only the finance reports have one (PM-34).
 
   A demo build answers the sessions and the rate from invented data instead
   (api/adminMasterExtras.ts, FE-369), marked so, in place of the practices and
@@ -44,7 +43,7 @@
       />
     </template>
 
-    <component :is="search.bar" v-if="search && !onInvites" />
+    <MasterFilterBar v-if="!onInvites" />
 
     <component :is="invitesPanel" v-if="invitesPanel && onInvites" />
     <PeopleListCard
@@ -128,7 +127,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@pinia/colada'
 import { VButton, VSegment } from '@/components/ui'
 import ConsolePage from '@/components/console/ConsolePage.vue'
@@ -151,7 +150,7 @@ import {
 import type { AdminMasterListItem } from '@/api/admin'
 import {
   CONSOLE_PAGE_SIZE,
-  consoleMastersCountQuery,
+  consoleMastersCountsQuery,
   consoleMastersPageQuery,
   onFailedRequest,
   type ConsoleMastersTab,
@@ -162,13 +161,15 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { masterDisplayName } from '@/utils/adminHelpers'
 import { consoleHasPayments } from '@/utils/console/options'
-import { useMasterSearch } from '@/components/console/demo/useMasterSearch'
+import MasterFilterBar from '@/components/console/filters/MasterFilterBar.vue'
+import { anyFilterSet, masterFiltersOf } from '@/components/console/filters/listFilters'
 import {
   masterInvitesPanel,
   useMasterFigures,
 } from '@/components/console/people/useMasterListExtras'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 
+const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
@@ -188,11 +189,13 @@ const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('masters'))
 const inviteOpen = ref(false)
 
-const search = useMasterSearch()
+const filters = computed(() => masterFiltersOf(route.query))
 const query = useQuery(() => ({
-  ...(search
-    ? search.page(mastersTab.value, page.value)
-    : consoleMastersPageQuery({ tab: mastersTab.value, page: page.value })),
+  ...consoleMastersPageQuery({
+    tab: mastersTab.value,
+    page: page.value,
+    filters: filters.value,
+  }),
   enabled: !onInvites.value,
 }))
 const { loading, failed } = screenQueryState(query)
@@ -205,16 +208,13 @@ onFailedRequest(query, (e) =>
 )
 
 // One row per master: ConsoleTable wants a plain record, the cells read the master.
-const rows = computed(() => {
-  // Only a searched row names the school.
-  const items: (AdminMasterListItem & { school_name?: string | null })[] =
-    query.data.value?.items ?? []
-  return items.map((m) => {
+const rows = computed(() =>
+  (query.data.value?.items ?? []).map((m) => {
     const chips = methodChips(m)
     return {
       id: m.id,
       master: m,
-      school: m.school_name ?? '',
+      school: m.school_names.join(', '),
       // The row names the directions; the tooltip carries the styles too.
       directions: chips
         .filter((c) => !c.muted)
@@ -222,22 +222,18 @@ const rows = computed(() => {
         .join(', '),
       methods: chips.map((c) => c.label).join(', '),
     }
-  })
-})
+  }),
+)
 const total = computed(() => query.data.value?.total ?? 0)
 const figures = useMasterFigures(() => query.data.value?.items ?? [])
 
-// A tab's total is its own one-row request; the label shows it once it is there.
-const counts = {
-  all: useQuery(() => consoleMastersCountQuery('all')),
-  pending: useQuery(() => consoleMastersCountQuery('pending')),
-  rejected: useQuery(() => consoleMastersCountQuery('rejected')),
-} as const
+// The totals of the tabs under the same filters; a label shows its own once it is there.
+const counts = useQuery(() => consoleMastersCountsQuery(filters.value))
 const tabOptions = computed(() =>
   tabOptionsOf(
     TABS,
     (value) => t(`console.masters.tabs.${value}`),
-    (value) => (value === 'invites' ? undefined : counts[value].data.value),
+    (value) => (value === 'invites' ? undefined : counts.data.value?.[value]),
   ),
 )
 
@@ -288,7 +284,7 @@ const columns = computed<ConsoleTableColumn[]>(() => {
 })
 
 const emptyText = computed(() =>
-  search?.filtered.value
+  anyFilterSet(filters.value)
     ? t('adminScreens.adminReports.filterNoHits')
     : t(`console.masters.empty.${tab.value}`),
 )

@@ -65,7 +65,6 @@ const SAMPLE = {
     offset: 0,
   }) as EntryKey,
   adminTaxonomy: adminKeys.taxonomy() as EntryKey,
-  adminCatalogExtras: adminKeys.catalogExtras() as EntryKey,
   adminServiceKinds: adminKeys.serviceKinds() as EntryKey,
   serviceKinds: keys.serviceKinds.active() as EntryKey,
   adminTopics: adminKeys.topics() as EntryKey,
@@ -86,7 +85,7 @@ const SAMPLE = {
   adminRevokePreview: adminKeys.revokePreview('m1') as EntryKey,
   adminOverview: adminKeys.overview('week', 0) as EntryKey,
   adminMetric: adminKeys.metric('checkin', 'week', 0) as EntryKey,
-  adminPractices: adminKeys.practicesPage('all', 1) as EntryKey,
+  adminPractices: adminKeys.practicesPage('all', 1, {}) as EntryKey,
   adminPractice: adminKeys.practice('p1') as EntryKey,
   masterPublic: keys.masters.public('m1') as EntryKey,
   // The admin's own master profile: no admin edit of another master reaches it.
@@ -185,8 +184,7 @@ const SUMS: Domain[] = [
 /** Expected stale domains per admin row (ADMIN_INVALIDATES, ./admin.ts), written out by hand. */
 const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
   changeSettings: ['adminSettings', 'adminPractice', 'appSettings'],
-  changeTaxonomy: ['adminTaxonomy', 'adminCatalogExtras', 'taxonomy'],
-  saveDirectionExtras: ['adminCatalogExtras'],
+  changeTaxonomy: ['adminTaxonomy', 'taxonomy'],
   changeServiceKinds: ['adminServiceKinds', 'serviceKinds', 'adminFinanceReport'],
   changeTopics: ['adminTopics', 'topics'],
   setPracticeServiceKind: [
@@ -254,7 +252,6 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'schools',
     'schoolLists',
     'adminTaxonomy',
-    'adminCatalogExtras',
     'taxonomy',
     'masterPublic',
   ],
@@ -288,7 +285,6 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'adminMasters',
     'adminMaster',
     'adminTaxonomy',
-    'adminCatalogExtras',
     'taxonomy',
     'masterPublic',
   ],

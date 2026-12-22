@@ -32,6 +32,11 @@ import { setLocale } from '@/locales'
 import { platform } from '@/platform'
 
 vi.mock('@/api/admin')
+// The direction filter offers the server's catalog.
+vi.mock('@/api/taxonomy', async () => {
+  const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
+  return { getActiveTaxonomy: vi.fn(async () => catalog) }
+})
 vi.mock('@/api/financeReports')
 vi.mock('@/api/financePrices')
 
@@ -159,11 +164,13 @@ let root: HTMLElement | null = null
 let router: Router
 let pinia: Pinia
 
-/** The server: every tab's masters, and the one-row total request of a tab. */
+const NO_FILTERS = { q: '', direction: '', school: '' }
+
+/** The server: every tab's masters. */
 async function serve(status?: string, limit?: number) {
   const items = BY_STATUS[status ?? 'all'] ?? []
   return {
-    items: limit === 1 ? [] : items,
+    items,
     total: items.length,
     limit: limit ?? 100,
     offset: 0,
@@ -225,6 +232,10 @@ beforeEach(() => {
   toastError.mockReset()
   toastSuccess.mockReset()
   vi.mocked(adminApi.getMastersList).mockReset().mockImplementation(serve)
+  vi.mocked(adminApi.getMastersCounts)
+    .mockReset()
+    .mockResolvedValue({ all: 3, pending: 1, verified: 1, rejected: 1 })
+  vi.mocked(adminApi.getActiveSchools).mockReset().mockResolvedValue([])
   vi.mocked(adminApi.inviteMaster).mockReset()
   vi.mocked(reportsApi.getFinanceAccruals)
     .mockReset()
@@ -262,7 +273,7 @@ describe('ConsoleMastersView', () => {
   it('words a method the seed names in the live locale, with the catalog cold (FE-275)', async () => {
     // primeMethodTaxonomyCatalog is stubbed above: parseMethods does not know "Therapy".
     vi.mocked(adminApi.getMastersList).mockImplementation(async (_status, limit) => ({
-      items: limit === 1 ? [] : [master({ methods: ['Терапия'] })],
+      items: [master({ methods: ['Терапия'] })],
       total: 1,
       limit: limit ?? 100,
       offset: 0,
@@ -283,7 +294,7 @@ describe('ConsoleMastersView', () => {
 
     function serveMasters(items: AdminMasterListItem[]): void {
       vi.mocked(adminApi.getMastersList).mockImplementation(async (_status, limit) => ({
-        items: limit === 1 ? [] : items,
+        items: items,
         total: items.length,
         limit: limit ?? 100,
         offset: 0,
@@ -341,14 +352,14 @@ describe('ConsoleMastersView', () => {
 
     await vi.waitFor(() => expect(rows().length).toBe(1))
     expect(rows()[0]?.textContent).toContain('Boris Petrov')
-    expect(adminApi.getMastersList).toHaveBeenCalledWith('pending', 20, 0)
+    expect(adminApi.getMastersList).toHaveBeenCalledWith('pending', 20, 0, NO_FILTERS)
     expect(router.currentRoute.value.query).toEqual({ tab: 'pending' })
   })
 
   it('opens the tab and the page named by the URL', async () => {
     await mount('/admin/masters?tab=rejected&page=2')
 
-    expect(adminApi.getMastersList).toHaveBeenCalledWith('rejected', 20, 20)
+    expect(adminApi.getMastersList).toHaveBeenCalledWith('rejected', 20, 20, NO_FILTERS)
   })
 
   it('cuts nothing: past one page the pager reaches every master (FE-260)', async () => {
@@ -357,7 +368,7 @@ describe('ConsoleMastersView', () => {
     )
     vi.mocked(adminApi.getMastersList).mockImplementation(
       async (_status, limit = 100, offset = 0) => ({
-        items: limit === 1 ? [] : everyone.slice(offset, offset + limit),
+        items: everyone.slice(offset, offset + limit),
         total: everyone.length,
         limit,
         offset,
@@ -427,17 +438,18 @@ describe('ConsoleMastersView', () => {
     it('keeps the table on screen while a refetch runs, then shows what it brings', async () => {
       await mount()
       let release: (page: Awaited<ReturnType<typeof serve>>) => void = () => {}
-      vi.mocked(adminApi.getMastersList).mockImplementation((status, limit) =>
-        limit === 1
-          ? serve(status, limit)
-          : new Promise((resolve) => {
-              release = resolve
-            }),
+      vi.mocked(adminApi.getMastersList).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve
+          }),
       )
 
       vi.mocked(adminApi.getMastersList).mockClear()
       const refetch = askAgain()
-      await vi.waitFor(() => expect(adminApi.getMastersList).toHaveBeenCalledWith(undefined, 20, 0))
+      await vi.waitFor(() =>
+        expect(adminApi.getMastersList).toHaveBeenCalledWith(undefined, 20, 0, NO_FILTERS),
+      )
 
       expect(rows()).toHaveLength(3)
       expect(root?.querySelector('[data-testid="people-loading"]')).toBeNull()
@@ -452,9 +464,7 @@ describe('ConsoleMastersView', () => {
       const fail = () =>
         vi
           .mocked(adminApi.getMastersList)
-          .mockImplementation((status, limit) =>
-            limit === 1 ? serve(status, limit) : Promise.reject(new Error('down')),
-          )
+          .mockImplementation(() => Promise.reject(new Error('down')))
       fail()
 
       await askAgain()

@@ -15,12 +15,11 @@
   of sessions and the return of a remainder (FE-437, UserPackagesModal). It
   only reads, so a role that only views Users has it too.
 
-  DATA IS REAL: GET /admin/users?role=&is_active= one page at a time; the
-  totals are one-row requests of the same endpoint. Not on the backend yet,
-  so not here: the practice count column. Search and the registration-date
-  filter have no API either: only a demo build offers them
-  (api/adminListSearch.ts, FE-271). No export: only the finance reports have
-  one (PM-34).
+  DATA IS REAL: GET /admin/users one page at a time, under the search and the
+  registration filter of the URL (UserFilterBar, BE-254); the totals come from
+  GET /admin/users/counts under the same filters. Not on the backend yet, so
+  not here: the practice count column. No export: only the finance reports
+  have one (PM-34).
 -->
 
 <template>
@@ -51,7 +50,7 @@
       </div>
     </template>
 
-    <component :is="search.bar" v-if="search" />
+    <UserFilterBar />
 
     <PeopleListCard
       :loading="loading"
@@ -151,7 +150,7 @@ import { makeMaster } from '@/api/admin'
 import type { UserResponse } from '@/api/admin'
 import {
   CONSOLE_PAGE_SIZE,
-  consoleUsersCountQuery,
+  consoleUsersCountsQuery,
   consoleUsersPageQuery,
   onFailedRequest,
   useAdminMutation,
@@ -166,7 +165,8 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatRelative } from '@/utils/adminHelpers'
 import { consoleHasPayments } from '@/utils/console/options'
-import { useUserSearch } from '@/components/console/demo/useUserSearch'
+import UserFilterBar from '@/components/console/filters/UserFilterBar.vue'
+import { anyFilterSet, userFiltersOf } from '@/components/console/filters/listFilters'
 
 const route = useRoute()
 const toast = useToast()
@@ -201,14 +201,17 @@ function setActivity(value: ConsoleUsersActivity): void {
   setQuery({ active: ACTIVITY_MARK[value] })
 }
 
-const search = useUserSearch()
+const filters = computed(() => userFiltersOf(route.query))
 const query = useQuery(() =>
-  search
-    ? search.page(tab.value, activity.value, page.value)
-    : consoleUsersPageQuery({ tab: tab.value, activity: activity.value, page: page.value }),
+  consoleUsersPageQuery({
+    tab: tab.value,
+    activity: activity.value,
+    page: page.value,
+    filters: filters.value,
+  }),
 )
 const emptyText = computed(() =>
-  search?.filtered.value
+  anyFilterSet(filters.value)
     ? t('adminScreens.adminReports.filterNoHits')
     : t('adminScreens.adminUsers.empty.title'),
 )
@@ -222,19 +225,15 @@ onFailedRequest(query, (e) =>
 const rows = computed(() => (query.data.value?.items ?? []).map((u) => ({ id: u.id, user: u })))
 const total = computed(() => query.data.value?.total ?? 0)
 
-// A tab's total is its own one-row request (under the same filter); the label
-// shows it once it is there.
-const counts = {
-  all: useQuery(() => consoleUsersCountQuery({ tab: 'all', activity: activity.value })),
-  user: useQuery(() => consoleUsersCountQuery({ tab: 'user', activity: activity.value })),
-  master: useQuery(() => consoleUsersCountQuery({ tab: 'master', activity: activity.value })),
-  admin: useQuery(() => consoleUsersCountQuery({ tab: 'admin', activity: activity.value })),
-} as const
+// The totals of the tabs under the same filters; a label shows its own once it is there.
+const counts = useQuery(() =>
+  consoleUsersCountsQuery({ activity: activity.value, filters: filters.value }),
+)
 const tabOptions = computed(() =>
   tabOptionsOf(
     TABS,
     (value) => t(`console.users.tabs.${value}`),
-    (value) => counts[value].data.value,
+    (value) => counts.data.value?.[value],
   ),
 )
 

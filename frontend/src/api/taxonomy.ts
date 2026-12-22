@@ -10,14 +10,17 @@
 // GET/POST/PATCH /api/v1/admin/taxonomy/* -- admin CRUD (R5 stage 3c),
 // backs the console's catalog editor.
 //
-// Types sourced from generated.ts (regenerated at deploy c1dbe08) -- both
-// endpoints share the same admin/taxonomy/schemas.py response shape, so one
-// set of generated types covers both. Re-exported under the item names
-// existing consumers already import.
+// Types sourced from generated.ts, re-exported under the item names existing
+// consumers already import. The admin's answer carries the usage counts on top
+// of the public one (BE-261), so its items have types of their own.
 // =============================================================================
 
 import { api } from '@/api/client'
 import type {
+  AdminTaxonomyDirectionResponse,
+  AdminTaxonomyListResponse,
+  AdminTaxonomyStyleResponse,
+  UpdateDirectionRequest,
   TaxonomyDirectionResponse,
   TaxonomyStyleResponse,
   TaxonomyListResponse,
@@ -31,10 +34,15 @@ import { path } from '@/api/path'
 export type TaxonomyStyleItem = TaxonomyStyleResponse
 /** One direction row of the method taxonomy catalog, under its consumer-facing name. */
 export type TaxonomyDirectionItem = TaxonomyDirectionResponse
+/** One style row of the admin's catalog: with its usage. */
+export type AdminTaxonomyStyleItem = AdminTaxonomyStyleResponse
+/** One direction row of the admin's catalog: with its usage. */
+export type AdminTaxonomyDirectionItem = AdminTaxonomyDirectionResponse
 export type {
   TaxonomyListResponse,
   CreateDirectionRequest,
   CreateStyleRequest,
+  UpdateDirectionRequest,
   UpdateTaxonomyItemRequest,
 }
 
@@ -48,9 +56,9 @@ export function getActiveTaxonomy(): Promise<TaxonomyListResponse> {
 // Admin CRUD (R5 stage 3c) -- admin-only, includes inactive rows.
 // -----------------------------------------------------------------------
 
-/** Full catalog, including inactive rows (admin management view). */
-export function getFullTaxonomy(): Promise<TaxonomyListResponse> {
-  return api.get<TaxonomyListResponse>('/api/v1/admin/taxonomy')
+/** Full catalog, inactive rows and usage counts included (admin management view). */
+export function getFullTaxonomy(): Promise<AdminTaxonomyListResponse> {
+  return api.get<AdminTaxonomyListResponse>('/api/v1/admin/taxonomy')
 }
 
 /** Create a taxonomy direction (admin catalog management). */
@@ -60,10 +68,10 @@ export function createTaxonomyDirection(
   return api.post<TaxonomyDirectionItem>('/api/v1/admin/taxonomy/directions', body)
 }
 
-/** Update a taxonomy direction (admin catalog management). */
+/** Update a taxonomy direction (admin catalog management); an empty description clears it. */
 export function updateTaxonomyDirection(
   directionId: string,
-  body: UpdateTaxonomyItemRequest,
+  body: UpdateDirectionRequest,
 ): Promise<TaxonomyDirectionItem> {
   return api.patch<TaxonomyDirectionItem>(
     path`/api/v1/admin/taxonomy/directions/${directionId}`,

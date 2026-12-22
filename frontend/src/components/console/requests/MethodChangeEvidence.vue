@@ -2,20 +2,17 @@
   VELO Frontend -- MethodChangeEvidence (FE-271)
 
   What a master said and attached to a method-change request: the comment and
-  the file. The file is a link only when it has an https address. Nothing is
-  drawn for a request with neither. Demo builds only (api/adminModeration.ts,
-  BE-258).
+  the file. The comment is the API's; the file is invented and only a demo build
+  has one (api/adminModeration.ts, BE-258), marked so. The file is a link only
+  when it has an https address. Nothing is drawn for a request with neither.
 -->
 
 <template>
   <section v-if="item.comment || item.attachment" class="evidence" data-testid="method-evidence">
-    <div class="evidence__head">
-      <h3 v-if="item.comment" class="evidence__caption">{{ t('console.moderation.comment') }}</h3>
-      <ConsoleBadge tone="warning" data-testid="evidence-demo-badge">
-        {{ t('console.finance.demo.badge') }}
-      </ConsoleBadge>
-    </div>
-    <p v-if="item.comment" class="evidence__comment">{{ item.comment }}</p>
+    <template v-if="item.comment">
+      <h3 class="evidence__caption">{{ t('console.moderation.comment') }}</h3>
+      <p class="evidence__comment">{{ item.comment }}</p>
+    </template>
     <p v-if="item.attachment" class="evidence__file" data-testid="method-attachment">
       <span class="evidence__caption">{{ t('console.moderation.attachment') }}</span>
       <a
@@ -28,18 +25,21 @@
       >
       <span v-else class="evidence__name">{{ item.attachment.file_name }}</span>
       <span class="evidence__size">{{ sizeText(item.attachment.size_bytes) }}</span>
+      <ConsoleBadge tone="warning" data-testid="evidence-demo-badge">
+        {{ t('console.finance.demo.badge') }}
+      </ConsoleBadge>
     </p>
   </section>
 </template>
 
 <script setup lang="ts">
 import { t, getLocale } from '@/locales'
-import type { MethodChangeWithEvidence } from '@/api/adminModeration'
+import type { MethodChangeWithFile } from '@/api/adminModeration'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 
 defineProps<{
   /** The request. */
-  item: MethodChangeWithEvidence
+  item: MethodChangeWithFile
 }>()
 
 const BYTES_PER_MB = 1_048_576
@@ -54,12 +54,6 @@ function sizeText(bytes: number): string {
 .evidence {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.evidence__head {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
 }
 

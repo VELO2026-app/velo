@@ -264,7 +264,7 @@ describe('the invented series', () => {
       return_rate_delta: null,
       ...over,
     }) as AdminStatsOverviewResponse
-  const direction = (n: number, active = true): taxonomyApi.TaxonomyDirectionItem => ({
+  const direction = (n: number, active = true): taxonomyApi.AdminTaxonomyDirectionItem => ({
     id: `d${n}`,
     value: `custom_${n}`,
     label: `Direction ${n}`,
@@ -272,6 +272,8 @@ describe('the invented series', () => {
     display_order: n,
     is_active: active,
     source: 'seed',
+    practices_count: 0,
+    masters_count: 0,
   })
 
   beforeEach(() => {

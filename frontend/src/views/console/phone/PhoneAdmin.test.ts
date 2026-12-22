@@ -22,6 +22,7 @@ import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import PhoneAdmin from '@/views/console/phone/PhoneAdmin.vue'
 import * as adminApi from '@/api/admin'
+import { NO_MASTER_FILTERS } from '@/api/adminListFilters'
 import * as supportApi from '@/api/support'
 import * as taxonomyApi from '@/api/taxonomy'
 import * as kindsApi from '@/api/serviceKinds'
@@ -151,6 +152,9 @@ beforeEach(() => {
   vi.mocked(adminApi.getMastersList)
     .mockReset()
     .mockResolvedValue({ items: [master()], total: 1, limit: 20, offset: 0 })
+  vi.mocked(adminApi.getMastersCounts)
+    .mockReset()
+    .mockResolvedValue({ all: 1, pending: 1, verified: 0, rejected: 0 })
   vi.mocked(adminApi.getMasterById).mockReset().mockResolvedValue(master())
   vi.mocked(adminApi.getMethodChangeRequests)
     .mockReset()
@@ -329,7 +333,7 @@ describe('the admin on a phone: masters', () => {
     await flush()
 
     expect(router.currentRoute.value.name).toBe('console-masters-detail')
-    expect(adminApi.getMastersList).toHaveBeenCalledWith('pending', 20, 0)
+    expect(adminApi.getMastersList).toHaveBeenCalledWith('pending', 20, 0, NO_MASTER_FILTERS)
     expect(byTestId('phone-master')).not.toBeNull()
   })
 

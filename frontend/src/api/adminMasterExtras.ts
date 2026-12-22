@@ -3,11 +3,12 @@
 // =============================================================================
 //
 // PROPOSED CONTRACT, NOT AN EXISTING API. The master list and card of the
-// design carry facts the backend does not answer: sessions per month (BE-246,
-// BE-249), the money of a master (BE-245, BE-249), the practices of one master
-// (BE-254), the actions taken on a master (BE-253) and the invite links issued
-// (no ticket: the server keeps the hash of a link only, so it can neither list
-// nor revoke one). The types below are the frontend's reading and are not part
+// design carry facts these functions invent: sessions per month (BE-246,
+// BE-249), the money of a master (BE-245, BE-249), the practices of one master,
+// the actions taken on a master (BE-253) and the invite links issued. Two of
+// them the backend answers by now and the screens do not read yet (FE-369):
+// the practices, `GET /admin/practices?master_id=` (BE-254), and the invite
+// links, listed and revoked (BE-298). The types below are the frontend's reading and are not part
 // of generated.ts. When the backend ships them, the functions become HTTP
 // requests and the screens stay as they are.
 //

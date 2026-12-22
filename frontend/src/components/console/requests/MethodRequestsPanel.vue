@@ -15,9 +15,10 @@
   list and the moderation badge at once; then the queue, the badge, the
   master and the catalog read again.
 
-  The master's comment and attachment are not in the API: only a demo build
-  shows them (api/adminModeration.ts, FE-271). A role that only views
-  Moderation (FE-371, demo builds) reads the requests without the decisions.
+  A request may carry the master's comment and a `document` (BE-258). The
+  document is not shown yet: only a demo build shows a file, an invented one
+  (MethodChangeEvidence, api/adminModeration.ts, FE-271). A role that
+  only views Moderation (FE-371, demo builds) reads the requests without the decisions.
 -->
 
 <template>
@@ -77,7 +78,7 @@
           </section>
         </div>
 
-        <component :is="evidence" v-if="evidence" :item="item" />
+        <MethodChangeEvidence :item="item" />
 
         <div v-if="canManage" class="methods__actions">
           <VButton
@@ -165,6 +166,7 @@ import {
   VTextarea,
 } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import MethodChangeEvidence from '@/components/console/requests/MethodChangeEvidence.vue'
 import RequestChip from '@/components/console/requests/RequestChip.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
@@ -185,11 +187,9 @@ import {
   methodDisplayLabel,
   newDirectionCandidates,
 } from '@/utils/methodTaxonomy'
-import { methodEvidence } from '@/components/console/demo/useModerationExtras'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 
 const toast = useToast()
-const evidence = methodEvidence()
 const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('moderation'))
 

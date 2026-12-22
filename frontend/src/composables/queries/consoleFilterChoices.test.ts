@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- the freshness of the console's demo queries (FE-271)
+// VELO Frontend -- the freshness of what the console filters offer (FE-271)
 // =============================================================================
 //
 // The admin queries are asked again on every visit (queries/admin.ts, header):
@@ -13,10 +13,10 @@ import { createApp, defineComponent, h, type App } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQuery } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
-import { consolePracticeMastersQuery, consoleSchoolChoicesQuery } from '@/composables/queries/admin'
-import * as listSearchApi from '@/api/adminListSearch'
+import { adminActiveSchoolsQuery, consolePracticeMastersQuery } from '@/composables/queries/admin'
+import * as adminApi from '@/api/admin'
 
-vi.mock('@/api/adminListSearch')
+vi.mock('@/api/admin')
 
 const apps: App[] = []
 
@@ -43,31 +43,34 @@ async function visit(pinia: Pinia, read: () => void): Promise<void> {
 
 afterEach(() => {
   apps.splice(0).forEach((app) => app.unmount())
-  vi.mocked(listSearchApi.getPracticeMasterChoices).mockReset()
-  vi.mocked(listSearchApi.getSchoolChoices).mockReset()
+  vi.mocked(adminApi.getMastersList).mockReset()
+  vi.mocked(adminApi.getActiveSchools).mockReset()
 })
 
-describe('the demo queries of the console', () => {
+describe('the choices of the console filters', () => {
   it.each([
     [
       'the masters of the practices filter',
       () => useQuery(() => consolePracticeMastersQuery()),
-      () => vi.mocked(listSearchApi.getPracticeMasterChoices),
+      () =>
+        vi
+          .mocked(adminApi.getMastersList)
+          .mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 }),
     ],
     [
       'the schools of the masters filter',
-      () => useQuery(() => consoleSchoolChoicesQuery()),
-      () => vi.mocked(listSearchApi.getSchoolChoices),
+      () => useQuery(() => adminActiveSchoolsQuery(true)),
+      () => vi.mocked(adminApi.getActiveSchools).mockResolvedValue([]),
     ],
-  ])('are asked again on the next visit: %s', async (_name, read, source) => {
+  ])('are asked again on the next visit: %s', async (_name, read, serve) => {
     const pinia = createPinia()
     setActivePinia(pinia)
-    source().mockResolvedValue([] as never)
+    const source = serve()
 
     await visit(pinia, read)
-    expect(source()).toHaveBeenCalledTimes(1)
+    expect(source).toHaveBeenCalledTimes(1)
 
     await visit(pinia, read)
-    expect(source()).toHaveBeenCalledTimes(2)
+    expect(source).toHaveBeenCalledTimes(2)
   })
 })

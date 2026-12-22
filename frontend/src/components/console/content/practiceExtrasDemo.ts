@@ -2,9 +2,8 @@
 // VELO Frontend -- invented price and reviews of a practice (FE-370)
 // =============================================================================
 //
-// DEMO ONLY. Reached from api/adminPracticeExtras.ts and from the list search
-// demo behind the __FINANCE_DEMO__ literal, so a normal build does not carry
-// this file. It stands in for the backend: the practices are the real ones,
+// DEMO ONLY. Reached from api/adminPracticeExtras.ts behind the
+// __FINANCE_DEMO__ literal, so a normal build does not carry this file. It stands in for the backend: the practices are the real ones,
 // what the API does not carry is invented from their ids, so a practice keeps
 // its price and its reviews between visits. Prices and people are made up.
 // Delete this file when the API ships.

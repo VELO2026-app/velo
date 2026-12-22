@@ -2,10 +2,9 @@
 // VELO Frontend -- the master's name in the payout queue (FE-271, BE-226)
 // =============================================================================
 //
-// A demo build joins the masters' names from the users list
-// (api/adminWithdrawalNames.ts); a normal build shows the queue as the API
-// answers it. The seam mocked is @/api/admin. The queue's behaviour itself is
-// WithdrawalsPanel.test.ts.
+// The queue names the master of the answer; the payout account's holder is told
+// only where the name differs. The seam mocked is @/api/admin. The queue's
+// behaviour itself is WithdrawalsPanel.test.ts.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -15,9 +14,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
-import { mockRoleLevels } from '@/composables/console/useConsoleAccess.testing'
 import WithdrawalsPanel from '@/components/console/finance/WithdrawalsPanel.vue'
-import { forgetDemoLookups } from '@/components/console/demo/lookups'
 import * as adminApi from '@/api/admin'
 import type { AdminWithdrawalResponse } from '@/api/admin'
 
@@ -54,10 +51,6 @@ function request(userId: string, accountHolder: string): AdminWithdrawalResponse
     master_name: 'Anna Lebedeva',
   }
 }
-
-type User = Awaited<ReturnType<typeof adminApi.getUsersList>>['items'][number]
-const user = (id: string, first: string, last: string): User =>
-  ({ id, first_name: first, last_name: last, role: 'master' }) as User
 
 let wrapper: VueWrapper | null = null
 
@@ -110,16 +103,7 @@ async function askToApprove(): Promise<void> {
 }
 
 beforeEach(() => {
-  forgetDemoLookups()
   vi.mocked(adminApi.getAdminWithdrawals).mockReset()
-  vi.mocked(adminApi.getUsersList)
-    .mockReset()
-    .mockResolvedValue({
-      items: [user('u1', 'Anna', 'Lebedeva'), user('u2', 'Ihor', 'Petrenko')],
-      total: 2,
-      limit: 100,
-      offset: 0,
-    })
 })
 
 afterEach(() => {
@@ -127,69 +111,26 @@ afterEach(() => {
   wrapper = null
   document.body.innerHTML = ''
   vi.restoreAllMocks()
-  vi.unstubAllGlobals()
 })
 
-describe('a normal build', () => {
-  it('names the master of the answer, and the account holder where the name differs; asks for no users', async () => {
+describe('the names of the payout queue', () => {
+  it('are the masters, with the account holder where the name differs', async () => {
     await show([
-      { ...request('u1', 'A. Lebedeva'), master_name: 'Anna Lebedeva' },
+      request('u1', 'A. Lebedeva'),
       { ...request('u2', 'Ihor Petrenko'), master_name: 'Ihor Petrenko' },
     ])
 
     expect(firstHeader()).toBe('Мастер')
     expect(who()).toEqual([['Anna Lebedeva', 'Получатель: A. Lebedeva'], ['Ihor Petrenko']])
-    expect(adminApi.getUsersList).not.toHaveBeenCalled()
-  })
-})
-
-describe('a demo build', () => {
-  beforeEach(() => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-    mockRoleLevels()
   })
 
-  it('names the master, and the account holder where the name differs', async () => {
-    await show([request('u1', 'A. Lebedeva'), request('u2', 'Ihor Petrenko')])
-
-    expect(firstHeader()).toBe('Мастер')
-    expect(who()).toEqual([['Anna Lebedeva', 'Получатель: A. Lebedeva'], ['Ihor Petrenko']])
-  })
-
-  it('names no holder line where the account names nobody', async () => {
+  it('have no holder line where the account names nobody', async () => {
     await show([request('u1', '')])
 
     expect(who()).toEqual([['Anna Lebedeva']])
   })
 
-  it('keeps the account holder for a master the list does not have', async () => {
-    await show([request('gone', 'K. Morozova')])
-
-    expect(firstHeader()).toBe('Получатель')
-    expect(who()).toEqual([['K. Morozova']])
-  })
-
-  it('keeps the names of the answer when the users cannot be read', async () => {
-    vi.mocked(adminApi.getUsersList).mockRejectedValue(new Error('down'))
-
-    await show([request('u1', 'A. Lebedeva')])
-
-    expect(firstHeader()).toBe('Мастер')
-    expect(who()).toEqual([['Anna Lebedeva', 'Получатель: A. Lebedeva']])
-  })
-
-  it('passes no account holder off as a master the list does not have', async () => {
-    await show([request('u1', 'A. Lebedeva'), request('gone', 'K. Morozova'), request('lost', '')])
-
-    expect(firstHeader()).toBe('Мастер')
-    expect(who()).toEqual([
-      ['Anna Lebedeva', 'Получатель: A. Lebedeva'],
-      ['—', 'Получатель: K. Morozova'],
-      ['—'],
-    ])
-  })
-
-  it('recaps the account holder before the money leaves', async () => {
+  it('recap the account holder, not the master, before the money leaves', async () => {
     await show([request('u1', 'A. Lebedeva')])
 
     await askToApprove()
@@ -198,7 +139,7 @@ describe('a demo build', () => {
     expect(text(document.querySelector('[role="dialog"]'))).not.toContain('Anna Lebedeva')
   })
 
-  it('recaps no recipient, not the master, where the account names nobody', async () => {
+  it('recap no recipient where the account names nobody', async () => {
     await show([request('u1', '')])
 
     await askToApprove()

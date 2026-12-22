@@ -80,7 +80,7 @@ import {
 import PhoneScreen from '@/components/console/phone/PhoneScreen.vue'
 import {
   CONSOLE_PAGE_SIZE,
-  consoleMastersCountQuery,
+  consoleMastersCountsQuery,
   consoleMastersPageQuery,
   onFailedRequest,
   type ConsoleMastersTab,
@@ -127,18 +127,14 @@ function open(id: string): void {
   void router.push({ name: 'console-masters-detail', params: { id } })
 }
 
-// The counts on the tab labels: one-row requests of the same list. A failed
-// one leaves its tab without a number; the list tells of its own failure.
-const counts = {
-  all: useQuery(() => consoleMastersCountQuery('all')),
-  pending: useQuery(() => consoleMastersCountQuery('pending')),
-  rejected: useQuery(() => consoleMastersCountQuery('rejected')),
-} as const
+// The counts on the tab labels, one request for all. A failed one leaves the
+// tabs without numbers; the list tells of its own failure.
+const counts = useQuery(() => consoleMastersCountsQuery())
 const tabOptions = computed(() =>
   tabOptionsOf(
     TABS,
     (key) => t(`console.masters.tabs.${key}`),
-    (key) => counts[key].data.value,
+    (key) => counts.data.value?.[key],
   ),
 )
 </script>
