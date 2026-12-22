@@ -335,12 +335,10 @@ async def test_a_withdrawal_and_a_purchase_of_the_same_master_do_not_deadlock(
         await s.commit()
 
     async def withdraw(session: AsyncSession) -> None:
-        # The route's profile comes from its own dependency, unlocked.
-        async with get_session_factory()() as own:
-            profile = await own.get(MasterProfile, c["id"])
+        # The route's call: the profile is read under its lock inside
+        # (BE-403), nothing is handed in.
         await create_withdrawal(
             await session.get(User, c["id"]),
-            profile,
             WITHDRAW,
             session,
         )

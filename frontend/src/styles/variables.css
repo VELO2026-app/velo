@@ -54,6 +54,9 @@
   /* === Colors: Text === */
   --velo-text-primary: #646464;
   --velo-text-secondary: rgba(100, 100, 100, 0.95);
+  /* Secondary text and dates of the student profile and the check-ins (FE-496).
+     The core keeps the shared secondary text; a skin may give them their own. */
+  --velo-secondary-text-70: var(--velo-text-secondary);
   --velo-text-muted: rgba(100, 100, 100, 0.5);
   /* Placeholder-only (owner-ruled option B, PROMPT №679): --velo-text-muted composited on
      --velo-bg-card-solid is under both WCAG bars, and 72 usages of --velo-text-muted exist,
@@ -131,9 +134,15 @@
   /* Destructive menu command, text and icon (FE-495). The core keeps the
      product's red; a skin may give the menu its own. */
   --velo-menu-danger: var(--velo-danger-text);
+  /* Text of the block notice and the record-deleted notice (FE-497). The core
+     keeps the product's red; a skin may give the notices their own. */
+  --velo-feedback-danger-text: var(--velo-danger-text);
 
   /* Success (green) */
   --velo-success-text: var(--velo-teal-700);
+  /* Text of the Done status of a check-in (FE-500). The core keeps the success
+     text; a skin may give the status its own. */
+  --velo-checkin-done-text: var(--velo-success-text);
 
   /* Info tints removed PROMPT №437 with --velo-info above -- zero consumers, and
      --velo-info-bg duplicated --velo-success-bg byte for byte. */
@@ -263,6 +272,9 @@
 
   /* === VELΘ: Glass colors === */
   --velo-glass-blue-15: color-mix(in srgb, var(--velo-blue-500) 15%, transparent);
+  /* Fill of the student's input and search fields (FE-498). The core keeps the
+     blue glass; a skin may give the fields their own. */
+  --velo-diary-input-bg: var(--velo-glass-blue-15);
   --velo-glass-blue-30: color-mix(
     in srgb,
     var(--velo-blue-500) 30%,
@@ -272,9 +284,18 @@
   /* light glass (blue-200 @ .15) — dashboard secondary action button (design «1 Dashboard») */
   --velo-glass-blue-200-15: color-mix(in srgb, var(--velo-blue-200) 15%, transparent);
   --velo-glass-teal-30: color-mix(in srgb, var(--velo-teal-400) 30%, transparent);
+  /* Fill of the Done status of a check-in (FE-499). The core keeps the teal glass;
+     a skin may give the status its own. */
+  --velo-checkin-done-bg: var(--velo-glass-teal-30);
   --velo-glass-teal-40: color-mix(in srgb, var(--velo-teal-400) 40%, transparent);
   --velo-glass-peach-40: color-mix(in srgb, var(--velo-peach-300) 40%, transparent);
+  /* Fill of the "Friend" badge (FE-502). The core keeps the peach glass; a skin
+     may give the badge its own. */
+  --velo-friend-badge-bg: var(--velo-glass-peach-40);
   --velo-glass-white-01: color-mix(in srgb, var(--velo-white) 1%, transparent);
+  /* Fill of the Check-ins button on the practice screen (FE-501). The core keeps
+     the faint white glass; a skin may give the button its own. */
+  --velo-practice-checkins-bg: var(--velo-glass-white-01);
   --velo-glass-white-25: color-mix(
     in srgb,
     var(--velo-white) 25%,

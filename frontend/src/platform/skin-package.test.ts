@@ -511,6 +511,38 @@ describe('the menu border and danger color (contract 2.10, FE-494, FE-495)', () 
   })
 })
 
+describe('the seven colors of DSGN-19 (contract 2.11, FE-496 to FE-502)', () => {
+  const seven = {
+    secondary: { text: { '70': { $value: 'rgba(76, 101, 137, 0.7)' } } },
+    feedback: { danger: { text: { $value: '#ad3444' } } },
+    diary: {
+      input: { bg: { $value: 'rgba(98, 122, 156, 0.15)' } },
+      entry: { scale: { $value: '1.15' } },
+    },
+    checkin: { done: { bg: { $value: 'rgba(118, 221, 230, 0.3)' }, text: { $value: '#2f9ea8' } } },
+    practice: { checkins: { bg: { $value: 'rgba(255, 255, 255, 0.01)' } } },
+    friend: { badge: { bg: { $value: '#feecdb' } } },
+  }
+
+  it('a 2.11 package sets all seven, next to the tokens of older minors', () => {
+    expect(
+      problemsWithTokens('2.11', { velo: { ...seven, menu: { border: { $value: '#aabedc' } } } }),
+    ).toBe('')
+  })
+
+  it('a 2.10 package may not: a 2.10 reader refuses the seven as unknown; the older diary scale stays', () => {
+    expect(problemsWithTokens('2.10', { velo: seven }).split('\n').sort()).toEqual([
+      'tokens: velo.checkin.done.bg needs contract "2.11" or later, got "2.10"',
+      'tokens: velo.checkin.done.text needs contract "2.11" or later, got "2.10"',
+      'tokens: velo.diary.input.bg needs contract "2.11" or later, got "2.10"',
+      'tokens: velo.feedback.danger.text needs contract "2.11" or later, got "2.10"',
+      'tokens: velo.friend.badge.bg needs contract "2.11" or later, got "2.10"',
+      'tokens: velo.practice.checkins.bg needs contract "2.11" or later, got "2.10"',
+      'tokens: velo.secondary.text.70 needs contract "2.11" or later, got "2.10"',
+    ])
+  })
+})
+
 describe('the weight of headings and buttons (FE-278)', () => {
   const headingWeightOf = (weights: Record<string, unknown>): number | null =>
     loadSkinPackage(
@@ -742,7 +774,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.10"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.11"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 

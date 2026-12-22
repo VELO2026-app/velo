@@ -5,10 +5,14 @@
 # Business logic for master withdrawal requests.
 #
 # CREATE FLOW:
-#   1. Validate payout details exist in MasterProfile.data.payout.
-#   2. Validate amount >= min_withdrawal_cents.
-#   3. Lock the master's users row FOR KEY SHARE, then MasterProfile FOR
-#      UPDATE (P-07) -- lock_ledger_owners, users -> master_profiles.
+#   1. Lock the master's users row FOR KEY SHARE, then MasterProfile FOR
+#      UPDATE (P-07) -- lock_ledger_owners, users -> master_profiles -- and
+#      read the profile under it. Every decision below is taken on that
+#      row (BE-403): its status is verified (refuse_unverified_profile --
+#      a master revoked after get_current_master read his profile writes
+#      nothing), its payout details exist, and their snapshot is its.
+#   2. Validate payout details exist in MasterProfile.data.payout.
+#   3. Validate amount >= min_withdrawal_cents.
 #   4. Validate available_cents >= amount_cents.
 #   5. Create Withdrawal record with payout_details snapshot.
 #   6. Transfer available -> frozen via double-entry master_ledger.
@@ -34,6 +38,7 @@ from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.core.instance_settings import read_instance_settings
 from app.modules.masters.models import MasterProfile
+from app.modules.masters.service import refuse_unverified_profile
 from app.modules.payments.service import lock_ledger_owners, record_master_ledger
 from app.modules.users.models import User
 from app.modules.withdrawals.models import Withdrawal, WithdrawalStatus
@@ -47,7 +52,6 @@ logger = structlog.get_logger()
 
 async def create_withdrawal(
     user: User,
-    profile: MasterProfile,
     amount_cents: int,
     session: AsyncSession,
 ) -> Withdrawal:
@@ -55,26 +59,52 @@ async def create_withdrawal(
 
     Args:
         user: The master user.
-        profile: MasterProfile (from get_current_master, not locked).
         amount_cents: Total withdrawal amount in minor units (fee deducted from this).
         session: Active async session (caller manages transaction).
+
+    Every decision is taken on the master's profile read under its row
+    lock (BE-403), none on the one get_current_master read in its own
+    session: the status, the payout details and their snapshot.
 
     Returns:
         Created Withdrawal record.
 
     Raises:
+        ForbiddenError (master_profile_not_verified): the master was revoked
+            after the dependency read his profile -- nothing is written.
         BadRequestError: If payout details missing, amount too low,
             or insufficient available balance.
     """
-    # 1. Validate payout details.
-    payout = profile.data.get("payout")
+    # 1. Lock MasterProfile, before the first check (P-07, BE-403).
+    # BE-357: the master is the owner of the ledger this writes, and the
+    # rows below reference his users row (Withdrawal.user_id,
+    # master_ledger.user_id: an FK's KEY SHARE). Taken after the profile,
+    # that KEY SHARE closed a cycle with a purchase by the same person --
+    # a curator buying a place in his own school holds his row FOR UPDATE
+    # and waits for his profile among the owners (purchase.py LOCKS): 40P01.
+    # lock_ledger_owners takes the row, then the profile, as the purchase
+    # does; the get below takes the profile again and reads it.
+    # populate_existing (BE-362): the row as it stands under the lock, also
+    # when this session already held the profile -- a locking get of a held
+    # object keeps its old attributes. No path loads it before this today;
+    # the read does not depend on that.
+    await lock_ledger_owners(user_ids={user.id}, session=session)
+    locked_profile = await session.get(
+        MasterProfile, user.id, with_for_update=True, populate_existing=True,
+    )
+    if not locked_profile:
+        raise BadRequestError("Master profile not found")
+    refuse_unverified_profile(locked_profile)
+
+    # 2. Validate payout details -- the locked row's.
+    payout = locked_profile.data.get("payout")
     if not payout or not payout.get("method"):
         raise BadRequestError(
             "Payout details not configured. "
             "Update them via PATCH /masters/me/payout first."
         )
 
-    # 2. Validate minimum amount -- the instance's settings of THIS request
+    # 3. Validate minimum amount -- the instance's settings of THIS request
     # (BE-360): a request already made is not checked again.
     instance = await read_instance_settings(session)
     if amount_cents < instance.min_withdrawal_cents:
@@ -88,26 +118,7 @@ async def create_withdrawal(
     # BE-360), and the amount is at least that minimum.
     fee_cents = instance.withdrawal_fee_cents
 
-    # 4. Lock MasterProfile and check available balance (P-07).
-    # BE-357: the master is the owner of the ledger this writes, and the
-    # rows below reference his users row (Withdrawal.user_id,
-    # master_ledger.user_id: an FK's KEY SHARE). Taken after the profile,
-    # that KEY SHARE closed a cycle with a purchase by the same person --
-    # a curator buying a place in his own school holds his row FOR UPDATE
-    # and waits for his profile among the owners (purchase.py LOCKS): 40P01.
-    # lock_ledger_owners takes the row, then the profile, as the purchase
-    # does; the get below takes the profile again and reads the balance.
-    # populate_existing (BE-362): the balance checked below is the row as it
-    # stands under the lock, also when this session already held the
-    # profile -- a locking get of a held object keeps its old attributes.
-    # No path loads it before this today (the profile argument comes from
-    # get_current_master's own session); the read does not depend on that.
-    await lock_ledger_owners(user_ids={user.id}, session=session)
-    locked_profile = await session.get(
-        MasterProfile, user.id, with_for_update=True, populate_existing=True,
-    )
-    if not locked_profile:
-        raise BadRequestError("Master profile not found")
+    # 4. Available balance, on the locked row.
     if locked_profile.available_cents < amount_cents:
         raise BadRequestError(
             "Insufficient available balance"
