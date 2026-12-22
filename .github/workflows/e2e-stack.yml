@@ -237,6 +237,14 @@ jobs:
         # BE-295: the instance's currency has no default; the app runs here
         # without /config.json, so the build carries it.
           VITE_CURRENCY: eur
+          # FE-516: the app loads a text overlay only for the instance's
+          # languages, and the sweep reads English: without /config.json the
+          # list would be `ru` alone (as visual.yml).
+          VITE_LOCALES: ru,en,uk
+        # FE-516: the texts package's overlay goes where the instance's nginx
+        # serves it, /texts/ui (as visual.yml, FE-440). A key of
+        # frontend/src/locales/brand-keys.json has its words only there;
+        # without it a brand cell sweeps the key's path in place of the label.
         run: |
           case "$SKIN" in
             synthetic) node frontend/scripts/make-test-skin.mjs frontend/public/skin ;;
@@ -244,6 +252,8 @@ jobs:
             *) node frontend/scripts/apply-skin.mjs "$RUNNER_TEMP/brands/$SKIN/skin" ;;
           esac
           pnpm -C frontend exec vite build
+          ui="$RUNNER_TEMP/brands/$SKIN/texts/ui"
+          if [ -d "$ui" ]; then mkdir -p frontend/dist/texts && cp -R "$ui" frontend/dist/texts/ui; fi
 
       # FE-341: the alt cell is the diary's alone (tags are route names); the
       # setup project it depends on still runs.
