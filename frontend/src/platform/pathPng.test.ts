@@ -3,11 +3,18 @@ import { pathPng } from './pathPng'
 
 // =============================================================================
 // One path as a PNG (FE-456). No test environment draws: what is checked is what
-// the canvas is asked for. That a scanner reads the picture is checked in a
-// real browser with a decoder (the PR).
+// the canvas is asked for. That a scanner reads the picture was checked
+// by hand: a real browser and a decoder.
 // =============================================================================
 
-const context = { fillStyle: '', fillRect: vi.fn(), scale: vi.fn(), fill: vi.fn() }
+/** What was drawn, in order, each with the colour of that moment. */
+let drawn: unknown[][] = []
+const context = {
+  fillStyle: '',
+  scale: (x: number, y: number) => drawn.push(['scale', x, y]),
+  fillRect: (...box: number[]) => drawn.push(['ground', context.fillStyle, ...box]),
+  fill: (path: { d: string }) => drawn.push(['path', context.fillStyle, path.d]),
+}
 
 function canvasGives(given: { context: object | null; blob: Blob | null }) {
   const canvas = {
@@ -16,7 +23,13 @@ function canvasGives(given: { context: object | null; blob: Blob | null }) {
     getContext: () => given.context,
     toBlob: (done: (blob: Blob | null) => void) => done(given.blob),
   }
-  vi.stubGlobal('Path2D', class {})
+  drawn = []
+  vi.stubGlobal(
+    'Path2D',
+    class {
+      constructor(readonly d: string) {}
+    },
+  )
   vi.stubGlobal('document', { createElement: () => canvas })
   return canvas
 }
@@ -34,7 +47,11 @@ describe('pathPng', () => {
     expect(await pathPng('M0 0h1v1h-1z', side, least)).toBe(blob)
 
     expect([canvas.width, canvas.height]).toEqual([pixels, pixels])
-    expect(context.scale).toHaveBeenLastCalledWith(pixels / side, pixels / side)
+    expect(drawn).toEqual([
+      ['scale', pixels / side, pixels / side],
+      ['ground', 'white', 0, 0, side, side],
+      ['path', 'black', 'M0 0h1v1h-1z'],
+    ])
   })
 
   it.each([

@@ -610,6 +610,8 @@ describe('ConsoleCompanyDetailView', () => {
 })
 
 const EMPLOYEES = '/admin/schools/c1?tab=employees'
+/** The words of the note are the brand package's; without one a text reads as its key. */
+const NOTE = 'console.companies.employees.note'
 const employees = () => section('company-employees')
 const emailField = (): HTMLInputElement => {
   const found = employees()?.querySelector<HTMLInputElement>('.company-employees__email input')
@@ -647,10 +649,10 @@ describe('CompanyEmployees', () => {
     ]
     await mount(EMPLOYEES)
 
-    expect(columns()).toEqual(['Сотрудник', 'В компании с', 'Статус', ''])
+    expect(columns()).toEqual(['Сотрудник', `${NOTE}.label`, 'В компании с', 'Статус', ''])
     expect(cells(0)[0]).toContain('e1@example.com@emp_one')
-    expect(cells(0).slice(1)).toEqual(['01.11.2026', 'в компании', 'Исключить'])
-    expect(cells(1).slice(1)).toEqual(['01.11.2026', 'исключён10.11.2026', ''])
+    expect(cells(0).slice(2)).toEqual(['01.11.2026', 'в компании', 'Исключить'])
+    expect(cells(1).slice(2)).toEqual(['01.11.2026', 'исключён10.11.2026', ''])
     expect(text(employees()?.querySelector('[data-testid="company-employees-limit"]'))).toContain(
       'Без лимита',
     )
@@ -661,9 +663,16 @@ describe('CompanyEmployees', () => {
     people = [person(1), person(2, { status: 'excluded', excluded_at: '2026-11-10T10:00:00Z' })]
     await mount(EMPLOYEES)
 
-    expect(columns()).toEqual(['Сотрудник', 'В компании с', 'Статус', 'Осталось сессий', ''])
-    expect(cells(0)[3]).toBe('2использовано 1')
-    expect(cells(1)[3]).toBe('—')
+    expect(columns()).toEqual([
+      'Сотрудник',
+      `${NOTE}.label`,
+      'В компании с',
+      'Статус',
+      'Осталось сессий',
+      '',
+    ])
+    expect(cells(0)[4]).toBe('2использовано 1')
+    expect(cells(1)[4]).toBe('—')
     expect(text(employees()?.querySelector('[data-testid="company-employees-limit"]'))).toBe(
       '3 сессии на сотрудника в месяц · 1–30 ноября',
     )
@@ -928,6 +937,189 @@ describe('CompanyEmployees', () => {
     await flush()
 
     expect(rowTexts('company-employees')).toHaveLength(20)
+  })
+})
+
+describe("the admins' note about an employee", () => {
+  const RELATIVE = 'Близкий — Иван Петров'
+  const noteField = (): HTMLTextAreaElement => {
+    const found = dialog()?.querySelector('textarea')
+    if (!found) throw new Error('no note field')
+    return found
+  }
+  const save = () => button(dialog(), 'Сохранить')
+  /** The dialog's leaving animation is over. */
+  async function settle(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(500)
+    await flush()
+  }
+  async function write(value: string): Promise<void> {
+    noteField().value = value
+    noteField().dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+  }
+  async function openFirst(): Promise<void> {
+    button(employees(), `${NOTE}.edit`).click()
+    await flush()
+  }
+
+  beforeEach(() => {
+    people = [person(1), person(2, { note: RELATIVE })]
+    vi.mocked(companiesApi.setCompanyEmployeeNote)
+      .mockReset()
+      .mockImplementation(async (_id, userId, note) => {
+        people = people.map((p) => (p.user_id === userId ? { ...p, note } : p))
+        return structuredClone(people.find((p) => p.user_id === userId) as CompanyEmployee)
+      })
+  })
+
+  it('is in the list, a dash without one, and opens whole', async () => {
+    await mount(EMPLOYEES)
+
+    expect(cells(0)[1]).toBe(`—${NOTE}.edit`)
+    expect(cells(1)[1]).toBe(`${RELATIVE}${NOTE}.edit`)
+
+    button(employees(), RELATIVE).click()
+    await flush()
+    expect(text(dialog())).toContain('Employee 2')
+    expect(noteField().value).toBe(RELATIVE)
+    expect(noteField().maxLength).toBe(companiesApi.EMPLOYEE_NOTE_MAX_LENGTH)
+  })
+
+  it('is written, trimmed, and shown even when the list cannot be read again', async () => {
+    await mount(EMPLOYEES)
+    await openFirst()
+    expect(save().disabled).toBe(true)
+    await write(`  ${RELATIVE} `)
+    vi.mocked(companiesApi.getCompanyEmployees).mockRejectedValue(new Error('down'))
+
+    save().click()
+    await flush()
+    await settle()
+
+    expect(vi.mocked(companiesApi.setCompanyEmployeeNote).mock.calls).toEqual([
+      ['c1', 'e1', RELATIVE],
+    ])
+    expect(cells(0)[1]).toBe(`${RELATIVE}${NOTE}.edit`)
+    expect(toastSuccess).toHaveBeenCalledWith(`${NOTE}.saved`)
+    expect(dialog()).toBeNull()
+  })
+
+  it('is written about an excluded person too', async () => {
+    people = [person(1, { status: 'excluded', excluded_at: '2026-11-10T10:00:00Z' })]
+    await mount(EMPLOYEES)
+    await openFirst()
+    await write(RELATIVE)
+    save().click()
+    await flush()
+
+    expect(cells(0)[1]).toBe(`${RELATIVE}${NOTE}.edit`)
+  })
+
+  it('is erased after a confirmation; there is nothing to erase without one', async () => {
+    await mount(EMPLOYEES)
+    await openFirst()
+    expect(text(dialog())).not.toContain(`${NOTE}.erase`)
+    button(dialog(), 'Отмена').click()
+    await settle()
+
+    button(employees(), RELATIVE).click()
+    await flush()
+    button(dialog(), `${NOTE}.erase`).click()
+    await flush()
+    expect(text(dialog())).toContain(`${NOTE}.eraseConfirm`)
+    expect(companiesApi.setCompanyEmployeeNote).not.toHaveBeenCalled()
+    button(dialog(), `${NOTE}.erase`).click()
+    await flush()
+    await settle()
+
+    expect(vi.mocked(companiesApi.setCompanyEmployeeNote).mock.calls).toEqual([['c1', 'e2', null]])
+    expect(cells(1)[1]).toBe(`—${NOTE}.edit`)
+    expect(toastSuccess).toHaveBeenCalledWith(`${NOTE}.erased`)
+    expect(dialog()).toBeNull()
+  })
+
+  it('is erased by an emptied field as well', async () => {
+    await mount(EMPLOYEES)
+    button(employees(), RELATIVE).click()
+    await flush()
+    await write('  ')
+    save().click()
+    await flush()
+
+    expect(vi.mocked(companiesApi.setCompanyEmployeeNote).mock.calls).toEqual([['c1', 'e2', null]])
+  })
+
+  it('keeps what is typed over a background refetch, and asks before leaving it', async () => {
+    await mount(EMPLOYEES)
+    await openFirst()
+    await write('Draft')
+
+    await refetch()
+    expect(noteField().value).toBe('Draft')
+
+    button(dialog(), 'Отмена').click()
+    await flush()
+    expect(text(dialog())).toContain('Сбросить изменения?')
+    expect(companiesApi.setCompanyEmployeeNote).not.toHaveBeenCalled()
+  })
+
+  it('sends one note for two presses, and a failed one keeps the words', async () => {
+    let fail = (): void => {}
+    vi.mocked(companiesApi.setCompanyEmployeeNote).mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = () => reject(new Error('down')))),
+    )
+    await mount(EMPLOYEES)
+    await openFirst()
+    await write(RELATIVE)
+
+    const form = noteField().form
+    for (let n = 0; n < 2; n++) {
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      await flush()
+    }
+    button(dialog(), 'Отмена').click()
+    await settle()
+    expect(noteField().value).toBe(RELATIVE)
+    fail()
+    await flush()
+
+    expect(companiesApi.setCompanyEmployeeNote).toHaveBeenCalledTimes(1)
+    expect(toastError.mock.calls).toEqual([[`${NOTE}.failed`]])
+    expect(noteField().value).toBe(RELATIVE)
+  })
+
+  it('reads the list again when the person is no employee any more', async () => {
+    vi.mocked(companiesApi.setCompanyEmployeeNote).mockRejectedValue(
+      new ApiResponseError(404, 'no', 'employee_not_found'),
+    )
+    await mount(EMPLOYEES)
+    const before = askedPeople().length
+    await openFirst()
+    await write(RELATIVE)
+    save().click()
+    await flush()
+    await settle()
+
+    expect(toastError).toHaveBeenCalledWith('Такого сотрудника в компании нет')
+    expect(askedPeople().length).toBe(before + 1)
+    expect(dialog()).toBeNull()
+  })
+
+  it('reads the card again when the school is open', async () => {
+    vi.mocked(companiesApi.setCompanyEmployeeNote).mockImplementation(async () => {
+      card = company({ kind: 'school' })
+      throw new ApiResponseError(409, 'open', 'school_not_closed')
+    })
+    await mount(EMPLOYEES)
+    await openFirst()
+    await write(RELATIVE)
+    save().click()
+    await flush()
+    await settle()
+
+    expect(toastError).toHaveBeenCalledWith('Это больше не компания')
+    expect(employees()).toBeNull()
   })
 })
 
@@ -1230,6 +1422,19 @@ describe.each(['manage', 'view'] as const)('a company card at the schools level 
     expect(rowTexts('company-employees')).toHaveLength(20)
     expect(section('company-employees')?.querySelector('form') !== null).toBe(may)
     expect(text(section('company-employees')).includes('Исключить')).toBe(may)
+  })
+
+  it(`opens a note, with a field to change it: ${may}`, async () => {
+    people = [person(1, { note: 'Close one' })]
+    await open(EMPLOYEES)
+    expect(text(section('company-employees')).includes(`${NOTE}.edit`)).toBe(may)
+
+    button(employees(), 'Close one').click()
+    await flush()
+
+    expect(dialog()?.querySelector('textarea') !== null).toBe(may)
+    expect(text(dialog()).includes('Close one')).toBe(!may)
+    expect(text(dialog()).includes('Сохранить')).toBe(may)
   })
 })
 

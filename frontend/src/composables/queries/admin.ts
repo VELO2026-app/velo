@@ -631,6 +631,12 @@ export const ADMIN_INVALIDATES = {
    * bookings -- the practices with their rosters.
    */
   changeEmployees: [adminKeys.schools(), adminKeys.practicesAll(), adminKeys.practiceAll()],
+  /**
+   * The admins' note about an employee written, changed or erased (BE-392):
+   * the pages of the company's people, which are searched by it too (the
+   * answer is also written in place).
+   */
+  setEmployeeNote: [adminKeys.schools()],
   /** A company's session limit set, changed or removed (BE-317): the limit and its use. */
   setCompanyLimit: [adminKeys.schools()],
   /**

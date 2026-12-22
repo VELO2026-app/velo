@@ -9,7 +9,7 @@
 // mocked is @/api/adminCompanies.
 //
 // The canvas and the download are the browser's: what is drawn and under which
-// name is checked here, that a phone reads the picture -- with a decoder (the PR).
+// name is checked here, that a scanner reads the picture was checked by hand with a decoder.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -219,7 +219,9 @@ describe('CompanyInviteCard', () => {
 
   it('shows the new link even when it cannot be read again', async () => {
     await mount()
-    vi.mocked(companiesApi.getCompanyInvite).mockRejectedValue(new Error('down'))
+    vi.mocked(companiesApi.getCompanyInvite).mockImplementation(async () => {
+      throw new Error('down')
+    })
 
     await changeLink()
 
@@ -252,7 +254,7 @@ describe('CompanyInviteCard', () => {
     expect(companiesApi.changeCompanyInvite).toHaveBeenCalledTimes(1)
   })
 
-  it('reads the link again after a change that failed: it may have happened', async () => {
+  it('tells a change whose answer was lost as the change it was', async () => {
     vi.mocked(companiesApi.changeCompanyInvite).mockImplementation(async () => {
       invite = 'https://api.test/i/school__second'
       throw new Error('timeout')
@@ -261,13 +263,30 @@ describe('CompanyInviteCard', () => {
 
     await changeLink()
 
-    expect(toastError).toHaveBeenCalledWith(`${INVITE}.changeFailed`)
     expect(inviteLink()).toBe('https://api.test/i/school__second')
+    expect(toastSuccess.mock.calls).toEqual([[`${INVITE}.changed`]])
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('tells a change that did not happen, and keeps the link', async () => {
+    vi.mocked(companiesApi.changeCompanyInvite).mockImplementation(async () => {
+      throw new Error('down')
+    })
+    await mount()
+
+    await changeLink()
+
+    expect(companiesApi.getCompanyInvite).toHaveBeenCalledTimes(2)
+    expect(inviteLink()).toBe('https://api.test/i/school__first')
+    expect(toastError.mock.calls).toEqual([[`${INVITE}.changeFailed`]])
+    expect(toastSuccess).not.toHaveBeenCalled()
   })
 
   it('keeps the link when a background refetch fails, and tells it once', async () => {
     await mount()
-    vi.mocked(companiesApi.getCompanyInvite).mockRejectedValue(new Error('down'))
+    vi.mocked(companiesApi.getCompanyInvite).mockImplementation(async () => {
+      throw new Error('down')
+    })
 
     await refetch()
     await refetch()

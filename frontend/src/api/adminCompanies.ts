@@ -14,8 +14,7 @@
 //   POST   /api/v1/admin/schools/{id}/employees             bind by email
 //   DELETE /api/v1/admin/schools/{id}/employees/{user_id}   exclude
 //   PUT    /api/v1/admin/schools/{id}/employees/{user_id}/note   the admins'
-//                                                           note (BE-392); no
-//                                                           screen yet (FE-484)
+//                                                           note (BE-392)
 //   POST   /api/v1/admin/schools/{id}/invite                the invite link and
 //   POST   /api/v1/admin/schools/{id}/invite/rotate         its change (BE-375)
 //   GET    /api/v1/admin/schools/{id}/session-limit         the limit and its
@@ -50,6 +49,7 @@ import type {
   SchoolSessionLimitResponse,
   SessionLimitEmployee,
   SessionLimitUsageResponse,
+  SetEmployeeNoteRequest,
   SetSchoolClosedRequest,
   SetSchoolClosedResponse,
   SetSchoolRequisitesRequest,
@@ -129,7 +129,7 @@ export type SchoolPatch = { kind: SchoolKind } | SetSchoolRequisitesRequest
 
 /** What a company's employees are asked for. */
 export interface CompanyEmployeesQuery {
-  /** Part of a name or of an email address. */
+  /** Part of a name, of an email address or of the admins' note. */
   search?: string
   status?: AdminEmployeeStatus
   limit: number
@@ -161,6 +161,9 @@ export const CONTACT_EMAIL_MAX_LENGTH = 254
 
 /** The longest contract number the API keeps (BE-365); a longer one is a 422. */
 export const CONTRACT_NUMBER_MAX_LENGTH = 100
+
+/** The longest note about an employee the API keeps (BE-392); a longer one is a 422. */
+export const EMPLOYEE_NOTE_MAX_LENGTH = 500
 
 /** The most one page of an admin list gives. */
 const PAGE_LIMIT_MAX = 100
@@ -306,6 +309,22 @@ export function bindCompanyEmployee(id: string, email: string): Promise<BindEmpl
  */
 export async function excludeCompanyEmployee(id: string, userId: string): Promise<void> {
   await api.delete(path`/api/v1/admin/schools/${id}/employees/${userId}`)
+}
+
+/**
+ * Write or change the admins' note about an employee, a member or an excluded
+ * one; null erases it. The answer is the employee's row. The note is personal
+ * data only admins see: it goes into this request and nowhere else.
+ *
+ * @throws ApiResponseError 404 `employee_not_found`; 409 `school_not_closed`
+ */
+export function setCompanyEmployeeNote(
+  id: string,
+  userId: string,
+  note: string | null,
+): Promise<CompanyEmployee> {
+  const body: SetEmployeeNoteRequest = { note }
+  return api.put<CompanyEmployee>(path`/api/v1/admin/schools/${id}/employees/${userId}/note`, body)
 }
 
 /** One page of the use of a company's limit, in the period of the instance's today. */

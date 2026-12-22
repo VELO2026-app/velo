@@ -10,7 +10,8 @@
   admin who manages the schools: the view mounts it for nobody else.
 
   A change that failed without an answer may have happened all the same, so the
-  link is read again before the dialog lets go. A change that finds the school
+  link is read again before anything is said: another link on the server is told
+  as a change, the same one as a failure. A change that finds the school
   open again (409 school_not_closed) asks for the card to be re-read.
 
   The code is decorative for assistive technology: the same link is written
@@ -162,6 +163,7 @@ const mutation = useAdminMutation('changeCompanyInvite', (id: string) => changeC
 async function change(): Promise<void> {
   if (changing.value) return
   changing.value = true
+  const before = link.value
   try {
     await mutation.mutateAsync(props.companyId)
     toast.success(t('console.companies.invite.changed'))
@@ -170,8 +172,9 @@ async function change(): Promise<void> {
       toast.error(t('console.companies.employees.refusal.school_not_closed'))
       emit('not-company')
     } else {
-      toast.error(extractApiError(e, t('console.companies.invite.changeFailed')))
       await query.refetch()
+      if (link.value !== before) toast.success(t('console.companies.invite.changed'))
+      else toast.error(extractApiError(e, t('console.companies.invite.changeFailed')))
     }
   } finally {
     changing.value = false
