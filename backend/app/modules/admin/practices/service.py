@@ -4,11 +4,20 @@
 #
 # Read-only global practices oversight.
 #
-# LIST (GET /admin/practices?scope=all|upcoming|past):
-#   All platform practices except draft/deleted (matches the public
-#   practices_count definition), joined to their master for name + verified
-#   badge. scope filters on scheduled_at vs now; booked = non-cancelled
-#   bookings per practice (one grouped query for the page). Newest first.
+# LIST (GET /admin/practices?scope=all|upcoming|past|draft):
+#   all / upcoming / past: every platform practice except draft/deleted
+#   (matches the public practices_count definition), joined to their
+#   master for name + verified badge; upcoming and past filter on
+#   scheduled_at vs now; newest scheduled_at first. draft (BE-404): the
+#   drafts of every master, the admin's own too, newest created first --
+#   a draft has no "when" yet that a list could keep. booked =
+#   non-cancelled bookings per practice (one grouped query for the page).
+#
+# RECORD (GET /admin/practices/{id}/record, BE-404): the practice as those
+#   who run it are answered (practices/service.py
+#   managed_practice_response) -- every stored field and the real status,
+#   for any audience and for a draft. A read: a plain SELECT, no lock, on
+#   the reader session. 404 when missing or soft-deleted, as the detail.
 #
 # DETAIL (GET /admin/practices/{id}):
 #   Practice + master + booked/attended counts + the roster of every
@@ -77,7 +86,11 @@ from app.modules.bookings.outcome_models import (
 from app.modules.finance.events import company_of_event
 from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice, PracticeStatus
-from app.modules.practices.service import resolve_price_change
+from app.modules.practices.schemas import PracticeResponse
+from app.modules.practices.service import (
+    managed_practice_response,
+    resolve_price_change,
+)
 from app.modules.practices.service_kinds import check_service_kind_change
 from app.modules.users.helpers import display_name, telegram_username
 from app.modules.users.models import User
@@ -118,6 +131,14 @@ def _temporal_status(scheduled_at: datetime, now: datetime) -> str:
     return "upcoming" if scheduled_at >= now else "past"
 
 
+def _list_status(practice: Practice, now: datetime) -> str:
+    """A list item's status: "draft" for a draft (only scope=draft lists
+    one, BE-404), else upcoming or past by its time."""
+    if practice.status == PracticeStatus.DRAFT.value:
+        return PracticeStatus.DRAFT.value
+    return _temporal_status(practice.scheduled_at, now)
+
+
 def _master_name(profile: MasterProfile, user: User) -> str:
     """Master display name: profile display_name -> first_name -> fallback."""
     display = profile.data.get("profile", {}).get("display_name")
@@ -135,14 +156,23 @@ async def list_admin_practices(
     limit: int = 20,
     offset: int = 0,
 ) -> PaginatedAdminPracticesResponse:
-    """List all platform practices (except draft/deleted), newest first."""
+    """List the platform's practices by scope (module header): all /
+    upcoming / past -- every one but drafts and deleted, newest scheduled
+    first; draft -- the drafts of every master, newest created first."""
     now = datetime.now(UTC)
 
-    conditions = [Practice.status.notin_(_HIDDEN_STATUSES)]
-    if scope == "upcoming":
-        conditions.append(Practice.scheduled_at >= now)
-    elif scope == "past":
-        conditions.append(Practice.scheduled_at < now)
+    if scope == "draft":
+        conditions = [Practice.status == PracticeStatus.DRAFT.value]
+        # id breaks a tie: drafts written in one transaction share
+        # created_at, and a page boundary between them would drift.
+        order = (Practice.created_at.desc(), Practice.id.desc())
+    else:
+        conditions = [Practice.status.notin_(_HIDDEN_STATUSES)]
+        if scope == "upcoming":
+            conditions.append(Practice.scheduled_at >= now)
+        elif scope == "past":
+            conditions.append(Practice.scheduled_at < now)
+        order = (Practice.scheduled_at.desc(),)
 
     total = (
         await session.execute(
@@ -156,7 +186,7 @@ async def list_admin_practices(
             .join(MasterProfile, Practice.master_id == MasterProfile.user_id)
             .join(User, MasterProfile.user_id == User.id)
             .where(*conditions)
-            .order_by(Practice.scheduled_at.desc())
+            .order_by(*order)
             .limit(limit)
             .offset(offset)
         )
@@ -188,7 +218,7 @@ async def list_admin_practices(
             duration_minutes=practice.duration_minutes,
             booked=booked_map.get(practice.id, 0),
             capacity=practice.max_participants,
-            status=_temporal_status(practice.scheduled_at, now),
+            status=_list_status(practice, now),
             timezone=practice.timezone,
         )
         for practice, profile, user in rows
@@ -330,6 +360,34 @@ async def get_admin_practice_detail(
         company_event=company_event,
         late_cancel_threshold_hours=instance.cancellation_deadline_hours,
     )
+
+
+async def get_admin_practice_record(
+    practice_id: UUID,
+    admin: User,
+    session: AsyncSession,
+) -> PracticeResponse:
+    """The whole record of a practice for the admin (BE-404): what its
+    master and the acts are answered with (managed_practice_response),
+    whatever its audience, a draft too -- GET /practices/{id} answers the
+    admin as anyone (404 for a closed one, owner ruling 57), and the
+    console needs the real status and every stored field to act.
+
+    A read: a plain SELECT without a lock, nothing flushed or written. The
+    admin's own practice is answered too (he is its owner, so with its
+    public link); acting on it is refused elsewhere (admin_own_practice).
+
+    Raises:
+        NotFoundError: when the practice does not exist or is soft-deleted.
+    """
+    practice = (
+        await session.execute(
+            select(Practice).where(Practice.id == practice_id)
+        )
+    ).scalar_one_or_none()
+    if practice is None or practice.status == PracticeStatus.DELETED.value:
+        raise NotFoundError("Practice not found")
+    return await managed_practice_response(practice, admin, False, session)
 
 
 # -- Service kind (BE-318) --

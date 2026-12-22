@@ -1973,7 +1973,7 @@ describe('EditPracticeView', () => {
       typeInto(priceField(), '77')
       await editTitle()
       vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
-        new ApiResponseError(400, 'Cannot change price with active bookings', 'bad_request'),
+        new ApiResponseError(400, 'Cannot change price with active bookings', 'active_bookings'),
       )
       vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ current_participants: 1 }))
 
@@ -2043,19 +2043,24 @@ describe('EditPracticeView', () => {
       expect(practicesApi.getPractice).toHaveBeenCalledTimes(1)
     })
 
-    it('when the record cannot be read again, the refusal reads as any 400', async () => {
+    // Until BE-404 the refusal came with the generic `bad_request`, whose
+    // catalog phrase (errors.bad_request) the toast showed. Its own code
+    // `active_bookings` has no phrase in the catalog (a new text is the
+    // owner's word), so the toast falls back to the save's own failure text
+    // (masterScreens.editPractice.toast.saveFailed).
+    it('when the record cannot be read again, the refusal reads as a failed save', async () => {
       mountCached(unbooked())
       await flush()
       typeInto(priceField(), '77')
       await flush()
       vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
-        new ApiResponseError(400, 'Cannot change price with active bookings', 'bad_request'),
+        new ApiResponseError(400, 'Cannot change price with active bookings', 'active_bookings'),
       )
       vi.mocked(practicesApi.getPractice).mockRejectedValue(new TypeError('offline'))
 
       await save()
 
-      expect(toastError).toHaveBeenCalledWith('Некорректный запрос')
+      expect(toastError).toHaveBeenCalledWith('Ошибка сохранения')
       expect(priceField()?.value).toBe('77')
     })
 

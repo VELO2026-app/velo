@@ -3,16 +3,17 @@
 // =============================================================================
 //
 // The admin's routes of a master's practice (backend
-// admin/practices/router.py): edit, the preview of a narrower audience, cancel,
-// delete a draft, the price (BE-346), and the master's students a personal practice
-// picks from. Only the web console calls them: the module stays out of
-// api/admin.ts, which other chunks of the app import.
+// admin/practices/router.py): the read of its whole record (BE-404), edit, the
+// preview of a narrower audience, cancel, delete a draft, the price (BE-346),
+// and the master's students a personal practice picks from. Only the web
+// console calls them: the module stays out of api/admin.ts, which other chunks
+// of the app import.
 //
-// Every route refuses the admin's own practice (400 admin_own_practice): he
-// acts on it in his master mode, on the master's path.
+// Every act refuses the admin's own practice (400 admin_own_practice): he acts
+// on it in his master mode, on the master's path. The read answers it.
 // =============================================================================
 
-import { api, ApiResponseError } from '@/api/client'
+import { api } from '@/api/client'
 import { path } from '@/api/path'
 import { buildQuery } from '@/api/utils'
 import type {
@@ -26,24 +27,16 @@ import type {
 } from '@/api/types'
 
 /**
- * The whole practice as an admin's edit, cancel and delete need it: every
- * stored field and the real status (`GET /admin/practices/{id}` carries
- * neither: its status is only upcoming or past).
+ * `GET /admin/practices/{id}/record` (BE-404): the whole practice as an admin's
+ * edit, cancel and delete need it -- every stored field and the real status
+ * (`GET /admin/practices/{id}` carries neither: its status is only upcoming or
+ * past), for any audience and for a draft, with the addressee's name of a
+ * personal one. A read: the backend writes nothing and takes no lock.
  *
- * @remarks `GET /practices/{id}` answers an admin only for a practice its
- * audience lets him see: 404 for a closed one (a personal one, students, groups, a
- * school) and for a draft. There the admin's edit with no field in it answers
- * the whole record; the backend writes nothing and tells nobody for such an
- * edit (BE-398). BE-404 gives the admin a read of the whole record: it replaces
- * both requests.
+ * @throws ApiResponseError 404 when the practice does not exist or is deleted
  */
-export async function getAdminPracticeRecord(practiceId: string): Promise<PracticeResponse> {
-  try {
-    return await api.get<PracticeResponse>(path`/api/v1/practices/${practiceId}`)
-  } catch (e) {
-    if (!(e instanceof ApiResponseError) || e.status !== 404) throw e
-    return editPracticeForMaster(practiceId, {})
-  }
+export function getAdminPracticeRecord(practiceId: string): Promise<PracticeResponse> {
+  return api.get<PracticeResponse>(path`/api/v1/admin/practices/${practiceId}/record`)
 }
 
 /**

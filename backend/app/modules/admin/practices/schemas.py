@@ -53,7 +53,9 @@ class AdminPracticeListItem(BaseModel):
     duration_minutes: int
     booked: int
     capacity: int | None
-    status: str  # "upcoming" | "past"
+    # "upcoming" | "past" by its time; "draft" for a draft -- only
+    # scope=draft lists one (BE-404).
+    status: str
     timezone: str  # IANA tz of the practice; FE renders local wall-clock time
 
 

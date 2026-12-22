@@ -101,6 +101,7 @@ from app.modules.practices.schemas import (
     ZoomSdkJoinResponse,
 )
 from app.modules.practices.service import (
+    addressee_name_of,
     create_practice,
     created_practice_response,
     delete_practice,
@@ -372,6 +373,8 @@ async def retry_zoom_meeting_endpoint(
         practice, user.first_name,
         zoom_public_link_visible=True,
         zoom_meeting_status=meeting.status,
+        # BE-404: whoever runs the practice sees who a «Личная» is for.
+        addressee_name=await addressee_name_of(practice, session),
     )
 
 
@@ -584,6 +587,10 @@ async def update_practice_endpoint(
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
+        # BE-404: the master or the curator runs it -- the addressee's name
+        # stays on the edit screen after a save (EditPracticeView keeps
+        # this answer as the record).
+        addressee_name=await addressee_name_of(practice, session),
     )
 
 
@@ -653,6 +660,8 @@ async def delete_practice_endpoint(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
+        # BE-404: the master or the curator runs it.
+        addressee_name=await addressee_name_of(practice, session),
     )
 
 
@@ -719,6 +728,8 @@ async def cancel_practice_endpoint(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
+        # BE-404: the master or the curator runs it.
+        addressee_name=await addressee_name_of(practice, session),
     )
 
 

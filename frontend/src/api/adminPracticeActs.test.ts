@@ -2,9 +2,9 @@
 // VELO Frontend -- the admin's whole record of a practice (FE-492)
 // =============================================================================
 //
-// The record read falls back to the admin's empty edit on 404 alone: any other
-// failure must not turn a read into a write request. Also the students page a
-// personal practice picks from.
+// The record is one read on the admin's route (BE-404): no failure, a 404
+// included, turns it into a write request. Also the students page a personal
+// practice picks from.
 // =============================================================================
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -16,30 +16,21 @@ afterEach(() => {
 })
 
 describe('getAdminPracticeRecord', () => {
-  it('reads a practice the admin may see and writes nothing', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue({ id: 'p_1' })
+  it('reads the record on the admin’s route and writes nothing', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ id: 'p_1', status: 'draft' })
     const patch = vi.spyOn(api, 'patch')
-
-    await expect(getAdminPracticeRecord('p_1')).resolves.toEqual({ id: 'p_1' })
-
-    expect(get).toHaveBeenCalledWith('/api/v1/practices/p_1')
-    expect(patch).not.toHaveBeenCalled()
-  })
-
-  it('a closed practice or a draft (404) is answered by the empty edit', async () => {
-    vi.spyOn(api, 'get').mockRejectedValue(new ApiResponseError(404, 'Practice not found'))
-    const patch = vi.spyOn(api, 'patch').mockResolvedValue({ id: 'p_1', status: 'draft' })
 
     await expect(getAdminPracticeRecord('p_1')).resolves.toEqual({ id: 'p_1', status: 'draft' })
 
-    expect(patch).toHaveBeenCalledWith('/api/v1/admin/practices/p_1', {})
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/practices/p_1/record')
+    expect(patch).not.toHaveBeenCalled()
   })
 
-  it('another failure stays a failure', async () => {
-    vi.spyOn(api, 'get').mockRejectedValue(new ApiResponseError(500, 'down'))
+  it('a deleted or unknown practice (404) stays a failure, with no edit sent', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new ApiResponseError(404, 'Practice not found'))
     const patch = vi.spyOn(api, 'patch')
 
-    await expect(getAdminPracticeRecord('p_1')).rejects.toMatchObject({ status: 500 })
+    await expect(getAdminPracticeRecord('p_1')).rejects.toMatchObject({ status: 404 })
 
     expect(patch).not.toHaveBeenCalled()
   })

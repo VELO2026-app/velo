@@ -1242,6 +1242,31 @@ async def group_names_for_practice(
     return list((await session.execute(stmt)).scalars().all())
 
 
+async def addressee_name_of(
+    practice: Practice, session: AsyncSession,
+) -> str | None:
+    """PracticeResponse.addressee_name -- who a «Личная» is for (BE-368),
+    by the one rule of BE-404: whoever runs the practice sees the name.
+
+    The rule is the caller's choice of WHOM to answer with it: the detail
+    (get_practice_detail) asks only for a manager; every answer to a
+    practice's master, its school's curator or the admin (the create and
+    the acts, the admin's record, the master's own edit, delete, cancel
+    and Zoom retry) asks always. None while no addressee is chosen, and
+    for any other format (ck_practices_addressee_one_on_one). None also
+    when the user row is gone: addressee_user_id is ON DELETE SET NULL,
+    and the app deletes no user (DELETE /users/me resets onboarding), so
+    only a deletion outside the app reaches it between the two reads.
+    """
+    if practice.addressee_user_id is None:
+        return None
+    from app.modules.users.helpers import display_name
+    addressee = await session.get(User, practice.addressee_user_id)
+    if addressee is None:
+        return None
+    return display_name(addressee.first_name, addressee.last_name)
+
+
 async def school_name_for_practice(
     practice: Practice, session: AsyncSession,
 ) -> str | None:
@@ -1381,7 +1406,8 @@ async def resolve_price_change(
 
     In this order:
       1. CQ-05: a change of is_free or price_cents with an active
-         (pending/confirmed) booking -> 400. Participants paid the
+         (pending/confirmed) booking -> 400 active_bookings (BE-404: a
+         code of its own, the console tells it apart). Participants paid the
          original price; changing it mid-flight creates a mismatch between
          Purchase.paid_cents and Practice.price_cents. The comparison is
          of the values AS SENT, before step 2 resolves them.
@@ -1405,7 +1431,8 @@ async def resolve_price_change(
         practice.id, session,
     ):
         raise BadRequestError(
-            "Cannot change price with active bookings"
+            "Cannot change price with active bookings",
+            code="active_bookings",
         )
     # BE-368 (gate R7): a «Личная»'s open request holds its price -- the
     # same rule as for a booking, for the master's edit and the admin's.
@@ -2136,6 +2163,34 @@ async def created_practice_response(
     practice answer with it too (BE-398, deduplicated=False): the same
     caller who is not the owner.
 
+    The written row is flushed and read back first (server defaults,
+    updated_at), then answered by managed_practice_response -- the body
+    the admin's read of the record shares (BE-404).
+    """
+    await session.flush()
+    await session.refresh(practice)
+    return await managed_practice_response(
+        practice, caller, deduplicated, session,
+    )
+
+
+async def managed_practice_response(
+    practice: Practice,
+    caller: User,
+    deduplicated: bool,
+    session: AsyncSession,
+) -> PracticeResponse:
+    """The practice as those who run it are answered: its master, the
+    curator of its school, the admin (BE-404). Reads only -- no flush, no
+    refresh, no lock: the admin's read of the record (GET
+    /admin/practices/{id}/record) is this body on a reader session, and the
+    writers reach it through created_practice_response.
+
+    Every caller runs the returned practice -- also on a dedup return: a
+    curator's request matches only a practice of the same school (else
+    practice_exists_in_other_school), an admin's the master's own. So the
+    addressee's name goes to each of them (addressee_name_of).
+
     F1 (№263): the owner-only Zoom field (the public link) goes to the
     practice's OWNER -- consistent with the owner-always-sees rule on the
     detail and the master list (Z-6). BE-102: the caller is not always the
@@ -2143,7 +2198,8 @@ async def created_practice_response(
     creating for any master (BE-373), is not: no public link, and the
     OWNER's name as master_name. Decided by the returned practice's
     master_id, which also covers a dedup return of the master's existing,
-    possibly published, practice.
+    possibly published, practice -- and the admin's read of his own
+    practice: he is its owner.
 
     A4 V2 (PROMPT №572): a freshly created practice has no ZoomMeeting yet
     (that happens on publish) -- fetched anyway, because a dedup return and
@@ -2152,8 +2208,6 @@ async def created_practice_response(
     """
     from app.modules.zoom.service import get_zoom_meeting_status
 
-    await session.flush()
-    await session.refresh(practice)
     is_owner = practice.master_id == caller.id
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
     audience_group_names = await group_names_for_practice(practice, session)
@@ -2173,6 +2227,7 @@ async def created_practice_response(
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
+        addressee_name=await addressee_name_of(practice, session),
     )
 
 
@@ -2702,15 +2757,11 @@ async def get_practice_detail(
     audience_unavailable = await school_audience_is_dark(
         practice, session,
     )
-    # BE-368: who a «Личная» is for -- shown to those who manage it.
-    addressee_name = None
-    if is_manager and practice.addressee_user_id is not None:
-        from app.modules.users.helpers import display_name
-        addressee = await session.get(User, practice.addressee_user_id)
-        if addressee is not None:
-            addressee_name = display_name(
-                addressee.first_name, addressee.last_name,
-            )
+    # BE-368: who a «Личная» is for -- shown to those who manage it
+    # (BE-404: the one rule, addressee_name_of).
+    addressee_name = (
+        await addressee_name_of(practice, session) if is_manager else None
+    )
     return practice_to_response(
         practice,
         master_name,
