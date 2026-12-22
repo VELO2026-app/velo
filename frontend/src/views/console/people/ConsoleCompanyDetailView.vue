@@ -4,7 +4,8 @@
   The card of a school or company (console-schools-detail, /admin/schools/:id;
   Figma "People / company card / 1440"):
 
-    overview  -- the facts, with the change of type; for a company also the
+    overview  -- the facts, with the change of type; for a company also its
+                 invite link with the QR code (CompanyInviteCard), the
                  sessions it pays per employee (CompanyLimitCard) and, only for
                  an admin who may see money (a role that has Finance), the
                  session price and the invoices next to them (CompanyMoney);
@@ -14,7 +15,8 @@
   the requisites of a company too (BE-365).
 
   A role that only views the schools (FE-371) reads the card: no editing, no
-  change of type, no limit to set, no adding or excluding of employees.
+  change of type, no invite link, no limit to set, no adding or excluding of
+  employees.
 
   "Back" returns to the list it was opened from, or to the schools list when
   the card was opened by a link.
@@ -116,6 +118,14 @@
             {{ t(`console.companies.card.to.${nextKind}`) }}
           </VButton>
         </ConsoleCard>
+        <CompanyInviteCard
+          v-if="isCompany && canManage"
+          :key="school.id"
+          :company-id="school.id"
+          :company-name="school.name"
+          :frozen="!school.is_active"
+          @not-company="query.refetch()"
+        />
         <CompanyLimitCard
           v-if="isCompany"
           :key="school.id"
@@ -152,6 +162,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VConfirmDialog, VEmptyState, VSegment } from '@/components/ui'
 import CompanyEmployees from '@/components/console/companies/CompanyEmployees.vue'
+import CompanyInviteCard from '@/components/console/companies/CompanyInviteCard.vue'
 import CompanyLimitCard from '@/components/console/companies/CompanyLimitCard.vue'
 import CompanyModal from '@/components/console/companies/CompanyModal.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'

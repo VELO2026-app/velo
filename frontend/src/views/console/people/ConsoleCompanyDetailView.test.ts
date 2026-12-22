@@ -33,6 +33,10 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/financePrices')
+// The invite link's own tests are components/console/companies/CompanyInviteCard.test.ts.
+const picture = vi.hoisted(() => ({ draw: vi.fn(), save: vi.fn() }))
+vi.mock('@/platform/pathPng', () => ({ pathPng: picture.draw }))
+vi.mock('@/platform/download', () => ({ downloadFile: picture.save }))
 
 const media = vi.hoisted(() => ({ max: 1440 }))
 vi.mock('@/composables/useMediaQuery', async () => {
@@ -233,6 +237,12 @@ beforeEach(() => {
       card = { ...card, ...patch }
       return structuredClone(card)
     })
+  vi.mocked(companiesApi.getCompanyInvite)
+    .mockReset()
+    .mockResolvedValue('https://api.test/i/school__first')
+  vi.mocked(companiesApi.changeCompanyInvite).mockReset()
+  picture.draw.mockReset().mockResolvedValue(new Blob(['png']))
+  picture.save.mockReset()
   vi.mocked(companiesApi.getCompanyEmployees)
     .mockReset()
     .mockImplementation(async (_id, { limit: size, offset }) => ({
@@ -380,6 +390,8 @@ describe('ConsoleCompanyDetailView', () => {
     ])
     expect(section('company-employees')).toBeNull()
     expect(section('company-limit')).toBeNull()
+    expect(section('company-invite')).toBeNull()
+    expect(companiesApi.getCompanyInvite).not.toHaveBeenCalled()
     expect(section('company-money')).toBeNull()
     expect(text(section('company-requisites'))).not.toContain('Изменить')
     expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
@@ -1249,6 +1261,39 @@ describe('CompanyLimitCard', () => {
   })
 })
 
+describe('the invite link on the card', () => {
+  const inviteCard = () => section('company-invite')
+
+  it('is the link of this company, under its name, and says when it lets nobody in', async () => {
+    card = company({ is_active: false })
+    await mount()
+
+    expect(vi.mocked(companiesApi.getCompanyInvite).mock.calls).toEqual([['c1']])
+    expect(section('company-invite-frozen')).not.toBeNull()
+
+    button(inviteCard(), 'console.companies.invite.download').click()
+    await flush()
+    expect(picture.save).toHaveBeenCalledWith(expect.any(Blob), 'QR Company one.png')
+  })
+
+  it('reads the card again when a change finds the school open', async () => {
+    vi.mocked(companiesApi.changeCompanyInvite).mockImplementation(async () => {
+      card = company({ kind: 'school' })
+      throw new ApiResponseError(409, 'open', 'school_not_closed')
+    })
+    await mount()
+
+    button(inviteCard(), 'console.companies.invite.change').click()
+    await flush()
+    button(dialog(), 'console.companies.invite.change').click()
+    await flush()
+
+    expect(toastError).toHaveBeenCalledWith('Это больше не компания')
+    expect(inviteCard()).toBeNull()
+    expect(badges()).toContain('школа')
+  })
+})
+
 describe('CompanyMoney', () => {
   it.each([
     [1440, true, '1–15 ноября12 сессий × 1 500 zł18 000 złК выставлению'],
@@ -1364,6 +1409,9 @@ describe.each(['manage', 'view'] as const)('a company card at the schools level 
     expect(section('company-retype') !== null).toBe(may)
     expect(section('company-limit')).not.toBeNull()
     expect(section('company-limit')?.querySelector('form') !== null).toBe(may)
+    // Reading the link may make one, so a role that only views is not given it.
+    expect(section('company-invite') !== null).toBe(may)
+    expect(vi.mocked(companiesApi.getCompanyInvite).mock.calls.length > 0).toBe(may)
     expect(section('company-price')).not.toBeNull()
     expect(section('company-price')?.querySelector('form') !== null).toBe(may)
   })

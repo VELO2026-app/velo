@@ -144,6 +144,17 @@
     "console.companies.employees.note.eraseConfirm",
     "console.companies.employees.note.saved",
     "console.companies.employees.note.erased",
-    "console.companies.employees.note.failed"
+    "console.companies.employees.note.failed",
+    "console.companies.invite.title",
+    "console.companies.invite.hint",
+    "console.companies.invite.frozen",
+    "console.companies.invite.copy",
+    "console.companies.invite.copyFailed",
+    "console.companies.invite.download",
+    "console.companies.invite.downloadFailed",
+    "console.companies.invite.change",
+    "console.companies.invite.changeConfirm",
+    "console.companies.invite.changed",
+    "console.companies.invite.changeFailed"
   ]
 }
