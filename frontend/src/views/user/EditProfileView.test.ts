@@ -1197,13 +1197,14 @@ describe('EditProfileView', () => {
       expect(text()).not.toContain('Темы')
     })
 
-    it('a person who is not a master reads no list', async () => {
+    it('a person who is not a master gets no topics block (the list read is for the request, FE-483)', async () => {
       vi.mocked(settingsApi.getAppSettings).mockResolvedValue(asked)
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY] })
       mount()
       await flush()
 
-      expect(topicsApi.getTopics).not.toHaveBeenCalled()
       expect(saveTopics()).toBeUndefined()
+      expect(topicChip('Тревога')).toBeUndefined()
     })
 
     it('starts from the topics held, saves the new set in the list order and reads again', async () => {
@@ -1333,6 +1334,219 @@ describe('EditProfileView', () => {
 
       expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(1)
       expect(pressed('Тревога')).toBe('true')
+    })
+  })
+
+  // ===========================================================================
+  describe('client: the request (FE-483, BE-390)', () => {
+    const SLEEP = { id: 'sleep', label: 'Сон' }
+    const ANXIETY = { id: 'anxiety', label: 'Тревога' }
+    const HIDDEN = 'hidden-topic'
+
+    function block(): HTMLElement | null {
+      return host?.querySelector<HTMLElement>('[data-testid="edit-profile-request"]') ?? null
+    }
+    function box(label: string): HTMLButtonElement | undefined {
+      return Array.from(block()?.querySelectorAll<HTMLButtonElement>('.v-checkbox') ?? []).find(
+        (c) => c.textContent?.trim() === label,
+      )
+    }
+    const checked = (label: string) => box(label)?.getAttribute('aria-checked')
+    function ownWords(): HTMLTextAreaElement | null {
+      return block()?.querySelector<HTMLTextAreaElement>('textarea') ?? null
+    }
+
+    async function open(
+      stored: Partial<UserResponse> = {},
+      listed = [SLEEP, ANXIETY],
+    ): Promise<void> {
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: listed })
+      useAuthStore().user = user(stored)
+      mount()
+      await flush()
+    }
+
+    it('shows the stored request: its topics ticked, the own words open under their pick', async () => {
+      await open({ request_topic_ids: ['anxiety'], request_text: 'Плохо сплю' })
+
+      expect(norm(block()?.textContent)).toContain('Мои цели')
+      expect(checked('Сон')).toBe('false')
+      expect(checked('Тревога')).toBe('true')
+      expect(checked('Свой вариант')).toBe('true')
+      expect(ownWords()?.value).toBe('Плохо сплю')
+    })
+
+    it('says masters see it only where the instance lets them', async () => {
+      await open()
+      expect(norm(block()?.textContent)).not.toContain('Их видят мастера')
+      app?.unmount()
+      host?.remove()
+
+      vi.mocked(settingsApi.getAppSettings).mockResolvedValue({
+        ...APP_SETTINGS_START,
+        master_sees_client_request: true,
+      })
+      pinia = createPinia()
+      setActivePinia(pinia)
+      await open()
+      expect(norm(block()?.textContent)).toContain('Их видят мастера, к которым вы записываетесь')
+    })
+
+    it('an empty list leaves the own-variant pick alone, closed while there are no words', async () => {
+      await open({}, [])
+
+      const boxes = block()?.querySelectorAll('.v-checkbox') ?? []
+      expect(boxes).toHaveLength(1)
+      expect(checked('Свой вариант')).toBe('false')
+      expect(ownWords()).toBeNull()
+    })
+
+    it('saves only the topics when only they changed, in the list order', async () => {
+      await open({ request_topic_ids: ['anxiety'], request_text: 'Плохо сплю' })
+
+      box('Сон')?.click()
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ request_topic_ids: ['sleep', 'anxiety'] })
+      expect(back).toHaveBeenCalled()
+    })
+
+    it('saves the own words cut at the edges, and only them', async () => {
+      await open({ request_topic_ids: ['anxiety'] })
+
+      box('Свой вариант')?.click()
+      await flush()
+      const words = ownWords()
+      if (!words) throw new Error('the own words did not open')
+      setValue(words, '  Хочу спокойнее  ')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ request_text: 'Хочу спокойнее' })
+    })
+
+    it('taking off the own-variant pick clears the words, whatever stays typed', async () => {
+      await open({ request_text: 'Плохо сплю' })
+
+      box('Свой вариант')?.click()
+      await flush()
+      expect(ownWords()).toBeNull()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ request_text: '' })
+    })
+
+    it('taking off every topic sends an empty list', async () => {
+      await open({ request_topic_ids: ['sleep', 'anxiety'] })
+
+      box('Сон')?.click()
+      box('Тревога')?.click()
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ request_topic_ids: [] })
+    })
+
+    it('a stored topic the list no longer shows is neither drawn nor sent, nor counted as a change', async () => {
+      await open({ request_topic_ids: [HIDDEN, 'sleep'] })
+
+      expect(block()?.querySelectorAll('.v-checkbox')).toHaveLength(3)
+      saveBtn().click()
+      await flush()
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
+      expect(toastInfo).toHaveBeenCalledWith('Нет изменений')
+
+      box('Тревога')?.click()
+      await flush()
+      saveBtn().click()
+      await flush()
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ request_topic_ids: ['sleep', 'anxiety'] })
+    })
+
+    it('goes with the other fields in one save', async () => {
+      await open()
+
+      setValue(inputByLabel('Имя'), 'Ника')
+      box('Сон')?.click()
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledTimes(1)
+      expect(usersApi.updateMe).toHaveBeenCalledWith({
+        first_name: 'Ника',
+        request_topic_ids: ['sleep'],
+      })
+    })
+
+    it('a topic hidden meanwhile: nothing saved, the list read again drops it, the client is told', async () => {
+      await open()
+      box('Сон')?.click()
+      await flush()
+      vi.mocked(usersApi.updateMe).mockRejectedValue(
+        new ApiResponseError(422, 'Only shown topics can be chosen', 'topic_unavailable'),
+      )
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [ANXIETY] })
+
+      saveBtn().click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Список тем изменился. Проверьте выбор')
+      expect(back).not.toHaveBeenCalled()
+      expect(box('Сон')).toBeUndefined()
+      expect(box('Тревога')).toBeDefined()
+    })
+
+    it('a list read again on return keeps what the client has picked and typed', async () => {
+      await open()
+      box('Тревога')?.click()
+      box('Свой вариант')?.click()
+      await flush()
+      const words = ownWords()
+      if (!words) throw new Error('the own words did not open')
+      setValue(words, 'Своё')
+      await flush()
+
+      const WORK = { id: 'work', label: 'Работа' }
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [SLEEP, ANXIETY, WORK] })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(box('Работа')).toBeDefined())
+
+      expect(checked('Тревога')).toBe('true')
+      expect(ownWords()?.value).toBe('Своё')
+    })
+
+    it('a failed list offers a retry, and the own words still save without touching the topics', async () => {
+      vi.mocked(topicsApi.getTopics).mockRejectedValueOnce(new Error('offline'))
+      useAuthStore().user = user({ request_topic_ids: ['sleep'] })
+      mount()
+      await flush()
+
+      expect(requireButton('Повторить')).toBeDefined()
+      box('Свой вариант')?.click()
+      await flush()
+      const words = ownWords()
+      if (!words) throw new Error('the own words did not open')
+      setValue(words, 'Своё')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ request_text: 'Своё' })
+    })
+
+    it('a master has no request block', async () => {
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [SLEEP] })
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+
+      expect(block()).toBeNull()
     })
   })
 

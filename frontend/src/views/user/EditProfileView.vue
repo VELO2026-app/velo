@@ -18,6 +18,14 @@
                   the text of the application that clients read: a stored one
                   cannot be erased (the application requires it too).
     - Change photo -> stub toast (no upload infra; avatar comes from Telegram).
+    - Request (FE-483, BE-390; not a master's) -> request_topic_ids +
+                  request_text, the answer of the onboarding's last step, edited
+                  the way that step asks it (DSGN-74): a checkbox per shown topic
+                  (GET /topics, the admin's order) and, last, the own-variant
+                  pick that opens the own words. Sent with the form, only what
+                  changed; a topic the list no longer shows is the server's to
+                  keep (it is not drawn and not sent). The own words go only
+                  while their pick is on: unpicked, "" clears them.
 
   SAVE: collects only changed fields and sends them via updateProfile (PATCH
   /users/me). phone/bio cleared by sending "" (not null) -- matches the
@@ -71,6 +79,48 @@
 
       <!-- Birth date (FE-449): set or change; saved with the form. -->
       <BirthDateField v-model="form.birthDate" />
+
+      <!-- The client's request (FE-483): the onboarding's last step, saved with the form. -->
+      <section
+        v-if="!isMaster"
+        class="edit-profile__methods edit-profile__request"
+        aria-labelledby="edit-profile-request-label"
+        data-testid="edit-profile-request"
+      >
+        <h2 id="edit-profile-request-label" class="edit-profile__methods-label">
+          {{ t('user.screens.editProfile.request.title') }}
+        </h2>
+        <p v-if="settings.master_sees_client_request" class="edit-profile__request-hint">
+          {{ t('user.screens.editProfile.request.hint') }}
+        </p>
+        <VLoader v-if="requestTopicsLoading" size="sm" />
+        <LoadErrorState v-else-if="requestTopicsFailed" @retry="reloadRequestTopics" />
+        <div class="edit-profile__request-list">
+          <VCheckbox
+            v-for="topic in requestTopicList"
+            :key="topic.id"
+            :model-value="request.topics.includes(topic.id)"
+            :label="topic.label"
+            @update:model-value="toggleRequestTopic(topic.id)"
+          />
+          <VCheckbox
+            v-model="request.customOn"
+            :label="t('auth.onboarding.goals.options.custom')"
+          />
+          <!-- The wrapper carries the class: VTextarea forwards attrs to its inner field. -->
+          <div v-if="request.customOn" class="edit-profile__request-text">
+            <VTextarea
+              v-model="request.text"
+              :label="t('auth.onboarding.goals.options.custom')"
+              hide-label
+              :rows="3"
+              :maxlength="REQUEST_TEXT_MAX"
+              :placeholder="t('auth.onboarding.goals.customPlaceholder')"
+              @focus="onFieldFocus"
+            />
+          </div>
+        </div>
+      </section>
 
       <!-- Practice methods (master): flat set + admin-approved change-request (M3).
            Order (L2): below name/surname, above languages/about. -->
@@ -329,7 +379,6 @@ import {
 import { IconWarning } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { useQueryCache } from '@pinia/colada'
 import { setMasterProfile, useMasterProfile } from '@/composables/queries/master'
 import { extractApiError } from '@/composables/useApiError'
 import {
@@ -341,7 +390,9 @@ import {
 } from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
-import { useTopics } from '@/composables/queries/topics'
+import { shownTopicsQuery, useTopics } from '@/composables/queries/topics'
+import { screenQueryState } from '@/composables/queries/screenState'
+import { useQuery, useQueryCache } from '@pinia/colada'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
@@ -609,6 +660,60 @@ async function onSaveTopics(): Promise<void> {
   }
 }
 
+// -- The client's request (FE-483, BE-390): saved with the form ---------------
+/** The own words' bound -- the backend's, counted after the trim (BE-390). */
+const REQUEST_TEXT_MAX = 1000
+
+// The shown topics: the query itself, not useTopics() -- that one follows the
+// masters' setting (master_topics_enabled), and the request does not depend on it.
+const requestTopicsQuery = useQuery(() => ({ ...shownTopicsQuery, enabled: !isMaster.value }))
+const { loading: requestTopicsLoading, failed: requestTopicsFailed } =
+  screenQueryState(requestTopicsQuery)
+const requestTopicList = computed(() => requestTopicsQuery.data.value ?? [])
+const reloadRequestTopics = (): Promise<unknown> => requestTopicsQuery.refetch()
+
+const storedRequestTopics = computed((): string[] => user.value?.request_topic_ids ?? [])
+const storedRequestText = computed((): string => user.value?.request_text ?? '')
+
+// What the form holds, seeded from the profile and seeded again when the stored
+// request changes (keyed on the contents: a profile read again with the same
+// request keeps what the client has picked and typed since).
+const request = reactive({ topics: [] as string[], customOn: false, text: '' })
+watch(
+  () => JSON.stringify([storedRequestTopics.value, storedRequestText.value]),
+  () => {
+    request.topics = [...storedRequestTopics.value]
+    request.customOn = storedRequestText.value !== ''
+    request.text = storedRequestText.value
+  },
+  { immediate: true },
+)
+
+function toggleRequestTopic(id: string): void {
+  request.topics = request.topics.includes(id)
+    ? request.topics.filter((picked) => picked !== id)
+    : [...request.topics, id]
+}
+
+/**
+ * The request's part of the PATCH: only what changed. The topics are compared on
+ * the shown list alone: a hidden one is not drawn and stays the server's to keep,
+ * and with no list read yet both sides are empty, so nothing is sent for them.
+ */
+function requestChanges(): Pick<UserUpdate, 'request_topic_ids' | 'request_text'> {
+  const changes: Pick<UserUpdate, 'request_topic_ids' | 'request_text'> = {}
+  const shown = requestTopicList.value
+  const picked = shown.filter((topic) => request.topics.includes(topic.id)).map((t) => t.id)
+  const stored = new Set(storedRequestTopics.value)
+  const storedShown = shown.filter((topic) => stored.has(topic.id))
+  if (picked.length !== storedShown.length || picked.some((id) => !stored.has(id))) {
+    changes.request_topic_ids = picked
+  }
+  const nextText = request.customOn ? request.text.trim() : ''
+  if (nextText !== storedRequestText.value) changes.request_text = nextText
+  return changes
+}
+
 const displayName = computed(() => {
   const u = user.value
   if (!u) return ''
@@ -686,6 +791,7 @@ async function onSave(): Promise<void> {
     body.bio = nextBio
   }
   const masterBio = bioChanged && isMaster.value ? nextBio : null
+  if (!isMaster.value) Object.assign(body, requestChanges())
 
   const personChanged = Object.keys(body).length > 0
   if (!personChanged && masterBio === null) {
@@ -705,6 +811,13 @@ async function onSave(): Promise<void> {
     toast.info(t('user.screens.editProfile.toast.saved'))
     router.back()
   } catch (error) {
+    // A topic hidden since the list was read: nothing was saved (the server
+    // refuses the whole PATCH). The list read again drops its checkbox.
+    if (error instanceof ApiResponseError && error.code === 'topic_unavailable') {
+      void reloadRequestTopics()
+      toast.error(t('user.screens.editProfile.toast.topicsOutdated'))
+      return
+    }
     // The person's fields may already be saved, so the About text is named.
     // Not through the fallback: a mapped server phrase would replace it.
     toast.error(
@@ -838,6 +951,26 @@ function onConfirmDelete(): void {
 /* A topic's name is the admin's own, up to 100 characters: it wraps. */
 .edit-profile__topics :deep(.v-chip) {
   white-space: normal;
+}
+
+/* The request: the onboarding step's list (DSGN-74), one pick per line. */
+.edit-profile__request-hint {
+  margin: 0 0 var(--space-3);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+  line-height: 1.4;
+}
+
+.edit-profile__request-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.edit-profile__request-text {
+  align-self: stretch;
+  padding-left: var(--space-8);
 }
 
 .edit-profile__methods-note {

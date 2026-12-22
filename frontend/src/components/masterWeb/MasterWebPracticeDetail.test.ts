@@ -323,6 +323,30 @@ describe('the participants', () => {
     ).toEqual(['client@example.com', undefined])
   })
 
+  it('show the request under the name of a participant who has one (FE-483)', () => {
+    mount({
+      attendance: attendance({
+        items: [
+          member(1, {
+            request: {
+              topics: [
+                { id: 'sleep', label: 'Сон' },
+                { id: 'anxiety', label: 'Тревога' },
+              ],
+              text: 'Плохо сплю',
+            },
+          }),
+          member(2),
+        ],
+      }),
+    })
+
+    const rows = Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? [])
+    expect(
+      rows.map((row) => row.querySelector('[data-testid="client-request"]')?.textContent),
+    ).toEqual([expect.stringContaining('Цели: Сон, Тревога'), undefined])
+  })
+
   it('have one after it, and a mood face only where a check-in was left', () => {
     mount({
       practice: practice({ status: 'completed' }),

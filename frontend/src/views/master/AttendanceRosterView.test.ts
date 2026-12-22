@@ -407,6 +407,59 @@ describe('AttendanceRosterView', () => {
     })
   })
 
+  describe("the client's request (FE-483)", () => {
+    it('stands in the attended and the missed rows, only where the server sent one', async () => {
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
+        attendanceResponse({
+          items: [
+            attendanceItem({
+              booking_id: 'b1',
+              status: 'attended',
+              request: { topics: [{ id: 'sleep', label: 'Сон' }], text: null },
+            }),
+            attendanceItem({
+              booking_id: 'b2',
+              status: 'no_show',
+              request: { topics: [], text: 'Плохо сплю' },
+            }),
+            attendanceItem({ booking_id: 'b3', status: 'attended' }),
+            attendanceItem({
+              booking_id: 'b4',
+              status: 'attended',
+              request: { topics: [], text: '' },
+            }),
+          ],
+        }),
+      )
+      mount()
+      await flush()
+
+      expect(sectionByHeading('Присутствовали').textContent).toContain('Цели: Сон')
+      expect(sectionByHeading('Не пришли').textContent).toContain('Цели: Плохо сплю')
+      expect(document.querySelectorAll('[data-testid="client-request"]')).toHaveLength(2)
+    })
+
+    it('gives a row air when a request stands under the name, and none to a bare name', async () => {
+      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
+        attendanceResponse({
+          items: [
+            attendanceItem({
+              booking_id: 'b1',
+              status: 'attended',
+              request: { topics: [], text: 'Плохо сплю' },
+            }),
+            attendanceItem({ booking_id: 'b2', status: 'attended' }),
+          ],
+        }),
+      )
+      mount()
+      await flush()
+
+      const rows = Array.from(document.querySelectorAll('.roster__who'))
+      expect(rows.map((row) => row.classList.contains('roster__who--lines'))).toEqual([true, false])
+    })
+  })
+
   describe('expand/collapse (COLLAPSE_THRESHOLD = 10, .vue:118) -- INDEPENDENT per section', () => {
     it('a section with more than 10 truncates at exactly 10, hiddenCount = length - 10', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(

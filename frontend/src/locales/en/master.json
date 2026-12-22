@@ -60,6 +60,9 @@
       "copied": "Email copied",
       "copyFailed": "Could not copy. The address is selected"
     },
+    "clientRequest": {
+      "title": "Goals"
+    },
     "createPractice": {
       "draft": {
         "resumeConfirm": "Resume the draft?",

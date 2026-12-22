@@ -13,7 +13,7 @@
       (i18n:masterScreens.masterPracticeDetail.stats.enrolled /
       .stats.capacity; the price card was removed, operator 2026-06-18) +
       the booked roster (i18n:masterScreens.masterPracticeDetail.bookedCount,
-      read-only rows) + description/contraindications accordions + Check-ins,
+      read-only rows; under a name the address and the client's request, FE-483) + description/contraindications accordions + Check-ins,
       with a "…" menu (edit i18n:ui.edit / cancel|delete). Replaces the former redirect
       to the edit screen. EditPracticeView is untouched (reached via "…" → edit).
       NB: there is deliberately NO start-practice button. Going live is
@@ -288,6 +288,7 @@
             <div class="pd-prow__who">
               <span class="pd-prow__name">{{ displayName(item) }}</span>
               <ClientEmail :email="item.email" />
+              <ClientRequest :request="item.request" class="pd-prow__request" />
             </div>
           </div>
           <VShowMore
@@ -531,6 +532,7 @@ import {
 import { VHeader } from '@/components/layout'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import ClientEmail from '@/components/shared/ClientEmail.vue'
+import ClientRequest from '@/components/shared/ClientRequest.vue'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
 import { IconPen } from '@/components/icons'
@@ -1200,6 +1202,11 @@ onMounted(load)
   flex: 1;
   flex-direction: column;
   min-width: 0;
+}
+
+/* The client's request (FE-483) under the name and the address. */
+.pd-prow__request {
+  margin-top: var(--space-1);
 }
 
 .pd-prow__name {

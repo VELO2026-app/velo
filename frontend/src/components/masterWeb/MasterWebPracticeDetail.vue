@@ -15,7 +15,9 @@
   under it.
 
   The participants are the attendance list the phone reads for its stat cards, so the table adds
-  no request: a booking's status, and on a finished practice the mood of its check-in.
+  no request: a booking's status, and on a finished practice the mood of its check-in. Under the
+  name, the client's address (FE-489) and what he comes with (FE-483), where the instance's
+  settings let the master see them.
 
   Slots: `personal` -- the link and request card of a personal practice (FE-445), above the figures.
 -->
@@ -139,6 +141,7 @@
             <template #cell-name="{ row }">
               <PersonCell :name="row.name" :url="row.avatarUrl">
                 <ClientEmail :email="row.email" />
+                <ClientRequest :request="row.request" class="master-web-practice__request" />
               </PersonCell>
             </template>
             <template #cell-checkin="{ row }">
@@ -293,6 +296,7 @@ import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
 import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import PersonCell from '@/components/console/people/PersonCell.vue'
 import ClientEmail from '@/components/shared/ClientEmail.vue'
+import ClientRequest from '@/components/shared/ClientRequest.vue'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
 import type { ConsoleTone } from '@/utils/console/tone'
@@ -416,6 +420,7 @@ const rows = computed(() =>
     name: item.user_display_name || `#${item.user_id.slice(0, 8)}`,
     avatarUrl: item.user_avatar_url,
     email: item.email,
+    request: item.request,
     status: item.status,
     mood: item.checkin?.mood ?? null,
   })),
@@ -633,6 +638,10 @@ const textBlocks = computed(() =>
 
 .master-web-practice__review:last-child {
   border-bottom: 0;
+}
+
+.master-web-practice__request {
+  margin-top: var(--space-1);
 }
 
 .master-web-practice__mood {

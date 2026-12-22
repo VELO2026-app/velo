@@ -58,6 +58,7 @@ export type {
   BookingDetailResponse,
   BookingRecordingResponse,
   BookingResponse,
+  ClientRequest,
   BrowserLoginResponse,
   BrowserLoginStartResponse,
   CancelBookingRequest,
