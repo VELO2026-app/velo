@@ -26,7 +26,6 @@
 #   (FastAPI matches routes in declaration order).
 # =============================================================================
 
-import copy
 from typing import Literal
 from uuid import UUID
 
@@ -35,7 +34,6 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
-from app.core.exceptions import BadRequestError
 from app.core.instance_settings import read_instance_settings
 from app.modules.auth.dependencies import (
     get_current_master,
@@ -61,7 +59,9 @@ from app.modules.masters.schemas import (
 from app.modules.masters.service import (
     apply_for_master,
     claim_master_invite,
+    clear_master_payout,
     get_public_master_profile,
+    set_master_payout,
     submit_method_change_request,
     update_master_bio,
     update_master_gender,
@@ -261,37 +261,14 @@ async def update_payout_details(
     """Update master's payout details (bank, PayPal, etc.).
 
     Stored in MasterProfile.data.payout. Snapshotted into each
-    Withdrawal at creation time (A+C pattern).
+    Withdrawal at creation time (A+C pattern). The profile row is taken
+    under its lock in the service (set_master_payout, BE-403).
     """
     user, _profile = master_tuple
-
-    # Re-load profile in the writer session.
-    # get_current_master loads the object in its own short session, closed
-    # before the endpoint runs (BE-146): it arrives detached; we need the
-    # profile bound to THIS session for flush() + refresh() to work.
-    profile = await session.get(MasterProfile, user.id)
-    if not profile:
-        raise BadRequestError("Master profile not found")
-
-    payout_data = {
-        "method": body.method,
-        "details": body.details,
-    }
-
-    # P-03: deepcopy + set_jsonb for safe JSONB mutation.
-    data = copy.deepcopy(profile.data)
-    data["payout"] = payout_data
-    profile.set_jsonb("data", data)
-
-    await session.flush()
-    await session.refresh(profile)
-
-    logger.info(
-        "payout_details_updated",
-        user_id=str(profile.user_id),
-        method=body.method,
+    payout_data = await set_master_payout(
+        user.id, body.method, body.details, session,
     )
-
+    await session.flush()
     return PayoutDetails(**payout_data)
 
 
@@ -312,26 +289,15 @@ async def delete_payout_details(
 ) -> None:
     """Clear the master's configured payout details (remove data["payout"]).
 
-    Mirrors update_payout_details' JSONB persist pattern (deepcopy + set_jsonb).
-    Idempotent: a no-op when no payout is configured. Afterwards the profile's
-    ``payout`` field projects as None (F7). Past withdrawals keep their own
+    204 also with no payout configured. Afterwards the profile's ``payout``
+    field projects as None (F7). Past withdrawals keep their own
     snapshotted payout_details, so clearing here does not touch history.
+    The row is taken under its lock in the service (clear_master_payout,
+    BE-403), which says what is written.
     """
     user, _profile = master_tuple
-
-    # Re-load the profile in THIS writer session (mirrors update_payout_details).
-    profile = await session.get(MasterProfile, user.id)
-    if not profile:
-        raise BadRequestError("Master profile not found")
-
-    # P-03: deepcopy + set_jsonb for safe JSONB mutation.
-    data = copy.deepcopy(profile.data)
-    data.pop("payout", None)
-    profile.set_jsonb("data", data)
-
+    await clear_master_payout(user.id, session)
     await session.flush()
-
-    logger.info("payout_details_deleted", user_id=str(user.id))
 
 
 # ===================================================================
@@ -356,14 +322,7 @@ async def update_languages(
     the sent flat list replaces data.profile.languages wholesale.
     """
     user, _profile = master_tuple
-
-    # Re-load in the writer session (mirrors update_payout_details).
-    profile = await session.get(MasterProfile, user.id)
-    if not profile:
-        raise BadRequestError("Master profile not found")
-
-    await update_master_languages(profile, body.languages, session)
-
+    profile = await update_master_languages(user.id, body.languages, session)
     await session.flush()
     await session.refresh(profile)
 
@@ -451,19 +410,9 @@ async def submit_method_change(
     projected on method_change_request.
     """
     user, _profile = master_tuple
-
-    # Re-load in the writer session (mirrors update_payout_details): the
-    # dependency's profile arrives detached from its own short session
-    # (BE-146), but flush()/refresh() need the object bound to THIS write
-    # session.
-    profile = await session.get(MasterProfile, user.id)
-    if not profile:
-        raise BadRequestError("Master profile not found")
-
-    await submit_method_change_request(
-        profile, body.proposed_methods, session
+    profile = await submit_method_change_request(
+        user.id, body.proposed_methods, session,
     )
-
     await session.flush()
     await session.refresh(profile)
 
