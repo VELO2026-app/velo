@@ -1,9 +1,9 @@
 <!--
   VELO Frontend -- ReportDetail (FE-262, slice 2)
 
-  One complaint open in the console: what it is about, who sent it (the API
-  names no one -- the ids are shown; names appear where the answer carries
-  them, api/adminModeration.ts), its text, and the decision. A pending
+  One complaint open in the console: what it is about, who sent it (a
+  target that is gone has no name -- the start of its id is shown), its text,
+  and the decision. A pending
   complaint takes one decision text: the resolve button
   (i18n:console.moderation.resolve) needs it, the dismiss button
   (i18n:adminScreens.adminReportDetail.reject) takes it as an optional
@@ -39,11 +39,9 @@
     <div class="report-detail__parties">
       <section class="report-detail__party">
         <span class="report-detail__caption">{{ t('console.moderation.reporter') }}</span>
-        <span
-          :class="report.reporter_name ? 'report-detail__name' : 'report-detail__mono'"
-          data-testid="report-reporter"
-          >{{ report.reporter_name || report.reporter_id.slice(0, 8) }}</span
-        >
+        <span class="report-detail__name" data-testid="report-reporter">{{
+          report.reporter_name
+        }}</span>
       </section>
       <section class="report-detail__party">
         <span class="report-detail__caption">{{ t('console.moderation.target') }}</span>
@@ -121,8 +119,7 @@ import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import { reportTitle } from '@/components/console/requests/reportTitle'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
-import { dismissReport, resolveReport } from '@/api/admin'
-import type { NamedReport } from '@/api/adminModeration'
+import { dismissReport, resolveReport, type AdminReportResponse } from '@/api/admin'
 import { useAdminMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
@@ -136,7 +133,7 @@ import {
 
 const props = defineProps<{
   /** The complaint. */
-  report: NamedReport
+  report: AdminReportResponse
 }>()
 
 const emit = defineEmits<{

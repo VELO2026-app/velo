@@ -1,16 +1,11 @@
 <!--
   VELO Frontend -- CatalogDirectionPanel (FE-262, slice 3)
 
-  The open direction of the catalog: its name and order in a form with a Save
-  button, a visibility switch (a hidden direction is not offered to masters;
+  The open direction of the catalog: its name, order and description in a form
+  with a Save button, a visibility switch (a hidden direction is not offered to masters;
   nothing is deleted) and its styles (CatalogStyles). The screen keys this
   component by the direction id, so a new selection starts with fresh drafts.
   Without `canManage` the fields and the switch are off and there is no Save.
-
-  Where the screen has them (BE-261, today a demo build only) the form also
-  holds the direction's icon (one of the app's direction artworks) and the
-  description participants read, and the styles show their usage. The same
-  Save sends them.
 
   The component writes through the catalog mutations (every write refetches
   the catalog and refreshes the app's method taxonomy: useTaxonomyMutation).
@@ -60,38 +55,15 @@
       />
     </div>
 
-    <div v-if="extras" class="catalog-direction__icon" data-testid="direction-icon">
-      <component :is="artwork" class="catalog-direction__artwork" :size="32" aria-hidden="true" />
-      <VSelect
-        v-model="icon"
-        :label="t('console.catalog.extras.icon')"
-        :options="iconOptions"
-        :disabled="!canManage"
-        flush
-      />
-    </div>
-
     <VTextarea
-      v-if="extras"
       v-model="description"
       :label="t('console.catalog.extras.description')"
       :disabled="!canManage"
       :rows="3"
       maxlength="500"
     />
-    <p v-else-if="extrasError" class="catalog-direction__failed" data-testid="extras-failed">
-      <span>{{ t('console.catalog.extras.loadFailed') }}</span>
-      <VButton size="sm" variant="outline" @click="emit('retryExtras')">{{
-        t('common.retry')
-      }}</VButton>
-    </p>
 
-    <CatalogStyles
-      :can-manage="canManage"
-      :direction="direction"
-      :usage="styleUsage"
-      :phone="phone"
-    />
+    <CatalogStyles :can-manage="canManage" :direction="direction" :phone="phone" />
 
     <p class="catalog-direction__note">{{ t('console.catalog.note') }}</p>
   </ConsoleCard>
@@ -100,7 +72,7 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
-import { VButton, VInput, VSelect, VSwitch, VTextarea } from '@/components/ui'
+import { VButton, VInput, VSwitch, VTextarea } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import CatalogStyles from '@/components/console/content/CatalogStyles.vue'
 import { isWholeNumber } from '@/utils/console/displayOrder'
@@ -108,13 +80,10 @@ import { useTaxonomyMutation } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { directionDisplayLabel } from '@/utils/practiceOptions'
-import { directionLabel } from '@/utils/methodTaxonomy'
-import { DIRECTION_ICON, DIRECTION_ICON_FALLBACK } from '@/utils/displayHelpers'
-import type { DirectionExtras, DirectionExtrasPatch, StyleUsage } from '@/api/adminCatalogExtras'
 import {
   updateTaxonomyDirection,
-  type TaxonomyDirectionItem,
-  type UpdateTaxonomyItemRequest,
+  type AdminTaxonomyDirectionItem,
+  type UpdateDirectionRequest,
 } from '@/api/taxonomy'
 
 const props = withDefaults(
@@ -122,28 +91,17 @@ const props = withDefaults(
     /** The viewer may change the catalog. */
     canManage: boolean
     /** The direction to show and edit. */
-    direction: TaxonomyDirectionItem
-    /** Its icon and description; null in a build without them, or not read yet. */
-    extras?: DirectionExtras | null
-    /** The extras could not be read. */
-    extrasError?: boolean
-    /** Usage per style id; null as for `extras`. */
-    styleUsage?: ReadonlyMap<string, StyleUsage> | null
-    /** Saves a change of the extras. */
-    saveExtras?: ((patch: DirectionExtrasPatch) => Promise<unknown>) | null
+    direction: AdminTaxonomyDirectionItem
     /** The admin on a phone (FE-450): the order is a computer's to change. */
     phone?: boolean
   }>(),
-  { extras: null, extrasError: false, styleUsage: null, saveExtras: null, phone: false },
+  { phone: false },
 )
-
-const emit = defineEmits<{ retryExtras: [] }>()
 
 const toast = useToast()
 
 const updateDirection = useTaxonomyMutation(
-  ({ id, body }: { id: string; body: UpdateTaxonomyItemRequest }) =>
-    updateTaxonomyDirection(id, body),
+  ({ id, body }: { id: string; body: UpdateDirectionRequest }) => updateTaxonomyDirection(id, body),
 )
 
 // The card's title is the name the app shows (the live locale); the NAME field
@@ -152,47 +110,28 @@ const title = computed(() => directionDisplayLabel(props.direction.value, props.
 
 const draftLabel = ref(props.direction.label)
 const draftOrder = ref(String(props.direction.display_order))
+// The description follows the answer until it is edited (a null draft): a
+// refetch may bring another admin's text, and Save must not undo it.
+const draftDescription = ref<string | null>(null)
+const description = computed({
+  get: () => draftDescription.value ?? props.direction.description,
+  set: (value: string) => (draftDescription.value = value),
+})
+const descriptionChanged = computed(
+  () =>
+    draftDescription.value !== null &&
+    draftDescription.value.trim() !== props.direction.description,
+)
 
 const label = computed(() => draftLabel.value.trim())
 const order = computed(() => Number(draftOrder.value))
 const orderValid = computed(() => isWholeNumber(draftOrder.value))
 
-// The extras may arrive after the card is open: a field follows the answer
-// until it is edited (a null draft).
-const OWN_ICON = 'own'
-const draftIcon = ref<string | null>(null)
-const draftDescription = ref<string | null>(null)
-const icon = computed({
-  get: () => draftIcon.value ?? props.extras?.icon ?? OWN_ICON,
-  set: (value: string) => (draftIcon.value = value),
-})
-const description = computed({
-  get: () => draftDescription.value ?? props.extras?.description ?? '',
-  set: (value: string) => (draftDescription.value = value),
-})
-const iconOptions = computed(() => [
-  { value: OWN_ICON, label: t('console.catalog.extras.iconOwn') },
-  ...Object.keys(DIRECTION_ICON).map((value) => ({ value, label: directionLabel(value) })),
-])
-const artwork = computed(() => {
-  const value = icon.value === OWN_ICON ? props.direction.value : icon.value
-  return DIRECTION_ICON[value] ?? DIRECTION_ICON_FALLBACK
-})
-const extrasPatch = computed<DirectionExtrasPatch>(() => {
-  const patch: DirectionExtrasPatch = {}
-  if (!props.extras) return patch
-  const chosen = icon.value === OWN_ICON ? null : icon.value
-  if (chosen !== props.extras.icon) patch.icon = chosen
-  if (description.value.trim() !== props.extras.description)
-    patch.description = description.value.trim()
-  return patch
-})
-
 const dirty = computed(
   () =>
     label.value !== props.direction.label ||
     order.value !== props.direction.display_order ||
-    Object.keys(extrasPatch.value).length > 0,
+    descriptionChanged.value,
 )
 
 const saving = ref(false)
@@ -203,15 +142,16 @@ const canSave = computed(
 async function save(): Promise<void> {
   if (!canSave.value) return
   // Only what changed goes to the PATCH.
-  const body: UpdateTaxonomyItemRequest = {}
+  const body: UpdateDirectionRequest = {}
   if (label.value !== props.direction.label) body.label = label.value
   if (order.value !== props.direction.display_order) body.display_order = order.value
-  const patch = extrasPatch.value
+  if (descriptionChanged.value) body.description = description.value.trim()
   saving.value = true
   try {
-    if (Object.keys(body).length > 0)
-      await updateDirection.mutateAsync({ id: props.direction.id, body })
-    if (Object.keys(patch).length > 0) await props.saveExtras?.(patch)
+    await updateDirection.mutateAsync({ id: props.direction.id, body })
+    // Saved and read again: the field follows the answer once more, unless it
+    // was typed in while the request ran.
+    if (draftDescription.value?.trim() === body.description) draftDescription.value = null
     toast.success(t('ui.saved'))
   } catch (e) {
     toast.error(extractApiError(e, t('console.catalog.saveFailed')))
@@ -264,46 +204,16 @@ async function setVisible(active: boolean): Promise<void> {
   flex: 0 0 200px;
 }
 
-.catalog-direction__icon {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-3);
-  max-width: 360px;
-}
-
-.catalog-direction__icon > :last-child {
-  flex: 1;
-  min-width: 0;
-}
-
-.catalog-direction__artwork {
-  flex: 0 0 auto;
-  margin-bottom: var(--space-1);
-  color: var(--velo-primary);
-}
-
-/* The select and the textarea take the look ConsoleCard gives an input: a
-   small label and a light border. */
-.catalog-direction :deep(.v-select__label),
+/* The textarea takes the look ConsoleCard gives an input: a small label and a
+   light border. */
 .catalog-direction :deep(.v-textarea__label) {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }
 
-.catalog-direction :deep(.v-select__field:not(:focus)),
 .catalog-direction :deep(.v-textarea__field:not(:focus)) {
   border-color: var(--velo-border-light);
   font-size: var(--velo-fs-16);
-}
-
-.catalog-direction__failed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  font-size: var(--velo-fs-14);
-  color: var(--velo-error-text);
 }
 
 .catalog-direction__note {

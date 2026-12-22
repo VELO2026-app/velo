@@ -155,7 +155,7 @@
              MethodTaxonomyPicker), seeded from the master's current methods
              (surface-unmatched as custom, Q3=A). On submit the flat
              new-vocabulary methods[]
-             goes to submitMethodChangeRequest (schema unchanged). PC3
+             goes to submitMethodChangeRequest. PC3
              (2026-07-12): the custom option (i18n:methodPicker.custom)
              re-enabled (default allowCustom=true,
              same as the apply wizard) -- the custom string flows through the
@@ -168,6 +168,19 @@
           <p v-if="methodRejectReason" class="edit-profile__methods-reject">
             {{ t('user.screens.editProfile.methodRejectReason', { reason: methodRejectReason }) }}
           </p>
+          <!-- What the master tells the admin about the change (FE-515): optional.
+               The wrapper carries the class: VTextarea forwards attrs to its field. -->
+          <div class="edit-profile__methods-comment">
+            <VTextarea
+              v-model="methodComment"
+              :label="t('user.screens.editProfile.methods.comment.label')"
+              :placeholder="t('user.screens.editProfile.methods.comment.placeholder')"
+              :rows="3"
+              :maxlength="METHOD_COMMENT_MAX"
+              data-testid="method-comment"
+              @focus="onFieldFocus"
+            />
+          </div>
           <p class="edit-profile__methods-note">{{ methodChangeNote }}</p>
           <VButton
             variant="secondary"
@@ -488,12 +501,17 @@ const methodsChanged = computed((): boolean => {
   return sel.some((m) => !curSet.has(m))
 })
 
+/** The API's limit of the comment (BE-258). */
+const METHOD_COMMENT_MAX = 1000
+const methodComment = ref('')
 const submittingMethods = ref(false)
 async function onSubmitMethods(): Promise<void> {
   if (submittingMethods.value || !methodsChanged.value) return
   submittingMethods.value = true
   try {
-    await submitMethodChangeRequest([...selectedMethods.value])
+    await submitMethodChangeRequest([...selectedMethods.value], methodComment.value)
+    // The comment went with this request: the next one starts empty.
+    methodComment.value = ''
     // Refetch so the pending badge appears (method_change_request now set).
     await reloadMasterProfile()
     toast.info(t('user.screens.editProfile.toast.methodsSent'))
@@ -971,6 +989,10 @@ function onConfirmDelete(): void {
 .edit-profile__request-text {
   align-self: stretch;
   padding-left: var(--space-8);
+}
+
+.edit-profile__methods-comment {
+  margin-top: var(--space-3);
 }
 
 .edit-profile__methods-note {

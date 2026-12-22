@@ -121,6 +121,8 @@
     "education.admin.replacing",
     "education.admin.removeConfirm",
     "console.settings.instance.option.meet.title",
-    "console.settings.instance.option.meet.hint"
+    "console.settings.instance.option.meet.hint",
+    "user.screens.editProfile.methods.comment.label",
+    "user.screens.editProfile.methods.comment.placeholder"
   ]
 }

@@ -29,9 +29,8 @@
 //     builds only likewise);
 //   - the prices and rates (api/financePrices.ts) and the schools and
 //     companies with their people and limits (api/adminCompanies.ts);
-//   - the list search, the moderation names and the support answer times
-//     (api/adminListSearch.ts, adminModeration.ts, supportExtras.ts: demo
-//     builds only likewise);
+//   - the files of the method requests and the support answer times
+//     (api/adminModeration.ts, supportExtras.ts: demo builds only likewise);
 //   - what the console shows about a master beyond the API
 //     (api/adminMasterExtras.ts: demo builds only likewise);
 //   - reports and payouts: the complaints tab, one report, the payout
@@ -87,6 +86,9 @@ import {
   getRevokePreview,
   getUsersList,
   getActiveSchools,
+  getAdminPracticesCounts,
+  getMastersCounts,
+  getUsersCounts,
   getAdminWithdrawals,
   getReportById,
   type AdminMasterDetail,
@@ -152,22 +154,12 @@ import {
   type SchoolKind,
 } from '@/api/adminCompanies'
 import {
-  getPracticeMasterChoices,
-  getSchoolChoices,
-  searchMasters,
-  searchPractices,
-  searchUsers,
+  NO_MASTER_FILTERS,
   type MasterFilters,
   type PracticeFilters,
-  type SearchedPractice,
   type UserFilters,
-} from '@/api/adminListSearch'
-import {
-  getMethodChangesWithEvidence,
-  getNamedReport,
-  searchReports,
-  type NamedReportsPage,
-} from '@/api/adminModeration'
+} from '@/api/adminListFilters'
+import { withAttachments } from '@/api/adminModeration'
 import { getSupportResponseFigures } from '@/api/supportExtras'
 import {
   getAdminSupportMessages,
@@ -185,16 +177,17 @@ import {
 import { getFullTaxonomy } from '@/api/taxonomy'
 import { getAdminServiceKinds } from '@/api/serviceKinds'
 import { getAdminTopics } from '@/api/topics'
-import { getCatalogExtras } from '@/api/adminCatalogExtras'
-import { withMasterNames } from '@/api/adminWithdrawalNames'
 import { getAnalyticsCharts, getDashboardCharts } from '@/api/adminCharts'
 import type {
   AdminHeldFact,
   AdminHeldFactsPage,
+  AdminMasterCounts,
+  AdminPracticeCounts,
   AdminPracticeListItem,
   AdminSettings,
   AdminStatsOverviewResponse,
   AdminStatsResponse,
+  AdminUserCounts,
   CheckinMetricResponse,
   FeedbackMetricResponse,
   EventTermsResponse,
@@ -208,7 +201,10 @@ import type {
   ReturnMetricResponse,
 } from '@/api/types'
 import { adminKeys } from '@/composables/queries/adminKeys'
-import { relativeDayCode } from '@/utils/format'
+import { masterDisplayName } from '@/utils/adminHelpers'
+import { shiftDayKey } from '@/utils/dayKeys'
+import { dayKeyOf, relativeDayCode } from '@/utils/format'
+import { readAllPages } from '@/utils/readAllPages'
 import type { ReportReasonCode } from '@/utils/reportReasons'
 import { keys } from '@/composables/queries/keys'
 import { extractApiError } from '@/composables/useApiError'
@@ -342,8 +338,6 @@ export const ADMIN_INVALIDATES = {
    * and the active catalog the rest of the app reads (./taxonomy.ts).
    */
   changeTaxonomy: [adminKeys.taxonomy(), keys.taxonomy.root()],
-  /** A direction's icon or description (api/adminCatalogExtras.ts, BE-261). */
-  saveDirectionExtras: [adminKeys.catalogExtras()],
   /**
    * `POST /admin/service-kinds`, `PATCH /admin/service-kinds/{id}`: a kind added,
    * renamed, reordered, switched off or on (FE-396) -- the console's catalog,
@@ -1089,26 +1083,19 @@ export const ADMIN_PRACTICES_PAGE_SIZE = 20
 function loadPracticesPage(
   scope: AdminPracticeScope,
   page: number,
+  filters?: PracticeFilters,
 ): Promise<PaginatedAdminPracticesResponse> {
   const size = ADMIN_PRACTICES_PAGE_SIZE
-  return getAdminPractices(scope, size, (page - 1) * size)
+  return getAdminPractices(scope, size, (page - 1) * size, filters)
 }
 
 /**
- * Query options for one page of the platform's practices in one scope
- * (`GET /admin/practices`), the web console's table. The page is part of
- * the key: a page switch is a cache entry of its own.
+ * Query options for one page of the platform's practices in one scope that
+ * match the filters (`GET /admin/practices`), the web console's table. The
+ * page and the filters are part of the key: a switch is a cache entry of its
+ * own.
  */
 export const adminPracticesPageQuery = defineQueryOptions(
-  ({ scope, page }: { scope: AdminPracticeScope; page: number }) => ({
-    key: adminKeys.practicesPage(scope, page),
-    query: () => loadPracticesPage(scope, page),
-    staleTime: 0,
-  }),
-)
-
-/** Query options for one page of the practices that match the filters (demo builds only). */
-export const adminPracticesSearchQuery = defineQueryOptions(
   ({
     scope,
     page,
@@ -1118,32 +1105,46 @@ export const adminPracticesSearchQuery = defineQueryOptions(
     page: number
     filters: PracticeFilters
   }) => ({
-    key: adminKeys.practicesSearch(scope, page, filters),
-    query: async () => {
-      const size = ADMIN_PRACTICES_PAGE_SIZE
-      const [res] = await Promise.all([
-        searchPractices(scope, filters, size, (page - 1) * size, () =>
-          loadPracticesPage(scope, page),
-        ),
-        primeTaxonomy(),
-      ])
-      return res
-    },
+    key: adminKeys.practicesPage(scope, page, filters),
+    query: () => loadPracticesPage(scope, page, filters),
     staleTime: 0,
   }),
 )
 
-/** Query options for the total of one scope of the practices table. */
-export const consolePracticesCountQuery = defineQueryOptions((scope: AdminPracticeScope) => ({
-  key: adminKeys.practicesCount(scope),
-  query: async () => (await getAdminPractices(scope, 1, 0)).total,
+/**
+ * Query options for the totals of every scope under the filters
+ * (`GET /admin/practices/counts`). The last totals stay until the new ones
+ * land, so the tab labels do not blink while the admin types.
+ */
+export const consolePracticesCountsQuery = defineQueryOptions((filters: PracticeFilters) => ({
+  key: adminKeys.practicesCounts(filters),
+  query: () => getAdminPracticesCounts(filters),
   staleTime: 0,
+  placeholderData: (previous: AdminPracticeCounts | undefined) => previous,
 }))
 
-/** Query options for the masters the practices filter offers (demo builds only). */
+/** A choice of a list filter: its value and its name. */
+export interface FilterChoice {
+  id: string
+  name: string
+}
+
+/**
+ * Query options for the masters the practices filter offers, by name: everyone
+ * who ever worked, the suspended and the withdrawn too -- their sessions stay in
+ * the list. An application (pending, rejected) has none.
+ */
 export const consolePracticeMastersQuery = defineQueryOptions(() => ({
-  key: adminKeys.practiceMasters(),
-  query: getPracticeMasterChoices,
+  key: adminKeys.masterChoices(),
+  query: async (): Promise<FilterChoice[]> => {
+    const { items } = await readAllPages((limit, offset) =>
+      getMastersList(undefined, limit, offset),
+    )
+    return items
+      .filter((m) => m.master_status !== 'pending' && m.master_status !== 'rejected')
+      .map((m) => ({ id: m.id, name: masterDisplayName(m) }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  },
   staleTime: 0,
 }))
 
@@ -1152,25 +1153,37 @@ export const ADMIN_WEEK_CAP = 500
 
 /**
  * Query options for every practice of one week that matches the filters, for
- * the calendar (demo builds only). `filters.from` and `filters.to` are the
- * week's first and last day; `total` past `items.length` -- the read stopped at
- * ADMIN_WEEK_CAP.
+ * the calendar (demo builds only, FE-370). `filters.from` and `filters.to` are
+ * the week's first and last day; `total` past `items.length` -- the read stopped
+ * at ADMIN_WEEK_CAP.
+ *
+ * @remarks
+ * The API takes the days in the instance's time zone, the calendar puts a
+ * practice on the day of its own one: a day more is asked on each side, and
+ * what falls outside the week is dropped here.
  */
 export const consolePracticesWeekQuery = defineQueryOptions((filters: PracticeFilters) => ({
   key: adminKeys.practicesWeek(filters),
   query: async () => {
-    // With the days set the search never asks for the unfiltered page.
-    const unfiltered = () => loadPracticesPage('all', 1)
-    const items: SearchedPractice[] = []
+    const asked = {
+      ...filters,
+      from: shiftDayKey(filters.from, -1),
+      to: shiftDayKey(filters.to, 1),
+    }
+    const read: AdminPracticeListItem[] = []
     let total: number
     do {
       // 100: the largest page the admin lists allow.
-      const slice = await searchPractices('all', filters, 100, items.length, unfiltered)
+      const slice = await getAdminPractices('all', 100, read.length, asked)
       total = slice.total
       if (slice.items.length === 0) break
-      items.push(...slice.items)
-    } while (items.length < Math.min(total, ADMIN_WEEK_CAP))
-    return { items, total }
+      read.push(...slice.items)
+    } while (read.length < Math.min(total, ADMIN_WEEK_CAP))
+    const items = read.filter((p) => {
+      const day = dayKeyOf(p.scheduled_at, p.timezone)
+      return day >= filters.from && day <= filters.to
+    })
+    return { items, total: read.length < total ? total : items.length }
   },
   staleTime: 0,
 }))
@@ -1221,16 +1234,6 @@ export const adminTodayPracticesQuery = defineQueryOptions(() => ({
 //
 // The method catalog editor, the platform's schools, the promo oversight
 // list and one practice's oversight detail.
-
-/**
- * Query options for the icons, descriptions and usage of the catalog
- * (api/adminCatalogExtras.ts, BE-261): today only a demo build answers it.
- */
-export const adminCatalogExtrasQuery = defineQueryOptions(() => ({
-  key: adminKeys.catalogExtras(),
-  query: () => getCatalogExtras(),
-  staleTime: 0,
-}))
 
 /**
  * Load the active catalog into utils/methodTaxonomy, before a screen parses
@@ -1478,8 +1481,8 @@ export const adminRevokePreviewQuery = defineQueryOptions(
 // The /console tables page by number, the server pages by offset: one entry
 // per (tab, page), all under the prefix of the list they show, so the
 // verdicts of ADMIN_INVALIDATES refetch the page on screen and make the
-// others stale. A tab's total is its own one-row request, so the tab labels
-// carry counts without loading the tab.
+// others stale. The totals of the tabs are one request under the same filters,
+// so the tab labels carry counts without loading the tab.
 
 /** Rows per page of the web console's people tables. */
 export const CONSOLE_PAGE_SIZE = 20
@@ -1495,13 +1498,29 @@ function pageOffset(page: number): number {
   return (page - 1) * CONSOLE_PAGE_SIZE
 }
 
-/** Query options for one page of one tab of the console masters table (`GET /admin/masters/list`). */
+/**
+ * Query options for one page of one tab of the console masters table under the
+ * filters (`GET /admin/masters/list`).
+ */
 export const consoleMastersPageQuery = defineQueryOptions(
-  ({ tab, page }: { tab: ConsoleMastersTab; page: number }) => ({
-    key: adminKeys.mastersPage(tab, page),
+  ({
+    tab,
+    page,
+    filters = NO_MASTER_FILTERS,
+  }: {
+    tab: ConsoleMastersTab
+    page: number
+    filters?: MasterFilters
+  }) => ({
+    key: adminKeys.mastersPage(tab, page, filters),
     query: async () => {
       const [res] = await Promise.all([
-        getMastersList(tab === 'all' ? undefined : tab, CONSOLE_PAGE_SIZE, pageOffset(page)),
+        getMastersList(
+          tab === 'all' ? undefined : tab,
+          CONSOLE_PAGE_SIZE,
+          pageOffset(page),
+          filters,
+        ),
         primeTaxonomy(),
       ])
       return res
@@ -1510,47 +1529,30 @@ export const consoleMastersPageQuery = defineQueryOptions(
   }),
 )
 
-/** Query options for the total of one tab of the console masters table. */
-export const consoleMastersCountQuery = defineQueryOptions((tab: ConsoleMastersTab) => ({
-  key: adminKeys.mastersCount(tab),
-  query: async () => (await getMastersList(tab === 'all' ? undefined : tab, 1, 0)).total,
-  staleTime: 0,
-}))
-
-/** Query options for one page of the masters that match the filters (demo builds only). */
-export const consoleMastersSearchQuery = defineQueryOptions(
-  ({ tab, page, filters }: { tab: ConsoleMastersTab; page: number; filters: MasterFilters }) => ({
-    key: adminKeys.mastersSearch(tab, page, filters),
-    query: async () => {
-      // The catalog first: the direction filter reads the methods through it.
-      await primeTaxonomy()
-      return searchMasters(
-        tab === 'all' ? undefined : tab,
-        filters,
-        CONSOLE_PAGE_SIZE,
-        pageOffset(page),
-      )
-    },
+/**
+ * Query options for the totals of every tab of the console masters table under
+ * the filters (`GET /admin/masters/counts`). The last totals stay until the
+ * new ones land, as in the practices' counts.
+ */
+export const consoleMastersCountsQuery = defineQueryOptions(
+  (filters: MasterFilters = NO_MASTER_FILTERS) => ({
+    key: adminKeys.mastersCounts(filters),
+    query: () => getMastersCounts(filters),
     staleTime: 0,
+    placeholderData: (previous: AdminMasterCounts | undefined) => previous,
   }),
 )
 
 /**
  * Query options for every active school (FE-451: the audience of a created
- * practice); `enabled` false while the instance has no schools.
+ * practice; the masters filter); `enabled` false while the instance has no
+ * schools.
  */
 export const adminActiveSchoolsQuery = defineQueryOptions((enabled: boolean) => ({
   key: adminKeys.activeSchools(),
   query: () => getActiveSchools(),
   staleTime: 0,
   enabled,
-}))
-
-/** Query options for the schools the masters filter offers (demo builds only). */
-export const consoleSchoolChoicesQuery = defineQueryOptions(() => ({
-  key: adminKeys.schoolChoices(),
-  query: getSchoolChoices,
-  staleTime: 0,
 }))
 
 // =============================================================================
@@ -1641,31 +1643,11 @@ function activityParam(activity: ConsoleUsersActivity): boolean | undefined {
   return activity === 'all' ? undefined : activity === 'active'
 }
 
-/** Query options for one page of one tab of the console users table (`GET /admin/users`). */
+/**
+ * Query options for one page of one tab of the console users table under the
+ * filters (`GET /admin/users`).
+ */
 export const consoleUsersPageQuery = defineQueryOptions(
-  ({
-    tab,
-    activity,
-    page,
-  }: {
-    tab: ConsoleUsersTab
-    activity: ConsoleUsersActivity
-    page: number
-  }) => ({
-    key: adminKeys.usersPage(tab, activity, page),
-    query: () =>
-      getUsersList(
-        tab === 'all' ? undefined : tab,
-        CONSOLE_PAGE_SIZE,
-        pageOffset(page),
-        activityParam(activity),
-      ),
-    staleTime: 0,
-  }),
-)
-
-/** Query options for one page of the users that match the filters (demo builds only). */
-export const consoleUsersSearchQuery = defineQueryOptions(
   ({
     tab,
     activity,
@@ -1677,26 +1659,30 @@ export const consoleUsersSearchQuery = defineQueryOptions(
     page: number
     filters: UserFilters
   }) => ({
-    key: adminKeys.usersSearch(tab, activity, page, filters),
+    key: adminKeys.usersPage(tab, activity, page, filters),
     query: () =>
-      searchUsers(
+      getUsersList(
         tab === 'all' ? undefined : tab,
-        activityParam(activity),
-        filters,
         CONSOLE_PAGE_SIZE,
         pageOffset(page),
+        activityParam(activity),
+        filters,
       ),
     staleTime: 0,
   }),
 )
 
-/** Query options for the total of one tab of the console users table. */
-export const consoleUsersCountQuery = defineQueryOptions(
-  ({ tab, activity }: { tab: ConsoleUsersTab; activity: ConsoleUsersActivity }) => ({
-    key: adminKeys.usersCount(tab, activity),
-    query: async () =>
-      (await getUsersList(tab === 'all' ? undefined : tab, 1, 0, activityParam(activity))).total,
+/**
+ * Query options for the totals of every tab of the console users table under
+ * the filters (`GET /admin/users/counts`). The last totals stay until the new
+ * ones land, as in the practices' counts.
+ */
+export const consoleUsersCountsQuery = defineQueryOptions(
+  ({ activity, filters }: { activity: ConsoleUsersActivity; filters: UserFilters }) => ({
+    key: adminKeys.usersCounts(activity, filters),
+    query: () => getUsersCounts(activityParam(activity), filters),
     staleTime: 0,
+    placeholderData: (previous: AdminUserCounts | undefined) => previous,
   }),
 )
 
@@ -1806,10 +1792,8 @@ export const adminMethodRequestsQuery = defineInfiniteQueryOptions(() => ({
   key: adminKeys.methodRequests(),
   query: async ({ pageParam }: { pageParam: number }) => {
     const [res] = await Promise.all([
-      // A demo build adds the master's comment and attachment (FE-271).
-      __FINANCE_DEMO__
-        ? getMethodChangesWithEvidence(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam)
-        : getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam),
+      // A demo build adds the master's attachment (FE-271).
+      getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam).then(withAttachments),
       // The first page only: later pages render from the catalog it loaded.
       pageParam === 0 ? primeTaxonomy() : undefined,
     ])
@@ -1860,12 +1844,11 @@ export const ADMIN_REPORTS_PAGE_SIZE = 20
 
 /**
  * Infinite query options for the complaints tab under one status filter
- * (`GET /admin/reports?status=`, all statuses when undefined).
+ * (`GET /admin/reports?status=&category=`, all statuses when undefined).
  *
  * @param enabled - Off while the moderation screen shows its tickets tab:
  *   the complaints load when their tab is shown.
- * @param category - Only one reason (demo builds only: the API has no such
- *   filter yet, and a demo build also names both sides).
+ * @param category - Only one reason; empty -- every reason.
  */
 export const adminReportsQuery = defineInfiniteQueryOptions(
   ({
@@ -1879,11 +1862,9 @@ export const adminReportsQuery = defineInfiniteQueryOptions(
   }) => ({
     key: adminKeys.reports(status ?? 'all', category),
     query: ({ pageParam }: { pageParam: number }) =>
-      __FINANCE_DEMO__
-        ? searchReports(status, category, ADMIN_REPORTS_PAGE_SIZE, pageParam)
-        : getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam),
+      getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam, category || undefined),
     initialPageParam: 0,
-    getNextPageParam: (last: NamedReportsPage, pages: NamedReportsPage[]) =>
+    getNextPageParam: (last: PaginatedReportsResponse, pages: PaginatedReportsResponse[]) =>
       nextOffset(last, pages),
     staleTime: 0,
     enabled,
@@ -1899,7 +1880,7 @@ export const adminReportsQuery = defineInfiniteQueryOptions(
 export const adminReportQuery = defineQueryOptions(
   ({ reportId, enabled }: { reportId: string; enabled: boolean }) => ({
     key: adminKeys.report(reportId),
-    query: () => (__FINANCE_DEMO__ ? getNamedReport(reportId) : getReportById(reportId)),
+    query: () => getReportById(reportId),
     staleTime: 0,
     enabled,
   }),
@@ -1941,13 +1922,11 @@ export const ADMIN_WITHDRAWALS_PAGE_SIZE = 20
 export const adminWithdrawalsPageQuery = defineQueryOptions(
   ({ status, page }: { status: WithdrawalStatus; page: number }) => ({
     key: adminKeys.withdrawalsPage(status, page),
-    query: async () =>
-      withMasterNames(
-        await getAdminWithdrawals(
-          status,
-          ADMIN_WITHDRAWALS_PAGE_SIZE,
-          (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
-        ),
+    query: () =>
+      getAdminWithdrawals(
+        status,
+        ADMIN_WITHDRAWALS_PAGE_SIZE,
+        (page - 1) * ADMIN_WITHDRAWALS_PAGE_SIZE,
       ),
     staleTime: 0,
   }),

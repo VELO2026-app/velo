@@ -2,11 +2,11 @@
 // VELO Frontend -- price and calendar of the practices (FE-370)
 // =============================================================================
 //
-// The practices screen of a demo build, and that a normal build shows none of
-// it. Real Pinia + Pinia Colada and a real memory router; @/api/admin is the
-// mocked boundary, the list search demo behind it is real, the invented facts
-// of a practice are set per test. The clock is frozen on Wednesday 9 December
-// 2026, noon UTC.
+// The calendar of a demo build, that a normal build has none, and the price
+// column against the role's levels (roles exist in a demo build only). Real
+// Pinia + Pinia Colada and a real memory router; @/api/admin is the mocked
+// boundary: `serve` answers as the server filters, by the day in UTC and by the
+// master. The clock is frozen on Wednesday 9 December 2026, noon UTC.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -22,14 +22,11 @@ import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useCon
 import ConsolePracticesView from '@/views/console/ConsolePracticesView.vue'
 import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
-import * as searchApi from '@/api/adminListSearch'
-import type { PracticeExtras } from '@/api/adminPracticeExtras'
+import type { PracticeFilters } from '@/api/adminListFilters'
 import type { AdminPracticeListItem } from '@/api/types'
-// The lazy pieces of a demo build, loaded up front: a wait must not include
-// their first transform.
-import '@/components/console/demo/PracticeFilterBar.vue'
+// The lazy piece of a demo build, loaded up front: a wait must not include its
+// first transform.
 import '@/components/console/content/PracticesCalendar.vue'
-import '@/components/console/people/listSearchDemo'
 
 vi.mock('@/api/admin')
 // The directions are the server catalog's (FE-374).
@@ -52,15 +49,7 @@ vi.mock('@/composables/useConsoleWidth', async () => {
   return { useConsoleWidth: () => ({ narrow: ref(width.narrow) }) }
 })
 
-/** What the demo invents for a practice, by id; a test sets what it needs. */
-const invented = vi.hoisted(() => ({ of: {} as Record<string, Partial<PracticeExtras>> }))
-vi.mock('@/components/console/content/practiceExtrasDemo', () => ({
-  demoPracticeExtras: (id: string): PracticeExtras => ({
-    price_cents: 15_000,
-    currency: 'UAH',
-    ...invented.of[id],
-  }),
-}))
+const BORIS = '22222222-2222-4222-8222-222222222222'
 
 const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =>
   ({
@@ -73,6 +62,10 @@ const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =
     booked: 3,
     capacity: 10,
     status: 'upcoming',
+    master_id: '11111111-1111-4111-8111-111111111111',
+    practice_type: 'live',
+    price_cents: 15_000,
+    currency: 'UAH',
     ...over,
   }) as AdminPracticeListItem
 
@@ -92,6 +85,7 @@ const PRACTICES = [
     id: 'early',
     title: 'Monday morning',
     master_name: 'Boris Orlov',
+    master_id: BORIS,
     scheduled_at: '2026-12-07T07:00:00Z',
     capacity: null,
   }),
@@ -100,12 +94,23 @@ const PRACTICES = [
 
 function serve(rows: AdminPracticeListItem[]): void {
   vi.mocked(adminApi.getAdminPractices).mockImplementation(
-    async (_scope, limit = 20, offset = 0) => ({
-      items: rows.slice(offset, offset + limit),
-      total: rows.length,
-      limit,
-      offset,
-    }),
+    async (_scope, limit = 20, offset = 0, filters?: PracticeFilters) => {
+      const found = rows.filter((p) => {
+        const day = p.scheduled_at.slice(0, 10)
+        return (
+          (!filters?.master || p.master_id === filters.master) &&
+          (!filters?.q || p.title.includes(filters.q)) &&
+          (!filters?.from || day >= filters.from) &&
+          (!filters?.to || day <= filters.to)
+        )
+      })
+      return {
+        items: found.slice(offset, offset + limit),
+        total: found.length,
+        limit,
+        offset,
+      }
+    },
   )
 }
 
@@ -177,12 +182,17 @@ const CURRENT = [
 
 beforeEach(() => {
   width.narrow = false
-  invented.of = {}
   toastError.mockReset()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-09T12:00:00Z'))
   vi.mocked(adminApi.getAdminPractices).mockReset()
   serve(PRACTICES)
+  vi.mocked(adminApi.getAdminPracticesCounts)
+    .mockReset()
+    .mockResolvedValue({ all: 6, upcoming: 2, past: 4, draft: 0 })
+  vi.mocked(adminApi.getMastersList)
+    .mockReset()
+    .mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
 })
 
 afterEach(() => {
@@ -196,13 +206,12 @@ afterEach(() => {
 })
 
 describe('a normal build', () => {
-  it('has no price, view switch or calendar, whatever the URL asks', async () => {
+  it('has no view switch or calendar, whatever the URL asks', async () => {
     const levels = vi.spyOn(accessApi, 'getMyAdminAccess')
 
     await mount('/admin/practices?view=calendar&scope=all')
 
     await vi.waitFor(() => expect(rows()).toHaveLength(6))
-    expect(headers()).toEqual(['Когда', 'Практика', 'Мастер', 'Записано'])
     expect(testid('practices-calendar')).toBeNull()
     expect(tabOf(VIEW, 'Календарь')).toBeUndefined()
     expect(tabOf(SCOPES, 'Все')).toBeDefined()
@@ -219,14 +228,13 @@ describe('a demo build', () => {
   describe('the table', () => {
     /** Two rows of the "all" scope, in the API's order. */
     beforeEach(() => {
-      serve(PRACTICES.slice(3, 5))
-      invented.of = {
-        late: { price_cents: 50_000 },
-        early: { price_cents: 0 },
-      }
+      serve([
+        { ...(PRACTICES[3] as AdminPracticeListItem), price_cents: 50_000 },
+        { ...(PRACTICES[4] as AdminPracticeListItem), price_cents: 0 },
+      ])
     })
 
-    /** The rows, which the demo search answers with their facts in them. */
+    /** The rows are on screen. */
     const served = () => vi.waitFor(() => expect(rows()).toHaveLength(2))
 
     it('prices each practice', async () => {
@@ -318,6 +326,8 @@ describe('a demo build', () => {
         .filter((entry) => entry.state.value.data !== undefined)
         .map((entry) => JSON.stringify(entry.key))
       expect(keys.filter((key) => key.includes('"page"'))).toEqual([])
+      // Nor the totals: there are no tabs to put them on.
+      expect(adminApi.getAdminPracticesCounts).not.toHaveBeenCalled()
     })
   })
 
@@ -364,7 +374,7 @@ describe('a demo build', () => {
     })
 
     it('takes the filters of the table, its dates aside', async () => {
-      await mount('/admin/practices?view=calendar&master=Boris+Orlov&from=2027-01-01&to=2027-01-02')
+      await mount(`/admin/practices?view=calendar&master=${BORIS}&from=2027-01-01&to=2027-01-02`)
 
       await vi.waitFor(() => expect(titles()).toEqual(['Monday morning']))
       await vi.waitFor(() => expect(testid('filters-reset')).not.toBeNull())
@@ -440,8 +450,8 @@ describe('a demo build', () => {
     })
 
     it('says when it shows only a part of the week', async () => {
-      const row = PRACTICES[4] as searchApi.SearchedPractice
-      vi.spyOn(searchApi, 'searchPractices')
+      const row = PRACTICES[4] as AdminPracticeListItem
+      vi.mocked(adminApi.getAdminPractices)
         .mockResolvedValueOnce({ items: [row], total: 7, limit: 100, offset: 0 })
         .mockResolvedValueOnce({ items: [], total: 7, limit: 100, offset: 1 })
 
@@ -466,11 +476,10 @@ describe('a demo build', () => {
     /** A week of `total` practices, answered in pages. */
     function busy(total: number) {
       return vi
-        .spyOn(searchApi, 'searchPractices')
-        .mockImplementation(async (_scope, _filters, limit, offset) => ({
-          items: Array.from(
-            { length: Math.max(0, Math.min(limit, total - offset)) },
-            (_, i) => ({ id: `p${offset + i}` }) as searchApi.SearchedPractice,
+        .mocked(adminApi.getAdminPractices)
+        .mockImplementation(async (_scope, limit = 20, offset = 0) => ({
+          items: Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) =>
+            practice({ id: `p${offset + i}` }),
           ),
           total,
           limit,
@@ -480,17 +489,28 @@ describe('a demo build', () => {
 
     const read = () => consolePracticesWeekQuery(FILTERS).query({} as never)
 
-    it('reads every page of the week', async () => {
+    it('reads every page of the week, a day wider on each side', async () => {
       const search = busy(250)
 
       const answer = await read()
 
       expect(answer.items).toHaveLength(250)
-      expect(search.mock.calls.map((call) => [call[0], call[2], call[3]])).toEqual([
-        ['all', 100, 0],
-        ['all', 100, 100],
-        ['all', 100, 200],
+      const asked = { ...FILTERS, from: '2026-12-06', to: '2026-12-14' }
+      expect(search.mock.calls).toEqual([
+        ['all', 100, 0, asked],
+        ['all', 100, 100, asked],
+        ['all', 100, 200, asked],
       ])
+    })
+
+    it('counts only what falls on the week in its own time zone', async () => {
+      serve(PRACTICES)
+
+      const answer = await read()
+
+      // The day before and the day after were read and dropped.
+      expect(answer.items.map((p) => p.id)).toEqual(['sun', 'zone', 'late', 'early'])
+      expect(answer.total).toBe(4)
     })
 
     it('stops at its cap and keeps the real total', async () => {
