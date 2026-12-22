@@ -167,7 +167,7 @@ useDebouncedSearch(
 }
 
 .console-filters__date {
-  width: 190px;
+  width: 220px;
 }
 
 /* A control of a toolbar, not a form row: no gap under it, body-size text. */

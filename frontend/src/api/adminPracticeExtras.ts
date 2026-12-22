@@ -3,10 +3,11 @@
 // =============================================================================
 //
 // PROPOSED CONTRACT, NOT AN EXISTING API. The rows of `GET /admin/practices`
-// carry `price_cents` and `currency` since BE-254, but no screen reads them yet
-// (FE-370); the admin has no endpoint of a practice's reviews (the one that
-// exists is the master's own). The frontend's proposal, not part of
+// carry the price since BE-254 and the list shows it; `/admin/practices/{id}`
+// carries none, and the admin has no endpoint of a practice's reviews (the one
+// that exists is the master's own). The frontend's proposal, not part of
 // generated.ts:
+//   the practice: `price_cents`, `currency`, as in the rows of the list;
 //   GET /admin/practices/{id}/reviews?limit=&offset= -- the shape of the
 //     master's `GET /practices/{id}/reviews`.
 // When the backend ships it, the functions here become HTTP requests and the
