@@ -48,8 +48,8 @@ export function payoutMethodLabel(payout: PayoutDetails): string {
 }
 
 /**
- * The name on the payout account, the only name the payout request carries
- * (BE-226: the master's own name is not in the answer yet).
+ * The name on the payout account: who the money goes to. The master's own name
+ * is `master_name` of the request (BE-226) and may differ.
  *
  * @returns the account holder, or an empty string
  */

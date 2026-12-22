@@ -75,30 +75,30 @@ export const NO_PRACTICE_FILTERS: PracticeFilters = {
 }
 
 /** An unset filter as buildQuery skips it. */
-const set = (value: string): string | undefined => value || undefined
+const orUnset = (value: string): string | undefined => value || undefined
 
 /** The query parameters of the masters filters. */
 export function masterFilterParams(filters: MasterFilters) {
   return {
-    q: set(filters.q),
-    direction: set(filters.direction),
-    school_id: set(filters.school),
+    q: orUnset(filters.q),
+    direction: orUnset(filters.direction),
+    school_id: orUnset(filters.school),
   }
 }
 
 /** The query parameters of the users filters. */
 export function userFilterParams(filters: UserFilters) {
-  return { q: set(filters.q), registered: set(filters.registered) }
+  return { q: orUnset(filters.q), registered: orUnset(filters.registered) }
 }
 
 /** The query parameters of the practices filters. */
 export function practiceFilterParams(filters: PracticeFilters) {
   return {
-    q: set(filters.q),
-    direction: set(filters.direction),
-    master_id: set(filters.master),
-    practice_type: set(filters.format),
-    date_from: set(filters.from),
-    date_to: set(filters.to),
+    q: orUnset(filters.q),
+    direction: orUnset(filters.direction),
+    master_id: orUnset(filters.master),
+    practice_type: orUnset(filters.format),
+    date_from: orUnset(filters.from),
+    date_to: orUnset(filters.to),
   }
 }

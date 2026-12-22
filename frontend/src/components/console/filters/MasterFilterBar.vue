@@ -25,7 +25,8 @@ import ConsoleFilterBar from '@/components/console/filters/ConsoleFilterBar.vue'
 import { directionChoices } from '@/components/console/filters/directionChoices'
 import { anyFilterSet, masterFiltersOf } from '@/components/console/filters/listFilters'
 import { useFilterQuery } from '@/components/console/filters/useFilterQuery'
-import { adminActiveSchoolsQuery } from '@/composables/queries/admin'
+import { adminActiveSchoolsQuery, onFailedRequest } from '@/composables/queries/admin'
+import { useToast } from '@/composables/useToast'
 import { isOptionEnabled } from '@/platform/instance'
 
 const { query, set } = useFilterQuery()
@@ -33,6 +34,10 @@ const filters = computed(() => masterFiltersOf(query.value))
 const schoolsOn = isOptionEnabled('schools')
 const schools = useQuery(() => adminActiveSchoolsQuery(schoolsOn))
 const directions = directionChoices()
+const toast = useToast()
+
+// The select alone cannot tell "no schools" from "not loaded".
+onFailedRequest(schools, () => toast.error(t('school.loadFailed')))
 
 const selects = computed(() => [
   {

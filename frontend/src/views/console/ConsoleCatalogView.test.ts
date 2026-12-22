@@ -222,9 +222,9 @@ describe('ConsoleCatalogView', () => {
       await mountAndLoad()
 
       expect(directionItems()).toEqual([
-        'Медитация | 2 стиля · 0 практик',
-        'Йога | Скрыто | 1 стиль · 0 практик',
-        'Дыхание | 0 стилей · 0 практик',
+        'Медитация | 2 стиля · 0 практик · 0 мастеров',
+        'Йога | Скрыто | 1 стиль · 0 практик · 0 мастеров',
+        'Дыхание | 0 стилей · 0 практик · 0 мастеров',
       ])
       expect(selectedDirection()).toBe('Медитация')
       expect(field('Название').value).toBe('Медитация')
@@ -351,7 +351,7 @@ describe('ConsoleCatalogView', () => {
 
       resolveFresh({ directions: [DIR_C] })
       await flush()
-      expect(directionItems()).toEqual(['Дыхание | 0 стилей · 0 практик'])
+      expect(directionItems()).toEqual(['Дыхание | 0 стилей · 0 практик · 0 мастеров'])
       expect(toastError).not.toHaveBeenCalled()
     })
 
@@ -598,7 +598,7 @@ describe('ConsoleCatalogView', () => {
       expect(taxonomyApi.updateTaxonomyDirection).toHaveBeenLastCalledWith('dir_a', {
         label: 'Медитации',
       })
-      expect(directionItems()[0]).toBe('Медитации | 2 стиля · 0 практик')
+      expect(directionItems()[0]).toBe('Медитации | 2 стиля · 0 практик · 0 мастеров')
     })
 
     it('Save stays off for a blank name or an order that is not a whole number', async () => {
@@ -642,7 +642,7 @@ describe('ConsoleCatalogView', () => {
       expect(taxonomyApi.updateTaxonomyDirection).toHaveBeenCalledWith('dir_a', {
         is_active: false,
       })
-      expect(directionItems()[0]).toBe('Медитация | Скрыто | 2 стиля · 0 практик')
+      expect(directionItems()[0]).toBe('Медитация | Скрыто | 2 стиля · 0 практик · 0 мастеров')
     })
   })
 

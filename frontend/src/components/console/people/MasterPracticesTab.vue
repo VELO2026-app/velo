@@ -5,9 +5,9 @@
   first; a row opens the practice. The tab exists only for a role that may open
   the Practices module (useMasterCardExtras), so nothing here asks about it.
 
-  The practices are the instance's own; the API has no filter by master yet
-  (BE-254), so a demo build picks them by the master's name as the list writes
-  it (api/adminMasterExtras.ts).
+  The practices are the instance's own. A demo build picks them by the master's
+  name as the list writes it (api/adminMasterExtras.ts); the API filters by
+  `master_id` since BE-254, the tab does not use it yet (FE-369).
 
   Background refetch keeps the table on screen; a failed one is told once.
 -->

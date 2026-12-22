@@ -39,13 +39,18 @@ import ConsoleFilterBar from '@/components/console/filters/ConsoleFilterBar.vue'
 import { directionChoices } from '@/components/console/filters/directionChoices'
 import { anyFilterSet, practiceFiltersOf } from '@/components/console/filters/listFilters'
 import { useFilterQuery } from '@/components/console/filters/useFilterQuery'
-import { consolePracticeMastersQuery } from '@/composables/queries/admin'
+import { consolePracticeMastersQuery, onFailedRequest } from '@/composables/queries/admin'
+import { useToast } from '@/composables/useToast'
 
 const { query, set } = useFilterQuery()
 const filters = computed(() => practiceFiltersOf(query.value))
 const calendar = computed(() => query.value.view === 'calendar')
 const masters = useQuery(consolePracticeMastersQuery)
 const directions = directionChoices()
+const toast = useToast()
+
+// The select alone cannot tell "no masters" from "not loaded".
+onFailedRequest(masters, () => toast.error(t('adminScreens.adminMasters.loadFailed')))
 
 const selects = computed(() => [
   {
