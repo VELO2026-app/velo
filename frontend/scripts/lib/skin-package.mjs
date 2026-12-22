@@ -104,8 +104,12 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.9 (FE-244): the package may set velo.text.on.tint.secondary (secondary
  *      text on the light-blue tint).
  *  2.10 (FE-494, FE-495): the package may set velo.menu.border and
- *      velo.menu.danger (the frame and the destructive commands of the menu). */
-export const SKIN_CONTRACT = '2.10'
+ *      velo.menu.danger (the frame and the destructive commands of the menu).
+ *  2.11 (FE-496 to FE-502): the package may set seven colors of DSGN-19:
+ *      velo.secondary.text.70, velo.feedback.danger.text, velo.diary.input.bg,
+ *      velo.checkin.done.bg, velo.checkin.done.text, velo.practice.checkins.bg
+ *      and velo.friend.badge.bg. */
+export const SKIN_CONTRACT = '2.11'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -132,6 +136,12 @@ const TOKEN_MINORS = [
   { prefix: 'velo.badge.padding.y', minor: 8 }, // FE-376: the badge's top and bottom padding
   { prefix: 'velo.text.on.tint', minor: 9 }, // FE-244: secondary text on the light-blue tint
   { prefix: 'velo.menu.', minor: 10 }, // FE-494, FE-495: the menu's border and danger color
+  { prefix: 'velo.secondary.text.70', minor: 11 }, // FE-496: secondary text of the profile
+  { prefix: 'velo.feedback.danger.text', minor: 11 }, // FE-497: text of the danger notices
+  { prefix: 'velo.diary.input.bg', minor: 11 }, // FE-498: fill of the input fields
+  { prefix: 'velo.checkin.done.', minor: 11 }, // FE-499, FE-500: the Done status of a check-in
+  { prefix: 'velo.practice.checkins.bg', minor: 11 }, // FE-501: the Check-ins button
+  { prefix: 'velo.friend.badge.bg', minor: 11 }, // FE-502: the "Friend" badge
 ]
 /** The custom property that holds the weight of headings, header titles and
  *  buttons (FE-278): the one place to choose medium or bold. */
