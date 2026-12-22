@@ -1,7 +1,7 @@
 <!--
   VELO Frontend -- ClientRequest (FE-483)
 
-  What a client comes with, on the psychologist's screens: the topics he picked and his
+  What a client comes with, on the psychologist's screens: the topics they picked and their
   own words. The server fills `request` only where the instance setting
   (master_sees_client_request) allows it and the client has booked with this master at
   least once (BE-390), so a null draws nothing; the topics are only the shown ones, in the
@@ -28,18 +28,11 @@
   </div>
 </template>
 
-<script lang="ts">
-import type { ClientRequest } from '@/api/types'
-
-/** Whether a request has anything to show: a shown topic or the client's own words. */
-export function hasClientRequest(request: ClientRequest | null | undefined): boolean {
-  return !!request && (request.topics.length > 0 || !!request.text)
-}
-</script>
-
 <script setup lang="ts">
 import { computed } from 'vue'
 import { t } from '@/locales'
+import type { ClientRequest } from '@/api/types'
+import { hasClientRequest } from '@/utils/clientRequest'
 
 const props = withDefaults(
   defineProps<{

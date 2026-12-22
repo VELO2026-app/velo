@@ -4,7 +4,7 @@
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, type App } from 'vue'
-import ClientRequest, { hasClientRequest } from '@/components/shared/ClientRequest.vue'
+import ClientRequest from '@/components/shared/ClientRequest.vue'
 import type { ClientRequest as ClientRequestData } from '@/api/types'
 
 const SLEEP = { id: 'sleep', label: 'Сон' }
@@ -35,7 +35,6 @@ describe('ClientRequest', () => {
 
   it('draws nothing for a request with no topic and no words', () => {
     expect(block(mount({ request: { topics: [], text: null } }))).toBeNull()
-    expect(hasClientRequest({ topics: [], text: '' })).toBe(false)
   })
 
   it('names the topics in the order they came, after the title, then the own words', () => {

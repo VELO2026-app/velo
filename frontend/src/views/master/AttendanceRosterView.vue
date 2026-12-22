@@ -21,6 +21,9 @@
     - Missed section (i18n:masterScreens.attendanceRoster.missed): ✗ rows
       (rose cross + name); same expand control.
 
+  Under a name: the client's address (FE-489) and request (FE-483, ClientRequest; the
+  server sends it only where master_sees_client_request lets the master see it).
+
   Data: REAL — GET /practices/:id/attendance. Stats = attended/no_show aggregates;
   lists = items filtered by status (display_name; avatar not shown per design).
 -->
@@ -98,9 +101,10 @@
           </h2>
           <div v-for="item in visibleAttended" :key="item.booking_id" class="roster__row">
             <IconCheck :size="24" class="roster__ic roster__ic--ok" />
-            <div class="roster__who" :class="{ 'roster__who--email': item.email }">
+            <div class="roster__who" :class="{ 'roster__who--lines': hasMoreLines(item) }">
               <span class="roster__name">{{ displayName(item) }}</span>
               <ClientEmail :email="item.email" />
+              <ClientRequest :request="item.request" class="roster__request" />
             </div>
           </div>
           <VShowMore
@@ -115,9 +119,10 @@
           <h2 class="velo-section-title">{{ t('masterScreens.attendanceRoster.missed') }}</h2>
           <div v-for="item in visibleNoShow" :key="item.booking_id" class="roster__row">
             <IconClose :size="24" class="roster__ic roster__ic--no" />
-            <div class="roster__who" :class="{ 'roster__who--email': item.email }">
+            <div class="roster__who" :class="{ 'roster__who--lines': hasMoreLines(item) }">
               <span class="roster__name">{{ displayName(item) }}</span>
               <ClientEmail :email="item.email" />
+              <ClientRequest :request="item.request" class="roster__request" />
             </div>
           </div>
           <VShowMore
@@ -142,11 +147,13 @@ import { getPractice, getAttendance } from '@/api/practices'
 import { extractApiError } from '@/composables/useApiError'
 import { VStatCard, VButton, VLoader, VEmptyState, VBadge } from '@/components/ui'
 import ClientEmail from '@/components/shared/ClientEmail.vue'
+import ClientRequest from '@/components/shared/ClientRequest.vue'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import { VHeader } from '@/components/layout'
 import { IconCheck, IconClose } from '@/components/icons'
 import { formatDateShort, formatTime } from '@/utils/format'
+import { hasClientRequest } from '@/utils/clientRequest'
 import type { PracticeResponse, AttendanceResponse, AttendanceItemResponse } from '@/api/types'
 
 const route = useRoute()
@@ -203,6 +210,11 @@ const hiddenNoShow = computed((): number =>
 // -- Display helper --
 function displayName(item: AttendanceItemResponse): string {
   return item.user_display_name || `#${item.user_id.slice(0, 8)}`
+}
+
+// An address or a request (FE-483) puts lines under the name: the row then takes air.
+function hasMoreLines(item: AttendanceItemResponse): boolean {
+  return !!item.email || hasClientRequest(item.request)
 }
 
 // -- Load --
@@ -299,9 +311,14 @@ onMounted(load)
   min-width: 0;
 }
 
-/* Air around the two lines only: a row without an address keeps its own height. */
-.roster__who--email {
+/* Air around two or more lines only: a row with the name alone keeps its own height. */
+.roster__who--lines {
   padding-block: var(--space-2);
+}
+
+/* The client's request (FE-483) under the name and the address. */
+.roster__request {
+  margin-top: var(--space-1);
 }
 
 .roster__ic {

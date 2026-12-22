@@ -357,7 +357,8 @@ import {
   VMenuItem,
 } from '@/components/ui'
 import ClientEmail from '@/components/shared/ClientEmail.vue'
-import ClientRequest, { hasClientRequest } from '@/components/shared/ClientRequest.vue'
+import ClientRequest from '@/components/shared/ClientRequest.vue'
+import { hasClientRequest } from '@/utils/clientRequest'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import SendMessageModal from '@/components/shared/SendMessageModal.vue'
 import ReportUserSheet from '@/components/shared/ReportUserSheet.vue'
