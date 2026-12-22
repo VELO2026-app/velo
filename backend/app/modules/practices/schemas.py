@@ -69,7 +69,14 @@ from datetime import date, datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.core.config import settings
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
@@ -909,7 +916,7 @@ class PracticeResponse(BaseModel):
     # ('active' | 'pending_creation' | 'create_failed' | 'deleted'), or None
     # if no ZoomMeeting row exists at all. UNLIKE zoom_public_link above,
     # this is NOT owner-gated -- the value carries no secret material (same
-    # zero-masking posture as the admin zoom-attendance endpoint's identical
+    # zero-masking posture as the admin attendance endpoint's identical
     # field). Lets the frontend Zoom-link ladder (utils/zoomLink.ts) tell a
     # meeting that is still being created apart from one that permanently
     # failed, for BOTH the master and a booked participant -- previously
@@ -917,6 +924,11 @@ class PracticeResponse(BaseModel):
     # Standalone F4 it is also the master's whole readiness signal: his
     # "Zoom" button needs an ACTIVE meeting and nothing else.
     zoom_meeting_status: str | None = None
+    # BE-400: the platform of the practice's meeting -- 'zoom', 'meet', or
+    # None (no meeting row), read from the rows (practices/meeting_platform.py).
+    # Tells the practice screen which entry route to take; the instance's
+    # own platform is never sent.
+    meeting_platform: Literal["zoom", "meet"] | None = None
 
     # A4 V6 (PROMPT №572): True when create_practice returned an EXISTING
     # practice instead of creating a new one -- either the window-scoped
@@ -999,6 +1011,8 @@ class PracticeSummary(BaseModel):
     # source on Practice itself (ZoomMeeting is a separate table), so
     # model_validate() alone cannot populate it -- callers must pass it in.
     zoom_meeting_status: str | None = None
+    # BE-400: as PracticeResponse.meeting_platform; set by from_practice().
+    meeting_platform: Literal["zoom", "meet"] | None = None
 
     model_config = {"from_attributes": True}
 
@@ -1009,6 +1023,7 @@ class PracticeSummary(BaseModel):
         *,
         master_name: str | None = None,
         zoom_meeting_status: str | None = None,
+        meeting_platform: str | None = None,
     ) -> "PracticeSummary":
         """Build a summary from a Practice ORM row -- the single construction
         point for all list-view consumers (bookings / waitlist / purchases).
@@ -1024,30 +1039,55 @@ class PracticeSummary(BaseModel):
         summary = cls.model_validate(practice)
         summary.master_name = master_name
         summary.zoom_meeting_status = zoom_meeting_status
+        summary.meeting_platform = meeting_platform
         return summary
 
 
-class ZoomEntryResolveResponse(BaseModel):
-    """GET /api/v1/practices/{id}/zoom/resolve (T-35) -- the SERVER's answer
-    to "how does this person enter this practice right now".
+class EntryResolveResponse(BaseModel):
+    """GET /api/v1/practices/{id}/entry -- the SERVER's answer to "how does
+    this person enter this practice right now", for both platforms (BE-400;
+    it was GET .../zoom/resolve, T-35).
 
-    The choice itself lives on the server (zoom/service.py's
-    resolve_zoom_entry) and this schema only transports it: the client
-    renders `kind` and never decides. That is the point of the endpoint --
-    the old ladder lived in frontend/src/utils/zoomLink.ts, where it was a
-    rule every entry point had to remember, and a rule cannot be enforced by
-    construction.
+    The choice itself lives on the server (meet/entry.py's resolve_entry,
+    and for Zoom zoom/service.py's resolve_zoom_entry beneath it) and this
+    schema only transports it: the client renders `kind` and never decides.
+    That is the point of the endpoint -- the old ladder lived in
+    frontend/src/utils/zoomLink.ts, where it was a rule every entry point
+    had to remember, and a rule cannot be enforced by construction.
 
-    No URL (Standalone F4): nobody is sent to a Zoom link any more. 'personal'
-    and 'host' enter through the Meeting SDK -- the screen asks
-    POST .../zoom/sdk-join for the parameters at the moment of entering;
-    'guest' means "not booked -- book first" inside the app.
+    No URL: nobody is sent to a link. 'personal' and 'host' enter by the
+    platform's own route at the moment of entering -- POST .../zoom/sdk-join
+    (the Meeting SDK) or POST .../meet/entry (meet); 'guest' means "not
+    booked -- book first" inside the app.
+
+    platform: where the practice's meeting is -- 'zoom', 'meet', or null
+    (it has none). The same value as PracticeResponse.meeting_platform.
     """
 
     kind: Literal[
         "personal", "host", "guest", "pending", "failed", "cancelled",
         "unavailable",
     ]
+    platform: Literal["zoom", "meet"] | None
+
+
+class MeetEntryResponse(BaseModel):
+    """POST /api/v1/practices/{id}/meet/entry (BE-400) -- meet's entry for
+    THIS person, made on this press and never stored (meet/entry.py), as
+    meet gave it (contract MEET API v1, §4): the frontend passes service_url
+    to the frontend's call library (FE-197) as it is and holds none of these
+    values itself. Fields
+    meet adds later pass through (extra allowed)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    token: str
+    expires_at: str
+    room: str
+    service_url: str
+    xmpp_domain: str
+    muc_domain: str
+    stun_urls: list[str]
 
 
 class ZoomSdkJoinResponse(BaseModel):

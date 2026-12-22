@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // Two Colada queries over @/api/admin (getAdminPracticeDetail, and
-// getAdminZoomAttendance once the Zoom tab is opened). The screen mounts with
+// getAdminAttendance once the Zoom tab is opened). The screen mounts with
 // a real router (web history: the way back reads `history.state.back`; the
 // practice id is a route param), a real Pinia and Colada. The clock is frozen: dates in the fixtures sit far from
 // "today", so no relative day label can appear.
@@ -190,10 +190,11 @@ function groupsOf(...own: string[]): GroupListResponse {
 }
 
 function zoomAnswer(
-  overrides: Partial<adminApi.AdminZoomAttendanceResponse> = {},
-): adminApi.AdminZoomAttendanceResponse {
+  overrides: Partial<adminApi.AdminAttendanceResponse> = {},
+): adminApi.AdminAttendanceResponse {
   return {
     practice_id: 'p_1',
+    meeting_platform: 'zoom',
     zoom_meeting_status: 'active',
     report_ingested: true,
     bookings: [
@@ -202,7 +203,7 @@ function zoomAnswer(
         user_id: 'u_att',
         user_name: 'Ксения Морозова',
         status: 'attended',
-        zoom_minutes_present: 58,
+        minutes_present: 58,
         attendance_decided_via: 'zoom_report',
       },
       {
@@ -210,7 +211,7 @@ function zoomAnswer(
         user_id: 'u_no',
         user_name: 'Никита Белов',
         status: 'no_show',
-        zoom_minutes_present: null,
+        minutes_present: null,
         attendance_decided_via: 'legacy_proxy',
       },
     ],
@@ -321,7 +322,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   vi.mocked(adminApi.getAdminPracticeDetail).mockReset().mockResolvedValue(detail())
-  vi.mocked(adminApi.getAdminZoomAttendance).mockReset().mockResolvedValue(zoomAnswer())
+  vi.mocked(adminApi.getAdminAttendance).mockReset().mockResolvedValue(zoomAnswer())
   // An instance without service kinds, unless a test gives it some.
   vi.mocked(kindsApi.getAdminServiceKinds).mockReset().mockResolvedValue({ service_kinds: [] })
   vi.mocked(kindsApi.setPracticeServiceKind).mockReset()
@@ -828,11 +829,11 @@ describe('ConsolePracticeDetailView', () => {
 
     it('is asked only when its tab opens, then shows the meeting, the matches and the leftovers', async () => {
       await mount()
-      expect(adminApi.getAdminZoomAttendance).not.toHaveBeenCalled()
+      expect(adminApi.getAdminAttendance).not.toHaveBeenCalled()
 
       await openZoomTab()
 
-      expect(adminApi.getAdminZoomAttendance).toHaveBeenCalledWith('p_1')
+      expect(adminApi.getAdminAttendance).toHaveBeenCalledWith('p_1')
       expect(host?.querySelector('[data-testid="zoom-meeting-status"]')?.textContent?.trim()).toBe(
         'Активна',
       )
@@ -868,7 +869,7 @@ describe('ConsolePracticeDetailView', () => {
     })
 
     it('a meeting never created, and the error the sync recorded', async () => {
-      vi.mocked(adminApi.getAdminZoomAttendance).mockResolvedValue(
+      vi.mocked(adminApi.getAdminAttendance).mockResolvedValue(
         zoomAnswer({
           zoom_meeting_status: null,
           report_ingested: false,
@@ -895,7 +896,7 @@ describe('ConsolePracticeDetailView', () => {
     it('a failed refetch over Zoom data shown keeps it and is told once', async () => {
       await mount()
       await openZoomTab()
-      vi.mocked(adminApi.getAdminZoomAttendance).mockImplementation(() =>
+      vi.mocked(adminApi.getAdminAttendance).mockImplementation(() =>
         Promise.reject(new Error('down')),
       )
 
@@ -908,7 +909,7 @@ describe('ConsolePracticeDetailView', () => {
     })
 
     it('a failed read is an error with Retry, not "no Zoom data"; the participants stay', async () => {
-      vi.mocked(adminApi.getAdminZoomAttendance).mockRejectedValueOnce(new Error('ECONNRESET'))
+      vi.mocked(adminApi.getAdminAttendance).mockRejectedValueOnce(new Error('ECONNRESET'))
       await mount()
       await openZoomTab()
 

@@ -142,6 +142,7 @@ export const OPTION_NAMES = [
   'payments',
   'schools',
   'zoom',
+  'meet',
   'telegram',
   'llm',
   'login_email',

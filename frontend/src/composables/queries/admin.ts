@@ -76,7 +76,7 @@ import {
   getAdminPromos,
   getAdminStats,
   getAdminStatsOverview,
-  getAdminZoomAttendance,
+  getAdminAttendance,
   getCheckinMetric,
   getFeedbackMetric,
   getMasterById,
@@ -1362,12 +1362,12 @@ export function writePracticeRecord(queryCache: QueryCache, record: PracticeResp
 
 /**
  * Query options for a practice's meeting status and attendance match
- * (`GET /admin/practices/{id}/zoom-attendance`). Best-effort: the screen
+ * (`GET /admin/practices/{id}/attendance`). Best-effort: the screen
  * shows it only once it answered.
  */
 export const adminPracticeAttendanceQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceAttendance(practiceId),
-  query: () => getAdminZoomAttendance(practiceId),
+  query: () => getAdminAttendance(practiceId),
   staleTime: 0,
 }))
 

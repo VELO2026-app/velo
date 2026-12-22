@@ -73,6 +73,11 @@ from app.modules.zoom.models import (  # noqa: F401  # E21 + GT-21
     ZoomMeeting,
     ZoomRegistrant,
 )
+from app.modules.meet.models import (  # noqa: F401  # BE-308
+    MeetEvent,
+    MeetFeedCursor,
+    MeetMeeting,
+)
 from app.modules.diary.models import (  # noqa: F401  # Phase 8.1-8.4 + redesign
     Checkin,
     DiaryEntry,

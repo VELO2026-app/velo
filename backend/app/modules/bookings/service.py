@@ -917,6 +917,9 @@ async def _finalize_practice_core(
       settings.zoom_attendance_decision_deadline_minutes. See
       zoom/attendance_service.py's module docstring for the full mechanism
       this defers to.
+    - HAS a meeting of meet that was created (BE-401): DEFERRED the same
+      way, decided later by meet's feed (meet/attendance_service.py) after
+      the meeting's `closed`, or by the same fallback at the same deadline.
     - Practice status -> completed (UNCONDITIONALLY, regardless of the above)
     - All pending purchases -> completed (unfreeze + commission) --
       UNCONDITIONALLY. Money settlement was never gated on attended/no_show
@@ -969,6 +972,15 @@ async def _finalize_practice_core(
     # only THIS decision treats it as untracked). Outside the stub
     # settings.is_zoom_stub is False and the deferral is on.
     zoom_tracked = zoom_meeting is not None and not settings.is_zoom_stub
+    # BE-401: a practice on meet whose meeting was created (of any
+    # generation -- people may have entered one meet lost since) is decided
+    # by meet's feed, or by the fallback at the deadline
+    # (meet/attendance_service.py) -- with the option on or off: the decider
+    # runs without it. A meeting never created had nobody in it: decided
+    # here, as a practice without a meeting.
+    from app.modules.meet.service import has_created_meet_meeting
+
+    meet_tracked = await has_created_meet_meeting(practice_id, session)
 
     attended_count = 0
     no_show_count = 0
@@ -979,11 +991,12 @@ async def _finalize_practice_core(
     # are NOT added here -- their card is projected later, when decided.
     outcomes: list[tuple[UUID, UUID, str]] = []
 
-    if zoom_tracked:
+    if zoom_tracked or meet_tracked:
         deferred_count = len(bookings)
         logger.info(
-            "practice_finalize_attendance_deferred_to_zoom",
+            "practice_finalize_attendance_deferred",
             practice_id=str(practice_id),
+            platform="meet" if meet_tracked else "zoom",
             deferred_bookings=deferred_count,
         )
     else:

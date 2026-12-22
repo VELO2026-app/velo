@@ -558,7 +558,7 @@ async def _probes(client: AsyncClient, who: dict, pid: str) -> dict[str, int]:
             await client.post(f"{PRACTICES}/{pid}/waitlist", headers=h)
         ).status_code,
         "resolve": (
-            await client.get(f"{PRACTICES}/{pid}/zoom/resolve", headers=h)
+            await client.get(f"{PRACTICES}/{pid}/entry", headers=h)
         ).status_code,
         "report": (
             await client.post(

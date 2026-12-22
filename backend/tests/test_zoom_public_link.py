@@ -213,8 +213,12 @@ async def _book(
 
 
 async def _resolve(client: AsyncClient, practice_id: str, token: str) -> dict:
+    """The body of GET .../entry. It was exactly {"kind"} on .../zoom/resolve;
+    BE-400 made the route one for both platforms and names the platform
+    beside the kind -- 'zoom' for every practice of this file, whose meeting
+    is Zoom's. The bodies below are asserted whole, as before."""
     resp = await client.get(
-        f"{PRACTICES_URL}/{practice_id}/zoom/resolve",
+        f"{PRACTICES_URL}/{practice_id}/entry",
         headers=auth_headers(token),
     )
     assert resp.status_code == 200, resp.text
@@ -813,7 +817,7 @@ async def test_booked_student_gets_their_own_personal_link(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "personal"}
+    assert body == {"kind": "personal", "platform": "zoom"}
     resolution = await _resolve_in_service(
         db_session, practice_id, student["user"]["id"],
     )
@@ -859,7 +863,7 @@ async def test_confirmed_booking_without_a_join_url_is_unavailable_not_guest(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "unavailable"}
+    assert body == {"kind": "unavailable", "platform": "zoom"}
 
 
 @pytest.mark.asyncio
@@ -909,7 +913,7 @@ async def test_cancelled_booking_gets_the_guest_link(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "guest"}
+    assert body == {"kind": "guest", "platform": "zoom"}
     resolution = await _resolve_in_service(
         db_session, practice_id, student["user"]["id"],
     )
@@ -934,7 +938,7 @@ async def test_user_with_no_booking_at_all_gets_the_guest_link(
 
     body = await _resolve(client, practice_id, stranger["session_token"])
 
-    assert body == {"kind": "guest"}
+    assert body == {"kind": "guest", "platform": "zoom"}
     resolution = await _resolve_in_service(
         db_session, practice_id, stranger["user"]["id"],
     )
@@ -958,7 +962,7 @@ async def test_guest_without_a_minted_link_is_guest_with_null_url_not_failed(
 
     body = await _resolve(client, practice_id, stranger["session_token"])
 
-    assert body == {"kind": "guest"}
+    assert body == {"kind": "guest", "platform": "zoom"}
     resolution = await _resolve_in_service(
         db_session, practice_id, stranger["user"]["id"],
     )
@@ -981,7 +985,7 @@ async def test_owner_gets_host_when_the_meeting_is_active(
 
     body = await _resolve(client, practice_id, master["session_token"])
 
-    assert body == {"kind": "host"}
+    assert body == {"kind": "host", "platform": "zoom"}
 
 
 @pytest.mark.asyncio
@@ -1062,7 +1066,7 @@ async def test_owner_on_a_cancelled_practice_is_cancelled_not_host(
 
     body = await _resolve(client, practice_id, master["session_token"])
 
-    assert body == {"kind": "cancelled"}
+    assert body == {"kind": "cancelled", "platform": "zoom"}
 
 
 @pytest.mark.asyncio
@@ -1086,7 +1090,7 @@ async def test_booked_student_on_a_create_failed_meeting_is_failed_not_pending(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "failed"}
+    assert body == {"kind": "failed", "platform": "zoom"}
 
 
 @pytest.mark.asyncio
@@ -1100,7 +1104,7 @@ async def test_resolve_404s_for_a_missing_practice_rather_than_returning_a_kind(
     student = await login_user(client, telegram_id=89849, first_name="Ученик")
 
     resp = await client.get(
-        f"{PRACTICES_URL}/{uuid.uuid4()}/zoom/resolve",
+        f"{PRACTICES_URL}/{uuid.uuid4()}/entry",
         headers=auth_headers(student["session_token"]),
     )
 
@@ -1116,7 +1120,7 @@ async def test_resolve_requires_authentication(
     master = await _make_verified_master(client, db_session, telegram_id=89850)
     practice_id = await _create_and_publish_practice(client, master)
 
-    resp = await client.get(f"{PRACTICES_URL}/{practice_id}/zoom/resolve")
+    resp = await client.get(f"{PRACTICES_URL}/{practice_id}/entry")
 
     assert resp.status_code in (401, 403)
 

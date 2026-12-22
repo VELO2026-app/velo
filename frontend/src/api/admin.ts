@@ -23,8 +23,9 @@
 //   GET  /api/v1/admin/participants         -- global participants list (E1)
 //   GET  /api/v1/admin/practices            -- global practices list (E9)
 //   GET  /api/v1/admin/practices/{id}       -- practice detail + roster (E9)
-//   GET  /api/v1/admin/practices/{id}/zoom-attendance -- Zoom meeting status +
-//                                              unmatched bucket (T21-1, PROMPT №541)
+//   GET  /api/v1/admin/practices/{id}/attendance -- the meeting's attendance,
+//                                              Zoom's unmatched bucket (T21-1,
+//                                              PROMPT №541; BE-401: meet too)
 //   PATCH /api/v1/admin/bookings/{id}/outcome -- an admin's correction of a
 //                                              session's outcome (BE-245)
 //   POST /api/v1/admin/practices             -- a practice for a verified
@@ -76,13 +77,13 @@ import type {
 // types. Field-checked against the hand-written stand-in this replaced:
 // identical shape, nothing kept back.
 import type { AdminPromoResponse, AdminPaginatedPromosResponse } from '@/api/generated'
-// T21-1: AdminZoomAttendanceResponse (+ its nested types) are natively in
+// T21-1: AdminAttendanceResponse (+ its nested types) are natively in
 // generated.ts as of the 9e1a309 regen -- same T5 convention as the promo
 // types above, imported directly rather than via api/types.
-import type { AdminZoomAttendanceResponse } from '@/api/generated'
+import type { AdminAttendanceResponse } from '@/api/generated'
 
 export type { AdminPromoResponse, AdminPaginatedPromosResponse }
-export type { AdminZoomAttendanceResponse }
+export type { AdminAttendanceResponse }
 
 /** Promo issuer filter for the admin promo list: company-wide or master promos. */
 export type AdminPromoTypeFilter = 'company' | 'master'
@@ -527,11 +528,10 @@ export function correctBookingOutcome(
 
 /** T21-1 (PROMPT №541): meeting status, per-booking minutes present, and the
  * unmatched bucket -- schema existed since E21 step G with zero consumers
- * until now (PROMPT №540 audit). */
-export function getAdminZoomAttendance(practiceId: string): Promise<AdminZoomAttendanceResponse> {
-  return api.get<AdminZoomAttendanceResponse>(
-    path`/api/v1/admin/practices/${practiceId}/zoom-attendance`,
-  )
+ * until now (PROMPT №540 audit). BE-401: one route for Zoom and meet (it was
+ * .../zoom-attendance); `meeting_platform` says which. */
+export function getAdminAttendance(practiceId: string): Promise<AdminAttendanceResponse> {
+  return api.get<AdminAttendanceResponse>(path`/api/v1/admin/practices/${practiceId}/attendance`)
 }
 
 // ============================================================================

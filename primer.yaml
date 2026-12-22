@@ -57,7 +57,7 @@ editions:
 # two params (POSTHOG_KEY, POSTHOG_HOST) reach the frontend's container only
 # (/config.json, the CSP's connect-src); the backend neither gets nor reads
 # them. Off -> the app loads nothing of PostHog and sends nothing.
-options: [payments, schools, zoom, telegram, llm, login_email, email, email_open, login, oauth, posthog]
+options: [payments, schools, zoom, meet, telegram, llm, login_email, email, email_open, login, oauth, posthog]
 options_required: [telegram, login, oauth]
 
 # The product's languages (protocol 5.2.2): every language velo can do --
@@ -155,6 +155,7 @@ env:
   OPTION_PAYMENTS:      { source: passport, key: options.payments }
   OPTION_SCHOOLS:       { source: passport, key: options.schools }
   OPTION_ZOOM:          { source: passport, key: options.zoom }
+  OPTION_MEET:          { source: passport, key: options.meet }
   OPTION_TELEGRAM:      { source: passport, key: options.telegram }
   OPTION_LLM:           { source: passport, key: options.llm }
   OPTION_LOGIN_EMAIL:   { source: passport, key: options.login_email }
@@ -181,6 +182,12 @@ env:
   ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
   ZOOM_CLIENT_ID:           { source: param, when: zoom }
   ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }
+  # BE-308: the instance's meet (contract MEET API v1) -- the base of its
+  # API, https://<host> with no path (the version is velo's), and the host
+  # its calls live on, meet's domains.meet, lowercase. The backend takes
+  # both; the frontend takes the calls domain alone, for its CSP.
+  MEET_API_URL:             { source: param, when: meet }
+  MEET_CALLS_DOMAIN:        { source: param, when: meet }
   # FE-491: the instance's PostHog project -- its project key (`phc_...`,
   # public: it only lets a browser send events into the project) and its
   # address, https (PostHog's EU cloud: https://eu.i.posthog.com). The
@@ -190,6 +197,8 @@ env:
   # asked: secrets of the passport
   ZOOM_CLIENT_SECRET:           { source: asked, when: zoom }
   ZOOM_SDK_CLIENT_SECRET:       { source: asked, when: zoom }
+  # BE-308: the Bearer key velo calls meet with.
+  MEET_API_KEY:                 { source: asked, when: meet }
   # The bot's token is one copy, comms' (it provides it, comms v4.0.0); the
   # passport of velo holds none.
   TELEGRAM_BOT_TOKEN:           { source: seam, from: comms, when: telegram }

@@ -289,7 +289,7 @@ async def test_each_booking_is_decided_by_its_own_route(
 
     assert backed_booking.status == BookingStatus.ATTENDED.value
     assert backed_booking.attendance_decided_via == "zoom_report"
-    assert backed_booking.zoom_minutes_present == 30
+    assert backed_booking.minutes_present == 30
     assert orphan_booking.status == BookingStatus.NO_SHOW.value
     assert orphan_booking.attendance_decided_via == "legacy_proxy"
     assert meeting.report_ingested_at is not None

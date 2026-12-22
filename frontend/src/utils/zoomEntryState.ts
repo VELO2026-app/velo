@@ -11,8 +11,9 @@
 // he can, to enable its «Zoom» button. Hence the new name: there is no link
 // here to name.
 //
-// THE REAL DECISION LIVES ON THE SERVER: GET /practices/{id}/zoom/resolve
-// (zoom/service.py's resolve_zoom_entry) is what the practice screen asks,
+// THE REAL DECISION LIVES ON THE SERVER: GET /practices/{id}/entry
+// (meet/entry.py's resolve_entry, Zoom's resolve_zoom_entry beneath it) is
+// what the practice screen asks,
 // and POST .../zoom/sdk-join is what actually lets a person in. This helper
 // never lets anybody in; it only keeps a list button honest.
 //

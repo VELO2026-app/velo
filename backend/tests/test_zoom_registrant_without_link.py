@@ -260,8 +260,11 @@ async def test_resolver_answers_from_the_predicate(
 ) -> None:
     """Standalone F4: the body used to be {"kind", "url"} with the personal
     link echoed for 'personal' -- right while the screen opened that URL.
-    The endpoint now carries no URL at all, so the exact body is {"kind"};
-    the token behind 'personal' is asserted in test_zoom_sdk_join.py."""
+    The endpoint now carries no URL at all; the token behind 'personal' is
+    asserted in test_zoom_sdk_join.py. BE-400: the body was exactly {"kind"}
+    until the route became GET .../entry for both platforms and named the
+    platform beside it -- 'zoom' here, the practice's meeting being Zoom's;
+    still no URL."""
     master, _ = await _user(client, db_session, 60100, master=True)
     student, token = await _user(client, db_session, 60101)
     practice, meeting = await _practice_with_meeting(db_session, master, "555000201")
@@ -273,12 +276,12 @@ async def test_resolver_answers_from_the_predicate(
     await db_session.commit()
 
     resp = await client.get(
-        f"/api/v1/practices/{practice.id}/zoom/resolve",
+        f"/api/v1/practices/{practice.id}/entry",
         headers=auth_headers(token),
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"kind": kind}
+    assert resp.json() == {"kind": kind, "platform": "zoom"}
 
 
 @pytest.mark.asyncio
@@ -300,7 +303,7 @@ async def test_resolver_on_an_inactive_meeting_is_unchanged_by_the_registrant(
     await db_session.commit()
 
     resp = await client.get(
-        f"/api/v1/practices/{practice.id}/zoom/resolve",
+        f"/api/v1/practices/{practice.id}/entry",
         headers=auth_headers(token),
     )
 
@@ -577,7 +580,7 @@ async def test_resolver_reads_do_not_log(
     with capture_logs() as logs:
         for _ in range(3):
             resp = await client.get(
-                f"/api/v1/practices/{practice.id}/zoom/resolve",
+                f"/api/v1/practices/{practice.id}/entry",
                 headers=auth_headers(token),
             )
             assert resp.json()["kind"] == "unavailable"

@@ -834,7 +834,7 @@ async def delete_meeting_for_practice(
 # A4 V2 (PROMPT №572): read-only ZoomMeetingStatus lookups for
 # PracticeResponse.zoom_meeting_status / PracticeSummary.zoom_meeting_status.
 # NOT owner-gated -- the status value itself carries no secret material
-# (same zero-masking posture as the admin zoom-attendance endpoint's own
+# (same zero-masking posture as the admin attendance endpoint's own
 # zoom_meeting_status field,
 # admin/practices/schemas.py), and BOTH the master and a booked participant
 # need it to tell "still preparing" (pending_creation) apart from

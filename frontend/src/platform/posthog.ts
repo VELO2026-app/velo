@@ -10,7 +10,7 @@
 // code at run time (`no-external`, disable_external_dependency_loading), and
 // the recorder is bundled into this chunk. The page talks to PostHog's address
 // only: events, recordings, and the project's configuration as JSON (the CSP's
-// connect-src carries the address, nginx/46-posthog.sh).
+// connect-src carries the address, nginx/46-connect-src.sh).
 //
 // WHAT A RECORDING SHOWS -- the layout of the screens, the taps and the
 // scrolling, the paths. It does not show:

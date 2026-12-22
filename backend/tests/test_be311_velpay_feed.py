@@ -1216,18 +1216,25 @@ async def test_one_reader_holds_the_lock() -> None:
 
 
 def test_the_readers_key_is_named_in_every_place_that_lists_the_keys() -> None:
-    """Four advisory locks; a new one is named back in every place that
-    lists the keys, and the reader names the other three."""
+    """Five advisory locks; a new one is named back in every place that
+    lists the keys, and the reader names the other four. It counted four
+    while velpay's reader was the newest; BE-401 added the reader of meet's
+    feed (meet/feed_reader.py 4_701_401_000_401) -- the count is the one
+    thing that changed, every place still names this key."""
     for place in (
         "app/core/comms_listener.py",
         "app/core/events/relay.py",
         "app/modules/users/service.py",
+        "app/modules/meet/feed_reader.py",
     ):
         source = (BACKEND / place).read_text(encoding="utf-8")
         assert "4_701_311_000_311" in source, place
-        assert "Four advisory locks" in source or "Three other" in source, place
+        assert "Five advisory locks" in source or "Four other" in source, place
     own = (BACKEND / "app/modules/velpay/reader.py").read_text(encoding="utf-8")
-    for key in ("4_701_047_000_047", "4_701_134_000_134", "4_701_202_000_202"):
+    for key in (
+        "4_701_047_000_047", "4_701_134_000_134", "4_701_202_000_202",
+        "4_701_401_000_401",
+    ):
         assert key in own, key
     assert reader._READER_ADVISORY_LOCK_KEY == 4_701_311_000_311
 

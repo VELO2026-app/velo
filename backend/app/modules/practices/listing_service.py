@@ -132,6 +132,9 @@ async def list_master_practices(
     zoom_meeting_statuses = await get_zoom_meeting_statuses(
         [p.id for p in page_practices], session,
     )
+    # BE-400: the platform of each practice's meeting, one query a table.
+    from app.modules.practices.meeting_platform import meeting_platforms
+    platforms = await meeting_platforms([p.id for p in page_practices], session)
 
     return PaginatedPracticesResponse(
         items=[
@@ -143,6 +146,7 @@ async def list_master_practices(
                 # exposed here by the same rule get_practice_detail applies.
                 zoom_public_link_visible=True,
                 zoom_meeting_status=zoom_meeting_statuses.get(p.id),
+                meeting_platform=platforms.get(p.id),
                 **series_meta_kwargs(series_meta.get(p.id)),
                 **attendance_counts_kwargs(attendance.get(p.id)),
             )
@@ -212,6 +216,9 @@ async def list_school_practices_for_curator(
     zoom_meeting_statuses = await get_zoom_meeting_statuses(
         [p.id for p in page_practices], session,
     )
+    # BE-400: the platform of each practice's meeting, one query a table.
+    from app.modules.practices.meeting_platform import meeting_platforms
+    platforms = await meeting_platforms([p.id for p in page_practices], session)
     return PaginatedPracticesResponse(
         items=[
             practice_to_response(
@@ -219,6 +226,7 @@ async def list_school_practices_for_curator(
                 master_full_name(first, last),
                 zoom_public_link_visible=p.master_id == user.id,
                 zoom_meeting_status=zoom_meeting_statuses.get(p.id),
+                meeting_platform=platforms.get(p.id),
                 **series_meta_kwargs(series_meta.get(p.id)),
             )
             for p, first, last in rows
@@ -542,6 +550,9 @@ async def list_public_practices(
     # -- Per-user flags for the practices on this page (single query) --
     practice_ids = [p.id for p, _first, _last in rows]
     flags = await user_flags_for_practices(user.id, practice_ids, session)
+    # BE-400: the platform of each practice's meeting, one query a table.
+    from app.modules.practices.meeting_platform import meeting_platforms
+    platforms = await meeting_platforms(practice_ids, session)
 
     return PaginatedPracticesResponse(
         items=[
@@ -550,6 +561,7 @@ async def list_public_practices(
                 master_full_name(first, last),
                 is_booked=flags.get(p.id, (False, False))[0],
                 is_paid=flags.get(p.id, (False, False))[1],
+                meeting_platform=platforms.get(p.id),
             )
             for p, first, last in rows
         ],

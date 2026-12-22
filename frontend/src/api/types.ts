@@ -276,7 +276,7 @@ export type {
   WaitlistStatus,
   WaitlistWithPracticeResponse,
   WithdrawalResponse,
-  ZoomEntryResolveResponse,
+  EntryResolveResponse,
   ZoomSdkJoinResponse,
   // FE-436: the instance's settings (BE-360).
   AdminSettings,

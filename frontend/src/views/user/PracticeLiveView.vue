@@ -14,7 +14,7 @@
     - Info card: title + master + the live badge
       (i18n:user.screens.practiceLive.liveBadge), the badge only while the
       practice runs (FE-403)
-    - Actions, by the server's answer (GET /practices/{id}/zoom/resolve):
+    - Actions, by the server's answer (GET /practices/{id}/entry):
         personal  -- join (i18n:user.screens.practiceLive.join): join (sets
                      joined_at), then the SDK as attendee
         host      -- start (i18n:user.screens.practiceLive.start): the SDK as
@@ -240,9 +240,9 @@ import { useSafeArea } from '@/composables/useSafeArea'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import { VButton, VBackButton, VCard, VBadge, VEmptyState } from '@/components/ui'
 import PracticePlaceholder from '@/components/shared/PracticePlaceholder.vue'
-import { joinZoomSdk, resolveZoomEntry } from '@/api/practices'
+import { joinZoomSdk, resolveEntry } from '@/api/practices'
 import { ApiResponseError, isGoneError } from '@/api/client'
-import type { ZoomEntryResolveResponse } from '@/api/types'
+import type { EntryResolveResponse } from '@/api/types'
 
 /** Owner decision 11, verbatim. */
 const CAMERA_HINT = t('user.screens.practiceLive.desktopCameraHint')
@@ -323,7 +323,7 @@ const isLive = computed((): boolean => {
  * draft/deleted -- reachable from a stale deep link). The choice is
  * deliberately NOT made here.
  */
-const zoomEntry = ref<ZoomEntryResolveResponse | null>(null)
+const zoomEntry = ref<EntryResolveResponse | null>(null)
 const resolveFailed = ref(false)
 /** The failure is a 404/403: the practice is gone, a retry cannot help. */
 const resolveGone = ref(false)
@@ -347,7 +347,7 @@ const canJoin = computed(() => zoomEntry.value?.kind === 'personal')
 
 /**
  * The practice is closed to this viewer: its card answers 404 (BE-374), while
- * zoom/resolve, which checks no audience, still answers for a stranger --
+ * GET .../entry, which checks no audience, still answers for a stranger --
  * 'guest', or 'pending' / 'failed' while there is no meeting yet. An answer
  * that carries an entry ('personal', 'host') is never taken away.
  */
@@ -492,7 +492,11 @@ function goBack(): void {
 async function loadEntry(): Promise<void> {
   resolving.value = true
   try {
-    zoomEntry.value = await resolveZoomEntry(practiceId)
+    const entry = await resolveEntry(practiceId)
+    // BE-400: a practice whose meeting is on meet has no entry screen
+    // here yet (FE-197) -- it shows the existing "entry unavailable" state,
+    // never the Zoom SDK, which has no meeting for it.
+    zoomEntry.value = entry.platform === 'meet' ? { ...entry, kind: 'unavailable' } : entry
     resolveFailed.value = false
   } catch (e) {
     resolveFailed.value = true

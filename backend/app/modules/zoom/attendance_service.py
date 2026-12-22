@@ -347,13 +347,13 @@ async def ingest_report_for_meeting(
             continue
 
         # Raw-seconds comparison, no rounding of our own on top of Zoom's
-        # own undocumented one (E21 research). zoom_minutes_present is a
+        # own undocumented one (E21 research). minutes_present is a
         # DISPLAY value (floor division) -- the decision itself compares
         # total_seconds, not the rounded minutes.
         total_seconds = seconds_by_registrant.get(r.id, 0)
         attended = total_seconds >= threshold_seconds
 
-        booking.zoom_minutes_present = total_seconds // 60
+        booking.minutes_present = total_seconds // 60
         booking.attendance_decided_via = "zoom_report"
         booking.status = (
             BookingStatus.ATTENDED.value if attended else BookingStatus.NO_SHOW.value

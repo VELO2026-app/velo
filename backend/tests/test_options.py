@@ -127,10 +127,15 @@ def test_the_variables_of_an_off_option_are_not_checked(
 
 
 def test_an_unknown_option_is_a_programming_error() -> None:
+    """The name asked must not be an option. It was "meet" -- unknown until
+    BE-308 declared it; an option velo does not declare stands in now, and
+    "meet" is asked the other way round."""
     with pytest.raises(KeyError):
-        settings.option_on("meet")
+        settings.option_on("diary")
     with pytest.raises(KeyError):
-        require_option("meet")
+        require_option("diary")
+    assert "meet" in OPTIONS
+    assert require_option("meet").option == "meet"
 
 
 def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,9 +144,11 @@ def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> No
     # login, comms' sign-in module; BE-312: payments, on in the test
     # instance since prod no longer refuses it. BE-325: oauth took mcp's
     # place (the option switched off here was mcp; it is schools now).
+    # BE-308: meet, on in the test instance with its three values -- the
+    # list was right without it until the option existed.
     assert s.enabled_options == [
-        "email", "email_open", "login", "login_email", "oauth", "payments",
-        "telegram", "zoom",
+        "email", "email_open", "login", "login_email", "meet", "oauth",
+        "payments", "telegram", "zoom",
     ]
 
 
@@ -187,6 +194,10 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
     "zoom": {
         ("/api/v1/practices/{practice_id}/zoom/retry", "POST"),
         ("/api/v1/practices/{practice_id}/zoom/sdk-join", "POST"),
+    },
+    # BE-400: the entry into a meeting of meet.
+    "meet": {
+        ("/api/v1/practices/{practice_id}/meet/entry", "POST"),
     },
     # BE-271: the sign-up, sign-in and reset by email.
     "login_email": _routes(

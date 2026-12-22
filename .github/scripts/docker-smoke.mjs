@@ -50,6 +50,7 @@ const ENV = {
   OPTION_PAYMENTS: 'false',
   OPTION_SCHOOLS: 'true',
   OPTION_ZOOM: 'true',
+  OPTION_MEET: 'true',
   OPTION_TELEGRAM: 'true',
   OPTION_LLM: 'false',
   OPTION_LOGIN_EMAIL: 'true',
@@ -62,6 +63,9 @@ const ENV = {
   OPTION_POSTHOG: 'true',
   POSTHOG_KEY: 'phc_velo_ci_smoke_not_a_key',
   POSTHOG_HOST: 'https://ph.example.test',
+  // BE-308: the option meet on, so the entrypoint writes meet's calls domain
+  // into the CSP too; an invented host.
+  MEET_CALLS_DOMAIN: 'meet.example.test',
 }
 // config.json key -> the env var it must carry (nginx/config.json.template).
 // A dotted key is a key inside a block: `options.payments` is
@@ -77,6 +81,7 @@ const CONFIG = {
   'options.payments': 'OPTION_PAYMENTS',
   'options.schools': 'OPTION_SCHOOLS',
   'options.zoom': 'OPTION_ZOOM',
+  'options.meet': 'OPTION_MEET',
   'options.telegram': 'OPTION_TELEGRAM',
   'options.llm': 'OPTION_LLM',
   'options.login_email': 'OPTION_LOGIN_EMAIL',
@@ -177,7 +182,7 @@ try {
   check(root.status === 200, `/ -> 200 (got ${root.status})`)
   check(root.type.startsWith('text/html') && root.body.includes('id="app"'), '/ serves the SPA index.html')
 
-  // --- CSP: PostHog's sources in connect-src (FE-491) -----------------------
+  // --- CSP: the instance's sources in connect-src (FE-491, BE-308) ----------
   const csp = (await fetch(`${base}/`, { signal: AbortSignal.timeout(5000) })).headers.get(
     'content-security-policy-report-only',
   ) ?? ''
@@ -185,6 +190,10 @@ try {
   check(
     connect.split(' ').includes(ENV.POSTHOG_HOST),
     `CSP connect-src lists $POSTHOG_HOST (got ${JSON.stringify(connect)})`,
+  )
+  check(
+    connect.split(' ').includes(`https://${ENV.MEET_CALLS_DOMAIN}`),
+    `CSP connect-src lists https://$MEET_CALLS_DOMAIN (got ${JSON.stringify(connect)})`,
   )
 
   // --- health endpoints are closed here -------------------------------------
